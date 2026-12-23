@@ -24,7 +24,7 @@ static void check(HRESULT hr,const char* operation) {
         throw std::runtime_error(s.str());
     }
 }
-struct GMaterial { float color[3]; uint32_t kind; float ior, pad[3]; };
+struct GMaterial { float color[3]; uint32_t kind; float ior, alpha, invLoss; uint32_t cubic; float coeff[8]; };
 struct GQuad { float p[3]; uint32_t material; float u[3]; uint32_t pad0; float v[3]; uint32_t pad1; };
 struct GSphere { float p[3],radius; uint32_t material,pad[3]; };
 // Estimate how much of the scene each sampled cluster spans, before paying for a sort.
@@ -89,7 +89,7 @@ struct alignas(16) Params {
     float intensity[4];
     uint32_t group[4], temporal[4];
 };
-static_assert(sizeof(GMaterial)==32 && sizeof(GQuad)==48 && sizeof(GSphere)==32 && sizeof(Params)==160);
+static_assert(sizeof(GMaterial)==64 && sizeof(GQuad)==48 && sizeof(GSphere)==32 && sizeof(Params)==160);
 static void store3(float* dest,Vec v) { dest[0]=float(v.x); dest[1]=float(v.y); dest[2]=float(v.z); }
 
 struct Device {
@@ -319,8 +319,19 @@ int main(int argc,char** argv) {
         std::vector<GMaterial> mats; std::vector<GQuad> quads; std::vector<GSphere> spheres;
         std::vector<uint32_t> lights; std::vector<float> vertices;
         std::vector<D3D12_RAYTRACING_AABB> boxes;
+        std::ostringstream fits;
+        fits.precision(10);
         for(const auto& m:scene.materials) {
-            GMaterial g{}; store3(g.color,m.color); g.kind=uint32_t(m.kind); g.ior=float(m.ior); mats.push_back(g);
+            if(m.invLoss>0) {
+                if(fits.tellp()>0) fits<<",";
+                fits<<"["<<m.alpha<<","<<m.invLoss<<","<<m.cubic;
+                for(double c:m.coeff) fits<<","<<c;
+                fits<<"]";
+            }
+            GMaterial g{}; store3(g.color,m.color); g.kind=uint32_t(m.kind); g.ior=float(m.ior); g.alpha=float(m.alpha);
+            g.invLoss=float(m.invLoss); g.cubic=m.cubic;
+            for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
+            mats.push_back(g);
         }
         for(const auto& p:scene.primitives) {
             if(p.shape!=Shape::Sphere) {
@@ -648,7 +659,7 @@ int main(int argc,char** argv) {
         std::ofstream stats(std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
-             <<", \"span\": "<<span<<", \"sorted\": "<<(morton?"true":"false")
+             <<", \"span\": "<<span<<", \"ggx_fits\": ["<<fits.str()<<"]"<<", \"sorted\": "<<(morton?"true":"false")
              <<", \"morton_ms\": "<<sortingMs
              <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<med.emptyBricks
              <<", \"grid\": "<<(med.enabled?"true":"false")<<", \"grid_skip\": "<<(med.enabled && !flat?"true":"false")

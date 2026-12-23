@@ -69,9 +69,9 @@ def mitsuba_scene(scene, mi, max_depth):
             bsdf = {"type": "diffuse", "reflectance": rgb(color)}
             if shape != "sphere":
                 bsdf = {"type": "twosided", "material": bsdf}
-        elif kind == "ggx1":
+        elif kind in ("ggx1", "ggx"):
             bsdf = {"type": "roughconductor", "material": "none", "distribution": "ggx",
-                    "alpha": 1., "specular_reflectance": rgb(color)}
+                    "alpha": 1. if kind=="ggx1" else ior, "specular_reflectance": rgb(color)}
             if shape != "sphere":
                 bsdf = {"type": "twosided", "material": bsdf}
         elif kind == "mirror":

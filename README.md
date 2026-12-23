@@ -113,3 +113,5 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [走査の自動選択、空間クラスタと PTLAS の更新率比較](docs/spatial-sweep.md)
 
 [視野別の走査、CLAS 自動整列、分散 PTLAS と GGX 白色炉](docs/adaptive-followup.md)
+
+[GGX の一般粗さ、多重散乱補償、ランク4積分近似と適応精度](docs/rough.md)

@@ -1,5 +1,5 @@
 // DXR 1.1 inline ray tracing, Shader Model 6.5.
-struct Material { float3 color; uint kind; float ior; float3 pad; };
+struct Material { float3 color; uint kind; float ior, alpha, invLoss; uint cubic; float4 lo, hi; };
 struct Quad { float3 p; uint material; float3 u; uint pad0; float3 v; uint pad1; };
 struct Sphere { float3 p; float radius; uint material; uint3 pad; };
 RaytracingAccelerationStructure world : register(t0);
@@ -110,6 +110,21 @@ float fresnel(float ci,float ei,float et) {
 #ifdef RT_VOLUME
 #include "medium_grid.hlsli"
 #endif
+float directional(Material m,float v) {
+    float x=2*v-1;
+    float y=0;
+    if(m.cubic==0) y=(((m.hi.w*x+m.hi.z)*x+m.hi.y)*x+m.hi.x);
+    return (((y*x+m.lo.w)*x+m.lo.z)*x+m.lo.y)*x+m.lo.x;
+}
+float ggxWeight(Material m,float3 n,float3 d,float3 wi) {
+    float v=saturate(-dot(n,d)), l=saturate(dot(n,wi));
+    float3 h=wi-d;
+    float a=m.alpha*m.alpha;
+    float q=1-(1-a)*saturate((v+l)*(v+l)/max(1e-30,dot(h,h)));
+    float singleWeight=a/(q*q*(v+sqrt(a+(1-a)*v*v))*(l+sqrt(a+(1-a)*l*l)));
+    if(m.invLoss==0) return singleWeight;
+    return singleWeight+m.invLoss*(1-directional(m,v))*(1-directional(m,l));
+}
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng) {
     float remaining=lens.z;
     float3 result=0, beta=1, previous=0;
@@ -156,9 +171,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(depth==dimensions.w) break;
         bool front=dot(d,h.n)<0;
         float3 n=front ? h.n : -h.n;
-        // GGX alpha=1, separable Smith and unit Fresnel, cosine proposal.
+        // GGX, separable Smith and unit Fresnel, cosine proposal.
         bool rough=m.kind==4;
-        if(rough) { m.kind=0; m.color/=1+max(0.0,-dot(d,n)); }
+        if(rough) m.kind=0;
         if(m.kind==0 && control.w>0) {
             uint li=min(uint(random(rng)*control.w),control.w-1);
             uint qi=lights[li]; Quad q=quads[qi];
@@ -168,7 +183,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(d2>0) {
                 float3 wi=v*rsqrt(d2), ln=normalize(cross(q.u,q.v));
                 float cs=max(0.0,dot(n,wi)), cl=max(0.0,dot(ln,-wi));
-                float3 tint=rough ? m.color/(1+cs) : m.color;
+                float3 tint=rough ? m.color*ggxWeight(m,n,d,wi) : m.color;
                 bool contributes=cs>0 && cl>0;
                 bool skip=false;
                 if(contributes && lens.z>0) {
@@ -229,7 +244,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         previous=p; delta=m.kind!=0;
         if(m.kind==0) {
             wi=cosineSample(n,rng); previousPdf=max(0.0,dot(n,wi))/PI; beta*=m.color;
-            if(rough) beta/=1+max(0.0,dot(n,wi));
+            if(rough) beta*=ggxWeight(m,n,d,wi);
         } else if(m.kind==1) {
             wi=normalize(d-2*dot(d,n)*n); beta*=m.color;
         } else {

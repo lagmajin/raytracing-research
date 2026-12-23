@@ -3,8 +3,25 @@
 #include <stdexcept>
 using namespace rt;
 static void check(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
-int main() {
+int main(int argc,char** argv) {
     try {
+        if(argc>1) {
+            Scene sample;
+            sample.load(argv[1]);
+            int cubic=0,full=0;
+            for(const auto& m:sample.materials) if(m.kind==Kind::GGX) {
+                m.cubic ? ++cubic : ++full;
+                double loss=0;
+                for(int j=0;j<1024;++j) {
+                    double v=(j+.5)/1024, e=0;
+                    for(int k=7;k>=0;--k) e=e*(2*v-1)+m.coeff[k];
+                    check(e>0 && e<1,"GGX albedo");
+                    loss+=2*v*(1-e)/1024;
+                }
+                check(std::abs(loss*m.invLoss-1)<1e-5,"GGX compensation normalization");
+            }
+            check(cubic==1 && full==1,"GGX adaptive fallback");
+        }
         ShadowHistory history;
         history.frame=2;
         Ray segment{{0,0,0},{1,0,0},0,1};

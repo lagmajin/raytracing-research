@@ -6,6 +6,59 @@
 #include <unordered_map>
 
 namespace rt {
+#include "energy.inc"
+
+static double albedo(const Material& m,double v) {
+    double y=0;
+    for(int i=m.cubic?3:7;i>=0;--i) y=y*(2*v-1)+m.coeff[i];
+    return y;
+}
+
+static void prepareEnergy(Material& m,bool adaptive) {
+    double x=(m.alpha-.25)*64;
+    int j=std::min(47,int(x));
+    for(int k=0;k<4;++k)
+        for(int i=0;i<8;++i)
+            m.coeff[i]+=basis[k][i]*(weights[j][k]+(weights[j+1][k]-weights[j][k])*(x-j));
+    if(adaptive) {
+        // Interpolate at the four roots of T4, then round to binary16 spacing.
+        Material c=m;
+        c.coeff.fill(0);
+        for(int i=0;i<4;++i) {
+            double t=std::cos(pi*(i+.5)/4), y=albedo(m,.5*(t+1));
+            double b=2*t*t-1,d=4*t*t*t-3*t;
+            c.coeff[0]+=y*(.25-.5*b);
+            c.coeff[1]+=y*(.5*t-1.5*d);
+            c.coeff[2]+=y*b;
+            c.coeff[3]+=2*y*d;
+        }
+        for(double& a:c.coeff) if(a!=0) {
+            double step=std::ldexp(1.,std::max(-24,std::ilogb(a)-10));
+            a=step*std::nearbyint(a/step);
+        }
+        double error=0;
+        for(int i=0;i<=64;++i)
+            error=std::max(error,std::abs(albedo(m,i/64.)-albedo(c,i/64.)));
+        if(error<=.0025) { m=c; m.cubic=true; }
+    }
+    // 2 integral v E(v) dv, x=2v-1.
+    double avg=0;
+    for(int i=0;i<8;++i) avg+=m.coeff[i]/(i+1+(i%2));
+    m.invLoss=1/(1-avg);
+}
+
+static double ggxWeight(const Material& m,Vec n,Vec forward,Vec wi) {
+    double v=std::max(0.,-dot(n,forward)), l=std::max(0.,dot(n,wi));
+    Vec h=wi-forward;
+    double a=m.alpha*m.alpha;
+    auto g=[a](double t){return t+std::sqrt(a+(1-a)*t*t);};
+    double z=std::min(1.,(v+l)*(v+l)/std::max(1e-30,dot(h,h)));
+    double q=1-(1-a)*z;
+    double single=a/(q*q*g(v)*g(l));
+    if(!m.invLoss) return single;
+    return single+m.invLoss*(1-albedo(m,v))*(1-albedo(m,l));
+}
+
 void Box::add(Vec p) {
     lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
     hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
@@ -125,12 +178,17 @@ void Scene::load(const std::string& path) {
                 std::string name,kind; if(!(in>>name>>kind) || names.count(name)) throw std::runtime_error("invalid material name");
                 Material m;
                 if(kind=="diffuse") m.kind=Kind::Diffuse;
-                else if(kind=="ggx1") m.kind=Kind::GGX1;
+                else if(kind=="ggx1" || kind=="ggx" || kind=="ggxms" || kind=="ggxauto") m.kind=Kind::GGX;
                 else if(kind=="mirror") m.kind=Kind::Mirror;
                 else if(kind=="glass") m.kind=Kind::Glass;
                 else if(kind=="light") m.kind=Kind::Light;
                 else throw std::runtime_error("unknown material kind");
                 m.color=readVec(in);
+                if(m.kind==Kind::GGX && kind!="ggx1") {
+                    if(!(in>>m.alpha) || !(m.alpha>=.25 && m.alpha<=1))
+                        throw std::runtime_error("GGX alpha outside [.25,1]");
+                    if(kind!="ggx") prepareEnergy(m,kind=="ggxauto");
+                }
                 if(m.color.x<0 || m.color.y<0 || m.color.z<0 ||
                     (m.kind!=Kind::Light && maxcomp(m.color)>1)) throw std::runtime_error("invalid color");
                 if(m.kind==Kind::Glass && (!(in>>m.ior) || m.ior<=1 || !std::isfinite(m.ior))) throw std::runtime_error("invalid ior");
@@ -415,7 +473,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
     double remainingBudget=opt.directBudget;
     double previousPdf=0, etaScale=1; bool previousDelta=true;
     std::vector<double> lightScratch;
-    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,bool rough=false) {
+    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr) {
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
         int id=s.sampleLight(p,opt.lightSampling,rng.uniform(),selectionPdf,lightScratch,stats);
@@ -436,7 +494,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) : cs/pi;
             w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
-            if(rough) factor=factor/((1+std::max(0.,-dot(forward,n)))*(1+cs));
+            if(rough) factor=factor*ggxWeight(*rough,n,forward,wi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
             if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
                 double bound=maxcomp(beta*factor*s.materials[light.material].color)*(w/pl);
@@ -544,9 +602,9 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(depth==opt.maxDepth) break;
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
-        const bool rough=m.kind==Kind::GGX1;
+        const bool rough=m.kind==Kind::GGX;
         const bool cosine=m.kind==Kind::Diffuse || rough;
-        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough);
+        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr);
         Vec wi; previous=h.p; previousDelta=!cosine;
         if(cosine) {
             if(opt.probe && depth==1) {
@@ -557,7 +615,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             }
             wi=cosineSample(n,rng); previousPdf=std::max(0.0,dot(n,wi))/pi;
             beta=beta*m.color;
-            if(rough) beta=beta/((1+std::max(0.,-dot(ray.d,n)))*(1+std::max(0.,dot(wi,n))));
+            if(rough) beta=beta*ggxWeight(m,n,ray.d,wi);
         } else if(m.kind==Kind::Mirror) {
             wi=unit(ray.d-n*(2*dot(ray.d,n))); beta=beta*m.color;
         } else {

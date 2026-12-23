@@ -93,7 +93,7 @@ include(CTest)
 if(BUILD_TESTING)
   add_executable(rt_tests tests/rt_tests.cpp)
   target_link_libraries(rt_tests PRIVATE rtcore)
-  add_test(NAME rt_tests COMMAND rt_tests)
+  add_test(NAME rt_tests COMMAND rt_tests "${CMAKE_CURRENT_SOURCE_DIR}/scenes/rough.rt")
 endif()
 
 add_executable(rt_history src/history.cpp)
