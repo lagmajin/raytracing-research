@@ -49,6 +49,25 @@ inline uint cameraSobol(uint s,uint axis,uint key) {
     return result;
 }
 #include "path_directions.inc"
+// For s < 16 the first four direction numbers suffice. Preserve
+// dyadic cells by a digital shift, then jitter inside each cell.
+inline uint shiftCell(uint s,uint dim,uint key,uint word) {
+    uint salt=cameraHash(key^cameraHash(dim+173u));
+    return (((word^salt)>>28)<<19)|(cameraHash(salt+0x9e3779b9u*(s+1u))&0x7ffffu);
+}
+inline uint pathShift(uint s,uint dim,uint key) {
+    uint g=s^(s>>1), x=0;
+    for(uint j=0;j<4;j++) if((g&(1u<<j))!=0) x^=directions[dim][j];
+    return shiftCell(s,dim,key,x);
+}
+inline uint cameraShift(uint s,uint axis,uint key) {
+    uint g=s^(s>>1), x=0;
+    if(g&1u) x^=0x80000000u;
+    if(g&2u) x^=axis!=0 ? 0xc0000000u : 0x40000000u;
+    if(g&4u) x^=axis!=0 ? 0xa0000000u : 0x20000000u;
+    if(g&8u) x^=axis!=0 ? 0xf0000000u : 0x10000000u;
+    return shiftCell(s,28u+axis,key,x);
+}
 // Dimensions 2..29, seven per surface bounce. Nested flips through eight
 // input bits and an independent hashed suffix in each resulting interval.
 inline uint pathSobol(uint s,uint dim,uint key) {

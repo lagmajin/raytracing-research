@@ -26,7 +26,7 @@ cbuffer Params : register(b0) {
 };
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
-#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u|67108864u|0x78000000u),control.w)
+#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u|67108864u|0xf8000000u),control.w)
 #define lens float4(lens.xy,0,0)
 #define temporal uint4(0,0,0,0)
 #endif
@@ -131,8 +131,13 @@ float drawPath(inout uint rng,uint depth,uint slot,uint sampleId,uint key) {
     if(flags & 1048576u) useDim=depth==1;
     if(flags & 2097152u) useDim=depth==1 && slot<3;
     if(flags & 4194304u) useDim=depth==1 && slot==0;
-    [branch] if((flags & 32768u) && useDim)
-        u=(pathSobol(sampleId,(depth-1)*7+slot,key)+.5)/8388608.;
+    [branch] if((flags & 32768u) && useDim) {
+        uint dim=(depth-1)*7+slot;
+        uint bits;
+        [branch] if(flags & 0x80000000u) bits=pathShift(sampleId,dim,key);
+        else bits=pathSobol(sampleId,dim,key);
+        u=(bits+.5)/8388608.;
+    }
     return u;
 }
 float3 cosineSample(float3 n,float u,float w) {
@@ -474,7 +479,9 @@ void main(uint3 id : SV_DispatchThreadID) {
             rng=hash(initial ^ hash(s+1));
             float2 u;
             u.x=random(rng); u.y=random(rng);
-            if((control.z & 16384u) && pixelSpp<=8388608u)
+            [branch] if(control.z & 0x80000000u)
+                jitter=(float2(cameraShift(s,0,initial),cameraShift(s,1,initial))+.5)/8388608.;
+            else if((control.z & 16384u) && pixelSpp<=8388608u)
                 jitter=(float2(cameraSobol(s,0,initial),cameraSobol(s,1,initial))+.5)/8388608.;
             else if((control.z & 12288u) && side<=64 && side*side==pixelSpp) {
                 uint sharedAxis=control.z & 8192u;

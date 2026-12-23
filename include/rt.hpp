@@ -193,7 +193,7 @@ struct DirectionProbe {
 struct Options {
     int prefixDepth=0, prefixCount=0;
     bool terminalNee=false; int sobolSlots=28;
-    bool pathSobol=false; uint32_t sampleId=0, scramble=0;
+    bool digitShift=false, pathSobol=false; uint32_t sampleId=0, scramble=0;
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;

@@ -9,6 +9,15 @@ using namespace rt;
 using Timer=std::chrono::steady_clock;
 static void verify(bool ok) { if(!ok) throw std::runtime_error("Light tree consistency failure"); }
 int main() {
+    for(unsigned k=0;k<30;k++) for(unsigned n:{2u,4u,8u,16u}) {
+        bool used[16]{};
+        for(unsigned i=0;i<n;i++) {
+            auto x=k<28 ? camera2d::pathShift(i,k,31) : camera2d::cameraShift(i,k-28,31);
+            unsigned bin=x*n/(1u<<23);
+            verify(bin<n && !used[bin]);
+            used[bin]=true;
+        }
+    }
     for(unsigned k=0;k<28;k++) {
         bool used[256]{};
         for(unsigned i=0;i<256;i++) {
