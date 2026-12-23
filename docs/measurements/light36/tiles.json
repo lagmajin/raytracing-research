@@ -1,0 +1,1298 @@
+[
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1451,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021178306661536615,
+    "lower": 0.13697173564258244
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1451,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.02427320913851073,
+    "lower": 0.1573748179905954
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1451,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.022328904466743193,
+    "lower": 0.14366141691885803
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1549,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021548444500048388,
+    "lower": 0.13995926834658282
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1549,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024595015149568668,
+    "lower": 0.1616287691576343
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1549,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.022869158040229747,
+    "lower": 0.14902390743300958
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1613,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021361058398156746,
+    "lower": 0.1390547404376674
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1613,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024515786241746003,
+    "lower": 0.16327650594220247
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1613,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.022781627149196078,
+    "lower": 0.1497561958824658
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1741,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02130601530613391,
+    "lower": 0.13612484223737054
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1741,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.02436700205771124,
+    "lower": 0.15988406417613737
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1741,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.022653047411401724,
+    "lower": 0.1471162854937072
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1871,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021680179276071212,
+    "lower": 0.14261214455026014
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1871,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024566468560395925,
+    "lower": 0.16330378086784958
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1871,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02302631926295811,
+    "lower": 0.15154883930006463
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1999,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02128553753802851,
+    "lower": 0.13895531266959674
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1999,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024092849385372227,
+    "lower": 0.16000213196126017
+  },
+  {
+    "device": "cpu",
+    "tile": 1,
+    "seed": 1999,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.0224359923529401,
+    "lower": 0.14678269498652718
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1451,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021178306661536615,
+    "lower": 0.13697173564258244
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1451,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023349236496274947,
+    "lower": 0.15089564421809792
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1451,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020755446734473652,
+    "lower": 0.13460162372101311
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1549,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021548444500048388,
+    "lower": 0.13995926834658282
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1549,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023833387417202846,
+    "lower": 0.15534311704975198
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1549,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020796941574100242,
+    "lower": 0.1356662209375384
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1613,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021361058398156746,
+    "lower": 0.1390547404376674
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1613,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023510729053551102,
+    "lower": 0.1553766866355461
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1613,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02084812704002394,
+    "lower": 0.1339398135084617
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1741,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02130601530613391,
+    "lower": 0.13612484223737054
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1741,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.02362278055884986,
+    "lower": 0.15466886713585398
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1741,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02089911439378714,
+    "lower": 0.13636616003313512
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1871,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021680179276071212,
+    "lower": 0.14261214455026014
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1871,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023736490221694412,
+    "lower": 0.15662515147806935
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1871,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02093533173719457,
+    "lower": 0.1374310931003094
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1999,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02128553753802851,
+    "lower": 0.13895531266959674
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1999,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023036198338192388,
+    "lower": 0.15065161821985867
+  },
+  {
+    "device": "cpu",
+    "tile": 4,
+    "seed": 1999,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020684922000172717,
+    "lower": 0.13494373325296724
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1451,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021178306661536615,
+    "lower": 0.13697173564258244
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1451,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.024003268095710455,
+    "lower": 0.1547646523317261
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1451,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020543350444888437,
+    "lower": 0.13024430296947523
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1549,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021548444500048388,
+    "lower": 0.13995926834658282
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1549,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.02396578356386415,
+    "lower": 0.15326707455508126
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1549,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02118056344754708,
+    "lower": 0.1358964247451737
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1613,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021361058398156746,
+    "lower": 0.1390547404376674
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1613,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.023786925659905225,
+    "lower": 0.1529310113024704
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1613,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020874351120775566,
+    "lower": 0.13310883054183387
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1741,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02130601530613391,
+    "lower": 0.13612484223737054
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1741,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.024066250738317876,
+    "lower": 0.15661257715510768
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1741,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020823163950166694,
+    "lower": 0.13207338005544064
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1871,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021680179276071212,
+    "lower": 0.14261214455026014
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1871,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.023378864288203852,
+    "lower": 0.15070982376220246
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1871,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020953333468588558,
+    "lower": 0.13577331102031887
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1999,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02128553753802851,
+    "lower": 0.13895531266959674
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1999,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.023473643262963976,
+    "lower": 0.15217731310666444
+  },
+  {
+    "device": "cpu",
+    "tile": 8,
+    "seed": 1999,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020902123050371403,
+    "lower": 0.13423187412715307
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1451,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021178306661536615,
+    "lower": 0.13697173564258244
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1451,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.024110198591080812,
+    "lower": 0.1604067210610004
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1451,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02053341155046128,
+    "lower": 0.1266382071074348
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1549,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021548444500048388,
+    "lower": 0.13995926834658282
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1549,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.02437166726080669,
+    "lower": 0.16140699661772945
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1549,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.021296238731516186,
+    "lower": 0.13268470240927127
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1613,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021361058398156746,
+    "lower": 0.1390547404376674
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1613,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.02387601309854059,
+    "lower": 0.1598212609208555
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1613,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020787178596451034,
+    "lower": 0.12927491649026912
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1741,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02130601530613391,
+    "lower": 0.13612484223737054
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1741,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.023938821552867945,
+    "lower": 0.15987796185956302
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1741,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02065583879988942,
+    "lower": 0.12790499189892499
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1871,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021680179276071212,
+    "lower": 0.14261214455026014
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1871,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.023936179368008514,
+    "lower": 0.16052797876150862
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1871,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020941112954268596,
+    "lower": 0.131682674086002
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1999,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02128553753802851,
+    "lower": 0.13895531266959674
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1999,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.023800001193552626,
+    "lower": 0.15850285739412137
+  },
+  {
+    "device": "cpu",
+    "tile": 16,
+    "seed": 1999,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020861824208178746,
+    "lower": 0.12974923505838454
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1451,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02124530576613891,
+    "lower": 0.13772043024145184
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1451,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024287046714680037,
+    "lower": 0.15789723505190137
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1451,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.022323232601797607,
+    "lower": 0.14364017765054343
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1549,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021582445901543235,
+    "lower": 0.14039662203207554
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1549,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024526089124122328,
+    "lower": 0.1614107981557351
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1549,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02278710389061573,
+    "lower": 0.148220642436988
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1613,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021386873365203323,
+    "lower": 0.1391245689218684
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1613,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024557968607094853,
+    "lower": 0.16359482085205782
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1613,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02286442236405706,
+    "lower": 0.15041402222811423
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1741,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021299275651537428,
+    "lower": 0.1361898490433668
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1741,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.02433292137898877,
+    "lower": 0.15989889487621897
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1741,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02253635289549906,
+    "lower": 0.14598942738203213
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1871,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021709849536206034,
+    "lower": 0.14282427602761252
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1871,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024661838546094335,
+    "lower": 0.16408155082412673
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1871,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.023110024722306482,
+    "lower": 0.15187034199315763
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1999,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021337194510777154,
+    "lower": 0.13950863540541247
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1999,
+    "mode": "adaptive",
+    "spp": 7.9990234375,
+    "full": 0.024073905356075564,
+    "lower": 0.1601123063794492
+  },
+  {
+    "device": "gpu",
+    "tile": 1,
+    "seed": 1999,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02241685555792501,
+    "lower": 0.14678169446225853
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1451,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02124530576613891,
+    "lower": 0.13772043024145184
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1451,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023425686724366665,
+    "lower": 0.15116571959737504
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1451,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020777927529921462,
+    "lower": 0.134893216427308
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1549,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021582445901543235,
+    "lower": 0.14039662203207554
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1549,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023881213636953093,
+    "lower": 0.15586628194317143
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1549,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020834504227801417,
+    "lower": 0.13614188008154063
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1613,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021386873365203323,
+    "lower": 0.1391245689218684
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1613,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023475905974125785,
+    "lower": 0.15372455339810512
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1613,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020891206941678085,
+    "lower": 0.13416656725860385
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1741,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021299275651537428,
+    "lower": 0.1361898490433668
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1741,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023611476530783992,
+    "lower": 0.1552783920855177
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1741,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020867044827890844,
+    "lower": 0.1361895480676195
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1871,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021709849536206034,
+    "lower": 0.14282427602761252
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1871,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.023541179404195228,
+    "lower": 0.15507063111910618
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1871,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020980011787295676,
+    "lower": 0.13772051386440393
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1999,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021337194510777154,
+    "lower": 0.13950863540541247
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1999,
+    "mode": "adaptive",
+    "spp": 7.984375,
+    "full": 0.02307482537582715,
+    "lower": 0.15097373197338632
+  },
+  {
+    "device": "gpu",
+    "tile": 4,
+    "seed": 1999,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02069214151464192,
+    "lower": 0.13502839019016977
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1451,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02124530576613891,
+    "lower": 0.13772043024145184
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1451,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.024035803043039296,
+    "lower": 0.15513469290289783
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1451,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02061575920728486,
+    "lower": 0.13100340355577803
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1549,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021582445901543235,
+    "lower": 0.14039662203207554
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1549,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.023953337237766173,
+    "lower": 0.15345847074215951
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1549,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02120218637759276,
+    "lower": 0.1361926486548708
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1613,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021386873365203323,
+    "lower": 0.1391245689218684
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1613,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.02385112952126429,
+    "lower": 0.15325082703987225
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1613,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020931652595285826,
+    "lower": 0.13347987348861934
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1741,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021299275651537428,
+    "lower": 0.1361898490433668
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1741,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.024117165291425473,
+    "lower": 0.15707154410277976
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1741,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020839833411956638,
+    "lower": 0.13238213658666434
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1871,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021709849536206034,
+    "lower": 0.14282427602761252
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1871,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.02338868544337918,
+    "lower": 0.15071604705034142
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1871,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020997188857042225,
+    "lower": 0.13613927015152164
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1999,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021337194510777154,
+    "lower": 0.13950863540541247
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1999,
+    "mode": "adaptive",
+    "spp": 7.9375,
+    "full": 0.023597891877840803,
+    "lower": 0.15336793546815974
+  },
+  {
+    "device": "gpu",
+    "tile": 8,
+    "seed": 1999,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020936512582938962,
+    "lower": 0.13462238079413372
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1451,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.02124530576613891,
+    "lower": 0.13772043024145184
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1451,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.024154426977977927,
+    "lower": 0.16082281811691115
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1451,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020598432154847444,
+    "lower": 0.127376976315093
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1549,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021582445901543235,
+    "lower": 0.14039662203207554
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1549,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.024377969477834365,
+    "lower": 0.1618393448661094
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1549,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.02129208271443978,
+    "lower": 0.13293230160077582
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1613,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021386873365203323,
+    "lower": 0.1391245689218684
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1613,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.023932124255413224,
+    "lower": 0.16026012181407295
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1613,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020853536038622517,
+    "lower": 0.12971769978849781
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1741,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021299275651537428,
+    "lower": 0.1361898490433668
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1741,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.024002604257711866,
+    "lower": 0.1604553039088785
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1741,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020672109181567016,
+    "lower": 0.12821986081128176
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1871,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021709849536206034,
+    "lower": 0.14282427602761252
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1871,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.02400420105950446,
+    "lower": 0.16105888521324854
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1871,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020976319353714735,
+    "lower": 0.13204674306734643
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1999,
+    "mode": "uniform",
+    "spp": 8,
+    "full": 0.021337194510777154,
+    "lower": 0.13950863540541247
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1999,
+    "mode": "adaptive",
+    "spp": 7.75,
+    "full": 0.023858639314465174,
+    "lower": 0.15905932924879346
+  },
+  {
+    "device": "gpu",
+    "tile": 16,
+    "seed": 1999,
+    "mode": "gated",
+    "spp": 8,
+    "full": 0.020911767676291444,
+    "lower": 0.1303083547622293
+  }
+]
