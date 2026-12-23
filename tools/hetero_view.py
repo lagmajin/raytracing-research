@@ -1,14 +1,20 @@
 """Standalone numerical viewer for the two rendered linear RGB arrays."""
+import argparse
 import base64
 import json
 from pathlib import Path
 import numpy as np
 from reference import read_pfm
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--gpu", action="store_true")
+gpu = parser.parse_args().gpu
 root = Path("out/hetero")
 data = {}
 for label, name in [("雲", "cloud"), ("霧", "dense")]:
     img, a, b = [read_pfm(root/f"{name}-{s}.pfm") for s in (256, 6123, 7432)]
+    if gpu:
+        img = read_pfm(root/f"dxr-{name}-517-1.pfm")
     data[label] = [base64.b64encode(x.astype("<f4").tobytes()).decode() for x in (img, (a+b)/2)]
 html = """<!doctype html><html lang=ja><meta charset=utf-8>
 <title>不均質媒質の比較</title>
@@ -41,4 +47,6 @@ for(const [key,pair] of Object.entries(data)){
  }
 }
 </script></html>"""
-(root/"comparison.html").write_text(html.replace("DATASET", json.dumps(data)), encoding="utf8")
+if gpu:
+    html = html.replace("CPU", "DXR")
+(root/("gpu-comparison.html" if gpu else "comparison.html")).write_text(html.replace("DATASET", json.dumps(data)), encoding="utf8")

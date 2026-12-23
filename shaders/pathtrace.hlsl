@@ -80,7 +80,7 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
         h.n=normalize(cross(quad.u,quad.v)); h.material=quad.material; h.quadIndex=qi;
     } else {
         Sphere s=spheres[i];
-        h.n=(o+d*h.t-s.p)/s.radius; h.material=s.material; h.quadIndex=0xffffffffu;
+        h.n=(q.CommittedObjectRayOrigin()+q.CommittedObjectRayDirection()*h.t-s.p)/s.radius; h.material=s.material; h.quadIndex=0xffffffffu;
     }
     return h;
 }
@@ -107,6 +107,9 @@ float fresnel(float ci,float ei,float et) {
     float rs=(ei*ci-et*ct)/(ei*ci+et*ct), rp=(et*ci-ei*ct)/(et*ci+ei*ct);
     return (rs*rs+rp*rp)*0.5;
 }
+#ifdef RT_VOLUME
+#include "medium_grid.hlsli"
+#endif
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng) {
     float remaining=lens.z;
     float3 result=0, beta=1, previous=0;
@@ -114,6 +117,23 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     bool delta=true;
     for(uint depth=1;depth<=dimensions.w;++depth) {
         Hit h=intersect(o,d,1e-6,1e30,false);
+#ifdef RT_VOLUME
+        float limit=h.found ? h.t : 1e30, collision;
+        float target=-log(max(1-random(rng),2.98023224e-8))/volume[6];
+        walkGrid(o,d,limit,target,collision);
+        if(collision<limit) {
+            if(depth==dimensions.w || volume[7]==0) break;
+            float3 pointInFog=o+d*collision;
+            beta*=volume[7];
+            result+=beta*volumeDirect(pointInFog,d,rng,counts);
+            float3 scattered=scatterHG(d,rng);
+            previous=pointInFog;
+            previousPdf=hg(dot(d,scattered));
+            delta=false;
+            o=pointInFog; d=scattered; ++counts.w;
+            continue;
+        }
+#endif
         if(!h.found) break;
         float3 p=o+d*h.t;
 #ifdef RT_SER
@@ -181,7 +201,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                 if(control.z & 8u) {
                                     bins[groups[li]]+=unitValue/qKeep;
                                     result+=unitValue*(intensity[li]/qKeep);
-                                } else result+=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w/qKeep;
+                                } else {
+                                    float3 c=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w/qKeep;
+#ifdef RT_VOLUME
+                                    c*=attenuation(so,sd/dist,dist-2e-5);
+#endif
+                                    result+=c;
+                                }
                             }
                         }
                     }

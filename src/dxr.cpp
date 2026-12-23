@@ -137,9 +137,10 @@ struct Device {
 };
 #ifdef RT_AGILITY_PREVIEW
 #include "dxr2_cluster.hpp"
+#include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen) {
-    const char* path = RT_DXR_SHADER_PATH;
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume) {
+    const char* path = volume ? RT_VOLUME_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
     if (clustered) path = RT_CLUSTER_SHADER_PATH;
@@ -155,16 +156,17 @@ static std::vector<char> readShader(bool clustered,bool raygen) {
 }
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--clustered | --prefer-clustered]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--ptlas] [--density-grid raw33f] [--grid-flat] [--clustered | --prefer-clustered]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
-        if(scene.medium.enabled) throw std::runtime_error("DXR backend does not support media yet");
+        std::string grid; bool flat=false;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy;
         float tau=0;
         float budget=0,roulette=0;
         double bound=0; bool eager=false, collect=true, wave=false;
+        bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
         bool requireClusters=false, preferClusters=false;
         for(int i=6;i<argc;++i) {
@@ -183,6 +185,10 @@ int main(int argc,char** argv) {
             else if(arg=="--wave-stats") wave=true;
             else if(arg=="--ser") ser=raygen=true;
             else if(arg=="--raygen") raygen=true;
+            else if(arg=="--density-grid" && i+1<argc) grid=argv[++i];
+            else if(arg=="--grid-flat") flat=true;
+            else if(arg=="--ptlas") ptlas=true;
+            else if(arg=="--move-spheres" && i+1<argc) { move=true; shift=std::stof(argv[++i]); }
             else if(arg=="--clustered") requireClusters=true;
             else if(arg=="--prefer-clustered") preferClusters=true;
             else throw std::runtime_error("Unknown option: "+arg);
@@ -199,7 +205,7 @@ int main(int argc,char** argv) {
         HRESULT enable = D3D12EnableExperimentalFeatures(2, features, nullptr, nullptr);
         if (FAILED(enable) && requireClusters) check(enable, "Enable DXR preview");
 #else
-        if (requireClusters) throw std::runtime_error("Use rt_dxr_agility for DXR 2.0");
+        if (requireClusters || ptlas) throw std::runtime_error("Use rt_dxr_agility for DXR 2.0");
 #endif
         Device d;
         bool clustered=false;
@@ -209,10 +215,39 @@ int main(int argc,char** argv) {
             if (!clustered && requireClusters) throw std::runtime_error("DXR 2.0 CLAS/PTLAS not supported by the selected adapter and driver");
             if (!clustered) std::cerr << "DXR 2.0 unavailable; using traditional BLAS/TLAS\n";
         }
+        if(ptlas && (FAILED(enable) || !supportsClusters(d.device.Get())))
+            throw std::runtime_error("PTLAS not supported");
         ClusterBuildStats clusterStats;
 #else
         if (preferClusters) std::cerr << "DXR 2.0 unavailable; using traditional BLAS/TLAS\n";
 #endif
+        const auto& med=scene.medium;
+        ComPtr<ID3D12Resource> gridBuf;
+        if(med.enabled || !grid.empty() || flat) {
+            if(!med.enabled || grid.empty() || med.extinction()<=0 || clustered || raygen ||
+               !sequence.empty() || rr || bound || roulette || budget || eager)
+                throw std::runtime_error("Grid needs medium, positive extinction and inline default transport");
+            auto& rho=scene.medium.density;
+            rho.resize(33*33*33);
+            std::ifstream file(grid,std::ios::binary);
+            if(!file.read(reinterpret_cast<char*>(rho.data()),rho.size()*sizeof(float)) || file.peek()!=EOF)
+                throw std::runtime_error("expected 33^3 float32 density nodes");
+            scene.medium.buildGrid(!flat);
+            std::vector<float> values={float(med.lo.x),float(med.lo.y),float(med.lo.z),
+                float(med.hi.x),float(med.hi.y),float(med.hi.z),float(med.extinction()),
+                float(med.scattering/med.extinction()),float(med.g),flat?0.f:1.f};
+            values.insert(values.end(),rho.begin(),rho.end());
+            for(const auto& level:med.occupied) values.insert(values.end(),level.begin(),level.end());
+            gridBuf=d.buffer(values.size()*sizeof(float),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+            auto staging=d.upload(values);
+            d.list->CopyResource(gridBuf.Get(),staging.Get());
+            D3D12_RESOURCE_BARRIER transfer{};
+            transfer.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            transfer.Transition.pResource=gridBuf.Get();
+            transfer.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+            transfer.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            d.list->ResourceBarrier(1,&transfer);
+        }
         std::vector<GMaterial> mats; std::vector<GQuad> quads; std::vector<GSphere> spheres;
         std::vector<uint32_t> lights; std::vector<float> vertices;
         std::vector<D3D12_RAYTRACING_AABB> boxes;
@@ -239,7 +274,7 @@ int main(int argc,char** argv) {
         }
 #ifdef RT_AGILITY_PREVIEW
         if (clustered && quads.empty()) {
-            if (requireClusters) throw std::runtime_error("DXR 2.0 clustering requires at least one triangle or quad");
+            if (requireClusters || ptlas) throw std::runtime_error("DXR 2.0 clustering requires at least one triangle or quad");
             clustered = false;
             std::cerr << "No triangles to cluster; using traditional BLAS/TLAS\n";
         }
@@ -249,10 +284,10 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Sequence needs four lights, 4 spp, no direct bound or eager mode");
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(lights);
         std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances;
-        D3D12_QUERY_HEAP_DESC asQh{}; asQh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; asQh.Count=2;
+        D3D12_QUERY_HEAP_DESC asQh{}; asQh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; asQh.Count=3;
         ComPtr<ID3D12QueryHeap> asQuery;
         check(d.device->CreateQueryHeap(&asQh,IID_PPV_ARGS(&asQuery)),"Create AS timestamp heap");
-        auto asTicks=d.buffer(16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto asTicks=d.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
         auto addInstance=[&](ComPtr<ID3D12Resource> as,UINT id) {
             D3D12_RAYTRACING_INSTANCE_DESC inst{};
@@ -296,11 +331,26 @@ int main(int argc,char** argv) {
         ti.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; ti.NumDescs=UINT(instances.size());
         ti.InstanceDescs=ib->GetGPUVirtualAddress();
         ti.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
-        auto tlas=d.buildAS(ti);
+        if((move || ptlas) && (instances.size()!=2 || !std::isfinite(shift)))
+            throw std::runtime_error("Expected surfaces and spheres with finite translation");
+        auto top=[&](ComPtr<ID3D12Resource> previous) {
+#ifdef RT_AGILITY_PREVIEW
+            if(ptlas) return partitioned(d,instances,previous);
+#endif
+            return d.buildAS(ti);
+        };
+        auto tlas=top({});
         d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
-        d.list->ResolveQueryData(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,asTicks.Get(),0);
+        if(move) {
+            instances[1].Transform[0][3]=shift;
+            if(!ptlas) ti.InstanceDescs=d.upload(instances)->GetGPUVirtualAddress();
+            tlas=top(tlas);
+        }
+        d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
+        d.list->ResolveQueryData(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,asTicks.Get(),0);
 
-        D3D12_ROOT_PARAMETER root[8]{};
+        D3D12_ROOT_PARAMETER root[9]{};
+        root[8].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[8].Descriptor.ShaderRegister=5;
         for(UINT i=0;i<5;++i) {
             root[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[i].Descriptor.ShaderRegister=i;
             root[i].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
@@ -309,7 +359,7 @@ int main(int argc,char** argv) {
         root[6].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[6].Descriptor.ShaderRegister=1;
         root[7].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         root[7].Constants.ShaderRegister=0; root[7].Constants.Num32BitValues=sizeof(Params)/4;
-        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=8; rs.pParameters=root;
+        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=med.enabled ? 9 : 8; rs.pParameters=root;
         ComPtr<ID3DBlob> signature,error;
         HRESULT hr=D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&signature,&error);
         if(FAILED(hr) && error) throw std::runtime_error(static_cast<const char*>(error->GetBufferPointer()));
@@ -331,7 +381,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Use rt_dxr_agility for DXR 1.2");
 #endif
         }
-        auto shader=readShader(clustered,raygen); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=readShader(clustered,raygen,scene.medium.enabled); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         ComPtr<ID3D12PipelineState> pipeline;
         ComPtr<ID3D12StateObject> state;
@@ -366,10 +416,10 @@ int main(int argc,char** argv) {
         auto output=d.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto readback=d.buffer(imageBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-        auto counter=d.buffer(20,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto counterRead=d.buffer(20,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-        uint32_t zero[5]{}; auto counterInit=d.upload(zero,sizeof(zero));
-        d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,20);
+        auto counter=d.buffer(24,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto counterRead=d.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        uint32_t zero[6]{}; auto counterInit=d.upload(zero,sizeof(zero));
+        d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,sizeof(zero));
         D3D12_RESOURCE_BARRIER counterBarrier{}; counterBarrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         counterBarrier.Transition.pResource=counter.Get(); counterBarrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
@@ -393,6 +443,7 @@ int main(int argc,char** argv) {
         d.list->SetComputeRootSignature(rootSig.Get());
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
+        if(med.enabled) d.list->SetComputeRootShaderResourceView(8,gridBuf->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
         std::ifstream levels;
@@ -475,13 +526,16 @@ int main(int argc,char** argv) {
         check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
-        check(asTicks->Map(0,&tickRange,&ptr),"Map AS timestamps");
+        D3D12_RANGE asRange{0,24};
+        check(asTicks->Map(0,&asRange,&ptr),"Map AS timestamps");
         auto ats=static_cast<const uint64_t*>(ptr);
         double asMs=1000.0*double(ats[1]-ats[0])/double(frequency);
+        double updateMs=1000.0*double(ats[2]-ats[1])/double(frequency);
         asTicks->Unmap(0,nullptr);
-        D3D12_RANGE counterRange{0,20};
+        D3D12_RANGE counterRange{0,24};
         check(counterRead->Map(0,&counterRange,&ptr),"Map counters");
-        uint32_t counts[5]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
+        uint32_t counts[6]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
+        if(counts[5]) throw std::runtime_error("volume cell traversal failed");
         float maxBound; std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
         D3D12_RANGE range{0,SIZE_T(imageBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
@@ -495,8 +549,11 @@ int main(int argc,char** argv) {
         }
         readback->Unmap(0,nullptr);
         std::ofstream stats(std::string(argv[2])+".json");
-        stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
+        stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
+             <<", \"grid\": "<<(med.enabled?"true":"false")<<", \"grid_skip\": "<<(med.enabled && !flat?"true":"false")
+             <<", \"ptlas\": "<<(ptlas?"true":"false")<<", \"sphere_dx\": "<<shift
+             <<", \"gpu_update_ms\": "<<(move?updateMs:0)
              <<", \"sequence_repeats\": "<<repeats<<", \"ranks\": ["<<ranks.str()<<"], \"prior_paths\": ["<<priors.str()<<"]"
              <<", \"history_reserved_bytes\": "<<uint64_t(capacity)*scene.width*scene.height*16
              <<", \"rr_depth\": "<<rr<<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"gpu_as_build_ms\": "<<asMs

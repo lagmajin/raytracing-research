@@ -7,9 +7,9 @@ DXR 2.0 の CLAS と PTLAS は、SDK の導入に加えてアダプターとド�
 
 - `rt_dxr_caps` は app-local の D3D12Core を読み込み、実験機能の有効化、DXR Tier、`OptionsRaytracing2` を確認する。
 - `rt_dxr_agility` は従来の BLAS/TLAS と、三角形から CLAS を作り Cluster BLAS にまとめる経路を持つ。球は従来の手続き的交差を使う。
-- クラスタ経路は最大 42 面を入力順にまとめる。空間的なクラスタ最適化、テンプレート再利用、PTLAS は未実装。
+- クラスタ経路は最大 42 面を入力順にまとめる。空間的なクラスタ最適化、テンプレート再利用は未実装。
 - `--clustered` は非対応時に失敗する。 `--prefer-clustered` は非対応時に従来経路を選ぶ。既定は従来経路。
-- CLAS は RTX 4070 Ti で実行済み。PTLAS は未実装。
+- CLAS は RTX 4070 Ti で実行済み。PTLAS も 2 パーティションで初期構築と部分更新を実行済み。
 
 ## 再現手順
 
@@ -62,7 +62,7 @@ GPU タイムスタンプは AS 構築と dispatch を別々に記録する。�
 
 ## 621.47 での実測
 
-RTX 4070 Ti、Agility SDK 722 で Options5 は Tier 1.2、OptionsRaytracing2 は ClustersAndPTLASSupported=1。従来 AS へのフォールバックを許さない --clustered の実行に成功。PTLAS の実行は未検証。上記 validate_agility.py で 64×64、深度 8、256 spp、Mitsuba 1024 spp の比較を再実行した。
+RTX 4070 Ti、Agility SDK 722 で Options5 は Tier 1.2、OptionsRaytracing2 は ClustersAndPTLASSupported=1。従来 AS へのフォールバックを許さない --clustered の実行に成功。PTLAS の別試験は後述。上記 validate_agility.py で 64×64、深度 8、256 spp、Mitsuba 1024 spp の比較を再実行した。
 
 |場面|CLAS と従来経路の MSE|CLAS と Mitsuba の相対 RMSE|
 |---|---:|---:|
@@ -79,3 +79,33 @@ RTX 4070 Ti、Agility SDK 722 で Options5 は Tier 1.2、OptionsRaytracing2 は
 - [DXR Functional Spec Part 2](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing2.html)
 - [HLSL のクラスタ形状仕様](https://microsoft.github.io/hlsl-specs/proposals/0045-clustered-geometry/)
 - [Microsoft の Clustered Geometry サンプル](https://github.com/microsoft/DirectX-Graphics-Samples/tree/master/Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingClusteredGeometry)
+
+## 大規模 CLAS
+
+RTX 4070 Ti、621.47、Agility SDK 722。Cornell の壁 5 面だけを均等分割し、光源と球はそのままにした。表面と放射分布が同じなので未分割の Mitsuba 4096 spp 参照 2 枚を共用。64×64、64 spp、深度 8、seed 801–807。各組で実行順をシャッフルした。時間は GPU タイムスタンプの中央値で、AS は BLAS と TLAS の構築を含む。合計は各試行で加算してから中央値を取った。CPU のジオメトリ準備・転送を含まない。
+
+|三角形|クラスタ|AS ms 従来 → CLAS|描画 ms 従来 → CLAS|合計 ms 従来 → CLAS|
+|---:|---:|---:|---:|---:|
+|2562|31|.269 → .306|2.079 → 2.619|2.355 → 2.934|
+|40962|488|.516 → 1.873|3.045 → 3.720|3.715 → 5.593|
+|163842|1951|11.960 → 23.100|4.097 → 10.116|15.338 → 34.808|
+
+最大規模の合計は従来 3.820–60.138 ms、CLAS 6.280–37.303 ms。先行ビルドでの同じ比較の中央値は 5.018 → 7.413 ms で、測定間の変動も大きい。全条件で中央値が増えたが、一定の倍率で遅くなるとは言えない。最大規模で CLAS 確保量 8241024 バイト、Cluster BLAS 323840 バイト。今回の実装は静的な平面を入力順でクラスタ化し、毎回全構築する。頂点共有、空間的な再配置、変形時の部分再利用の利益は測っていない。
+
+全 21 組で従来との差は線形 RGB の RMSE で最大 6.33e−9。各規模・方式の独立参照補正 MSE は約 .004675。[全測定値](measurements/large-clas.json)。既存の独立参照 2 枚を用意して python tools/bench_large_clas.py で実行する。
+
+## 動的シーンの PTLAS
+
+[Microsoft の PTLAS 仕様](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing2.html) に沿って、静的な面と球群を別の BLAS・パーティションに置いた。初回は WRITE_INSTANCE で両方を書き込み、更新時は同じ PTLAS をソースと宛先にして、変換が変わった球群 1 件だけを書き込む。球の法線は物体空間のレイから求める。比較側は同じ BLAS を維持し TLAS を作り直す。各試行は初期構築と 1 回の更新、その後の描画。長期の更新劣化は未評価。
+
+球群の x 移動量 −.125、.0625、.125、各 3 シード。GPU 256 spp、深度 8、64²。Mitsuba は各位置で球の座標を直接変更し 2048 spp。以下は 9 試行の中央値。初期は BLAS を含み、更新は最上位構造の処理とバリアのみ。描画時間の差から更新の利益を推定しない。
+
+|方式|初期 ms|更新 µs|描画 ms|対 Mitsuba 相対 RMSE|
+|---|---:|---:|---:|---:|
+|TLAS 全再構築|.169|20.48|7.921|2.74%|
+|PTLAS 部分更新|.224|75.78|7.400|2.74%|
+|CLAS ＋ PTLAS|.217|77.82|7.090|2.74%|
+
+PTLAS 単独は全再構築と 9 組すべて画素値一致。併用時の同じ比較は最大相対 RMSE 3.36e−9。今回の 2 インスタンスでは更新時間が約 3.7 倍になった。多数のインスタンスやパーティションに対する損益分岐点は未確定。
+
+[全測定値](measurements/ptlas.json)。python tools/bench_ptlas.py で再現する。rt_dxr_agility に --move-spheres 0.125 を指定すると全再構築、--ptlas の追加で部分更新、さらに --clustered を追加すると CLAS 併用。いずれも対応機能がない場合は明示指定を失敗させる。
