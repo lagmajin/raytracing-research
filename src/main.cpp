@@ -17,11 +17,11 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--edge-pilot 4|8] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
-        int workers=1;
+        int workers=1,edgePilot=0;
         int sahBins=16; bool skipCustom=false;
         int gridFactor=1; bool gridFit=false;
         std::string budgetPath;
@@ -87,6 +87,10 @@ int main(int argc,char** argv) {
             else if(a=="--bvh8") eight=true;
             else if(a=="--avx2") eight=avx=true;
 #ifndef RT_REPLAY
+            else if(a=="--edge-pilot" && i+1<argc) {
+                edgePilot=std::stoi(argv[++i]);
+                if(edgePilot!=4 && edgePilot!=8) throw std::runtime_error("Expected 4 or 8 neighbors");
+            }
             else if(a=="--workers" && i+1<argc) {
                 workers=std::stoi(argv[++i]);
                 if(workers<1 || workers>128) throw std::runtime_error("expected 1..128 workers");
@@ -252,6 +256,15 @@ int main(int argc,char** argv) {
            !opt.pathSobol || spp%2 || opt.directBound || opt.directBudget ||
            std::any_of(budget.begin(),budget.end(),[](auto n){return n%2;})))
             throw std::runtime_error("prefix requires even path Sobol counts and depth 1..3 below max");
+        if(edgePilot && (camera!=2 || emitterCV || opt.prefixDepth || opt.directBound ||
+                         opt.directBudget || rounds || paired || opt.shadowRoulette>0))
+            throw std::runtime_error("Edge pilot needs plain camera strata");
+#ifdef RT_WITH_EMBREE
+        if(edgePilot && shadowRow) throw std::runtime_error("Edge pilot cannot queue shadow rows");
+#endif
+#ifdef RT_REPLAY
+        if(edgePilot) throw std::runtime_error("Edge pilot not supported for capture replay");
+#endif
         EmitterControls controls;
         auto cvStart=clock::now();
         if(emitterCV) controls.build(scene,guardCV,guardBvh,false,guardFraction);
@@ -275,6 +288,17 @@ int main(int argc,char** argv) {
         struct alignas(64) Result { Stats counters; double bound=0; };
         std::vector<Result> results(workers);
         std::atomic<int> nextRow{0};
+        std::vector<Vec> preview(edgePilot ? pixels.size() : 0);
+        bool pilot=false;
+        auto homogeneous=[&](size_t i) {
+            auto same=[&](size_t j) {
+                Vec d=preview[i]-preview[j];
+                return std::abs(d.x)<1e-5 && std::abs(d.y)<1e-5 && std::abs(d.z)<1e-5;
+            };
+            size_t w=scene.width;
+            return same(i-1) && same(i+1) && same(i-w) && same(i+w) &&
+                   (edgePilot==4 || (same(i-w-1) && same(i-w+1) && same(i+w-1) && same(i+w+1)));
+        };
         auto poolStart=clock::now();
         auto renderRows=[&](int worker,Options opt) {
             Stats stats;
@@ -295,6 +319,11 @@ int main(int argc,char** argv) {
 #ifdef RT_WITH_EMBREE
                 if(shadowRow) pending.sink=&rowLight[x];
 #endif
+                if(edgePilot && !pilot && x>0 && y>0 && x+1<scene.width &&
+                   y+1<scene.height && homogeneous(index)) {
+                    pixels[index]=preview[index];
+                    continue;
+                }
                 // An independent deterministic stream per pixel keeps comparisons aligned.
                 Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
                 std::optional<Rng> shadowRng;
@@ -303,7 +332,7 @@ int main(int argc,char** argv) {
                 auto cv=controls.at(index);
                 int covered=0;
                 Vec sum{}; double boundBefore=stats.omittedBound;
-                const int pixelSpp=budget.empty()?spp:budget[index];
+                const int pixelSpp=pilot ? 1 : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
                 double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
                 for(int k=0;k<pixelSpp;++k) {
@@ -327,6 +356,7 @@ int main(int argc,char** argv) {
                         else { dx=u; dy=v; }
                     } else if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
                     else { dx=rng.uniform(); dy=rng.uniform(); }
+                    if(pilot) dx=dy=.5;
                     if(cv) covered+=cv->contains(dx,dy);
                     Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
 #ifdef RT_WITH_EMBREE
@@ -355,6 +385,7 @@ int main(int argc,char** argv) {
                     pending.sum={};
                 }
 #endif
+                if(pilot) { preview[index]=sum; continue; }
                 pixels[index]=sum/double(pixelSpp);
                 if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
 #ifdef RT_WITH_EMBREE
@@ -374,14 +405,22 @@ int main(int argc,char** argv) {
         };
         FrameWorkers pool(workers,[&](int id){ renderRows(id,opt); });
         double workerSetup=ms(poolStart,clock::now());
-        auto draw=[&]() {
+        auto runPass=[&]() {
             nextRow.store(0,std::memory_order_relaxed);
             pool.draw();
-            stats={}; maxPixelBound=0;
             for(const auto& result:results) {
                 stats.accumulate(result.counters);
                 maxPixelBound=std::max(maxPixelBound,result.bound);
             }
+        };
+        auto draw=[&]() {
+            stats={}; maxPixelBound=0;
+            if(edgePilot) {
+                pilot=true;
+                runPass();
+                pilot=false;
+            }
+            runPass();
         };
         auto verify=[&](const auto& reference) {
             for(size_t i=0;i<pixels.size();i++) {
@@ -462,7 +501,7 @@ int main(int argc,char** argv) {
             <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<scene.medium.emptyBricks
             <<", \"grid_cells\": "<<stats.gridCells<<", \"grid_jumps\": "<<stats.gridJumps
             <<", \"antithetic_camera\": "<<(paired?"true":"false")
-            <<", \"variable_spp\": "<<(!budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
+            <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
