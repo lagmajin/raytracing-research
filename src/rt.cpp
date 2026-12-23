@@ -380,6 +380,23 @@ double guideSurvivalProbability(double importance,double target) {
     constexpr double range=4294967296.0;
     return std::ceil(q*range)/range;
 }
+bool ShadowHistory::lookup(const Ray& r,const Entry& old) const {
+    if(frame<2 || old.frame!=frame-1 || r.lo!=old.ray.lo || r.hi!=old.ray.hi ||
+       !std::isfinite(r.lo) || !std::isfinite(r.hi) || r.hi<r.lo) return false;
+    bool separate=false;
+    for(int i=0;i<3;++i) {
+        if(r.o[i]!=old.ray.o[i] || r.d[i]!=old.ray.d[i] ||
+           !std::isfinite(changed.lo[i]) || !std::isfinite(changed.hi[i]) ||
+           changed.lo[i]>changed.hi[i]) return false;
+        // Enclose the entire segment with outward-rounded endpoints.
+        double a=std::fma(r.d[i],r.lo,r.o[i]), b=std::fma(r.d[i],r.hi,r.o[i]);
+        if(!std::isfinite(a) || !std::isfinite(b)) return false;
+        separate |= std::nextafter(std::max(a,b),INFINITY)<changed.lo[i] ||
+                    std::nextafter(std::min(a,b),-INFINITY)>changed.hi[i];
+    }
+    return separate;
+}
+
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng) {
     if(opt.shadowRoulette>0 && !shadowRng)
         throw std::invalid_argument("shadow roulette requires a separate random stream");
@@ -388,7 +405,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
     double remainingBudget=opt.directBudget;
     double previousPdf=0, etaScale=1; bool previousDelta=true;
     std::vector<double> lightScratch;
-    auto direct=[&](Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase) {
+    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase) {
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
         int id=s.sampleLight(p,opt.lightSampling,rng.uniform(),selectionPdf,lightScratch,stats);
@@ -435,8 +452,20 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         double distance=length(segment);
         if(distance<=2e-5) return;
         Ray shadow{origin,segment/distance,1e-6,distance-2e-5};
-        Hit sh; ++stats.shadow;
-        bool visible=!s.intersect(shadow,sh,stats,opt.brute,true);
+        auto cast=[&]() {
+            Hit sh; ++stats.shadow;
+            return !s.intersect(shadow,sh,stats,opt.brute,true);
+        };
+        bool visible;
+        if(auto* cache=opt.history; cache && depth<=cache->levels) {
+            auto& entry=cache->path[depth-1];
+            if(cache->lookup(shadow,entry)) {
+                ++cache->reused;
+                visible=entry.visible;
+                if(cache->audit && cast()!=visible) ++cache->wrong;
+            } else visible=cast();
+            entry={shadow,cache->frame,visible};
+        } else visible=cast();
         if(contributes && visible) {
             double tr=s.medium.transmittance(shadow,distance);
             Vec contribution=beta*factor*s.materials[light.material].color*(tr*w/pl);
@@ -477,7 +506,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                 ++stats.mediumScatters;
                 beta=beta*(s.medium.scattering/s.medium.extinction());
                 Vec p=ray.o+ray.d*(enter+distance);
-                direct(p,{},{},{},ray.d,true);
+                direct(depth,p,{},{},{},ray.d,true);
                 Vec wi=phaseSample(ray.d,s.medium.g,rng);
                 previous=p; previousPdf=hgPhase(dot(ray.d,wi),s.medium.g); previousDelta=false;
                 if(!survive(depth,p)) break;
@@ -499,7 +528,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(depth==opt.maxDepth) break;
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
-        if(m.kind==Kind::Diffuse) direct(h.p,h.n,n,m.color,ray.d,false);
+        if(m.kind==Kind::Diffuse) direct(depth,h.p,h.n,n,m.color,ray.d,false);
         Vec wi; previous=h.p; previousDelta=m.kind!=Kind::Diffuse;
         if(m.kind==Kind::Diffuse) {
             wi=cosineSample(n,rng); previousPdf=std::max(0.0,dot(n,wi))/pi;

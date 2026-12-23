@@ -99,3 +99,5 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 .\tools\research_issue.ps1 -Repository owner/repo -Title "検証結果" -BodyFile report.md -Finding Regression
 .\tools\research_issue.ps1 -Url https://github.com/owner/repo/issues/123 -Title "検証結果" -Finding Regression
 ~~~
+
+[局所編集時の影キャッシュの検証](docs/edit.md)

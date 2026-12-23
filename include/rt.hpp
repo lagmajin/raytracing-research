@@ -100,7 +100,18 @@ struct Rng {
     uint32_t next();
     double uniform() { return (double(next())+0.5)/4294967296.0; }
 };
+struct ShadowHistory {
+    struct Entry { Ray ray; unsigned frame=0; bool visible=false; };
+    Entry* path=nullptr; // levels entries, initially empty, one writer per path
+    int levels=0;
+    unsigned frame=1;
+    Box changed;
+    bool audit=false;
+    uint64_t reused=0, wrong=0;
+    bool lookup(const Ray& ray, const Entry& old) const;
+};
 struct Options {
+    ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;
     LightSampling lightSampling=LightSampling::Uniform;

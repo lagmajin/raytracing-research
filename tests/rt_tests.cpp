@@ -5,6 +5,20 @@ using namespace rt;
 static void check(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
 int main() {
     try {
+        ShadowHistory history;
+        history.frame=2;
+        Ray segment{{0,0,0},{1,0,0},0,1};
+        ShadowHistory::Entry saved{segment,1,true};
+        check(!history.lookup(segment,saved),"unknown edit");
+        history.changed.add(Vec{2,0,0});
+        check(history.lookup(segment,saved),"separated interval");
+        segment.hi=1.1;
+        check(!history.lookup(segment,saved),"changed endpoint");
+        history.changed.add(Vec{1,0,0});
+        check(!history.lookup(saved.ray,saved),"touching endpoint");
+        history.frame=3;
+        history.changed.lo={2,0,0};
+        check(!history.lookup(saved.ray,saved),"stale entry");
         Primitive sphere{Shape::Sphere,0,{0,0,0},{},{},1};
         double t=INFINITY; Vec n;
         check(sphere.intersect({{0,0,3},{0,0,-1}},t,n) && std::abs(t-2)<1e-12,"sphere hit");
