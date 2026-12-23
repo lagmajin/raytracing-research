@@ -1,3 +1,6 @@
+#ifdef RT_REPLAY
+#include "replay.hpp"
+#endif
 #include "rt.hpp"
 #include "camera2d.h"
 #include <fstream>
@@ -572,9 +575,27 @@ static int pairMask(const Box& x,const Box& y,const Ray& ray,double limit) {
     return int(x.hit(ray,limit)) | (int(y.hit(ray,limit))<<1);
 }
 bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
+#ifdef RT_REPLAY
+    if(pass==SkipQuery) {
+        h.t=ray.hi; h.primitive=-1;
+        return queries.read(h);
+    }
+    bool result=traverseRecorded(ray,h,stats,brute,any);
+    return pass==Capture ? queries.record(result,h) : result;
+}
+bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
+#endif
     h.t=ray.hi; h.primitive=-1;
     auto test=[&](int i) {
         ++stats.primitiveTests; Vec n; double t=h.t;
+#ifdef RT_REPLAY
+        if(pass==SkipShape) return shapes.read(h);
+        if(pass==Capture) {
+            bool found=primitives[i].intersect(ray,t,n);
+            if(found) { h.t=t; h.n=n; h.p=ray.o+ray.d*t; h.primitive=i; }
+            return shapes.record(found,h);
+        }
+#endif
         if(primitives[i].intersect(ray,t,n)) {
             h.t=t; h.n=n; h.p=ray.o+ray.d*t; h.primitive=i; return true;
         }

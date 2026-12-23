@@ -1,3 +1,7 @@
+#ifdef RT_REPLAY
+#include "replay.hpp"
+#include <sstream>
+#endif
 #include "rt.hpp"
 #include "camera2d.h"
 #include <chrono>
@@ -132,6 +136,12 @@ int main(int argc,char** argv) {
         auto renderStart=clock::now();
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
+#ifdef RT_REPLAY
+        if(sphereMode) throw std::runtime_error("shape replay requires scalar leaves");
+        std::ostringstream timings;
+        auto draw=[&]() {
+            stats={}; maxPixelBound=0;
+#endif
         for(int y=0;y<scene.height;++y) for(int x=0;x<scene.width;++x) {
             size_t index=size_t(y)*scene.width+x;
             // An independent deterministic stream per pixel keeps comparisons aligned.
@@ -165,6 +175,29 @@ int main(int argc,char** argv) {
             pixels[index]=sum/double(spp);
             maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/spp);
         }
+#ifdef RT_REPLAY
+        };
+        draw();
+        const auto reference=pixels;
+        for(int trial=0;trial<10;trial++) {
+            for(int k=0;k<3;k++) {
+                pass=Pass(1+(trial+(trial%2 ? 2*k : k))%3);
+                auto start=clock::now();
+                draw();
+                auto elapsed=ms(start,clock::now());
+                if(pass==SkipShape) shapes.finish();
+                if(pass==SkipQuery) queries.finish();
+                for(size_t i=0;i<pixels.size();i++) {
+                    auto d=pixels[i]-reference[i];
+                    if(d.x!=0 || d.y!=0 || d.z!=0) throw std::runtime_error("replay mismatch");
+                }
+                if(trial) timings<<",["<<int(pass)<<","<<elapsed<<"]";
+            }
+        }
+        pass=Normal;
+        renderStart=clock::now();
+        draw();
+#endif
         auto t2=clock::now();
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
@@ -182,6 +215,10 @@ int main(int argc,char** argv) {
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")
+#ifdef RT_REPLAY
+            <<", \"replay_ms\": ["<<timings.str().substr(1)<<"]"
+            <<", \"queries\": "<<queries.flags.size()<<", \"shapes\": "<<shapes.flags.size()
+#endif
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped

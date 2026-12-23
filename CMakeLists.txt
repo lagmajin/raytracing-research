@@ -135,3 +135,15 @@ if(BUILD_TESTING)
   target_link_libraries(rt_grid_rays PRIVATE rtcore)
   add_test(NAME grid_rays COMMAND rt_grid_rays)
 endif()
+# Separate binary keeps replay hooks out of normal renderer measurements.
+add_executable(rt_replay src/main.cpp src/rt.cpp src/bvh8.cpp src/medium_grid.cpp)
+target_include_directories(rt_replay PRIVATE include)
+target_compile_definitions(rt_replay PRIVATE RT_REPLAY)
+if(MSVC)
+  target_compile_options(rt_replay PRIVATE /fp:precise)
+endif()
+if(BUILD_TESTING)
+  add_test(NAME replay_paths COMMAND rt_replay
+    ${CMAKE_CURRENT_SOURCE_DIR}/scenes/cornell.rt
+    ${CMAKE_CURRENT_BINARY_DIR}/replay.pfm 1 61 3 --sah --bvh8 --compact8 --near-auto)
+endif()

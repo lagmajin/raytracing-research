@@ -131,6 +131,9 @@ struct Scene {
     void quantize();
     Box decode(const QuantizedNode& node) const;
     int buildNode(int begin,int end,int depth=0);
+#ifdef RT_REPLAY
+    bool traverseRecorded(const Ray&,Hit&,Stats&,bool,bool) const;
+#endif
     bool intersect(const Ray& ray,Hit& h,Stats& stats,bool brute=false,bool any=false) const;
     void lightProbabilities(Vec from, LightSampling mode, std::vector<double>& probabilities, Stats* stats=nullptr) const;
     int sampleLight(Vec from, LightSampling mode, double u, double& probability,
