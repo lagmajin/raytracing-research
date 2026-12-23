@@ -177,7 +177,7 @@ struct Device {
     HANDLE event=nullptr;
     UINT64 fenceValue=0;
     ~Device() { if(event) CloseHandle(event); }
-    void submit() {
+    void submit(double* waitMs=nullptr) {
         if(!fence) check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"CreateFence");
         if(!event) event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         if(!event) throw std::runtime_error("CreateEvent failed");
@@ -186,7 +186,10 @@ struct Device {
         ++fenceValue;
         check(queue->Signal(fence.Get(),fenceValue),"Signal");
         check(fence->SetEventOnCompletion(fenceValue,event),"SetEventOnCompletion");
+        auto waitStart=std::chrono::steady_clock::now();
         DWORD wait=WaitForSingleObject(event,120000);
+        if(waitMs) *waitMs=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-waitStart).count();
         if(wait!=WAIT_OBJECT_0) {
             check(device->GetDeviceRemovedReason(),"Device removed");
             throw std::runtime_error("GPU wait timed out");
@@ -672,10 +675,10 @@ int main(int argc,char** argv) {
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         d.list->ResourceBarrier(1,&counterBarrier);
-        D3D12_QUERY_HEAP_DESC qh{}; qh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; qh.Count=2;
+        D3D12_QUERY_HEAP_DESC qh{}; qh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; qh.Count=3;
         ComPtr<ID3D12QueryHeap> query;
         check(d.device->CreateQueryHeap(&qh,IID_PPV_ARGS(&query)),"CreateQueryHeap");
-        auto ticks=d.buffer(16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto ticks=d.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         Params params{}; Vec f=unit(scene.target-scene.eye), r=unit(cross(f,scene.up)), u=cross(r,f);
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
@@ -787,7 +790,8 @@ int main(int argc,char** argv) {
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
         // Repeat after the initial complete submission. AS and pipeline remain resident.
-        std::ostringstream samples,baseline;
+        std::ostringstream samples,baseline,stages;
+        tickRange.End=24;
         for(int iteration=-3;measures && iteration<measures;++iteration) {
           const bool paired=pairedResident || baselineMask || formula;
           for(int part=0;part<(paired?2:1);++part) {
@@ -824,7 +828,6 @@ int main(int argc,char** argv) {
             d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
             d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
             d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
-            d.list->ResolveQueryData(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);
             std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
             d.list->ResourceBarrier(1,&barrier);
             d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
@@ -832,12 +835,18 @@ int main(int argc,char** argv) {
             counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
             d.list->ResourceBarrier(1,&counterBarrier);
             d.list->CopyResource(counterRead.Get(),counter.Get());
-            d.submit();
+            d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
+            d.list->ResolveQueryData(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,ticks.Get(),0);
+            double waitMs=0;
+            d.submit(&waitMs);
             double wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
             check(ticks->Map(0,&tickRange,&ptr),"Map resident timestamps");
             ts=static_cast<const uint64_t*>(ptr);
             double elapsed=1000.*double(ts[1]-ts[0])/double(frequency);
+            double copyMs=1000.*double(ts[2]-ts[1])/double(frequency);
             ticks->Unmap(0,nullptr);
+            if(iteration>=0 && !compare)
+                stages<<(iteration?",":"")<<"["<<copyMs<<","<<waitMs<<"]";
             if(iteration>=0) (compare?baseline:samples)<<(iteration?",":"")<<"["<<elapsed<<","<<wall<<"]";
         }
           }
@@ -890,6 +899,7 @@ int main(int argc,char** argv) {
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
+             <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
