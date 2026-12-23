@@ -2,7 +2,7 @@
 // completed slots without blocking submission of the next independent frame.
 static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature* root,
     ID3D12Resource** inputs,Params base,const std::string& path,const std::string& out,
-    unsigned depth,int reuse,ID3D12PipelineState* spatial,unsigned passes,float sigma,
+    unsigned depth,int reuse,ID3D12PipelineState* spatial,unsigned filterKind,float sigma,
     const std::vector<D3D12_RAYTRACING_INSTANCE_DESC>& instances,
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS ti,UINT64 frequency) {
     using Clock=std::chrono::steady_clock;
@@ -32,6 +32,7 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
                         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     };
     const bool adaptive=reuse>=19;
+    unsigned passes=filterKind>=3 ? 1u : filterKind;
     auto image=buf(bytes*(passes?2:1)), history=buf(reuse?bytes:24);
     UINT queries=passes?5:4;
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
@@ -142,7 +143,8 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
                 for(unsigned pass=0;pass<passes;pass++) {
                     order(image.Get());
                     struct FilterConstants { unsigned x,y,axis; float inverse; };
-                    FilterConstants f{w,h,passes==1?0u:pass+1,.5f/(sigma*sigma)};
+                    FilterConstants f{w,h,filterKind>=3?filterKind:(passes==1?0u:pass+1),
+                                      filterKind>=3?sigma:.5f/(sigma*sigma)};
                     l->SetComputeRoot32BitConstants(7,4,&f,0);
                     l->Dispatch((w+7)/8,(h+7)/8,1);
                 }
@@ -174,7 +176,7 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
     report<<std::setprecision(10)<<"{\"slots\":"<<depth<<",\"camera_sampler\":\""<<cameraName(base.control[2],base.dimensions[2])<<"\",\"frames\":"<<n<<",\"wall_ms\":"<<total
           <<",\"history_bytes\":"<<(reuse&&!adaptive?bytes:0)
           <<",\"pilot_bytes\":"<<(adaptive?bytes:0)<<",\"readback_bytes\":"<<depth*(bytes+queries*8)
-          <<",\"reuse_mode\":"<<reuse<<",\"filter_passes\":"<<passes
+          <<",\"reuse_mode\":"<<reuse<<",\"filter_kind\":"<<filterKind<<",\"filter_passes\":"<<passes
           <<",\"filter_sigma\":"<<sigma<<",\"filter_scratch_bytes\":"<<(passes?bytes:0)
           <<",\"filter_ms\":[";
     for(unsigned i=0;i<n;++i) report<<(i?",":"")<<stats[i].filter;
