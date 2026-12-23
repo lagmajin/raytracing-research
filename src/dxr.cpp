@@ -202,7 +202,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -210,7 +210,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #else
     (void)clustered; (void)raygen;
 #endif
-    std::string file=path;
+    std::string file=filter?RT_FILTER_PATH:path;
     if(lanes!=1) file+=".lanes"+std::to_string(lanes);
     if(probe) file+=".probe"+std::to_string(probe);
     if(formula) file+="."+std::to_string(formula);
@@ -224,7 +224,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter passes sigma] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -234,7 +234,7 @@ int main(int argc,char** argv) {
         std::string budgetPath;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
-        std::string trajectory; unsigned slots=1; int recursive=0;
+        std::string trajectory; unsigned slots=1; int recursive=0; unsigned filterPasses=0; float filterSigma=0;
         bool strataShadow=false, digitShift=false;
         int sampleLanes=1;
         int prefixDepth=0;
@@ -257,6 +257,11 @@ int main(int argc,char** argv) {
             else if(arg=="--shadow-roulette" && i+1<argc) roulette=std::stof(argv[++i]);
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
+            }
+            else if(arg=="--mirror-filter" && i+2<argc) {
+                filterPasses=std::stoul(argv[++i]); filterSigma=std::stof(argv[++i]);
+                if((filterPasses!=1 && filterPasses!=2) || !(filterSigma>=1e-5f && filterSigma<=1000))
+                    throw std::runtime_error("expected 1 or 2 passes and valid range sigma");
             }
             else if(arg=="--sample-lanes" && i+1<argc) sampleLanes=std::stoi(argv[++i]);
             else if(arg=="--strata-shadow") strataShadow=true;
@@ -466,7 +471,10 @@ int main(int argc,char** argv) {
         if(temporal && cameraFlags) throw std::runtime_error("camera experiments require a single frame");
         if(temporal && (lights.size()!=4 || spp!=4 || bound!=0 || eager))
             throw std::runtime_error("Sequence needs four lights, 4 spp, no direct bound or eager mode");
-        if(!trajectory.empty() && (mode || measures || side!=1 || recursive<0 || recursive>1 ||
+        if(filterPasses && trajectory.empty()) throw std::runtime_error("mirror filter requires a stream");
+        bool blendStream=(recursive==5 || recursive==6 || recursive==7 ||
+                          (recursive>=12 && recursive<=16)) && spp==4;
+        if(!trajectory.empty() && (mode || measures || side!=1 || (recursive!=0 && recursive!=1 && !blendStream) ||
                (recursive && (spheres.size()!=1 || depth<2))))
             throw std::runtime_error("Invalid stream configuration");
         if((!trajectory.empty() || measures || mode) && (temporal || raygen || med.enabled || clustered || ptlas || move))
@@ -929,7 +937,16 @@ int main(int argc,char** argv) {
         d.submit();
         UINT64 frequency=0; check(d.queue->GetTimestampFrequency(&frequency),"GetTimestampFrequency");
         if(!trajectory.empty()) {
-            streamFrames(d,pipeline.Get(),rootSig.Get(),inputs,params,trajectory,argv[2],slots,recursive!=0,instances,ti,frequency);
+            ComPtr<ID3D12PipelineState> spatial;
+            if(filterPasses) {
+                auto filterCode=readShader(false,false,false,false,0,0,1,true);
+                D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+                desc.pRootSignature=rootSig.Get();
+                desc.CS={filterCode.data(),filterCode.size()};
+                check(d.device->CreateComputePipelineState(&desc,IID_PPV_ARGS(&spatial)),"mirror filter");
+            }
+            streamFrames(d,pipeline.Get(),rootSig.Get(),inputs,params,trajectory,argv[2],slots,
+                         recursive,spatial.Get(),filterPasses,filterSigma,instances,ti,frequency);
             return 0;
         }
         void* ptr=nullptr; D3D12_RANGE tickRange{0,16};

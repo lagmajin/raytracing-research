@@ -2,7 +2,8 @@
 // completed slots without blocking submission of the next independent frame.
 static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature* root,
     ID3D12Resource** inputs,Params base,const std::string& path,const std::string& out,
-    unsigned depth,bool reuse,const std::vector<D3D12_RAYTRACING_INSTANCE_DESC>& instances,
+    unsigned depth,int reuse,ID3D12PipelineState* spatial,unsigned passes,float sigma,
+    const std::vector<D3D12_RAYTRACING_INSTANCE_DESC>& instances,
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS ti,UINT64 frequency) {
     using Clock=std::chrono::steady_clock;
     struct Pose { float eye, sphere; };
@@ -30,7 +31,8 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
         return d.buffer(size,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     };
-    auto image=buf(bytes), history=buf(reuse?bytes:24);
+    auto image=buf(bytes*(passes?2:1)), history=buf(reuse?bytes:24);
+    UINT queries=passes?5:4;
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
     d.device->GetRaytracingAccelerationStructurePrebuildInfo(&ti,&info);
     auto scratch=buf(moving?info.ScratchDataSizeInBytes:4);
@@ -49,13 +51,13 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
         check(d.device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,s.alloc.Get(),pso,IID_PPV_ARGS(&s.cmd)),"stream list");
         check(s.cmd->Close(),"close");
         s.read=d.buffer(bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-        s.times=d.buffer(32,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        s.times=d.buffer(queries*8,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         s.desc=d.upload(instances);
-        D3D12_QUERY_HEAP_DESC q{}; q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; q.Count=4;
+        D3D12_QUERY_HEAP_DESC q{}; q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; q.Count=queries;
         check(d.device->CreateQueryHeap(&q,IID_PPV_ARGS(&s.queries)),"stream queries");
     }
     std::vector<float> result(bytes*n/4);
-    struct Timing {double as,dispatch,copy,latency;};
+    struct Timing {double as,dispatch,copy,latency,filter;};
     std::vector<Timing> stats(n);
     auto consume=[&](Slot& s) {
         if(!s.value) return;
@@ -70,7 +72,9 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
         check(s.times->Map(0,nullptr,&ptr),"stream ticks");
         auto t=static_cast<const UINT64*>(ptr);
         auto ms=[&](int i){return 1000.*double(t[i+1]-t[i])/frequency;};
-        stats[s.index]={ms(0),ms(1),ms(2),std::chrono::duration<double,std::milli>(Clock::now()-s.start).count()};
+        stats[s.index]={ms(0),ms(1),ms(passes?3:2),
+                        std::chrono::duration<double,std::milli>(Clock::now()-s.start).count(),
+                        passes?ms(2):0.};
         s.times->Unmap(0,nullptr);
         s.value=0;
     };
@@ -87,7 +91,8 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
             p.eye[0]=frame[i].eye;
             p.control[0]+=i;
             p.control[2]&=~2u;
-            p.group[0]=4; p.group[1]=2; p.group[2]=i%2;
+            p.group[0]=reuse>1 ? unsigned(reuse) : 4u;
+            p.group[1]=2; p.group[2]=i%2; p.group[3]=reuse>1 ? 1u : 0u;
             if(reuse) p.control[2]|=2048u;
             if(reuse && i>0 && i%8!=0) p.control[2]|=1024u;
             p.intensity[0]=frame[i?i-1:0].eye-frame[i].eye;
@@ -122,13 +127,25 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
             if(reuse) order(history.Get());
             l->Dispatch((w+7)/8,(h+7)/8,1);
             stamp(2);
+            if(passes) {
+                // Keep the pre-filter estimate in the history ping-pong UAV.
+                l->SetPipelineState(spatial);
+                for(unsigned pass=0;pass<passes;pass++) {
+                    order(image.Get());
+                    struct FilterConstants { unsigned x,y,axis; float inverse; };
+                    FilterConstants f{w,h,passes==1?0u:pass+1,.5f/(sigma*sigma)};
+                    l->SetComputeRoot32BitConstants(7,4,&f,0);
+                    l->Dispatch((w+7)/8,(h+7)/8,1);
+                }
+                stamp(3);
+            }
             D3D12_RESOURCE_BARRIER b{}; b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
             b.Transition.pResource=image.Get(); b.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             b.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
-            l->ResourceBarrier(1,&b); l->CopyResource(s.read.Get(),image.Get());
+            l->ResourceBarrier(1,&b); l->CopyBufferRegion(s.read.Get(),0,image.Get(),passes==1?bytes:0,bytes);
             std::swap(b.Transition.StateBefore,b.Transition.StateAfter); l->ResourceBarrier(1,&b);
-            stamp(3);
-            l->ResolveQueryData(s.queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,4,s.times.Get(),0);
+            stamp(queries-1);
+            l->ResolveQueryData(s.queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,queries,s.times.Get(),0);
             check(l->Close(),"slot close");
             ID3D12CommandList* lists[]={l};
             d.queue->ExecuteCommandLists(1,lists);
@@ -146,8 +163,12 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
     if(!raw.write(reinterpret_cast<char*>(result.data()),result.size()*4)) throw std::runtime_error("Stream write failed");
     std::ofstream report(out+".json");
     report<<std::setprecision(10)<<"{\"slots\":"<<depth<<",\"camera_sampler\":\""<<cameraName(base.control[2],base.dimensions[2])<<"\",\"frames\":"<<n<<",\"wall_ms\":"<<total
-          <<",\"history_bytes\":"<<(reuse?bytes:0)<<",\"readback_bytes\":"<<depth*(bytes+32)
-          <<",\"timings\":[";
+          <<",\"history_bytes\":"<<(reuse?bytes:0)<<",\"readback_bytes\":"<<depth*(bytes+queries*8)
+          <<",\"reuse_mode\":"<<reuse<<",\"filter_passes\":"<<passes
+          <<",\"filter_sigma\":"<<sigma<<",\"filter_scratch_bytes\":"<<(passes?bytes:0)
+          <<",\"filter_ms\":[";
+    for(unsigned i=0;i<n;++i) report<<(i?",":"")<<stats[i].filter;
+    report<<"],\"timings\":[";
     for(unsigned i=0;i<n;++i) {
         auto t=stats[i];
         report<<(i?",":"")<<"["<<t.as<<","<<t.dispatch<<","<<t.copy<<","<<t.latency<<"]";

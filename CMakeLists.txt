@@ -83,7 +83,11 @@ if(WIN32)
           DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${variant}")
       endforeach()
-      add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}" "${SPECIAL_SHADER}" ${formula_variants})
+      set(MIRROR_FILTER "${CMAKE_CURRENT_BINARY_DIR}/mirror_filter.dxil")
+      add_custom_command(OUTPUT "${MIRROR_FILTER}"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${MIRROR_FILTER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mirror_filter.hlsl"
+        DEPENDS shaders/mirror_filter.hlsl VERBATIM)
+      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${SPECIAL_SHADER}" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
@@ -91,7 +95,7 @@ if(WIN32)
       add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}")
       add_executable(rt_dxr src/dxr.cpp)
       target_link_libraries(rt_dxr PRIVATE rtcore d3d12 dxgi dxguid)
-      target_compile_definitions(rt_dxr PRIVATE RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}")
+      target_compile_definitions(rt_dxr PRIVATE RT_FILTER_PATH="${MIRROR_FILTER}" RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}")
       add_dependencies(rt_dxr dxr_shader dxr_volume)
       if(RT_AGILITY_SDK_DIR)
         set(RT_DXC_PREVIEW_EXECUTABLE "" CACHE FILEPATH "Agility 1.722-compatible DXC 1.10.2605.37-preview")
