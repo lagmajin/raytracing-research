@@ -392,3 +392,18 @@ tools/bench_holdout36.py と tools/bench_baffle36.py の後に tools/bench_spend
 |GPU p2 S 12|0.1469|1.765/12.381|0.000754/0.000860|219317/232648|
 
 [CPU探索](measurements/light36/spend128cpu.json)・[GPU探索](measurements/light36/spend128gpu.json)。両装置とも選ばれた候補の間接レイは増えた。特にGPUは影も増えており、レイ削減を優先する選択とは異なる。探索による過大評価を避けるためこの2条件を固定し、tools/confirm_spend36.py で別の12 seedを実行する。各seedの基準時間/候補時間を求め、seedの組を復元抽出して中央値の95%区間を求める。個々の反復は独立標本として扱わない。
+
+同じ探索を256²遮蔽板で実施。全てGPUは1分担。CPUとGPUの両方で p3 S 10 spp＋空区間判定を追試対象に固定した。
+
+|256²探索|ms|全体/下側 %|分散 全体/下側|間接/影|
+|---|---:|---:|---:|---:|
+|CPU 基準|522.535|3.387/20.129|0.003502/0.004527|867792/737217|
+|CPU p3 S 10＋空区間|409.309|3.200/18.713|0.003104/0.003901|888824/579937|
+|GPU 基準|0.6185|3.387/20.124|0.003497/0.004519|868816/737669|
+|GPU p3 S 10＋空区間|0.5043|3.201/18.715|0.003102/0.003896|889370/580367|
+
+[CPU](measurements/light36/spend256cpu.json)・[GPU](measurements/light36/spend256gpu.json)。GPU時間比は0.77〜1.33倍と幅がある。tools/confirm_spend36.py --baffle で別の8 seedに固定して再検証する。
+
+### 参照研究との関係
+
+[32灯の直接光の費用比較](https://github.com/lagmajin/rendering-research-sub1/blob/1b858748845d22c0a227334b1b7a639ada8b6618/experiments/rendering/36-light-hierarchy/note.md) から位置依存の選択に評価費用を含める観点を採用。ここでは格子構築費と再利用時の描画費を分けている。遮蔽と多重反射を含むので同一問題の追試とは扱わない。[時間方向の対偶](https://github.com/lagmajin/computational-finance-cg/blob/76d44ac1319cc478dc436e5cfe0eea944126aad1/experiments/symmetry_pairs.jl) は今回の静止画では保留。深度別の配分では対偶による負相関を仮定していない。

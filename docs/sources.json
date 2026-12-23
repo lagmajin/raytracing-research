@@ -11,7 +11,7 @@
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
       "commit": "1b858748845d22c0a227334b1b7a639ada8b6618",
-      "topics": ["rendering/19-cost-mixture", "rendering/25-lowrank-cv", "rendering/33-extra-components", "sampling/07-reservoir", "linear-algebra/11-hutchinson"]
+      "topics": ["rendering/19-cost-mixture", "rendering/25-lowrank-cv", "rendering/33-extra-components", "experiments/rendering/36-light-hierarchy", "sampling/07-reservoir", "linear-algebra/11-hutchinson"]
     },
     {
       "name": "lagmajin/wavelet-render-research",
@@ -34,8 +34,8 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "5fa8662a3d9e971e8068d6ccf95a36853d30dfae",
-      "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl"]
+      "commit": "76d44ac1319cc478dc436e5cfe0eea944126aad1",
+      "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl", "experiments/symmetry_pairs.jl"]
     }
   ]
 }

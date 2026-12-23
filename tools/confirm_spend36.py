@@ -4,12 +4,12 @@ from bench_light36 import root
 import json
 import numpy as np
 
-folder = root/"shift"
-seeds = tuple(range(10001,10013))
 
-def confirm(device):
-    tag = "confirm"+device
-    if device=="cpu":
+def confirm(device, baffle=False):
+    tag = ("verify256" if baffle else "confirm")+device
+    folder = root/("baffle" if baffle else "shift")
+    seeds = tuple(range(11001,11009)) if baffle else tuple(range(10001,10013))
+    if device=="cpu" or baffle:
         candidate = methods["p3Shift"]+" --clear-segments"
         count = 10
         baseline = methods["cv"]
@@ -18,7 +18,7 @@ def confirm(device):
         count = 12
         baseline = methods["cv"]+" --sample-lanes 4"
     run(tag,{"base":baseline,"trial":candidate},seeds,devices=(device,),
-        spp={"base":8,"trial":count},path=folder/"shift.rt",folder=folder,ref_spp=1024)
+        spp={"base":8,"trial":count},path=folder/("baffle.rt" if baffle else "shift.rt"),folder=folder,ref_spp=1024)
     summarize(tag,folder,1024)
     rows = json.loads((folder/f"{tag}.json").read_text())
     pairs = {(r["seed"],r["method"]):r for r in rows}
@@ -34,5 +34,9 @@ def confirm(device):
     print(device,report,flush=True)
 
 if __name__=="__main__":
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--baffle",action="store_true")
+    args=parser.parse_args()
     for d in ("cpu","gpu"):
-        confirm(d)
+        confirm(d,args.baffle)

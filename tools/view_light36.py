@@ -10,10 +10,12 @@ def pack(x):
 
 def load(tag,labels):
     base=root if tag in ("curve","twelve","digit","strata") else root/("shift" if tag=="holdout" else tag)
-    split=tag in ("baffle","strata")
+    if tag in ("verify256","confirm"):
+        base=root/("baffle" if tag=="verify256" else "shift")
+    split=tag in ("baffle","strata","verify256","confirm")
     rows=[r for part in (("cpu","gpu") if split else ("",)) for r in json.loads((base/(tag+part+".json")).read_text())]
     seed=rows[0]["seed"]
-    prefix="mi-1024-" if tag in ("shift","holdout","baffle") else "mi-"
+    prefix="mi-1024-" if tag in ("shift","holdout","baffle","verify256","confirm") else "mi-"
     ref=np.mean([np.load(base/f"{prefix}{s}.npy").astype(float) for s in (632,914)],axis=0)
     data={}
     for name in labels:
@@ -31,7 +33,7 @@ def load(tag,labels):
             data[name][device]=dict(img=pack(x),err=float(err),lower=lower,ms=float(np.median(row["ms"])),
                                     spp=row["spp"],shadow=row["shadow"],bounce=row["bounce"])
     return dict(n=len(ref),seed=seed,ref=pack(ref),data=data,labels=labels,
-                samples=2048 if tag in ("shift","holdout","baffle") else 8192)
+                samples=2048 if tag in ("shift","holdout","baffle","verify256","confirm") else 8192)
 normal={"baseline":"光束比例 16","rr4":"複合 4","rr8":"複合 8","rr16":"複合 16","cv16":"格子＋被覆補正 16"}
 blocked={"none":"補正なし","blind":"無条件補正","guard":"遮蔽確認あり"}
 sets={"標準":load("curve",{"baseline":"光束比例 16","cv8":"格子＋被覆補正 8",**normal,"short":"複合 select 16"}),"視点移動":load("shift",normal),
@@ -39,6 +41,10 @@ sets={"標準":load("curve",{"baseline":"光束比例 16","cv8":"格子＋被覆
 sets["12 spp"]=load("twelve",{"rr12":"全次元","select12":"光源選択","light12":"光源とUV"})
 variants={"cv":"均一 CV","p3Shift":"深度3・短いシフト","shift":"短いシフト＋終端","rr":"従来 RR","p2Joint":"深度2＋影間引き"}
 new={}
+if (root/"baffle/verify256gpu-pairs.json").exists():
+    new["再検証 256²"]=load("verify256",{"base":"均一 CV 8","trial":"深度3・10 spp＋空区間"})
+if (root/"shift/confirmgpu-pairs.json").exists():
+    new["再検証 128²"]=load("confirm",{"base":"均一 CV 8","trial":"CPU 深度3・10 / GPU 深度2・12"})
 if (root/"baffle/bafflegpu-summary.json").exists():
     new["遮蔽板と鏡面 256²"]=load("baffle",{**variants,"lane2":"深度3・2分担","lane4":"深度3・4分担","cv4lane":"均一 CV・4分担"})
 if (root/"shift/holdout-summary.json").exists():
