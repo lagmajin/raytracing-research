@@ -68,6 +68,11 @@ inline uint cameraShift(uint s,uint axis,uint key) {
     if(g&8u) x^=axis!=0 ? 0xf0000000u : 0x10000000u;
     return shiftCell(s,28u+axis,key,x);
 }
+// Separate shadow strata per scattering depth, independent of execution
+// order or whether any preceding segment needed a visibility test.
+inline uint shadowShift(uint s,uint depth,uint key) {
+    return cameraShift(s,0,key^cameraHash(0xd3c46e71u+depth));
+}
 // Dimensions 2..29, seven per surface bounce. Nested flips through eight
 // input bits and an independent hashed suffix in each resulting interval.
 inline uint pathSobol(uint s,uint dim,uint key) {

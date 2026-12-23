@@ -322,13 +322,18 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     if(dist>2e-5) {
                         float3 unitValue=beta*tint*DIRECT_TERM(pl,pdf,w);
                         float qKeep=1;
-                        if(lens.w>0) {
+                        if(lens.w!=0) {
                             float3 candidate=unitValue;
                             if(control.z & 8u) candidate*=intensity[li];
                             else candidate=beta*tint*materials[q.material].color*DIRECT_TERM(pl,pdf,w);
                             float peak=max(candidate.x,max(candidate.y,candidate.z));
-                            qKeep=max(1.0,ceil(saturate(peak/lens.w)*16777216.0))/16777216.0;
-                            shadowRng=hash(shadowRng+0x9e3779b9u);
+                            if(lens.w<0) {
+                                qKeep=max(1.0,ceil(saturate(peak/(-lens.w))*8388608.0))/8388608.0;
+                                shadowRng=shadowShift(sampleId,depth,pixelKey)<<9;
+                            } else {
+                                qKeep=max(1.0,ceil(saturate(peak/lens.w)*16777216.0))/16777216.0;
+                                shadowRng=hash(shadowRng+0x9e3779b9u);
+                            }
                         }
                         if(float(shadowRng>>8)<qKeep*16777216.0) {
                             bool certified=false,visible=true;

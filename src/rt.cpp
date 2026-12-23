@@ -1160,8 +1160,11 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                     survival=shadowSurvivalProbability(bound,opt.shadowRoulette);
                     if(survival<1) {
                         ++stats.rouletteTests;
-                        constexpr double range=4294967296.0;
-                        if(survival==0 || uint64_t(shadowRng->next())>=uint64_t(survival*range)) {
+                        double range=opt.strataShadow ? 8388608. : 4294967296.;
+                        if(opt.strataShadow) survival=std::ceil(survival*range)/range;
+                        uint32_t draw=opt.strataShadow ? camera2d::shadowShift(opt.sampleId,depth,opt.scramble)
+                                                       : shadowRng->next();
+                        if(survival==0 || uint64_t(draw)>=uint64_t(survival*range)) {
                             ++stats.rouletteSkipped; return;
                         }
                     }
