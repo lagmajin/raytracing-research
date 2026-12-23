@@ -50,12 +50,45 @@ struct EmitterControls {
     const EmitterFootprint* at(size_t i) const {
         return index.empty() || !index[i] ? nullptr : &records[index[i]-1];
     }
-    size_t probes=0;
+    // For DXR setup there is no CPU acceleration structure. Keep input order
+    // (including equal-distance tie breaking) and merge adjacent leaf boxes.
+    struct GuardTree {
+        static constexpr size_t width=8;
+        size_t leaves=1;
+        std::vector<Box> boxes;
+        void build(const Scene& scene) {
+            size_t n=scene.primitives.size();
+            while(leaves*width<n) leaves*=2;
+            boxes.resize(2*leaves);
+            for(size_t i=0;i<n;i++) boxes[leaves+i/width].add(scene.primitives[i].bounds());
+            for(size_t i=leaves;i-->1;) {
+                boxes[i]=boxes[i*2];
+                if(boxes[i*2+1].lo.x<=boxes[i*2+1].hi.x) boxes[i].add(boxes[i*2+1]);
+            }
+        }
+        void visit(const Scene& scene,const Ray& ray,Hit& hit,Stats& stats,size_t i=1) const {
+            if(boxes[i].lo.x>boxes[i].hi.x) return;
+            ++stats.boxTests;
+            if(!boxes[i].hit(ray,hit.t)) return;
+            if(i<leaves) {
+                visit(scene,ray,hit,stats,i*2);
+                visit(scene,ray,hit,stats,i*2+1);
+                return;
+            }
+            size_t first=(i-leaves)*width;
+            for(size_t j=first;j<std::min(first+width,scene.primitives.size());++j) {
+                ++stats.primitiveTests;
+                Vec normal;
+                if(scene.primitives[j].intersect(ray,hit.t,normal)) hit.primitive=int(j);
+            }
+        }
+    };
+    size_t probes=0,treeBytes=0;
     Stats probeStats{};
-    void build(const Scene& scene,bool guard=false,bool useBvh=false) {
+    void build(const Scene& scene,bool guard=false,bool useBvh=false,bool temporary=false) {
         struct Candidate { Vec sample; int id; };
         std::vector<Candidate> checks;
-        probes=0;
+        probes=treeBytes=0;
         probeStats={};
         if(scene.medium.enabled) throw std::runtime_error("emitter CV requires surface transport");
         const int w=scene.width,h=scene.height;
@@ -112,6 +145,11 @@ struct EmitterControls {
             ready=ready || bool(scene.embree);
 #endif
             if(useBvh && !ready) throw std::runtime_error("guard requires a built acceleration structure");
+            GuardTree tree;
+            if(temporary && !checks.empty()) {
+                tree.build(scene);
+                treeBytes=tree.boxes.size()*sizeof(Box);
+            }
             std::vector<EmitterFootprint> kept;
             for(size_t i=0;i<index.size();i++) {
                 auto& slot=index[i];
@@ -120,7 +158,9 @@ struct EmitterControls {
                 Ray ray=cameraRay(scene,double(i%w)+candidate.sample.x,double(i/w)+candidate.sample.y);
                 Hit hit;
                 ++probes;
-                if(scene.intersect(ray,hit,probeStats,!useBvh) && hit.primitive==candidate.id) {
+                if(temporary) tree.visit(scene,ray,hit,probeStats);
+                else scene.intersect(ray,hit,probeStats,!useBvh);
+                if(hit.primitive==candidate.id) {
                     kept.push_back(records[slot-1]);
                     slot=uint32_t(kept.size());
                 } else slot=0;

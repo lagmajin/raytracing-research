@@ -244,7 +244,7 @@ int main(int argc,char** argv) {
         std::vector<float> history;
         float tau=0;
         float budget=0,roulette=0;
-        std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
+        std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
@@ -269,6 +269,7 @@ int main(int argc,char** argv) {
             else if(arg=="--grid-scale" && i+1<argc) gridFactor=std::stoi(argv[++i]);
             else if(arg=="--grid-fit") gridFit=true;
             else if(arg=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
+            else if(arg=="--guard-tree") guardTree=guardCV=emitterCV=true;
             else if(arg=="--guard-cv") guardCV=emitterCV=true;
             else if(arg=="--emitter-cv") emitterCV=true;
             else if(arg=="--probe-base" && i+1<argc) probeBase=std::stoi(argv[++i]);
@@ -561,14 +562,16 @@ int main(int argc,char** argv) {
         cameraFlags|=uint32_t(prefixDepth)<<27;
         if(digitShift) cameraFlags|=0x80000000u;
         const uint32_t cvStart=uint32_t(packedLights.size());
-        size_t cvCount=0,cvProbes=0;
+        size_t cvCount=0,cvProbes=0,cvTreeBytes=0;
+        Stats cvStats{};
         auto beginCV=Timer::now();
         if(emitterCV) {
             if(mode || temporal || med.enabled || !trajectory.empty() || move || side!=1 ||
                probe || clustered || raygen || ptlas)
                 throw std::runtime_error("emitter CV requires a static inline surface scene");
             EmitterControls cv;
-            cv.build(scene,guardCV);
+            cv.build(scene,guardCV,false,guardTree);
+            cvStats=cv.probeStats; cvTreeBytes=cv.treeBytes;
             cvProbes=cv.probes;
             cvCount=cv.records.size();
             if(packedLights.size()+cv.index.size()+16*cvCount>UINT32_MAX/4)
@@ -1041,6 +1044,8 @@ int main(int argc,char** argv) {
              <<", \"strata_shadow\": "<<strataShadow<<", \"digit_shift\": "<<digitShift<<", \"prefix_depth\": "<<prefixDepth<<", \"terminal_nee\": "<<terminalNee
              <<", \"device_light_bytes\": "<<(deviceLights ? packedLights.size()*4 : 0)
              <<", \"clear_bytes\": "<<(segmentStart ? 4*(cvStart-segmentStart) : 0)<<", \"clear_ms\": "<<segmentMs
+             <<", \"cv_tree_bytes\": "<<cvTreeBytes<<", \"cv_boxes\": "<<cvStats.boxTests
+             <<", \"cv_prims\": "<<cvStats.primitiveTests
              <<", \"cv_probes\": "<<cvProbes<<", \"cv_pixels\": "<<cvCount<<", \"cv_ms\": "<<cvMs
              <<", \"cv_bytes\": "<<(emitterCV ? (packedLights.size()-cvStart)*4 : 0)
              <<", \"grid_scale\": "<<gridFactor<<", \"grid_fit\": "<<gridFit<<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)

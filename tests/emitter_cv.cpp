@@ -45,6 +45,14 @@ int main() {
     s.primitives.push_back({Shape::Quad,1,{-1,-1,-.5},{2,0,0},{0,2,0}});
     cv.build(s,true);
     require(cv.probes>0 && cv.records.empty());
+    fast.build(s,true,false,true);
+    require(fast.index==cv.index && fast.probes==cv.probes);
+    for(int i=0;i<33;i++)
+        s.primitives.push_back({Shape::Sphere,1,{10.+i,1,-1},{},{},.5});
+    std::swap(s.primitives[1],s.primitives.back());
+    fast.build(s,true,false,true);
+    require(fast.index==cv.index && fast.probes==cv.probes && fast.treeBytes>0);
+    s.primitives.resize(2);
     s.primitives.pop_back();
     // Back faces and mixed-sign camera depths must never create a control.
     std::swap(s.primitives[0].u,s.primitives[0].v);
