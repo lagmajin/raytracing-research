@@ -69,3 +69,5 @@ build/rt_dxr.exe scenes/fog.rt out/fog-gpu.pfm 256 517 8 --density-grid out/hete
 python tools/bench_gpu_medium.py
 python tools/hetero_view.py --gpu
 ~~~
+
+CPU と DXR の --grid-auto は空ブロック率から全走査と階層省略を選択する。[選択条件と測定](spatial-sweep.md) を参照。

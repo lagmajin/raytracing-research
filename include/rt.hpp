@@ -64,7 +64,8 @@ struct Medium {
     bool segment(const Ray& ray,double limit,double& enter,double& exit) const;
     std::vector<float> density; // 33^3 nodes, x fastest
     std::array<std::vector<unsigned char>,6> occupied;
-    void buildGrid(bool hierarchy);
+    int emptyBricks=-1;
+    void buildGrid(bool hierarchy,bool automatic=false);
     // Integrate density over [a,b]; on reaching target return absolute ray t via event.
     double integrate(const Ray& ray,double a,double b,double target,double& event,Stats* stats=nullptr) const;
     double transmittance(const Ray& ray,double limit,Stats* stats=nullptr) const;

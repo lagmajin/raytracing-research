@@ -7,9 +7,9 @@ DXR 2.0 の CLAS と PTLAS は、SDK の導入に加えてアダプターとド�
 
 - `rt_dxr_caps` は app-local の D3D12Core を読み込み、実験機能の有効化、DXR Tier、`OptionsRaytracing2` を確認する。
 - `rt_dxr_agility` は従来の BLAS/TLAS と、三角形から CLAS を作り Cluster BLAS にまとめる経路を持つ。球は従来の手続き的交差を使う。
-- クラスタ経路は最大 42 面を入力順にまとめる。空間的なクラスタ最適化、テンプレート再利用は未実装。
+- クラスタ経路は最大 42 面を入力順にまとめる。--morton で空間順に変更できる。テンプレート再利用は未実装。
 - `--clustered` は非対応時に失敗する。 `--prefer-clustered` は非対応時に従来経路を選ぶ。既定は従来経路。
-- CLAS は RTX 4070 Ti で実行済み。PTLAS も 2 パーティションで初期構築と部分更新を実行済み。
+- CLAS は RTX 4070 Ti で実行済み。PTLAS の初期構築と部分更新を実行済み。
 
 ## 再現手順
 
@@ -109,3 +109,5 @@ RTX 4070 Ti、621.47、Agility SDK 722。Cornell の壁 5 面だけを均等分�
 PTLAS 単独は全再構築と 9 組すべて画素値一致。併用時の同じ比較は最大相対 RMSE 3.36e−9。今回の 2 インスタンスでは更新時間が約 3.7 倍になった。多数のインスタンスやパーティションに対する損益分岐点は未確定。
 
 [全測定値](measurements/ptlas.json)。python tools/bench_ptlas.py で再現する。rt_dxr_agility に --move-spheres 0.125 を指定すると全再構築、--ptlas の追加で部分更新、さらに --clustered を追加すると CLAS 併用。いずれも対応機能がない場合は明示指定を失敗させる。
+
+[空間順の比較・多数インスタンスの更新率別損益](spatial-sweep.md) も参照。

@@ -97,6 +97,18 @@ def mitsuba_scene(scene, mi, max_depth):
         else:
             obj["bsdf"] = bsdf
             d[f"shape_{i}"] = obj
+    if "sphere_grid" in scene:
+        n, rows, dx = scene["sphere_grid"]
+        prototypes = [i for i,(shape,_,_) in enumerate(scene["shapes"]) if shape=="sphere"]
+        assert len(prototypes)==1
+        sphere = d.pop(f"shape_{prototypes[0]}")
+        group = {"type": "shapegroup"}
+        for i in range(n):
+            group[f"s{i}"] = dict(sphere, center=[((i+.5)/n-.5)*1.75, *sphere["center"][1:]])
+        d["row"] = group
+        for j in range(n):
+            d[f"row_{j}"] = {"type": "instance", "shape": {"type":"ref","id":"row"},
+                "to_world": mi.ScalarTransform4f.translate([dx if j<rows else 0, ((j+.5)/n-.5)*1.75, 0])}
     if "medium" in scene:
         absorption, scattering, g, lo, hi = scene["medium"]
         lo, hi = np.asarray(lo), np.asarray(hi)

@@ -27,6 +27,42 @@ static void check(HRESULT hr,const char* operation) {
 struct GMaterial { float color[3]; uint32_t kind; float ior, pad[3]; };
 struct GQuad { float p[3]; uint32_t material; float u[3]; uint32_t pad0; float v[3]; uint32_t pad1; };
 struct GSphere { float p[3],radius; uint32_t material,pad[3]; };
+// Move complete two-triangle records, retaining the original light sampling order.
+static void mortonOrder(std::vector<float>& vertices,std::vector<uint32_t>& lights,
+                        std::vector<GQuad>& quads) {
+    std::vector<Vec> centers;
+    Box bounds;
+    for(size_t j=0;j<quads.size();++j) {
+        const float* v=vertices.data()+18*j;
+        Box box;
+        for(int k=0;k<18;k+=3) box.add(Vec{v[k],v[k+1],v[k+2]});
+        Vec center=(box.lo+box.hi)*.5;
+        centers.push_back(center);
+        bounds.add(center);
+    }
+    std::vector<std::pair<UINT,UINT>> keys;
+    for(UINT j=0;j<centers.size();++j) {
+        UINT code=0;
+        for(int axis=0;axis<3;++axis) {
+            double span=bounds.hi[axis]-bounds.lo[axis];
+            UINT q=span>0 ? UINT(1023*(centers[j][axis]-bounds.lo[axis])/span) : 0;
+            for(int bit=0;bit<10;++bit) code|=((q>>bit)&1u)<<(3*bit+axis);
+        }
+        keys.emplace_back(code,j);
+    }
+    std::sort(keys.begin(),keys.end());
+    std::vector<UINT> remap(keys.size());
+    auto src=vertices;
+    auto records=quads;
+    for(UINT j=0;j<keys.size();++j) {
+        UINT i=keys[j].second;
+        remap[i]=j;
+        quads[j]=records[i];
+        std::copy_n(src.data()+18*i,18,vertices.data()+18*j);
+    }
+    for(auto& id:lights) id=remap[id];
+}
+
 struct alignas(16) Params {
     float eye[4],forward[4],right[4],up[4];
     uint32_t dimensions[4];
@@ -156,19 +192,20 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume) {
 }
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--ptlas] [--density-grid raw33f] [--grid-flat] [--clustered | --prefer-clustered]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto] [--clustered | --prefer-clustered] [--morton]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
-        std::string grid; bool flat=false;
+        std::string grid; bool flat=false,autoGrid=false;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy;
         float tau=0;
         float budget=0,roulette=0;
         double bound=0; bool eager=false, collect=true, wave=false;
+        UINT side=1,rows=1;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
-        bool requireClusters=false, preferClusters=false;
+        bool morton=false, requireClusters=false, preferClusters=false;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
             if(arg=="--rr-depth" && i+1<argc) { rr=std::stoi(argv[++i]); if(rr<1) throw std::runtime_error("Invalid RR depth"); }
@@ -187,8 +224,15 @@ int main(int argc,char** argv) {
             else if(arg=="--raygen") raygen=true;
             else if(arg=="--density-grid" && i+1<argc) grid=argv[++i];
             else if(arg=="--grid-flat") flat=true;
+            else if(arg=="--grid-auto") autoGrid=true;
+            else if(arg=="--sphere-grid" && i+2<argc) {
+                int n=std::stoi(argv[++i]),m=std::stoi(argv[++i]);
+                if(n<2 || n>512 || m<1 || m>n) throw std::runtime_error("Invalid grid dimensions");
+                side=UINT(n); rows=UINT(m);
+            }
             else if(arg=="--ptlas") ptlas=true;
             else if(arg=="--move-spheres" && i+1<argc) { move=true; shift=std::stof(argv[++i]); }
+            else if(arg=="--morton") morton=true;
             else if(arg=="--clustered") requireClusters=true;
             else if(arg=="--prefer-clustered") preferClusters=true;
             else throw std::runtime_error("Unknown option: "+arg);
@@ -223,8 +267,8 @@ int main(int argc,char** argv) {
 #endif
         const auto& med=scene.medium;
         ComPtr<ID3D12Resource> gridBuf;
-        if(med.enabled || !grid.empty() || flat) {
-            if(!med.enabled || grid.empty() || med.extinction()<=0 || clustered || raygen ||
+        if(med.enabled || !grid.empty() || flat || autoGrid) {
+            if((flat && autoGrid) || !med.enabled || grid.empty() || med.extinction()<=0 || clustered || raygen ||
                !sequence.empty() || rr || bound || roulette || budget || eager)
                 throw std::runtime_error("Grid needs medium, positive extinction and inline default transport");
             auto& rho=scene.medium.density;
@@ -232,7 +276,8 @@ int main(int argc,char** argv) {
             std::ifstream file(grid,std::ios::binary);
             if(!file.read(reinterpret_cast<char*>(rho.data()),rho.size()*sizeof(float)) || file.peek()!=EOF)
                 throw std::runtime_error("expected 33^3 float32 density nodes");
-            scene.medium.buildGrid(!flat);
+            scene.medium.buildGrid(!flat,autoGrid);
+            flat=med.occupied[0].empty();
             std::vector<float> values={float(med.lo.x),float(med.lo.y),float(med.lo.z),
                 float(med.hi.x),float(med.hi.y),float(med.hi.z),float(med.extinction()),
                 float(med.scattering/med.extinction()),float(med.g),flat?0.f:1.f};
@@ -279,6 +324,13 @@ int main(int argc,char** argv) {
             std::cerr << "No triangles to cluster; using traditional BLAS/TLAS\n";
         }
 #endif
+        double sortingMs=0;
+        if(morton) {
+            if(!clustered) throw std::runtime_error("--morton needs active CLAS");
+            auto start=std::chrono::steady_clock::now();
+            mortonOrder(vertices,lights,quads);
+            sortingMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        }
         const bool temporal=!sequence.empty();
         if(temporal && (lights.size()!=4 || spp!=4 || bound!=0 || eager))
             throw std::runtime_error("Sequence needs four lights, 4 spp, no direct bound or eager mode");
@@ -323,26 +375,33 @@ int main(int argc,char** argv) {
             D3D12_RAYTRACING_GEOMETRY_DESC g{}; g.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_PROCEDURAL_PRIMITIVE_AABBS;
             g.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE; g.AABBs.AABBCount=boxes.size();
             g.AABBs.AABBs.StartAddress=ab->GetGPUVirtualAddress(); g.AABBs.AABBs.StrideInBytes=sizeof(D3D12_RAYTRACING_AABB);
-            addInstance(blas(g),1);
+            auto prototype=blas(g);
+            for(UINT j=0;j<side*side;++j) {
+                addInstance(prototype,1);
+                instances.back().Transform[0][3]=((j%side+.5f)/side-.5f)*1.75f;
+                instances.back().Transform[1][3]=((j/side+.5f)/side-.5f)*1.75f;
+            }
         }
+        if(side>1 && (spheres.size()!=1 || instances.size()!=1+side*side))
+            throw std::runtime_error("Grid requires one sphere prototype and static surfaces");
         auto ib=d.upload(instances);
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS ti{};
         ti.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
         ti.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; ti.NumDescs=UINT(instances.size());
         ti.InstanceDescs=ib->GetGPUVirtualAddress();
         ti.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
-        if((move || ptlas) && (instances.size()!=2 || !std::isfinite(shift)))
+        if((move || ptlas) && (instances.size()!=1+side*side || !std::isfinite(shift)))
             throw std::runtime_error("Expected surfaces and spheres with finite translation");
         auto top=[&](ComPtr<ID3D12Resource> previous) {
 #ifdef RT_AGILITY_PREVIEW
-            if(ptlas) return partitioned(d,instances,previous);
+            if(ptlas) return partitioned(d,instances,previous,rows*side);
 #endif
             return d.buildAS(ti);
         };
         auto tlas=top({});
         d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
         if(move) {
-            instances[1].Transform[0][3]=shift;
+            for(UINT j=1;j<=rows*side;++j) instances[j].Transform[0][3]+=shift;
             if(!ptlas) ti.InstanceDescs=d.upload(instances)->GetGPUVirtualAddress();
             tlas=top(tlas);
         }
@@ -551,8 +610,11 @@ int main(int argc,char** argv) {
         std::ofstream stats(std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
+             <<", \"morton_ms\": "<<sortingMs
+             <<", \"empty_bricks\": "<<med.emptyBricks
              <<", \"grid\": "<<(med.enabled?"true":"false")<<", \"grid_skip\": "<<(med.enabled && !flat?"true":"false")
              <<", \"ptlas\": "<<(ptlas?"true":"false")<<", \"sphere_dx\": "<<shift
+             <<", \"instances\": "<<instances.size()<<", \"changed\": "<<(move?rows*side:0)
              <<", \"gpu_update_ms\": "<<(move?updateMs:0)
              <<", \"sequence_repeats\": "<<repeats<<", \"ranks\": ["<<ranks.str()<<"], \"prior_paths\": ["<<priors.str()<<"]"
              <<", \"history_reserved_bytes\": "<<uint64_t(capacity)*scene.width*scene.height*16

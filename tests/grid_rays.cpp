@@ -70,5 +70,16 @@ int main() {
         test({p-d*(i%2 ? 2. : 0.),d});
     }
     require(events>1000);
+    // A plane of zero-valued nodes still shares boundary support with the next block.
+    std::fill(m.density.begin(),m.density.end(),0.f);
+    m.buildGrid(true,true);
+    require(m.emptyBricks==512 && !m.occupied[0].empty());
+    for(int j=0;j<33*33;++j)
+        for(int x=0;x<16;++x) m.density[33*j+x]=1;
+    m.buildGrid(true,true);
+    require(m.emptyBricks==256 && m.occupied[0].empty());
+    std::fill(m.density.begin(),m.density.end(),1.f);
+    m.buildGrid(true,true);
+    require(m.emptyBricks==0 && m.occupied[0].empty());
     std::cout<<tested<<" segments, "<<events<<" free flights\n";
 }

@@ -6,7 +6,8 @@ namespace {
 int addr(int x,int y,int z,int n) { return x+n*(y+n*z); }
 }
 
-void Medium::buildGrid(bool hierarchy) {
+void Medium::buildGrid(bool hierarchy,bool automatic) {
+    emptyBricks=-1;
     for(auto& level:occupied) level.clear();
     if(density.size()!=33*33*33) throw std::invalid_argument("expected 33^3 nodes");
     for(float v:density) if(!std::isfinite(v) || v<0) throw std::invalid_argument("invalid density");
@@ -23,6 +24,13 @@ void Medium::buildGrid(bool hierarchy) {
                             occupied[l-1][addr(2*x+a,2*y+b,2*z+c,2*n)]!=0;
             }
             dst[addr(x,y,z,n)]=any;
+        }
+        if(l==2) {
+            emptyBricks=int(std::count(dst.begin(),dst.end(),0));
+            if(automatic && emptyBricks<=256) {
+                for(auto& level:occupied) level.clear();
+                return;
+            }
         }
     }
 }
