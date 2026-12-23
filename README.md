@@ -133,3 +133,23 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 - [BVH8の重複削除・適応走査と式DAGからのHLSL生成](docs/compact-dag.md)
 - [球の葉の4並列化と稼働率](docs/simd.md)
 - [固定光路の再生で測るCPU・DXRの改善余地](docs/limits.md)
+
+## 常駐ベンチと単発描画を試す
+
+Release ビルド後にプロジェクト直下から実行する。CPU の併用設定は AVX2 対応機向け。既定の描画設定は維持している。
+
+~~~powershell
+# 通常の出力に逆数・面キャッシュ・球の4並列判定を使う
+build/rt_render scenes/cornell.rt out/combined.pfm 4 61 5 --camera-strata --sah --avx2 --compact8 --near-auto --reciprocal --cache-faces --sphere4 full 3
+
+# 同じ木で4方式を16ラウンド比較し、全画素を毎回照合する
+build/rt_render scenes/cornell.rt out/cpu.pfm 4 61 5 --camera-strata --resident-bvh 16
+
+# DXR で通常版と4式簡約版を31組比較する
+build/rt_dxr scenes/cornell.rt out/gpu.pfm 16 107 6 --camera-strata --resident 31 --formula 15
+~~~
+
+PFM の隣に .pfm.json ができる。CPU は resident_bvh_ms の各組が [方式番号, 描画 ms]。
+GPU は resident_ms と baseline_ms が [描画 ms, 同期込み ms]、copy_wait_ms は [GPU コピー ms, CPU 待機 ms]。
+待機は描画と重なる。GPU 用の --probe は工程の診断専用で、出力を参照画像評価に使わない。
+密な球の再現は python tools/bench_resident_bvh.py、Mitsuba 3・DXR 照合は python tools/check_resident_bvh.py。
