@@ -47,6 +47,7 @@ struct Stats {
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t mediumSegments=0, mediumScatters=0;
     uint64_t boundedSkipped=0;
+    uint64_t budgetSkipped=0;
     double omittedBound=0;
     uint64_t lightWeightEvaluations=0;
 };
@@ -102,6 +103,7 @@ struct Options {
     bool brute=false,eagerShadows=false,nee=true,quantized=false;
     LightSampling lightSampling=LightSampling::Uniform;
     double directBound=0;
+    double directBudget=0;
 };
 Ray cameraRay(const Scene& s,double x,double y);
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats);

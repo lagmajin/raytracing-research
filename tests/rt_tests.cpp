@@ -67,6 +67,26 @@ int main() {
                 }
             }
         }
+        Scene budgetScene;
+        budgetScene.materials={{Kind::Diffuse,{1,1,1}},{Kind::Light,{2,2,2}}};
+        budgetScene.primitives={
+            {Shape::Quad,0,{-2,-2,0},{4,0,0},{0,4,0},0},
+            {Shape::Quad,1,{-0.5,0.5,2},{1,0,0},{0,-1,0},0}};
+        budgetScene.lights={1}; budgetScene.build();
+        Stats budgetStats;
+        for(int seed=0;seed<20;++seed) {
+            Rng a(seed), b(seed); Stats baseStats;
+            Options base, limited; base.maxDepth=limited.maxDepth=2;
+            limited.directBudget=10;
+            Ray ray{{0,0,1},{0,0,-1}};
+            Vec full=trace(budgetScene,ray,a,base,baseStats);
+            double before=budgetStats.omittedBound;
+            Vec reduced=trace(budgetScene,ray,b,limited,budgetStats);
+            double omitted=budgetStats.omittedBound-before;
+            check(full.x>=reduced.x-1e-12 && full.x-reduced.x<=omitted+1e-12,
+                  "path budget bounds paired difference");
+        }
+        check(budgetStats.budgetSkipped==20,"budget resets for each path");
         Medium medium; medium.enabled=true; medium.absorption=0.2; medium.scattering=0.3;
         medium.lo={-1,-1,-1}; medium.hi={1,1,1};
         check(std::abs(medium.transmittance({{0,0,3},{0,0,-1}},10)-std::exp(-1))<1e-14,"medium transmittance");

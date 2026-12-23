@@ -1,0 +1,13 @@
+{
+  "size": 64,
+  "frames": 12,
+  "shift_pixels": 2,
+  "noise_sigma": 0.2,
+  "trials": 100,
+  "last_frame_mean_mse": {
+    "fresh": 0.04005781694674291,
+    "unwarped": 0.011611250448781918,
+    "warp_no_reject": 0.00888615793372438,
+    "warp_reject": 0.0041160422070217915
+  }
+}

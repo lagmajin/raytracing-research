@@ -26,3 +26,18 @@ GPU 経路には新しい状態を渡していない。
 $\frac12\|\beta\rho L_e\|_\infty$ 以下になる。
 これは光源の実際の選択確率から求める現行の上界を検算する材料になる。
 全光源の最大値による早期省略は、追加の偏りと乱数列の変化を伴うため今回の変更には含めていない。
+
+## 研究元への報告
+
+位置依存方式の時間増加と誤差の測定を
+[Issue #1](https://github.com/lagmajin/rendering-research-sub1/issues/1) に報告した。
+固定受光点の独立した数値積分と MIS の検証は
+[PR #2](https://github.com/lagmajin/rendering-research-sub1/pull/2) に置いた。
+自動マージは設定していない。
+
+経路予算の単位の問題は [provable-skips の Issue #1](https://github.com/lagmajin/provable-skips/issues/1) と
+[修正 PR #2](https://github.com/lagmajin/provable-skips/pull/2) を参照。
+実画像を使った CPU 比較は [経路誤差予算](direct-budget.md) に記録した。
+
+他の参照元に関連する既存の数値実験も再実行した。
+条件、結果、実画像や GPU に適用できる範囲は [参照元の再検証](reference-checks.md) に記録する。

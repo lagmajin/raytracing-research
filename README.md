@@ -67,8 +67,11 @@ CPU の `--brute` は全形状との交差、`--quantized-bvh` は外向きに�
 CPU の `--light-sampling uniform|power|spatial` は面光源の選択確率を切り替える。
 多数光源のシーン生成、Mitsuba 比較、時間・画質の実験は [光源選択の検証](docs/light-sampling.md) を参照。
 4 参照元の採否は [移植判断](docs/import-review.md) に記録する。
+再検証の条件と結果は [参照元の再検証](docs/reference-checks.md) を参照。
 `--eager-shadows` は寄与ゼロの影レイも調べる比較用。
 `--direct-bound EPS` は直接光の寄与上界が EPS 以下の候補を省き、偏りを許す。
+`--direct-budget E` はカメラ経路ごとの省略上界の合計を E 以下に制限する。
+固定しきい値と併用できない。検証は [経路誤差予算](docs/direct-budget.md) を参照。
 `--no-nee` は CPU で光源の直接サンプリングを無効にする。
 `--rr-depth N` はロシアンルーレットの開始深度を指定する。
 DXR の `--wave-stats` は統計の加算を Wave 演算でまとめる。`--no-stats` は統計を無効にする。
@@ -78,3 +81,12 @@ DXR の `--wave-stats` は統計の加算を Wave 演算でまとめる。`--no-
 [参照元と移植状況](docs/research.md#参照元) と [参照したコミット](docs/sources.json) を記録する。
 `check_sources.ps1` は GitHub の先端と照合し、変更があれば終了コード 1 を返す。
 非公開の参照元を含むため、参照内容と実測値を公開するときは公開可否を確認する。
+
+研究元への Issue は `tools/research_issue.ps1` から作成できる。
+Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR は
+`-Url` で表示できる。色が不要な場合は `-NoColor` を付ける。
+
+~~~powershell
+.\tools\research_issue.ps1 -Repository owner/repo -Title "検証結果" -BodyFile report.md -Finding Regression
+.\tools\research_issue.ps1 -Url https://github.com/owner/repo/issues/123 -Title "検証結果" -Finding Regression
+~~~

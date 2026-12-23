@@ -86,7 +86,8 @@ $J$ は補正 MSE の平均と描画時間中央値の積。比の区間はシ�
 パワー 58 spp が 473.7 ms、位置依存 55 spp が 429.5 ms だった。
 時間目標は一致していない。画質目標試行の補正 MSE は順に 0.016217、0.016675、0.016986。
 全試行と壁時計時間は [測定 JSON](measurements/light-sampling.json) に保存した。
-画像を生成した後は `analyze_light_sampling.py --images-root out/light_sampling_final` により色別の平均差も調べられる。
+画像を生成した後は `analyze_light_sampling.py out/light_sampling_final/report.json --images-root out/light_sampling_final`
+により色別の平均差も調べられる。
 
 ## 参考
 

@@ -8,7 +8,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--direct-bound EPS] [--light-sampling uniform|power|spatial]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--direct-bound EPS | --direct-budget E] [--light-sampling uniform|power|spatial]\n";
         return 2;
     }
     try {
@@ -34,8 +34,12 @@ int main(int argc,char** argv) {
             } else if(a=="--direct-bound" && i+1<argc) {
                 opt.directBound=std::stod(argv[++i]);
                 if(!std::isfinite(opt.directBound) || opt.directBound<0) throw std::runtime_error("invalid bound");
+            } else if(a=="--direct-budget" && i+1<argc) {
+                opt.directBudget=std::stod(argv[++i]);
+                if(!std::isfinite(opt.directBudget) || opt.directBudget<0) throw std::runtime_error("invalid budget");
             } else throw std::runtime_error("unknown option: "+a);
         }
+        if(opt.directBound>0 && opt.directBudget>0) throw std::runtime_error("choose bound or budget");
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
@@ -79,7 +83,8 @@ int main(int argc,char** argv) {
             <<", \"light_sampling\": \""<<(opt.lightSampling==LightSampling::Uniform?"uniform":
                                              opt.lightSampling==LightSampling::Power?"power":"spatial")<<"\""
             <<", \"light_weight_evaluations\": "<<stats.lightWeightEvaluations
-            <<", \"direct_bound\": "<<opt.directBound<<", \"bounded_skipped\": "<<stats.boundedSkipped
+            <<", \"direct_bound\": "<<opt.directBound<<", \"direct_budget\": "<<opt.directBudget
+            <<", \"bounded_skipped\": "<<stats.boundedSkipped<<", \"budget_skipped\": "<<stats.budgetSkipped
             <<", \"max_pixel_omitted_bound\": "<<maxPixelBound<<"\n}\n";
         std::cout<<"render_ms="<<ms(t1,t2)<<" primary="<<stats.primary
                  <<" bounce="<<stats.bounce<<" shadow="<<stats.shadow<<" skipped="<<stats.shadowSkipped<<"\n";

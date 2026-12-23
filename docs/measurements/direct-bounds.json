@@ -1,0 +1,251 @@
+{
+  "spp": 64,
+  "first_seed": 42,
+  "repeats": 7,
+  "depth": 8,
+  "epsilon": 0.01,
+  "scenes": {
+    "cornell": {
+      "runs": [
+        {
+          "seed": 42,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.007888145744800568,
+          "recorded_max_pixel_bound": 0.00826827,
+          "shadow_rays": {
+            "bound": 628790,
+            "eager": 1028076,
+            "base": 767785
+          },
+          "render_ms": {
+            "bound": 507.99,
+            "eager": 559.171,
+            "base": 505.059
+          }
+        },
+        {
+          "seed": 43,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.008035562932491302,
+          "recorded_max_pixel_bound": 0.00828697,
+          "shadow_rays": {
+            "base": 767184,
+            "eager": 1027899,
+            "bound": 628337
+          },
+          "render_ms": {
+            "base": 512.251,
+            "eager": 566.919,
+            "bound": 526.013
+          }
+        },
+        {
+          "seed": 44,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.0072394609451293945,
+          "recorded_max_pixel_bound": 0.00935342,
+          "shadow_rays": {
+            "bound": 629122,
+            "eager": 1029224,
+            "base": 768661
+          },
+          "render_ms": {
+            "bound": 528.783,
+            "eager": 576.55,
+            "base": 560.261
+          }
+        },
+        {
+          "seed": 45,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.00769844651222229,
+          "recorded_max_pixel_bound": 0.00830359,
+          "shadow_rays": {
+            "eager": 1029854,
+            "bound": 629564,
+            "base": 769251
+          },
+          "render_ms": {
+            "eager": 587.429,
+            "bound": 518.36,
+            "base": 535.873
+          }
+        },
+        {
+          "seed": 46,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.008187755942344666,
+          "recorded_max_pixel_bound": 0.00859878,
+          "shadow_rays": {
+            "base": 768784,
+            "bound": 629000,
+            "eager": 1029205
+          },
+          "render_ms": {
+            "base": 547.028,
+            "bound": 511.838,
+            "eager": 608.868
+          }
+        },
+        {
+          "seed": 47,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.007021680474281311,
+          "recorded_max_pixel_bound": 0.00886398,
+          "shadow_rays": {
+            "base": 768432,
+            "eager": 1029085,
+            "bound": 628437
+          },
+          "render_ms": {
+            "base": 524.736,
+            "eager": 564.022,
+            "bound": 540.143
+          }
+        },
+        {
+          "seed": 48,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.007353842258453369,
+          "recorded_max_pixel_bound": 0.00779154,
+          "shadow_rays": {
+            "eager": 1028242,
+            "bound": 628999,
+            "base": 767787
+          },
+          "render_ms": {
+            "eager": 586.31,
+            "bound": 533.408,
+            "base": 513.527
+          }
+        }
+      ],
+      "median_render_ms": {
+        "base": 524.736,
+        "eager": 576.55,
+        "bound": 526.013
+      }
+    },
+    "fog": {
+      "runs": [
+        {
+          "seed": 42,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.002626977860927582,
+          "recorded_max_pixel_bound": 0.00736495,
+          "shadow_rays": {
+            "bound": 1111076,
+            "eager": 1344996,
+            "base": 1190170
+          },
+          "render_ms": {
+            "bound": 743.277,
+            "eager": 758.025,
+            "base": 736.608
+          }
+        },
+        {
+          "seed": 43,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.0025024861097335815,
+          "recorded_max_pixel_bound": 0.006871,
+          "shadow_rays": {
+            "bound": 1110161,
+            "base": 1189143,
+            "eager": 1344426
+          },
+          "render_ms": {
+            "bound": 729.408,
+            "base": 739.882,
+            "eager": 761.096
+          }
+        },
+        {
+          "seed": 44,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.0028169453144073486,
+          "recorded_max_pixel_bound": 0.0076484,
+          "shadow_rays": {
+            "base": 1189214,
+            "eager": 1344008,
+            "bound": 1110221
+          },
+          "render_ms": {
+            "base": 729.737,
+            "eager": 779.945,
+            "bound": 723.574
+          }
+        },
+        {
+          "seed": 45,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.002357594668865204,
+          "recorded_max_pixel_bound": 0.00651098,
+          "shadow_rays": {
+            "bound": 1111238,
+            "eager": 1345265,
+            "base": 1189847
+          },
+          "render_ms": {
+            "bound": 728.512,
+            "eager": 800.405,
+            "base": 721.516
+          }
+        },
+        {
+          "seed": 46,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.002428792417049408,
+          "recorded_max_pixel_bound": 0.0073259,
+          "shadow_rays": {
+            "base": 1189395,
+            "eager": 1344090,
+            "bound": 1109975
+          },
+          "render_ms": {
+            "base": 723.97,
+            "eager": 774.563,
+            "bound": 711.93
+          }
+        },
+        {
+          "seed": 47,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.00226699560880661,
+          "recorded_max_pixel_bound": 0.00681123,
+          "shadow_rays": {
+            "base": 1190067,
+            "bound": 1111327,
+            "eager": 1345432
+          },
+          "render_ms": {
+            "base": 768.682,
+            "bound": 803.354,
+            "eager": 808.895
+          }
+        },
+        {
+          "seed": 48,
+          "eager_max_abs_diff": 0.0,
+          "bound_max_abs_diff": 0.0026089176535606384,
+          "recorded_max_pixel_bound": 0.00699887,
+          "shadow_rays": {
+            "base": 1189055,
+            "bound": 1109903,
+            "eager": 1343748
+          },
+          "render_ms": {
+            "base": 736.714,
+            "bound": 761.858,
+            "eager": 783.324
+          }
+        }
+      ],
+      "median_render_ms": {
+        "base": 736.608,
+        "eager": 779.945,
+        "bound": 729.408
+      }
+    }
+  }
+}

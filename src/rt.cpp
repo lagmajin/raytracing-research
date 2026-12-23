@@ -367,6 +367,8 @@ static Vec phaseSample(Vec forward,double g,Rng& rng) {
 }
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
     Vec result{}, beta{1,1,1}, previous{};
+    // Each camera path receives its own budget.
+    double remainingBudget=opt.directBudget;
     double previousPdf=0, etaScale=1; bool previousDelta=true;
     std::vector<double> lightScratch;
     auto direct=[&](Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase) {
@@ -391,9 +393,13 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
             w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
-            if(opt.directBound>0) {
+            if(opt.directBound>0 || opt.directBudget>0) {
                 double bound=maxcomp(beta*factor*s.materials[light.material].color)*(w/pl);
-                if(bound<=opt.directBound) {
+                if(opt.directBudget>0 && bound<=remainingBudget) {
+                    remainingBudget-=bound;
+                    ++stats.budgetSkipped; ++stats.boundedSkipped; stats.omittedBound+=bound; return;
+                }
+                if(opt.directBound>0 && bound<=opt.directBound) {
                     ++stats.boundedSkipped; stats.omittedBound+=bound; return;
                 }
             }
