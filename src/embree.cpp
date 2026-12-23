@@ -222,12 +222,16 @@ void PendingShadows::flush(const Scene& s,Stats& st) {
     Hit result[8];
     s.queryBatch(rays,result,count,width,false,true,st);
     ++st.shadowPackets;
-    for(unsigned j=0;j<count;j++) if(result[j].primitive<0) sum=sum+weights[j];
+    for(unsigned j=0;j<count;j++) if(result[j].primitive<0) {
+        Vec& dest=sink ? *owners[j] : sum;
+        dest=dest+weights[j];
+    }
     count=0;
 }
 
 void PendingShadows::add(const Scene& s,Stats& st,const Ray& ray,Vec weight) {
     if(width!=4 && width!=8) throw std::runtime_error("invalid shadow packet width");
+    if(sink) owners[count]=sink;
     rays[count]=ray;
     weights[count]=weight;
     ++st.shadow;

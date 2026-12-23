@@ -35,6 +35,7 @@ int main(int argc,char** argv) {
         std::string backend="native",emitterMode="all";
         bool robust=false;
         int primaryPacket=0,shadowPacket=0;
+        bool shadowRow=false;
 #endif
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
@@ -45,6 +46,7 @@ int main(int argc,char** argv) {
             else if(a=="--embree-only") skipCustom=true;
             else if(a=="--embree-robust") robust=true;
             else if(a=="--primary-packet" && i+1<argc) primaryPacket=std::stoi(argv[++i]);
+            else if(a=="--shadow-row") shadowRow=true;
             else if(a=="--shadow-packet" && i+1<argc) shadowPacket=std::stoi(argv[++i]);
 #endif
             else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
@@ -184,6 +186,7 @@ int main(int argc,char** argv) {
         else scene.build();
         double customMs=ms(t0,clock::now());
 #ifdef RT_WITH_EMBREE
+        if(shadowRow && !shadowPacket) throw std::runtime_error("--shadow-row requires --shadow-packet");
         if(primaryPacket || shadowPacket) {
             for(int width:{primaryPacket,shadowPacket})
                 if(width!=0 && width!=4 && width!=8) throw std::runtime_error("expected packet width 4 or 8");
@@ -259,6 +262,7 @@ int main(int argc,char** argv) {
         auto draw=[&]() {
             stats={}; maxPixelBound=0;
 #ifdef RT_WITH_EMBREE
+            std::vector<Vec> rowLight(shadowRow ? scene.width : 0);
             PendingShadows pending;
             pending.width=unsigned(shadowPacket);
             opt.pending=shadowPacket?&pending:nullptr;
@@ -268,6 +272,9 @@ int main(int argc,char** argv) {
 #endif
         for(int y=0;y<scene.height;++y) for(int x=0;x<scene.width;++x) {
             size_t index=size_t(y)*scene.width+x;
+#ifdef RT_WITH_EMBREE
+            if(shadowRow) pending.sink=&rowLight[x];
+#endif
             // An independent deterministic stream per pixel keeps comparisons aligned.
             Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
             std::optional<Rng> shadowRng;
@@ -322,7 +329,7 @@ int main(int argc,char** argv) {
                 sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
             }
 #ifdef RT_WITH_EMBREE
-            if(shadowPacket) {
+            if(shadowPacket && !shadowRow) {
                 pending.flush(scene,stats);
                 sum=sum+pending.sum;
                 pending.sum={};
@@ -330,6 +337,17 @@ int main(int argc,char** argv) {
 #endif
             pixels[index]=sum/double(pixelSpp);
             if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
+#ifdef RT_WITH_EMBREE
+            if(shadowRow && x==scene.width-1) {
+                pending.flush(scene,stats);
+                size_t row=index-x;
+                for(int i=0;i<scene.width;i++) {
+                    int count=budget.empty()?spp:budget[row+i];
+                    pixels[row+i]=pixels[row+i]+rowLight[i]/double(count);
+                    rowLight[i]={};
+                }
+            }
+#endif
             maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
         }
         };
@@ -426,7 +444,7 @@ int main(int argc,char** argv) {
             <<", \"embree_mode\": \""<<backend<<"\", \"embree_robust\": "<<robust
             <<", \"embree_emitters\": \""<<emitterMode<<"\""
             <<", \"embree_build_ms\": "<<embreeMs
-            <<", \"primary_width\": "<<primaryPacket<<", \"shadow_width\": "<<shadowPacket
+            <<", \"shadow_row\": "<<shadowRow<<", \"primary_width\": "<<primaryPacket<<", \"shadow_width\": "<<shadowPacket
             <<", \"primary_packets\": "<<stats.cameraPackets<<", \"shadow_packets\": "<<stats.shadowPackets
 #endif
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"

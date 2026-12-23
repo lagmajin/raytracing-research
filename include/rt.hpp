@@ -219,11 +219,13 @@ struct DirectionProbe {
 };
 #ifdef RT_WITH_EMBREE
 // Direct-light visibility affects only the added radiance, not subsequent
-// scattering. The owner must flush the remaining rays before closing a pixel.
+// scattering. The owner must flush the remaining rays before closing a pixel or row.
 struct PendingShadows {
     unsigned width=0,count=0;
     Ray rays[8];
     Vec weights[8],sum{};
+    Vec* sink=nullptr;
+    Vec* owners[8];
     void flush(const Scene&,Stats&);
     void add(const Scene&,Stats&,const Ray&,Vec);
 };
