@@ -162,6 +162,7 @@ struct Scene {
     double emitterProbability(size_t row,size_t index) const;
     int walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const;
     std::vector<int> lightIndices;
+    int sahBins=16;
     bool sah=false,wide=false,simd=false;
     bool fold=false;
     bool eight=false,avx=false,nearFirst=false;

@@ -33,14 +33,14 @@ def draw(path, folder, engine, flags, seed, spp, repeats, depth=6):
     assert np.isfinite(img).all()
     return img,meta
 
-def compare(tag,path,flags=base,spp=8,trials=seeds,repeats=7,ref_spp=2048,variants=None):
+def compare(tag,path,flags=base,spp=8,trials=seeds,repeats=7,ref_spp=2048,variants=None,batch_triangles=False):
     folder=root/tag
     folder.mkdir(exist_ok=True)
     stamp=folder/"input.rt"
     if stamp.exists() and stamp.read_bytes()!=path.read_bytes():
         raise ValueError("Scene changed. Select an unused output folder.")
     stamp.write_bytes(path.read_bytes())
-    ref,floor=reference(path,folder,ref_spp)
+    ref,floor=reference(path,folder,ref_spp,batch_triangles)
     rows=[]
     for seed in trials:
         order=list(variants or engines)
@@ -59,7 +59,8 @@ def compare(tag,path,flags=base,spp=8,trials=seeds,repeats=7,ref_spp=2048,varian
                     counts[kind+"_slots"]=slots
             rows.append(dict(seed=seed,label=label,engine=engine,flags=opts,spp=count,**counts,
                 ref_spp=ref_spp,ref_mse=floor,ms=m["resident_ms"],
-                build_ms=m["build_ms"],embree_ms=m.get("embree_build_ms"),
+                custom_ms=m.get('custom_build_ms'),nodes=m['node_count'],active=m['bvh_active_bytes'],
+                boxes=m['box_tests'],prims=m['primitive_tests'],build_ms=m["build_ms"],embree_ms=m.get("embree_build_ms"),
                 bounce=m["bounce_rays"],shadow=m["shadow_rays"],primary=m["primary_rays"],
                 l2=np.linalg.norm(x-ref)/np.linalg.norm(ref),mse=np.mean((x-ref)**2),
                 bias=np.mean(x-ref)))

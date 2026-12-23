@@ -447,8 +447,8 @@ void Scene::quantize() {
 }
 // Compare 15 cuts per axis. The traversal term and parent area are
 // constant because all variants use the same four-primitive leaf limit.
-static int splitBins(Scene& scene,int begin,int end,const Box& centers) {
-    constexpr int N=16;
+template<int N> static int splitBins(Scene& scene,int begin,int end,const Box& centers) {
+
     struct Bin {
         Box box;
         int count=0;
@@ -488,6 +488,15 @@ static int splitBins(Scene& scene,int begin,int end,const Box& centers) {
     if(axis<0) return begin;
     return int(std::partition(scene.order.begin()+begin,scene.order.begin()+end,
                [&](int id){return bin(id,axis)<cut;})-scene.order.begin());
+}
+static int splitBins(Scene& scene,int begin,int end,const Box& centers) {
+    switch(scene.sahBins) {
+    case 4: return splitBins<4>(scene,begin,end,centers);
+    case 8: return splitBins<8>(scene,begin,end,centers);
+    case 16: return splitBins<16>(scene,begin,end,centers);
+    case 32: return splitBins<32>(scene,begin,end,centers);
+    default: throw std::runtime_error("invalid SAH bin count");
+    }
 }
 int Scene::buildNode(int begin,int end,int depth) {
     Node node; node.begin=begin; node.end=end; Box centers;

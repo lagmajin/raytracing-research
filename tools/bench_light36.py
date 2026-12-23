@@ -19,9 +19,9 @@ screen={"uniform":uniform,"power":power,"sobol":qmc,
         "path":qmc+rr,"shadow":qmc+shadow,"joint":qmc+rr+shadow,
         "mild":qmc+" --rr-depth 3 --shadow-roulette 0.01"}
 
-def reference(path,folder,ref_spp=4096):
+def reference(path,folder,ref_spp=4096,batch_triangles=False):
     mi.set_variant("scalar_rgb")
-    model=mitsuba_scene(read_scene(path),mi,6)
+    model=mitsuba_scene(read_scene(path),mi,6,batch_triangles=batch_triangles)
     refs=[]
     for seed in (632,914):
         file=folder/(f"mi-{seed}.npy" if ref_spp==4096 else f"mi-{ref_spp}-{seed}.npy")

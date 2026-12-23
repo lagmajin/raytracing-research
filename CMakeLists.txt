@@ -196,5 +196,9 @@ if(RT_ENABLE_EMBREE)
   if(BUILD_TESTING)
     rt_embree_program(rt_embree_tests tests/embree.cpp)
     add_test(NAME embree_geometry COMMAND rt_embree_tests)
+    add_test(NAME embree_frame COMMAND "${CMAKE_COMMAND}"
+      "-Dscene=${CMAKE_CURRENT_SOURCE_DIR}/scenes/many_lights.rt"
+      "-Dcpu=$<TARGET_FILE:rt_render>" "-Dembree=$<TARGET_FILE:rt_embree>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/embree_frame.cmake")
   endif()
 endif()

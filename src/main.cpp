@@ -16,10 +16,11 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
+        int sahBins=16; bool skipCustom=false;
         int gridFactor=1; bool gridFit=false;
         std::string budgetPath;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
@@ -41,6 +42,7 @@ int main(int argc,char** argv) {
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
             else if(a=="--embree-emitters" && i+1<argc) emitterMode=argv[++i];
+            else if(a=="--embree-only") skipCustom=true;
             else if(a=="--embree-robust") robust=true;
             else if(a=="--primary-packet" && i+1<argc) primaryPacket=std::stoi(argv[++i]);
             else if(a=="--shadow-packet" && i+1<argc) shadowPacket=std::stoi(argv[++i]);
@@ -70,6 +72,11 @@ int main(int argc,char** argv) {
             else if(a=="--brute") opt.brute=true;
             else if(a=="--fold") fold=true;
             else if(a=="--sah") sah=true;
+            else if(a=="--sah-bins" && i+1<argc) {
+                sah=true; sahBins=std::stoi(argv[++i]);
+                if(sahBins!=4 && sahBins!=8 && sahBins!=16 && sahBins!=32)
+                    throw std::runtime_error("expected 4,8,16,32 SAH bins");
+            }
             else if(a=="--bvh8") eight=true;
             else if(a=="--avx2") eight=avx=true;
 #ifndef RT_REPLAY
@@ -151,7 +158,7 @@ int main(int argc,char** argv) {
         scene.sphereMode=sphereMode; scene.minLanes=minLanes;
         scene.inlineLeaves=inlineLeaves; scene.compact=compact; scene.adaptive=adaptive;
         scene.eight=eight; scene.avx=avx; scene.nearFirst=nearFirst;
-        scene.sah=sah; scene.wide=wide; scene.simd=simd && Scene::hasSimd();
+        scene.sahBins=sahBins; scene.sah=sah; scene.wide=wide; scene.simd=simd && Scene::hasSimd();
         if((int(flat)+int(autoGrid)+int(viewGrid)>1) || ((flat || autoGrid || viewGrid) && grid.empty())) throw std::runtime_error("choose one walk with --density-grid");
         if(!grid.empty()) {
             if(!scene.medium.enabled) throw std::runtime_error("grid requires medium bounds");
@@ -167,7 +174,14 @@ int main(int argc,char** argv) {
             if(camera!=6 || spp>256 || scene.medium.enabled)
                 throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
         }
-        auto t0=clock::now(); scene.build();
+#ifdef RT_WITH_EMBREE
+        if(skipCustom && (backend=="off" || opt.quantized || eight || wide || cacheFaces || sah || fold || sphereMode))
+            throw std::runtime_error("--embree-only requires Embree without custom BVH options");
+#endif
+        auto t0=clock::now();
+        if(skipCustom) scene.prepareLights();
+        else scene.build();
+        double customMs=ms(t0,clock::now());
 #ifdef RT_WITH_EMBREE
         if(primaryPacket || shadowPacket) {
             for(int width:{primaryPacket,shadowPacket})
@@ -434,6 +448,7 @@ int main(int argc,char** argv) {
             <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
             <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
+            <<", \"sah_bins\": "<<(sah?sahBins:0)<<", \"custom_build_ms\": "<<(skipCustom?0:customMs)
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
             <<", \"strata_shadow\": "<<opt.strataShadow<<", \"digit_shift\": "<<opt.digitShift<<", \"prefix_depth\": "<<opt.prefixDepth<<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)

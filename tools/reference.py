@@ -33,7 +33,7 @@ def read_scene(path):
     return scene
 
 
-def mitsuba_scene(scene, mi, max_depth):
+def mitsuba_scene(scene, mi, max_depth, batch_triangles=False):
     width, height = scene["size"]
     eye, target, up, fov = scene["camera"]
     rgb = lambda c: {"type": "rgb", "value": c}
@@ -50,7 +50,14 @@ def mitsuba_scene(scene, mi, max_depth):
                      "rfilter": {"type": "box"}},
         },
     }
+    groups = {}
+    if batch_triangles:
+        for shape, name, values in scene["shapes"]:
+            if shape == "triangle":
+                groups.setdefault(name, []).append(values)
     for i, (shape, name, values) in enumerate(scene["shapes"]):
+        if batch_triangles and shape == "triangle" and name not in groups:
+            continue
         kind, color, ior = scene["materials"][name]
         obj = {"type": "sphere"}
         if shape == "sphere":
@@ -95,10 +102,15 @@ def mitsuba_scene(scene, mi, max_depth):
             p, u, v = (np.asarray(values[j:j+3]) for j in (0, 3, 6))
             props = mi.Properties()
             props["bsdf"] = mi.load_dict(bsdf)
-            mesh = mi.Mesh(f"triangle_{i}", 3, 1, props)
+            if kind == "light":
+                raise ValueError("emissive triangles are unsupported")
+            vertices = np.asarray(groups.pop(name, [values])).reshape(-1, 3, 3)
+            vertices[:, 1:] += vertices[:, :1]
+            count = len(vertices)
+            mesh = mi.Mesh(f"triangle_{i}", count*3, count, props)
             params = mi.traverse(mesh)
-            params["vertex_positions"] = np.array([p, p+u, p+v], dtype=np.float32).ravel()
-            params["faces"] = np.array([0, 1, 2], dtype=np.uint32)
+            params["vertex_positions"] = vertices.astype(np.float32).ravel()
+            params["faces"] = np.arange(count*3, dtype=np.uint32)
             params.update()
             d[f"shape_{i}"] = mesh
         else:
