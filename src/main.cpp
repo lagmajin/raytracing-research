@@ -17,7 +17,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--edge-pilot 4|8] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -87,7 +87,16 @@ int main(int argc,char** argv) {
             else if(a=="--bvh8") eight=true;
             else if(a=="--avx2") eight=avx=true;
 #ifndef RT_REPLAY
+            else if(a=="--pilot-pattern" && i+1<argc) {
+                std::string pattern=argv[++i];
+                if(edgePilot) throw std::runtime_error("Duplicate pilot mode");
+                if(pattern=="strata") edgePilot=21;
+                else if(pattern=="lattice") edgePilot=23;
+                else if(pattern=="long") edgePilot=26;
+                else throw std::runtime_error("Expected strata, lattice or long");
+            }
             else if(a=="--edge-pilot" && i+1<argc) {
+                if(edgePilot) throw std::runtime_error("Duplicate pilot mode");
                 edgePilot=std::stoi(argv[++i]);
                 if(edgePilot!=4 && edgePilot!=8) throw std::runtime_error("Expected 4 or 8 neighbors");
             }
@@ -260,6 +269,8 @@ int main(int argc,char** argv) {
                          opt.directBudget || rounds || paired || opt.shadowRoulette>0))
             throw std::runtime_error("Edge pilot needs plain camera strata");
 #ifdef RT_WITH_EMBREE
+        if(edgePilot==21 && (primaryPacket || shadowPacket))
+            throw std::runtime_error("Strata pilot requires scalar path evaluation");
         if(edgePilot && shadowRow) throw std::runtime_error("Edge pilot cannot queue shadow rows");
 #endif
 #ifdef RT_REPLAY
@@ -289,6 +300,7 @@ int main(int argc,char** argv) {
         std::vector<Result> results(workers);
         std::atomic<int> nextRow{0};
         std::vector<Vec> preview(edgePilot ? pixels.size() : 0);
+        std::vector<unsigned char> varied(edgePilot==21 ? pixels.size() : 0);
         bool pilot=false;
         auto homogeneous=[&](size_t i) {
             auto same=[&](size_t j) {
@@ -296,6 +308,12 @@ int main(int argc,char** argv) {
                 return std::abs(d.x)<1e-5 && std::abs(d.y)<1e-5 && std::abs(d.z)<1e-5;
             };
             size_t w=scene.width;
+            if(edgePilot==21 && varied[i]) return false;
+            if(edgePilot==26) {
+                if(i%w<4 || i%w+4>=w || i<4*w || i+4*w>=preview.size()) return false;
+                for(size_t j=2;j<=4;j++)
+                    if(!same(i-j) || !same(i+j) || !same(i-j*w) || !same(i+j*w)) return false;
+            }
             return same(i-1) && same(i+1) && same(i-w) && same(i+w) &&
                    (edgePilot==4 || (same(i-w-1) && same(i-w+1) && same(i+w-1) && same(i+w+1)));
         };
@@ -332,7 +350,8 @@ int main(int argc,char** argv) {
                 auto cv=controls.at(index);
                 int covered=0;
                 Vec sum{}; double boundBefore=stats.omittedBound;
-                const int pixelSpp=pilot ? 1 : (budget.empty()?spp:budget[index]);
+                double second=0;
+                const int pixelSpp=pilot ? (edgePilot==21 ? 4 : 1) : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
                 double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
                 for(int k=0;k<pixelSpp;++k) {
@@ -356,7 +375,10 @@ int main(int argc,char** argv) {
                         else { dx=u; dy=v; }
                     } else if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
                     else { dx=rng.uniform(); dy=rng.uniform(); }
-                    if(pilot) dx=dy=.5;
+                    if(pilot && edgePilot>=23) {
+                        dx=(((unsigned(x)+3u*unsigned(y))&7u)+.5)*.125;
+                        dy=(((unsigned(y)+3u*unsigned(x))&7u)+.5)*.125;
+                    } else if(pilot && edgePilot!=21) dx=dy=.5;
                     if(cv) covered+=cv->contains(dx,dy);
                     Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
 #ifdef RT_WITH_EMBREE
@@ -376,7 +398,9 @@ int main(int argc,char** argv) {
                         continue;
                     }
 #endif
-                    sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
+                    Vec sample=trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
+                    if(pilot && edgePilot==21) second+=dot(sample,sample);
+                    sum=sum+sample;
                 }
 #ifdef RT_WITH_EMBREE
                 if(shadowPacket && !shadowRow) {
@@ -385,7 +409,12 @@ int main(int argc,char** argv) {
                     pending.sum={};
                 }
 #endif
-                if(pilot) { preview[index]=sum; continue; }
+                if(pilot) {
+                    Vec c=sum/double(pixelSpp);
+                    preview[index]=c;
+                    if(edgePilot==21) varied[index]=second-4*dot(c,c)>1e-5;
+                    continue;
+                }
                 pixels[index]=sum/double(pixelSpp);
                 if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
 #ifdef RT_WITH_EMBREE

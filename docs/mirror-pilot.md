@@ -34,3 +34,20 @@ python tools/summarize_mirror_pilot.py out/reflection/high/filter/pilot.json
 ~~~
 
 192²と448²で棄却画素が一律16と一致、20の採用集合が19の部分集合、20の1・3スロット出力が一致、21採用色が一律4と一致し近傍条件を満たすことを確認した。
+
+## 自作BVH8とIntel Embree
+
+Core i7-13700KF、Release、8ワーカー、448²のフレーム0,3,10,17、各6 seed。各条件は同一プロセスで予熱2回後に7回。各組の中央値を採り24組で比較。ワーカー作成、シーン準備、出力は除き、両パスの同期と判定を含む。CPUは各姿勢を固定した計測でTLAS更新やGPU転送を含まない。カメラの乱数列は両CPU方式で同じ、GPUと異なる。[CPU実測](measurements/mirror-filter/pilot-cpu-8.json)。
+
+|方式|一律4 ms|一律9 ms|一律16 ms|中心4近傍→16 ms|中心8近傍→16 ms|8近傍の対一律16速度比|
+|---|---:|---:|---:|---:|---:|---:|
+|BVH8|16.26|37.61|63.92|9.11|9.00|6.85|
+|Embree native|21.83|48.97|82.64|11.11|11.15|7.40|
+
+BVH8のMSE×10⁴は順に4.046、1.530、0.548、0.695、0.672。8近傍で一次レイは89.8%減るが、一律16からMSEは約23%増加。一律9に対してはMSEと時間がともに改善した。EmbreeとBVH8の差が10⁻⁵を超えた画素は1画像最大2個だが最大絶対差0.41。両者の画素単位での同一性は保証できない。
+
+~~~powershell
+$env:MIRROR_SIZE=448
+python tools/bench_mirror_cpu.py --seeds 6 --repeats 7
+python tools/summarize_mirror_pilot.py out/reflection/high/filter/pilot-cpu-8.json
+~~~

@@ -16,7 +16,9 @@ def run(i,engine,spp,edge,seed,workers,repeats,reference):
     exe="rt_embree" if engine=="embree" else "rt_render"
     args=[Path("build-embree")/exe,scene(i),path,str(spp),str(seed),"5","--camera-strata",
           "--workers",str(workers),"--resident",str(repeats),*flags[engine].split()]
-    if edge:
+    if edge>=21:
+        args+=["--pilot-pattern",{21:"strata",23:"lattice",26:"long"}[edge]]
+    elif edge:
         args+=["--edge-pilot",str(edge)]
     subprocess.run(args,check=True,stdout=subprocess.DEVNULL)
     stats=json.loads(path.with_suffix(".pfm.json").read_text())
@@ -24,7 +26,8 @@ def run(i,engine,spp,edge,seed,workers,repeats,reference):
     assert np.isfinite(image).all() and stats["edge_pilot"]==edge
     primary=stats["primary_rays"]
     if edge:
-        assert (primary-N*N)%spp==0 and N*N<primary<=(spp+1)*N*N
+        initial=4 if edge==21 else 1
+        assert (primary-initial*N*N)%spp==0 and initial*N*N<primary<=(spp+initial)*N*N
     else:
         assert primary==spp*N*N
     t=stats["resident_ms"]
@@ -37,8 +40,13 @@ if __name__=="__main__":
     p.add_argument("--workers",type=int,default=8)
     p.add_argument("--seeds",type=int,default=4)
     p.add_argument("--repeats",type=int,default=5)
+    p.add_argument("--lattice",action="store_true")
     args=p.parse_args()
     configs=[(e,s,m) for e in flags for s,m in ((4,0),(9,0),(16,0),(16,4),(16,8))]
+    tag="pilot-cpu"
+    if args.lattice:
+        configs=[(e,16,m) for e in flags for m in (0,8,21,23,26)]
+        tag="lattice-cpu"
     rows=[]
     for frame in (0,3,10,17):
         ref=load(frame).mean(axis=0)
@@ -53,4 +61,4 @@ if __name__=="__main__":
                 row["vs_full"]=np.mean((img-results[e,16,0][0])**2)
                 rows.append(row)
             print(seed,frame,len(rows),flush=True)
-            (root/f"pilot-cpu-{args.workers}.json").write_text(json.dumps(rows,indent=1,allow_nan=False)+"\n")
+            (root/f"{tag}-{args.workers}.json").write_text(json.dumps(rows,indent=1,allow_nan=False)+"\n")
