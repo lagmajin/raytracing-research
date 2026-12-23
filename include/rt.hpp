@@ -65,6 +65,7 @@ struct RayStream {
 struct Stats {
 #ifdef RT_WITH_EMBREE
     RayStream* stream=nullptr;
+    uint64_t cameraPackets=0,shadowPackets=0;
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t certified=0;
@@ -215,7 +216,22 @@ struct DirectionProbe {
     int bin=-1;
     Vec direct;
 };
+#ifdef RT_WITH_EMBREE
+// Direct-light visibility affects only the added radiance, not subsequent
+// scattering. The owner must flush the remaining rays before closing a pixel.
+struct PendingShadows {
+    unsigned width=0,count=0;
+    Ray rays[8];
+    Vec weights[8],sum{};
+    void flush(const Scene&,Stats&);
+    void add(const Scene&,Stats&,const Ray&,Vec);
+};
+#endif
 struct Options {
+#ifdef RT_WITH_EMBREE
+    const Hit* firstHit=nullptr;
+    PendingShadows* pending=nullptr;
+#endif
     int prefixDepth=0, prefixCount=0;
     bool terminalNee=false; int sobolSlots=28;
     bool strataShadow=false, digitShift=false, pathSobol=false; uint32_t sampleId=0, scramble=0;

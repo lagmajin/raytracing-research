@@ -33,6 +33,7 @@ int main(int argc,char** argv) {
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
         bool robust=false;
+        int primaryPacket=0,shadowPacket=0;
 #endif
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
@@ -41,6 +42,8 @@ int main(int argc,char** argv) {
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
             else if(a=="--embree-emitters" && i+1<argc) emitterMode=argv[++i];
             else if(a=="--embree-robust") robust=true;
+            else if(a=="--primary-packet" && i+1<argc) primaryPacket=std::stoi(argv[++i]);
+            else if(a=="--shadow-packet" && i+1<argc) shadowPacket=std::stoi(argv[++i]);
 #endif
             else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
             else if(a=="--strata-shadow") opt.strataShadow=true;
@@ -166,6 +169,12 @@ int main(int argc,char** argv) {
         }
         auto t0=clock::now(); scene.build();
 #ifdef RT_WITH_EMBREE
+        if(primaryPacket || shadowPacket) {
+            for(int width:{primaryPacket,shadowPacket})
+                if(width!=0 && width!=4 && width!=8) throw std::runtime_error("expected packet width 4 or 8");
+            if(backend=="off" || !opt.pathSobol || scene.medium.enabled || opt.eagerShadows)
+                throw std::runtime_error("packets require Embree surface path Sobol without eager shadows");
+        }
         auto embreeStart=clock::now();
         if(backend!="off") {
             if(backend!="native" && backend!="refine")
@@ -234,6 +243,14 @@ int main(int argc,char** argv) {
         std::ostringstream timings;
         auto draw=[&]() {
             stats={}; maxPixelBound=0;
+#ifdef RT_WITH_EMBREE
+            PendingShadows pending;
+            pending.width=unsigned(shadowPacket);
+            opt.pending=shadowPacket?&pending:nullptr;
+            Ray cameraRays[8];
+            Hit primaryHits[8];
+            Rng saved[8]={Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0)};
+#endif
         for(int y=0;y<scene.height;++y) for(int x=0;x<scene.width;++x) {
             size_t index=size_t(y)*scene.width+x;
             // An independent deterministic stream per pixel keeps comparisons aligned.
@@ -270,8 +287,32 @@ int main(int argc,char** argv) {
                 else { dx=rng.uniform(); dy=rng.uniform(); }
                 if(cv) covered+=cv->contains(dx,dy);
                 Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
+#ifdef RT_WITH_EMBREE
+                if(primaryPacket) {
+                    int lane=k%primaryPacket;
+                    cameraRays[lane]=ray;
+                    saved[lane]=rng;
+                    if(lane+1<primaryPacket && k+1<pixelSpp) continue;
+                    scene.queryBatch(cameraRays,primaryHits,lane+1,primaryPacket,true,false,stats);
+                    ++stats.cameraPackets;
+                    for(int j=0;j<=lane;++j) {
+                        opt.sampleId=k-lane+j;
+                        opt.firstHit=&primaryHits[j];
+                        sum=sum+trace(scene,cameraRays[j],saved[j],opt,stats,shadowRng ? &*shadowRng : nullptr);
+                    }
+                    opt.firstHit=nullptr;
+                    continue;
+                }
+#endif
                 sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
             }
+#ifdef RT_WITH_EMBREE
+            if(shadowPacket) {
+                pending.flush(scene,stats);
+                sum=sum+pending.sum;
+                pending.sum={};
+            }
+#endif
             pixels[index]=sum/double(pixelSpp);
             if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
             maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
@@ -370,6 +411,8 @@ int main(int argc,char** argv) {
             <<", \"embree_mode\": \""<<backend<<"\", \"embree_robust\": "<<robust
             <<", \"embree_emitters\": \""<<emitterMode<<"\""
             <<", \"embree_build_ms\": "<<embreeMs
+            <<", \"primary_width\": "<<primaryPacket<<", \"shadow_width\": "<<shadowPacket
+            <<", \"primary_packets\": "<<stats.cameraPackets<<", \"shadow_packets\": "<<stats.shadowPackets
 #endif
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"

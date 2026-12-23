@@ -51,7 +51,13 @@ def compare(tag,path,flags=base,spp=8,trials=seeds,repeats=7,ref_spp=2048,varian
             x,m=draw(path,folder,engine,opts,seed,count,repeats)
             samples[label]=x
             np.save(folder/f"{label}-{seed}.npy",x.astype(np.float32))
-            rows.append(dict(seed=seed,label=label,engine=engine,flags=opts,spp=count,
+            counts={}
+            for kind in ("primary","shadow"):
+                slots=m.get(kind+"_packets",0)*m.get(kind+"_width",0)
+                if slots:
+                    assert m[kind+"_rays"]<=slots
+                    counts[kind+"_slots"]=slots
+            rows.append(dict(seed=seed,label=label,engine=engine,flags=opts,spp=count,**counts,
                 ref_spp=ref_spp,ref_mse=floor,ms=m["resident_ms"],
                 build_ms=m["build_ms"],embree_ms=m.get("embree_build_ms"),
                 bounce=m["bounce_rays"],shadow=m["shadow_rays"],primary=m["primary_rays"],

@@ -1208,6 +1208,15 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             ++stats.certified;
             visible=true;
             if(s.segments.audit && !cast()) throw std::runtime_error("clear segment occluded");
+#ifdef RT_WITH_EMBREE
+        } else if(opt.pending && contributes) {
+            if(s.medium.enabled || opt.history || opt.probe || opt.contributions || stats.stream)
+                throw std::runtime_error("deferred visibility requires ordinary surface radiance");
+            Vec value=beta*factor*s.materials[light.material].color*(s.fold ? combined : w/pl);
+            if(survival!=1) value=value/survival;
+            opt.pending->add(s,stats,shadow,value);
+            return;
+#endif
         } else if(auto* cache=opt.history; cache && depth<=cache->levels) {
             auto& entry=cache->path[depth-1];
             if(cache->lookup(shadow,entry)) {
@@ -1251,7 +1260,14 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
 #ifdef RT_WITH_EMBREE
         if(stats.stream) (depth==1 ? stats.stream->primary : stats.stream->indirect).push_back(ray);
 #endif
-        Hit h; bool hit=s.intersect(ray,h,stats,opt.brute);
+        Hit h; bool hit;
+#ifdef RT_WITH_EMBREE
+        if(depth==1 && opt.firstHit) {
+            h=*opt.firstHit;
+            hit=h.primitive>=0;
+        } else
+#endif
+        hit=s.intersect(ray,h,stats,opt.brute);
         double enter,exit;
         if(s.medium.segment(ray,hit ? h.t : ray.hi,enter,exit)) {
             ++stats.mediumSegments;

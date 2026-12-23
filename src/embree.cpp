@@ -216,4 +216,21 @@ void Scene::queryBatch(const Ray* rays,Hit* out,size_t count,unsigned width,bool
         else packets<8,false>(*this,rays,out,count,coherent,stats);
     }
 }
+
+void PendingShadows::flush(const Scene& s,Stats& st) {
+    if(!count) return;
+    Hit result[8];
+    s.queryBatch(rays,result,count,width,false,true,st);
+    ++st.shadowPackets;
+    for(unsigned j=0;j<count;j++) if(result[j].primitive<0) sum=sum+weights[j];
+    count=0;
+}
+
+void PendingShadows::add(const Scene& s,Stats& st,const Ray& ray,Vec weight) {
+    if(width!=4 && width!=8) throw std::runtime_error("invalid shadow packet width");
+    rays[count]=ray;
+    weights[count]=weight;
+    ++st.shadow;
+    if(++count==width) flush(s,st);
+}
 } // namespace rt
