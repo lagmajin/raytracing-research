@@ -55,10 +55,13 @@ def run(exe,a,b,seeds):
 
 if __name__=="__main__":
     ap=argparse.ArgumentParser()
+    ap.add_argument("--unseen",action="store_true")
     ap.add_argument("--exe",default="build/rt_dxr")
     ap.add_argument("--seeds",type=int,default=4)
     args=ap.parse_args()
     rows=[]
-    for a,b in [(2,1),(2,-1),(1,2),(1,-2)]:
+    normals=[(3,1),(3,-1),(3,2),(3,-2)] if args.unseen else [(2,1),(2,-1),(1,2),(1,-2)]
+    name="unseen.json" if args.unseen else "angles.json"
+    for a,b in normals:
         rows.extend(run(args.exe,a,b,args.seeds))
-        (folder/"angles.json").write_text(json.dumps(rows,indent=1,allow_nan=False)+"\n")
+        (folder/name).write_text(json.dumps(rows,indent=1,allow_nan=False)+"\n")

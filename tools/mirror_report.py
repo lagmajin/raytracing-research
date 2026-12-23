@@ -58,7 +58,7 @@ if __name__=="__main__":
         if (measure/"mirror-filter"/(f+".json")).exists():
             sets[label]=screen(f)
     lines={}
-    for f in ("strips","strips-shear","diagonal","diagonal-four","angles"):
+    for f in ("strips","strips-shear","diagonal","diagonal-four","angles","unseen"):
         if (measure/"mirror-strips"/(f+".json")).exists():
             lines[f]=strips(f)
     data=json.dumps([sets,lines],ensure_ascii=False,allow_nan=False)

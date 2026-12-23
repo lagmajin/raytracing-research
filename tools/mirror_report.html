@@ -51,7 +51,7 @@ function drawLines(){
 }
 function setBands(){options('band',[...new Set(lines[el('suite').value].map(x=>x.label))].map(x=>[x,x]));drawLines()}
 options('experiment',Object.keys(sets).map(x=>[x,x]));
-options('suite',Object.keys(lines).map(k=>[k,({'strips':'縦線','strips-shear':'縦線の再確認','diagonal':'斜線','diagonal-four':'斜線4点','angles':'追加の4方向'})[k]]));
+options('suite',Object.keys(lines).map(k=>[k,({'strips':'縦線','strips-shear':'縦線の再確認','diagonal':'斜線','diagonal-four':'斜線4点','angles':'追加の4方向','unseen':'探索外の4方向'})[k]]));
 for(const id of ['experiment','timer','order'])el(id).onchange=draw;
 el('suite').onchange=setBands;el('band').onchange=drawLines;draw();setBands();
 </script></html>
