@@ -68,5 +68,21 @@ int main() {
     t.primitives[0].v.y=.1;
     t.segments.build(t);
     require(t.segments.prefix.empty());
+    // At depth two, diffuse-to-emitter transport is exactly the single
+    // light-sampling estimator. Keeping the MIS factor would attenuate it.
+    t.primitives.resize(2);
+    t.primitives[0].v.y=0;
+    t.build();
+    Options opt; opt.maxDepth=2; opt.terminalNee=true;
+    for(int k=0;k<256;k++) {
+        Rng source(120+k), copy=source;
+        copy.uniform();
+        double x=2*copy.uniform()-1,z=2*copy.uniform()-1;
+        double d2=9+x*x+z*z;
+        Stats counter;
+        Vec value=trace(t,Ray{{0,1,0},{0,-1,0}},source,opt,counter);
+        require(counter.bounce==0 && counter.shadow==1);
+        require(std::abs(value.x-18/(pi*d2*d2))<1e-12);
+    }
     std::cout<<"Verified 8192 single-sample estimates against analytic area\n";
 }

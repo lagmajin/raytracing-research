@@ -222,7 +222,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--device-lights] [--emitter-cv] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--device-lights] [--emitter-cv] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -237,7 +237,7 @@ int main(int argc,char** argv) {
         std::vector<float> history;
         float tau=0;
         float budget=0,roulette=0;
-        std::string emitter="uniform",pathMode="off"; bool deviceLights=false,clearSegments=false,auditClear=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
+        std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
@@ -251,6 +251,7 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--terminal-nee") terminalNee=true;
             else if(arg=="--device-lights") deviceLights=true;
             else if(arg=="--clear-segments") clearSegments=true;
             else if(arg=="--audit-clear") clearSegments=auditClear=true;
@@ -440,6 +441,11 @@ int main(int argc,char** argv) {
             cameraFlags|=32768;
         }
         const bool temporal=!sequence.empty();
+        if(terminalNee) {
+            if(temporal || med.enabled || lights.empty() || probe || mode || !trajectory.empty())
+                throw std::runtime_error("terminal NEE requires ordinary surface transport with emitters");
+            cameraFlags|=67108864u;
+        }
         if(temporal && cameraFlags) throw std::runtime_error("camera experiments require a single frame");
         if(temporal && (lights.size()!=4 || spp!=4 || bound!=0 || eager))
             throw std::runtime_error("Sequence needs four lights, 4 spp, no direct bound or eager mode");
@@ -987,6 +993,7 @@ int main(int argc,char** argv) {
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
+             <<", \"terminal_nee\": "<<terminalNee
              <<", \"device_light_bytes\": "<<(deviceLights ? packedLights.size()*4 : 0)
              <<", \"clear_bytes\": "<<(segmentStart ? 4*(cvStart-segmentStart) : 0)<<", \"clear_ms\": "<<segmentMs
              <<", \"cv_pixels\": "<<cvCount<<", \"cv_ms\": "<<cvMs

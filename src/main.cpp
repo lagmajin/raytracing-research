@@ -15,7 +15,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -30,7 +30,15 @@ int main(int argc,char** argv) {
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
             if(a=="--antithetic-camera") paired=true;
-            else if(a=="--path-sobol") opt.pathSobol=true;
+            else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
+            else if(a=="--terminal-nee") opt.terminalNee=true;
+            else if(a=="--path-mode" && i+1<argc) {
+                std::string mode=argv[++i];
+                opt.sobolSlots=mode=="full"?28:mode=="first"?7:mode=="light"?3:
+                               mode=="select"?1:mode=="off"?0:-1;
+                if(opt.sobolSlots<0) throw std::runtime_error("invalid path mode");
+                opt.pathSobol=opt.sobolSlots!=0;
+            }
             else if(a=="--camera-iid") camera=1;
             else if(a=="--camera-strata") camera=2;
             else if(a=="--camera-pair") camera=3;
@@ -131,6 +139,8 @@ int main(int argc,char** argv) {
             if(!file.read(reinterpret_cast<char*>(rho.data()),rho.size()*sizeof(float)) || file.peek()!=EOF)
                 throw std::runtime_error("expected 33^3 float32 density nodes");
         }
+        if(opt.terminalNee && (!opt.nee || scene.medium.enabled || scene.lights.empty()))
+            throw std::runtime_error("terminal NEE requires surface transport with emitters and NEE");
         if(opt.pathSobol) {
             if(camera!=6 || spp>256 || scene.medium.enabled)
                 throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
@@ -324,6 +334,7 @@ int main(int argc,char** argv) {
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
+            <<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
             <<", \"certified\": "<<stats.certified<<", \"clear_bytes\": "<<scene.segments.prefix.size()*4
             <<", \"cv_pixels\": "<<controls.records.size()<<", \"cv_ms\": "<<ms(cvStart,t1)
             <<", \"emitter_grid_bytes\": "<<scene.emitterCdf.size()*sizeof(uint32_t)

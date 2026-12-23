@@ -26,7 +26,7 @@ cbuffer Params : register(b0) {
 };
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
-#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u),control.w)
+#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u|67108864u),control.w)
 #define lens float4(lens.xy,0,0)
 #define temporal uint4(0,0,0,0)
 #endif
@@ -268,6 +268,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         bool front=dot(d,h.n)<0;
         float3 n=front ? h.n : -h.n;
         // GGX, separable Smith and unit Fresnel, cosine proposal.
+        bool terminal=(control.z & 67108864u) && m.kind==0 && depth+1==dimensions.w;
         bool rough=m.kind==4;
         float mixWeight=rough ? m.ior : 0; // GGX uses the glass IOR slot.
         if(mixWeight<0) mixWeight=lightingMix(p,d,n,m.alpha);
@@ -292,7 +293,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float cl=max(0.0,dot(normalize(cross(q.u,q.v)),-wi));
                 float projected=length(cross(q.u,q.v))*cl;
 #endif
-                float pdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
+                float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,wi);
                 float3 tint=rough ? m.color*ggxWeight(m,n,d,wi) : m.color;
                 bool contributes=cs>0 && projected>0;
                 bool skip=false;
@@ -356,6 +357,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 }
             }
         }
+        if(terminal) break;
         float3 wi;
         previous=p; previousN=n; delta=m.kind!=0;
         if(m.kind==0) {

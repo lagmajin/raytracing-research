@@ -1092,7 +1092,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
     std::vector<double> lightScratch;
     auto sample=[&](int depth,int slot) {
         double independent=rng.uniform();
-        if(!opt.pathSobol || depth>4) return independent;
+        if(!opt.pathSobol || depth>4 || (depth-1)*7+slot>=opt.sobolSlots) return independent;
         return (camera2d::pathSobol(opt.sampleId,7*(depth-1)+slot,opt.scramble)+.5)/8388608.;
     };
     auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr) {
@@ -1121,6 +1121,8 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                                                         : selectionPdf*d2/(area*cl);
             double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) :
                 rough ? proposalPdf(rough->alpha,rough->visible,n,forward,wi) : cs/pi;
+            // No BSDF competitor when the next vertex could only emit.
+            if(opt.terminalNee && !phase && !rough && depth+1==opt.maxDepth) pb=0;
             if(s.fold) combined=1/(pl+pb*(pb/pl));
             else w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
@@ -1240,6 +1242,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;
         if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr);
+        if(opt.terminalNee && m.kind==Kind::Diffuse && depth+1==opt.maxDepth) break;
         Vec wi; previous=h.p; previousN=n; previousDelta=!cosine;
         if(cosine) {
             if(opt.probe && depth==1) {
