@@ -76,3 +76,41 @@ python tools/summarize_mirror_pilot.py out/reflection/high/filter/pilot-cpu-8.js
 python tools/mirror_strips.py --refs
 python tools/mirror_strips.py --seeds 12
 ~~~
+
+## 格子の費用と盲点
+
+[DXR 24系列](measurements/mirror-filter/lattice.json) は開始seed 85600+32i。[CPU 24組](measurements/mirror-filter/lattice-cpu-8.json) は上の4姿勢×6 seedで同じ試行設計。各群内で一律16を再測定した。表の時間は中央値、倍率は同一seed・姿勢で組にした時間比の中央値。MSEはGPUの平均×10⁴。
+
+|方式|GPU μs|GPU速度比|MSE|BVH8 ms|Embree ms|
+|---|---:|---:|---:|---:|---:|
+|一律16|479|1|0.55859|73.13|92.91|
+|20|309|1.51|0.66540|10.86|13.06|
+|21|366|1.27|0.55872|26.53|32.38|
+|22|324|1.44|0.57623|—|—|
+|23|313|1.53|0.56770|12.00|14.27|
+|24|337|1.44|0.55957|—|—|
+|25|317|1.48|0.56998|—|—|
+|26|336|1.44|0.55869|20.89|24.57|
+|27|362|1.33|0.55859|—|—|
+
+26は一次レイ80.6%減。CPUの一律16比はBVH8で3.54倍、Embreeで3.76倍。BVH8のMSE×10⁴は0.54773→0.54791、Embreeは0.54769→0.54787。画面平均が近いことは位置別の精度保証にならない。27でも斜線で破綻する。
+
+### 斜めの帯に対する幾何学的上限
+
+画素 (x,y) の予備位置を決める2×2行列 A を使い、格子のセルを A(x,y) mod 8 とする。セル内の対角2点を各軸1/4と3/4の位置に置く。帯の法線 (u,v) に対する全予備位置の射影を1/32画素単位の整数で並べ、中心画素の射影区間と内部で重なる隣接射影間隔の最大を G とした。中心画素に正の面積で重なる無限帯に予備点が無ければ、その射影は連続する2点間に入る。従って垂直幅が G/(32√(u²+v²)) より大きい帯は少なくとも1点を含む。これは幾何学的な到達の保証で、色差、遮蔽、有限長、浮動小数点、再計算後の精度は別。
+
+周期8×8の全64原点と、法線 (1,0),(0,1),(1,±1),(2,±1),(1,±2) を列挙。行列成分を0〜7、非対角成分を奇数に制限した1024候補について最悪垂直幅を最小化し、同値なら G の総和、辞書順で決めた。独立したスカラー計算と照合。27は行列 (1,3 / 3,1)、28は (1,3 / 3,2)、29は正方形9×9で選んだ (0,1 / 7,1)、30は十字45点で選んだ (0,1 / 7,0)。29の最悪値は14/(32√5) ≈ 0.196画素、30は20/(32√2) ≈ 0.442画素。8方向以外の最適性は主張しない。
+
+[斜線](measurements/mirror-strips/diagonal.json) は x±y の座標幅1/8、垂直幅1/(8√2) の帯。解析被覆率は一様変数2個の和の累積分布差で求め、[Mitsubaの4位置](measurements/mirror-strips/diagonal-refs.json) とのMSEは1.8×10⁻⁶未満。上下左右5画素を除き8系列で評価。光量比は x+y / x−y の順で、27が0.492 / 0.167、28が0.651 / 0.472、29が0.875 / 0.874、30が0.802 / 0.423。29は両方向で24位置中3位置が黒い。[縦線再確認](measurements/mirror-strips/strips-shear.json)では27〜30すべてが1/16幅で光量比1.002。方向が違うだけで結論が変わる。
+
+~~~powershell
+$env:MIRROR_SIZE=448
+python tools/bench_mirror_pilot.py --lattice --seeds 24
+python tools/bench_mirror_cpu.py --lattice --seeds 6 --repeats 7
+python tools/mirror_phase_bound.py
+python tools/search_mirror_phases.py
+python tools/mirror_diagonal.py --refs
+python tools/mirror_diagonal.py --seeds 8
+python tools/mirror_strips.py --shear --seeds 8
+python tools/bench_mirror_pilot.py --shear --seeds 20
+~~~

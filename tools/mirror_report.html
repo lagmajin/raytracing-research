@@ -1,0 +1,57 @@
+<!doctype html><html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>動的鏡面 | 計測結果</title>
+<style>
+*{box-sizing:border-box}body{background:#111922;color:#dfe9eb;font:15px/1.65 system-ui,sans-serif;margin:0}
+main{max-width:1080px;margin:auto;padding:36px 4vw 70px}h1{font-size:clamp(23px,4vw,36px);letter-spacing:.02em;margin:.2em 0}
+h2{margin:2.2em 0 .3em}small,p{color:#afc3ce}small{font-weight:600;letter-spacing:.08em}
+select{font:inherit;background:#20313f;border:1px solid #597280;color:inherit;padding:6px 12px;border-radius:5px;margin:0 12px 8px 0}
+.scroll{overflow:auto}table{width:100%;text-align:right;font-variant-numeric:tabular-nums;border-collapse:collapse;white-space:nowrap}
+td,th{padding:9px 12px;border-bottom:1px solid #2f414d}th{color:#a7bfcb;font-size:13px}
+td:first-child,th:first-child{text-align:left}td:first-child{font-weight:600}
+tr:hover{background:#1d2a36}em{font-style:normal;color:#68e3c5}.warn{color:#ffb47a}
+section{margin:22px 0}label{display:inline-block}label span{margin-right:6px}a{color:#6fddce}
+</style>
+<main>
+<small>RENDERING RESEARCH　/　MITSUBA 3 · DXR · EMBREE</small>
+<h1>動く鏡の計算時間と誤差</h1>
+<p>448 × 448　鏡面球と箱　/　RTX 4070 Ti　/　Core i7-13700KF</p>
+<section>
+<label><span>実験</span><select id="experiment"></select></label>
+<label><span>時間</span><select id="timer"><option value="gpu">GPU 内</option><option value="wall">読み戻し込み</option></select></label>
+<label><span>並べ替え</span><select id="order"><option value="time">短時間順</option><option value="mse">低誤差順</option></select></label>
+<p id="note"></p>
+<div class="scroll"><table><thead><tr><th>方式 · 目標標本数</th><th>一次 / 画素</th><th>時間 ms</th><th>MSE ×10⁴</th><th>時間差 ×10⁴</th><th>組数</th></tr></thead><tbody id="results"></tbody></table></div>
+<p>時間は中央値、MSE は線形 RGB の平均二乗誤差。時間差は参照との差をフレーム間で引いた値の二乗平均。棒は表示中の最大値を基準とし、短いほど小さい。目標標本数は再計算時の値で、一次レイの本数には予備判定も含む。</p>
+</section>
+<h2>白い細線はどれだけ残るか</h2>
+<p>平面鏡に映した帯の解析的な被覆率が基準。光量比は100%が理想。消失は評価領域が完全に黒くなった位置数の平均。斜線の垂直幅は 1/(8√2) 画素。</p>
+<label><span>検証群</span><select id="suite"></select></label>
+<label><span>帯</span><select id="band"></select></label>
+<div class="scroll"><table><thead><tr><th>方式</th><th>光量比</th><th>消失 / 24</th><th>MSE ×10⁴</th></tr></thead><tbody id="lines"></tbody></table></div>
+<p>この画質比較は192 × 192、目標16標本。上表とは別のシーン。光量が一致しても画素ごとの一致は保証されない。</p>
+</main>
+<script>
+const [sets,lines]=/*DATA*/;
+const el=id=>document.getElementById(id);
+function options(id,items){el(id).replaceChildren(...items.map(([v,label])=>new Option(label,v)))}
+function bar(t,max,color){return '<td style="background:linear-gradient(90deg,'+color+' '+(100*t/max)+'%,transparent 0)">'+t.toFixed(4)+'</td>'}
+function draw(){
+ const list=sets[el('experiment').value].slice(),cpu=list[0].engine!=='GPU';
+ el('timer').parentElement.hidden=cpu;
+ el('timer').parentElement.style.display=cpu?'none':'inline-block';
+ const key=cpu?'gpu':el('timer').value,sort=el('order').value==='mse'?'mse':key;
+ el('note').textContent=cpu?'CPU 8ワーカー。4姿勢 × 6 seed。各組は予熱後7回の中央値。起動・シーン構築・保存は除外。':'GPU 24フレームの系列平均。GPU内はTLAS更新・描画・フィルタ・コピー。起動・予熱・保存は除外。';
+ const mt=Math.max(...list.map(x=>x[key])),me=Math.max(...list.map(x=>x.mse));
+ el('results').innerHTML=list.sort((a,b)=>a[sort]-b[sort]).map(x=>'<tr><td>'+(cpu?x.engine+' / ':'')+x.name+'</td><td>'+x.samples.toFixed(2)+'</td>'+bar(x[key],mt,'#195553')+bar(x.mse,me,'#544233')+'<td>'+(cpu?'—':x.delta.toFixed(4))+'</td><td>'+x.n+'</td></tr>').join('');
+}
+function drawLines(){
+ const rows=lines[el('suite').value].filter(x=>x.label===el('band').value);
+ el('lines').innerHTML=rows.map(x=>'<tr><td>'+x.name+'</td><td class="'+(Math.abs(x.flux-1)>.02?'warn':'')+'">'+(100*x.flux).toFixed(2)+'%</td><td>'+x.empty.toFixed(2)+'</td><td>'+x.mse.toFixed(4)+'</td></tr>').join('');
+}
+function setBands(){options('band',[...new Set(lines[el('suite').value].map(x=>x.label))].map(x=>[x,x]));drawLines()}
+options('experiment',Object.keys(sets).map(x=>[x,x]));
+options('suite',Object.keys(lines).map(k=>[k,({'strips':'縦線','strips-shear':'縦線の再確認','diagonal':'斜線','diagonal-four':'斜線4点'})[k]]));
+for(const id of ['experiment','timer','order'])el(id).onchange=draw;
+el('suite').onchange=setBands;el('band').onchange=drawLines;draw();setBands();
+</script></html>

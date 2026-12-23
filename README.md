@@ -4,7 +4,7 @@ Mitsuba 3 を参照に、光輸送の計算を省く条件と誤差を調べる�
 C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の実験を含む。
 実装範囲と未実装の研究は [研究計画](docs/research.md) を参照。
 
-[動的鏡面の履歴再利用・空間フィルタと照明段差](docs/mirror-clamp.md)・[境界への適応スーパーサンプリング](docs/mirror-pilot.md)
+[動的鏡面の履歴再利用・空間フィルタと照明段差](docs/mirror-clamp.md)・[境界への適応スーパーサンプリング](docs/mirror-pilot.md)・[パケット基底の誤差と容量](docs/mirror-packet.md)
 
 ## ビルド
 
