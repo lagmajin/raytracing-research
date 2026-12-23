@@ -37,6 +37,9 @@ int main() {
     }
     require(std::abs(total-16*.99*1.02)<1e-11);
     cv.build(s,true);
+    EmitterControls fast;
+    fast.build(s,true,true);
+    require(fast.index==cv.index && fast.probes==cv.probes);
     require(cv.probes>0 && cv.records.size()==cv.probes);
     s.materials.push_back({Kind::Diffuse,{.1,.1,.1}});
     s.primitives.push_back({Shape::Quad,1,{-1,-1,-.5},{2,0,0},{0,2,0}});

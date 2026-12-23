@@ -51,10 +51,12 @@ struct EmitterControls {
         return index.empty() || !index[i] ? nullptr : &records[index[i]-1];
     }
     size_t probes=0;
-    void build(const Scene& scene,bool guard=false) {
+    Stats probeStats{};
+    void build(const Scene& scene,bool guard=false,bool useBvh=false) {
         struct Candidate { Vec sample; int id; };
         std::vector<Candidate> checks;
         probes=0;
+        probeStats={};
         if(scene.medium.enabled) throw std::runtime_error("emitter CV requires surface transport");
         const int w=scene.width,h=scene.height;
         index.assign(size_t(w)*h,0);
@@ -103,7 +105,13 @@ struct EmitterControls {
         if(guard) {
             // One deterministic, independent test within the clipped polygon.
             // A wrong prediction changes variance, not the control's integral.
-            Stats stats;
+            // DXR preprocessing and callers with no CPU build retain the scalar guard.
+            bool ready=!scene.nodes.empty() || !scene.packed.empty() ||
+                       !scene.compactNodes.empty() || !scene.quantizedNodes.empty();
+#ifdef RT_WITH_EMBREE
+            ready=ready || bool(scene.embree);
+#endif
+            if(useBvh && !ready) throw std::runtime_error("guard requires a built acceleration structure");
             std::vector<EmitterFootprint> kept;
             for(size_t i=0;i<index.size();i++) {
                 auto& slot=index[i];
@@ -112,7 +120,7 @@ struct EmitterControls {
                 Ray ray=cameraRay(scene,double(i%w)+candidate.sample.x,double(i/w)+candidate.sample.y);
                 Hit hit;
                 ++probes;
-                if(scene.intersect(ray,hit,stats,true) && hit.primitive==candidate.id) {
+                if(scene.intersect(ray,hit,probeStats,!useBvh) && hit.primitive==candidate.id) {
                     kept.push_back(records[slot-1]);
                     slot=uint32_t(kept.size());
                 } else slot=0;
