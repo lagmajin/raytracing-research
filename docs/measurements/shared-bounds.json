@@ -1,0 +1,230 @@
+[
+  {
+    "world_scale": 1,
+    "workload": "grazing",
+    "rays": 12000,
+    "reference_hits": 6015,
+    "methods": {
+      "fp16_nearest": {
+        "false_negatives": 3002,
+        "false_positives": 3030,
+        "fallback_boxes": 0
+      },
+      "fp16_outward": {
+        "false_negatives": 0,
+        "false_positives": 5985,
+        "fallback_boxes": 0
+      },
+      "fp32_nearest": {
+        "false_negatives": 2671,
+        "false_positives": 2659,
+        "fallback_boxes": 0
+      },
+      "fp32_outward": {
+        "false_negatives": 0,
+        "false_positives": 5596,
+        "fallback_boxes": 0
+      },
+      "shared30_nearest": {
+        "false_negatives": 635,
+        "false_positives": 616,
+        "fallback_boxes": 0
+      },
+      "shared30_outward": {
+        "false_negatives": 0,
+        "false_positives": 2361,
+        "fallback_boxes": 0
+      }
+    }
+  },
+  {
+    "world_scale": 1,
+    "workload": "broad",
+    "rays": 12000,
+    "reference_hits": 5976,
+    "methods": {
+      "fp16_nearest": {
+        "false_negatives": 11,
+        "false_positives": 8,
+        "fallback_boxes": 0
+      },
+      "fp16_outward": {
+        "false_negatives": 0,
+        "false_positives": 28,
+        "fallback_boxes": 0
+      },
+      "fp32_nearest": {
+        "false_negatives": 0,
+        "false_positives": 0,
+        "fallback_boxes": 0
+      },
+      "fp32_outward": {
+        "false_negatives": 0,
+        "false_positives": 0,
+        "fallback_boxes": 0
+      },
+      "shared30_nearest": {
+        "false_negatives": 0,
+        "false_positives": 0,
+        "fallback_boxes": 0
+      },
+      "shared30_outward": {
+        "false_negatives": 0,
+        "false_positives": 0,
+        "fallback_boxes": 0
+      }
+    }
+  },
+  {
+    "world_scale": 1000,
+    "workload": "grazing",
+    "rays": 12000,
+    "reference_hits": 5998,
+    "methods": {
+      "fp16_nearest": {
+        "false_negatives": 4486,
+        "false_positives": 1506,
+        "fallback_boxes": 0
+      },
+      "fp16_outward": {
+        "false_negatives": 0,
+        "false_positives": 6002,
+        "fallback_boxes": 0
+      },
+      "fp32_nearest": {
+        "false_negatives": 2775,
+        "false_positives": 2771,
+        "fallback_boxes": 0
+      },
+      "fp32_outward": {
+        "false_negatives": 0,
+        "false_positives": 5793,
+        "fallback_boxes": 0
+      },
+      "shared30_nearest": {
+        "false_negatives": 599,
+        "false_positives": 621,
+        "fallback_boxes": 0
+      },
+      "shared30_outward": {
+        "false_negatives": 0,
+        "false_positives": 2380,
+        "fallback_boxes": 0
+      }
+    }
+  },
+  {
+    "world_scale": 1000,
+    "workload": "broad",
+    "rays": 12000,
+    "reference_hits": 6037,
+    "methods": {
+      "fp16_nearest": {
+        "false_negatives": 3561,
+        "false_positives": 492,
+        "fallback_boxes": 0
+      },
+      "fp16_outward": {
+        "false_negatives": 0,
+        "false_positives": 3311,
+        "fallback_boxes": 0
+      },
+      "fp32_nearest": {
+        "false_negatives": 0,
+        "false_positives": 0,
+        "fallback_boxes": 0
+      },
+      "fp32_outward": {
+        "false_negatives": 0,
+        "false_positives": 3,
+        "fallback_boxes": 0
+      },
+      "shared30_nearest": {
+        "false_negatives": 0,
+        "false_positives": 0,
+        "fallback_boxes": 0
+      },
+      "shared30_outward": {
+        "false_negatives": 0,
+        "false_positives": 0,
+        "fallback_boxes": 0
+      }
+    }
+  },
+  {
+    "world_scale": 1000000,
+    "workload": "grazing",
+    "rays": 12000,
+    "reference_hits": 6083,
+    "methods": {
+      "fp16_nearest": {
+        "false_negatives": 3322,
+        "false_positives": 2447,
+        "fallback_boxes": 11994
+      },
+      "fp16_outward": {
+        "false_negatives": 0,
+        "false_positives": 5694,
+        "fallback_boxes": 11994
+      },
+      "fp32_nearest": {
+        "false_negatives": 3321,
+        "false_positives": 2449,
+        "fallback_boxes": 0
+      },
+      "fp32_outward": {
+        "false_negatives": 0,
+        "false_positives": 5694,
+        "fallback_boxes": 0
+      },
+      "shared30_nearest": {
+        "false_negatives": 613,
+        "false_positives": 572,
+        "fallback_boxes": 0
+      },
+      "shared30_outward": {
+        "false_negatives": 0,
+        "false_positives": 2310,
+        "fallback_boxes": 0
+      }
+    }
+  },
+  {
+    "world_scale": 1000000,
+    "workload": "broad",
+    "rays": 12000,
+    "reference_hits": 5975,
+    "methods": {
+      "fp16_nearest": {
+        "false_negatives": 1213,
+        "false_positives": 457,
+        "fallback_boxes": 11994
+      },
+      "fp16_outward": {
+        "false_negatives": 0,
+        "false_positives": 1698,
+        "fallback_boxes": 11994
+      },
+      "fp32_nearest": {
+        "false_negatives": 1209,
+        "false_positives": 457,
+        "fallback_boxes": 0
+      },
+      "fp32_outward": {
+        "false_negatives": 0,
+        "false_positives": 1696,
+        "fallback_boxes": 0
+      },
+      "shared30_nearest": {
+        "false_negatives": 17,
+        "false_positives": 20,
+        "fallback_boxes": 0
+      },
+      "shared30_outward": {
+        "false_negatives": 0,
+        "false_positives": 70,
+        "fallback_boxes": 0
+      }
+    }
+  }
+]

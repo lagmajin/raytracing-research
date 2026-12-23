@@ -15,7 +15,12 @@
 固定省略との費用と誤差の比較は [確率的な影の省略](shadow-roulette.md) を参照。
 `wavelet-render-research` の最新変更では適応サンプルの統合処理と遮蔽のある 4D 光線場を確認した。
 統合の推定リスクは真の誤差と一致しない場合があり、現在の経路サンプラーへの導入は保留した。
-`rendering-research-sub1` の Hutchinson 推定は輸送行列の構築後に再評価する。
+`rendering-research-sub1` の Hutchinson 推定は [合成輸送モデル](transport-trace.md) で検証した。
+既知の 1 バウンスを引くと分散が減った。実シーンの可視性費用は未測定。
+[Issue #6](https://github.com/lagmajin/rendering-research-sub1/issues/6) と
+[PR #7](https://github.com/lagmajin/rendering-research-sub1/pull/7) に検証を報告した。
+11 の冒頭の分散式に説明上の不一致があり、PR に適用可能な修正パッチを添えた。
+[参照元の更新確認](source-review-2026-12-23.md)で、新しい精度比較と GPU 検証も記録した。
 
 279 の省略質量固定とレイ費用固定は異なる最適化問題になる。
 [固定費用の確率配分](cost-aware-roulette.md) で独立パイロットの費用も検証した。

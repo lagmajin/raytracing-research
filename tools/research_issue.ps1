@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName="Create")][string]$Repository,
     [Parameter(Mandatory, ParameterSetName="Create")][string]$BodyFile,
-    [Parameter(ParameterSetName="Create")][string]$FromRepository,
+    [string]$FromRepository,
     [Parameter(Mandatory, ParameterSetName="Show")][string]$Url,
     [Parameter(Mandatory)][string]$Title,
     [ValidateSet("Speedup", "Regression", "Counterexample", "Mismatch", "Other")]
@@ -11,6 +11,13 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+function Get-GitHubRepositoryName([string]$Value) {
+    if ($Value -match 'github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)') {
+        return ($Matches[1] -replace '\.git$', '')
+    }
+    if ($Value -match '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { return $Value }
+    return $null
+}
 $route = ""
 if ($PSCmdlet.ParameterSetName -eq "Create") {
     if (-not $FromRepository) {
@@ -50,6 +57,14 @@ if ($PSCmdlet.ParameterSetName -eq "Create") {
 }
 if ($Url -notmatch '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[0-9]+/?$') {
     throw "Expected a GitHub issue or pull request URL. Check the creation output before retrying."
+}
+if (-not $route) {
+    if (-not $FromRepository) {
+        $FromRepository = & git -C (Join-Path $PSScriptRoot '..') remote get-url origin 2>$null
+    }
+    $sourceName = Get-GitHubRepositoryName ([string]$FromRepository)
+    $targetName = Get-GitHubRepositoryName $Url
+    if ($sourceName -and $targetName) { $route = " [From $sourceName | To $targetName]" }
 }
 $colors = @{
     Speedup = 32

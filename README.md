@@ -78,6 +78,9 @@ CPU の `--light-sampling uniform|power|spatial` は面光源の選択確率を�
 `--shadow-roulette TAU` は影レイを確率的に省く。検証は [確率的な影の省略](docs/shadow-roulette.md) と
 [重要度による経路打ち切り](docs/guided-roulette.md) を参照。
 [固定費用の確率配分](docs/cost-aware-roulette.md) は合成例で検証した。
+[輸送のトレース推定](docs/transport-trace.md) は多重散乱の診断用に検証した。
+[共有指数の境界試験](docs/shared-bounds.md)と[参照元の更新確認](docs/source-review-2026-12-23.md)も記録した。
+[誘導場の保存精度と支持](docs/positive-guide.md)を格子で検証した。
 DXR の `--wave-stats` は統計の加算を Wave 演算でまとめる。`--no-stats` は統計を無効にする。
 
 ## 研究の継続

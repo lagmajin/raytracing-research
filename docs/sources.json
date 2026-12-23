@@ -4,8 +4,8 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "master",
-      "commit": "0a82483cd1874b7bd5c691b29503e0cda30159db",
-      "topics": ["rendering/275-mis-bound", "rendering/276-mis-budget", "rendering/277-mis-budget-greedy", "rendering/278-mis-unbiased", "rendering/279-mis-adaptive", "hmartix/03-hss-solve", "sampling/141-mcmc-autocorr", "montecarlo/370-error-distribution"]
+      "commit": "0e6ea992983275b16a1cd0bf74cce2262b86e892",
+      "topics": ["rendering/275-mis-bound", "rendering/276-mis-budget", "rendering/277-mis-budget-greedy", "rendering/278-mis-unbiased", "rendering/279-mis-adaptive", "hmartix/03-hss-solve", "sampling/141-mcmc-autocorr", "montecarlo/370-error-distribution", "montecarlo/371-eta-clt", "montecarlo/372-eta-shape", "quadrature/113-multidim", "quadrature/114-adaptive-simpson"]
     },
     {
       "name": "lagmajin/rendering-research-sub1",
@@ -16,20 +16,20 @@
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "1a8779724695de347066e848a6a51b7ac57cc628",
-      "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "gpu/haar_gpu.cu", "Haar", "visibility"]
+      "commit": "50a3bfdecfc4e104fbc3274ffcfaa9e47fab3da1",
+      "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "experiments/expN_low_rank.mjs", "experiments/expK_visibility.mjs", "src/wavelets.mjs", "gpu/haar_gpu.cu", "Haar", "visibility"]
     },
     {
       "name": "lagmajin/OzakiFluids",
       "branch": "main",
-      "commit": "22cf4fe97c6926afb3a57751b5c19d846db18590",
-      "topics": ["MRT.md", "STAGES.md", "ozaki.cu"]
+      "commit": "25c40d7f0482c5f04588591584af0526d7d8c367",
+      "topics": ["MRT.md", "STAGES.md", "ozaki.cu", "FAIR.md", "precision_fair.cu", "strictfair_check.jl"]
     },
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "5e06b63592e7ff2f8b3794918633f4048f36218b",
-      "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization"]
+      "commit": "61db39b21cd5abe60924274a8b3e29e655e35ba9",
+      "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation"]
     }
   ]
 }
