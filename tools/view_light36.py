@@ -1,0 +1,94 @@
+"""Build a standalone viewer from the first seed of each recorded experiment."""
+import base64,json
+from pathlib import Path
+import numpy as np
+
+root=Path("out/light36")
+def pack(x):
+    assert np.isfinite(x).all()
+    return base64.b64encode(np.asarray(x,dtype="<f4").tobytes()).decode("ascii")
+
+def load(tag,labels):
+    base=root if tag=="curve" else root/tag
+    rows=json.loads((base/(tag+".json")).read_text())
+    seed=rows[0]["seed"]
+    prefix="mi-1024-" if tag=="shift" else "mi-"
+    ref=np.mean([np.load(base/f"{prefix}{s}.npy").astype(float) for s in (632,914)],axis=0)
+    data={}
+    for name in labels:
+        data[name]={}
+        for device in ("cpu","gpu"):
+            x=np.load(base/f"{tag}-{device}-{name}-{seed}.npy")
+            row=next(r for r in rows if (r["method"],r["seed"],r["device"])==(name,seed,device))
+            err=np.linalg.norm(x-ref)/np.linalg.norm(ref)
+            np.testing.assert_allclose(err,row["l2"],rtol=1e-6)
+            y=(len(x)+2)//3
+            lower=float(np.linalg.norm(x[y:]-ref[y:])/np.linalg.norm(ref[y:]))
+            data[name][device]=dict(img=pack(x),err=float(err),lower=lower,ms=float(np.median(row["ms"])),
+                                    spp=row["spp"],shadow=row["shadow"],bounce=row["bounce"])
+    return dict(n=len(ref),seed=seed,ref=pack(ref),data=data,labels=labels,
+                samples=2048 if tag=="shift" else 8192)
+normal={"baseline":"光束比例 16","rr4":"複合 4","rr8":"複合 8","rr16":"複合 16","cv16":"格子＋被覆補正 16"}
+blocked={"none":"補正なし","blind":"無条件補正","guard":"遮蔽確認あり"}
+sets={"標準":load("curve",{"baseline":"光束比例 16","cv8":"格子＋被覆補正 8",**normal,"short":"複合 select 16"}),"視点移動":load("shift",normal),
+      "半分遮蔽":load("half",blocked),"全遮蔽":load("hidden",blocked)}
+page="""<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>36灯の光輸送比較</title>
+<style>
+*{box-sizing:border-box}body{background:#101620;color:#edf1f7;font:15px/1.6 system-ui;margin:0 auto;padding:4vw;max-width:1450px}
+h1{font-size:clamp(23px,3vw,38px);letter-spacing:.03em;margin:.25em 0 .6em}
+small,footer{color:#a5b4c8}strong{color:#73e6c8;letter-spacing:.1em;font-size:12px}
+header{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+select,input{font:inherit;color:inherit;background:#202d40;padding:.5em;border:1px solid #455776;border-radius:6px;accent-color:#73e6c8}
+label{display:grid;gap:5px;font-size:14px}article{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:2em 0}
+canvas{width:100%;aspect-ratio:1;image-rendering:pixelated;background:#000;display:block}
+section{min-width:0}b{font-size:17px;display:block;margin:8px 0}output{display:block;color:#9cd9ff;font-variant-numeric:tabular-nums}
+footer{font-size:13px;border-top:1px solid #364358;padding-top:1.4em}
+@media(max-width:800px){article{grid-template-columns:1fr}canvas{max-width:480px}}
+</style>
+<strong>LIGHT TRANSPORT / 36</strong><h1>面光源の輪郭と画素誤差</h1>
+<header><label>条件<select id="scene"></select></label><label>実装<select id="device"><option value="gpu">RTX 4070 Ti · DXR</option><option value="cpu">i7-13700KF · CPU</option></select></label>
+<label>方式 A<select id="a"></select></label><label>方式 B<select id="b"></select></label>
+<label>表示<select id="mode"><option>放射輝度</option><option>絶対誤差</option></select></label>
+<label>表示倍率 <span id="scale"></span><input type="range" min="-4" max="6" step=".5" value="0" id="exposure"></label></header>
+<article id="cards"></article><footer id="note"></footer>
+<script>
+const sets=PAYLOAD;
+const el=id=>document.getElementById(id);
+function options(id,obj){el(id).replaceChildren(...Object.entries(obj).map(([v,t])=>new Option(t,v)))}
+options('scene',Object.fromEntries(Object.keys(sets).map(x=>[x,x])));
+function floats(s){return new Float32Array(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer)}
+function reset(){
+ const s=sets[el('scene').value];options('a',s.labels);options('b',s.labels);
+ el('a').selectedIndex=s.labels.blind?1:0;el('b').selectedIndex=s.labels.blind?2:1;draw()
+}
+function draw(){
+ const s=sets[el('scene').value],ref=floats(s.ref),d=el('device').value,e=el('mode').selectedIndex;
+ const gain=2**Number(el('exposure').value);el('scale').textContent=gain.toFixed(2)+'×';
+ el('cards').replaceChildren();
+ for(const id of ['ref','a','b']){
+  const key=id==='ref'?null:el(id).value, row=key?s.data[key][d]:null;
+  const x=row?floats(row.img):ref, card=document.createElement('section');
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=s.n;
+  const ctx=canvas.getContext('2d'), pix=ctx.createImageData(s.n,s.n);
+  for(let i=0;i<x.length/3;i++){
+   for(let c=0;c<3;c++){
+    const k=i*3+c, value=gain*(e&&row?Math.abs(x[k]-ref[k]):Math.max(0,x[k]));
+    pix.data[i*4+c]=255*Math.pow(value/(1+value),1/2.2);
+   }
+   pix.data[i*4+3]=255
+  }
+  ctx.putImageData(pix,0,0);card.append(canvas);
+  const title=document.createElement('b');title.textContent=key?id.toUpperCase()+' · '+s.labels[key]:'Mitsuba 3 · '+s.samples+' spp';card.append(title);
+  const detail=document.createElement('output');
+  detail.textContent=row?row.spp+' spp · '+row.ms.toFixed(4)+' ms · 相対 L2 '+(100*row.err).toFixed(2)+'%':'scalar_rgb · 独立2枚の平均';
+  card.append(detail);const sub=document.createElement('small');
+  sub.textContent=row?'下側 L2 '+(100*row.lower).toFixed(2)+'% · 間接 '+row.bounce.toLocaleString()+' 本 / 影 '+row.shadow.toLocaleString()+' 本':s.n+' × '+s.n+' · 深さ 6';
+  card.append(sub);el('cards').append(card)
+ }
+ el('note').textContent='各試験の先頭 seed '+s.seed+' の実測。時間は CPU 描画5回または GPU dispatch 21回の中央値。起動と事前準備は除外。誤差は線形 RGB で評価。下側は上から1/3を切り上げて除外した領域。表示だけに x/(1+x) とガンマ補正を適用し、負値は黒にした。絶対誤差では A・B のみ参照との差を表示する。'
+}
+el('scene').onchange=reset;for(const id of ['a','b','device','mode','exposure'])el(id).oninput=draw;
+reset()
+</script></html>"""
+(root/"compare.html").write_text(page.replace("PAYLOAD",json.dumps(sets,ensure_ascii=False)),encoding="utf8")
