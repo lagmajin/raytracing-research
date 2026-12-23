@@ -1,0 +1,114 @@
+[
+ {
+  "normal": [
+   2,
+   1
+  ],
+  "safe_phases": 53,
+  "ref_mse": 3.7823153942563557e-06,
+  "missed_before": 845,
+  "missed_after": 0,
+  "pilot_flux": 0.9948046246931072,
+  "guarded_flux": 1.0022669731720517,
+  "skipped": 0.07598845751318278,
+  "estimated_primary": 18.784184679789075
+ },
+ {
+  "normal": [
+   2,
+   -1
+  ],
+  "safe_phases": 64,
+  "ref_mse": 3.743425503642775e-06,
+  "missed_before": 0,
+  "missed_after": 0,
+  "pilot_flux": 0.9989896549540257,
+  "guarded_flux": 0.9989896549540257,
+  "skipped": 0.07746145795596344,
+  "estimated_primary": 18.760616672704586
+ },
+ {
+  "normal": [
+   1,
+   2
+  ],
+  "safe_phases": 64,
+  "ref_mse": 3.4677483827210743e-06,
+  "missed_before": 0,
+  "missed_after": 0,
+  "pilot_flux": 0.9981583818200073,
+  "guarded_flux": 0.9981583818200073,
+  "skipped": 0.06799827919333414,
+  "estimated_primary": 18.912027532906656
+ },
+ {
+  "normal": [
+   1,
+   -2
+  ],
+  "safe_phases": 5,
+  "ref_mse": 3.671843370473085e-06,
+  "missed_before": 6924,
+  "missed_after": 0,
+  "pilot_flux": 0.9374658881730726,
+  "guarded_flux": 1.0009006276759065,
+  "skipped": 0.01701560801835527,
+  "estimated_primary": 19.727750271706316
+ },
+ {
+  "normal": [
+   3,
+   1
+  ],
+  "safe_phases": 24,
+  "ref_mse": 4.55223051164774e-06,
+  "missed_before": 287,
+  "missed_after": 0,
+  "pilot_flux": 0.9953474311462073,
+  "guarded_flux": 0.9968781692290714,
+  "skipped": 0.03681368997303063,
+  "estimated_primary": 19.41098096043151
+ },
+ {
+  "normal": [
+   3,
+   -1
+  ],
+  "safe_phases": 20,
+  "ref_mse": 4.484682670286172e-06,
+  "missed_before": 4073,
+  "missed_after": 0,
+  "pilot_flux": 0.963577112308727,
+  "guarded_flux": 0.9993018378602735,
+  "skipped": 0.04033203518093628,
+  "estimated_primary": 19.35468743710502
+ },
+ {
+  "normal": [
+   3,
+   2
+  ],
+  "safe_phases": 0,
+  "ref_mse": 4.701538974463288e-06,
+  "missed_before": 22992,
+  "missed_after": 0,
+  "pilot_flux": 0.8347406896598114,
+  "guarded_flux": 0.9983738210483998,
+  "skipped": 0.0,
+  "estimated_primary": 20.0
+ },
+ {
+  "normal": [
+   3,
+   -2
+  ],
+  "safe_phases": 11,
+  "ref_mse": 4.6734818015407735e-06,
+  "missed_before": 0,
+  "missed_after": 0,
+  "pilot_flux": 0.9969454389638756,
+  "guarded_flux": 0.9969454389638756,
+  "skipped": 0.028691432194179446,
+  "estimated_primary": 19.54093708489313
+ }
+]
