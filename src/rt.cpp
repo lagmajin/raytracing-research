@@ -1193,6 +1193,9 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(distance<=2e-5) return;
         Ray shadow{origin,segment/distance,1e-6,distance-2e-5};
         auto cast=[&]() {
+#ifdef RT_WITH_EMBREE
+            if(stats.stream) stats.stream->shadow.push_back(shadow);
+#endif
             Hit sh; ++stats.shadow;
             return !s.intersect(shadow,sh,stats,opt.brute,true);
         };
@@ -1241,6 +1244,9 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         return true;
     };
     for(int depth=1;depth<=opt.maxDepth;++depth) {
+#ifdef RT_WITH_EMBREE
+        if(stats.stream) (depth==1 ? stats.stream->primary : stats.stream->indirect).push_back(ray);
+#endif
         Hit h; bool hit=s.intersect(ray,h,stats,opt.brute);
         double enter,exit;
         if(s.medium.segment(ray,hit ? h.t : ray.hi,enter,exit)) {

@@ -56,7 +56,15 @@ struct alignas(32) Sphere4 {
 // FP64 four lanes. Returns possible hits in filter mode, actual hits otherwise.
 unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double*);
 struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
+#ifdef RT_WITH_EMBREE
+struct RayStream {
+    std::vector<Ray> primary, indirect, shadow;
+};
+#endif
 struct Stats {
+#ifdef RT_WITH_EMBREE
+    RayStream* stream=nullptr;
+#endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t certified=0;
     uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0;

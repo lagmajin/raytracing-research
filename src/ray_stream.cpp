@@ -1,0 +1,196 @@
+#include "rt.hpp"
+#include "camera2d.h"
+#include <chrono>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <numeric>
+#include <stdexcept>
+
+using namespace rt;
+using Clock=std::chrono::steady_clock;
+namespace {
+// Capture once with the stock CPU integrator. No timing of sampling,
+// allocation, or capture. Replaying an individual class changes cache state.
+RayStream capture(const Scene& s,unsigned seed,int spp,bool grid) {
+    RayStream rays;
+    Options opt;
+    opt.pathSobol=true;
+    opt.lightSampling=grid?LightSampling::Grid:LightSampling::Power;
+    opt.maxDepth=6;
+    Stats stats;
+    stats.stream=&rays;
+    for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
+        uint64_t index=size_t(y)*s.width+x;
+        auto key=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(seed));
+        for(int k=0;k<spp;k++) {
+            Rng rng(seed ^ ((index+1)*0xd2b74407b1ce6e93ULL)
+                         ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
+            rng.uniform(); rng.uniform();
+            opt.sampleId=k;
+            opt.scramble=key;
+            double u=(camera2d::cameraSobol(k,0,key)+.5)/8388608.;
+            double v=(camera2d::cameraSobol(k,1,key)+.5)/8388608.;
+            ++stats.primary;
+            trace(s,cameraRay(s,x+u,y+v),rng,opt,stats);
+        }
+    }
+    if(stats.primary!=rays.primary.size() || stats.bounce!=rays.indirect.size() ||
+       stats.shadow!=rays.shadow.size()) throw std::runtime_error("incomplete ray stream");
+    return rays;
+}
+
+struct Backend {
+    std::string name;
+    Scene scene;
+};
+struct Answer {
+    int id;
+    double t;
+    Vec n;
+};
+Answer query(const Scene& scene,const Ray& ray,Stats& stats,bool shadow,bool brute=false) {
+    Hit h;
+    bool found=scene.intersect(ray,h,stats,brute,shadow);
+    if(!found) return {-1,0,{}};
+    if(shadow) return {0,0,{}};
+    return {h.primitive,h.t,h.n};
+}
+void compare(std::ostream& file,const std::vector<Ray>& stream,bool shadow,
+             const Scene& base,const Scene& test) {
+    size_t hits=0,miss=0,extra=0,other=0,wrongBase=0,wrongTest=0;
+    double maxT=0,maxNormal=0;
+    size_t light=0,point=0,near=0,far=0;
+    int example=-1;
+    double exampleT=0,exampleLimit=0;
+    size_t index=0,exampleIndex=0;
+    Stats stats;
+    for(const auto& r:stream) {
+        ++index;
+        auto a=query(base,r,stats,shadow);
+        auto b=query(test,r,stats,shadow);
+        hits+=a.id>=0;
+        if(a.id!=b.id) {
+            if(b.id<0) ++miss;
+            else if(a.id<0) ++extra;
+            else ++other;
+            // Adjudicate only disagreements against scalar double predicates.
+            auto reference=query(base,r,stats,shadow,true);
+            wrongBase+=a.id!=reference.id;
+            wrongTest+=b.id!=reference.id;
+            if(shadow && b.id>=0 && a.id<0) {
+                auto first=query(test,r,stats,false);
+                if(first.id>=0) {
+                    const auto& p=test.primitives[first.id];
+                    light+=test.materials[p.material].kind==Kind::Light;
+                    point+=p.shape==Shape::Sphere;
+                    near+=first.t-r.lo<1e-4;
+                    far+=r.hi-first.t<1e-4;
+                    if(example<0) {
+                        example=first.id;
+                        exampleIndex=index-1;
+                        exampleT=first.t;
+                        exampleLimit=r.hi;
+                    }
+                }
+            }
+        } else if(a.id>=0 && !shadow) {
+            maxT=std::max(maxT,std::abs(a.t-b.t));
+            auto dn=a.n-b.n;
+            maxNormal=std::max(maxNormal,std::sqrt(dot(dn,dn)));
+        }
+    }
+    file<<",\"hits\":"<<hits<<",\"miss\":"<<miss<<",\"extra\":"<<extra
+        <<",\"other\":"<<other<<",\"wrong_base_id\":"<<wrongBase
+        <<",\"wrong_test_id\":"<<wrongTest<<",\"max_t\":"<<maxT
+        <<",\"max_normal\":"<<maxNormal
+        <<",\"extra_light\":"<<light<<",\"extra_sphere\":"<<point
+        <<",\"near_start\":"<<near<<",\"near_end\":"<<far;
+    if(example>=0) file<<",\"example\":["<<exampleIndex<<','<<example<<','<<exampleT<<','<<exampleLimit<<']';
+}
+
+struct Totals {
+    uint64_t hits=0;
+    double distance=0;
+};
+Totals measure(const Scene& s,const std::vector<Ray>& stream,bool shadow) {
+    Stats st;
+    Totals totals;
+    for(const auto& ray:stream) {
+        Hit h;
+        if(s.intersect(ray,h,st,false,shadow)) {
+            ++totals.hits;
+            if(!shadow) totals.distance+=h.t;
+        }
+    }
+    return totals;
+}
+
+void testStream(std::ostream& file,const char* name,const std::vector<Ray>& rays,bool shadow,
+                const std::vector<Backend>& backends,int rounds) {
+    if(rays.empty()) throw std::runtime_error("empty ray class");
+    file<<'"'<<name<<"\":{\"count\":"<<rays.size()<<",\"backends\":[";
+    size_t n=backends.size();
+    std::vector<Totals> checks;
+    for(size_t i=0;i<n;++i) {
+        const auto& b=backends[i];
+        file<<(i?",":"")<<"{\"name\":\""<<b.name<<"\"";
+        if(i) compare(file,rays,shadow,backends.front().scene,b.scene);
+        checks.push_back(measure(b.scene,rays,shadow));
+        file<<",\"trace_hits\":"<<checks.back().hits<<'}';
+    }
+    file<<"],\"rounds\":[";
+    // Latin rotation with reversed order on alternating cycles.
+    for(int k=0;k<rounds;k++) {
+        if(k) file<<',';
+        file<<'[';
+        for(size_t j=0;j<n;++j) {
+            auto i=(k+j)%n;
+            if((k/n)&1) i=n-1-i;
+            auto start=Clock::now();
+            auto totals=measure(backends[i].scene,rays,shadow);
+            double ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+            if(totals.hits!=checks[i].hits || totals.distance!=checks[i].distance)
+                throw std::runtime_error("nonrepeatable intersection result");
+            file<<(j?",":"")<<'['<<i<<','<<ms<<']';
+        }
+        file<<']';
+    }
+    file<<"]}";
+}
+}
+
+int main(int argc,char** argv) try {
+    if(argc!=7) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power");
+    auto seed=uint32_t(std::stoul(argv[3]));
+    int spp=std::stoi(argv[4]),rounds=std::stoi(argv[5]);
+    bool grid=std::string(argv[6])=="grid";
+    if(spp<1 || spp>256 || rounds<1 || (!grid && std::string(argv[6])!="power"))
+        throw std::runtime_error("invalid stream arguments");
+    Scene s;
+    s.load(argv[1]);
+    if(s.medium.enabled || s.lights.empty() || !Scene::hasAvx2())
+        throw std::runtime_error("AVX2 and lit surface scene required");
+    s.sah=s.eight=s.avx=s.compact=s.adaptive=s.cacheFaces=s.reciprocal=true;
+    s.sphereMode=2; s.minLanes=3;
+    s.build();
+    if(grid) s.buildEmitterGrid();
+    auto rays=capture(s,seed,spp,grid);
+    std::vector<Backend> engines;
+    engines.push_back({"bvh8",s});
+    for(const std::string label:{"native","robust","refine"}) {
+        engines.push_back({label,s});
+        engines.back().scene.buildEmbree(label=="refine",label=="robust");
+    }
+    std::ofstream file(argv[2]);
+    file.exceptions(std::ios::badbit|std::ios::failbit);
+    file<<std::setprecision(12)<<"{\"seed\":"<<seed<<",\"spp\":"<<spp
+        <<",\"primitives\":"<<s.primitives.size()<<",";
+    testStream(file,"primary",rays.primary,false,engines,rounds); file<<',';
+    testStream(file,"indirect",rays.indirect,false,engines,rounds); file<<',';
+    testStream(file,"shadow",rays.shadow,true,engines,rounds); file<<"}\n";
+    std::cout<<rays.primary.size()<<' '<<rays.indirect.size()<<' '<<rays.shadow.size()<<'\n';
+} catch(const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    return 1;
+}
