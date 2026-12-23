@@ -126,3 +126,4 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 
 - [多次元 Sobol・Light Tree・DXR 特殊化の比較](docs/transport-sampling.md)
 - [遮蔽付き Light Tree と Sobol 次元・光源方式の自動選択](docs/adaptive-transport.md)
+- [共有標本の共分散と履歴の最適混合](docs/history-overlap.md)
