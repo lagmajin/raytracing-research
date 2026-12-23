@@ -31,7 +31,20 @@ int main() try {
     rays.push_back({{0,0,0},{0,0,0},0.,1.});
     rays.push_back({{0,0,0},{1,0,0},0.,.25});
     if(Scene::hasAvx2()) {
-        // Point boxes at exact and adjacent end distances. Check containment
+        // Grazing a nondegenerate box at (1,49,1). Without outward padding
+        // y exits one representable value before x enters.
+        Small8 grazing{};
+        grazing.count=1;
+        grazing.lo[0][0]=1; grazing.hi[0][0]=2;
+        grazing.lo[1][0]=0; grazing.hi[1][0]=49;
+        grazing.lo[2][0]=0; grazing.hi[2][0]=2;
+        Ray corner{{0,0,0},{1,49,1},1e-6,2};
+        Vec scale{1.,1./49.,1.};
+        double exact[8],padded[8];
+        if(!(49.*scale.y<1.) || mask8Avx(grazing,corner,2,exact)!=1 ||
+           mask8Inv(grazing,corner,scale,2,padded)!=1 || padded[0]>1.)
+            throw std::runtime_error("grazing reciprocal regression");
+        // Boxes at exact and adjacent end distances. Check containment
         // independently of tree shape and even when no primitive is hit.
         std::mt19937 gen(352);
         int hits=0;
