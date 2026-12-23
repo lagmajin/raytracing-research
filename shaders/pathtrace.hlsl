@@ -484,7 +484,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #if RT_LANES <= 1
     bool adaptive=(control.z & 2048u) && groups.x>=19;
     bool pilot=adaptive && groups.w==0;
-    if(pilot) pixelSpp=groups.x==21 ? 4u : (groups.x==22 || groups.x==24 || groups.x==27 ? 2u : 1u);
+    if(pilot) pixelSpp=groups.x==21 ? 4u : (groups.x==22 || groups.x==24 || groups.x>=27 ? 2u : 1u);
     if(adaptive && !pilot) {
         float3 preview=pilotColor(pixel);
         if(flatPilot(id.xy,pixel,preview)) {

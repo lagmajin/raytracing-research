@@ -54,13 +54,13 @@ def refs():
         rows.append(row)
     (folder/"refs.json").write_text(json.dumps(rows,indent=1)+"\n")
 
-def measure(exe,trials):
+def measure(exe,trials,shear):
     path=make()
     raw=folder/"samples.raw"
     ref=np.stack([truth(t) for t in offsets])
     rows=[]
     for seed in range(92800,92800+32*trials,32):
-        for m in (0,19,20,21,22,23,24,25,26,27):
+        for m in ((0,27,28,29,30) if shear else (0,19,20,21,22,23,24,25,26,27)):
             subprocess.run([exe,path,raw,"16",str(seed),"5","--camera-strata",
                             "--stream",poses,"3",str(m)],check=True)
             a=np.fromfile(raw,"<f4").reshape(-1,N,N,4)
@@ -75,15 +75,16 @@ def measure(exe,trials):
                     flux=img.sum()/target.sum(),miss=int((nonzero&mask).sum()),lit=int(nonzero.sum()),
                     skipped=mask.mean(),empty=int((img.sum(axis=(1,2))==0).sum())))
         print(seed,flush=True)
-        (folder/"strips.json").write_text(json.dumps(rows,indent=1,allow_nan=False)+"\n")
+        (folder/("strips-shear.json" if shear else "strips.json")).write_text(json.dumps(rows,indent=1,allow_nan=False)+"\n")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--exe",default="build/rt_dxr")
+    p.add_argument("--shear",action="store_true")
     p.add_argument("--refs",action="store_true")
     p.add_argument("--seeds",type=int,default=8)
     args=p.parse_args()
     if args.refs:
         refs()
     else:
-        measure(args.exe,args.seeds)
+        measure(args.exe,args.seeds,args.shear)
