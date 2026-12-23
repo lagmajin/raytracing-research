@@ -65,6 +65,7 @@ struct RayStream {
 struct Stats {
 #ifdef RT_WITH_EMBREE
     RayStream* stream=nullptr;
+    std::vector<int>* leafVisits=nullptr;
     uint64_t cameraPackets=0,shadowPackets=0;
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;

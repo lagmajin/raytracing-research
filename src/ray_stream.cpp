@@ -40,6 +40,54 @@ RayStream capture(const Scene& s,unsigned seed,int spp,bool grid) {
     return rays;
 }
 
+// Group visits to the same leaf even if they arrive in different orders.
+// This is an occupancy upper bound for replaying fixed traversal decisions,
+// not an observation of Embree internals.
+void leafStream(std::ostream& file,const char* key,const std::vector<Ray>& rays,
+                bool shadow,const Scene& scene) {
+    file<<'"'<<key<<"\":{\"rays\":"<<rays.size();
+    uint64_t total=0;
+    for(unsigned width:{4u,8u}) {
+        std::vector<unsigned> count(scene.order.size());
+        std::vector<int> leaves,used;
+        uint64_t hist[9]{},spheres[9]{};
+        Stats stats;
+        stats.leafVisits=&leaves;
+        for(size_t first=0;first<rays.size();first+=width) {
+            used.clear();
+            for(size_t k=first;k<std::min(first+width,rays.size());++k) {
+                Hit hit;
+                leaves.clear();
+                scene.intersect(rays[k],hit,stats,false,shadow);
+                for(int id:leaves) if(!count.at(id)++) used.push_back(id);
+            }
+            for(int id:used) {
+                unsigned lanes=count[id];
+                if(lanes>width) throw std::runtime_error("duplicate leaf");
+                ++hist[lanes];
+                if(!scene.packetByFirst.empty() && scene.packetByFirst[id]>=0) ++spheres[lanes];
+                count[id]=0;
+            }
+        }
+        uint64_t visits=0,sphereVisits=0;
+        for(unsigned i=1;i<=width;i++) {
+            visits+=hist[i]*i;
+            sphereVisits+=spheres[i]*i;
+        }
+        if(sphereVisits!=stats.spherePackets || (width==8 && total!=visits))
+            throw std::runtime_error("leaf histogram mismatch");
+        total=visits;
+        auto write=[&](const char* name,const uint64_t* data) {
+            file<<",\""<<name<<width<<"\":[";
+            for(unsigned i=1;i<=width;i++) file<<(i==1?"":",")<<data[i];
+            file<<']';
+        };
+        write("all",hist);
+        write("sphere",spheres);
+    }
+    file<<",\"visits\":"<<total<<'}';
+}
+
 void packetsStream(std::ostream& file,const char* name,const std::vector<Ray>& rays,bool shadow,
                    const Scene& bvh,const Scene& emb,int rounds) {
     struct Method { const char* label; unsigned width; bool coherent; };
@@ -217,7 +265,7 @@ void testStream(std::ostream& file,const char* name,const std::vector<Ray>& rays
 }
 
 int main(int argc,char** argv) try {
-    if(argc!=7 && argc!=8) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power [plane|packets]");
+    if(argc!=7 && argc!=8) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power [plane|packets|leaves]");
     auto seed=uint32_t(std::stoul(argv[3]));
     int spp=std::stoi(argv[4]),rounds=std::stoi(argv[5]);
     bool grid=std::string(argv[6])=="grid";
@@ -232,6 +280,15 @@ int main(int argc,char** argv) try {
     s.build();
     if(grid) s.buildEmitterGrid();
     auto rays=capture(s,seed,spp,grid);
+    if(argc==8 && std::string(argv[7])=="leaves") {
+        std::ofstream report(argv[2]);
+        report.exceptions(std::ios::failbit|std::ios::badbit);
+        report<<"{\"seed\":"<<seed<<",\"spp\":"<<spp<<',';
+        leafStream(report,"primary",rays.primary,false,s); report<<',';
+        leafStream(report,"indirect",rays.indirect,false,s); report<<',';
+        leafStream(report,"shadow",rays.shadow,true,s); report<<"}\n";
+        return 0;
+    }
     std::vector<Backend> engines;
     engines.push_back({"bvh8",s});
     bool plane=argc==8 && std::string(argv[7])=="plane";

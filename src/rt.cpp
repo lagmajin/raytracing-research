@@ -680,6 +680,9 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                     int ref=~w.id;
                     int first=inlineLeaves ? ref>>2 : nodes[ref].begin;
                     int stop=inlineLeaves ? first+1+(ref&3) : nodes[ref].end;
+#ifdef RT_WITH_EMBREE
+                    if(stats.leafVisits) stats.leafVisits->push_back(first);
+#endif
                     if(!packetByFirst.empty() && packetByFirst[first]>=0) {
                         int count=stop-first;
                         double distances[4];
