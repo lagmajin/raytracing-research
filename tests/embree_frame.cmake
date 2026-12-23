@@ -31,3 +31,14 @@ foreach(invalid "--shadow-row" "--sah-bins;7" "--primary-packet;3" "--embree-onl
     message(FATAL_ERROR "Accepted invalid options ${invalid}")
   endif()
 endforeach()
+
+# Vary pixel denominators across consecutive rays in the same shadow packet.
+# The 64x64 test input still averages 10 spp and has incomplete camera batches.
+string(ASCII 1 7 13 19 pattern)
+string(REPEAT "${pattern}" 1024 budget)
+file(WRITE "worker-budget.bin" "${budget}")
+unset(baseline)
+render(budget-reference "${cpu}" --sah --sample-budget worker-budget.bin)
+render(budget-row "${embree}" --embree-mode refine --embree-only --embree-pad 1e-6
+  --embree-emitters plane --primary-packet 8 --shadow-packet 8 --shadow-row
+  --workers 7 --resident 3 --sample-budget worker-budget.bin)

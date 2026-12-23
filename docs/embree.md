@@ -5,10 +5,24 @@
 ~~~powershell
 ./tools/get_embree.ps1
 cmake -S . -B build-embree -G Ninja -DCMAKE_BUILD_TYPE=Release -DRT_ENABLE_DXR=OFF -DRT_ENABLE_EMBREE=ON "-Dembree_DIR=$PWD/out/embree450/lib/cmake/embree-4.5.0"
-cmake --build build-embree --target rt_render rt_embree rt_embree_tests
+cmake --build build-embree --target rt_render rt_embree rt_embree_tests rt_ray_stream
 ctest --test-dir build-embree -R embree --output-on-failure
 build-embree/rt_embree scenes/many_lights.rt out/embree.pfm 8 601 6 --resident 5 --guard-cv --camera-sobol --path-sobol --light-sampling grid
 ~~~
+
+### 試す構成
+
+36灯で、独自版・候補拡張付きEmbree・DXRを起動時間抜きで比較する例。CPUコマンドは24論理スレッドの測定機向け。DXRは通常ビルドで rt_dxr を別途用意する。GPU側の10 sppは8 sppの基準より標本を増やす実験。各コマンドの時間列は出力先の .pfm.json の resident_ms にある。描画と構築の区間は分けて扱う。
+
+~~~powershell
+$scene = "scenes/many_lights.rt"
+$shared = @("--camera-sobol","--path-sobol","--light-sampling","grid","--grid-fit","--terminal-nee","--prefix-depth","3","--digit-shift")
+build-embree/rt_render $scene out/custom.pfm 8 12101 6 @shared --guard-bvh --workers 24 --resident 13 --sah --avx2 --compact8 --near-auto --cache-faces --sphere4 full 3 --reciprocal
+build-embree/rt_embree $scene out/padded.pfm 8 12101 6 @shared --guard-bvh --workers 24 --resident 13 --embree-only --embree-mode refine --embree-emitters plane --embree-pad 1e-6 --primary-packet 8 --shadow-packet 8
+build/rt_dxr $scene out/combined.pfm 10 12101 6 @shared --guard-tree --sample-lanes 2 --resident 31 --no-stats
+~~~
+
+上記は平面シーンの動作確認用。10万三角形の床を含む検証は末尾の再現手順を参照。平面マスクは発光面が同一水平面上にある場合に限る。embree_frame では端数パケットのほか、1/7/13/19 sppを交互に割り当てた画素を7スレッドで処理し、行単位の影レイ集約が単スレッド独自版と同じPFMを返すことを確認。
 
 Release、Clang 22.1.3、Windows x64。球は SPHERE_POINT、四角形は QUAD、三角形は TRIANGLE とし形状別のローカル番号から元のプリミティブ番号へ戻す。最近接は rtcIntersect1、遮蔽は rtcOccluded1。シェーディング、光源抽選、乱数生成は同じ C++ 実装。外部ライブラリの内部ノード数・プリミティブ試験数は不明であり、独自カウンターのゼロは処理の省略量に換算できない。
 
