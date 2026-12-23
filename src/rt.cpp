@@ -1162,9 +1162,10 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                         ++stats.rouletteTests;
                         double range=opt.strataShadow ? 8388608. : 4294967296.;
                         if(opt.strataShadow) survival=std::ceil(survival*range)/range;
-                        uint32_t draw=opt.strataShadow ? camera2d::shadowShift(opt.sampleId,depth,opt.scramble)
-                                                       : shadowRng->next();
-                        if(survival==0 || uint64_t(draw)>=uint64_t(survival*range)) {
+                        // Preserve the legacy stream when the contribution is exactly zero.
+                        auto draw=[&] { return opt.strataShadow
+                            ? camera2d::shadowShift(opt.sampleId,depth,opt.scramble) : shadowRng->next(); };
+                        if(survival==0 || uint64_t(draw())>=uint64_t(survival*range)) {
                             ++stats.rouletteSkipped; return;
                         }
                     }

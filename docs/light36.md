@@ -1,5 +1,7 @@
 # 36灯で間接レイと影レイを同時に減らす
 
+[独立シードによる最終検証](#独立シードによる最終検証)・[再現手順](#再現手順)
+
 ## 探索1　既存手法の組合せ
 
 Release、i7-13700KF 1スレッド、RTX 4070 Ti inline DXR。scenes/many_lights.rt、64²、16 spp、深さ6。python tools/bench_light36.py。
@@ -407,3 +409,43 @@ tools/bench_holdout36.py と tools/bench_baffle36.py の後に tools/bench_spend
 ### 参照研究との関係
 
 [32灯の直接光の費用比較](https://github.com/lagmajin/rendering-research-sub1/blob/1b858748845d22c0a227334b1b7a639ada8b6618/experiments/rendering/36-light-hierarchy/note.md) から位置依存の選択に評価費用を含める観点を採用。ここでは格子構築費と再利用時の描画費を分けている。遮蔽と多重反射を含むので同一問題の追試とは扱わない。[時間方向の対偶](https://github.com/lagmajin/computational-finance-cg/blob/76d44ac1319cc478dc436e5cfe0eea944126aad1/experiments/symmetry_pairs.jl) は今回の静止画では保留。深度別の配分では対偶による負相関を仮定していない。
+
+## 独立シードによる最終検証
+
+基準は従来の格子＋guard CV 8 spp。CPUはi7-13700KF 1スレッド Release、GPUはRTX 4070 Ti inline DXR。深さ6、Mitsuba 3 scalar_rgb の独立1024 spp×2平均を基準とする。CPUは2回の練習後5回、GPUは初回と練習3回を除いた21回のtimestamp。プロセス起動、前処理、転送、読戻しを除外した描画時間。GPUの統計収集は別実行し画像照合。可変クロック・非専有。128²は視点変更12 seed、256²は鏡面と遮蔽板8 seed。各seedの反復中央値を使い、時間列の中央値と、対応する時間比の中央値を別に記載。区間はseed単位2万回のブートストラップで、この環境・シーンに限った目安。
+
+|条件|基準→候補 ms|時間比中央値 [95%区間]|短縮数|全画面 L2 %|下側 L2 %|画素標本分散 ×10⁻³|
+|---|---:|---:|---:|---:|---:|---:|
+|128² CPU|135.410→128.573|1.067 [1.019,1.093]|10/12|1.904→1.795|13.743→12.776|0.923→0.795|
+|128² GPU|0.16691→0.15667|1.061 [1.055,1.069]|12/12|1.912→1.768|13.824→12.472|0.927→0.757|
+|256² CPU|448.815→452.642|0.990 [0.930,1.029]|4/8|3.328→3.296|19.745→19.534|3.405→3.341|
+|256² GPU|0.60518→0.51262|1.183 [1.174,1.195]|8/8|3.330→3.295|19.759→19.526|3.407→3.337|
+
+|条件|間接レイ 基準→候補|影レイ 基準→候補|
+|---|---:|---:|
+|128² CPU|204897→212348|180128→85513|
+|128² GPU|205225→219414|180275→232598|
+|256² CPU|868049→888954|737400→579761|
+|256² GPU|869115→889514|737873→580133|
+
+128²GPUは双方4分担、候補はp2 S 12 spp。ほかはp3 S 10 spp＋空区間判定、256²GPUは双方1分担。追加標本を使うため全候補で間接レイが増加。256² CPU の探索時の高速化は再現しなかった。256² GPU は時間・影レイ・平均誤差・分散を改善した。画像差の統計的有意性や別シーンでの有効性は未確定。両レイの本数を優先する場合は8 sppのp3 S＋空区間判定を参照。自動切り替えや既定動作への採用は行わない。
+
+tools/audit_spend36.py は空区間判定の28画像について省略対象を実際に追跡。128² CPU 1,486,290本、256² CPU 2,178,708本、GPU 2,178,431本、計5,843,429本で遮蔽の反例はなく全画像が画素一致した。一般のシーンに対する証明ではない。[監査記録](measurements/light36/audit-time.json)
+
+[128 CPU](measurements/light36/confirmcpu.json)・[128 GPU](measurements/light36/confirmgpu.json)・[256 CPU](measurements/light36/verify256cpu.json)・[256 GPU](measurements/light36/verify256gpu.json)。同じディレクトリの -pairs.json に各時間比、-summary.json に平均誤差・分散を収録。
+
+### 再現手順
+
+Releaseのrt_renderとrt_dxr、Python環境にMitsuba 3とNumPyが必要。リポジトリ直下で実行する。参照画像と各試行の画像は out/light36 に保存する。
+
+~~~powershell
+python tools/check_prefix36.py
+python tools/bench_holdout36.py
+python tools/bench_baffle36.py
+python tools/bench_spend36.py
+python tools/confirm_spend36.py
+python tools/confirm_spend36.py --baffle
+python tools/audit_spend36.py
+~~~
+
+画像ビューアは tools/view_light36.py で生成。単一試行を表示するので、上表の複数seed集計とは異なる。

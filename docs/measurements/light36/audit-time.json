@@ -1,0 +1,226 @@
+[
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10001,
+  "checked": 124033,
+  "traced": 209336,
+  "retained": 85303
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10002,
+  "checked": 123454,
+  "traced": 209242,
+  "retained": 85788
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10003,
+  "checked": 123531,
+  "traced": 209555,
+  "retained": 86024
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10004,
+  "checked": 123962,
+  "traced": 209117,
+  "retained": 85155
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10005,
+  "checked": 123860,
+  "traced": 209853,
+  "retained": 85993
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10006,
+  "checked": 123664,
+  "traced": 209283,
+  "retained": 85619
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10007,
+  "checked": 123633,
+  "traced": 208889,
+  "retained": 85256
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10008,
+  "checked": 124016,
+  "traced": 209124,
+  "retained": 85108
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10009,
+  "checked": 124127,
+  "traced": 209273,
+  "retained": 85146
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10010,
+  "checked": 123969,
+  "traced": 209437,
+  "retained": 85468
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10011,
+  "checked": 124064,
+  "traced": 209715,
+  "retained": 85651
+ },
+ {
+  "scene": "shift",
+  "device": "cpu",
+  "seed": 10012,
+  "checked": 123977,
+  "traced": 209622,
+  "retained": 85645
+ },
+ {
+  "scene": "baffle",
+  "device": "cpu",
+  "seed": 11001,
+  "checked": 272112,
+  "traced": 851775,
+  "retained": 579663
+ },
+ {
+  "scene": "baffle",
+  "device": "cpu",
+  "seed": 11002,
+  "checked": 272883,
+  "traced": 852170,
+  "retained": 579287
+ },
+ {
+  "scene": "baffle",
+  "device": "cpu",
+  "seed": 11003,
+  "checked": 272173,
+  "traced": 852316,
+  "retained": 580143
+ },
+ {
+  "scene": "baffle",
+  "device": "cpu",
+  "seed": 11004,
+  "checked": 272102,
+  "traced": 852279,
+  "retained": 580177
+ },
+ {
+  "scene": "baffle",
+  "device": "cpu",
+  "seed": 11005,
+  "checked": 272158,
+  "traced": 852067,
+  "retained": 579909
+ },
+ {
+  "scene": "baffle",
+  "device": "cpu",
+  "seed": 11006,
+  "checked": 272603,
+  "traced": 851590,
+  "retained": 578987
+ },
+ {
+  "scene": "baffle",
+  "device": "cpu",
+  "seed": 11007,
+  "checked": 272664,
+  "traced": 852551,
+  "retained": 579887
+ },
+ {
+  "scene": "baffle",
+  "device": "cpu",
+  "seed": 11008,
+  "checked": 272013,
+  "traced": 852051,
+  "retained": 580038
+ },
+ {
+  "scene": "baffle",
+  "device": "gpu",
+  "seed": 11001,
+  "checked": 272153,
+  "traced": 852102,
+  "retained": 579949
+ },
+ {
+  "scene": "baffle",
+  "device": "gpu",
+  "seed": 11002,
+  "checked": 272828,
+  "traced": 852485,
+  "retained": 579657
+ },
+ {
+  "scene": "baffle",
+  "device": "gpu",
+  "seed": 11003,
+  "checked": 272047,
+  "traced": 852637,
+  "retained": 580590
+ },
+ {
+  "scene": "baffle",
+  "device": "gpu",
+  "seed": 11004,
+  "checked": 272142,
+  "traced": 852635,
+  "retained": 580493
+ },
+ {
+  "scene": "baffle",
+  "device": "gpu",
+  "seed": 11005,
+  "checked": 272126,
+  "traced": 852421,
+  "retained": 580295
+ },
+ {
+  "scene": "baffle",
+  "device": "gpu",
+  "seed": 11006,
+  "checked": 272502,
+  "traced": 851927,
+  "retained": 579425
+ },
+ {
+  "scene": "baffle",
+  "device": "gpu",
+  "seed": 11007,
+  "checked": 272563,
+  "traced": 852896,
+  "retained": 580333
+ },
+ {
+  "scene": "baffle",
+  "device": "gpu",
+  "seed": 11008,
+  "checked": 272070,
+  "traced": 852395,
+  "retained": 580325
+ }
+]
