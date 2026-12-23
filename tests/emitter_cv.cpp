@@ -53,6 +53,15 @@ int main() {
     fast.build(s,true,false,true);
     require(fast.index==cv.index && fast.probes==cv.probes && fast.treeBytes>0);
     s.primitives.resize(2);
+    s.primitives[1]={Shape::Quad,1,{-1,-1,-.5},{.82,0,0},{0,2,0}};
+    s.build();
+    cv.build(s,true,true,false,true);
+    fast.build(s,true,false,true,true);
+    require(cv.partial>0 && cv.partial==fast.partial && cv.index==fast.index);
+    for(size_t i=0;i<cv.records.size();++i) {
+        auto a=cv.records[i],b=fast.records[i];
+        require(a.color.x>0 && a.color.x<=3 && a.color.x==b.color.x);
+    }
     s.primitives.pop_back();
     // Back faces and mixed-sign camera depths must never create a control.
     std::swap(s.primitives[0].u,s.primitives[0].v);

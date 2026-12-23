@@ -16,7 +16,11 @@ struct EmitterFootprint {
     double score() const { return area*(1-area)*dot(color,color); }
 };
 
-inline double coverageArea(const std::array<Vec,4>& edges,Vec* interior=nullptr) {
+struct ClipPolygon {
+    std::array<Vec,12> points;
+    int size=0;
+};
+inline double coverageArea(const std::array<Vec,4>& edges,Vec* interior=nullptr,ClipPolygon* polygon=nullptr) {
     // Clip the unit square against the projected convex quad.
     std::array<Vec,12> a{},b{};
     a[0]={0,0,1}; a[1]={1,0,1}; a[2]={1,1,1}; a[3]={0,1,1};
@@ -34,6 +38,7 @@ inline double coverageArea(const std::array<Vec,4>& edges,Vec* interior=nullptr)
         if(m<3) return 0;
         a.swap(b); n=m;
     }
+    if(polygon) *polygon={a,n};
     if(interior) {
         *interior={};
         for(int j=0;j<n;j++) *interior=*interior+a[j];
@@ -83,12 +88,12 @@ struct EmitterControls {
             }
         }
     };
-    size_t probes=0,treeBytes=0;
+    size_t probes=0,treeBytes=0,partial=0;
     Stats probeStats{};
-    void build(const Scene& scene,bool guard=false,bool useBvh=false,bool temporary=false) {
+    void build(const Scene& scene,bool guard=false,bool useBvh=false,bool temporary=false,bool fractional=false) {
         struct Candidate { Vec sample; int id; };
         std::vector<Candidate> checks;
-        probes=treeBytes=0;
+        probes=treeBytes=partial=0;
         probeStats={};
         if(scene.medium.enabled) throw std::runtime_error("emitter CV requires surface transport");
         const int w=scene.width,h=scene.height;
@@ -136,7 +141,7 @@ struct EmitterControls {
                 }
         }
         if(guard) {
-            // One deterministic, independent test within the clipped polygon.
+            // Deterministic probes independent of the integration samples.
             // A wrong prediction changes variance, not the control's integral.
             // DXR preprocessing and callers with no CPU build retain the scalar guard.
             bool ready=!scene.nodes.empty() || !scene.packed.empty() ||
@@ -155,13 +160,38 @@ struct EmitterControls {
                 auto& slot=index[i];
                 if(!slot) continue;
                 const auto& candidate=checks[slot-1];
-                Ray ray=cameraRay(scene,double(i%w)+candidate.sample.x,double(i/w)+candidate.sample.y);
-                Hit hit;
-                ++probes;
-                if(temporary) tree.visit(scene,ray,hit,probeStats);
-                else scene.intersect(ray,hit,probeStats,!useBvh);
-                if(hit.primitive==candidate.id) {
-                    kept.push_back(records[slot-1]);
+                auto visible=[&](Vec location) {
+                    Ray ray=cameraRay(scene,double(i%w)+location.x,double(i/w)+location.y);
+                    Hit hit;
+                    ++probes;
+                    if(temporary) tree.visit(scene,ray,hit,probeStats);
+                    else scene.intersect(ray,hit,probeStats,!useBvh);
+                    return hit.primitive==candidate.id;
+                };
+                auto control=records[slot-1];
+                double coefficient=0;
+                if(!fractional) coefficient=visible(candidate.sample)?1.:0.;
+                else {
+                    // Area-weighted centroid quadrature on a triangle fan.
+                    // Only the coefficient changes. The exact same multiplier
+                    // must apply to the analytic area and the sampled indicator.
+                    ClipPolygon poly;
+                    coverageArea(control.edge,nullptr,&poly);
+                    double all=0,seen=0;
+                    Vec center=candidate.sample;
+                    for(int j=0;j<poly.size;j++) {
+                        Vec a=poly.points[j],b=poly.points[(j+1)%poly.size];
+                        double weight=std::abs(cross(a-center,b-center).z);
+                        if(weight<=0) continue;
+                        all+=weight;
+                        if(visible((center+a+b)/3.)) seen+=weight;
+                    }
+                    if(all>0) coefficient=seen/all;
+                    if(coefficient>0 && coefficient<1) ++partial;
+                }
+                if(coefficient>0) {
+                    control.color=control.color*coefficient;
+                    kept.push_back(control);
                     slot=uint32_t(kept.size());
                 } else slot=0;
             }

@@ -16,7 +16,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -28,7 +28,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2,rounds=0,repeats=0; bool clearSegments=false,auditClear=false,guardBvh=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false;
+        int sphereMode=0,minLanes=2,rounds=0,repeats=0; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
 #ifdef RT_WITH_EMBREE
@@ -101,6 +101,7 @@ int main(int argc,char** argv) {
             else if(a=="--grid-fit") gridFit=true;
             else if(a=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
             else if(a=="--guard-bvh") guardBvh=guardCV=emitterCV=true;
+            else if(a=="--guard-fraction") guardFraction=guardBvh=guardCV=emitterCV=true;
             else if(a=="--guard-cv") guardCV=emitterCV=true;
             else if(a=="--emitter-cv") emitterCV=true;
             else if(a=="--cache-faces") cacheFaces=true;
@@ -241,7 +242,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("prefix requires even path Sobol counts and depth 1..3 below max");
         EmitterControls controls;
         auto cvStart=clock::now();
-        if(emitterCV) controls.build(scene,guardCV,guardBvh);
+        if(emitterCV) controls.build(scene,guardCV,guardBvh,false,guardFraction);
         auto t1=clock::now();
         std::vector<double> packTimes;
         if(profilePack && sphereMode && scene.avx) {
@@ -472,7 +473,7 @@ int main(int argc,char** argv) {
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
             <<", \"strata_shadow\": "<<opt.strataShadow<<", \"digit_shift\": "<<opt.digitShift<<", \"prefix_depth\": "<<opt.prefixDepth<<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
             <<", \"certified\": "<<stats.certified<<", \"clear_bytes\": "<<scene.segments.prefix.size()*4
-            <<", \"cv_bvh\": "<<guardBvh<<", \"cv_boxes\": "<<controls.probeStats.boxTests
+            <<", \"cv_partial\": "<<controls.partial<<", \"cv_bvh\": "<<guardBvh<<", \"cv_boxes\": "<<controls.probeStats.boxTests
             <<", \"cv_prims\": "<<controls.probeStats.primitiveTests
             <<", \"cv_probes\": "<<controls.probes<<", \"cv_pixels\": "<<controls.records.size()<<", \"cv_ms\": "<<ms(cvStart,t1)
             <<", \"grid_scale\": "<<gridFactor<<", \"grid_fit\": "<<gridFit<<", \"emitter_grid_bytes\": "<<scene.emitterCdf.size()*sizeof(uint32_t)
