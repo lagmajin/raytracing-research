@@ -221,7 +221,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -230,7 +230,7 @@ int main(int argc,char** argv) {
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0;
-        int probe=0,formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
+        int probe=0,probeBase=0,formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
         float motion[3]{};
         std::vector<float> history;
@@ -250,6 +250,7 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--probe-base" && i+1<argc) probeBase=std::stoi(argv[++i]);
             else if(arg=="--probe" && i+1<argc) probe=std::stoi(argv[++i]);
             else if(arg=="--formula" && i+1<argc) formula=std::stoi(argv[++i]);
             else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
@@ -625,6 +626,8 @@ int main(int argc,char** argv) {
             requestFast || temporal || mode || scene.medium.enabled || raygen || clustered ||
             !trajectory.empty() || baselineMask || measures%2==0))
             throw std::runtime_error("Formula comparison requires ordinary inline surface and odd resident count");
+        if(probeBase && (probe<2 || probeBase<2 || probeBase>4 || measures%2==0))
+            throw std::runtime_error("Use primary probes 2..4 and odd resident count for paired diagnostics");
         if(probe && (probe<1 || probe>4 || formula || !measures || requestFast || collect ||
                      mode || temporal || scene.medium.enabled || raygen || clustered || baselineMask ||
                      pairedResident || !trajectory.empty() || spp>1024))
@@ -658,8 +661,8 @@ int main(int argc,char** argv) {
             rays.Width=scene.width; rays.Height=scene.height; rays.Depth=1;
         } else check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
         ComPtr<ID3D12PipelineState> referencePSO;
-        if(formula) {
-            auto ref=readShader(false,false,false,false);
+        if(formula || probeBase) {
+            auto ref=readShader(false,false,false,false,0,probeBase);
             ps.CS={ref.data(),ref.size()};
             check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&referencePSO)),"Reference PSO");
         }
@@ -799,7 +802,7 @@ int main(int argc,char** argv) {
         std::ostringstream samples,baseline,stages;
         tickRange.End=24;
         for(int iteration=-3;measures && iteration<measures;++iteration) {
-          const bool paired=pairedResident || baselineMask || formula;
+          const bool paired=pairedResident || baselineMask || formula || probeBase;
           for(int part=0;part<(paired?2:1);++part) {
             bool compare=paired && part==((iteration+4)%2);
             Params dispatch=params;
@@ -816,7 +819,7 @@ int main(int argc,char** argv) {
                 lightBuf->Unmap(0,nullptr);
             }
             check(d.allocator->Reset(),"Reset allocator");
-            check(d.list->Reset(d.allocator.Get(),compare && formula ? referencePSO.Get() : pipeline.Get()),"Reset list");
+            check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase) ? referencePSO.Get() : pipeline.Get()),"Reset list");
             d.list->SetComputeRootSignature(rootSig.Get());
             for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
@@ -902,7 +905,7 @@ int main(int argc,char** argv) {
              <<", \"history_reserved_bytes\": "<<(uint64_t(capacity)*16+(mode?4*channels:0))*scene.width*scene.height
              <<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
              <<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
-             <<", \"probe\": "<<probe
+             <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
