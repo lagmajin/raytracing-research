@@ -215,7 +215,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -225,7 +225,7 @@ int main(int argc,char** argv) {
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0;
         int measures=0; bool pairedResident=false; std::string pairedTransport;
-        unsigned mode=0,channels=3;
+        unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
         float motion[3]{};
         std::vector<float> history;
         float tau=0;
@@ -252,8 +252,10 @@ int main(int argc,char** argv) {
             } else if(arg=="--mirror-history" && i+6<argc) {
                 previous=argv[++i]; mode=std::stoi(argv[++i]); channels=std::stoi(argv[++i]);
                 for(float& x:motion) x=std::stof(argv[++i]);
-                if(mode<1 || mode>4 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
+                if(mode<1 || mode>9 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
             }
+            else if(arg=="--mirror-weights" && i+1<argc) weightFile=argv[++i];
+            else if(arg=="--mirror-edge") edgeHistory=true;
             else if(arg=="--light-sampling" && i+1<argc) emitter=argv[++i];
             else if(arg=="--path-sobol") pathMode="full";
             else if(arg=="--path-mode" && i+1<argc) pathMode=argv[++i];
@@ -475,13 +477,22 @@ int main(int argc,char** argv) {
             } else throw std::runtime_error("Invalid light sampling");
         }
         double treeMs=std::chrono::duration<double,std::milli>(Timer::now()-startTree).count();
+        std::vector<float> blendWeights;
+        if((mode==9)!=!weightFile.empty()) throw std::runtime_error("Mirror mode 9 requires --mirror-weights");
+        if(mode==9) {
+            blendWeights.resize(size_t(scene.width)*scene.height);
+            std::ifstream input(weightFile,std::ios::binary);
+            if(!input.read(reinterpret_cast<char*>(blendWeights.data()),blendWeights.size()*sizeof(float)) || input.peek()!=EOF)
+                throw std::runtime_error("Invalid weight image");
+            for(float w:blendWeights) if(!(w>=0 && w<=1)) throw std::runtime_error("Invalid blend weight");
+        }
         if(mode) {
             if(!measures || spheres.size()!=1 || depth<2) throw std::runtime_error("Expected resident reflection benchmark");
             history.resize(size_t(scene.width)*scene.height*3);
             std::ifstream old(previous,std::ios::binary);
             if(!old.read(reinterpret_cast<char*>(history.data()),history.size()*sizeof(float)) || old.peek()!=EOF)
                 throw std::runtime_error("Invalid float RGB history");
-            packedLights.resize(lights.size()+history.size()/3*channels);
+            packedLights.resize(lights.size()+history.size()/3*channels+blendWeights.size());
             // Activate reuse only after the initial full submission.
         }
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
@@ -722,9 +733,13 @@ int main(int argc,char** argv) {
             commands.push_back(params);
             if(rank) prior+=params.dimensions[2];
         }
+        if(edgeHistory && (mode<3 || mode==4))
+            throw std::runtime_error("Edge experiment requires mirror mode 3 or 5-8");
+        if(mode>=5 && (spp!=4 || channels!=3))
+            throw std::runtime_error("Blend benchmark requires 4 current spp and 16 spp RGB history");
         if(mode) {
             params.control[2]|=1024;
-            params.group[0]=mode; params.group[1]=channels;
+            params.group[0]=mode; params.group[1]=channels; params.group[3]=edgeHistory;
             std::copy(motion,motion+3,params.intensity);
         }
         // Time a batch for tiny test scenes. Frame zero always overwrites history.
@@ -774,6 +789,7 @@ int main(int argc,char** argv) {
                 auto dst=static_cast<float*>(mapped)+lights.size();
                 for(size_t i=0;i<history.size()/3;++i)
                     for(unsigned c=0;c<channels;++c) dst[channels*i+c]=history[3*i+c];
+                if(mode==9) std::copy(blendWeights.begin(),blendWeights.end(),dst+history.size());
                 lightBuf->Unmap(0,nullptr);
             }
             check(d.allocator->Reset(),"Reset allocator");

@@ -28,7 +28,8 @@ bool reuseMirror(uint2 xy,out float3 color) {
     Hit b=intersect(p,r,1e-4,1e5,false);
     if(!b.found || b.quadIndex==0xffffffffu || materials[b.material].kind!=3 || dot(b.n,r)>=0) return false;
     float3 q=p+b.t*r;
-    if(!insideFace(quads[b.quadIndex],q,.055)) return false;
+    bool edge=(control.z & 2048u)==0 && groups.w!=0;
+    if(!insideFace(quads[b.quadIndex],q,edge ? 0 : .055)) return false;
     float3 oldEye=eye.xyz+float3(intensity.x,0,0);
     float3 target=q+float3(q.z>4 ? intensity.y : intensity.z,0,0);
     float3 prev=p;
@@ -60,6 +61,8 @@ bool reuseMirror(uint2 xy,out float3 color) {
     uint k=ij.y*dimensions.x+ij.x;
     color=oldColor(k);
     float3 expected=materials[h.material].color*materials[b.material].color;
+    // Stress test only. Let partially covered previous pixels through.
+    if(edge) return all(abs(color-expected)<=.6);
     if(any(abs(color-expected)>.02)) return false;
     if(groups.x==4) {
         // Reject partial coverage, including foreground occlusion and face transitions.

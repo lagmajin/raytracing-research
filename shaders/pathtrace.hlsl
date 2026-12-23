@@ -352,9 +352,12 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
     uint pixel=id.y*dimensions.x+id.x;
+    float3 historyColor=0;
+    bool blend=false;
     if(control.z & 1024u) {
-        float3 historyColor;
-        if(reuseMirror(id.xy,historyColor)) {
+        bool valid=reuseMirror(id.xy,historyColor);
+        blend=valid && groups.x>=5;
+        if(valid && !blend) {
             storeHistory(pixel,historyColor);
             outputImage[pixel]=float4(historyColor,2);
             return;
@@ -416,8 +419,23 @@ void main(uint3 id : SV_DispatchThreadID) {
             outputImage[index]=float4(old+bins[k],0);
         }
     }
+    if(blend) {
+        // Same gate as mode 3. Four new samples and sixteen old samples.
+        float3 current=sum*.25;
+        float beta=groups.x==5 ? .5 : .8;
+        float3 diff=current-historyColor;
+        float residual=dot(diff,diff);
+        if(groups.x==7) {
+            // Heuristic disagreement penalty, not an independent bias estimate.
+            float v=max(1e-6,.01*dot(historyColor,historyColor));
+            beta=v/(1.25*v+residual);
+        }
+        if(groups.x==8) beta=residual<.0004 ? 1 : 0;
+        [branch] if(groups.x==9) beta=asfloat(lights[control.w+3*stride+pixel]);
+        sum=4*lerp(current,historyColor,beta);
+    }
     storeHistory(pixel,sum/float(dimensions.z));
-    outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(dimensions.z+temporal.z),1);
+    outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(dimensions.z+temporal.z),blend ? 2 : 1);
     if((control.z & 2u)!=0) {
         float pixelBound=omitted/float(dimensions.z);
         if((control.z & 4u)!=0) {

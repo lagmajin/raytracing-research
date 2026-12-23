@@ -86,13 +86,15 @@ def masks(name):
     cube=np.min(np.maximum(a,b),2)>np.max(np.minimum(a,b),2)
     return ball,cube
 
-def render(name,seed,spp,strata,mode=0,ch=3,old="base",runs=31):
+def render(name,seed,spp,strata,mode=0,ch=3,old="base",runs=31,edge=False):
     file=root/"test.pfm"
     args=["build/rt_dxr",make(name),file,str(spp),str(seed),"5",
           "--camera-strata" if strata else "--camera-iid","--resident",str(runs)]
     if mode:
         shifts=np.subtract(frames[old],frames[name])
         args+=["--mirror-history",root/"prev.raw",str(mode),str(ch),*map(str,shifts)]
+    if mode==9: args+=["--mirror-weights",root/"beta.raw"]
+    if edge: args.append("--mirror-edge")
     if mode and "--pairs" in sys.argv:
         args.append("--paired-resident")
     subprocess.run(args,check=True,stdout=subprocess.DEVNULL)
