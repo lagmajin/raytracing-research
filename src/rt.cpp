@@ -200,17 +200,22 @@ bool Primitive::intersect(const Ray& r,double& t,Vec& n) const {
         if(d<r.lo || d>std::min(r.hi,t)) return false;
         t=d; n=(r.o+r.d*t-p)/radius; return true;
     }
-    Vec cr=cross(u,v); double denom=dot(cr,r.d);
+    return intersectFace(r,t,n,nullptr);
+}
+bool Primitive::intersectFace(const Ray& r,double& t,Vec& n,const FaceData* data) const {
+    Vec cr=data ? data->cr : cross(u,v);
+    double denom=dot(cr,r.d);
     if(denom==0) return false;
     double d=dot(p-r.o,cr)/denom;
     if(d<r.lo || d>std::min(r.hi,t)) return false;
     Vec w=r.o+r.d*d-p;
-    double uu=dot(u,u), uv=dot(u,v), vv=dot(v,v), wu=dot(w,u), wv=dot(w,v);
-    double det=uu*vv-uv*uv;
+    double uu=data ? data->uu : dot(u,u), uv=data ? data->uv : dot(u,v);
+    double vv=data ? data->vv : dot(v,v), wu=dot(w,u), wv=dot(w,v);
+    double det=data ? data->det : uu*vv-uv*uv;
     double s=(wu*vv-wv*uv)/det, q=(wv*uu-wu*uv)/det;
     if(s<0 || s>1 || q<0 || q>1) return false;
     if(shape==Shape::Triangle && s+q>1) return false;
-    t=d; n=cr/std::sqrt(dot(cr,cr)); return true;
+    t=d; n=data ? data->normal : cr/std::sqrt(dot(cr,cr)); return true;
 }
 static Vec readVec(std::istringstream& in) {
     Vec v; if(!(in>>v.x>>v.y>>v.z) || !std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
@@ -326,6 +331,20 @@ void Scene::packSpheres() {
     else pack(packed);
 }
 void Scene::build() {
+    faceData.clear(); faceIndex.clear();
+    if(cacheFaces) {
+        faceIndex.resize(primitives.size(),-1);
+        for(size_t i=0;i<primitives.size();i++) {
+            const auto& p=primitives[i];
+            if(p.shape==Shape::Sphere) continue;
+            Vec cr=cross(p.u,p.v);
+            double len=std::sqrt(dot(cr,cr));
+            if(!(len>0)) continue;
+            double uu=dot(p.u,p.u), uv=dot(p.u,p.v), vv=dot(p.v,p.v);
+            faceIndex[i]=int(faceData.size());
+            faceData.push_back({cr,cr/len,uu,uv,vv,uu*vv-uv*uv});
+        }
+    }
     packetByFirst.clear(); sphereBlocks.clear();
     nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
     prepareLights();
@@ -596,7 +615,9 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
             return shapes.record(found,h);
         }
 #endif
-        if(primitives[i].intersect(ray,t,n)) {
+        int face=(brute || faceIndex.empty()) ? -1 : faceIndex[i];
+        if(face>=0 ? primitives[i].intersectFace(ray,t,n,&faceData[face])
+                   : primitives[i].intersect(ray,t,n)) {
             h.t=t; h.n=n; h.p=ray.o+ray.d*t; h.primitive=i; return true;
         }
         return false;

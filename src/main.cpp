@@ -14,7 +14,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
         return 2;
     }
     try {
@@ -23,7 +23,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2; bool profilePack=false;
+        int sphereMode=0,minLanes=2; bool profilePack=false,cacheFaces=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         for(int i=6;i<argc;++i) {
@@ -46,6 +46,7 @@ int main(int argc,char** argv) {
             else if(a=="--bvh8") eight=true;
             else if(a=="--avx2") eight=avx=true;
             else if(a=="--near-auto") adaptive=true;
+            else if(a=="--cache-faces") cacheFaces=true;
             else if(a=="--profile-pack") profilePack=true;
             else if(a=="--sphere4" && i+2<argc) {
                 std::string variant=argv[++i]; minLanes=std::stoi(argv[++i]);
@@ -96,6 +97,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Choose one ordering with BVH8; packing requires BVH8 without wide4 or quantization");
         scene.fold=fold;
         if(sphereMode && !avx) throw std::runtime_error("--sphere4 requires --avx2");
+        scene.cacheFaces=cacheFaces;
         scene.sphereMode=sphereMode; scene.minLanes=minLanes;
         scene.inlineLeaves=inlineLeaves; scene.compact=compact; scene.adaptive=adaptive;
         scene.eight=eight; scene.avx=avx; scene.nearFirst=nearFirst;
@@ -137,7 +139,7 @@ int main(int argc,char** argv) {
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
 #ifdef RT_REPLAY
-        if(sphereMode) throw std::runtime_error("shape replay requires scalar leaves");
+        if(sphereMode || cacheFaces) throw std::runtime_error("shape replay requires scalar leaves");
         std::ostringstream timings;
         auto draw=[&]() {
             stats={}; maxPixelBound=0;
@@ -224,6 +226,7 @@ int main(int argc,char** argv) {
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
             <<", \"box_tests\": "<<stats.boxTests<<", \"primitive_tests\": "<<stats.primitiveTests
             <<", \"medium_segments\": "<<stats.mediumSegments<<", \"medium_scatters\": "<<stats.mediumScatters
+            <<", \"face_bytes\": "<<scene.faceIndex.capacity()*sizeof(int)+scene.faceData.capacity()*sizeof(FaceData)
             <<", \"fold\": "<<fold<<", \"sphere_blocks\": "<<scene.sphereBlocks.size()
             <<", \"sphere_bytes\": "<<scene.packetByFirst.size()*sizeof(int)+scene.sphereBlocks.size()*sizeof(Sphere4)
             <<", \"repack_ms\": "<<(packTimes.empty()?0:packTimes[10])

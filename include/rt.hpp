@@ -35,12 +35,17 @@ struct Box {
 enum class Kind { Diffuse, Mirror, Glass, Light, GGX };
 struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; };
 enum class Shape { Sphere, Quad, Triangle };
+struct FaceData {
+    Vec cr,normal;
+    double uu,uv,vv,det;
+};
 struct Primitive {
     Shape shape; int material=0; Vec p,u,v; double radius=0;
     Box bounds() const;
     Vec center() const;
     double area() const;
     bool intersect(const Ray& ray, double& t, Vec& normal) const;
+    bool intersectFace(const Ray&,double&,Vec&,const FaceData*) const;
 };
 struct alignas(32) Sphere4 {
     double x[4]{},y[4]{},z[4]{},r2[4]{};
@@ -113,6 +118,9 @@ struct Scene {
     bool sah=false,wide=false,simd=false;
     bool fold=false;
     bool eight=false,avx=false,nearFirst=false;
+    bool cacheFaces=false;
+    std::vector<int> faceIndex;
+    std::vector<FaceData> faceData;
     int sphereMode=0, minLanes=2;
     std::vector<int> packetByFirst;
     std::vector<Sphere4> sphereBlocks;

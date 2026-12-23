@@ -32,6 +32,7 @@ int main() try {
     rays.push_back({{0,0,0},{1,0,0},0.,.25});
     std::vector<Node8> before;
     for(bool sah:{false,true}) for(int mode=0;mode<18;mode++) {
+        s.cacheFaces=mode%2==1;
         s.sphereMode=mode>=14 ? 1+(mode%2) : 0;
         s.minLanes=mode>=16 ? 4 : 2;
         s.sah=sah; s.wide=mode==1 || mode==2; s.simd=mode==2;
