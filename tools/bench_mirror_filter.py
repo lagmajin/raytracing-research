@@ -70,7 +70,7 @@ def measure(exe,config,seed,ref,edge):
     pilot={}
     if m>=19:
         skipped=a[...,3]==3
-        count=4 if m==21 else 1
+        count={21:4,22:2,24:2,27:2}.get(m,1)
         pilot=dict(samples=count+spp*(1-skipped.mean()),miss=int(np.sum(skipped&edge)),
                    edges=int(edge.sum()),miss_mse=mse[skipped&edge].mean() if np.any(skipped&edge) else 0.,
                    large=int(np.sum((np.max(abs(err),axis=-1)>.1)&skipped)))

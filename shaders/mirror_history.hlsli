@@ -100,8 +100,28 @@ bool reuseMirror(uint2 xy,out float3 color,out float risk,out float2 pixelPositi
         && all(abs(oldColor(k-dimensions.x)-color)<.02) && all(abs(oldColor(k+dimensions.x)-color)<.02);
 }
 
-// Modes 19..21 have no temporal dependency. All four words are
+// Modes 19..27 have no temporal dependency. All four words are
 // private to the pilot until an intervening UAV barrier.
+// 3x3 offsets dx+3dy enumerate -4..4 and cover every residue mod 8.
+// This gives phase coverage for long axis-aligned lines, not arbitrary edges.
+float2 pilotOffset(uint2 xy,uint sampleId) {
+    if(groups.x<=20) return .5;
+    if(groups.x==22) {
+        float2 a=((xy.x+xy.y)&1) ? float2(.25,.75) : .25;
+        return sampleId ? 1-a : a;
+    }
+    uint2 cell=(xy+3*xy.yx)&7;
+    // Two probes per bin give sixteen distinct phases over eight rows.
+    if(groups.x==27) return (float2(cell)+.25+.5*sampleId)*.125;
+    float2 offset=.5;
+    if(groups.x==25) {
+        uint state=hash(control.x^0x4591bd21u);
+        offset.x=random(state);
+        offset.y=random(state);
+        cell=(cell+uint2(state,state>>8))&7;
+    }
+    return (float2((cell+4*sampleId)&7)+offset)*.125;
+}
 float3 pilotColor(uint k) {
     uint i=4*k;
     return asfloat(uint3(counters[i],counters[i+1],counters[i+2]));
@@ -112,12 +132,30 @@ bool samePilot(uint k,float3 c) {
 bool flatPilot(uint2 xy,uint k,float3 c) {
     uint w=dimensions.x;
     if(any(xy==0) || any(xy+1>=dimensions.xy)) return false;
-    if(groups.x==21 && asfloat(counters[4*k+3])>1e-5) return false;
+    if((groups.x==21 || groups.x==22 || groups.x==24 || groups.x==27) && asfloat(counters[4*k+3])>1e-5) return false;
     bool flat=samePilot(k-1,c) && samePilot(k+1,c)
            && samePilot(k-w,c) && samePilot(k+w,c);
     if(groups.x!=19)
         flat=flat && samePilot(k-w-1,c) && samePilot(k-w+1,c)
                   && samePilot(k+w-1,c) && samePilot(k+w+1,c);
+    // For long axial strips, the same column (or row) sees every phase
+    // over eight consecutive pixels since gcd(3,8)=1. Avoid clamped taps.
+    if(groups.x==26 && flat) {
+        if(any(xy<4) || any(xy+4>=dimensions.xy)) return false;
+        [unroll] for(uint j=2;j<=4;j++)
+            flat=flat && samePilot(k-j,c) && samePilot(k+j,c)
+                      && samePilot(k-j*w,c) && samePilot(k+j*w,c);
+    }
+    if(groups.x==27 && flat) {
+        if(any(xy<4) || any(xy+4>=dimensions.xy)) return false;
+        // Include adjacent columns and rows so a strip crossing a pixel
+        // boundary triggers refinement on both sides.
+        [loop] for(int t=2;t<=4;t++)
+            [unroll] for(int j=-1;j<=1;j++) {
+                if(!samePilot(k+t*w+j,c) || !samePilot(k-t*w+j,c)
+                   || !samePilot(k+j*w+t,c) || !samePilot(k+j*w-t,c)) return false;
+            }
+    }
     return flat;
 }
 

@@ -29,11 +29,15 @@ def check(exe):
 if __name__=="__main__":
     ap=argparse.ArgumentParser()
     ap.add_argument("--exe",default="build/rt_dxr")
+    ap.add_argument("--lattice",action="store_true")
     ap.add_argument("--check",action="store_true")
     ap.add_argument("--seeds",type=int,default=12)
     args=ap.parse_args()
     if args.check:
         check(args.exe)
+    elif args.lattice:
+        configs=[(m,0,0,16) for m in (0,20,21,22,23,24,25,26,27)]
+        bench(args.exe,configs,range(85600,85600+args.seeds*32,32),"lattice")
     else:
         configs=[(0,0,0,s) for s in (4,9,16,25)]
         configs+=[(m,0,0,s) for m in (19,20,21) for s in (16,25)]

@@ -484,7 +484,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #if RT_LANES <= 1
     bool adaptive=(control.z & 2048u) && groups.x>=19;
     bool pilot=adaptive && groups.w==0;
-    if(pilot) pixelSpp=groups.x==21 ? 4u : 1u;
+    if(pilot) pixelSpp=groups.x==21 ? 4u : (groups.x==22 || groups.x==24 || groups.x==27 ? 2u : 1u);
     if(adaptive && !pilot) {
         float3 preview=pilotColor(pixel);
         if(flatPilot(id.xy,pixel,preview)) {
@@ -528,7 +528,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         else if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
         else { jitter.x=random(rng); jitter.y=random(rng); }
 #if RT_LANES <= 1
-        if(pilot && groups.x!=21) jitter=.5;
+        if(pilot && groups.x!=21) jitter=pilotOffset(id.xy,s);
 #endif
         [branch] if(cvIndex) {
             bool inside=true;
@@ -558,7 +558,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
         sum+=sampleColor;
 #if RT_LANES <= 1
-        if((blend && groups.x>=12) || (pilot && groups.x==21))
+        if((blend && groups.x>=12) || (pilot && pixelSpp>1))
             secondMoment+=dot(sampleColor,sampleColor);
 #endif
     }
@@ -658,7 +658,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         counters[4*pixel]=asuint(c.r);
         counters[4*pixel+1]=asuint(c.g);
         counters[4*pixel+2]=asuint(c.b);
-        counters[4*pixel+3]=asuint(max(0.,secondMoment-4*dot(c,c)));
+        counters[4*pixel+3]=asuint(max(0.,secondMoment-pixelSpp*dot(c,c)));
         return;
     }
     if(!adaptive)
