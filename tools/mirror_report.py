@@ -18,7 +18,9 @@ def screen(file):
             m={4:19,8:20}.get(m,m)
         name=f"{m} {labels[m]} · {row.get('spp',4)} spp"
         if row.get("passes"):
-            name+=(" ＋縦横" if row["passes"]==2 else " ＋5×5")+f" σ{row['sigma']}"
+            kind=row["passes"]
+            label={1:"5×5",2:"縦横",3:"局所ラプラス",4:"局所ガウス",5:"共有ラプラス",6:"縦横ラプラス"}[kind]
+            name+=" ＋"+label+(" σ" if kind<=2 else " k")+str(row["sigma"])
         key=(row.get("engine","GPU"),name)
         groups.setdefault(key,[]).append(row)
     result=[]
@@ -54,7 +56,7 @@ def strips(file):
 if __name__=="__main__":
     sets={}
     for f,label in [("four","斜線4点"),("shear","斜線対策"),("lattice","格子配置"),("pilot","境界判定"),
-                    ("confirm","フィルタ"),("lattice-cpu-8","CPU 格子"),("pilot-cpu-8","CPU 境界")]:
+                    ("confirm","フィルタ"),("local-gpu","192² 局所分散"),("local-axes","192² 縦横比較"),("lattice-cpu-8","CPU 格子"),("pilot-cpu-8","CPU 境界")]:
         if (measure/"mirror-filter"/(f+".json")).exists():
             sets[label]=screen(f)
     lines={}
