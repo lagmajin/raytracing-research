@@ -14,7 +14,8 @@ bool insideFace(Quad q,float3 p,float border) {
     float2 uv=float2(dot(a,q.u)/dot(q.u,q.u),dot(a,q.v)/dot(q.v,q.v));
     return all(uv>border) && all(uv<1-border);
 }
-bool reuseMirror(uint2 xy,out float3 color) {
+bool reuseMirror(uint2 xy,out float3 color,out float risk) {
+    risk=0;
     color=0;
     float2 uv=2*(float2(xy)+.5)/float2(dimensions.xy)-1;
     float3 d=normalize(forward.xyz+right.xyz*uv.x*lens.x-up.xyz*uv.y*lens.x/lens.y);
@@ -61,6 +62,16 @@ bool reuseMirror(uint2 xy,out float3 color) {
     uint k=ij.y*dimensions.x+ij.x;
     color=oldColor(k);
     float3 expected=materials[h.material].color*materials[b.material].color;
+    // Estimate the radiance error of nearest-pixel reprojection using
+    // only the two history neighbours towards the fractional target.
+    [branch] if(groups.x==10) {
+        float2 f=(projected+1)*.5*float2(dimensions.xy)-(float2(ij)+.5);
+        float3 dx=oldColor(f.x<0 ? k-1 : k+1)-color;
+        float3 dy=oldColor(f.y<0 ? k-dimensions.x : k+dimensions.x)-color;
+        float3 e=abs(f.x)*dx+abs(f.y)*dy;
+        risk=dot(e,e);
+    }
+    if(groups.x==11) risk=dot(color-expected,color-expected);
     // Stress test only. Let partially covered previous pixels through.
     if(edge) return all(abs(color-expected)<=.6);
     if(any(abs(color-expected)>.02)) return false;

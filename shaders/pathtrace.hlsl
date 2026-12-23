@@ -353,9 +353,9 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
     uint pixel=id.y*dimensions.x+id.x;
     float3 historyColor=0;
-    bool blend=false;
+    bool blend=false; float risk=0;
     if(control.z & 1024u) {
-        bool valid=reuseMirror(id.xy,historyColor);
+        bool valid=reuseMirror(id.xy,historyColor,risk);
         blend=valid && groups.x>=5;
         if(valid && !blend) {
             storeHistory(pixel,historyColor);
@@ -432,6 +432,10 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         if(groups.x==8) beta=residual<.0004 ? 1 : 0;
         [branch] if(groups.x==9) beta=asfloat(lights[control.w+3*stride+pixel]);
+        if(groups.x==10 || groups.x==11) {
+            float scale=max(1e-6,.04*dot(historyColor,historyColor));
+            beta=.5*scale/(scale+risk);
+        }
         sum=4*lerp(current,historyColor,beta);
     }
     storeHistory(pixel,sum/float(dimensions.z));

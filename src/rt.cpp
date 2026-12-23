@@ -1,6 +1,10 @@
 #include "rt.hpp"
 #include "camera2d.h"
 #include <fstream>
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#define RT_SSE2 1
+#endif
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
@@ -343,7 +347,51 @@ void Scene::quantize() {
     }
     std::vector<Node>().swap(nodes);
 }
-int Scene::buildNode(int begin,int end) {
+// Compare 15 cuts per axis. The traversal term and parent area are
+// constant because all variants use the same four-primitive leaf limit.
+static int splitBins(Scene& scene,int begin,int end,const Box& centers) {
+    constexpr int N=16;
+    struct Bin {
+        Box box;
+        int count=0;
+        void merge(const Bin& x) { if(x.count) { box.add(x.box); count+=x.count; } }
+        double cost() const {
+            if(!count) return 0;
+            Vec d=box.hi-box.lo;
+            return count*(d.x*d.y+d.y*d.z+d.z*d.x);
+        }
+    };
+    auto bin=[&](int id,int axis) {
+        double t=(scene.primitives[id].center()[axis]-centers.lo[axis])/
+                 (centers.hi[axis]-centers.lo[axis]);
+        return int(std::clamp(t*N,0.,double(N-1)));
+    };
+    double best=INFINITY;
+    int axis=-1,cut=0;
+    for(int a=0;a<3;a++) {
+        double span=centers.hi[a]-centers.lo[a];
+        if(!(span>0 && std::isfinite(span))) continue;
+        Bin bins[N],prefix[N],right;
+        for(int i=begin;i<end;i++) {
+            int id=scene.order[i];
+            auto& b=bins[bin(id,a)];
+            b.box.add(scene.primitives[id].bounds());
+            ++b.count;
+        }
+        prefix[0]=bins[0];
+        for(int i=1;i<N;i++) { prefix[i]=prefix[i-1]; prefix[i].merge(bins[i]); }
+        for(int i=N-1;i>0;i--) {
+            right.merge(bins[i]);
+            const auto& left=prefix[i-1];
+            double cost=left.cost()+right.cost();
+            if(left.count && right.count && cost<best) { best=cost; axis=a; cut=i; }
+        }
+    }
+    if(axis<0) return begin;
+    return int(std::partition(scene.order.begin()+begin,scene.order.begin()+end,
+               [&](int id){return bin(id,axis)<cut;})-scene.order.begin());
+}
+int Scene::buildNode(int begin,int end,int depth) {
     Node node; node.begin=begin; node.end=end; Box centers;
     for(int i=begin;i<end;++i) { const auto& p=primitives[order[i]]; node.box.add(p.bounds()); centers.add(p.center()); }
     int index=int(nodes.size()); nodes.push_back(node);
@@ -351,13 +399,48 @@ int Scene::buildNode(int begin,int end) {
     Vec extent=centers.hi-centers.lo; int axis=0;
     if(extent.y>extent.x) axis=1;
     if(extent.z>extent[axis]) axis=2;
-    int mid=begin+(end-begin)/2;
-    std::nth_element(order.begin()+begin,order.begin()+mid,order.begin()+end,[&](int a,int b) {
-        double x=primitives[a].center()[axis], y=primitives[b].center()[axis];
-        return x==y ? a<b : x<y;
-    });
-    int left=buildNode(begin,mid), right=buildNode(mid,end);
+    // After 24 SAH levels median splits bound total depth below 56 for int sizes.
+    int mid=sah && depth<24 ? splitBins(*this,begin,end,centers) : begin;
+    if(mid<=begin || mid>=end) {
+        mid=begin+(end-begin)/2;
+        std::nth_element(order.begin()+begin,order.begin()+mid,order.begin()+end,[&](int a,int b) {
+            double x=primitives[a].center()[axis], y=primitives[b].center()[axis];
+            return x==y ? a<b : x<y;
+        });
+    }
+    int left=buildNode(begin,mid,depth+1), right=buildNode(mid,end,depth+1);
     nodes[index].left=left; nodes[index].right=right; return index;
+}
+bool Scene::hasSimd() {
+#ifdef RT_SSE2
+    return true;
+#else
+    return false;
+#endif
+}
+
+// Two boxes per SSE2 vector. At a slab boundary recheck the exact scalar
+// nextafter rule. Since nextafter is monotone, a one-ULP gap is sufficient.
+static int pairMask(const Box& x,const Box& y,const Ray& ray,double limit) {
+#ifdef RT_SSE2
+    if(ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0) {
+        __m128d lo=_mm_set1_pd(ray.lo),hi=_mm_set1_pd(std::min(ray.hi,limit));
+        for(int i=0;i<3;i++) {
+            __m128d o=_mm_set1_pd(ray.o[i]),d=_mm_set1_pd(ray.d[i]);
+            __m128d a=_mm_div_pd(_mm_sub_pd(_mm_set_pd(y.lo[i],x.lo[i]),o),d);
+            __m128d b=_mm_div_pd(_mm_sub_pd(_mm_set_pd(y.hi[i],x.hi[i]),o),d);
+            lo=_mm_max_pd(lo,_mm_min_pd(a,b));
+            hi=_mm_min_pd(hi,_mm_max_pd(a,b));
+        }
+        int mask=_mm_movemask_pd(_mm_cmple_pd(lo,hi));
+        // An outward expansion can only rescue a miss at the next double.
+        // Widen positive finite far endpoints by one representable step.
+        __m128d upper=_mm_castsi128_pd(_mm_add_epi64(_mm_castpd_si128(_mm_max_pd(hi,_mm_setzero_pd())),_mm_set1_epi64x(1)));
+        if(ray.lo>0 && !_mm_movemask_pd(_mm_and_pd(_mm_cmpgt_pd(lo,hi),_mm_cmple_pd(lo,upper))))
+            return mask;
+    }
+#endif
+    return int(x.hit(ray,limit)) | (int(y.hit(ray,limit))<<1);
 }
 bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
     h.t=ray.hi; h.primitive=-1;
@@ -379,8 +462,31 @@ bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) co
                 for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
             } else { stack[count++]=node.right; stack[count++]=node.left; }
         }
+    } else if(wide && !nodes.empty()) {
+        // Collapse two levels on traversal. No separate packed tree.
+        int stack[128],size=0;
+        ++stats.boxTests;
+        if(nodes[0].box.hit(ray,h.t)) stack[size++]=0;
+        while(size) {
+            const auto& n=nodes[stack[--size]];
+            if(n.left<0) {
+                for(int j=n.begin;j<n.end;j++) if(test(order[j]) && any) return true;
+                continue;
+            }
+            int ids[4],num=0;
+            for(int id:{n.left,n.right}) {
+                const auto& child=nodes[id];
+                if(child.left<0) ids[num++]=id;
+                else { ids[num++]=child.left; ids[num++]=child.right; }
+            }
+            stats.boxTests+=num;
+            int mask=0,i=0;
+            if(simd) for(;i+1<num;i+=2)
+                mask|=pairMask(nodes[ids[i]].box,nodes[ids[i+1]].box,ray,h.t)<<i;
+            for(;i<num;i++) if(nodes[ids[i]].box.hit(ray,h.t)) mask|=1<<i;
+            for(int j=num-1;j>=0;j--) if(mask&(1<<j)) stack[size++]=ids[j];
+        }
     } else if(!nodes.empty()) {
-        // Median splitting gives depth <= 32 for any practical scene size.
         std::array<int,64> stack{}; int count=0; stack[count++]=0;
         while(count) {
             const Node& node=nodes[stack[--count]]; ++stats.boxTests;

@@ -96,6 +96,8 @@ struct Scene {
     void buildLightTree();
     int walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const;
     std::vector<int> lightIndices;
+    bool sah=false,wide=false,simd=false;
+    static bool hasSimd();
     std::vector<Node> nodes;
     std::vector<QuantizedNode> quantizedNodes;
     Box quantizationBounds;
@@ -103,7 +105,7 @@ struct Scene {
     void build();
     void quantize();
     Box decode(const QuantizedNode& node) const;
-    int buildNode(int begin,int end);
+    int buildNode(int begin,int end,int depth=0);
     bool intersect(const Ray& ray,Hit& h,Stats& stats,bool brute=false,bool any=false) const;
     void lightProbabilities(Vec from, LightSampling mode, std::vector<double>& probabilities, Stats* stats=nullptr) const;
     int sampleLight(Vec from, LightSampling mode, double u, double& probability,

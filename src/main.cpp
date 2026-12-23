@@ -10,7 +10,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--wide | --simd] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
         return 2;
     }
     try {
@@ -19,7 +19,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        bool paired=false; int camera=0;
+        bool sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
             if(a=="--antithetic-camera") paired=true;
@@ -35,6 +35,9 @@ int main(int argc,char** argv) {
             else if(a=="--grid-view") viewGrid=true;
             else if(a=="--grid-auto") autoGrid=true;
             else if(a=="--brute") opt.brute=true;
+            else if(a=="--sah") sah=true;
+            else if(a=="--wide") wide=true;
+            else if(a=="--simd") wide=simd=true;
             else if(a=="--quantized-bvh") opt.quantized=true;
             else if(a=="--eager-shadows") opt.eagerShadows=true;
             else if(a=="--no-nee") opt.nee=false;
@@ -69,6 +72,8 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
+        if(wide && opt.quantized) throw std::runtime_error("wide requires unquantized nodes");
+        scene.sah=sah; scene.wide=wide; scene.simd=simd && Scene::hasSimd();
         if((int(flat)+int(autoGrid)+int(viewGrid)>1) || ((flat || autoGrid || viewGrid) && grid.empty())) throw std::runtime_error("choose one walk with --density-grid");
         if(!grid.empty()) {
             if(!scene.medium.enabled) throw std::runtime_error("grid requires medium bounds");
@@ -147,6 +152,8 @@ int main(int argc,char** argv) {
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
             <<", \"box_tests\": "<<stats.boxTests<<", \"primitive_tests\": "<<stats.primitiveTests
             <<", \"medium_segments\": "<<stats.mediumSegments<<", \"medium_scatters\": "<<stats.mediumScatters
+            <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd
+            <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
             <<", \"light_sampling\": \""<<(opt.lightSampling==LightSampling::Uniform?"uniform":
