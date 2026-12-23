@@ -74,3 +74,11 @@ python tools/build_dag.py
 python tools/bench_formula.py --dag
 python tools/summarize_dag.py
 ~~~
+
+## 4　簡約の前提をHLSL生成前に検査（#21）
+
+[rendering-research-sub1 の実験37](https://github.com/lagmajin/rendering-research-sub1/blob/2fcee77b16/experiments/rendering/37-auto-reduction-verification/note.md) の正例・負例の設計を取り入れた。tools/verify_vndf.py を単体で実行でき、tools/build_dag.py からも呼ぶ。独立した方向格子で物理式と生成DAGを比較する。粗さパラメータ α=0.05/0.25/0.5/0.9、視線天頂角5/45/80度、入射天頂角2〜86度を4度刻み、方位角15度刻み、計6336点。倍精度、許容差 10⁻¹¹(1+|基準|)。
+
+[検算結果](measurements/transport-domain.json)。純VNDF、分離Smith、F=1で重みの簡約誤差は最大3.33×10⁻¹⁶。混合PDFを正しく渡したMIS項の最大差4.44×10⁻¹⁶。逆に同じ重みを余弦75%混合へ誤用すると6336点すべて、相関Smithでは6312点、角度依存Fresnelを落とすと6336点、MISで純VNDF密度を使い続けると6336点で許容差を超えた。混合率はここでは余弦側で、HLSL の mixWeight は VNDF 側。各負例で少なくとも1点の違反を要求し、重みかMISの候補を定数1に変える自己検査でも生成前に棄却した。
+
+DXCで0/16/17を再コンパイル。生成前の式の検査であり、実行時の分岐の静的証明やFP32全入力の保証はしない。シェーダーの式と既定の選択は維持。新たな速度向上は主張しない。

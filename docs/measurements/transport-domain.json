@@ -1,0 +1,37 @@
+{
+  "source": {
+    "count": 6336,
+    "maximum": 0.0,
+    "violations": 0
+  },
+  "simplified": {
+    "count": 6336,
+    "maximum": 3.3306690738754696e-16,
+    "violations": 0
+  },
+  "mis": {
+    "count": 6336,
+    "maximum": 4.440892098500626e-16,
+    "violations": 0
+  },
+  "mixture": {
+    "count": 6336,
+    "maximum": 2.9541351094245387,
+    "violations": 6336
+  },
+  "correlated": {
+    "count": 6336,
+    "maximum": 0.2754278483046398,
+    "violations": 6312
+  },
+  "fresnel": {
+    "count": 6336,
+    "maximum": 0.9599992683250302,
+    "violations": 6336
+  },
+  "wrong_mis_pdf": {
+    "count": 6336,
+    "maximum": 2.123809064885563,
+    "violations": 6336
+  }
+}

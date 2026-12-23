@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib,json,subprocess,time,sys
 import numpy as np
 from simplify_dag import SIGNATURES,parse,run
+from verify_vndf import verify
 root=Path("out/dag")
 root.mkdir(exist_ok=True,parents=True)
 src=Path("tools/transport_dag.json")
@@ -12,6 +13,7 @@ if len(sys.argv)>1:
     external=json.loads(Path(sys.argv[1]).read_text())
     if external!=data: raise ValueError("unverified candidate or incompatible producer")
     data=external
+(root/"physical_checks.json").write_text(json.dumps(verify(data),indent=2)+"\n")
 (root/"candidates.json").write_text(json.dumps(data,indent=2)+"\n")
 # Round-trip through the exchange format. Only these input bindings exist.
 bindings={"area":["c","d"],"mis":["p","q"],"weight":["G"]}
