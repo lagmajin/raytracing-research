@@ -66,7 +66,7 @@ GPU 時間は dispatch のタイムスタンプ、CPU 時間は描画ループ�
 CPU の `--brute` は全形状との交差、`--quantized-bvh` は外向きに量子化した BVH を使う。
 CPU の `--light-sampling uniform|power|spatial` は面光源の選択確率を切り替える。
 多数光源のシーン生成、Mitsuba 比較、時間・画質の実験は [光源選択の検証](docs/light-sampling.md) を参照。
-4 参照元の採否は [移植判断](docs/import-review.md) に記録する。
+5 参照元の採否は [移植判断](docs/import-review.md) に記録する。
 再検証の条件と結果は [参照元の再検証](docs/reference-checks.md) を参照。
 `--eager-shadows` は寄与ゼロの影レイも調べる比較用。
 `--direct-bound EPS` は直接光の寄与上界が EPS 以下の候補を省き、偏りを許す。
@@ -74,6 +74,10 @@ CPU の `--light-sampling uniform|power|spatial` は面光源の選択確率を�
 固定しきい値と併用できない。検証は [経路誤差予算](docs/direct-budget.md) を参照。
 `--no-nee` は CPU で光源の直接サンプリングを無効にする。
 `--rr-depth N` はロシアンルーレットの開始深度を指定する。
+`--rr-guide T` は光源位置による経路打ち切りを試す。`--rr-depth` が必要。
+`--shadow-roulette TAU` は影レイを確率的に省く。検証は [確率的な影の省略](docs/shadow-roulette.md) と
+[重要度による経路打ち切り](docs/guided-roulette.md) を参照。
+[固定費用の確率配分](docs/cost-aware-roulette.md) は合成例で検証した。
 DXR の `--wave-stats` は統計の加算を Wave 演算でまとめる。`--no-stats` は統計を無効にする。
 
 ## 研究の継続
@@ -85,6 +89,8 @@ DXR の `--wave-stats` は統計の加算を Wave 演算でまとめる。`--no-
 研究元への Issue は `tools/research_issue.ps1` から作成できる。
 Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR は
 `-Url` で表示できる。色が不要な場合は `-NoColor` を付ける。
+新規 Issue 本文には送信元を `From` として付ける。非公開元から公開先へは一般名を使う。
+送信元を指定する場合は `-FromRepository owner/repo` を使う。
 
 ~~~powershell
 .\tools\research_issue.ps1 -Repository owner/repo -Title "検証結果" -BodyFile report.md -Finding Regression

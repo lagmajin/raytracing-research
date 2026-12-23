@@ -365,7 +365,24 @@ static Vec phaseSample(Vec forward,double g,Rng& rng) {
     Vec t=unit(cross(std::abs(forward.z)<0.9 ? Vec{0,0,1} : Vec{0,1,0},forward));
     return unit(forward*c+t*(sn*std::cos(phi))+cross(forward,t)*(sn*std::sin(phi)));
 }
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
+double shadowSurvivalProbability(double bound,double tau) {
+    if(!(tau>0) || !std::isfinite(tau) || !std::isfinite(bound) || bound<0) return 1;
+    if(bound==0) return 0;
+    if(bound>=tau) return 1;
+    // Round up to a representable Bernoulli probability for the 32-bit RNG.
+    constexpr double range=4294967296.0;
+    return std::max(1.0,std::ceil((bound/tau)*range))/range;
+}
+double guideSurvivalProbability(double importance,double target) {
+    if(!(target>0) || !std::isfinite(target) || !std::isfinite(importance) || importance<0) return 0.95;
+    // A positive floor preserves support even when the proxy misses indirect light.
+    double q=std::clamp(importance/target,0.05,0.95);
+    constexpr double range=4294967296.0;
+    return std::ceil(q*range)/range;
+}
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng) {
+    if(opt.shadowRoulette>0 && !shadowRng)
+        throw std::invalid_argument("shadow roulette requires a separate random stream");
     Vec result{}, beta{1,1,1}, previous{};
     // Each camera path receives its own budget.
     double remainingBudget=opt.directBudget;
@@ -384,7 +401,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
         double cl=std::max(0.0,dot(ln,-wi));
         bool contributes=cs>0 && cl>0;
         if(!contributes && !opt.eagerShadows) { ++stats.shadowSkipped; return; }
-        double pl=0, w=0;
+        double pl=0, w=0, survival=1;
         Vec factor{};
         if(contributes) {
             pl=opt.lightSampling==LightSampling::Uniform ? d2/(double(s.lights.size())*light.area()*cl)
@@ -393,8 +410,18 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
             w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
-            if(opt.directBound>0 || opt.directBudget>0) {
+            if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
                 double bound=maxcomp(beta*factor*s.materials[light.material].color)*(w/pl);
+                if(opt.shadowRoulette>0) {
+                    survival=shadowSurvivalProbability(bound,opt.shadowRoulette);
+                    if(survival<1) {
+                        ++stats.rouletteTests;
+                        constexpr double range=4294967296.0;
+                        if(survival==0 || uint64_t(shadowRng->next())>=uint64_t(survival*range)) {
+                            ++stats.rouletteSkipped; return;
+                        }
+                    }
+                }
                 if(opt.directBudget>0 && bound<=remainingBudget) {
                     remainingBudget-=bound;
                     ++stats.budgetSkipped; ++stats.boundedSkipped; stats.omittedBound+=bound; return;
@@ -412,14 +439,29 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
         bool visible=!s.intersect(shadow,sh,stats,opt.brute,true);
         if(contributes && visible) {
             double tr=s.medium.transmittance(shadow,distance);
-            result=result+beta*factor*s.materials[light.material].color*(tr*w/pl);
+            Vec contribution=beta*factor*s.materials[light.material].color*(tr*w/pl);
+            if(survival!=1) contribution=contribution/survival;
+            result=result+contribution;
         }
     };
-    auto survive=[&](int depth) {
+    auto survive=[&](int depth,Vec p) {
         if(maxcomp(beta)<=0) return false;
         if(opt.rrDepth>0 && depth>=opt.rrDepth) {
             double q=std::min(0.95,maxcomp(beta)*etaScale);
-            if(q<=0 || rng.uniform()>=q) return false;
+            if(opt.rrGuide>0) {
+                double proxy=0;
+                for(const auto& light:s.lightInfo) {
+                    ++stats.guideLightEvaluations;
+                    Vec delta=p-light.center; double d2=dot(delta,delta);
+                    if(d2>1e-12) {
+                        double cosine=std::max(0.0,dot(light.normal,delta)/std::sqrt(d2));
+                        proxy+=light.power*cosine/(pi*d2);
+                    }
+                }
+                q=guideSurvivalProbability(maxcomp(beta)*etaScale*proxy,opt.rrGuide);
+            }
+            ++stats.pathRouletteTests;
+            if(q<=0 || rng.uniform()>=q) { ++stats.pathRouletteKilled; return false; }
             beta=beta/q;
         }
         return true;
@@ -438,7 +480,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
                 direct(p,{},{},{},ray.d,true);
                 Vec wi=phaseSample(ray.d,s.medium.g,rng);
                 previous=p; previousPdf=hgPhase(dot(ray.d,wi),s.medium.g); previousDelta=false;
-                if(!survive(depth)) break;
+                if(!survive(depth,p)) break;
                 ray={p,wi}; ++stats.bounce;
                 continue;
             }
@@ -475,7 +517,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
             }
             beta=beta*m.color;
         }
-        if(!survive(depth)) break;
+        if(!survive(depth,h.p)) break;
         ray={offset(h.p,h.n,wi),wi}; ++stats.bounce;
     }
     return result;

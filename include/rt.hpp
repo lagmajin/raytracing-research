@@ -48,6 +48,8 @@ struct Stats {
     uint64_t mediumSegments=0, mediumScatters=0;
     uint64_t boundedSkipped=0;
     uint64_t budgetSkipped=0;
+    uint64_t rouletteTests=0, rouletteSkipped=0;
+    uint64_t pathRouletteTests=0, pathRouletteKilled=0, guideLightEvaluations=0;
     double omittedBound=0;
     uint64_t lightWeightEvaluations=0;
 };
@@ -104,9 +106,13 @@ struct Options {
     LightSampling lightSampling=LightSampling::Uniform;
     double directBound=0;
     double directBudget=0;
+    double shadowRoulette=0;
+    double rrGuide=0;
 };
 Ray cameraRay(const Scene& s,double x,double y);
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats);
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr);
+double shadowSurvivalProbability(double bound,double tau);
+double guideSurvivalProbability(double importance,double target);
 double powerHeuristic(double a,double b);
 double hgPhase(double cosine,double g);
 void writePfm(const std::string& path,int width,int height,const std::vector<Vec>& pixels);

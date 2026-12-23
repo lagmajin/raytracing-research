@@ -1,0 +1,335 @@
+{
+  "pilot": "docs\\measurements\\shadow-roulette.json",
+  "tau": 0.5,
+  "first_seed": 1000,
+  "scenes": {
+    "cornell": {
+      "summary": {
+        "base": {
+          "spp": 64,
+          "median_render_ms": 487.983,
+          "mean_corrected_mse": 0.004845032762864324,
+          "mean_shadow_rays": 767896.4285714285
+        },
+        "time_target": {
+          "spp": 79,
+          "median_render_ms": 490.37,
+          "mean_corrected_mse": 0.004268914359575218,
+          "mean_shadow_rays": 173559.14285714287
+        },
+        "quality_target": {
+          "spp": 73,
+          "median_render_ms": 453.849,
+          "mean_corrected_mse": 0.004708229284657139,
+          "mean_shadow_rays": 160361.42857142858
+        }
+      },
+      "runs": [
+        {
+          "seed": 1000,
+          "modes": {
+            "base": {
+              "render_ms": 487.983,
+              "shadow_rays": 768257,
+              "corrected_mse": 0.003576722349088677
+            },
+            "time_target": {
+              "render_ms": 490.37,
+              "shadow_rays": 173765,
+              "corrected_mse": 0.0036081640692602335
+            },
+            "quality_target": {
+              "render_ms": 447.61,
+              "shadow_rays": 160607,
+              "corrected_mse": 0.0036918996951185203
+            }
+          }
+        },
+        {
+          "seed": 1001,
+          "modes": {
+            "base": {
+              "render_ms": 471.233,
+              "shadow_rays": 767146,
+              "corrected_mse": 0.006335829904792037
+            },
+            "quality_target": {
+              "render_ms": 458.531,
+              "shadow_rays": 160204,
+              "corrected_mse": 0.005547946607631475
+            },
+            "time_target": {
+              "render_ms": 521.472,
+              "shadow_rays": 173312,
+              "corrected_mse": 0.004597379757762949
+            }
+          }
+        },
+        {
+          "seed": 1002,
+          "modes": {
+            "time_target": {
+              "render_ms": 483.278,
+              "shadow_rays": 174060,
+              "corrected_mse": 0.005092603358387691
+            },
+            "quality_target": {
+              "render_ms": 442.554,
+              "shadow_rays": 160695,
+              "corrected_mse": 0.006302482754599287
+            },
+            "base": {
+              "render_ms": 482.842,
+              "shadow_rays": 769001,
+              "corrected_mse": 0.006728163170924885
+            }
+          }
+        },
+        {
+          "seed": 1003,
+          "modes": {
+            "quality_target": {
+              "render_ms": 453.849,
+              "shadow_rays": 160103,
+              "corrected_mse": 0.005313487557405231
+            },
+            "time_target": {
+              "render_ms": 487.22,
+              "shadow_rays": 173285,
+              "corrected_mse": 0.0048610430150495074
+            },
+            "base": {
+              "render_ms": 535.958,
+              "shadow_rays": 768941,
+              "corrected_mse": 0.005283415333196169
+            }
+          }
+        },
+        {
+          "seed": 1004,
+          "modes": {
+            "base": {
+              "render_ms": 481.428,
+              "shadow_rays": 768051,
+              "corrected_mse": 0.004086284512852882
+            },
+            "time_target": {
+              "render_ms": 492.329,
+              "shadow_rays": 173426,
+              "corrected_mse": 0.004017453129032989
+            },
+            "quality_target": {
+              "render_ms": 463.64,
+              "shadow_rays": 160197,
+              "corrected_mse": 0.004293135493826399
+            }
+          }
+        },
+        {
+          "seed": 1005,
+          "modes": {
+            "base": {
+              "render_ms": 498.32,
+              "shadow_rays": 767349,
+              "corrected_mse": 0.0036788058928585838
+            },
+            "quality_target": {
+              "render_ms": 480.927,
+              "shadow_rays": 160566,
+              "corrected_mse": 0.0035081535358458247
+            },
+            "time_target": {
+              "render_ms": 492.166,
+              "shadow_rays": 173682,
+              "corrected_mse": 0.0035853483818867587
+            }
+          }
+        },
+        {
+          "seed": 1006,
+          "modes": {
+            "base": {
+              "render_ms": 489.537,
+              "shadow_rays": 766530,
+              "corrected_mse": 0.004226008176337036
+            },
+            "quality_target": {
+              "render_ms": 450.839,
+              "shadow_rays": 160158,
+              "corrected_mse": 0.004300499348173237
+            },
+            "time_target": {
+              "render_ms": 482.674,
+              "shadow_rays": 173384,
+              "corrected_mse": 0.004120408805646397
+            }
+          }
+        }
+      ]
+    },
+    "fog": {
+      "summary": {
+        "base": {
+          "spp": 64,
+          "median_render_ms": 674.77,
+          "mean_corrected_mse": 0.013507535111313168,
+          "mean_shadow_rays": 1189644.7142857143
+        },
+        "time_target": {
+          "spp": 81,
+          "median_render_ms": 705.452,
+          "mean_corrected_mse": 0.010661921067995699,
+          "mean_shadow_rays": 313254.14285714284
+        },
+        "quality_target": {
+          "spp": 66,
+          "median_render_ms": 572.921,
+          "mean_corrected_mse": 0.013308286436971321,
+          "mean_shadow_rays": 255284.57142857142
+        }
+      },
+      "runs": [
+        {
+          "seed": 1000,
+          "modes": {
+            "base": {
+              "render_ms": 672.798,
+              "shadow_rays": 1189142,
+              "corrected_mse": 0.015873163748994158
+            },
+            "time_target": {
+              "render_ms": 683.941,
+              "shadow_rays": 313298,
+              "corrected_mse": 0.011323072216491642
+            },
+            "quality_target": {
+              "render_ms": 542.02,
+              "shadow_rays": 255590,
+              "corrected_mse": 0.015563970625752386
+            }
+          }
+        },
+        {
+          "seed": 1001,
+          "modes": {
+            "quality_target": {
+              "render_ms": 572.921,
+              "shadow_rays": 255168,
+              "corrected_mse": 0.012920908627883395
+            },
+            "time_target": {
+              "render_ms": 697.145,
+              "shadow_rays": 313347,
+              "corrected_mse": 0.010546684870349632
+            },
+            "base": {
+              "render_ms": 674.77,
+              "shadow_rays": 1188963,
+              "corrected_mse": 0.013871365394711671
+            }
+          }
+        },
+        {
+          "seed": 1002,
+          "modes": {
+            "base": {
+              "render_ms": 692.603,
+              "shadow_rays": 1188916,
+              "corrected_mse": 0.01291277917489437
+            },
+            "time_target": {
+              "render_ms": 746.47,
+              "shadow_rays": 313407,
+              "corrected_mse": 0.010910641462485637
+            },
+            "quality_target": {
+              "render_ms": 548.709,
+              "shadow_rays": 255458,
+              "corrected_mse": 0.013451862018237143
+            }
+          }
+        },
+        {
+          "seed": 1003,
+          "modes": {
+            "time_target": {
+              "render_ms": 667.076,
+              "shadow_rays": 313028,
+              "corrected_mse": 0.01003953544587398
+            },
+            "base": {
+              "render_ms": 656.191,
+              "shadow_rays": 1190217,
+              "corrected_mse": 0.012739694340657413
+            },
+            "quality_target": {
+              "render_ms": 561.471,
+              "shadow_rays": 255045,
+              "corrected_mse": 0.012892552495876432
+            }
+          }
+        },
+        {
+          "seed": 1004,
+          "modes": {
+            "quality_target": {
+              "render_ms": 574.893,
+              "shadow_rays": 254579,
+              "corrected_mse": 0.011189941578580989
+            },
+            "time_target": {
+              "render_ms": 705.452,
+              "shadow_rays": 312214,
+              "corrected_mse": 0.00906418136957523
+            },
+            "base": {
+              "render_ms": 674.459,
+              "shadow_rays": 1189580,
+              "corrected_mse": 0.011535167679136676
+            }
+          }
+        },
+        {
+          "seed": 1005,
+          "modes": {
+            "quality_target": {
+              "render_ms": 590.269,
+              "shadow_rays": 255469,
+              "corrected_mse": 0.014725417049985713
+            },
+            "base": {
+              "render_ms": 706.334,
+              "shadow_rays": 1191154,
+              "corrected_mse": 0.01461937259011066
+            },
+            "time_target": {
+              "render_ms": 706.906,
+              "shadow_rays": 313861,
+              "corrected_mse": 0.012414125644111177
+            }
+          }
+        },
+        {
+          "seed": 1006,
+          "modes": {
+            "time_target": {
+              "render_ms": 721.517,
+              "shadow_rays": 313624,
+              "corrected_mse": 0.01033520646708259
+            },
+            "base": {
+              "render_ms": 718.402,
+              "shadow_rays": 1189541,
+              "corrected_mse": 0.013001202850687232
+            },
+            "quality_target": {
+              "render_ms": 592.013,
+              "shadow_rays": 255683,
+              "corrected_mse": 0.012413352662483189
+            }
+          }
+        }
+      ]
+    }
+  }
+}

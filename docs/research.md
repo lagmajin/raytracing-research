@@ -22,6 +22,7 @@ Mitsuba の高サンプル画像にも分散が残る。独立シードで繰り
 | [rendering-research-sub1](https://github.com/lagmajin/rendering-research-sub1) | 光源・位相の混合、計算費用を含む分散、低ランク制御変量、MCMC の混合時間を参照。現状は面光源 MIS と独立した数値実験。 |
 | [wavelet-render-research](https://github.com/lagmajin/wavelet-render-research) | Haar の積分・残差・可視性と時空間変換を参照。直交変換、制御変量、時間再利用の数値実験を実装。3D 変換の実画像評価は今後。 |
 | [OzakiFluids](https://github.com/lagmajin/OzakiFluids) | 整数積の分割・復元と低精度化の費用を参照。現状は入力量子化と累積精度の切り分け。輸送行列への適用は未実装。 |
+| [nuclear-transport-research](https://github.com/lagmajin/nuclear-transport-research) | 重要度を用いた重み窓と支持条件を参照。簡易光源重要度による経路 RR を CPU に移植。分裂と真の随伴場は未実装。 |
 
 非積の混合成分を追加する案では、参照元の例で 16 成分から 20 成分に増やしても分散改善は約 0.36% だった。
 成分の評価費用を含む実シーンでの優位性は未確認。混合重みは固定した独立パイロットで推定する案を検討する。

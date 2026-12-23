@@ -1,0 +1,891 @@
+{
+  "spp": 64,
+  "depth": 8,
+  "first_seed": 2000,
+  "scenes": {
+    "cornell": {
+      "reference_noise_mse": 4.4734070774796765e-05,
+      "summary": {
+        "base": {
+          "build_ms": 0.0078,
+          "bounce_rays": 541327.8571428572,
+          "shadow_rays": 513442.71428571426,
+          "path_roulette_tests": 231259.7142857143,
+          "path_roulette_killed": 143177.7142857143,
+          "guide_light_evaluations": 0,
+          "corrected_mse": 0.005062202455717817,
+          "median_render_ms": 325.96
+        },
+        "no_rr": {
+          "build_ms": 0.0074571428571428575,
+          "bounce_rays": 1027941.5714285715,
+          "shadow_rays": 767739.1428571428,
+          "path_roulette_tests": 0,
+          "path_roulette_killed": 0,
+          "guide_light_evaluations": 0,
+          "corrected_mse": 0.005474967249054623,
+          "median_render_ms": 506.126
+        },
+        "guide_0.1": {
+          "build_ms": 0.008314285714285713,
+          "bounce_rays": 650243.1428571428,
+          "shadow_rays": 576490.8571428572,
+          "path_roulette_tests": 322018,
+          "path_roulette_killed": 125144.14285714286,
+          "guide_light_evaluations": 322018,
+          "corrected_mse": 0.005531488841027284,
+          "median_render_ms": 372.842
+        },
+        "guide_1": {
+          "build_ms": 0.007914285714285714,
+          "bounce_rays": 481155,
+          "shadow_rays": 477139,
+          "path_roulette_tests": 182654.14285714287,
+          "path_roulette_killed": 154788.42857142858,
+          "guide_light_evaluations": 182654.14285714287,
+          "corrected_mse": 0.006140815921996336,
+          "median_render_ms": 303.425
+        },
+        "guide_5": {
+          "build_ms": 0.007857142857142858,
+          "bounce_rays": 463890.71428571426,
+          "shadow_rays": 466889.5714285714,
+          "path_roulette_tests": 168522.57142857142,
+          "path_roulette_killed": 157892.2857142857,
+          "guide_light_evaluations": 168522.57142857142,
+          "corrected_mse": 0.006955183195617948,
+          "median_render_ms": 300.399
+        }
+      },
+      "runs": [
+        {
+          "seed": 2000,
+          "modes": {
+            "base": {
+              "render_ms": 404.618,
+              "build_ms": 0.0072,
+              "bounce_rays": 540914,
+              "shadow_rays": 512668,
+              "path_roulette_tests": 230625,
+              "path_roulette_killed": 142723,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.004458678230813956
+            },
+            "guide_5": {
+              "render_ms": 300.399,
+              "build_ms": 0.0081,
+              "bounce_rays": 463773,
+              "shadow_rays": 466666,
+              "path_roulette_tests": 168179,
+              "path_roulette_killed": 157763,
+              "guide_light_evaluations": 168179,
+              "corrected_mse": 0.005397832490952925
+            },
+            "guide_0.1": {
+              "render_ms": 372.842,
+              "build_ms": 0.0078,
+              "bounce_rays": 649548,
+              "shadow_rays": 576036,
+              "path_roulette_tests": 321323,
+              "path_roulette_killed": 124837,
+              "guide_light_evaluations": 321323,
+              "corrected_mse": 0.005999913995028429
+            },
+            "guide_1": {
+              "render_ms": 299.681,
+              "build_ms": 0.0094,
+              "bounce_rays": 480920,
+              "shadow_rays": 477183,
+              "path_roulette_tests": 182410,
+              "path_roulette_killed": 154577,
+              "guide_light_evaluations": 182410,
+              "corrected_mse": 0.005257209574229259
+            },
+            "no_rr": {
+              "render_ms": 473.506,
+              "build_ms": 0.007,
+              "bounce_rays": 1028720,
+              "shadow_rays": 767784,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.005190272672541033
+            }
+          }
+        },
+        {
+          "seed": 2001,
+          "modes": {
+            "guide_5": {
+              "render_ms": 280.222,
+              "build_ms": 0.0073,
+              "bounce_rays": 464066,
+              "shadow_rays": 467291,
+              "path_roulette_tests": 168503,
+              "path_roulette_killed": 157818,
+              "guide_light_evaluations": 168503,
+              "corrected_mse": 0.008010234716063585
+            },
+            "guide_0.1": {
+              "render_ms": 361.751,
+              "build_ms": 0.0066,
+              "bounce_rays": 649462,
+              "shadow_rays": 575846,
+              "path_roulette_tests": 321457,
+              "path_roulette_killed": 125305,
+              "guide_light_evaluations": 321457,
+              "corrected_mse": 0.0050201067573065385
+            },
+            "guide_1": {
+              "render_ms": 291.385,
+              "build_ms": 0.0092,
+              "bounce_rays": 481316,
+              "shadow_rays": 477757,
+              "path_roulette_tests": 182688,
+              "path_roulette_killed": 154894,
+              "guide_light_evaluations": 182688,
+              "corrected_mse": 0.007337755052357612
+            },
+            "base": {
+              "render_ms": 323.297,
+              "build_ms": 0.0076,
+              "bounce_rays": 541491,
+              "shadow_rays": 513672,
+              "path_roulette_tests": 231186,
+              "path_roulette_killed": 143172,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.005259100915434267
+            },
+            "no_rr": {
+              "render_ms": 510.486,
+              "build_ms": 0.0075,
+              "bounce_rays": 1028462,
+              "shadow_rays": 768543,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.006474937495787027
+            }
+          }
+        },
+        {
+          "seed": 2002,
+          "modes": {
+            "no_rr": {
+              "render_ms": 530.995,
+              "build_ms": 0.0069,
+              "bounce_rays": 1027181,
+              "shadow_rays": 767321,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.0043257888428176435
+            },
+            "guide_0.1": {
+              "render_ms": 392.941,
+              "build_ms": 0.0086,
+              "bounce_rays": 649368,
+              "shadow_rays": 575869,
+              "path_roulette_tests": 321053,
+              "path_roulette_killed": 125012,
+              "guide_light_evaluations": 321053,
+              "corrected_mse": 0.005003324973353102
+            },
+            "guide_1": {
+              "render_ms": 310.679,
+              "build_ms": 0.0083,
+              "bounce_rays": 481295,
+              "shadow_rays": 477260,
+              "path_roulette_tests": 182793,
+              "path_roulette_killed": 154946,
+              "guide_light_evaluations": 182793,
+              "corrected_mse": 0.005985972441395866
+            },
+            "guide_5": {
+              "render_ms": 303.346,
+              "build_ms": 0.0073,
+              "bounce_rays": 464165,
+              "shadow_rays": 467114,
+              "path_roulette_tests": 168740,
+              "path_roulette_killed": 157969,
+              "guide_light_evaluations": 168740,
+              "corrected_mse": 0.007152271616154934
+            },
+            "base": {
+              "render_ms": 325.96,
+              "build_ms": 0.0077,
+              "bounce_rays": 541285,
+              "shadow_rays": 513370,
+              "path_roulette_tests": 231196,
+              "path_roulette_killed": 143202,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.005332245367604842
+            }
+          }
+        },
+        {
+          "seed": 2003,
+          "modes": {
+            "base": {
+              "render_ms": 320.655,
+              "build_ms": 0.008,
+              "bounce_rays": 541333,
+              "shadow_rays": 513530,
+              "path_roulette_tests": 231149,
+              "path_roulette_killed": 143290,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.005007664359474151
+            },
+            "guide_1": {
+              "render_ms": 303.425,
+              "build_ms": 0.0071,
+              "bounce_rays": 481301,
+              "shadow_rays": 476835,
+              "path_roulette_tests": 182720,
+              "path_roulette_killed": 154653,
+              "guide_light_evaluations": 182720,
+              "corrected_mse": 0.00551286497195208
+            },
+            "guide_0.1": {
+              "render_ms": 379.478,
+              "build_ms": 0.0076,
+              "bounce_rays": 651771,
+              "shadow_rays": 577178,
+              "path_roulette_tests": 323071,
+              "path_roulette_killed": 124840,
+              "guide_light_evaluations": 323071,
+              "corrected_mse": 0.0038655223527084472
+            },
+            "no_rr": {
+              "render_ms": 506.126,
+              "build_ms": 0.0077,
+              "bounce_rays": 1026888,
+              "shadow_rays": 766413,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.005770216465214515
+            },
+            "guide_5": {
+              "render_ms": 293.686,
+              "build_ms": 0.0082,
+              "bounce_rays": 464097,
+              "shadow_rays": 466948,
+              "path_roulette_tests": 168814,
+              "path_roulette_killed": 157949,
+              "guide_light_evaluations": 168814,
+              "corrected_mse": 0.00643767095168996
+            }
+          }
+        },
+        {
+          "seed": 2004,
+          "modes": {
+            "no_rr": {
+              "render_ms": 482.355,
+              "build_ms": 0.0076,
+              "bounce_rays": 1027292,
+              "shadow_rays": 767277,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.0048420996442819055
+            },
+            "guide_5": {
+              "render_ms": 287.855,
+              "build_ms": 0.0071,
+              "bounce_rays": 463529,
+              "shadow_rays": 466884,
+              "path_roulette_tests": 168467,
+              "path_roulette_killed": 158086,
+              "guide_light_evaluations": 168467,
+              "corrected_mse": 0.008996068176620126
+            },
+            "guide_0.1": {
+              "render_ms": 366.996,
+              "build_ms": 0.007,
+              "bounce_rays": 650871,
+              "shadow_rays": 577377,
+              "path_roulette_tests": 322731,
+              "path_roulette_killed": 125519,
+              "guide_light_evaluations": 322731,
+              "corrected_mse": 0.007403194530193642
+            },
+            "guide_1": {
+              "render_ms": 316.431,
+              "build_ms": 0.0071,
+              "bounce_rays": 480760,
+              "shadow_rays": 477036,
+              "path_roulette_tests": 182450,
+              "path_roulette_killed": 154908,
+              "guide_light_evaluations": 182450,
+              "corrected_mse": 0.006815680999474904
+            },
+            "base": {
+              "render_ms": 339.643,
+              "build_ms": 0.0084,
+              "bounce_rays": 541704,
+              "shadow_rays": 513806,
+              "path_roulette_tests": 231510,
+              "path_roulette_killed": 143277,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.006570572731335209
+            }
+          }
+        },
+        {
+          "seed": 2005,
+          "modes": {
+            "guide_5": {
+              "render_ms": 304.96,
+              "build_ms": 0.0098,
+              "bounce_rays": 464200,
+              "shadow_rays": 467117,
+              "path_roulette_tests": 168782,
+              "path_roulette_killed": 158095,
+              "guide_light_evaluations": 168782,
+              "corrected_mse": 0.006794394071399554
+            },
+            "guide_1": {
+              "render_ms": 332.618,
+              "build_ms": 0.0072,
+              "bounce_rays": 481859,
+              "shadow_rays": 477552,
+              "path_roulette_tests": 183107,
+              "path_roulette_killed": 154957,
+              "guide_light_evaluations": 183107,
+              "corrected_mse": 0.006436305163082838
+            },
+            "no_rr": {
+              "render_ms": 566.886,
+              "build_ms": 0.0074,
+              "bounce_rays": 1028289,
+              "shadow_rays": 767829,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.004790006413270822
+            },
+            "base": {
+              "render_ms": 332.923,
+              "build_ms": 0.0071,
+              "bounce_rays": 541876,
+              "shadow_rays": 513634,
+              "path_roulette_tests": 232052,
+              "path_roulette_killed": 143511,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.004056772429724108
+            },
+            "guide_0.1": {
+              "render_ms": 363.079,
+              "build_ms": 0.009,
+              "bounce_rays": 650669,
+              "shadow_rays": 577046,
+              "path_roulette_tests": 322894,
+              "path_roulette_killed": 125674,
+              "guide_light_evaluations": 322894,
+              "corrected_mse": 0.005649260540331738
+            }
+          }
+        },
+        {
+          "seed": 2006,
+          "modes": {
+            "base": {
+              "render_ms": 322.144,
+              "build_ms": 0.0086,
+              "bounce_rays": 540692,
+              "shadow_rays": 513419,
+              "path_roulette_tests": 231100,
+              "path_roulette_killed": 143069,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.004750383155638182
+            },
+            "guide_1": {
+              "render_ms": 295.944,
+              "build_ms": 0.0071,
+              "bounce_rays": 480634,
+              "shadow_rays": 476350,
+              "path_roulette_tests": 182411,
+              "path_roulette_killed": 154584,
+              "guide_light_evaluations": 182411,
+              "corrected_mse": 0.005639923251481793
+            },
+            "guide_5": {
+              "render_ms": 371.122,
+              "build_ms": 0.0072,
+              "bounce_rays": 463405,
+              "shadow_rays": 466207,
+              "path_roulette_tests": 168173,
+              "path_roulette_killed": 157566,
+              "guide_light_evaluations": 168173,
+              "corrected_mse": 0.005897810346444553
+            },
+            "no_rr": {
+              "render_ms": 499.757,
+              "build_ms": 0.0081,
+              "bounce_rays": 1028759,
+              "shadow_rays": 769007,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.006931449209469416
+            },
+            "guide_0.1": {
+              "render_ms": 410.176,
+              "build_ms": 0.0116,
+              "bounce_rays": 650013,
+              "shadow_rays": 576084,
+              "path_roulette_tests": 321597,
+              "path_roulette_killed": 124822,
+              "guide_light_evaluations": 321597,
+              "corrected_mse": 0.005779098738269089
+            }
+          }
+        }
+      ]
+    },
+    "fog": {
+      "reference_noise_mse": 0.00011370885556371807,
+      "summary": {
+        "base": {
+          "build_ms": 0.008142857142857143,
+          "bounce_rays": 778108.5714285715,
+          "shadow_rays": 829622.1428571428,
+          "path_roulette_tests": 440672.14285714284,
+          "path_roulette_killed": 156469.7142857143,
+          "guide_light_evaluations": 0,
+          "corrected_mse": 0.014068108045404324,
+          "median_render_ms": 476.434
+        },
+        "no_rr": {
+          "build_ms": 0.007571428571428572,
+          "bounce_rays": 1344701.7142857143,
+          "shadow_rays": 1189588.7142857143,
+          "path_roulette_tests": 0,
+          "path_roulette_killed": 0,
+          "guide_light_evaluations": 0,
+          "corrected_mse": 0.012822964875453388,
+          "median_render_ms": 709.892
+        },
+        "guide_0.1": {
+          "build_ms": 0.007885714285714286,
+          "bounce_rays": 1014163.4285714285,
+          "shadow_rays": 999449.8571428572,
+          "path_roulette_tests": 630070.8571428572,
+          "path_roulette_killed": 109982.71428571429,
+          "guide_light_evaluations": 630070.8571428572,
+          "corrected_mse": 0.016850080612167674,
+          "median_render_ms": 583.138
+        },
+        "guide_1": {
+          "build_ms": 0.0085,
+          "bounce_rays": 619306.5714285715,
+          "shadow_rays": 718937.7142857143,
+          "path_roulette_tests": 313673.28571428574,
+          "path_roulette_killed": 188307.57142857142,
+          "guide_light_evaluations": 313673.28571428574,
+          "corrected_mse": 0.022673312789578643,
+          "median_render_ms": 398.5
+        },
+        "guide_5": {
+          "build_ms": 0.007571428571428571,
+          "bounce_rays": 525976.2857142857,
+          "shadow_rays": 648961.8571428572,
+          "path_roulette_tests": 234776.2857142857,
+          "path_roulette_killed": 202804.14285714287,
+          "guide_light_evaluations": 234776.2857142857,
+          "corrected_mse": 0.10074759034702878,
+          "median_render_ms": 368.797
+        }
+      },
+      "runs": [
+        {
+          "seed": 2000,
+          "modes": {
+            "guide_5": {
+              "render_ms": 356.7,
+              "build_ms": 0.0082,
+              "bounce_rays": 526245,
+              "shadow_rays": 649399,
+              "path_roulette_tests": 235131,
+              "path_roulette_killed": 202837,
+              "guide_light_evaluations": 235131,
+              "corrected_mse": 0.033167658456982996
+            },
+            "no_rr": {
+              "render_ms": 735.41,
+              "build_ms": 0.0072,
+              "bounce_rays": 1344851,
+              "shadow_rays": 1189859,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.013350444388895091
+            },
+            "guide_1": {
+              "render_ms": 398.5,
+              "build_ms": 0.0068,
+              "bounce_rays": 618377,
+              "shadow_rays": 718030,
+              "path_roulette_tests": 312651,
+              "path_roulette_killed": 188302,
+              "guide_light_evaluations": 312651,
+              "corrected_mse": 0.02610044961144214
+            },
+            "base": {
+              "render_ms": 454.638,
+              "build_ms": 0.0077,
+              "bounce_rays": 777104,
+              "shadow_rays": 828326,
+              "path_roulette_tests": 439778,
+              "path_roulette_killed": 156613,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.014087854106558259
+            },
+            "guide_0.1": {
+              "render_ms": 586.13,
+              "build_ms": 0.0077,
+              "bounce_rays": 1015629,
+              "shadow_rays": 1000606,
+              "path_roulette_tests": 631279,
+              "path_roulette_killed": 109739,
+              "guide_light_evaluations": 631279,
+              "corrected_mse": 0.0211030052518876
+            }
+          }
+        },
+        {
+          "seed": 2001,
+          "modes": {
+            "guide_1": {
+              "render_ms": 394.624,
+              "build_ms": 0.0072,
+              "bounce_rays": 620167,
+              "shadow_rays": 719924,
+              "path_roulette_tests": 314263,
+              "path_roulette_killed": 188274,
+              "guide_light_evaluations": 314263,
+              "corrected_mse": 0.019616522550623627
+            },
+            "guide_5": {
+              "render_ms": 372.285,
+              "build_ms": 0.0078,
+              "bounce_rays": 525519,
+              "shadow_rays": 648558,
+              "path_roulette_tests": 234440,
+              "path_roulette_killed": 202748,
+              "guide_light_evaluations": 234440,
+              "corrected_mse": 0.040872754575475116
+            },
+            "no_rr": {
+              "render_ms": 720.003,
+              "build_ms": 0.0071,
+              "bounce_rays": 1345252,
+              "shadow_rays": 1189520,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.01090213663805184
+            },
+            "base": {
+              "render_ms": 514.347,
+              "build_ms": 0.0076,
+              "bounce_rays": 777540,
+              "shadow_rays": 829212,
+              "path_roulette_tests": 439900,
+              "path_roulette_killed": 156345,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.014273974194901617
+            },
+            "guide_0.1": {
+              "render_ms": 599.357,
+              "build_ms": 0.0081,
+              "bounce_rays": 1014609,
+              "shadow_rays": 1000214,
+              "path_roulette_tests": 630581,
+              "path_roulette_killed": 109828,
+              "guide_light_evaluations": 630581,
+              "corrected_mse": 0.015945728396996837
+            }
+          }
+        },
+        {
+          "seed": 2002,
+          "modes": {
+            "guide_1": {
+              "render_ms": 408.878,
+              "build_ms": 0.0084,
+              "bounce_rays": 619389,
+              "shadow_rays": 718741,
+              "path_roulette_tests": 313659,
+              "path_roulette_killed": 188192,
+              "guide_light_evaluations": 313659,
+              "corrected_mse": 0.02354695126450236
+            },
+            "guide_0.1": {
+              "render_ms": 563.389,
+              "build_ms": 0.0072,
+              "bounce_rays": 1013805,
+              "shadow_rays": 998329,
+              "path_roulette_tests": 629779,
+              "path_roulette_killed": 110108,
+              "guide_light_evaluations": 629779,
+              "corrected_mse": 0.015488856317401488
+            },
+            "no_rr": {
+              "render_ms": 655.076,
+              "build_ms": 0.0077,
+              "bounce_rays": 1344862,
+              "shadow_rays": 1190114,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.012502275954175369
+            },
+            "guide_5": {
+              "render_ms": 398.596,
+              "build_ms": 0.0071,
+              "bounce_rays": 526531,
+              "shadow_rays": 649647,
+              "path_roulette_tests": 234841,
+              "path_roulette_killed": 202639,
+              "guide_light_evaluations": 234841,
+              "corrected_mse": 0.04133145566507534
+            },
+            "base": {
+              "render_ms": 509.641,
+              "build_ms": 0.0093,
+              "bounce_rays": 778673,
+              "shadow_rays": 830200,
+              "path_roulette_tests": 441516,
+              "path_roulette_killed": 156699,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.012321411734741008
+            }
+          }
+        },
+        {
+          "seed": 2003,
+          "modes": {
+            "base": {
+              "render_ms": 452.089,
+              "build_ms": 0.0097,
+              "bounce_rays": 777234,
+              "shadow_rays": 828936,
+              "path_roulette_tests": 439956,
+              "path_roulette_killed": 156526,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.010428897332376291
+            },
+            "guide_5": {
+              "render_ms": 430.347,
+              "build_ms": 0.0101,
+              "bounce_rays": 525810,
+              "shadow_rays": 648608,
+              "path_roulette_tests": 234621,
+              "path_roulette_killed": 202845,
+              "guide_light_evaluations": 234621,
+              "corrected_mse": 0.03150544577521685
+            },
+            "no_rr": {
+              "render_ms": 661.562,
+              "build_ms": 0.0105,
+              "bounce_rays": 1345208,
+              "shadow_rays": 1189754,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.011708243831596474
+            },
+            "guide_1": {
+              "render_ms": 383.775,
+              "build_ms": 0.0067,
+              "bounce_rays": 619742,
+              "shadow_rays": 719237,
+              "path_roulette_tests": 314119,
+              "path_roulette_killed": 188245,
+              "guide_light_evaluations": 314119,
+              "corrected_mse": 0.022211296430145026
+            },
+            "guide_0.1": {
+              "render_ms": 561.579,
+              "build_ms": 0.0102,
+              "bounce_rays": 1012883,
+              "shadow_rays": 998336,
+              "path_roulette_tests": 628947,
+              "path_roulette_killed": 110142,
+              "guide_light_evaluations": 628947,
+              "corrected_mse": 0.015183612719637056
+            }
+          }
+        },
+        {
+          "seed": 2004,
+          "modes": {
+            "no_rr": {
+              "render_ms": 686.621,
+              "build_ms": 0.0065,
+              "bounce_rays": 1344238,
+              "shadow_rays": 1189345,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.013525424810378106
+            },
+            "guide_5": {
+              "render_ms": 354.802,
+              "build_ms": 0.0068,
+              "bounce_rays": 525314,
+              "shadow_rays": 648265,
+              "path_roulette_tests": 234225,
+              "path_roulette_killed": 202808,
+              "guide_light_evaluations": 234225,
+              "corrected_mse": 0.4994226547098881
+            },
+            "guide_1": {
+              "render_ms": 400.084,
+              "build_ms": 0.0165,
+              "bounce_rays": 618754,
+              "shadow_rays": 718796,
+              "path_roulette_tests": 313427,
+              "path_roulette_killed": 188650,
+              "guide_light_evaluations": 313427,
+              "corrected_mse": 0.029611117927370006
+            },
+            "base": {
+              "render_ms": 462.105,
+              "build_ms": 0.0071,
+              "bounce_rays": 779264,
+              "shadow_rays": 830802,
+              "path_roulette_tests": 441785,
+              "path_roulette_killed": 156398,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.013475516619168446
+            },
+            "guide_0.1": {
+              "render_ms": 583.138,
+              "build_ms": 0.0064,
+              "bounce_rays": 1012891,
+              "shadow_rays": 997935,
+              "path_roulette_tests": 629039,
+              "path_roulette_killed": 110252,
+              "guide_light_evaluations": 629039,
+              "corrected_mse": 0.018330742270521717
+            }
+          }
+        },
+        {
+          "seed": 2005,
+          "modes": {
+            "guide_5": {
+              "render_ms": 368.797,
+              "build_ms": 0.0062,
+              "bounce_rays": 526142,
+              "shadow_rays": 648977,
+              "path_roulette_tests": 234993,
+              "path_roulette_killed": 202856,
+              "guide_light_evaluations": 234993,
+              "corrected_mse": 0.034996839220744626
+            },
+            "base": {
+              "render_ms": 476.434,
+              "build_ms": 0.0063,
+              "bounce_rays": 777947,
+              "shadow_rays": 829233,
+              "path_roulette_tests": 440323,
+              "path_roulette_killed": 156284,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.01753597076255262
+            },
+            "no_rr": {
+              "render_ms": 709.892,
+              "build_ms": 0.0064,
+              "bounce_rays": 1345098,
+              "shadow_rays": 1189979,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.014048355036692684
+            },
+            "guide_1": {
+              "render_ms": 391.757,
+              "build_ms": 0.0063,
+              "bounce_rays": 618790,
+              "shadow_rays": 718381,
+              "path_roulette_tests": 313674,
+              "path_roulette_killed": 188639,
+              "guide_light_evaluations": 313674,
+              "corrected_mse": 0.01744937595002867
+            },
+            "guide_0.1": {
+              "render_ms": 576.036,
+              "build_ms": 0.0077,
+              "bounce_rays": 1014202,
+              "shadow_rays": 999937,
+              "path_roulette_tests": 630214,
+              "path_roulette_killed": 110188,
+              "guide_light_evaluations": 630214,
+              "corrected_mse": 0.015851836914162844
+            }
+          }
+        },
+        {
+          "seed": 2006,
+          "modes": {
+            "guide_0.1": {
+              "render_ms": 659.612,
+              "build_ms": 0.0079,
+              "bounce_rays": 1015125,
+              "shadow_rays": 1000792,
+              "path_roulette_tests": 630657,
+              "path_roulette_killed": 109622,
+              "guide_light_evaluations": 630657,
+              "corrected_mse": 0.01604678241456617
+            },
+            "guide_5": {
+              "render_ms": 365.487,
+              "build_ms": 0.0068,
+              "bounce_rays": 526273,
+              "shadow_rays": 649279,
+              "path_roulette_tests": 235183,
+              "path_roulette_killed": 202896,
+              "guide_light_evaluations": 235183,
+              "corrected_mse": 0.023936324025818394
+            },
+            "no_rr": {
+              "render_ms": 763.927,
+              "build_ms": 0.0076,
+              "bounce_rays": 1343403,
+              "shadow_rays": 1188550,
+              "path_roulette_tests": 0,
+              "path_roulette_killed": 0,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.013723873468384154
+            },
+            "guide_1": {
+              "render_ms": 430.976,
+              "build_ms": 0.0076,
+              "bounce_rays": 619927,
+              "shadow_rays": 719455,
+              "path_roulette_tests": 313920,
+              "path_roulette_killed": 187851,
+              "guide_light_evaluations": 313920,
+              "corrected_mse": 0.02017747579293867
+            },
+            "base": {
+              "render_ms": 564.388,
+              "build_ms": 0.0093,
+              "bounce_rays": 778998,
+              "shadow_rays": 830646,
+              "path_roulette_tests": 441447,
+              "path_roulette_killed": 156423,
+              "guide_light_evaluations": 0,
+              "corrected_mse": 0.01635313156753202
+            }
+          }
+        }
+      ]
+    }
+  }
+}

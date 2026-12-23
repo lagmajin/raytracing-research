@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName="Create")][string]$Repository,
     [Parameter(Mandatory, ParameterSetName="Create")][string]$BodyFile,
+    [Parameter(ParameterSetName="Create")][string]$FromRepository,
     [Parameter(Mandatory, ParameterSetName="Show")][string]$Url,
     [Parameter(Mandatory)][string]$Title,
     [ValidateSet("Speedup", "Regression", "Counterexample", "Mismatch", "Other")]
@@ -10,9 +11,34 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$route = ""
 if ($PSCmdlet.ParameterSetName -eq "Create") {
-    $Url = & gh issue create --repo $Repository --title $Title --body-file $BodyFile
-    if ($LASTEXITCODE -ne 0) {
+    if (-not $FromRepository) {
+        $FromRepository = & git -C (Join-Path $PSScriptRoot '..') remote get-url origin
+        if ($LASTEXITCODE -ne 0) { throw "Cannot determine the source repository" }
+    }
+    $sourceJson = & gh repo view $FromRepository --json nameWithOwner,visibility,url
+    if ($LASTEXITCODE -ne 0) { throw "Cannot determine source repository visibility" }
+    $source = $sourceJson | ConvertFrom-Json
+    $targetJson = & gh repo view $Repository --json nameWithOwner,visibility
+    if ($LASTEXITCODE -ne 0) { throw "Cannot determine destination repository visibility" }
+    $target = $targetJson | ConvertFrom-Json
+    $route = " [From $($source.nameWithOwner) | To $($target.nameWithOwner)]"
+    if ($source.visibility -eq 'PUBLIC' -or $target.visibility -eq 'PRIVATE') {
+        $from = "**From** [$($source.nameWithOwner)]($($source.url))"
+    } else {
+        $from = '**From** レンダリング研究の独立検証'
+    }
+    $temporaryBody = [IO.Path]::GetTempFileName()
+    try {
+        $body = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $BodyFile))
+        [IO.File]::WriteAllText($temporaryBody, "$from`n`n$body", [Text.UTF8Encoding]::new($false))
+        $Url = & gh issue create --repo $Repository --title $Title --body-file $temporaryBody
+        $createExit = $LASTEXITCODE
+    } finally {
+        Remove-Item -LiteralPath $temporaryBody -ErrorAction SilentlyContinue
+    }
+    if ($createExit -ne 0) {
         if ($NoColor) {
             [Console]::WriteLine("[ISSUE FAILED] $Repository - $Title")
         } else {
@@ -33,9 +59,10 @@ $colors = @{
     Other = 36
 }
 $kind = if ($Url -match '/pull/') { "PR" } else { "ISSUE" }
+if (-not $route) { $route = "" }
 if ($NoColor) {
-    [Console]::WriteLine("[$kind][$Finding] $Title $Url")
+    [Console]::WriteLine("[$kind][$Finding]$route $Title $Url")
 } else {
     $esc = [char]27
-    [Console]::WriteLine("${esc}[$($colors[$Finding])m[$kind][$Finding]${esc}[0m $Title ${esc}[36m$Url${esc}[0m")
+    [Console]::WriteLine("${esc}[$($colors[$Finding])m[$kind][$Finding]${esc}[0m$route $Title ${esc}[36m$Url${esc}[0m")
 }

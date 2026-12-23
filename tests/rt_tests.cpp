@@ -87,6 +87,49 @@ int main() {
                   "path budget bounds paired difference");
         }
         check(budgetStats.budgetSkipped==20,"budget resets for each path");
+        check(shadowSurvivalProbability(0,1)==0 && shadowSurvivalProbability(2,1)==1,
+              "roulette endpoints");
+        double prob=shadowSurvivalProbability(0.1,1);
+        check(prob>=0.1 && prob-0.1<1.0/4294967296.0,"roulette quantization");
+        check(shadowSurvivalProbability(1e-300,1e300)>0 &&
+              shadowSurvivalProbability(INFINITY,1)==1,"roulette extreme bounds");
+        Rng visibility(912345);
+        Stats rouletteStats; double diffSum=0, diffSq=0;
+        constexpr int trials=60000;
+        for(int seed=0;seed<trials;++seed) {
+            Rng a(seed+100), b(seed+100); Stats baseStats;
+            Options base, roulette; base.maxDepth=roulette.maxDepth=2;
+            roulette.shadowRoulette=1;
+            Ray ray{{0,0,1},{0,0,-1}};
+            Vec full=trace(budgetScene,ray,a,base,baseStats);
+            Vec sampled=trace(budgetScene,ray,b,roulette,rouletteStats,&visibility);
+            double d=sampled.x-full.x;
+            diffSum+=d; diffSq+=d*d;
+        }
+        double mean=diffSum/trials;
+        double se=std::sqrt(std::max(0.0,diffSq/trials-mean*mean)/trials);
+        check(rouletteStats.rouletteSkipped>0 && std::abs(mean)<6*se+1e-12,
+              "roulette paired mean");
+        check(guideSurvivalProbability(0,1)>=0.05 && guideSurvivalProbability(0,1)<0.051 &&
+              guideSurvivalProbability(100,1)>0.94 && guideSurvivalProbability(NAN,1)>0.94,
+              "guided roulette support and fallback");
+        double guidedQ=guideSurvivalProbability(0.25,1);
+        check(guidedQ==0.25 && std::abs(guidedQ*(1/guidedQ)-1)<1e-15,
+              "guided roulette compensation");
+        Stats guidedStats; double guidedDiff=0, guidedSq=0;
+        for(int seed=0;seed<trials;++seed) {
+            Rng a(seed+700), b(seed+700); Stats baseStats;
+            Options base, guided; base.maxDepth=guided.maxDepth=3;
+            guided.rrDepth=1; guided.rrGuide=1;
+            Ray ray{{0,0,1},{0,0,-1}};
+            Vec full=trace(budgetScene,ray,a,base,baseStats);
+            Vec sampled=trace(budgetScene,ray,b,guided,guidedStats);
+            double d=sampled.x-full.x; guidedDiff+=d; guidedSq+=d*d;
+        }
+        double guidedMean=guidedDiff/trials;
+        double guidedSe=std::sqrt(std::max(0.0,guidedSq/trials-guidedMean*guidedMean)/trials);
+        check(guidedStats.pathRouletteKilled>0 && guidedStats.guideLightEvaluations>0 &&
+              std::abs(guidedMean)<6*guidedSe+1e-12,"guided roulette paired mean");
         Medium medium; medium.enabled=true; medium.absorption=0.2; medium.scattering=0.3;
         medium.lo={-1,-1,-1}; medium.hi={1,1,1};
         check(std::abs(medium.transmittance({{0,0,3},{0,0,-1}},10)-std::exp(-1))<1e-14,"medium transmittance");

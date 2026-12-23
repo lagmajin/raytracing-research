@@ -1,0 +1,44 @@
+{
+  "seed": 7301,
+  "candidates": 2000,
+  "repeats": 2000,
+  "cost_budget": 823.1322203794318,
+  "pilot_cost": 300.96607301747684,
+  "policies": {
+    "uniform": {
+      "expected_cost": 823.1322203794318,
+      "expected_rays": 699.9999999999999,
+      "analytic_variance": 26.900626315242523,
+      "mc_mse": 25.68907113555092,
+      "mean_error_z": -0.11195676912143256
+    },
+    "bound": {
+      "expected_cost": 823.1322203794318,
+      "expected_rays": 707.2399074460013,
+      "analytic_variance": 4.230936065098979,
+      "mc_mse": 4.402837572613153,
+      "mean_error_z": 0.9848685490475261
+    },
+    "bound_over_sqrt_cost": {
+      "expected_cost": 823.1322203794318,
+      "expected_rays": 797.1723100765408,
+      "analytic_variance": 3.599048690064141,
+      "mc_mse": 3.7540607663045797,
+      "mean_error_z": 0.619591319300315
+    },
+    "known_visibility": {
+      "expected_cost": 823.1322203794318,
+      "expected_rays": 791.011494134831,
+      "analytic_variance": 1.9472130346073424,
+      "mc_mse": 2.015687884100518,
+      "mean_error_z": -0.24102059218090224
+    },
+    "pilot_visibility": {
+      "expected_cost": 823.1322203794318,
+      "expected_rays": 517.7731080429337,
+      "analytic_variance": 6.010408785565026,
+      "mc_mse": 5.821485994823628,
+      "mean_error_z": -1.1566029741243724
+    }
+  }
+}

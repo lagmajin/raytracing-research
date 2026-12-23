@@ -3,12 +3,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--direct-bound EPS | --direct-budget E] [--light-sampling uniform|power|spatial]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
         return 2;
     }
     try {
@@ -31,15 +32,23 @@ int main(int argc,char** argv) {
             else if(a=="--rr-depth" && i+1<argc) {
                 opt.rrDepth=std::stoi(argv[++i]);
                 if(opt.rrDepth<1) throw std::runtime_error("invalid roulette depth");
+            } else if(a=="--rr-guide" && i+1<argc) {
+                opt.rrGuide=std::stod(argv[++i]);
+                if(!std::isfinite(opt.rrGuide) || opt.rrGuide<=0) throw std::runtime_error("invalid guide target");
             } else if(a=="--direct-bound" && i+1<argc) {
                 opt.directBound=std::stod(argv[++i]);
                 if(!std::isfinite(opt.directBound) || opt.directBound<0) throw std::runtime_error("invalid bound");
             } else if(a=="--direct-budget" && i+1<argc) {
                 opt.directBudget=std::stod(argv[++i]);
                 if(!std::isfinite(opt.directBudget) || opt.directBudget<0) throw std::runtime_error("invalid budget");
+            } else if(a=="--shadow-roulette" && i+1<argc) {
+                opt.shadowRoulette=std::stod(argv[++i]);
+                if(!std::isfinite(opt.shadowRoulette) || opt.shadowRoulette<0) throw std::runtime_error("invalid roulette threshold");
             } else throw std::runtime_error("unknown option: "+a);
         }
-        if(opt.directBound>0 && opt.directBudget>0) throw std::runtime_error("choose bound or budget");
+        if(int(opt.directBound>0)+int(opt.directBudget>0)+int(opt.shadowRoulette>0)>1)
+            throw std::runtime_error("choose bound, budget, or shadow roulette");
+        if(opt.rrGuide>0 && opt.rrDepth==0) throw std::runtime_error("rr guide requires rr depth");
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
@@ -54,11 +63,14 @@ int main(int argc,char** argv) {
             size_t index=size_t(y)*scene.width+x;
             // An independent deterministic stream per pixel keeps comparisons aligned.
             Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
+            std::optional<Rng> shadowRng;
+            if(opt.shadowRoulette>0)
+                shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
             Vec sum{}; double boundBefore=stats.omittedBound;
             for(int k=0;k<spp;++k) {
                 double dx=rng.uniform(), dy=rng.uniform();
                 Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
-                sum=sum+trace(scene,ray,rng,opt,stats);
+                sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
             }
             pixels[index]=sum/double(spp);
             maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/spp);
@@ -85,7 +97,16 @@ int main(int argc,char** argv) {
             <<", \"light_weight_evaluations\": "<<stats.lightWeightEvaluations
             <<", \"direct_bound\": "<<opt.directBound<<", \"direct_budget\": "<<opt.directBudget
             <<", \"bounded_skipped\": "<<stats.boundedSkipped<<", \"budget_skipped\": "<<stats.budgetSkipped
-            <<", \"max_pixel_omitted_bound\": "<<maxPixelBound<<"\n}\n";
+            <<", \"shadow_roulette_tau\": "<<opt.shadowRoulette<<", \"roulette_tests\": "<<stats.rouletteTests
+            <<", \"roulette_skipped\": "<<stats.rouletteSkipped
+            <<", \"rr_guide_target\": "<<opt.rrGuide
+            <<", \"path_roulette_tests\": "<<stats.pathRouletteTests
+            <<", \"path_roulette_killed\": "<<stats.pathRouletteKilled
+            <<", \"guide_light_evaluations\": "<<stats.guideLightEvaluations
+            <<", \"max_pixel_omitted_bound\": ";
+        if(opt.shadowRoulette>0) json<<"null";
+        else json<<maxPixelBound;
+        json<<"\n}\n";
         std::cout<<"render_ms="<<ms(t1,t2)<<" primary="<<stats.primary
                  <<" bounce="<<stats.bounce<<" shadow="<<stats.shadow<<" skipped="<<stats.shadowSkipped<<"\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
