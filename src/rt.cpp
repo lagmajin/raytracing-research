@@ -224,6 +224,9 @@ static Vec readVec(std::istringstream& in) {
     return v;
 }
 void Scene::load(const std::string& path) {
+#ifdef RT_WITH_EMBREE
+    embree.reset();
+#endif
     std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
     materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     std::unordered_map<std::string,int> names;
@@ -332,6 +335,9 @@ void Scene::packSpheres() {
     else pack(packed);
 }
 void Scene::build() {
+#ifdef RT_WITH_EMBREE
+    embree.reset();
+#endif
     segments.prefix.clear();
     faceData.clear(); faceIndex.clear();
     if(cacheFaces) {
@@ -597,6 +603,9 @@ static int pairMask(const Box& x,const Box& y,const Ray& ray,double limit) {
     return int(x.hit(ray,limit)) | (int(y.hit(ray,limit))<<1);
 }
 bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
+#ifdef RT_WITH_EMBREE
+    if(!brute && embree) return intersectEmbree(ray,h,stats,any);
+#endif
 #ifdef RT_REPLAY
     if(pass==SkipQuery) {
         h.t=ray.hi; h.primitive=-1;

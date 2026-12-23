@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#ifdef RT_WITH_EMBREE
+#include <memory>
+#endif
 #include <string>
 #include <vector>
 
@@ -113,6 +116,11 @@ struct ClearSegments {
     bool clear(Vec origin,Vec target,double distance) const;
 };
 struct Scene {
+#ifdef RT_WITH_EMBREE
+    std::shared_ptr<struct EmbreeScene> embree;
+    void buildEmbree(bool refine=false, bool robust=false);
+    bool intersectEmbree(const Ray&, Hit&, Stats&, bool any) const;
+#endif
     int width=64,height=64;
     Vec eye,target,up; double fov=40;
     std::vector<Material> materials;

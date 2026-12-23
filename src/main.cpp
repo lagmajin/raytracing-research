@@ -30,9 +30,17 @@ int main(int argc,char** argv) {
         int sphereMode=0,minLanes=2,rounds=0,repeats=0; bool clearSegments=false,auditClear=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
+#ifdef RT_WITH_EMBREE
+        std::string backend="native";
+        bool robust=false;
+#endif
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
             if(a=="--antithetic-camera") paired=true;
+#ifdef RT_WITH_EMBREE
+            else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
+            else if(a=="--embree-robust") robust=true;
+#endif
             else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
             else if(a=="--strata-shadow") opt.strataShadow=true;
             else if(a=="--digit-shift") opt.digitShift=true;
@@ -156,6 +164,17 @@ int main(int argc,char** argv) {
                 throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
         }
         auto t0=clock::now(); scene.build();
+#ifdef RT_WITH_EMBREE
+        auto embreeStart=clock::now();
+        if(backend!="off") {
+            if(backend!="native" && backend!="refine")
+                throw std::runtime_error("expected --embree-mode native|refine|off");
+            if(opt.brute || rounds || profilePack)
+                throw std::runtime_error("Embree cannot be combined with brute or BVH profiling");
+            scene.buildEmbree(backend=="refine",robust);
+        }
+        double embreeMs=ms(embreeStart,clock::now());
+#endif
         if(opt.lightSampling==LightSampling::Tree) scene.buildLightTree();
         if(opt.lightSampling==LightSampling::Grid) {
             if(scene.medium.enabled) throw std::runtime_error("emitter grid supports surfaces only");
@@ -341,6 +360,10 @@ int main(int argc,char** argv) {
             <<", \"replay_ms\": ["<<timings.str().substr(1)<<"]"
             <<", \"queries\": "<<queries.flags.size()<<", \"shapes\": "<<shapes.flags.size()
 #else
+#ifdef RT_WITH_EMBREE
+            <<", \"embree_mode\": \""<<backend<<"\", \"embree_robust\": "<<robust
+            <<", \"embree_build_ms\": "<<embreeMs
+#endif
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
 #endif

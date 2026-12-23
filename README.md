@@ -157,3 +157,5 @@ GPU は resident_ms と baseline_ms が [描画 ms, 同期込み ms]、copy_wait
 [36光源での間接レイ・影レイ削減と分散削減](docs/light36.md)。
 [独立シードによる最終検証](docs/light36.md#独立シードによる最終検証)で、同一サンプル数と節約時間を追加標本に回した結果を区別する。
 [再現手順](docs/light36.md#再現手順)の後に python tools/view_light36.py で Mitsuba・CPU・DXR の比較ページを生成できる。
+
+[Intel Embree 4 と独自 BVH8 の比較・導入手順](docs/embree.md)
