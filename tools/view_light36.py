@@ -9,16 +9,20 @@ def pack(x):
     return base64.b64encode(np.asarray(x,dtype="<f4").tobytes()).decode("ascii")
 
 def load(tag,labels):
-    base=root if tag in ("curve","twelve") else root/tag
-    rows=json.loads((base/(tag+".json")).read_text())
+    base=root if tag in ("curve","twelve","digit","strata") else root/("shift" if tag=="holdout" else tag)
+    split=tag in ("baffle","strata")
+    rows=[r for part in (("cpu","gpu") if split else ("",)) for r in json.loads((base/(tag+part+".json")).read_text())]
     seed=rows[0]["seed"]
-    prefix="mi-1024-" if tag=="shift" else "mi-"
+    prefix="mi-1024-" if tag in ("shift","holdout","baffle") else "mi-"
     ref=np.mean([np.load(base/f"{prefix}{s}.npy").astype(float) for s in (632,914)],axis=0)
     data={}
     for name in labels:
         data[name]={}
         for device in ("cpu","gpu"):
-            x=np.load(base/f"{tag}-{device}-{name}-{seed}.npy")
+            if not any(r["method"]==name and r["device"]==device for r in rows):
+                continue
+            stem=tag+device if split else tag
+            x=np.load(base/f"{stem}-{device}-{name}-{seed}.npy")
             row=next(r for r in rows if (r["method"],r["seed"],r["device"])==(name,seed,device))
             err=np.linalg.norm(x-ref)/np.linalg.norm(ref)
             np.testing.assert_allclose(err,row["l2"],rtol=1e-6)
@@ -27,12 +31,23 @@ def load(tag,labels):
             data[name][device]=dict(img=pack(x),err=float(err),lower=lower,ms=float(np.median(row["ms"])),
                                     spp=row["spp"],shadow=row["shadow"],bounce=row["bounce"])
     return dict(n=len(ref),seed=seed,ref=pack(ref),data=data,labels=labels,
-                samples=2048 if tag=="shift" else 8192)
+                samples=2048 if tag in ("shift","holdout","baffle") else 8192)
 normal={"baseline":"光束比例 16","rr4":"複合 4","rr8":"複合 8","rr16":"複合 16","cv16":"格子＋被覆補正 16"}
 blocked={"none":"補正なし","blind":"無条件補正","guard":"遮蔽確認あり"}
 sets={"標準":load("curve",{"baseline":"光束比例 16","cv8":"格子＋被覆補正 8",**normal,"short":"複合 select 16"}),"視点移動":load("shift",normal),
       "半分遮蔽":load("half",blocked),"全遮蔽":load("hidden",blocked)}
 sets["12 spp"]=load("twelve",{"rr12":"全次元","select12":"光源選択","light12":"光源とUV"})
+variants={"cv":"均一 CV","p3Shift":"深度3・短いシフト","shift":"短いシフト＋終端","rr":"従来 RR","p2Joint":"深度2＋影間引き"}
+new={}
+if (root/"baffle/bafflegpu-summary.json").exists():
+    new["遮蔽板と鏡面 256²"]=load("baffle",{**variants,"lane2":"深度3・2分担","lane4":"深度3・4分担","cv4lane":"均一 CV・4分担"})
+if (root/"shift/holdout-summary.json").exists():
+    new["視点変更 128²"]=load("holdout",{**variants,"power16":"光束比例 16","p3x12":"深度3・12 spp","p2x12":"深度2＋影・12 spp"})
+if (root/"digit-summary.json").exists():
+    new["深度別の標本配分 64²"]=load("digit",{**variants,"p2Shift":"深度2・短いシフト","p3Joint":"深度3＋影間引き"})
+if (root/"stratagpu-summary.json").exists():
+    new["影レイ削減 64²"]=load("strata",{"cv":"均一 CV","p3":"深度3","clear":"空区間判定","s10":"層化 0.10","s20":"層化 0.20","s35":"層化 0.35","s10L":"層化 0.10・4分担","clearL":"空区間判定・4分担"})
+sets={**new,**sets}
 page="""<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>36灯の光輸送比較</title>
 <style>
@@ -47,7 +62,7 @@ section{min-width:0}b{font-size:17px;display:block;margin:8px 0}output{display:b
 footer{font-size:13px;border-top:1px solid #364358;padding-top:1.4em}
 @media(max-width:800px){article{grid-template-columns:1fr}canvas{max-width:480px}}
 </style>
-<strong>LIGHT TRANSPORT / 36</strong><h1>面光源の輪郭と画素誤差</h1>
+<strong>LIGHT TRANSPORT / 36</strong><h1>間接レイ・影レイと画素誤差</h1>
 <header><label>条件<select id="scene"></select></label><label>実装<select id="device"><option value="gpu">RTX 4070 Ti · DXR</option><option value="cpu">i7-13700KF · CPU</option></select></label>
 <label>方式 A<select id="a"></select></label><label>方式 B<select id="b"></select></label>
 <label>表示<select id="mode"><option>放射輝度</option><option>絶対誤差</option></select></label>
@@ -60,7 +75,9 @@ function options(id,obj){el(id).replaceChildren(...Object.entries(obj).map(([v,t
 options('scene',Object.fromEntries(Object.keys(sets).map(x=>[x,x])));
 function floats(s){return new Float32Array(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer)}
 function reset(){
- const s=sets[el('scene').value];options('a',s.labels);options('b',s.labels);
+ const s=sets[el('scene').value], d=el('device').value;
+ const labels=Object.fromEntries(Object.entries(s.labels).filter(([k])=>s.data[k][d]));
+ options('a',labels);options('b',labels);
  el('a').selectedIndex=s.labels.blind?1:0;el('b').selectedIndex=s.labels.blind?2:1;draw()
 }
 function draw(){
@@ -89,7 +106,7 @@ function draw(){
  }
  el('note').textContent='各試験の先頭 seed '+s.seed+' の実測。時間は CPU 描画5回または GPU dispatch 21回の中央値。起動と事前準備は除外。誤差は線形 RGB で評価。下側は上から1/3を切り上げて除外した領域。表示だけに x/(1+x) とガンマ補正を適用し、負値は黒にした。絶対誤差では A・B のみ参照との差を表示する。'
 }
-el('scene').onchange=reset;for(const id of ['a','b','device','mode','exposure'])el(id).oninput=draw;
+el('scene').onchange=reset;el('device').onchange=reset;for(const id of ['a','b','mode','exposure'])el(id).oninput=draw;
 reset()
 </script></html>"""
 (root/"compare.html").write_text(page.replace("PAYLOAD",json.dumps(sets,ensure_ascii=False)),encoding="utf8")
