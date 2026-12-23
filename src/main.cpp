@@ -10,7 +10,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
         return 2;
     }
     try {
@@ -23,6 +23,7 @@ int main(int argc,char** argv) {
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
             if(a=="--antithetic-camera") paired=true;
+            else if(a=="--path-sobol") opt.pathSobol=true;
             else if(a=="--camera-iid") camera=1;
             else if(a=="--camera-strata") camera=2;
             else if(a=="--camera-pair") camera=3;
@@ -40,6 +41,7 @@ int main(int argc,char** argv) {
             else if(a=="--light-sampling" && i+1<argc) {
                 std::string mode=argv[++i];
                 if(mode=="uniform") opt.lightSampling=LightSampling::Uniform;
+                else if(mode=="tree") opt.lightSampling=LightSampling::Tree;
                 else if(mode=="power") opt.lightSampling=LightSampling::Power;
                 else if(mode=="spatial") opt.lightSampling=LightSampling::Spatial;
                 else throw std::runtime_error("invalid light sampling mode");
@@ -76,7 +78,12 @@ int main(int argc,char** argv) {
             if(!file.read(reinterpret_cast<char*>(rho.data()),rho.size()*sizeof(float)) || file.peek()!=EOF)
                 throw std::runtime_error("expected 33^3 float32 density nodes");
         }
+        if(opt.pathSobol) {
+            if(camera!=6 || spp>256 || scene.medium.enabled)
+                throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
+        }
         auto t0=clock::now(); scene.build();
+        if(opt.lightSampling==LightSampling::Tree) scene.buildLightTree();
         if(!grid.empty()) scene.medium.buildGrid(!flat,autoGrid);
         if(viewGrid) viewEmpty=chooseGridForView(scene);
         size_t fullBytes=scene.nodes.size()*sizeof(Node);
@@ -100,6 +107,7 @@ int main(int argc,char** argv) {
                                  ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
                     double u=rng.uniform(),v=rng.uniform();
                     uint32_t key=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(seed)));
+                    opt.sampleId=k; opt.scramble=key;
                     if(camera==6 && spp<=8388608) {
                         dx=(camera2d::cameraSobol(k,0,key)+.5)/8388608.;
                         dy=(camera2d::cameraSobol(k,1,key)+.5)/8388608.;
@@ -142,7 +150,7 @@ int main(int argc,char** argv) {
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
             <<", \"light_sampling\": \""<<(opt.lightSampling==LightSampling::Uniform?"uniform":
-                                             opt.lightSampling==LightSampling::Power?"power":"spatial")<<"\""
+                                             opt.lightSampling==LightSampling::Power?"power":opt.lightSampling==LightSampling::Tree?"tree":"spatial")<<"\""
             <<", \"light_weight_evaluations\": "<<stats.lightWeightEvaluations
             <<", \"direct_bound\": "<<opt.directBound<<", \"direct_budget\": "<<opt.directBudget
             <<", \"bounded_skipped\": "<<stats.boundedSkipped<<", \"budget_skipped\": "<<stats.budgetSkipped

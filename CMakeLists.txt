@@ -49,16 +49,20 @@ if(WIN32)
       set(DXR_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil")
       add_custom_command(OUTPUT "${DXR_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/camera2d.h shaders/mirror_history.hlsli VERBATIM)
-      add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}")
+        DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      set(SPECIAL_SHADER "${CMAKE_CURRENT_BINARY_DIR}/fast_surface.dxil")
+      add_custom_command(OUTPUT "${SPECIAL_SHADER}"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_FAST_SURFACE=1 -Fo "${SPECIAL_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}" "${SPECIAL_SHADER}")
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/camera2d.h shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
       add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}")
       add_executable(rt_dxr src/dxr.cpp)
       target_link_libraries(rt_dxr PRIVATE rtcore d3d12 dxgi dxguid)
-      target_compile_definitions(rt_dxr PRIVATE RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}")
+      target_compile_definitions(rt_dxr PRIVATE RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}")
       add_dependencies(rt_dxr dxr_shader dxr_volume)
       if(RT_AGILITY_SDK_DIR)
         set(RT_DXC_PREVIEW_EXECUTABLE "" CACHE FILEPATH "Agility 1.722-compatible DXC 1.10.2605.37-preview")
@@ -66,18 +70,18 @@ if(WIN32)
           set(CLUSTER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_cluster.dxil")
           add_custom_command(OUTPUT "${CLUSTER_SHADER}"
             COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T cs_6_10 -HV 2021 -E main -O3 -D RT_CLUSTERED=1 -Fo "${CLUSTER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/pathtrace.hlsl include/camera2d.h shaders/mirror_history.hlsli VERBATIM)
+            DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
           add_custom_target(dxr_cluster_shader DEPENDS "${CLUSTER_SHADER}")
           set(SER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/raygen.dxil")
           add_custom_command(OUTPUT "${SER_SHADER}"
             COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T lib_6_9 -HV 2021 -O3 -D RT_SER=1 -Fo "${SER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/pathtrace.hlsl include/camera2d.h shaders/mirror_history.hlsli VERBATIM)
+            DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
           add_custom_target(dxr_ser_shader DEPENDS "${SER_SHADER}")
           add_executable(rt_dxr_agility src/dxr.cpp src/agility_exports.cpp)
           target_include_directories(rt_dxr_agility BEFORE PRIVATE "${RT_AGILITY_INCLUDE}")
           target_link_libraries(rt_dxr_agility PRIVATE rtcore d3d12 dxgi dxguid)
           target_compile_definitions(rt_dxr_agility PRIVATE RT_AGILITY_PREVIEW=1 RT_SER_SHADER_PATH="${SER_SHADER}"
-            RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_CLUSTER_SHADER_PATH="${CLUSTER_SHADER}")
+            RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}" RT_CLUSTER_SHADER_PATH="${CLUSTER_SHADER}")
           add_dependencies(rt_dxr_agility dxr_shader dxr_cluster_shader dxr_ser_shader dxr_volume)
           rt_deploy_agility(rt_dxr_agility)
         else()
@@ -91,6 +95,9 @@ if(WIN32)
 endif()
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(rt_light_tree tests/light_tree.cpp)
+  target_link_libraries(rt_light_tree PRIVATE rtcore)
+  add_test(NAME light_tree COMMAND rt_light_tree)
   add_executable(rt_tests tests/rt_tests.cpp)
   target_link_libraries(rt_tests PRIVATE rtcore)
   add_test(NAME rt_tests COMMAND rt_tests "${CMAKE_CURRENT_SOURCE_DIR}/scenes/rough.rt")

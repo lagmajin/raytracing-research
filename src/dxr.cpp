@@ -197,8 +197,8 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume) {
-    const char* path = volume ? RT_VOLUME_SHADER_PATH : RT_DXR_SHADER_PATH;
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast) {
+    const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
     if (clustered) path = RT_CLUSTER_SHADER_PATH;
@@ -215,7 +215,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume) {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--paired-resident] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--paired-resident] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree] [--path-sobol] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -230,7 +230,7 @@ int main(int argc,char** argv) {
         std::vector<float> history;
         float tau=0;
         float budget=0,roulette=0;
-        unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
+        std::string emitter="uniform"; bool requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
@@ -253,6 +253,8 @@ int main(int argc,char** argv) {
                 for(float& x:motion) x=std::stof(argv[++i]);
                 if(mode<1 || mode>4 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
             }
+            else if(arg=="--light-sampling" && i+1<argc) emitter=argv[++i];
+            else if(arg=="--path-sobol") pathSobol=true;
             else if(arg=="--camera-mj") cameraFlags=128|4096;
             else if(arg=="--camera-cmj") cameraFlags=128|8192;
             else if(arg=="--camera-sobol") cameraFlags=128|16384;
@@ -260,6 +262,7 @@ int main(int argc,char** argv) {
             else if(arg=="--camera-strata") cameraFlags=128|256;
             else if(arg=="--camera-pair") cameraFlags=128|512;
             else if(arg=="--eager-shadows") eager=true;
+            else if(arg=="--specialize") requestFast=true;
             else if(arg=="--no-stats") collect=false;
             else if(arg=="--sequence" && i+3<argc) {
                 sequence=argv[++i]; policy=argv[++i]; tau=std::stof(argv[++i]);
@@ -399,6 +402,11 @@ int main(int argc,char** argv) {
             if(morton) mortonOrder(vertices,lights,quads);
             sortingMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         }
+        if(pathSobol) {
+            if(!(cameraFlags&16384) || spp>256 || med.enabled)
+                throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
+            cameraFlags|=32768;
+        }
         const bool temporal=!sequence.empty();
         if(temporal && cameraFlags) throw std::runtime_error("camera experiments require a single frame");
         if(temporal && (lights.size()!=4 || spp!=4 || bound!=0 || eager))
@@ -411,6 +419,36 @@ int main(int argc,char** argv) {
         if(pairedResident && (!mode || measures%2==0))
             throw std::runtime_error("Paired history requires an odd resident count");
         auto packedLights=lights;
+        using Timer=std::chrono::steady_clock;
+        auto startTree=Timer::now();
+        if(emitter!="uniform") {
+            if(temporal || mode || med.enabled || clustered || morton || lights.empty())
+                throw std::runtime_error("Nonuniform light sampling requires unsorted static surface lights");
+            scene.prepareLights();
+            if(emitter=="tree") {
+                cameraFlags|=65536;
+                scene.buildLightTree();
+                for(size_t j=0;j<lights.size();j++) quads[lights[j]].pad0=scene.leafPosition[j];
+                for(const auto& node:scene.lightTree) {
+                    float terms[8];
+                    store3(terms,node.center); terms[3]=float(node.power);
+                    store3(terms+4,node.normal); terms[7]=float(node.radius2);
+                    size_t k=packedLights.size(); packedLights.resize(k+12);
+                    std::memcpy(packedLights.data()+k,terms,sizeof(terms));
+                    packedLights[k+8]=node.left; packedLights[k+9]=node.right;
+                    packedLights[k+10]=node.split; packedLights[k+11]=node.index;
+                }
+            } else if(emitter=="power" || emitter=="spatial") {
+                cameraFlags|=emitter=="power" ? 131072 : 262144;
+                for(size_t j=0;j<lights.size();j++) {
+                    float c=float(scene.lightCdf[j]);
+                    float p=float(emitter=="power" ? scene.lightPowers[j] : scene.lightInfo[j].power);
+                    std::memcpy(&quads[lights[j]].pad0,&c,4);
+                    std::memcpy(&quads[lights[j]].pad1,&p,4);
+                }
+            } else throw std::runtime_error("Invalid light sampling");
+        }
+        double treeMs=std::chrono::duration<double,std::milli>(Timer::now()-startTree).count();
         if(mode) {
             if(!measures || spheres.size()!=1 || depth<2) throw std::runtime_error("Expected resident reflection benchmark");
             history.resize(size_t(scene.width)*scene.height*3);
@@ -536,7 +574,10 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Use rt_dxr_agility for DXR 1.2");
 #endif
         }
-        auto shader=readShader(clustered,raygen,scene.medium.enabled); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        bool fast=requestFast && !collect && !temporal && !mode && !recursive && !med.enabled &&
+                  !raygen && !clustered && !eager && !bound && !budget && !roulette;
+        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         ComPtr<ID3D12PipelineState> pipeline;
         ComPtr<ID3D12StateObject> state;
@@ -563,6 +604,7 @@ int main(int argc,char** argv) {
             rays.RayGenerationShaderRecord={table->GetGPUVirtualAddress(),D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES};
             rays.Width=scene.width; rays.Height=scene.height; rays.Depth=1;
         } else check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
+        double psoMs=std::chrono::duration<double,std::milli>(Timer::now()-psoStart).count();
         uint64_t bytes=uint64_t(scene.width)*scene.height*16;
         const unsigned frames=temporal ? 6 : 1;
         const unsigned capacity=(policy=="adaptive" || policy=="partial") ? 3 : policy=="full" ? 4 : 0;
@@ -787,7 +829,11 @@ int main(int argc,char** argv) {
              <<", \"gpu_update_ms\": "<<(move?updateMs:0)
              <<", \"sequence_repeats\": "<<repeats<<", \"ranks\": ["<<ranks.str()<<"], \"prior_paths\": ["<<priors.str()<<"]"
              <<", \"history_reserved_bytes\": "<<(uint64_t(capacity)*16+(mode?4*channels:0))*scene.width*scene.height
-             <<", \"rr_depth\": "<<rr<<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
+             <<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
+             <<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
+             <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
+             <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
+             <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
              <<", \"cluster_blas_alloc_bytes\": "<<clusterStats.blasBytes<<", \"cluster_scratch_alloc_bytes\": "<<clusterStats.scratchBytes

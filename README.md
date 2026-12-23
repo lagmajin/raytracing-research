@@ -123,3 +123,5 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [動的鏡面の再投影、ランク2履歴、起動を除いた常駐DXR測定](docs/mirror.md)
 
 [常駐DXRの非同期読戻し、動的反射、6方式の画素サンプリング](docs/stream.md)
+
+- [多次元 Sobol・Light Tree・DXR 特殊化の比較](docs/transport-sampling.md)

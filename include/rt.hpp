@@ -54,7 +54,12 @@ struct Stats {
     double omittedBound=0;
     uint64_t lightWeightEvaluations=0;
 };
-enum class LightSampling { Uniform, Power, Spatial };
+enum class LightSampling { Uniform, Power, Spatial, Tree };
+struct LightBranch {
+    Vec center{},normal{};
+    double power=0,radius2=0;
+    int left=0,right=0,split=0,index=-1;
+};
 struct LightInfo { Vec center, normal; double power=0; };
 struct Medium {
     bool enabled=false;
@@ -85,6 +90,11 @@ struct Scene {
     std::vector<double> lightPowers;
     std::vector<double> lightCdf;
     std::vector<LightInfo> lightInfo;
+    std::vector<LightBranch> lightTree;
+    std::vector<int> leafPosition;
+    void prepareLights();
+    void buildLightTree();
+    int walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const;
     std::vector<int> lightIndices;
     std::vector<Node> nodes;
     std::vector<QuantizedNode> quantizedNodes;
@@ -122,6 +132,7 @@ struct DirectionProbe {
     Vec direct;
 };
 struct Options {
+    bool pathSobol=false; uint32_t sampleId=0, scramble=0;
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;

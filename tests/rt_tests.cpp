@@ -129,9 +129,9 @@ int main(int argc,char** argv) {
         lightScene.primitives={
             {Shape::Quad,0,{-1,2,0},{1,0,0},{0,0,1},0},
             {Shape::Quad,1,{3,2,0},{1,0,0},{0,0,1},0}};
-        lightScene.lights={0,1}; lightScene.build();
+        lightScene.lights={0,1}; lightScene.build(); lightScene.buildLightTree();
         for(Vec from:{Vec{0,0,0},Vec{4,1,0}}) {
-            for(auto mode:{LightSampling::Uniform,LightSampling::Power,LightSampling::Spatial}) {
+            for(auto mode:{LightSampling::Uniform,LightSampling::Power,LightSampling::Spatial,LightSampling::Tree}) {
                 std::vector<double> probs,scratch; Stats st;
                 lightScene.lightProbabilities(from,mode,probs);
                 check(probs.size()==2 && probs[0]>0 && probs[1]>0 &&

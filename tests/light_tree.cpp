@@ -1,0 +1,77 @@
+#include "rt.hpp"
+#include <chrono>
+#include <iostream>
+#include <iomanip>
+#include <numeric>
+#include <stdexcept>
+#include "camera2d.h"
+using namespace rt;
+using Timer=std::chrono::steady_clock;
+static void verify(bool ok) { if(!ok) throw std::runtime_error("Light tree consistency failure"); }
+int main() {
+    for(unsigned k=0;k<28;k++) {
+        bool used[256]{};
+        for(unsigned i=0;i<256;i++) {
+            unsigned bin=camera2d::pathSobol(i,k,31)>>15;
+            verify(bin<256 && !used[bin]);
+            used[bin]=true;
+        }
+    }
+    std::cout<<"lights,build_us,rebuild_us,method,selection_ns,mis_ns,checksum\n";
+    for(int count:{1,4,17,36,100,256}) {
+        Scene s;
+        for(int i=0;i<count;i++) {
+            double e=1+(i*17)%101;
+            s.materials.push_back({Kind::Light,{e,e,e}});
+            s.primitives.push_back({Shape::Quad,i,{double(i%16),3.,double(i/16)},{.4,0,0},{0,0,.4}});
+            s.lights.push_back(i);
+        }
+        auto timed=[](auto f,int reps) {
+            auto start=Timer::now();
+            for(int j=0;j<reps;j++) f(j);
+            return std::chrono::duration<double,std::nano>(Timer::now()-start).count()/reps;
+        };
+        double build=timed([&](int){s.prepareLights();s.buildLightTree();},100)/1000;
+        double update=timed([&](int j){
+            s.materials[j%count].color={.2+j,.3,.4};
+            s.prepareLights();s.buildLightTree();
+        },100)/1000;
+        for(LightSampling mode:{LightSampling::Spatial,LightSampling::Tree}) {
+            std::vector<double> probs,tmp;
+            Stats stats{};
+            double sum=0;
+            for(Vec p:{Vec{0,0,0},Vec{5,2.999,3},Vec{-10,4,9}}) {
+                s.lightProbabilities(p,mode,probs);
+                verify(std::abs(std::accumulate(probs.begin(),probs.end(),0.)-1)<1e-12);
+                for(int i=0;i<count;i++) {
+                    verify(probs[i]>0);
+                    Vec q=s.primitives[i].center(),d=q-p;
+                    if(p.y<3) {
+                        double recovered=s.lightPdf(i,p,q,{0,-1,0},mode)*.16*unit(d).y/dot(d,d);
+                        verify(std::abs(recovered-probs[i])<1e-12);
+                    }
+                    if(mode==LightSampling::Tree) {
+                        double pdf=0;
+                        verify(s.walkLightTree(p,i,0,pdf,nullptr)==i);
+                    }
+                }
+                for(int j=0;j<512;j++) {
+                    double pdf;
+                    int id=s.sampleLight(p,mode,(j+.5)/512,pdf,tmp,stats);
+                    verify(std::abs(pdf-probs[id])<1e-12);
+                }
+            }
+            double select=timed([&](int j){
+                double pdf;
+                int id=s.sampleLight({.001*(j%1000),0,2},mode,(j+.5)/10000,pdf,tmp,stats);
+                sum+=pdf+id;
+            },10000);
+            double mis=timed([&](int j){
+                int i=j%count;
+                sum+=s.lightPdf(i,{.001*(j%1000),0,2},s.primitives[i].center(),{0,-1,0},mode);
+            },10000);
+            std::cout<<count<<","<<build<<","<<update<<","<<(mode==LightSampling::Tree?"tree":"spatial")
+                     <<","<<select<<","<<mis<<","<<sum<<"\n";
+        }
+    }
+}

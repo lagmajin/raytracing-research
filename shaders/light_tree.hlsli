@@ -1,0 +1,64 @@
+// Packed 48-byte nodes after the original light index list.
+float treeScore(uint i,float3 p) {
+    uint k=control.w+12*i;
+    float3 center=asfloat(uint3(lights[k],lights[k+1],lights[k+2]));
+    float3 normal=asfloat(uint3(lights[k+4],lights[k+5],lights[k+6]));
+    float3 delta=p-center;
+    float d2=max(1e-12,dot(delta,delta));
+    return asfloat(lights[k+3])*(.05+max(0.,dot(normal,delta)*rsqrt(d2)))/(d2+asfloat(lights[k+7]));
+}
+float spatialScore(uint qi,float3 p) {
+    Quad q=quads[qi];
+    float3 d=p-q.p-.5*(q.u+q.v);
+    float d2=dot(d,d);
+    return d2>0 ? asfloat(q.pad1)*max(0.,dot(normalize(cross(q.u,q.v)),d))/(d2*sqrt(d2)) : 0;
+}
+// target=~0 draws; a real quad index requests its MIS probability.
+uint selectEmitter(float3 p,uint target,float u,out float pdf) {
+    bool sampleLight=target==0xffffffffu;
+    pdf=1;
+    if(control.z & 65536u) {
+        uint id=0, pos=0;
+        if(!sampleLight) pos=quads[target].pad0;
+        [loop] while(true) {
+            uint k=control.w+id*12;
+            uint leaf=lights[k+11];
+            if(leaf!=0xffffffffu) return lights[leaf];
+            uint l=lights[k+8],r=lights[k+9];
+            float a=treeScore(l,p),b=treeScore(r,p);
+            float q=a+b>0 && isfinite(a+b) ? .05+.90*a/(a+b) : .5;
+            bool left=sampleLight ? u<q : pos<lights[k+10];
+            u=left ? u/q : (u-q)/(1-q);
+            pdf*=left ? q : 1-q;
+            id=left ? l : r;
+        }
+    }
+    if(control.z & 131072u) {
+        if(sampleLight) {
+            uint lo=0,hi=control.w-1;
+            while(lo<hi) {
+                uint mid=(lo+hi)/2;
+                if(u<asfloat(quads[lights[mid]].pad0)) hi=mid;
+                else lo=mid+1;
+            }
+            target=lights[lo];
+        }
+        pdf=asfloat(quads[target].pad1);
+        return target;
+    }
+    if(control.z & 262144u) {
+        float sum=0;
+        for(uint j=0;j<control.w;j++) sum+=spatialScore(lights[j],p);
+        if(sum>0 && isfinite(sum)) {
+            float acc=0;
+            for(uint j=0;j<control.w;j++) {
+                uint qi=lights[j];
+                pdf=.1/control.w+.9*spatialScore(qi,p)/sum;
+                acc+=pdf;
+                if(sampleLight ? (u<acc || j+1==control.w) : qi==target) return qi;
+            }
+        }
+    }
+    pdf=1./control.w;
+    return sampleLight ? lights[min(uint(u*control.w),control.w-1)] : target;
+}

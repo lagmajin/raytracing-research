@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "camera2d.h"
 #include <fstream>
 #include <numeric>
 #include <sstream>
@@ -76,15 +77,19 @@ double proposalPdf(double a,double mix,Vec n,Vec d,Vec wi) {
 }
 
 // Sample the spherical cap in stretched space and unstretch its half vector.
-Vec visibleReflection(Vec n,Vec d,double a,Rng& rng) {
+static Vec visibleUV(Vec n,Vec d,double a,double u,double w) {
     Vec v=unit((-d)*a+n*((1-a)*std::max(0.,-dot(n,d))));
-    double z=1-rng.uniform()*(1+dot(n,v)), phi=2*pi*rng.uniform();
+    double z=1-u*(1+dot(n,v)), phi=2*pi*w;
     Vec t=unit(cross(std::abs(n.z)<.9 ? Vec{0,0,1} : Vec{0,1,0},n));
     Vec h=v+n*z+(t*std::cos(phi)+cross(n,t)*std::sin(phi))*std::sqrt(std::max(0.,1-z*z));
     h=unit(h*a+n*((1-a)*dot(n,h)));
     return unit(d-h*(2*dot(d,h)));
 }
 
+Vec visibleReflection(Vec n,Vec d,double a,Rng& rng) {
+    double u=rng.uniform(),w=rng.uniform();
+    return visibleUV(n,d,a,u,w);
+}
 static double lightingMix(const Scene& scene,Vec p,Vec d,Vec n,double a) {
     double v=std::max(0.,-dot(d,n)), sum=0, aligned=0;
     Vec r=d+n*(2*v);
@@ -284,6 +289,11 @@ void Scene::load(const std::string& path) {
 }
 void Scene::build() {
     nodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    prepareLights();
+    if(!order.empty()) buildNode(0,int(order.size()));
+}
+void Scene::prepareLights() {
+    lightTree.clear(); leafPosition.clear();
     lightInfo.clear(); lightPowers.clear(); lightCdf.clear(); lightIndices.assign(primitives.size(),-1);
     double totalPower=0;
     for(size_t i=0;i<lights.size();++i) {
@@ -299,7 +309,6 @@ void Scene::build() {
         lightPowers.push_back(p); cumulative+=p; lightCdf.push_back(cumulative);
     }
     if(!lightCdf.empty()) lightCdf.back()=1;
-    if(!order.empty()) buildNode(0,int(order.size()));
 }
 Box Scene::decode(const QuantizedNode& node) const {
     double lo[3],hi[3];
@@ -385,10 +394,81 @@ bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) co
     }
     return h.primitive>=0;
 }
+void Scene::buildLightTree() {
+    lightTree.clear();
+    leafPosition.resize(lights.size());
+    if(lights.empty()) return;
+    if(lightInfo.size()!=lights.size()) throw std::logic_error("Prepare light data before building tree");
+    std::vector<int> perm(lights.size());
+    std::iota(perm.begin(),perm.end(),0);
+    auto build=[&](auto&& self,int first,int end)->int {
+        int id=int(lightTree.size());
+        lightTree.emplace_back();
+        LightBranch node{};
+        Box centers,bounds;
+        for(int i=first;i<end;i++) {
+            auto& source=lightInfo[perm[i]];
+            centers.add(source.center);
+            bounds.add(primitives[lights[perm[i]]].bounds());
+            node.normal=node.normal+source.normal*source.power;
+            node.power+=source.power;
+        }
+        node.center=(bounds.hi+bounds.lo)*.5;
+        Vec radius=bounds.hi-node.center;
+        node.radius2=dot(radius,radius);
+        if(node.power>0) node.normal=node.normal/node.power;
+        if(end-first==1) {
+            node.index=perm[first];
+            leafPosition[node.index]=first;
+        } else {
+            Vec span=centers.hi-centers.lo;
+            int axis=span.y>span.x ? 1:0;
+            if(span.z>span[axis]) axis=2;
+            int mid=(first+end)/2;
+            std::nth_element(perm.begin()+first,perm.begin()+mid,perm.begin()+end,[&](int a,int b){
+                double x=lightInfo[a].center[axis],y=lightInfo[b].center[axis];
+                return x==y ? a<b : x<y;
+            });
+            node.split=mid;
+            node.left=self(self,first,mid);
+            node.right=self(self,mid,end);
+        }
+        lightTree[id]=node;
+        return id;
+    };
+    build(build,0,int(perm.size()));
+}
+
+// target<0 draws a leaf. Otherwise reconstruct its probability along the same path.
+int Scene::walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const {
+    auto score=[&](const LightBranch& node) {
+        Vec delta=from-node.center;
+        double d2=std::max(1e-12,dot(delta,delta));
+        return node.power*(.05+std::max(0.,dot(node.normal,delta)/std::sqrt(d2)))/(d2+node.radius2);
+    };
+    pdf=1;
+    int id=0;
+    while(true) {
+        const auto& node=lightTree.at(id);
+        if(node.index>=0) return node.index;
+        double a=score(lightTree[node.left]),b=score(lightTree[node.right]);
+        double p=a+b>0 && std::isfinite(a+b) ? .05+.90*a/(a+b) : .5;
+        if(stats) stats->lightWeightEvaluations+=2;
+        bool left=target<0 ? u<p : leafPosition[target]<node.split;
+        if(target<0) u=left ? u/p : (u-p)/(1-p);
+        pdf*=left ? p : 1-p;
+        id=left ? node.left : node.right;
+    }
+}
+
 void Scene::lightProbabilities(Vec from,LightSampling mode,std::vector<double>& probabilities,Stats* stats) const {
     size_t count=lights.size();
     probabilities.assign(count,count ? 1.0/count : 0);
     if(!count || mode==LightSampling::Uniform) return;
+    if(mode==LightSampling::Tree) {
+        for(size_t i=0;i<count;++i) walkLightTree(from,int(i),0,probabilities[i],stats);
+        return;
+    }
     if(mode==LightSampling::Power) { probabilities=lightPowers; return; }
     double sum=0;
     for(size_t i=0;i<count;++i) {
@@ -409,6 +489,7 @@ int Scene::sampleLight(Vec from,LightSampling mode,double u,double& probability,
                        std::vector<double>& scratch,Stats& stats) const {
     size_t count=lights.size();
     if(!count) { probability=0; return -1; }
+    if(mode==LightSampling::Tree) return lights[walkLightTree(from,-1,u,probability,&stats)];
     size_t index=0;
     if(mode==LightSampling::Uniform) {
         index=std::min(size_t(u*count),count-1); probability=1.0/count;
@@ -435,7 +516,8 @@ double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling
     int index=lightIndices.at(primitive);
     if(index<0) return 0;
     double p;
-    if(mode==LightSampling::Power) p=lightPowers[size_t(index)];
+    if(mode==LightSampling::Tree) walkLightTree(from,index,0,p,stats);
+    else if(mode==LightSampling::Power) p=lightPowers[size_t(index)];
     else {
         std::vector<double> probabilities; lightProbabilities(from,mode,probabilities,stats);
         p=probabilities[size_t(index)];
@@ -464,8 +546,8 @@ static Vec offset(Vec p,Vec n,Vec d) {
     double scale=1e-5*std::max({1.0,std::abs(p.x),std::abs(p.y),std::abs(p.z)});
     return p+n*(dot(n,d)>=0 ? scale : -scale);
 }
-static Vec cosineSample(Vec n,Rng& rng) {
-    double u=rng.uniform(), phi=2*pi*rng.uniform(), r=std::sqrt(u);
+static Vec cosineSample(Vec n,double u,double w) {
+    double phi=2*pi*w, r=std::sqrt(u);
     Vec tangent=unit(cross(std::abs(n.z)<0.9 ? Vec{0,0,1} : Vec{0,1,0},n));
     Vec bitangent=cross(n,tangent);
     return unit(tangent*(r*std::cos(phi))+bitangent*(r*std::sin(phi))+n*std::sqrt(1-u));
@@ -539,12 +621,21 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
     double remainingBudget=opt.directBudget;
     double previousPdf=0, etaScale=1; bool previousDelta=true;
     std::vector<double> lightScratch;
+    auto sample=[&](int depth,int slot) {
+        double independent=rng.uniform();
+        if(!opt.pathSobol || depth>4) return independent;
+        return (camera2d::pathSobol(opt.sampleId,7*(depth-1)+slot,opt.scramble)+.5)/8388608.;
+    };
     auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr) {
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
-        int id=s.sampleLight(p,opt.lightSampling,rng.uniform(),selectionPdf,lightScratch,stats);
+        int id=s.sampleLight(p,opt.lightSampling,sample(depth,0),selectionPdf,lightScratch,stats);
         const auto& light=s.primitives[id];
-        Vec lp=light.p+light.u*rng.uniform()+light.v*rng.uniform();
+        Vec lp;
+        if(opt.pathSobol) {
+            double u=sample(depth,1),v=sample(depth,2);
+            lp=light.p+light.u*u+light.v*v;
+        } else lp=light.p+light.u*rng.uniform()+light.v*rng.uniform();
         Vec delta=lp-p; double d2=dot(delta,delta);
         if(d2==0) return;
         Vec wi=delta/std::sqrt(d2), ln=unit(cross(light.u,light.v));
@@ -627,7 +718,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                 q=guideSurvivalProbability(maxcomp(beta)*etaScale*proxy,opt.rrGuide);
             }
             ++stats.pathRouletteTests;
-            if(q<=0 || rng.uniform()>=q) { ++stats.pathRouletteKilled; return false; }
+            if(q<=0 || sample(depth,6)>=q) { ++stats.pathRouletteKilled; return false; }
             beta=beta/q;
         }
         return true;
@@ -681,8 +772,9 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                 opt.probe->bin=radial*8+int(8*copy.uniform());
                 opt.probe->direct=result;
             }
-            bool visible=m.visible==1 || (m.visible>0 && rng.uniform()<m.visible);
-            wi=visible ? visibleReflection(n,ray.d,m.alpha,rng) : cosineSample(n,rng);
+            bool visible=m.visible==1 || (m.visible>0 && sample(depth,3)<m.visible);
+            double u=sample(depth,4),v=sample(depth,5);
+            wi=visible ? visibleUV(n,ray.d,m.alpha,u,v) : cosineSample(n,u,v);
             double l=dot(n,wi);
             if(!(l>0)) break;
             previousPdf=proposalPdf(m.alpha,m.visible,n,ray.d,wi);
@@ -693,7 +785,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         } else {
             double ei=front ? 1 : m.ior, et=front ? m.ior : 1;
             double ci=std::clamp(-dot(ray.d,n),0.0,1.0), F=fresnel(ci,ei,et);
-            if(rng.uniform()<F) wi=unit(ray.d+n*(2*ci));
+            if(sample(depth,3)<F) wi=unit(ray.d+n*(2*ci));
             else {
                 double eta=ei/et, ct=std::sqrt(std::max(0.0,1-eta*eta*(1-ci*ci)));
                 wi=unit(ray.d*eta+n*(eta*ci-ct));

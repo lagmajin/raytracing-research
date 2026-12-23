@@ -48,6 +48,24 @@ inline uint cameraSobol(uint s,uint axis,uint key) {
     }
     return result;
 }
+#include "path_directions.inc"
+// Dimensions 2..29, seven per surface bounce. Nested flips through eight
+// input bits and an independent hashed suffix in each resulting interval.
+inline uint pathSobol(uint s,uint dim,uint key) {
+    uint gray=s^(s>>1), x=0;
+    for(uint j=0;j<8;j++) {
+        if((gray&(1u<<j))!=0) x^=directions[dim][j];
+    }
+    uint salt=cameraHash(key^cameraHash(dim+73u)), prefix=1, y=0;
+    for(uint j=0;j<8;j++) {
+        uint bit=x>>31;
+        y=(y<<1)|(bit^(cameraHash(salt^prefix)>>31));
+        prefix=(prefix<<1)|bit;
+        x<<=1;
+    }
+    return (y<<15)|(cameraHash(salt^prefix)&32767u);
+}
+
 #ifdef __cplusplus
 }
 inline const char* cameraName(unsigned flags,int spp) {

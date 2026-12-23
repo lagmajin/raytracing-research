@@ -21,6 +21,12 @@ cbuffer Params : register(b0) {
     uint4 groups;
     uint4 temporal; // frame, active rank, historical path count, reserved
 };
+#ifdef RT_FAST_SURFACE
+// One surface-only variant: no instrumentation, history or shadow thinning.
+#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u),control.w)
+#define lens float4(lens.xy,0,0)
+#define temporal uint4(0,0,0,0)
+#endif
 static const float PI = 3.14159265358979323846;
 uint hash(uint x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15;
@@ -88,15 +94,25 @@ float powerWeight(float a,float b) {
     if(a==0) return 0;
     float r=b/a; return 1/(1+r*r);
 }
+#include "light_tree.hlsli"
 float lightPdf(uint qi,float3 from,float3 p,float3 n) {
     float3 d=p-from; float d2=dot(d,d);
     if(d2==0 || control.w==0) return 0;
     float c=dot(n,-d*rsqrt(d2));
     Quad q=quads[qi];
-    return c>0 ? d2/(float(control.w)*length(cross(q.u,q.v))*c) : 0;
+    float probability;
+    selectEmitter(from,qi,0,probability);
+    return c>0 ? probability*d2/(length(cross(q.u,q.v))*c) : 0;
 }
-float3 cosineSample(float3 n,inout uint rng) {
-    float u=random(rng), phi=2*PI*random(rng), r=sqrt(u);
+#include "../include/camera2d.h"
+float drawPath(inout uint rng,uint depth,uint slot,uint sampleId,uint key) {
+    float u=random(rng);
+    if((control.z & 32768u) && depth<=4)
+        u=(pathSobol(sampleId,(depth-1)*7+slot,key)+.5)/8388608.;
+    return u;
+}
+float3 cosineSample(float3 n,float u,float w) {
+    float phi=2*PI*w, r=sqrt(u);
     float3 t=normalize(cross(abs(n.z)<0.9 ? float3(0,0,1) : float3(0,1,0),n));
     return normalize(t*(r*cos(phi))+cross(n,t)*(r*sin(phi))+n*sqrt(1-u));
 }
@@ -144,9 +160,9 @@ float proposalPdf(float a,float mixWeight,float3 n,float3 d,float3 wi) {
     float g=v+sqrt(a*a+(1-a*a)*v*v);
     return ((1-mixWeight)*l+mixWeight*a*a/(2*q*q*g))/PI;
 }
-float3 visibleReflection(float3 n,float3 d,float a,inout uint rng) {
+float3 visibleReflection(float3 n,float3 d,float a,float u,float w) {
     float3 v=normalize(-d*a+n*((1-a)*saturate(-dot(n,d))));
-    float z=1-random(rng)*(1+dot(n,v)), phi=2*PI*random(rng);
+    float z=1-u*(1+dot(n,v)), phi=2*PI*w;
     float3 t=normalize(cross(abs(n.z)<.9 ? float3(0,0,1) : float3(0,1,0),n));
     float3 h=v+n*z+(t*cos(phi)+cross(n,t)*sin(phi))*sqrt(max(0.,1-z*z));
     h=normalize(h*a+n*((1-a)*dot(n,h)));
@@ -161,7 +177,7 @@ float ggxWeight(Material m,float3 n,float3 d,float3 wi) {
     if(m.invLoss==0) return singleWeight;
     return singleWeight+m.invLoss*(1-directional(m,v))*(1-directional(m,l));
 }
-float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng) {
+float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey) {
     float remaining=lens.z;
     float3 result=0, beta=1, previous=0;
     float previousPdf=0, etaScale=1;
@@ -213,9 +229,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(mixWeight<0) mixWeight=lightingMix(p,d,n,m.alpha);
         if(rough) m.kind=0;
         if(m.kind==0 && control.w>0) {
-            uint li=min(uint(random(rng)*control.w),control.w-1);
-            uint qi=lights[li]; Quad q=quads[qi];
-            float a=random(rng), b=random(rng);
+            float probability;
+            float lightU=drawPath(rng,depth,0,sampleId,pixelKey);
+            uint li=min(uint(lightU*control.w),control.w-1); // uniform temporal path
+            uint qi=selectEmitter(p,0xffffffffu,lightU,probability);
+            Quad q=quads[qi];
+            float a=drawPath(rng,depth,1,sampleId,pixelKey), b=drawPath(rng,depth,2,sampleId,pixelKey);
             float3 lp=q.p+q.u*a+q.v*b, v=lp-p;
             float d2=dot(v,v);
             if(d2>0) {
@@ -226,7 +245,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 bool contributes=cs>0 && cl>0;
                 bool skip=false;
                 if(contributes && lens.z>0) {
-                    float pl=d2/(float(control.w)*length(cross(q.u,q.v))*cl);
+                    float pl=probability*d2/(length(cross(q.u,q.v))*cl);
                     float w=powerWeight(pl,pdf);
                     float3 boundColor=beta*tint*materials[q.material].color*(cs/(PI*pl))*w;
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
@@ -238,7 +257,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(!contributes && (control.z & 1u)==0) ++counts.y;
                 if(!skip && (contributes || (control.z & 1u)!=0)) {
                     if(contributes) {
-                    float pl=d2/(float(control.w)*length(cross(q.u,q.v))*cl);
+                    float pl=probability*d2/(length(cross(q.u,q.v))*cl);
                     float pb=pdf, w=powerWeight(pl,pb);
                     float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
                     float dist=length(sd);
@@ -283,9 +302,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         previous=p; delta=m.kind!=0;
         if(m.kind==0) {
             bool visible=mixWeight==1;
-            if(mixWeight>0 && mixWeight<1) visible=random(rng)<mixWeight;
-            if(visible) wi=visibleReflection(n,d,m.alpha,rng);
-            else wi=cosineSample(n,rng);
+            if(mixWeight>0 && mixWeight<1) visible=drawPath(rng,depth,3,sampleId,pixelKey)<mixWeight;
+            float su=drawPath(rng,depth,4,sampleId,pixelKey),sv=drawPath(rng,depth,5,sampleId,pixelKey);
+            if(visible) wi=visibleReflection(n,d,m.alpha,su,sv);
+            else wi=cosineSample(n,su,sv);
             float l=dot(n,wi);
             if(!(l>0)) break;
             previousPdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
@@ -296,7 +316,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         } else {
             float ei=front ? 1 : m.ior, et=front ? m.ior : 1;
             float ci=clamp(-dot(d,n),0.0,1.0), f=fresnel(ci,ei,et);
-            if(random(rng)<f) wi=normalize(d+2*ci*n);
+            if(drawPath(rng,depth,3,sampleId,pixelKey)<f) wi=normalize(d+2*ci*n);
             else {
                 float eta=ei/et, ct=sqrt(max(0.0,1-eta*eta*(1-ci*ci)));
                 wi=normalize(eta*d+(eta*ci-ct)*n);
@@ -308,7 +328,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(peak<=0) break;
         if(control.y>0 && depth>=control.y) {
             float q=min(0.95,peak*etaScale);
-            if(random(rng)>=q) break;
+            if(drawPath(rng,depth,6,sampleId,pixelKey)>=q) break;
             beta/=q;
         }
         o=offsetPoint(p,h.n,wi); d=wi; ++counts.w;
@@ -316,7 +336,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     return result;
 }
 #include "mirror_history.hlsli"
-#include "../include/camera2d.h"
+
 #ifdef RT_SER
 [shader("raygeneration")]
 void RayGen() {
@@ -363,7 +383,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
         float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;
         float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
-        sum+=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng);
+        sum+=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial);
     }
     uint stride=dimensions.x*dimensions.y;
     if(control.z & 8u) {
