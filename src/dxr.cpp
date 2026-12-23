@@ -200,7 +200,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -209,6 +209,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     (void)clustered; (void)raygen;
 #endif
     std::string file=path;
+    if(probe) file+=".probe"+std::to_string(probe);
     if(formula) file+="."+std::to_string(formula);
     std::ifstream f(file,std::ios::binary|std::ios::ate);
     if(!f) throw std::runtime_error("Cannot open compiled shader");
@@ -220,7 +221,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -229,7 +230,7 @@ int main(int argc,char** argv) {
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0;
-        int formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
+        int probe=0,formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
         float motion[3]{};
         std::vector<float> history;
@@ -249,6 +250,7 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--probe" && i+1<argc) probe=std::stoi(argv[++i]);
             else if(arg=="--formula" && i+1<argc) formula=std::stoi(argv[++i]);
             else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
             else if(arg=="--paired-resident") pairedResident=true;
@@ -623,7 +625,11 @@ int main(int argc,char** argv) {
             requestFast || temporal || mode || scene.medium.enabled || raygen || clustered ||
             !trajectory.empty() || baselineMask || measures%2==0))
             throw std::runtime_error("Formula comparison requires ordinary inline surface and odd resident count");
-        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        if(probe && (probe<1 || probe>4 || formula || !measures || requestFast || collect ||
+                     mode || temporal || scene.medium.enabled || raygen || clustered || baselineMask ||
+                     pairedResident || !trajectory.empty() || spp>1024))
+            throw std::runtime_error("Probe requires resident inline surface, --no-stats and spp <=1024");
+        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         ComPtr<ID3D12PipelineState> pipeline;
@@ -750,7 +756,7 @@ int main(int argc,char** argv) {
             if(rank) prior+=params.dimensions[2];
         }
         if(edgeHistory && (mode<3 || mode==4))
-            throw std::runtime_error("Edge experiment requires mirror mode 3 or 5-8");
+            throw std::runtime_error("Edge experiment requires mirror mode 3 or 5-13");
         if(mode>=5 && (spp!=4 || channels!=3))
             throw std::runtime_error("Blend benchmark requires 4 current spp and 16 spp RGB history");
         if(mode) {
@@ -896,6 +902,7 @@ int main(int argc,char** argv) {
              <<", \"history_reserved_bytes\": "<<(uint64_t(capacity)*16+(mode?4*channels:0))*scene.width*scene.height
              <<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
              <<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
+             <<", \"probe\": "<<probe
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48

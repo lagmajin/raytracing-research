@@ -397,6 +397,19 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
     uint pixel=id.y*dimensions.x+id.x;
+#if RT_PROBE == 1
+    // Output-store / FP32 calibration, not a radiance image.
+    float4 a=float4(id.xy,1,2)*.0001;
+    float4 b=a+.125, c=a+.25, e=a+.375;
+    [loop] for(uint j=0;j<dimensions.z;j++) {
+        a=mad(a,.99991,.00011);
+        b=mad(b,.99993,.00013);
+        c=mad(c,.99995,.00015);
+        e=mad(e,.99997,.00017);
+    }
+    outputImage[pixel]=(a+b)+(c+e);
+    return;
+#endif
     float3 historyColor=0;
     bool blend=false; float risk=0, secondMoment=0;
     if(control.z & 1024u) {
@@ -436,7 +449,20 @@ void main(uint3 id : SV_DispatchThreadID) {
         float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
         float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;
         float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
+#if RT_PROBE == 2
+        float3 sampleColor=abs(d);
+#elif RT_PROBE == 3 || RT_PROBE == 4
+        Hit probeHit=intersect(eye.xyz,d,1e-6,1e30,false);
+        float3 sampleColor=0;
+        if(probeHit.found) {
+            sampleColor=saturate(-dot(d,probeHit.n)).xxx;
+#if RT_PROBE == 4
+            sampleColor*=materials[probeHit.material].color;
+#endif
+        }
+#else
         float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial);
+#endif
         sum+=sampleColor;
         if(blend && groups.x>=12) secondMoment+=dot(sampleColor,sampleColor);
     }
