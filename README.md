@@ -101,3 +101,5 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 ~~~
 
 [局所編集時の影キャッシュの検証](docs/edit.md)
+
+[動的シーンの CPU 履歴再利用と Mitsuba 比較](docs/history.md)
