@@ -3,7 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 using namespace rt;
-int main() {
+int main() try {
     Scene s;
     for(int j=0;j<9;++j) for(int i=0;i<11;++i)
         s.primitives.push_back({Shape::Sphere,0,{double(i),double(j),0},{},{},.25});
@@ -27,8 +27,13 @@ int main() {
             rays.push_back({{x,0,z},{0,0,-1},0.,2.});
             rays.push_back({{x,0,z},{1e-30,1e-30,-1},1e-8,2.});
         }
+    rays.push_back({{.25,0,0},{0,1,0},0.,0.});
+    rays.push_back({{0,0,0},{0,0,0},0.,1.});
+    rays.push_back({{0,0,0},{1,0,0},0.,.25});
     std::vector<Node8> before;
-    for(bool sah:{false,true}) for(int mode=0;mode<14;mode++) {
+    for(bool sah:{false,true}) for(int mode=0;mode<18;mode++) {
+        s.sphereMode=mode>=14 ? 1+(mode%2) : 0;
+        s.minLanes=mode>=16 ? 4 : 2;
         s.sah=sah; s.wide=mode==1 || mode==2; s.simd=mode==2;
         s.eight=mode>=4; s.avx=mode>=6; s.nearFirst=mode==5 || mode==7 || mode==10;
         s.inlineLeaves=mode==8; s.compact=mode>=9; s.adaptive=mode>=11;
@@ -59,10 +64,26 @@ int main() {
             Hit ref,h;
             bool found=s.intersect(r,ref,st,true);
             if(found!=s.intersect(r,h,st) || (found && (ref.primitive!=h.primitive || ref.t!=h.t)))
-                throw std::runtime_error("nearest mismatch");
+                { std::cerr<<(&r-rays.data())<<" "<<ref.primitive<<" "<<h.primitive<<"\n"; throw std::runtime_error("nearest mismatch"); }
             if(found!=s.intersect(r,h,st,false,true))
                 throw std::runtime_error("shadow mismatch");
         }
+        if(s.sphereMode && s.avx && s.minLanes==2 && !st.spherePackets) throw std::runtime_error("unused sphere packets");
     }
-    std::cout<<rays.size()<<" rays, 28 variants, SIMD "<<s.hasSimd()<<"\n";
+    if(Scene::hasAvx2()) {
+        Scene four;
+        four.primitives.assign(s.primitives.begin(),s.primitives.begin()+4);
+        four.eight=four.compact=four.avx=true;
+        four.sphereMode=2; four.minLanes=4; four.build();
+        Stats st;
+        for(const auto& r:rays) {
+            Hit ref,h;
+            bool found=four.intersect(r,ref,st,true);
+            if(found!=four.intersect(r,h,st) || (found && (ref.primitive!=h.primitive || ref.t!=h.t)))
+                throw std::runtime_error("four-lane mismatch");
+        }
+        if(!st.spherePackets) throw std::runtime_error("missing four-lane coverage");
+    }
+    std::cout<<rays.size()<<" rays, 36 variants, SIMD "<<s.hasSimd()<<"\n";
 }
+catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }

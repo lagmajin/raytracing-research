@@ -4,37 +4,37 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "master",
-      "commit": "20cecf8289d56a11f4d4b23e922e94273bad8874",
+      "commit": "e9a52673acb2238ee3bb3ec306b8ccf8515e6437",
       "topics": ["rendering/275-mis-bound", "rendering/276-mis-budget", "rendering/277-mis-budget-greedy", "rendering/278-mis-unbiased", "rendering/279-mis-adaptive", "hmartix/03-hss-solve", "sampling/141-mcmc-autocorr", "montecarlo/370-error-distribution", "montecarlo/371-eta-clt", "montecarlo/372-eta-shape", "quadrature/113-multidim", "quadrature/114-adaptive-simpson"]
     },
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "5bd31451901a7701f1ef1c606a7e23c0cc13d774",
+      "commit": "7b5a6f0b99dcbd32792c981d72242cac41d1ca62",
       "topics": ["rendering/19-cost-mixture", "rendering/25-lowrank-cv", "rendering/33-extra-components", "sampling/07-reservoir", "linear-algebra/11-hutchinson"]
     },
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "50cdc3522552bdd46e9263675238530256150dc6",
+      "commit": "d2b7d8d51eb7ae134109aab7ac074d4f532b4557",
       "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "experiments/expN_low_rank.mjs", "experiments/expK_visibility.mjs", "src/wavelets.mjs", "gpu/haar_gpu.cu", "Haar", "visibility"]
     },
     {
       "name": "lagmajin/OzakiFluids",
       "branch": "main",
-      "commit": "97ff3e9a729b373fb38a2389b8b3531af433d4a4",
+      "commit": "cbc0295254b455a6bba4c833a0cf352444f1ada8",
       "topics": ["MRT.md", "STAGES.md", "ozaki.cu", "FAIR.md", "precision_fair.cu", "strictfair_check.jl"]
     },
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "fe4b2ce304fa7ec0e314264c8fa0450e5ad85118",
+      "commit": "5a8f2f44661804ccccff3d76e83d00962ac1cef8",
       "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation"]
     },
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "b643d8b82948674eb7f009e1db96492df6053dd8",
+      "commit": "f32aa23cfd5410f85f089384433f6f6493ea1cb2",
       "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl"]
     }
   ]

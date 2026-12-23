@@ -294,7 +294,36 @@ void Scene::load(const std::string& path) {
     }
     if(!camera || !size || primitives.empty()) throw std::runtime_error("scene needs camera, size and geometry");
 }
+void Scene::packSpheres() {
+    packetByFirst.assign(order.size(),-1);
+    sphereBlocks.clear();
+    if(!avx || !eight) return;
+    auto pack=[&](const auto& tree) {
+        for(const auto& node:tree) for(int j=0;j<node.count;j++) {
+            if(node.child[j]>=0) continue;
+            int ref=~node.child[j];
+            int first=inlineLeaves ? ref>>2 : nodes[ref].begin;
+            int count=inlineLeaves ? 1+(ref&3) : nodes[ref].end-first;
+            if(count<minLanes) continue;
+            Sphere4 block;
+            bool all=true;
+            for(int i=0;i<count;i++) {
+                const auto& pr=primitives[order[first+i]];
+                if(pr.shape!=Shape::Sphere) { all=false; break; }
+                block.x[i]=pr.p.x; block.y[i]=pr.p.y; block.z[i]=pr.p.z;
+                block.r2[i]=pr.radius*pr.radius;
+            }
+            if(all) {
+                packetByFirst[first]=int(sphereBlocks.size());
+                sphereBlocks.push_back(block);
+            }
+        }
+    };
+    if(compact) pack(compactNodes);
+    else pack(packed);
+}
 void Scene::build() {
+    packetByFirst.clear(); sphereBlocks.clear();
     nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
     prepareLights();
     if(!order.empty()) {
@@ -330,6 +359,7 @@ void Scene::build() {
                 }
                 std::vector<Node8>().swap(packed);
             }
+            if(sphereMode && avx) packSpheres();
         }
     }
 }
@@ -576,7 +606,27 @@ bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) co
                     int ref=~w.id;
                     int first=inlineLeaves ? ref>>2 : nodes[ref].begin;
                     int stop=inlineLeaves ? first+1+(ref&3) : nodes[ref].end;
-                    for(int j=first;j<stop;j++) if(test(order[j]) && any) return true;
+                    if(!packetByFirst.empty() && packetByFirst[first]>=0) {
+                        int count=stop-first;
+                        double distances[4];
+                        ++stats.spherePackets;
+                        stats.sphereLanes+=count;
+                        unsigned hits=sphereMask(sphereBlocks[packetByFirst[first]],ray,h.t,
+                                                 sphereMode==1,distances)&((1u<<count)-1);
+                        if(sphereMode==2) stats.primitiveTests+=count;
+                        for(int j=0;j<count && hits;j++,hits>>=1) if(hits&1) {
+                            ++stats.sphereCandidates;
+                            int id=order[first+j];
+                            if(sphereMode==1) {
+                                if(test(id) && any) return true;
+                            } else if(distances[j]<=h.t) {
+                                const auto& pr=primitives[id];
+                                h.primitive=id; h.t=distances[j]; h.p=ray.o+ray.d*h.t;
+                                h.n=(h.p-pr.p)/pr.radius;
+                                if(any) return true;
+                            }
+                        }
+                    } else for(int j=first;j<stop;j++) if(test(order[j]) && any) return true;
                     continue;
                 }
                 const auto& n=tree[w.id];

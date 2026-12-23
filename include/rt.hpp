@@ -42,9 +42,15 @@ struct Primitive {
     double area() const;
     bool intersect(const Ray& ray, double& t, Vec& normal) const;
 };
+struct alignas(32) Sphere4 {
+    double x[4]{},y[4]{},z[4]{},r2[4]{};
+};
+// FP64 four lanes. Returns possible hits in filter mode, actual hits otherwise.
+unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double*);
 struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
 struct Stats {
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
+    uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0;
     uint64_t gridCells=0,gridJumps=0;
     uint64_t mediumSegments=0, mediumScatters=0;
     uint64_t boundedSkipped=0;
@@ -107,6 +113,10 @@ struct Scene {
     bool sah=false,wide=false,simd=false;
     bool fold=false;
     bool eight=false,avx=false,nearFirst=false;
+    int sphereMode=0, minLanes=2;
+    std::vector<int> packetByFirst;
+    std::vector<Sphere4> sphereBlocks;
+    void packSpheres();
     bool inlineLeaves=false,compact=false,adaptive=false;
     std::vector<Small8> compactNodes;
     static bool hasAvx2();

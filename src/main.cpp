@@ -10,7 +10,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
         return 2;
     }
     try {
@@ -19,6 +19,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
+        int sphereMode=0,minLanes=2; bool profilePack=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         for(int i=6;i<argc;++i) {
@@ -41,6 +42,12 @@ int main(int argc,char** argv) {
             else if(a=="--bvh8") eight=true;
             else if(a=="--avx2") eight=avx=true;
             else if(a=="--near-auto") adaptive=true;
+            else if(a=="--profile-pack") profilePack=true;
+            else if(a=="--sphere4" && i+2<argc) {
+                std::string variant=argv[++i]; minLanes=std::stoi(argv[++i]);
+                sphereMode=variant=="full" ? 2 : variant=="filter" ? 1 : 0;
+                if(!sphereMode || minLanes<2 || minLanes>4) throw std::runtime_error("Invalid sphere4 configuration");
+            }
             else if(a=="--inline-leaves") inlineLeaves=true;
             else if(a=="--compact8") compact=true;
             else if(a=="--near-first") nearFirst=true;
@@ -84,6 +91,8 @@ int main(int argc,char** argv) {
         if((nearFirst && adaptive) || ((nearFirst || adaptive || inlineLeaves || compact) && !eight) || (eight && (wide || opt.quantized)))
             throw std::runtime_error("Choose one ordering with BVH8; packing requires BVH8 without wide4 or quantization");
         scene.fold=fold;
+        if(sphereMode && !avx) throw std::runtime_error("--sphere4 requires --avx2");
+        scene.sphereMode=sphereMode; scene.minLanes=minLanes;
         scene.inlineLeaves=inlineLeaves; scene.compact=compact; scene.adaptive=adaptive;
         scene.eight=eight; scene.avx=avx; scene.nearFirst=nearFirst;
         scene.sah=sah; scene.wide=wide; scene.simd=simd && Scene::hasSimd();
@@ -111,6 +120,16 @@ int main(int argc,char** argv) {
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
             +scene.compactNodes.capacity()*sizeof(Small8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
         auto t1=clock::now();
+        std::vector<double> packTimes;
+        if(profilePack && sphereMode && scene.avx) {
+            for(int trial=0;trial<21;trial++) {
+                auto start=clock::now();
+                scene.packSpheres();
+                packTimes.push_back(ms(start,clock::now()));
+            }
+            std::sort(packTimes.begin(),packTimes.end());
+        }
+        auto renderStart=clock::now();
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
         for(int y=0;y<scene.height;++y) for(int x=0;x<scene.width;++x) {
@@ -163,12 +182,17 @@ int main(int argc,char** argv) {
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")
-            <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(t1,t2)
+            <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
             <<", \"box_tests\": "<<stats.boxTests<<", \"primitive_tests\": "<<stats.primitiveTests
             <<", \"medium_segments\": "<<stats.mediumSegments<<", \"medium_scatters\": "<<stats.mediumScatters
-            <<", \"fold\": "<<fold<<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"adaptive\": "<<adaptive
+            <<", \"fold\": "<<fold<<", \"sphere_blocks\": "<<scene.sphereBlocks.size()
+            <<", \"sphere_bytes\": "<<scene.packetByFirst.size()*sizeof(int)+scene.sphereBlocks.size()*sizeof(Sphere4)
+            <<", \"repack_ms\": "<<(packTimes.empty()?0:packTimes[10])
+            <<", \"sphere_packets\": "<<stats.spherePackets<<", \"sphere_lanes\": "<<stats.sphereLanes
+            <<", \"sphere_candidates\": "<<stats.sphereCandidates
+            <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"adaptive\": "<<adaptive
             <<", \"reserved_bytes\": "<<reserved
             <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
             <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd
@@ -190,7 +214,7 @@ int main(int argc,char** argv) {
         if(opt.shadowRoulette>0) json<<"null";
         else json<<maxPixelBound;
         json<<"\n}\n";
-        std::cout<<"render_ms="<<ms(t1,t2)<<" primary="<<stats.primary
+        std::cout<<"render_ms="<<ms(renderStart,t2)<<" primary="<<stats.primary
                  <<" bounce="<<stats.bounce<<" shadow="<<stats.shadow<<" skipped="<<stats.shadowSkipped<<"\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
 }

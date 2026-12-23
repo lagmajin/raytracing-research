@@ -131,3 +131,4 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 - [追加レイなしの鏡面誤差推定、CPU Binned SAH・4 分岐 SIMD 比較](docs/bvh15.md)
 - [BVH8・AVX2・近距離優先と経路重みの簡約](docs/bvh8.md)
 - [BVH8の重複削除・適応走査と式DAGからのHLSL生成](docs/compact-dag.md)
+- [球の葉の4並列化と稼働率](docs/simd.md)
