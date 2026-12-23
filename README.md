@@ -105,3 +105,5 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [動的シーンの CPU 履歴再利用と Mitsuba 比較](docs/history.md)
 
 [複数光源の寄与分離・低ランク履歴・影レイ削減](docs/multilight.md)
+
+[不均質ボリュームの省略・求積と間接光の低ランク制御変量](docs/grid-and-cv.md)

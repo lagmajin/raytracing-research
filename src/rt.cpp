@@ -400,6 +400,7 @@ bool ShadowHistory::lookup(const Ray& r,const Entry& old) const {
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng) {
     if(opt.shadowRoulette>0 && !shadowRng)
         throw std::invalid_argument("shadow roulette requires a separate random stream");
+    if(opt.probe) *opt.probe=DirectionProbe{};
     auto record=[&](int id, Vec c) {
         if(auto* bins=opt.contributions) {
             auto& bin=bins->at(s.lightIndices.at(id));
@@ -530,6 +531,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                     w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats));
                 record(h.primitive,beta*m.color*w);
                 result=result+beta*m.color*w;
+                if(opt.probe && depth==2) opt.probe->direct=result;
             }
             break;
         }
@@ -539,6 +541,12 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(m.kind==Kind::Diffuse) direct(depth,h.p,h.n,n,m.color,ray.d,false);
         Vec wi; previous=h.p; previousDelta=m.kind!=Kind::Diffuse;
         if(m.kind==Kind::Diffuse) {
+            if(opt.probe && depth==1) {
+                Rng copy=rng;
+                const int radial=int(4*copy.uniform());
+                opt.probe->bin=radial*8+int(8*copy.uniform());
+                opt.probe->direct=result;
+            }
             wi=cosineSample(n,rng); previousPdf=std::max(0.0,dot(n,wi))/pi;
             beta=beta*m.color;
         } else if(m.kind==Kind::Mirror) {

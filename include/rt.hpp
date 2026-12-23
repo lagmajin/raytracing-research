@@ -110,6 +110,10 @@ struct ShadowHistory {
     uint64_t reused=0, wrong=0;
     bool lookup(const Ray& ray, const Entry& old) const;
 };
+struct DirectionProbe {
+    int bin=-1;
+    Vec direct;
+};
 struct Options {
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
@@ -119,6 +123,7 @@ struct Options {
     double directBudget=0;
     double shadowRoulette=0;
     double rrGuide=0;
+    DirectionProbe* probe=nullptr;
     // Optional additive per-emitter radiance, indexed in Scene::lights order.
     std::vector<Vec>* contributions=nullptr;
 };
