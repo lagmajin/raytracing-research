@@ -55,3 +55,22 @@ python tools/pilot_mirror_blend.py
 python tools/roll_mirror_blend.py
 python tools/summarize_mirror_blend.py out/reflection/blend-edge.json
 ~~~
+
+## 独立タイルの二階差分を混ぜる
+
+[参照先の実験](https://github.com/lagmajin/computational-finance-cg/commit/f32aa23)と[重なりの検算](https://github.com/lagmajin/computational-finance-cg/pull/9)を応用。
+python tools/bench_reflection.py --refs の後 python tools/bench_tile_history.py。
+上記の独立4組に追加の1組（823）を使う。横8画素が全て有効なタイルで K と Y の二階差分から分散・共分散を計算し、
+4組の値と混合してから非負に丸めた偏り二乗と混合係数を推定。平均差は4組で固定し、4組揃わない画素は半々。
+したがってタイル重み1でも時間方向の情報を使う。完全タイルが適用できたのは採用画素の約44〜45%。
+独立等分散の正規雑音と線形の平均なら、6差分の有効自由度は 27/8。履歴3自由度との逆分散結合は 9/17 になる。
+
+|全画面相対 L2 平均 %|履歴なし|固定半々|タイル0|タイル1|2/3|9/17|
+|---|---:|---:|---:|---:|---:|---:|
+|カメラ|7.671|7.509|7.335|7.282|7.250|7.251|
+|格子|7.641|7.424|7.338|7.354|7.316|7.299|
+|遮蔽進入|7.633|6.821|6.515|6.629|6.547|6.531|
+
+[3評価 seed の測定](measurements/mirror-blend/tile.json)。固定半々と補正重みはともに mode 9 に渡し、DXR と FP64 合成を照合。
+19回ずつの常駐 GPU 中央値は 0.0394 / 0.0397 ms、転送同期込みは1.235 / 1.247 ms。NumPy で全方式の係数計算だけで中央値23.21 ms。
+独立5組を作る費用も別。統計の分散最小化は最終画像の最適化を保証しない。特に遮蔽進入は空間差分を足すと悪化し、既定化は見送る。
