@@ -117,6 +117,23 @@ float directional(Material m,float v) {
     else if(m.alpha<.25) y=m.hi.y*x+m.hi.x;
     return (((y*x+m.lo.w)*x+m.lo.z)*x+m.lo.y)*x+m.lo.x;
 }
+float lightingMix(float3 p,float3 d,float3 n,float a) {
+    float v=saturate(-dot(d,n)), sum=0, aligned=0;
+    float3 r=reflect(d,n);
+    for(uint i=0;i<control.w;++i) {
+        Quad q=quads[lights[i]];
+        float3 to=q.p+(q.u+q.v)*.5-p;
+        float d2=max(1e-10,dot(to,to));
+        float3 l=to*rsqrt(d2);
+        float omega=max(0.,-dot(cross(q.u,q.v),l))/d2;
+        float3 c=materials[q.material].color;
+        float w=omega*saturate(dot(n,l))*max(c.x,max(c.y,c.z));
+        sum+=w;
+        aligned+=w*saturate((dot(r,l)-.75)*4)/(1+omega);
+    }
+    float score=.54-a+.15*(1-v)+.16*aligned/max(sum,1e-10);
+    return clamp(2.5*score,0.,.95);
+}
 float proposalPdf(float a,float mixWeight,float3 n,float3 d,float3 wi) {
     float l=saturate(dot(n,wi));
     if(mixWeight==0) return l/PI;
@@ -193,6 +210,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         // GGX, separable Smith and unit Fresnel, cosine proposal.
         bool rough=m.kind==4;
         float mixWeight=rough ? m.ior : 0; // GGX uses the glass IOR slot.
+        if(mixWeight<0) mixWeight=lightingMix(p,d,n,m.alpha);
         if(rough) m.kind=0;
         if(m.kind==0 && control.w>0) {
             uint li=min(uint(random(rng)*control.w),control.w-1);
@@ -312,8 +330,18 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
     uint shadowRng=hash(rng^0xa0761d64u);
     float2 jitter=0;
+    uint initial=rng, side=uint(sqrt(float(dimensions.z))+.5);
     for(uint s=0;s<dimensions.z;++s) {
-        if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
+        if(control.z & 128u) {
+            rng=hash(initial ^ hash(s+1));
+            float2 u;
+            u.x=random(rng); u.y=random(rng);
+            if((control.z & 512u) && (s & 1u)) jitter=1-jitter;
+            else if((control.z & 256u) && side*side==dimensions.z)
+                jitter=(float2(s%side,s/side)+u)/side;
+            else jitter=u;
+        }
+        else if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
         else { jitter.x=random(rng); jitter.y=random(rng); }
         float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
         float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;

@@ -1,0 +1,178 @@
+[
+  {
+    "backend": "gpu-light",
+    "scene": "broad",
+    "spp": 32,
+    "choice": ":pick",
+    "test_relative_rmse_ratio": 0.7327230920005738,
+    "pilot_wall_ms": 2677.025799988769
+  },
+  {
+    "backend": "gpu-light",
+    "scene": "rough",
+    "spp": 32,
+    "choice": ":pick",
+    "test_relative_rmse_ratio": 1.0,
+    "pilot_wall_ms": 2433.10660001589
+  },
+  {
+    "backend": "gpu-light",
+    "scene": "side",
+    "spp": 32,
+    "choice": ":pick",
+    "test_relative_rmse_ratio": 0.9990359709108464,
+    "pilot_wall_ms": 2254.5322999940254
+  },
+  {
+    "backend": "gpu-light",
+    "scene": "small",
+    "spp": 32,
+    "choice": ":pick",
+    "test_relative_rmse_ratio": 0.9901180768991156,
+    "pilot_wall_ms": 2259.537200006889
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "cornell",
+    "spp": 4,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.5173129234099616,
+    "pilot_wall_ms": 1294.4748000008985
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "cornell",
+    "spp": 16,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.40525945395244706,
+    "pilot_wall_ms": 1213.1072000192944
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "cornell",
+    "spp": 64,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.36170857164502523,
+    "pilot_wall_ms": 1142.8402999881655
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "small",
+    "spp": 4,
+    "choice": "pair",
+    "test_relative_rmse_ratio": 0.7123100505975711,
+    "pilot_wall_ms": 1295.8244999754243
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "small",
+    "spp": 16,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.5250154974124439,
+    "pilot_wall_ms": 1708.318999997573
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "small",
+    "spp": 64,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.5205691778417099,
+    "pilot_wall_ms": 1532.4442000128329
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "wire",
+    "spp": 4,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.5790826783213432,
+    "pilot_wall_ms": 1222.8013000276405
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "wire",
+    "spp": 16,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.40396610587622767,
+    "pilot_wall_ms": 1312.9950999864377
+  },
+  {
+    "backend": "gpu-camera",
+    "scene": "wire",
+    "spp": 64,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.3810155206385836,
+    "pilot_wall_ms": 1515.4200999822933
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "cornell",
+    "spp": 4,
+    "choice": "pair",
+    "test_relative_rmse_ratio": 0.6368757608864499,
+    "pilot_wall_ms": 148.787399957655
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "cornell",
+    "spp": 16,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.43090655893950314,
+    "pilot_wall_ms": 385.33730001654476
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "cornell",
+    "spp": 64,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.37611744185940166,
+    "pilot_wall_ms": 1296.5713000157848
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "small",
+    "spp": 4,
+    "choice": "iid",
+    "test_relative_rmse_ratio": 1.0,
+    "pilot_wall_ms": 164.07939995406196
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "small",
+    "spp": 16,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.6830400417948408,
+    "pilot_wall_ms": 408.659999986412
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "small",
+    "spp": 64,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.44370091509444454,
+    "pilot_wall_ms": 1478.93660000409
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "wire",
+    "spp": 4,
+    "choice": "pair",
+    "test_relative_rmse_ratio": 0.6433769466722726,
+    "pilot_wall_ms": 139.54000000376254
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "wire",
+    "spp": 16,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.4436742426668182,
+    "pilot_wall_ms": 470.4333000117913
+  },
+  {
+    "backend": "cpu-camera",
+    "scene": "wire",
+    "spp": 64,
+    "choice": "strata",
+    "test_relative_rmse_ratio": 0.3678501685810088,
+    "pilot_wall_ms": 1576.5782000380568
+  }
+]

@@ -117,3 +117,5 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [GGX の一般粗さ、多重散乱補償、ランク4積分近似と適応精度](docs/rough.md)
 
 [GGX の可視法線、補償との混合、粗さによる選択の3実験](docs/proposals.md)
+
+[視線・粗さ・照明の選択、全画面誤差、画素内層化](docs/lighting.md)

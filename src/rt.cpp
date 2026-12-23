@@ -85,6 +85,22 @@ Vec visibleReflection(Vec n,Vec d,double a,Rng& rng) {
     return unit(d-h*(2*dot(d,h)));
 }
 
+static double lightingMix(const Scene& scene,Vec p,Vec d,Vec n,double a) {
+    double v=std::max(0.,-dot(d,n)), sum=0, aligned=0;
+    Vec r=d+n*(2*v);
+    for(int id:scene.lights) {
+        const auto& q=scene.primitives[id];
+        Vec to=q.p+(q.u+q.v)*.5-p;
+        double d2=std::max(1e-10,dot(to,to));
+        Vec l=to/std::sqrt(d2);
+        double omega=std::max(0.,-dot(cross(q.u,q.v),l))/d2;
+        double w=omega*std::max(0.,dot(n,l))*maxcomp(scene.materials[q.material].color);
+        sum+=w;
+        aligned+=w*std::clamp((dot(r,l)-.75)*4.,0.,1.)/(1+omega);
+    }
+    double score=.54-a+.15*(1-v)+.16*aligned/std::max(sum,1e-10);
+    return std::clamp(2.5*score,0.,.95);
+}
 static double ggxWeight(const Material& m,Vec n,Vec forward,Vec wi) {
     double v=std::max(0.,-dot(n,forward)), l=std::max(0.,dot(n,wi));
     Vec h=wi-forward;
@@ -220,10 +236,10 @@ void Scene::load(const std::string& path) {
                 if(suffix!=std::string::npos) {
                     std::string option=kind.substr(suffix+1);
                     kind.resize(suffix);
-                    if(kind.rfind("ggx",0)!=0 || (option!="v" && option!="mix" && option!="pick"))
+                    if(kind.rfind("ggx",0)!=0 || (option!="v" && option!="mix" && option!="pick" && option!="lit"))
                         throw std::runtime_error("invalid GGX proposal");
                     pick=option=="pick";
-                    m.visible=option=="v" ? 1 : .75;
+                    m.visible=option=="lit" ? -1 : option=="v" ? 1 : .75;
                 }
                 if(kind=="diffuse") m.kind=Kind::Diffuse;
                 else if(kind=="ggx1" || kind=="ggx" || kind=="ggxms" || kind=="ggxauto") m.kind=Kind::GGX;
@@ -638,7 +654,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             }
         }
         if(!hit) break;
-        const auto& prim=s.primitives[h.primitive]; const auto& m=s.materials[prim.material];
+        const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
         if(m.kind==Kind::Light) {
             if(dot(h.n,-ray.d)>0) {
                 double w=1;
@@ -654,6 +670,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
         const bool rough=m.kind==Kind::GGX;
+        if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;
         if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr);
         Vec wi; previous=h.p; previousDelta=!cosine;

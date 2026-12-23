@@ -9,7 +9,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--antithetic-camera] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
         return 2;
     }
     try {
@@ -18,10 +18,13 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        bool paired=false;
+        bool paired=false; int camera=0;
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
             if(a=="--antithetic-camera") paired=true;
+            else if(a=="--camera-iid") camera=1;
+            else if(a=="--camera-strata") camera=2;
+            else if(a=="--camera-pair") camera=3;
             else if(a=="--density-grid" && i+1<argc) grid=argv[++i];
             else if(a=="--grid-flat") flat=true;
             else if(a=="--grid-view") viewGrid=true;
@@ -86,9 +89,16 @@ int main(int argc,char** argv) {
             if(opt.shadowRoulette>0)
                 shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
             Vec sum{}; double boundBefore=stats.omittedBound;
-            double dx=0,dy=0;
+            double dx=0,dy=0; int side=int(std::sqrt(spp));
             for(int k=0;k<spp;++k) {
-                if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
+                if(camera) {
+                    rng=Rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
+                                 ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
+                    double u=rng.uniform(),v=rng.uniform();
+                    if(camera==3 && (k&1)) { dx=1-dx; dy=1-dy; }
+                    else if(camera==2 && side*side==spp) { dx=(k%side+u)/side; dy=(k/side+v)/side; }
+                    else { dx=u; dy=v; }
+                } else if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
                 else { dx=rng.uniform(); dy=rng.uniform(); }
                 Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
                 sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);

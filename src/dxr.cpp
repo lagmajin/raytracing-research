@@ -210,7 +210,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume) {
 }
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--camera-iid | --camera-strata | --camera-pair] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -220,7 +220,7 @@ int main(int argc,char** argv) {
         std::string sequence,policy;
         float tau=0;
         float budget=0,roulette=0;
-        double bound=0; bool eager=false, collect=true, wave=false;
+        unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
@@ -231,6 +231,9 @@ int main(int argc,char** argv) {
             else if(arg=="--direct-bound" && i+1<argc) bound=std::stod(argv[++i]);
             else if(arg=="--direct-budget" && i+1<argc) budget=std::stof(argv[++i]);
             else if(arg=="--shadow-roulette" && i+1<argc) roulette=std::stof(argv[++i]);
+            else if(arg=="--camera-iid") cameraFlags=128;
+            else if(arg=="--camera-strata") cameraFlags=128|256;
+            else if(arg=="--camera-pair") cameraFlags=128|512;
             else if(arg=="--eager-shadows") eager=true;
             else if(arg=="--no-stats") collect=false;
             else if(arg=="--sequence" && i+3<argc) {
@@ -372,6 +375,7 @@ int main(int argc,char** argv) {
             sortingMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         }
         const bool temporal=!sequence.empty();
+        if(temporal && cameraFlags) throw std::runtime_error("camera experiments require a single frame");
         if(temporal && (lights.size()!=4 || spp!=4 || bound!=0 || eager))
             throw std::runtime_error("Sequence needs four lights, 4 spp, no direct bound or eager mode");
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(lights);
@@ -543,7 +547,7 @@ int main(int argc,char** argv) {
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
         params.dimensions[2]=spp; params.dimensions[3]=depth;
         params.lens[0]=float(std::tan(scene.fov*pi/360)); params.lens[1]=float(scene.width)/scene.height; params.lens[2]=float(bound);
-        params.control[0]=seed; params.control[1]=rr; params.control[2]=(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
+        params.control[0]=seed; params.control[1]=rr; params.control[2]=cameraFlags|(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
         if(raygen) d.list->SetPipelineState1(state.Get());
         else d.list->SetPipelineState(pipeline.Get());
         if(budget>0) { params.control[2]|=64; params.lens[2]=budget; }
