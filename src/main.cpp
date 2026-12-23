@@ -14,7 +14,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--reciprocal] [--resident-bvh N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
         return 2;
     }
     try {
@@ -23,7 +23,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2,rounds=0; bool reciprocal=false,profilePack=false,cacheFaces=false;
+        int sphereMode=0,minLanes=2,rounds=0,repeats=0; bool reciprocal=false,profilePack=false,cacheFaces=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         for(int i=6;i<argc;++i) {
@@ -46,6 +46,10 @@ int main(int argc,char** argv) {
             else if(a=="--bvh8") eight=true;
             else if(a=="--avx2") eight=avx=true;
 #ifndef RT_REPLAY
+            else if(a=="--resident" && i+1<argc) {
+                repeats=std::stoi(argv[++i]);
+                if(repeats<1 || repeats>10000) throw std::runtime_error("expected 1..10000 repeats");
+            }
             else if(a=="--resident-bvh" && i+1<argc) {
                 rounds=std::stoi(argv[++i]);
                 if(rounds<1 || rounds>1000) throw std::runtime_error("expected 1..1000 rounds");
@@ -212,6 +216,18 @@ int main(int argc,char** argv) {
         }
         pass=Normal;
 #else
+        if(repeats && rounds) throw std::runtime_error("choose one resident measurement");
+        if(repeats) {
+            draw();
+            const auto reference=pixels;
+            for(int i=-1;i<repeats;i++) {
+                auto start=clock::now();
+                draw();
+                auto elapsed=ms(start,clock::now());
+                verify(reference);
+                if(i>=0) timings<<","<<elapsed;
+            }
+        }
         if(rounds) {
             if(!scene.avx || scene.compactNodes.empty() || sphereMode!=2 || minLanes!=3 ||
                opt.brute || opt.quantized || nearFirst)
@@ -266,6 +282,7 @@ int main(int argc,char** argv) {
             <<", \"replay_ms\": ["<<timings.str().substr(1)<<"]"
             <<", \"queries\": "<<queries.flags.size()<<", \"shapes\": "<<shapes.flags.size()
 #else
+            <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
 #endif
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)

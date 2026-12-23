@@ -153,3 +153,5 @@ PFM の隣に .pfm.json ができる。CPU は resident_bvh_ms の各組が [方
 GPU は resident_ms と baseline_ms が [描画 ms, 同期込み ms]、copy_wait_ms は [GPU コピー ms, CPU 待機 ms]。
 待機は描画と重なる。GPU 用の --probe は工程の診断専用で、出力を参照画像評価に使わない。
 密な球の再現は python tools/bench_resident_bvh.py、Mitsuba 3・DXR 照合は python tools/check_resident_bvh.py。
+
+[36光源での間接レイ・影レイ削減と分散削減](docs/light36.md)
