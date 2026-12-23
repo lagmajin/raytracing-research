@@ -316,6 +316,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     return result;
 }
 #include "mirror_history.hlsli"
+#include "../include/camera2d.h"
 #ifdef RT_SER
 [shader("raygeneration")]
 void RayGen() {
@@ -329,6 +330,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(control.z & 1024u) {
         float3 historyColor;
         if(reuseMirror(id.xy,historyColor)) {
+            storeHistory(pixel,historyColor);
             outputImage[pixel]=float4(historyColor,2);
             return;
         }
@@ -344,7 +346,14 @@ void main(uint3 id : SV_DispatchThreadID) {
             rng=hash(initial ^ hash(s+1));
             float2 u;
             u.x=random(rng); u.y=random(rng);
-            if((control.z & 512u) && (s & 1u)) jitter=1-jitter;
+            if((control.z & 16384u) && dimensions.z<=8388608u)
+                jitter=(float2(cameraSobol(s,0,initial),cameraSobol(s,1,initial))+.5)/8388608.;
+            else if((control.z & 12288u) && side<=64 && side*side==dimensions.z) {
+                uint sharedAxis=control.z & 8192u;
+                jitter=min((float2(cameraBin(s,side,0,sharedAxis,initial),
+                                   cameraBin(s,side,1,sharedAxis,initial))+u)/dimensions.z,.99999994);
+            }
+            else if((control.z & 512u) && (s & 1u)) jitter=1-jitter;
             else if((control.z & 256u) && side*side==dimensions.z)
                 jitter=(float2(s%side,s/side)+u)/side;
             else jitter=u;
@@ -382,6 +391,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             outputImage[index]=float4(old+bins[k],0);
         }
     }
+    storeHistory(pixel,sum/float(dimensions.z));
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(dimensions.z+temporal.z),1);
     if((control.z & 2u)!=0) {
         float pixelBound=omitted/float(dimensions.z);

@@ -43,7 +43,7 @@ def make(name):
     path.write_text("\n".join(lines)+"\n")
     return path
 
-if "--refs" in sys.argv:
+if __name__=="__main__" and "--refs" in sys.argv:
     for name in frames:
         ref=np.array(mi.render(mitsuba_scene(read_scene(make(name)),mi,5),spp=512,seed=743))
         write_pfm(root/(name+"-mi.pfm"),ref)
@@ -116,57 +116,58 @@ def edge_error(a,b):
 def err(a,b):
     return float(np.linalg.norm(a-b)/max(np.linalg.norm(b),1e-15))
 
-if "--pairs" in sys.argv:
+if __name__ == "__main__":
+    if "--pairs" in sys.argv:
+        rows=[]
+        for name in ["camera","target","enter","double","gloss"]:
+            old={"double":"double0","gloss":"gloss0"}.get(name,"base")
+            render(old,44,64,True,runs=3)[0].astype("<f4").tofile(root/"prev.raw")
+            for spp in ([16,64] if name=="camera" else [16]):
+                img,used,_,t=render(name,45,spp,True,4,2,old,51)
+                data=json.loads((root/"test.pfm.json").read_text())
+                full=np.array(data["baseline_ms"])
+                assert full.shape==t.shape
+                if spp==16:
+                    assert np.array_equal(img,read_pfm(root/f"{name}-rank2.pfm"))
+                print(name,spp, np.median(full,0), np.median(t,0), (t<full).sum(0),flush=True)
+                rows.append(dict(name=name,spp=spp,full=full.tolist(),reuse=t.tolist()))
+        (root/"pairs.json").write_text(json.dumps(rows,indent=2)+"\n")
+        sys.exit()
+
     rows=[]
-    for name in ["camera","target","enter","double","gloss"]:
-        old={"double":"double0","gloss":"gloss0"}.get(name,"base")
-        render(old,44,64,True,runs=3)[0].astype("<f4").tofile(root/"prev.raw")
-        for spp in ([16,64] if name=="camera" else [16]):
-            img,used,_,t=render(name,45,spp,True,4,2,old,51)
-            data=json.loads((root/"test.pfm.json").read_text())
-            full=np.array(data["baseline_ms"])
-            assert full.shape==t.shape
-            if spp==16:
-                assert np.array_equal(img,read_pfm(root/f"{name}-rank2.pfm"))
-            print(name,spp, np.median(full,0), np.median(t,0), (t<full).sum(0),flush=True)
-            rows.append(dict(name=name,spp=spp,full=full.tolist(),reuse=t.tolist()))
-    (root/"pairs.json").write_text(json.dumps(rows,indent=2)+"\n")
-    sys.exit()
+    rng=random.Random(643)
+    for case,name,old in [("still","base","base"),("camera","camera","base"),("target","target","base"),
+                          ("enter","enter","base"),("exit","base","enter"),
+                          ("gloss","gloss","gloss0"),("double","double","double0")]:
+        prev=render(old,44,64,True,runs=3)[0]
+        prev.astype("<f4").tofile(root/"prev.raw")
+        prevRef=read_pfm(root/(old+"-mi.pfm"))
+        ref=read_pfm(root/(name+"-mi.pfm"))
+        ball,cube=masks(name)
+        region=ball|cube
+        if case in ("enter","exit"):
+            print("blocker moves",case)
 
-rows=[]
-rng=random.Random(643)
-for case,name,old in [("still","base","base"),("camera","camera","base"),("target","target","base"),
-                      ("enter","enter","base"),("exit","base","enter"),
-                      ("gloss","gloss","gloss0"),("double","double","double0")]:
-    prev=render(old,44,64,True,runs=3)[0]
-    prev.astype("<f4").tofile(root/"prev.raw")
-    prevRef=read_pfm(root/(old+"-mi.pfm"))
-    ref=read_pfm(root/(name+"-mi.pfm"))
-    ball,cube=masks(name)
-    region=ball|cube
-    if case in ("enter","exit"):
-        print("blocker moves",case)
-
-    options=[("iid",False,0,3),("full",True,0,3),("surface",True,1,3),
-             ("target3d",True,2,3),("shape",True,3,3),("rank2",True,3,2),("rank2_iid",False,3,2)]
-    if N!=96:
-        options=[(key,st,4 if key.startswith("rank2") else m,c) for key,st,m,c in options]
-        options.append(("guard",True,4,3))
-    rng.shuffle(options)
-    results={k:render(name,45,16,strata,m,c,old) for k,strata,m,c in options}
-    for key,strata,m,c in options:
-        img,used,rays,t=results[key]
-        base,_,total,_=results["full" if strata else "iid"]
-        assert np.isfinite(img).all() and np.array_equal(img[~used],base[~used])
-        if name=="gloss": assert not used.any()
-        if key=="rank2": assert np.allclose(img,results["guard" if N!=96 else "shape"][0],atol=2e-5)
-        write_pfm(root/f"{case}-{key}.pfm",img)
-        rows.append(dict(case=case,method=key,full=err(img,ref),mirror=err(img[region],ref[region]),
-            vs_full=err(img,base),edge_px=edge_error(img,ref),
-            temporal_rmse=float(np.sqrt(np.mean(((img-prev)-(ref-prevRef))**2))),
-            accepted=int(used.sum()),sphere=int((ball&used).sum()),cube=int((cube&used).sum()),
-            region=int(region.sum()),history_bytes=N*N*c*4 if m else 0,
-            bounces=rays,base_bounces=total,median=np.median(t,axis=0).tolist(),
-            p95=np.percentile(t,95,axis=0).tolist(),samples=t.tolist()))
-    print(case,[(x["method"],x["accepted"],round(x["full"],4)) for x in rows[-7:]],flush=True)
-    (root/("pilot.json" if N==96 else "results.json")).write_text(json.dumps(rows,indent=2)+"\n")
+        options=[("iid",False,0,3),("full",True,0,3),("surface",True,1,3),
+                 ("target3d",True,2,3),("shape",True,3,3),("rank2",True,3,2),("rank2_iid",False,3,2)]
+        if N!=96:
+            options=[(key,st,4 if key.startswith("rank2") else m,c) for key,st,m,c in options]
+            options.append(("guard",True,4,3))
+        rng.shuffle(options)
+        results={k:render(name,45,16,strata,m,c,old) for k,strata,m,c in options}
+        for key,strata,m,c in options:
+            img,used,rays,t=results[key]
+            base,_,total,_=results["full" if strata else "iid"]
+            assert np.isfinite(img).all() and np.array_equal(img[~used],base[~used])
+            if name=="gloss": assert not used.any()
+            if key=="rank2": assert np.allclose(img,results["guard" if N!=96 else "shape"][0],atol=2e-5)
+            write_pfm(root/f"{case}-{key}.pfm",img)
+            rows.append(dict(case=case,method=key,full=err(img,ref),mirror=err(img[region],ref[region]),
+                vs_full=err(img,base),edge_px=edge_error(img,ref),
+                temporal_rmse=float(np.sqrt(np.mean(((img-prev)-(ref-prevRef))**2))),
+                accepted=int(used.sum()),sphere=int((ball&used).sum()),cube=int((cube&used).sum()),
+                region=int(region.sum()),history_bytes=N*N*c*4 if m else 0,
+                bounces=rays,base_bounces=total,median=np.median(t,axis=0).tolist(),
+                p95=np.percentile(t,95,axis=0).tolist(),samples=t.tolist()))
+        print(case,[(x["method"],x["accepted"],round(x["full"],4)) for x in rows[-7:]],flush=True)
+        (root/("pilot.json" if N==96 else "results.json")).write_text(json.dumps(rows,indent=2)+"\n")

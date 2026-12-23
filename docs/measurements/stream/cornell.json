@@ -1,0 +1,254 @@
+[
+  {
+    "exe": "rt_render",
+    "method": "iid",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.0972914336231916
+  },
+  {
+    "exe": "rt_render",
+    "method": "iid",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.09155689858168686
+  },
+  {
+    "exe": "rt_render",
+    "method": "iid",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.09263973530875136
+  },
+  {
+    "exe": "rt_render",
+    "method": "pair",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.0598277273011718
+  },
+  {
+    "exe": "rt_render",
+    "method": "pair",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.05066229602734038
+  },
+  {
+    "exe": "rt_render",
+    "method": "pair",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.05411704115245262
+  },
+  {
+    "exe": "rt_render",
+    "method": "strata",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.050065095815821574
+  },
+  {
+    "exe": "rt_render",
+    "method": "strata",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.04541016706993553
+  },
+  {
+    "exe": "rt_render",
+    "method": "strata",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.04592847983871136
+  },
+  {
+    "exe": "rt_render",
+    "method": "mj",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.03140923465458736
+  },
+  {
+    "exe": "rt_render",
+    "method": "mj",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.03391904417778804
+  },
+  {
+    "exe": "rt_render",
+    "method": "mj",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.0320850556115335
+  },
+  {
+    "exe": "rt_render",
+    "method": "cmj",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.03279545937923043
+  },
+  {
+    "exe": "rt_render",
+    "method": "cmj",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.034362895178328585
+  },
+  {
+    "exe": "rt_render",
+    "method": "cmj",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.03543578710350779
+  },
+  {
+    "exe": "rt_render",
+    "method": "sobol",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.03578340422065998
+  },
+  {
+    "exe": "rt_render",
+    "method": "sobol",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.03542201801217279
+  },
+  {
+    "exe": "rt_render",
+    "method": "sobol",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.03337148490772049
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "iid",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.09035246503267284
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "iid",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.10182956318644609
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "iid",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.09327390591772296
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "pair",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.05470568869244629
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "pair",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.0496206313364492
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "pair",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.05095615484801525
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "strata",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.04423633191646988
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "strata",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.04371011960021087
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "strata",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.03401929534792454
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "mj",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.03178256141208957
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "mj",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.03425973678882207
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "mj",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.029758858941826092
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "cmj",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.03396608792669321
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "cmj",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.03025492307974121
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "cmj",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.03142565530450629
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "sobol",
+    "spp": 16,
+    "seed": 91,
+    "full": 0.03590199857054501
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "sobol",
+    "spp": 16,
+    "seed": 169,
+    "full": 0.03589807665449422
+  },
+  {
+    "exe": "rt_dxr",
+    "method": "sobol",
+    "spp": 16,
+    "seed": 313,
+    "full": 0.03332705251733149
+  }
+]

@@ -5,6 +5,7 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include "rt.hpp"
+#include "camera2d.h"
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -211,9 +212,10 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume) {
     if(!f) throw std::runtime_error("Cannot read shader");
     return bytes;
 }
+#include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--resident N] [--paired-resident] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--camera-iid | --camera-strata | --camera-pair] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--paired-resident] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -221,6 +223,7 @@ int main(int argc,char** argv) {
         double viewEmpty=-1;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
+        std::string trajectory; unsigned slots=1; int recursive=0;
         int measures=0; bool pairedResident=false;
         unsigned mode=0,channels=3;
         float motion[3]{};
@@ -238,6 +241,9 @@ int main(int argc,char** argv) {
             else if(arg=="--direct-bound" && i+1<argc) bound=std::stod(argv[++i]);
             else if(arg=="--direct-budget" && i+1<argc) budget=std::stof(argv[++i]);
             else if(arg=="--shadow-roulette" && i+1<argc) roulette=std::stof(argv[++i]);
+            else if(arg=="--stream" && i+3<argc) {
+                trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
+            }
             else if(arg=="--paired-resident") pairedResident=true;
             else if(arg=="--resident" && i+1<argc) {
                 measures=std::stoi(argv[++i]);
@@ -247,6 +253,9 @@ int main(int argc,char** argv) {
                 for(float& x:motion) x=std::stof(argv[++i]);
                 if(mode<1 || mode>4 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
             }
+            else if(arg=="--camera-mj") cameraFlags=128|4096;
+            else if(arg=="--camera-cmj") cameraFlags=128|8192;
+            else if(arg=="--camera-sobol") cameraFlags=128|16384;
             else if(arg=="--camera-iid") cameraFlags=128;
             else if(arg=="--camera-strata") cameraFlags=128|256;
             else if(arg=="--camera-pair") cameraFlags=128|512;
@@ -394,7 +403,10 @@ int main(int argc,char** argv) {
         if(temporal && cameraFlags) throw std::runtime_error("camera experiments require a single frame");
         if(temporal && (lights.size()!=4 || spp!=4 || bound!=0 || eager))
             throw std::runtime_error("Sequence needs four lights, 4 spp, no direct bound or eager mode");
-        if((measures || mode) && (temporal || raygen || med.enabled || clustered || ptlas || move))
+        if(!trajectory.empty() && (mode || measures || side!=1 || recursive<0 || recursive>1 ||
+               (recursive && (spheres.size()!=1 || depth<2))))
+            throw std::runtime_error("Invalid stream configuration");
+        if((!trajectory.empty() || measures || mode) && (temporal || raygen || med.enabled || clustered || ptlas || move))
             throw std::runtime_error("Resident benchmark requires static inline DXR");
         if(pairedResident && (!mode || measures%2==0))
             throw std::runtime_error("Paired history requires an odd resident count");
@@ -670,6 +682,10 @@ int main(int argc,char** argv) {
         d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyResource(counterRead.Get(),counter.Get());
         d.submit();
         UINT64 frequency=0; check(d.queue->GetTimestampFrequency(&frequency),"GetTimestampFrequency");
+        if(!trajectory.empty()) {
+            streamFrames(d,pipeline.Get(),rootSig.Get(),inputs,params,trajectory,argv[2],slots,recursive!=0,instances,ti,frequency);
+            return 0;
+        }
         void* ptr=nullptr; D3D12_RANGE tickRange{0,16};
         check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
@@ -759,8 +775,7 @@ int main(int argc,char** argv) {
         std::ofstream stats(std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
-             <<", \"camera_sampler\": \"" <<((cameraFlags&256u) ? (int(std::sqrt(spp))*int(std::sqrt(spp))==spp ? "strata":"iid") :
-                 temporal || (cameraFlags&512u) ? "pair" : cameraFlags ? "iid" : "legacy")<<"\""
+             <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
              <<", \"span\": "<<span<<", \"ggx_fits\": ["<<fits.str()<<"]"<<", \"sorted\": "<<(morton?"true":"false")
              <<", \"morton_ms\": "<<sortingMs

@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "camera2d.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -9,7 +10,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
         return 2;
     }
     try {
@@ -25,6 +26,9 @@ int main(int argc,char** argv) {
             else if(a=="--camera-iid") camera=1;
             else if(a=="--camera-strata") camera=2;
             else if(a=="--camera-pair") camera=3;
+            else if(a=="--camera-mj") camera=4;
+            else if(a=="--camera-cmj") camera=5;
+            else if(a=="--camera-sobol") camera=6;
             else if(a=="--density-grid" && i+1<argc) grid=argv[++i];
             else if(a=="--grid-flat") flat=true;
             else if(a=="--grid-view") viewGrid=true;
@@ -95,7 +99,14 @@ int main(int argc,char** argv) {
                     rng=Rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
                                  ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
                     double u=rng.uniform(),v=rng.uniform();
-                    if(camera==3 && (k&1)) { dx=1-dx; dy=1-dy; }
+                    uint32_t key=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(seed)));
+                    if(camera==6 && spp<=8388608) {
+                        dx=(camera2d::cameraSobol(k,0,key)+.5)/8388608.;
+                        dy=(camera2d::cameraSobol(k,1,key)+.5)/8388608.;
+                    } else if((camera==4 || camera==5) && side<=64 && side*side==spp) {
+                        dx=(camera2d::cameraBin(k,side,0,camera==5,key)+u)/spp;
+                        dy=(camera2d::cameraBin(k,side,1,camera==5,key)+v)/spp;
+                    } else if(camera==3 && (k&1)) { dx=1-dx; dy=1-dy; }
                     else if(camera==2 && side*side==spp) { dx=(k%side+u)/side; dy=(k/side+v)/side; }
                     else { dx=u; dy=v; }
                 } else if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
@@ -118,8 +129,8 @@ int main(int argc,char** argv) {
             <<", \"grid_cells\": "<<stats.gridCells<<", \"grid_jumps\": "<<stats.gridJumps
             <<", \"antithetic_camera\": "<<(paired?"true":"false")
             <<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
-             <<", \"camera_sampler\": \"" <<(camera==2 ? (int(std::sqrt(spp))*int(std::sqrt(spp))==spp ? "strata":"iid") :
-                 camera==3 || paired ? "pair" : camera ? "iid" : "legacy")<<"\""
+             <<", \"camera_sampler\": \"" <<cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
+                          camera==3 || paired?512:camera?128:0,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")

@@ -1,5 +1,10 @@
 // Aligned pinhole benchmark only. Historical RGB is appended to the light-index SRV.
 float3 oldColor(uint idx) {
+    if(control.z & 2048u) {
+        uint j=2*((1-groups.z)*dimensions.x*dimensions.y+idx);
+        float2 rg=asfloat(uint2(counters[j],counters[j+1]));
+        return float3(rg,.5*(rg.x+rg.y));
+    }
     uint i=control.w+idx*groups.y;
     float r=asfloat(lights[i]),g=asfloat(lights[i+1]);
     return float3(r,g,groups.y==2 ? .5*(r+g) : asfloat(lights[i+2]));
@@ -31,6 +36,7 @@ bool reuseMirror(uint2 xy,out float3 color) {
     if(groups.x>=3) {
         if(sphere) {
             Sphere s=spheres[0];
+            if(control.z & 2048u) s.p.x+=intensity.w;
             [unroll] for(int j=0;j<8;j++)
                 prev=s.p+s.radius*normalize(normalize(oldEye-prev)+normalize(target-prev));
             float3 normal=normalize(prev-s.p);
@@ -70,4 +76,12 @@ bool reuseMirror(uint2 xy,out float3 color) {
     }
     return all(abs(oldColor(k-1)-color)<.02) && all(abs(oldColor(k+1)-color)<.02)
         && all(abs(oldColor(k-dimensions.x)-color)<.02) && all(abs(oldColor(k+dimensions.x)-color)<.02);
+}
+
+void storeHistory(uint pixel,float3 rgb) {
+    if(control.z & 2048u) {
+        uint i=2*(groups.z*dimensions.x*dimensions.y+pixel);
+        counters[i]=asuint(rgb.r);
+        counters[i+1]=asuint(rgb.g);
+    }
 }

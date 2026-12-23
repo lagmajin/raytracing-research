@@ -1,10 +1,45 @@
 #include "rt.hpp"
+#include "camera2d.h"
 #include <iostream>
 #include <stdexcept>
 using namespace rt;
 static void check(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
 int main(int argc,char** argv) {
     try {
+        // MJ/CMJ keep one point per square and per projected fine bin.
+        for(unsigned side:{1u,2u,4u,6u,8u,64u}) for(unsigned mode:{0u,1u}) {
+            for(unsigned seed=0;seed<8;seed++) for(unsigned axis:{0u,1u}) {
+                std::vector<bool> used(side*side);
+                for(unsigned i=0;i<side*side;++i) {
+                    auto j=camera2d::cameraBin(i,side,axis,mode,seed);
+                    check(j<used.size() && !used[j],"duplicate MJ bin");
+                    check(j/side==(axis?i/side:i%side),"wrong MJ cell");
+                    used[j]=true;
+                }
+            }
+        }
+        for(unsigned axis:{0u,1u}) {
+            double mean=0;
+            for(unsigned seed=0;seed<1024;++seed) {
+                bool used[64]={};
+                for(unsigned i=0;i<64;++i) {
+                    auto v=camera2d::cameraSobol(i,axis,seed);
+                    check(v<(1u<<23) && !used[v>>17],"Sobol projection");
+                    used[v>>17]=true;
+                    mean+=(v+.5)/8388608.;
+                }
+            }
+            check(std::abs(mean/(64*1024)-.5)<.0001,"Sobol mean");
+        }
+        for(unsigned xBits=0;xBits<=6;++xBits) {
+            bool used[64]={};
+            for(unsigned i=0;i<64;++i) {
+                auto x=camera2d::cameraSobol(i,0,91)>>(23-xBits);
+                auto y=camera2d::cameraSobol(i,1,91)>>(17+xBits);
+                check(!used[(y<<xBits)+x],"Sobol elementary rectangle");
+                used[(y<<xBits)+x]=true;
+            }
+        }
         if(argc>1) {
             Scene sample;
             sample.load(argv[1]);
