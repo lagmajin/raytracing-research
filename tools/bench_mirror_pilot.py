@@ -29,6 +29,7 @@ def check(exe):
 if __name__=="__main__":
     ap=argparse.ArgumentParser()
     ap.add_argument("--exe",default="build/rt_dxr")
+    ap.add_argument("--four",action="store_true")
     ap.add_argument("--shear",action="store_true")
     ap.add_argument("--lattice",action="store_true")
     ap.add_argument("--check",action="store_true")
@@ -36,6 +37,9 @@ if __name__=="__main__":
     args=ap.parse_args()
     if args.check:
         check(args.exe)
+    elif args.four:
+        configs=[(m,0,0,16) for m in (0,21,29,31)]
+        bench(args.exe,configs,range(101200,101200+args.seeds*32,32),"four")
     elif args.shear:
         configs=[(m,0,0,16) for m in (0,21,23,27,28,29,30)]
         bench(args.exe,configs,range(97800,97800+args.seeds*32,32),"shear")

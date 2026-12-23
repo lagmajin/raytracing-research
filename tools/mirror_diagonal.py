@@ -46,14 +46,14 @@ def check(sign):
         rows.append(row)
     return rows
 
-def compare(exe,trials,sign):
+def compare(exe,trials,sign,four):
     path=scene(sign)
     raw=folder/"diag.raw"
     ref=np.stack([truth(sign,t) for t in offsets])[:,5:-5,5:-5]
     rows=[]
     for seed in range(94400,94400+trials*32,32):
         target=None
-        for mode in (0,20,21,26,27,28,29,30):
+        for mode in ((0,29,31) if four else (0,20,21,26,27,28,29,30)):
             subprocess.run([exe,path,raw,"16",str(seed),"5","--camera-strata",
                             "--stream",poses,"3",str(mode)],check=True)
             a=np.fromfile(raw,"<f4").reshape(-1,N,N,4)[:,5:-5,5:-5]
@@ -74,11 +74,12 @@ def compare(exe,trials,sign):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--exe",default="build/rt_dxr")
+    p.add_argument("--four",action="store_true")
     p.add_argument("--refs",action="store_true")
     p.add_argument("--seeds",type=int,default=8)
     args=p.parse_args()
     rows=[]
     for sign in (-1,1):
-        rows.extend(check(sign) if args.refs else compare(args.exe,args.seeds,sign))
-    name="diagonal-refs" if args.refs else "diagonal"
+        rows.extend(check(sign) if args.refs else compare(args.exe,args.seeds,sign,args.four))
+    name="diagonal-refs" if args.refs else ("diagonal-four" if args.four else "diagonal")
     (folder/(name+".json")).write_text(json.dumps(rows,indent=1,allow_nan=False)+"\n")

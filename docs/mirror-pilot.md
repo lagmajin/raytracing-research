@@ -114,3 +114,20 @@ python tools/mirror_diagonal.py --seeds 8
 python tools/mirror_strips.py --shear --seeds 8
 python tools/bench_mirror_pilot.py --shear --seeds 20
 ~~~
+
+### 4点で斜めの隙間を埋める
+
+[通常鏡面の再測定・20系列](measurements/mirror-filter/shear.json) では一律16が484 μs、27が367 μs、28が370 μs、29が385 μs、30が370 μs。MSE×10⁴は順に0.55883、0.55883、0.55883、0.55930、0.55915。各方式の平均誤差がほとんど同じでも、前節の斜線の結果は大きく違う。
+
+方式31では29の2点に、画素内の横位置だけ10/32ずらして1で折り返した2点を追加。シフト量を0から30まで2刻みに調べ、2方向の対角の最大隙間を最小化し、残りの傾き2と1/2の最大隙間で絞った。法線順の G は [2,2,8,8,14,14,14,14] から [2,2,4,4,10,6,6,8] に減った。軸と対角の両方で線の検出を狙った試作で、最適性は主張しない。
+
+[同じ斜線での再測定](measurements/mirror-strips/diagonal-four.json)。斜線を見てから決めた配置なので独立シーンでの追試は必要。2方向それぞれ24位置×8系列で評価領域のR成分が一律16と完全一致した。全て白黒の場面である。位置当たりの集計ではなく24位置を合計した正の被覆率を持つ105,135画素時点のうち、判定で再計算を省いた個数は各方向で12,369から0へ減った。消失位置は各方向3から0。光量比は1.00074と0.99937。解析値とは16標本由来の誤差が残る。
+
+~~~powershell
+python tools/mirror_diagonal.py --four --seeds 8
+$env:MIRROR_SIZE=448
+python tools/bench_mirror_pilot.py --four --seeds 16
+python tools/mirror_report.py
+~~~
+
+最後のコマンドは計測済みJSONから out/reflection/mirror-report.html を生成する。既存の描画結果やGPUは不要。

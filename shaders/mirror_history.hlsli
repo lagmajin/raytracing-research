@@ -100,7 +100,7 @@ bool reuseMirror(uint2 xy,out float3 color,out float risk,out float2 pixelPositi
         && all(abs(oldColor(k-dimensions.x)-color)<.02) && all(abs(oldColor(k+dimensions.x)-color)<.02);
 }
 
-// Modes 19..30 have no temporal dependency. All four words are
+// Modes 19..31 have no temporal dependency. All four words are
 // private to the pilot until an intervening UAV barrier.
 // 3x3 offsets dx+3dy enumerate -4..4 and cover every residue mod 8.
 // This gives phase coverage for long axis-aligned lines, not arbitrary edges.
@@ -114,6 +114,11 @@ float2 pilotOffset(uint2 xy,uint sampleId) {
     // Two probes per bin give sixteen distinct phases over eight rows.
     // Shear only y. The determinant is -7, invertible modulo eight.
     if(groups.x==28) cell.y=(3*xy.x+2*xy.y)&7;
+    if(groups.x==31) {
+        uint2 base=4*(uint2(xy.y,xy.y-xy.x)&7);
+        uint2 shift=uint2(sampleId>=2 ? 10u : 0u,0u);
+        return float2((base+shift+1+2*(sampleId&1))&31)/32.;
+    }
     if(groups.x==29) cell=uint2(xy.y,xy.y-xy.x)&7;
     if(groups.x==30) cell=uint2(xy.y,0u-xy.x)&7;
     if(groups.x>=27) return (float2(cell)+.25+.5*sampleId)*.125;
@@ -152,7 +157,7 @@ bool flatPilot(uint2 xy,uint k,float3 c) {
     }
     if(groups.x>=27 && flat) {
         if(any(xy<4) || any(xy+4>=dimensions.xy)) return false;
-        if(groups.x==29) {
+        if(groups.x==29 || groups.x==31) {
             [loop] for(int y=-4;y<=4;y++)
                 [loop] for(int x=-4;x<=4;x++)
                     if(!samePilot(k+y*w+x,c)) return false;
