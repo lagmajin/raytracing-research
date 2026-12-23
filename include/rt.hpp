@@ -45,6 +45,7 @@ struct Primitive {
 struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
 struct Stats {
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
+    uint64_t gridCells=0,gridJumps=0;
     uint64_t mediumSegments=0, mediumScatters=0;
     uint64_t boundedSkipped=0;
     uint64_t budgetSkipped=0;
@@ -61,7 +62,12 @@ struct Medium {
     Vec lo,hi;
     double extinction() const { return absorption+scattering; }
     bool segment(const Ray& ray,double limit,double& enter,double& exit) const;
-    double transmittance(const Ray& ray,double limit) const;
+    std::vector<float> density; // 33^3 nodes, x fastest
+    std::array<std::vector<unsigned char>,6> occupied;
+    void buildGrid(bool hierarchy);
+    // Integrate density over [a,b]; on reaching target return absolute ray t via event.
+    double integrate(const Ray& ray,double a,double b,double target,double& event,Stats* stats=nullptr) const;
+    double transmittance(const Ray& ray,double limit,Stats* stats=nullptr) const;
 };
 struct Node { Box box; int left=-1,right=-1,begin=0,end=0; };
 struct QuantizedNode {

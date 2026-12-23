@@ -1,0 +1,300 @@
+{
+  "dxr2_supported": true,
+  "capabilities": "Agility preview SDK=722\nEnableExperimentalFeatures=0x0\nadapter=NVIDIA GeForce RTX 4070 Ti\nCreateDevice=0x0\nOptions5=0x0\nraytracing_tier=1.2\nDevice16=0x0\nOptionsRaytracing2=0x0\nclusters_and_ptlas=1 compressed1_preferred=0\ndxr2_supported=1",
+  "scenes": {
+    "cornell": {
+      "classic": {
+        "backend": "DXR 1.1 inline",
+        "adapter": "NVIDIA GeForce RTX 4070 Ti",
+        "spp": 256,
+        "seed": 42,
+        "max_depth": 8,
+        "sequence_repeats": 1,
+        "ranks": [
+          0
+        ],
+        "prior_paths": [
+          0
+        ],
+        "history_reserved_bytes": 0,
+        "rr_depth": 0,
+        "gpu_dispatch_ms": 7.499776,
+        "gpu_as_build_ms": 0.1792,
+        "cluster_count": 0,
+        "clas_alloc_bytes": 0,
+        "cluster_blas_alloc_bytes": 0,
+        "cluster_scratch_alloc_bytes": 0,
+        "direct_budget": 0,
+        "shadow_roulette": 0,
+        "direct_bound": 0,
+        "eager_shadows": false,
+        "stats_enabled": true,
+        "wave_stats": false,
+        "shadow_rays": 3071851,
+        "zero_skipped": 1041351,
+        "bounded_skipped": 0,
+        "bounce_rays": 4113202,
+        "max_pixel_omitted_bound": 0
+      },
+      "selected": {
+        "backend": "DXR 2.0 clustered",
+        "adapter": "NVIDIA GeForce RTX 4070 Ti",
+        "spp": 256,
+        "seed": 42,
+        "max_depth": 8,
+        "sequence_repeats": 1,
+        "ranks": [
+          0
+        ],
+        "prior_paths": [
+          0
+        ],
+        "history_reserved_bytes": 0,
+        "rr_depth": 0,
+        "gpu_dispatch_ms": 7.525376,
+        "gpu_as_build_ms": 0.167936,
+        "cluster_count": 1,
+        "clas_alloc_bytes": 768,
+        "cluster_blas_alloc_bytes": 1024,
+        "cluster_scratch_alloc_bytes": 1280,
+        "direct_budget": 0,
+        "shadow_roulette": 0,
+        "direct_bound": 0,
+        "eager_shadows": false,
+        "stats_enabled": true,
+        "wave_stats": false,
+        "shadow_rays": 3071851,
+        "zero_skipped": 1041351,
+        "bounded_skipped": 0,
+        "bounce_rays": 4113202,
+        "max_pixel_omitted_bound": 0
+      },
+      "image_difference": {
+        "mse": 2.0491434294865835e-17,
+        "rmse": 4.526746546347148e-09,
+        "relative_rmse": 3.172785432782212e-09,
+        "mean_rgb_error": [
+          -5.894662535865791e-11,
+          2.6489033189136535e-11,
+          -5.229594535194337e-12
+        ]
+      },
+      "classic_vs_mitsuba": {
+        "mse": 0.0016713590178768143,
+        "rmse": 0.04088225798407928,
+        "relative_rmse": 0.02864790598570495,
+        "mean_rgb_error": [
+          4.596437699433409e-05,
+          0.00011535541949569961,
+          9.922440267473576e-05
+        ]
+      },
+      "selected_vs_mitsuba": {
+        "mse": 0.0016713590175528297,
+        "rmse": 0.040882257980116875,
+        "relative_rmse": 0.028647905982928323,
+        "mean_rgb_error": [
+          4.596431804770873e-05,
+          0.0001153554459847328,
+          9.922439744514122e-05
+        ]
+      }
+    },
+    "specular": {
+      "classic": {
+        "backend": "DXR 1.1 inline",
+        "adapter": "NVIDIA GeForce RTX 4070 Ti",
+        "spp": 256,
+        "seed": 42,
+        "max_depth": 8,
+        "sequence_repeats": 1,
+        "ranks": [
+          0
+        ],
+        "prior_paths": [
+          0
+        ],
+        "history_reserved_bytes": 0,
+        "rr_depth": 0,
+        "gpu_dispatch_ms": 7.849984,
+        "gpu_as_build_ms": 0.176128,
+        "cluster_count": 0,
+        "clas_alloc_bytes": 0,
+        "cluster_blas_alloc_bytes": 0,
+        "cluster_scratch_alloc_bytes": 0,
+        "direct_budget": 0,
+        "shadow_roulette": 0,
+        "direct_bound": 0,
+        "eager_shadows": false,
+        "stats_enabled": true,
+        "wave_stats": false,
+        "shadow_rays": 2786108,
+        "zero_skipped": 626134,
+        "bounded_skipped": 0,
+        "bounce_rays": 4536815,
+        "max_pixel_omitted_bound": 0
+      },
+      "selected": {
+        "backend": "DXR 2.0 clustered",
+        "adapter": "NVIDIA GeForce RTX 4070 Ti",
+        "spp": 256,
+        "seed": 42,
+        "max_depth": 8,
+        "sequence_repeats": 1,
+        "ranks": [
+          0
+        ],
+        "prior_paths": [
+          0
+        ],
+        "history_reserved_bytes": 0,
+        "rr_depth": 0,
+        "gpu_dispatch_ms": 7.729152,
+        "gpu_as_build_ms": 0.157696,
+        "cluster_count": 1,
+        "clas_alloc_bytes": 768,
+        "cluster_blas_alloc_bytes": 1024,
+        "cluster_scratch_alloc_bytes": 1280,
+        "direct_budget": 0,
+        "shadow_roulette": 0,
+        "direct_bound": 0,
+        "eager_shadows": false,
+        "stats_enabled": true,
+        "wave_stats": false,
+        "shadow_rays": 2786108,
+        "zero_skipped": 626134,
+        "bounded_skipped": 0,
+        "bounce_rays": 4536815,
+        "max_pixel_omitted_bound": 0
+      },
+      "image_difference": {
+        "mse": 6.4089336232417875e-18,
+        "rmse": 2.531587174726912e-09,
+        "relative_rmse": 1.7345939457340878e-09,
+        "mean_rgb_error": [
+          8.185452315956354e-11,
+          1.7280399333685637e-11,
+          6.59383658785373e-11
+        ]
+      },
+      "classic_vs_mitsuba": {
+        "mse": 0.0023969138669701086,
+        "rmse": 0.048958287010169264,
+        "relative_rmse": 0.03348472406862554,
+        "mean_rgb_error": [
+          -0.00046595815757211057,
+          -0.00015682259844140845,
+          -0.0002913559734114557
+        ]
+      },
+      "selected_vs_mitsuba": {
+        "mse": 0.002396913869271375,
+        "rmse": 0.04895828703367158,
+        "relative_rmse": 0.03348472408469981,
+        "mean_rgb_error": [
+          -0.0004659580757175874,
+          -0.0001568225811610091,
+          -0.0002913559074730898
+        ]
+      }
+    },
+    "triangles": {
+      "classic": {
+        "backend": "DXR 1.1 inline",
+        "adapter": "NVIDIA GeForce RTX 4070 Ti",
+        "spp": 256,
+        "seed": 42,
+        "max_depth": 8,
+        "sequence_repeats": 1,
+        "ranks": [
+          0
+        ],
+        "prior_paths": [
+          0
+        ],
+        "history_reserved_bytes": 0,
+        "rr_depth": 0,
+        "gpu_dispatch_ms": 2.968576,
+        "gpu_as_build_ms": 0.134144,
+        "cluster_count": 0,
+        "clas_alloc_bytes": 0,
+        "cluster_blas_alloc_bytes": 0,
+        "cluster_scratch_alloc_bytes": 0,
+        "direct_budget": 0,
+        "shadow_roulette": 0,
+        "direct_bound": 0,
+        "eager_shadows": false,
+        "stats_enabled": true,
+        "wave_stats": false,
+        "shadow_rays": 579075,
+        "zero_skipped": 119205,
+        "bounded_skipped": 0,
+        "bounce_rays": 698280,
+        "max_pixel_omitted_bound": 0
+      },
+      "selected": {
+        "backend": "DXR 2.0 clustered",
+        "adapter": "NVIDIA GeForce RTX 4070 Ti",
+        "spp": 256,
+        "seed": 42,
+        "max_depth": 8,
+        "sequence_repeats": 1,
+        "ranks": [
+          0
+        ],
+        "prior_paths": [
+          0
+        ],
+        "history_reserved_bytes": 0,
+        "rr_depth": 0,
+        "gpu_dispatch_ms": 2.742272,
+        "gpu_as_build_ms": 0.121856,
+        "cluster_count": 1,
+        "clas_alloc_bytes": 768,
+        "cluster_blas_alloc_bytes": 1024,
+        "cluster_scratch_alloc_bytes": 1280,
+        "direct_budget": 0,
+        "shadow_roulette": 0,
+        "direct_bound": 0,
+        "eager_shadows": false,
+        "stats_enabled": true,
+        "wave_stats": false,
+        "shadow_rays": 579075,
+        "zero_skipped": 119205,
+        "bounded_skipped": 0,
+        "bounce_rays": 698280,
+        "max_pixel_omitted_bound": 0
+      },
+      "image_difference": {
+        "mse": 8.331980757824801e-19,
+        "rmse": 9.127968425572472e-10,
+        "relative_rmse": 3.960987926205454e-09,
+        "mean_rgb_error": [
+          2.1827872842550278e-11,
+          2.319211489520967e-11,
+          2.9103830456733704e-11
+        ]
+      },
+      "classic_vs_mitsuba": {
+        "mse": 5.577480027794634e-05,
+        "rmse": 0.007468252826327342,
+        "relative_rmse": 0.032427971267227886,
+        "mean_rgb_error": [
+          0.0001878222239781735,
+          2.210889142517658e-05,
+          6.107084661977069e-06
+        ]
+      },
+      "selected_vs_mitsuba": {
+        "mse": 5.577480029179546e-05,
+        "rmse": 0.007468252827254542,
+        "relative_rmse": 0.03242797127125389,
+        "mean_rgb_error": [
+          0.00018782224580604634,
+          2.2108914617291475e-05,
+          6.107113765807526e-06
+        ]
+      }
+    }
+  }
+}

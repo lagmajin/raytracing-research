@@ -111,6 +111,17 @@ def mitsuba_scene(scene, mi, max_depth):
                          "albedo": scattering / extinction if extinction else 0.0,
                          "phase": {"type": "hg", "g": g}},
         }
+        if "density" in scene:
+            rho = np.asarray(scene["density"], dtype=np.float32)
+            # Gridvolume samples at texel centers. Map the outer nodes to the box faces.
+            step = (hi-lo)/(np.array(rho.shape[::-1])-1)
+            transform = np.eye(4)
+            transform[:3, :3] = np.diag(hi-lo+step)
+            transform[:3, 3] = lo-step/2
+            fog = d["fog"]["interior"]
+            fog.update(type="heterogeneous", sigma_t={
+                "type": "gridvolume", "grid": mi.VolumeGrid(rho*extinction),
+                "filter_type": "trilinear", "to_world": mi.ScalarTransform4f(transform)})
     # Keep shapes separate so their surface and medium boundaries stay explicit.
     return mi.load_dict(d, optimize=False)
 

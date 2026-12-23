@@ -9,7 +9,7 @@ DXR 2.0 の CLAS と PTLAS は、SDK の導入に加えてアダプターとド�
 - `rt_dxr_agility` は従来の BLAS/TLAS と、三角形から CLAS を作り Cluster BLAS にまとめる経路を持つ。球は従来の手続き的交差を使う。
 - クラスタ経路は最大 42 面を入力順にまとめる。空間的なクラスタ最適化、テンプレート再利用、PTLAS は未実装。
 - `--clustered` は非対応時に失敗する。 `--prefer-clustered` は非対応時に従来経路を選ぶ。既定は従来経路。
-- CLAS のコードとシェーダーはコンパイル済み。対応 GPU での実行、交差結果、性能は未検証。
+- CLAS は RTX 4070 Ti で実行済み。PTLAS は未実装。
 
 ## 再現手順
 
@@ -40,7 +40,7 @@ ctest --test-dir build-agility --output-on-failure
 `rt_dxr_caps.exe --warp` はローカル DLL を読み込んでデバイス作成を試す。WARP はこの診断専用で、描画器の実行先にはしていない。
 SDK とコンパイラのバイナリは公開物に含めない。
 
-## 実測
+## 旧ドライバーでの実測
 
 Windows 11、RTX 4070 Ti、ドライバー 610.88 で app-local SDK 722 を読み込んだ。
 実験機能の有効化と `OptionsRaytracing2` の問い合わせは成功し、DXR Tier は 1.2、`ClustersAndPTLASSupported` は 0 だった。
@@ -57,8 +57,20 @@ WARP preview 1.65535.22-preview のデバイス作成は `0x80070057` で失敗�
 | 三角形 | 0 | 0.03243 |
 
 GPU タイムスタンプは AS 構築と dispatch を別々に記録する。参照画像にも乱数による誤差がある。
-この環境では CLAS を実行していないため、DXR 2.0 による時間短縮やメモリ削減は評価できない。
+この旧ドライバーでは CLAS を実行していないため、DXR 2.0 による時間短縮やメモリ削減は評価できない。
 対応環境では複数回の実行と構築・描画・総時間の分離が必要になる。
+
+## 621.47 での実測
+
+RTX 4070 Ti、Agility SDK 722 で Options5 は Tier 1.2、OptionsRaytracing2 は ClustersAndPTLASSupported=1。従来 AS へのフォールバックを許さない --clustered の実行に成功。PTLAS の実行は未検証。上記 validate_agility.py で 64×64、深度 8、256 spp、Mitsuba 1024 spp の比較を再実行した。
+
+|場面|CLAS と従来経路の MSE|CLAS と Mitsuba の相対 RMSE|
+|---|---:|---:|
+|Cornell|2.05e−17|2.86%|
+|鏡面・屈折|6.41e−18|3.35%|
+|三角形|8.33e−19|3.24%|
+
+[3 シーンの記録](measurements/dxr621.json)。別に python tools/bench_clas.py で Cornell 64 spp、seed 801–809、順序を入れ替えて比較した。[9 組の GPU 時間](measurements/clas.json) の中央値は、従来 → CLAS で AS 構築 0.170 → 0.166 ms、描画 2.043 → 2.092 ms、各試行の合計 2.209 → 2.252 ms。合計が短いのは 7/9 だが中央値では増えた。1 クラスタだけの小場面で、安定した高速化は確認できない。ランタイムや CPU の準備・転送は含まない。両経路の画素最大絶対差は 1.91e−6。参照 2 枚は [経路予算の手順](direct-budget.md) で生成する。
 
 ## 仕様
 

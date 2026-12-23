@@ -25,9 +25,11 @@ bool Medium::segment(const Ray& r,double limit,double& enter,double& exit) const
     }
     return exit>enter;
 }
-double Medium::transmittance(const Ray& ray,double limit) const {
+double Medium::transmittance(const Ray& ray,double limit,Stats* stats) const {
     double a,b;
-    return segment(ray,limit,a,b) ? std::exp(-extinction()*(b-a)) : 1;
+    if(!segment(ray,limit,a,b)) return 1;
+    double event;
+    return std::exp(-extinction()*(density.empty() ? b-a : integrate(ray,a,b,INFINITY,event,stats)));
 }
 bool Box::hit(const Ray& r,double limit) const {
     double near=r.lo, far=std::min(r.hi,limit);
@@ -474,7 +476,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             entry={shadow,cache->frame,visible};
         } else visible=cast();
         if(contributes && visible) {
-            double tr=s.medium.transmittance(shadow,distance);
+            double tr=s.medium.transmittance(shadow,distance,&stats);
             Vec contribution=beta*factor*s.materials[light.material].color*(tr*w/pl);
             if(survival!=1) contribution=contribution/survival;
             record(id,contribution);
@@ -509,11 +511,13 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(s.medium.segment(ray,hit ? h.t : ray.hi,enter,exit)) {
             ++stats.mediumSegments;
             double distance=-std::log1p(-rng.uniform())/s.medium.extinction();
-            if(distance<exit-enter) {
+            double event=enter+distance;
+            if(!s.medium.density.empty()) s.medium.integrate(ray,enter,exit,distance,event,&stats);
+            if(event<exit) {
                 if(depth==opt.maxDepth || s.medium.scattering==0) break;
                 ++stats.mediumScatters;
                 beta=beta*(s.medium.scattering/s.medium.extinction());
-                Vec p=ray.o+ray.d*(enter+distance);
+                Vec p=ray.o+ray.d*event;
                 direct(depth,p,{},{},{},ray.d,true);
                 Vec wi=phaseSample(ray.d,s.medium.g,rng);
                 previous=p; previousPdf=hgPhase(dot(ray.d,wi),s.medium.g); previousDelta=false;
