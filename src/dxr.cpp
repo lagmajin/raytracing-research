@@ -7,6 +7,7 @@
 #include "rt.hpp"
 #include "camera2d.h"
 #include "emitter_cv.hpp"
+#include "sample_budget.hpp"
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -222,12 +223,13 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--device-lights] [--emitter-cv | --guard-cv] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
+        std::string budgetPath;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0;
@@ -255,6 +257,7 @@ int main(int argc,char** argv) {
             else if(arg=="--device-lights") deviceLights=true;
             else if(arg=="--clear-segments") clearSegments=true;
             else if(arg=="--audit-clear") clearSegments=auditClear=true;
+            else if(arg=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
             else if(arg=="--guard-cv") guardCV=emitterCV=true;
             else if(arg=="--emitter-cv") emitterCV=true;
             else if(arg=="--probe-base" && i+1<argc) probeBase=std::stoi(argv[++i]);
@@ -529,6 +532,9 @@ int main(int argc,char** argv) {
             }
         }
         double segmentMs=std::chrono::duration<double,std::milli>(Timer::now()-segmentBegin).count();
+        if(!budgetPath.empty() && (!guardCV || !pathSobol || !pairedTransport.empty()))
+            throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
+        const auto pixelBudget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
         const uint32_t cvStart=uint32_t(packedLights.size());
         size_t cvCount=0,cvProbes=0;
         auto beginCV=Timer::now();
@@ -545,8 +551,12 @@ int main(int argc,char** argv) {
             cameraFlags|=16777216u;
             size_t offset=packedLights.size()+cv.index.size();
             packedLights.resize(offset+16*cvCount);
-            for(size_t i=0;i<cv.index.size();i++)
-                packedLights[cvStart+i]=cv.index[i] ? uint32_t(offset+16*(cv.index[i]-1)) : 0;
+            if(!pixelBudget.empty() && packedLights.size()>(1u<<24))
+                throw std::runtime_error("sample budget needs 24-bit CV offsets");
+            for(size_t i=0;i<cv.index.size();i++) {
+                uint32_t ptr=cv.index[i] ? uint32_t(offset+16*(cv.index[i]-1)) : 0;
+                packedLights[cvStart+i]=pixelBudget.empty()?ptr:ptr|(uint32_t(pixelBudget[i])<<24);
+            }
             for(const auto& rec:cv.records) {
                 float v[16]{};
                 store3(v,rec.color);
@@ -796,7 +806,7 @@ int main(int argc,char** argv) {
         unsigned rank=policy=="full" ? 4 : capacity ? 1 : 0, prior=0;
         for(unsigned j=0;j<4;++j) params.group[j]=policy=="full" ? j : 0;
         std::vector<Params> commands;
-        if(emitterCV) params.group[2]=cvStart;
+        if(emitterCV) params.group[2]=cvStart | (pixelBudget.empty()?0u:0x80000000u);
         if(segmentStart) { params.group[3]=segmentStart; params.group[1]=auditClear; }
         for(unsigned frame=0;frame<frames;++frame) {
             if(temporal) {
@@ -977,7 +987,7 @@ int main(int argc,char** argv) {
         readback->Unmap(0,nullptr);
         std::ofstream stats(std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
-             <<"\", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
+             <<"\", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
              <<", \"span\": "<<span<<", \"ggx_fits\": ["<<fits.str()<<"]"<<", \"sorted\": "<<(morton?"true":"false")

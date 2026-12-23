@@ -455,23 +455,30 @@ void main(uint3 id : SV_DispatchThreadID) {
     // Zero means no partial quad at this pixel. Coordinates are local
     // to the pixel; the clipped area uses the same half-planes.
     uint cvIndex=0, covered=0;
-    [branch] if(control.z & 16777216u) cvIndex=lights[groups.z+pixel];
+    uint pixelSpp=dimensions.z;
+    [branch] if(control.z & 16777216u) {
+        cvIndex=lights[(groups.z & 0x7fffffffu)+pixel];
+        if(groups.z & 0x80000000u) {
+            pixelSpp=cvIndex>>24;
+            cvIndex &= 0xffffffu;
+        }
+    }
     float2 jitter=0;
-    uint initial=rng, side=uint(sqrt(float(dimensions.z))+.5);
-    for(uint s=0;s<dimensions.z;++s) {
+    uint initial=rng, side=uint(sqrt(float(pixelSpp))+.5);
+    for(uint s=0;s<pixelSpp;++s) {
         if(control.z & 128u) {
             rng=hash(initial ^ hash(s+1));
             float2 u;
             u.x=random(rng); u.y=random(rng);
-            if((control.z & 16384u) && dimensions.z<=8388608u)
+            if((control.z & 16384u) && pixelSpp<=8388608u)
                 jitter=(float2(cameraSobol(s,0,initial),cameraSobol(s,1,initial))+.5)/8388608.;
-            else if((control.z & 12288u) && side<=64 && side*side==dimensions.z) {
+            else if((control.z & 12288u) && side<=64 && side*side==pixelSpp) {
                 uint sharedAxis=control.z & 8192u;
                 jitter=min((float2(cameraBin(s,side,0,sharedAxis,initial),
-                                   cameraBin(s,side,1,sharedAxis,initial))+u)/dimensions.z,.99999994);
+                                   cameraBin(s,side,1,sharedAxis,initial))+u)/pixelSpp,.99999994);
             }
             else if((control.z & 512u) && (s & 1u)) jitter=1-jitter;
-            else if((control.z & 256u) && side*side==dimensions.z)
+            else if((control.z & 256u) && side*side==pixelSpp)
                 jitter=(float2(s%side,s/side)+u)/side;
             else jitter=u;
         }
@@ -508,7 +515,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
     [branch] if(cvIndex) {
         float3 Le=asfloat(uint3(lights[cvIndex],lights[cvIndex+1],lights[cvIndex+2]));
-        sum+=Le*(asfloat(lights[cvIndex+3])*dimensions.z-float(covered));
+        sum+=Le*(asfloat(lights[cvIndex+3])*pixelSpp-float(covered));
     }
     uint stride=dimensions.x*dimensions.y;
     if(control.z & 8u) {
@@ -524,7 +531,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             }
             if(temporal.y) sum=0;
             for(uint k=0;k<temporal.y;k++) {
-                float4 next=saved[k]+float4(bins[k],dimensions.z);
+                float4 next=saved[k]+float4(bins[k],pixelSpp);
                 outputImage[(6+k)*stride+pixel]=next;
                 sum+=gains[k]*next.xyz/next.w;
             }
@@ -562,10 +569,10 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         sum=4*lerp(current,historyColor,beta);
     }
-    storeHistory(pixel,sum/float(dimensions.z));
-    outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(dimensions.z+temporal.z),blend ? 2 : 1);
+    storeHistory(pixel,sum/float(pixelSpp));
+    outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
     if((control.z & 2u)!=0) {
-        float pixelBound=omitted/float(dimensions.z);
+        float pixelBound=omitted/float(pixelSpp);
         if((control.z & 4u)!=0) {
             uint4 total=WaveActiveSum(counts);
             float maxBound=WaveActiveMax(pixelBound);

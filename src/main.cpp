@@ -5,6 +5,7 @@
 #include "rt.hpp"
 #include "camera2d.h"
 #include "emitter_cv.hpp"
+#include "sample_budget.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -15,10 +16,11 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
+        std::string budgetPath;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
         Options opt; opt.maxDepth=std::stoi(argv[5]);
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
@@ -70,6 +72,7 @@ int main(int argc,char** argv) {
             else if(a=="--near-auto") adaptive=true;
             else if(a=="--clear-segments") clearSegments=true;
             else if(a=="--audit-clear") clearSegments=auditClear=true;
+            else if(a=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
             else if(a=="--guard-cv") guardCV=emitterCV=true;
             else if(a=="--emitter-cv") emitterCV=true;
             else if(a=="--cache-faces") cacheFaces=true;
@@ -164,6 +167,9 @@ int main(int argc,char** argv) {
             scene.segments.build(scene);
             scene.segments.audit=auditClear;
         }
+        if(!budgetPath.empty() && (!guardCV || !opt.pathSobol || rounds))
+            throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
+        const auto budget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
         EmitterControls controls;
         auto cvStart=clock::now();
         if(emitterCV) controls.build(scene,guardCV);
@@ -196,22 +202,23 @@ int main(int argc,char** argv) {
             auto cv=controls.at(index);
             int covered=0;
             Vec sum{}; double boundBefore=stats.omittedBound;
-            double dx=0,dy=0; int side=int(std::sqrt(spp));
-            for(int k=0;k<spp;++k) {
+            const int pixelSpp=budget.empty()?spp:budget[index];
+            double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
+            for(int k=0;k<pixelSpp;++k) {
                 if(camera) {
                     rng=Rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
                                  ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
                     double u=rng.uniform(),v=rng.uniform();
                     uint32_t key=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(seed)));
                     opt.sampleId=k; opt.scramble=key;
-                    if(camera==6 && spp<=8388608) {
+                    if(camera==6 && pixelSpp<=8388608) {
                         dx=(camera2d::cameraSobol(k,0,key)+.5)/8388608.;
                         dy=(camera2d::cameraSobol(k,1,key)+.5)/8388608.;
-                    } else if((camera==4 || camera==5) && side<=64 && side*side==spp) {
-                        dx=(camera2d::cameraBin(k,side,0,camera==5,key)+u)/spp;
-                        dy=(camera2d::cameraBin(k,side,1,camera==5,key)+v)/spp;
+                    } else if((camera==4 || camera==5) && side<=64 && side*side==pixelSpp) {
+                        dx=(camera2d::cameraBin(k,side,0,camera==5,key)+u)/pixelSpp;
+                        dy=(camera2d::cameraBin(k,side,1,camera==5,key)+v)/pixelSpp;
                     } else if(camera==3 && (k&1)) { dx=1-dx; dy=1-dy; }
-                    else if(camera==2 && side*side==spp) { dx=(k%side+u)/side; dy=(k/side+v)/side; }
+                    else if(camera==2 && side*side==pixelSpp) { dx=(k%side+u)/side; dy=(k/side+v)/side; }
                     else { dx=u; dy=v; }
                 } else if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
                 else { dx=rng.uniform(); dy=rng.uniform(); }
@@ -219,9 +226,9 @@ int main(int argc,char** argv) {
                 Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
                 sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
             }
-            pixels[index]=sum/double(spp);
-            if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/spp);
-            maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/spp);
+            pixels[index]=sum/double(pixelSpp);
+            if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
+            maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
         }
         };
         auto verify=[&](const auto& reference) {
@@ -303,7 +310,7 @@ int main(int argc,char** argv) {
             <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<scene.medium.emptyBricks
             <<", \"grid_cells\": "<<stats.gridCells<<", \"grid_jumps\": "<<stats.gridJumps
             <<", \"antithetic_camera\": "<<(paired?"true":"false")
-            <<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
+            <<", \"variable_spp\": "<<(!budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
