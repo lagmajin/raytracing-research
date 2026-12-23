@@ -119,6 +119,8 @@ struct Options {
     double directBudget=0;
     double shadowRoulette=0;
     double rrGuide=0;
+    // Optional additive per-emitter radiance, indexed in Scene::lights order.
+    std::vector<Vec>* contributions=nullptr;
 };
 Ray cameraRay(const Scene& s,double x,double y);
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr);

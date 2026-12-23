@@ -88,3 +88,5 @@ endif()
 
 add_executable(rt_history src/history.cpp)
 target_link_libraries(rt_history PRIVATE rtcore)
+add_executable(rt_multilight src/multilight.cpp)
+target_link_libraries(rt_multilight PRIVATE rtcore)

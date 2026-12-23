@@ -400,6 +400,12 @@ bool ShadowHistory::lookup(const Ray& r,const Entry& old) const {
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng) {
     if(opt.shadowRoulette>0 && !shadowRng)
         throw std::invalid_argument("shadow roulette requires a separate random stream");
+    auto record=[&](int id, Vec c) {
+        if(auto* bins=opt.contributions) {
+            auto& bin=bins->at(s.lightIndices.at(id));
+            bin=bin+c;
+        }
+    };
     Vec result{}, beta{1,1,1}, previous{};
     // Each camera path receives its own budget.
     double remainingBudget=opt.directBudget;
@@ -470,6 +476,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             double tr=s.medium.transmittance(shadow,distance);
             Vec contribution=beta*factor*s.materials[light.material].color*(tr*w/pl);
             if(survival!=1) contribution=contribution/survival;
+            record(id,contribution);
             result=result+contribution;
         }
     };
@@ -521,6 +528,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                 double w=1;
                 if(!previousDelta && opt.nee)
                     w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats));
+                record(h.primitive,beta*m.color*w);
                 result=result+beta*m.color*w;
             }
             break;

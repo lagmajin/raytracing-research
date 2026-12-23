@@ -114,9 +114,14 @@ int main() {
             Rng a(seed+100), b(seed+100); Stats baseStats;
             Options base, roulette; base.maxDepth=roulette.maxDepth=2;
             roulette.shadowRoulette=1;
+            std::vector<Vec> bins(budgetScene.lights.size());
+            roulette.contributions=&bins;
             Ray ray{{0,0,1},{0,0,-1}};
             Vec full=trace(budgetScene,ray,a,base,baseStats);
             Vec sampled=trace(budgetScene,ray,b,roulette,rouletteStats,&visibility);
+            Vec reconstructed;
+            for(auto c:bins) reconstructed=reconstructed+c;
+            check(length(reconstructed-sampled)<1e-10,"per-emitter roulette sum");
             double d=sampled.x-full.x;
             diffSum+=d; diffSq+=d*d;
         }
