@@ -33,7 +33,8 @@ int main(int argc,char** argv) {
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
-        bool robust=false;
+        bool robust=false,sphereBvh=false;
+        double spherePad=0;
         int primaryPacket=0,shadowPacket=0;
         bool shadowRow=false;
 #endif
@@ -44,6 +45,8 @@ int main(int argc,char** argv) {
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
             else if(a=="--embree-emitters" && i+1<argc) emitterMode=argv[++i];
             else if(a=="--embree-only") skipCustom=true;
+            else if(a=="--embree-sphere-bvh") sphereBvh=true;
+            else if(a=="--embree-pad" && i+1<argc) spherePad=std::stod(argv[++i]);
             else if(a=="--embree-robust") robust=true;
             else if(a=="--primary-packet" && i+1<argc) primaryPacket=std::stoi(argv[++i]);
             else if(a=="--shadow-row") shadowRow=true;
@@ -203,8 +206,8 @@ int main(int argc,char** argv) {
             if(emitterMode!="plane" && emitterMode!="split" && emitterMode!="all")
                 throw std::runtime_error("expected --embree-emitters all|split|plane");
             scene.buildEmbree(backend=="refine",robust,emitterMode=="plane"?EmitterPolicy::Plane:
-                              emitterMode=="split"?EmitterPolicy::Split:EmitterPolicy::All);
-        } else if(robust || emitterMode!="all") {
+                              emitterMode=="split"?EmitterPolicy::Split:EmitterPolicy::All,sphereBvh,spherePad);
+        } else if(robust || sphereBvh || spherePad!=0 || emitterMode!="all") {
             throw std::runtime_error("Embree options require an active Embree backend");
         }
         double embreeMs=ms(embreeStart,clock::now());
@@ -444,6 +447,7 @@ int main(int argc,char** argv) {
 #ifdef RT_WITH_EMBREE
             <<", \"embree_mode\": \""<<backend<<"\", \"embree_robust\": "<<robust
             <<", \"embree_emitters\": \""<<emitterMode<<"\""
+            <<", \"refine_fallbacks\": "<<stats.refineFallbacks<<", \"sphere_bvh\": "<<sphereBvh<<", \"sphere_pad\": "<<spherePad
             <<", \"embree_build_ms\": "<<embreeMs
             <<", \"shadow_row\": "<<shadowRow<<", \"primary_width\": "<<primaryPacket<<", \"shadow_width\": "<<shadowPacket
             <<", \"primary_packets\": "<<stats.cameraPackets<<", \"shadow_packets\": "<<stats.shadowPackets

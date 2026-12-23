@@ -28,7 +28,10 @@ RTCRay convert(const Ray& r) {
 struct EmbreeScene {
     RTCDevice device=nullptr;
     RTCScene scene=nullptr;
-    std::array<std::vector<int>,4> original;
+    std::array<std::vector<int>,5> original;
+    // Optional FP64 sphere-only hierarchy. No shared ownership back to us.
+    std::unique_ptr<Scene> spheres;
+    unsigned closestMask=~0u,anyMask=~0u;
     unsigned shadowMask=~0u;
     bool refine=false;
     EmbreeScene()=default;
@@ -45,7 +48,10 @@ struct EmbreeScene {
     }
 };
 
-void Scene::buildEmbree(bool refine,bool robust,EmitterPolicy policy) {
+void Scene::buildEmbree(bool refine,bool robust,EmitterPolicy policy,bool sphereBvh,double spherePad) {
+    if(!std::isfinite(spherePad) || spherePad<0 || (spherePad>0 && sphereBvh) ||
+       ((sphereBvh || spherePad>0) && !refine))
+        throw std::runtime_error("choose one sphere correction with refine");
     if(policy==EmitterPolicy::Plane) {
         if(lights.empty()) throw std::runtime_error("no light plane");
         double y=primitives[lights.front()].p.y;
@@ -60,7 +66,7 @@ void Scene::buildEmbree(bool refine,bool robust,EmitterPolicy policy) {
     e.refine=refine;
     e.device=rtcNewDevice(nullptr);
     if(!e.device) throw std::runtime_error("cannot create Embree device");
-    if(policy!=EmitterPolicy::All && !rtcGetDeviceProperty(e.device,RTC_DEVICE_PROPERTY_RAY_MASK_SUPPORTED))
+    if((policy!=EmitterPolicy::All || spherePad>0) && !rtcGetDeviceProperty(e.device,RTC_DEVICE_PROPERTY_RAY_MASK_SUPPORTED))
         throw std::runtime_error("Embree ray masks unavailable");
     if(policy==EmitterPolicy::Plane) e.shadowMask=1u;
     e.scene=rtcNewScene(e.device);
@@ -71,31 +77,50 @@ void Scene::buildEmbree(bool refine,bool robust,EmitterPolicy policy) {
         bool separate=policy!=EmitterPolicy::All && materials[primitives[i].material].kind==Kind::Light;
         e.original[separate?3:shape==Shape::Sphere?0:shape==Shape::Quad?1:2].push_back(int(i));
     }
-    for(unsigned id=0;id<4;id++) {
+    if(sphereBvh && !e.original[0].empty()) {
+        e.spheres=std::make_unique<Scene>();
+        auto& b=*e.spheres;
+        for(int i:e.original[0]) b.primitives.push_back(primitives[i]);
+        b.sah=b.eight=b.compact=b.adaptive=b.avx=b.reciprocal=true;
+        b.sphereMode=2; b.minLanes=3;
+        b.build();
+    }
+    if(spherePad>0) {
+        // Shadow rays keep the original radii. Only nearest-hit queries
+        // see the expanded candidates, always rechecked in double.
+        e.original[4]=e.original[0];
+        e.closestMask=1u|2u|8u;
+        e.anyMask=1u|2u|4u;
+        e.shadowMask=policy==EmitterPolicy::Plane ? (1u|4u) : e.anyMask;
+    }
+    for(unsigned id=0;id<5;id++) {
+        if(id==0 && e.spheres) continue;
         const auto& ids=e.original[id];
         if(ids.empty()) continue;
         const bool quad=id==1 || id==3;
-        const unsigned n=id==0?1:quad?4:3;
-        const auto kind=id==0?RTC_GEOMETRY_TYPE_SPHERE_POINT:
+        const bool sphere=id==0 || id==4;
+        const unsigned n=sphere?1:quad?4:3;
+        const auto kind=sphere?RTC_GEOMETRY_TYPE_SPHERE_POINT:
                         quad?RTC_GEOMETRY_TYPE_QUAD:RTC_GEOMETRY_TYPE_TRIANGLE;
         Geometry g{rtcNewGeometry(e.device,kind)};
         if(!g.handle) throw std::runtime_error("cannot create Embree geometry");
         auto vertices=static_cast<Vertex*>(rtcSetNewGeometryBuffer(g.handle,
-            RTC_BUFFER_TYPE_VERTEX,0,id?RTC_FORMAT_FLOAT3:RTC_FORMAT_FLOAT4,sizeof(Vertex),n*ids.size()));
+            RTC_BUFFER_TYPE_VERTEX,0,sphere?RTC_FORMAT_FLOAT4:RTC_FORMAT_FLOAT3,sizeof(Vertex),n*ids.size()));
         unsigned* idx=nullptr;
-        if(id) idx=static_cast<unsigned*>(rtcSetNewGeometryBuffer(g.handle,
+        if(!sphere) idx=static_cast<unsigned*>(rtcSetNewGeometryBuffer(g.handle,
             RTC_BUFFER_TYPE_INDEX,0,quad?RTC_FORMAT_UINT4:RTC_FORMAT_UINT3,n*sizeof(unsigned),ids.size()));
-        if(!vertices || (id && !idx)) throw std::runtime_error("cannot allocate Embree geometry");
+        if(!vertices || (!sphere && !idx)) throw std::runtime_error("cannot allocate Embree geometry");
         for(size_t i=0;i<ids.size();++i) {
             const auto& p=primitives[ids[i]];
             auto v=vertices+i*n;
-            v[0]=vertex(p.p,p.radius);
-            if(!id) continue;
+            v[0]=vertex(p.p,p.radius+(id==4?spherePad:0));
+            if(sphere) continue;
             v[1]=vertex(p.p+p.u);
             if(quad) v[2]=vertex(p.p+p.u+p.v);
             v[n-1]=vertex(p.p+p.v);
             for(unsigned j=0;j<n;j++) idx[n*i+j]=unsigned(n*i+j);
         }
+        if(spherePad>0 && sphere) rtcSetGeometryMask(g.handle,id==4?8u:4u);
         if(id==3) rtcSetGeometryMask(g.handle,2u);
         rtcCommitGeometry(g.handle);
         rtcAttachGeometryByID(e.scene,g.handle,id);
@@ -113,7 +138,10 @@ static bool finishHit(const Scene& s,const Ray& r,Hit& h,Stats& stats,
         ++stats.primitiveTests;
         // Recheck only the selected candidate. A complete FP32 miss is
         // still a miss, and a nearer object may have been missed.
-        if(!s.primitives[id].intersect(r,h.t,h.n)) return s.intersect(r,h,stats,true,false);
+        if(!s.primitives[id].intersect(r,h.t,h.n)) {
+            ++stats.refineFallbacks;
+            return s.intersect(r,h,stats,true,false);
+        }
     } else {
         h.t=distance;
         h.n=unit(normal);
@@ -123,22 +151,35 @@ static bool finishHit(const Scene& s,const Ray& r,Hit& h,Stats& stats,
     return true;
 }
 
+static bool mergeSpheres(const EmbreeScene& e,const Ray& r,Hit& h,Stats& stats,bool any) {
+    Ray clipped=r;
+    clipped.hi=h.t;
+    Hit candidate;
+    if(e.spheres->intersect(clipped,candidate,stats,false,any)) {
+        h=candidate;
+        h.primitive=e.original[0][candidate.primitive];
+    }
+    return h.primitive>=0;
+}
+
 bool Scene::intersectEmbree(const Ray& r,Hit& h,Stats& stats,bool any,bool toLight) const {
     h.t=r.hi; h.primitive=-1;
     if(r.hi<r.lo) return false;
     if(any) {
         RTCRay ray=convert(r);
-        if(toLight) ray.mask=embree->shadowMask;
+        ray.mask=toLight?embree->shadowMask:embree->anyMask;
         rtcOccluded1(embree->scene,&ray);
-        return ray.tfar<0;
+        return ray.tfar<0 || (embree->spheres && mergeSpheres(*embree,r,h,stats,true));
     }
     RTCRayHit query{};
     query.ray=convert(r);
+    query.ray.mask=embree->closestMask;
     query.hit.geomID=RTC_INVALID_GEOMETRY_ID;
     rtcIntersect1(embree->scene,&query);
-    if(query.hit.geomID==RTC_INVALID_GEOMETRY_ID) return false;
-    return finishHit(*this,r,h,stats,query.hit.geomID,query.hit.primID,query.ray.tfar,
+    if(query.hit.geomID!=RTC_INVALID_GEOMETRY_ID)
+        finishHit(*this,r,h,stats,query.hit.geomID,query.hit.primID,query.ray.tfar,
                      {query.hit.Ng_x,query.hit.Ng_y,query.hit.Ng_z});
+    return embree->spheres ? mergeSpheres(*embree,r,h,stats,false) : h.primitive>=0;
 }
 
 bool Scene::nativePacket(unsigned width) const {
@@ -170,7 +211,7 @@ void packets(const Scene& s,const Ray* rays,Hit* out,size_t count,bool coherent,
             q.org_x[j]=float(r.o.x); q.org_y[j]=float(r.o.y); q.org_z[j]=float(r.o.z);
             q.dir_x[j]=float(r.d.x); q.dir_y[j]=float(r.d.y); q.dir_z[j]=float(r.d.z);
             q.tnear[j]=float(r.lo); q.tfar[j]=float(r.hi);
-            q.mask[j]=Shadow?s.embree->shadowMask:~0u;
+            q.mask[j]=Shadow?s.embree->shadowMask:s.embree->closestMask;
             packet.hit.geomID[j]=RTC_INVALID_GEOMETRY_ID;
         }
         if constexpr(Shadow) {
@@ -191,6 +232,8 @@ void packets(const Scene& s,const Ray* rays,Hit* out,size_t count,bool coherent,
                 finishHit(s,r,h,stats,packet.hit.geomID[j],packet.hit.primID[j],q.tfar[j],
                           {packet.hit.Ng_x[j],packet.hit.Ng_y[j],packet.hit.Ng_z[j]});
             }
+            if(s.embree->spheres && (!Shadow || h.primitive<0))
+                mergeSpheres(*s.embree,r,h,stats,Shadow);
         }
     }
 }

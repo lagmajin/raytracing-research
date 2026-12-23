@@ -88,6 +88,31 @@ int main() try {
         catch(const std::runtime_error&) { rejected=true; }
         check(rejected);
     }
+    // A grazing indirect ray from the 100,352-triangle floor: the sphere
+    // is closer than the wall, but a rounded query may only find the wall.
+    Scene tangent;
+    tangent.materials.push_back({Kind::Diffuse,{.5,.5,.5}});
+    tangent.primitives={{Shape::Quad,0,{-3.8,0,3.8},{0,0,-7.6},{0,3.4,0}},
+                        {Shape::Sphere,0,{-2.36,.29,2.36},{},{},.29}};
+    Ray graze{{.674584620670031,.033851890138775528,3.787463403348741},
+               {-.93580149084191566,.05193573990115713,-.34868072596426608},1e-6,INFINITY};
+    tangent.build();
+    check(tangent.intersect(graze,h,stats,true) && h.primitive==1);
+    for(bool hybrid:{true,false}) {
+        tangent.buildEmbree(true,false,EmitterPolicy::All,hybrid,hybrid?0:1e-6);
+        for(unsigned width:{1u,4u,8u}) {
+            tangent.queryBatch(&graze,&h,1,width,true,false,stats);
+            check(h.primitive==1);
+            Ray outside{{-2.36,.29+.2900005,3},{0,0,-1},1e-6,1.2};
+            tangent.queryBatch(&outside,&h,1,width,false,true,stats);
+            check(h.primitive==-1);
+            tangent.queryBatch(&outside,&h,1,width,false,false,stats);
+            check(h.primitive==-1);
+            Ray center{{-2.36,.29,3},{0,0,-1},1e-6,1.2};
+            tangent.queryBatch(&center,&h,1,width,false,true,stats);
+            check(h.primitive>=0);
+        }
+    }
     std::cout<<"Embree closest/occluded, geometry IDs and normals passed\n";
 }
 catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

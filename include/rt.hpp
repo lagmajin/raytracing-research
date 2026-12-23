@@ -66,7 +66,7 @@ struct Stats {
 #ifdef RT_WITH_EMBREE
     RayStream* stream=nullptr;
     std::vector<int>* leafVisits=nullptr;
-    uint64_t cameraPackets=0,shadowPackets=0;
+    uint64_t cameraPackets=0,shadowPackets=0,refineFallbacks=0;
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t certified=0;
@@ -129,7 +129,8 @@ struct ClearSegments {
 struct Scene {
 #ifdef RT_WITH_EMBREE
     std::shared_ptr<struct EmbreeScene> embree;
-    void buildEmbree(bool refine=false, bool robust=false, EmitterPolicy policy=EmitterPolicy::All);
+    void buildEmbree(bool refine=false, bool robust=false, EmitterPolicy policy=EmitterPolicy::All,
+                     bool sphereBvh=false,double spherePad=0);
     bool intersectEmbree(const Ray&, Hit&, Stats&, bool any, bool toLight=false) const;
     // Outputs use primitive=-1 for misses; shadow hits carry only a nonnegative marker.
     void queryBatch(const Ray*,Hit*,size_t count,unsigned width,bool coherent,bool toLight,Stats&) const;

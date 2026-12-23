@@ -12,12 +12,17 @@ using Clock=std::chrono::steady_clock;
 namespace {
 // Capture once with the stock CPU integrator. No timing of sampling,
 // allocation, or capture. Replaying an individual class changes cache state.
-RayStream capture(const Scene& s,unsigned seed,int spp,bool grid) {
+RayStream capture(const Scene& s,unsigned seed,int spp,bool grid,bool shortPaths=false) {
     RayStream rays;
     Options opt;
     opt.pathSobol=true;
     opt.lightSampling=grid?LightSampling::Grid:LightSampling::Power;
     opt.maxDepth=6;
+    if(shortPaths) {
+        opt.prefixCount=spp/2;
+        opt.prefixDepth=3;
+        opt.terminalNee=opt.digitShift=true;
+    }
     Stats stats;
     stats.stream=&rays;
     for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
@@ -29,8 +34,8 @@ RayStream capture(const Scene& s,unsigned seed,int spp,bool grid) {
             rng.uniform(); rng.uniform();
             opt.sampleId=k;
             opt.scramble=key;
-            double u=(camera2d::cameraSobol(k,0,key)+.5)/8388608.;
-            double v=(camera2d::cameraSobol(k,1,key)+.5)/8388608.;
+            double u=((shortPaths?camera2d::cameraShift(k,0,key):camera2d::cameraSobol(k,0,key))+.5)/8388608.;
+            double v=((shortPaths?camera2d::cameraShift(k,1,key):camera2d::cameraSobol(k,1,key))+.5)/8388608.;
             ++stats.primary;
             trace(s,cameraRay(s,x+u,y+v),rng,opt,stats);
         }
@@ -86,6 +91,34 @@ void leafStream(std::ostream& file,const char* key,const std::vector<Ray>& rays,
         write("sphere",spheres);
     }
     file<<",\"visits\":"<<total<<'}';
+}
+
+// Compare fixed FP64 paths to the actual refined camera/continuation modes.
+// The packed shadow stream ignores pixel boundaries, so test scalar as well.
+void auditStream(std::ostream& out,const char* kind,const std::vector<Ray>& rays,
+                 const Scene& cpu,const Scene& emb,unsigned width,bool shadow) {
+    Stats stats;
+    std::vector<Hit> hits(rays.size());
+    emb.queryBatch(rays.data(),hits.data(),rays.size(),width,!shadow,shadow,stats);
+    size_t differences=0;
+    out<<"{\"kind\":\""<<kind<<"\",\"width\":"<<width<<",\"count\":"<<rays.size()<<",\"examples\":[";
+    for(size_t i=0;i<rays.size();++i) {
+        const Ray& r=rays[i];
+        Hit ref;
+        bool found=cpu.intersect(r,ref,stats,false,shadow);
+        if(shadow ? found==(hits[i].primitive>=0) : ref.primitive==hits[i].primitive) continue;
+        if(++differences>8) continue;
+        Hit brute;
+        cpu.intersect(r,brute,stats,true,false);
+        if(differences>1) out<<',';
+        out<<"{\"index\":"<<i<<",\"cpu\":"<<ref.primitive<<",\"embree\":"<<hits[i].primitive
+           <<",\"brute\":"<<brute.primitive<<",\"ray\":["<<r.o.x<<','<<r.o.y<<','<<r.o.z
+           <<','<<r.d.x<<','<<r.d.y<<','<<r.d.z<<','<<r.lo<<',';
+        if(std::isfinite(r.hi)) out<<r.hi;
+        else out<<"null";
+        out<<"]}";
+    }
+    out<<"],\"differences\":"<<differences<<'}';
 }
 
 void packetsStream(std::ostream& file,const char* name,const std::vector<Ray>& rays,bool shadow,
@@ -265,7 +298,7 @@ void testStream(std::ostream& file,const char* name,const std::vector<Ray>& rays
 }
 
 int main(int argc,char** argv) try {
-    if(argc!=7 && argc!=8) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power [plane|packets|leaves]");
+    if(argc!=7 && argc!=8) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power [plane|packets|leaves|audit|audit-robust|audit-pad|audit-hybrid]");
     auto seed=uint32_t(std::stoul(argv[3]));
     int spp=std::stoi(argv[4]),rounds=std::stoi(argv[5]);
     bool grid=std::string(argv[6])=="grid";
@@ -278,8 +311,25 @@ int main(int argc,char** argv) try {
     s.sah=s.eight=s.avx=s.compact=s.adaptive=s.cacheFaces=s.reciprocal=true;
     s.sphereMode=2; s.minLanes=3;
     s.build();
-    if(grid) s.buildEmitterGrid();
-    auto rays=capture(s,seed,spp,grid);
+    bool robust=argc==8 && std::string(argv[7])=="audit-robust";
+    bool hybrid=argc==8 && std::string(argv[7])=="audit-hybrid";
+    bool pad=argc==8 && std::string(argv[7])=="audit-pad";
+    bool audit=robust || hybrid || pad || (argc==8 && std::string(argv[7])=="audit");
+    if(audit && (!grid || spp%2 || spp>16)) throw std::runtime_error("audit needs grid and even spp <=16");
+    if(grid) s.buildEmitterGrid(1,audit);
+    auto rays=capture(s,seed,spp,grid,audit);
+    if(audit) {
+        Scene emb=s;
+        emb.buildEmbree(true,robust,EmitterPolicy::Plane,hybrid,pad?1e-6:0.);
+        std::ofstream out(argv[2]);
+        out.exceptions(std::ios::failbit|std::ios::badbit);
+        out<<std::setprecision(17)<<"{\"seed\":"<<seed<<",\"spp\":"<<spp<<",\"hybrid\":"<<hybrid<<",\"pad\":"<<pad<<",\"robust\":"<<robust<<",\"streams\":[";
+        auditStream(out,"primary",rays.primary,s,emb,8,false); out<<',';
+        auditStream(out,"indirect",rays.indirect,s,emb,1,false); out<<',';
+        auditStream(out,"shadow",rays.shadow,s,emb,1,true); out<<',';
+        auditStream(out,"shadow",rays.shadow,s,emb,8,true); out<<"]}\n";
+        return 0;
+    }
     if(argc==8 && std::string(argv[7])=="leaves") {
         std::ofstream report(argv[2]);
         report.exceptions(std::ios::failbit|std::ios::badbit);
