@@ -42,6 +42,33 @@ int main() try {
     }
     s.build();
     check(!s.embree);
+    Scene plane;
+    plane.materials={{Kind::Light,{1,1,1}}, {Kind::Diffuse,{.5,.5,.5}}};
+    plane.primitives={{Shape::Quad,0,{0,1,0},{1,0,0},{0,0,1}},
+                      {Shape::Quad,0,{1,1,0},{1,0,0},{0,0,1}},
+                      {Shape::Sphere,1,{1.5,.5,.5},{},{},.2}};
+    plane.lights={0,1};
+    plane.build();
+    plane.buildEmbree(false,false,EmitterPolicy::Plane);
+    Ray front{{.5,0,.5},{0,1,0},1e-6,1.1};
+    Hit h; Stats stats;
+    // Generic occlusion and camera rays must still see the light.
+    check(plane.intersect(front,h,stats,false,true));
+    check(plane.intersect(front,h,stats) && h.primitive==0);
+    front.hi=1-2e-5;
+    check(!plane.occludedToEmitter(front,h,stats));
+    front.o.x=1.5;
+    check(plane.occludedToEmitter(front,h,stats));
+    for(bool tilt:{false,true}) {
+        Scene invalid=plane;
+        if(tilt) invalid.primitives[1].u.y=1e-12;
+        else invalid.primitives[1].p.y=1.000000001;
+        invalid.build();
+        bool rejected=false;
+        try { invalid.buildEmbree(false,false,EmitterPolicy::Plane); }
+        catch(const std::runtime_error&) { rejected=true; }
+        check(rejected);
+    }
     std::cout<<"Embree closest/occluded, geometry IDs and normals passed\n";
 }
 catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

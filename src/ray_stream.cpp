@@ -51,7 +51,7 @@ struct Answer {
 };
 Answer query(const Scene& scene,const Ray& ray,Stats& stats,bool shadow,bool brute=false) {
     Hit h;
-    bool found=scene.intersect(ray,h,stats,brute,shadow);
+    bool found=shadow ? scene.occludedToEmitter(ray,h,stats,brute) : scene.intersect(ray,h,stats,brute);
     if(!found) return {-1,0,{}};
     if(shadow) return {0,0,{}};
     return {h.primitive,h.t,h.n};
@@ -118,7 +118,7 @@ Totals measure(const Scene& s,const std::vector<Ray>& stream,bool shadow) {
     Totals totals;
     for(const auto& ray:stream) {
         Hit h;
-        if(s.intersect(ray,h,st,false,shadow)) {
+        if(shadow ? s.occludedToEmitter(ray,h,st) : s.intersect(ray,h,st)) {
             ++totals.hits;
             if(!shadow) totals.distance+=h.t;
         }
@@ -161,7 +161,7 @@ void testStream(std::ostream& file,const char* name,const std::vector<Ray>& rays
 }
 
 int main(int argc,char** argv) try {
-    if(argc!=7) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power");
+    if(argc!=7 && argc!=8) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power [plane]");
     auto seed=uint32_t(std::stoul(argv[3]));
     int spp=std::stoi(argv[4]),rounds=std::stoi(argv[5]);
     bool grid=std::string(argv[6])=="grid";
@@ -178,9 +178,12 @@ int main(int argc,char** argv) try {
     auto rays=capture(s,seed,spp,grid);
     std::vector<Backend> engines;
     engines.push_back({"bvh8",s});
-    for(const std::string label:{"native","robust","refine"}) {
+    bool plane=argc==8 && std::string(argv[7])=="plane";
+    if(argc==8 && !plane) throw std::runtime_error("unknown replay mode");
+    for(const std::string label:{"native",plane?"split":"robust",plane?"plane":"refine"}) {
         engines.push_back({label,s});
-        engines.back().scene.buildEmbree(label=="refine",label=="robust");
+        engines.back().scene.buildEmbree(label=="refine",label=="robust",label=="plane"?EmitterPolicy::Plane:
+                                        label=="split"?EmitterPolicy::Split:EmitterPolicy::All);
     }
     std::ofstream file(argv[2]);
     file.exceptions(std::ios::badbit|std::ios::failbit);

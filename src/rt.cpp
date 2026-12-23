@@ -1197,7 +1197,11 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             if(stats.stream) stats.stream->shadow.push_back(shadow);
 #endif
             Hit sh; ++stats.shadow;
+#ifdef RT_WITH_EMBREE
+            return !s.occludedToEmitter(shadow,sh,stats,opt.brute);
+#else
             return !s.intersect(shadow,sh,stats,opt.brute,true);
+#endif
         };
         bool visible;
         if(contributes && !s.segments.prefix.empty() && s.segments.clear(origin,lp,distance)) {

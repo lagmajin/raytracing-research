@@ -57,6 +57,7 @@ struct alignas(32) Sphere4 {
 unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double*);
 struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
 #ifdef RT_WITH_EMBREE
+enum class EmitterPolicy { All, Split, Plane };
 struct RayStream {
     std::vector<Ray> primary, indirect, shadow;
 };
@@ -126,8 +127,13 @@ struct ClearSegments {
 struct Scene {
 #ifdef RT_WITH_EMBREE
     std::shared_ptr<struct EmbreeScene> embree;
-    void buildEmbree(bool refine=false, bool robust=false);
-    bool intersectEmbree(const Ray&, Hit&, Stats&, bool any) const;
+    void buildEmbree(bool refine=false, bool robust=false, EmitterPolicy policy=EmitterPolicy::All);
+    bool intersectEmbree(const Ray&, Hit&, Stats&, bool any, bool toLight=false) const;
+    // Only for a segment ending at a sampled area light, not generic visibility.
+    bool occludedToEmitter(const Ray& ray,Hit& h,Stats& st,bool brute=false) const {
+        if(!brute && embree) return intersectEmbree(ray,h,st,true,true);
+        return intersect(ray,h,st,brute,true);
+    }
 #endif
     int width=64,height=64;
     Vec eye,target,up; double fov=40;

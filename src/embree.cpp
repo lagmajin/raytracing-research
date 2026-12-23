@@ -28,7 +28,8 @@ RTCRay convert(const Ray& r) {
 struct EmbreeScene {
     RTCDevice device=nullptr;
     RTCScene scene=nullptr;
-    std::array<std::vector<int>,3> original;
+    std::array<std::vector<int>,4> original;
+    unsigned shadowMask=~0u;
     bool refine=false;
     EmbreeScene()=default;
     EmbreeScene(const EmbreeScene&)=delete;
@@ -44,32 +45,46 @@ struct EmbreeScene {
     }
 };
 
-void Scene::buildEmbree(bool refine,bool robust) {
+void Scene::buildEmbree(bool refine,bool robust,EmitterPolicy policy) {
+    if(policy==EmitterPolicy::Plane) {
+        if(lights.empty()) throw std::runtime_error("no light plane");
+        double y=primitives[lights.front()].p.y;
+        for(const auto& p:primitives) {
+            if(materials[p.material].kind!=Kind::Light) continue;
+            if(p.shape!=Shape::Quad || p.p.y!=y || p.u.y!=0 || p.v.y!=0)
+                throw std::runtime_error("plane mask requires exactly coplanar horizontal emitters");
+        }
+    }
     auto state=std::make_shared<EmbreeScene>();
     auto& e=*state;
     e.refine=refine;
     e.device=rtcNewDevice(nullptr);
     if(!e.device) throw std::runtime_error("cannot create Embree device");
+    if(policy!=EmitterPolicy::All && !rtcGetDeviceProperty(e.device,RTC_DEVICE_PROPERTY_RAY_MASK_SUPPORTED))
+        throw std::runtime_error("Embree ray masks unavailable");
+    if(policy==EmitterPolicy::Plane) e.shadowMask=1u;
     e.scene=rtcNewScene(e.device);
     if(!e.scene) throw std::runtime_error("cannot create Embree scene");
     if(robust) rtcSetSceneFlags(e.scene,RTC_SCENE_FLAG_ROBUST);
     for(size_t i=0;i<primitives.size();++i) {
         auto shape=primitives[i].shape;
-        e.original[shape==Shape::Sphere?0:shape==Shape::Quad?1:2].push_back(int(i));
+        bool separate=policy!=EmitterPolicy::All && materials[primitives[i].material].kind==Kind::Light;
+        e.original[separate?3:shape==Shape::Sphere?0:shape==Shape::Quad?1:2].push_back(int(i));
     }
-    for(unsigned id=0;id<3;id++) {
+    for(unsigned id=0;id<4;id++) {
         const auto& ids=e.original[id];
         if(ids.empty()) continue;
-        const unsigned n=id==0?1:id==1?4:3;
+        const bool quad=id==1 || id==3;
+        const unsigned n=id==0?1:quad?4:3;
         const auto kind=id==0?RTC_GEOMETRY_TYPE_SPHERE_POINT:
-                        id==1?RTC_GEOMETRY_TYPE_QUAD:RTC_GEOMETRY_TYPE_TRIANGLE;
+                        quad?RTC_GEOMETRY_TYPE_QUAD:RTC_GEOMETRY_TYPE_TRIANGLE;
         Geometry g{rtcNewGeometry(e.device,kind)};
         if(!g.handle) throw std::runtime_error("cannot create Embree geometry");
         auto vertices=static_cast<Vertex*>(rtcSetNewGeometryBuffer(g.handle,
             RTC_BUFFER_TYPE_VERTEX,0,id?RTC_FORMAT_FLOAT3:RTC_FORMAT_FLOAT4,sizeof(Vertex),n*ids.size()));
         unsigned* idx=nullptr;
         if(id) idx=static_cast<unsigned*>(rtcSetNewGeometryBuffer(g.handle,
-            RTC_BUFFER_TYPE_INDEX,0,id==1?RTC_FORMAT_UINT4:RTC_FORMAT_UINT3,n*sizeof(unsigned),ids.size()));
+            RTC_BUFFER_TYPE_INDEX,0,quad?RTC_FORMAT_UINT4:RTC_FORMAT_UINT3,n*sizeof(unsigned),ids.size()));
         if(!vertices || (id && !idx)) throw std::runtime_error("cannot allocate Embree geometry");
         for(size_t i=0;i<ids.size();++i) {
             const auto& p=primitives[ids[i]];
@@ -77,10 +92,11 @@ void Scene::buildEmbree(bool refine,bool robust) {
             v[0]=vertex(p.p,p.radius);
             if(!id) continue;
             v[1]=vertex(p.p+p.u);
-            if(id==1) v[2]=vertex(p.p+p.u+p.v);
+            if(quad) v[2]=vertex(p.p+p.u+p.v);
             v[n-1]=vertex(p.p+p.v);
             for(unsigned j=0;j<n;j++) idx[n*i+j]=unsigned(n*i+j);
         }
+        if(id==3) rtcSetGeometryMask(g.handle,2u);
         rtcCommitGeometry(g.handle);
         rtcAttachGeometryByID(e.scene,g.handle,id);
         e.check();
@@ -90,11 +106,12 @@ void Scene::buildEmbree(bool refine,bool robust) {
     embree=std::move(state);
 }
 
-bool Scene::intersectEmbree(const Ray& r,Hit& h,Stats& stats,bool any) const {
+bool Scene::intersectEmbree(const Ray& r,Hit& h,Stats& stats,bool any,bool toLight) const {
     h.t=r.hi; h.primitive=-1;
     if(r.hi<r.lo) return false;
     if(any) {
         RTCRay ray=convert(r);
+        if(toLight) ray.mask=embree->shadowMask;
         rtcOccluded1(embree->scene,&ray);
         return ray.tfar<0;
     }

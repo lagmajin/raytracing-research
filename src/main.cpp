@@ -31,7 +31,7 @@ int main(int argc,char** argv) {
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
 #ifdef RT_WITH_EMBREE
-        std::string backend="native";
+        std::string backend="native",emitterMode="all";
         bool robust=false;
 #endif
         for(int i=6;i<argc;++i) {
@@ -39,6 +39,7 @@ int main(int argc,char** argv) {
             if(a=="--antithetic-camera") paired=true;
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
+            else if(a=="--embree-emitters" && i+1<argc) emitterMode=argv[++i];
             else if(a=="--embree-robust") robust=true;
 #endif
             else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
@@ -171,7 +172,12 @@ int main(int argc,char** argv) {
                 throw std::runtime_error("expected --embree-mode native|refine|off");
             if(opt.brute || rounds || profilePack)
                 throw std::runtime_error("Embree cannot be combined with brute or BVH profiling");
-            scene.buildEmbree(backend=="refine",robust);
+            if(emitterMode!="plane" && emitterMode!="split" && emitterMode!="all")
+                throw std::runtime_error("expected --embree-emitters all|split|plane");
+            scene.buildEmbree(backend=="refine",robust,emitterMode=="plane"?EmitterPolicy::Plane:
+                              emitterMode=="split"?EmitterPolicy::Split:EmitterPolicy::All);
+        } else if(robust || emitterMode!="all") {
+            throw std::runtime_error("Embree options require an active Embree backend");
         }
         double embreeMs=ms(embreeStart,clock::now());
 #endif
@@ -362,6 +368,7 @@ int main(int argc,char** argv) {
 #else
 #ifdef RT_WITH_EMBREE
             <<", \"embree_mode\": \""<<backend<<"\", \"embree_robust\": "<<robust
+            <<", \"embree_emitters\": \""<<emitterMode<<"\""
             <<", \"embree_build_ms\": "<<embreeMs
 #endif
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
