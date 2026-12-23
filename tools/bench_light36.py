@@ -19,24 +19,24 @@ screen={"uniform":uniform,"power":power,"sobol":qmc,
         "path":qmc+rr,"shadow":qmc+shadow,"joint":qmc+rr+shadow,
         "mild":qmc+" --rr-depth 3 --shadow-roulette 0.01"}
 
-def reference(path,folder):
+def reference(path,folder,ref_spp=4096):
     mi.set_variant("scalar_rgb")
     model=mitsuba_scene(read_scene(path),mi,6)
     refs=[]
     for seed in (632,914):
-        file=folder/f"mi-{seed}.npy"
+        file=folder/(f"mi-{seed}.npy" if ref_spp==4096 else f"mi-{ref_spp}-{seed}.npy")
         if not file.exists():
-            np.save(file,np.array(mi.render(model,seed=seed,spp=4096)))
+            np.save(file,np.array(mi.render(model,seed=seed,spp=ref_spp)))
         refs.append(np.load(file).astype(float))
     return np.mean(refs,0),float(np.mean((refs[0]-refs[1])**2)/4)
 
-def run(tag,methods,seeds,devices=("cpu","gpu"),spp=16,path=scene,folder=root):
+def run(tag,methods,seeds,devices=("cpu","gpu"),spp=16,path=scene,folder=root,ref_spp=4096):
     folder.mkdir(exist_ok=True,parents=True)
     stamp=folder/"input.rt"
     if stamp.exists() and stamp.read_bytes()!=path.read_bytes():
         raise ValueError("Input changed. Select a new output folder.")
     stamp.write_bytes(path.read_bytes())
-    ref,floor=reference(path,folder)
+    ref,floor=reference(path,folder,ref_spp)
     rows=[]
     file=folder/(tag+".pfm")
     def render(device,flags,seed,counts=False):
@@ -62,7 +62,7 @@ def run(tag,methods,seeds,devices=("cpu","gpu"),spp=16,path=scene,folder=root):
                 else: c=m
                 assert np.all(samples>0) and np.isfinite(img).all()
                 diff=img-ref
-                row=dict(seed=seed,method=name,device=device,spp=spp,flags=flags,
+                row=dict(seed=seed,ref_spp=ref_spp,method=name,device=device,spp=spp,flags=flags,
                          ms=samples.tolist(),setup=m["build_ms" if device=="cpu" else "light_tree_ms"],
                          cv_probes=m.get("cv_probes",0),cv_ms=m.get("cv_ms",0),cv_pixels=m.get("cv_pixels",0),cv_bytes=m.get("cv_bytes",0),
                          negative=int((img.min(axis=2)<-1e-6).sum()),minimum=float(img.min()),
