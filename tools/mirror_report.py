@@ -40,7 +40,12 @@ def screen(file):
 def strips(file):
     groups={}
     for r in json.loads((measure/"mirror-strips"/(file+".json")).read_text()):
-        label=f"幅 1/{round(1/r['width'])}" if "width" in r else ("右上がり" if r["sign"]==1 else "右下がり")
+        if "a" in r:
+            label=f"法線 ({r['a']}, {r['b']})"
+        elif "width" in r:
+            label=f"幅 1/{round(1/r['width'])}"
+        else:
+            label="右上がり" if r["sign"]==1 else "右下がり"
         groups.setdefault((label,r["mode"]),[]).append(r)
     return [dict(label=k,name=f"{m} {labels[m]}",flux=mean(r["flux"] for r in g),
         empty=mean(r["empty"] for r in g),mse=1e4*mean(r["mse"] for r in g))
@@ -53,7 +58,7 @@ if __name__=="__main__":
         if (measure/"mirror-filter"/(f+".json")).exists():
             sets[label]=screen(f)
     lines={}
-    for f in ("strips","strips-shear","diagonal","diagonal-four"):
+    for f in ("strips","strips-shear","diagonal","diagonal-four","angles"):
         if (measure/"mirror-strips"/(f+".json")).exists():
             lines[f]=strips(f)
     data=json.dumps([sets,lines],ensure_ascii=False,allow_nan=False)

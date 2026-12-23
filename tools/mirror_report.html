@@ -25,7 +25,7 @@ section{margin:22px 0}label{display:inline-block}label span{margin-right:6px}a{c
 <p>時間は中央値、MSE は線形 RGB の平均二乗誤差。時間差は参照との差をフレーム間で引いた値の二乗平均。棒は表示中の最大値を基準とし、短いほど小さい。目標標本数は再計算時の値で、一次レイの本数には予備判定も含む。</p>
 </section>
 <h2>白い細線はどれだけ残るか</h2>
-<p>平面鏡に映した帯の解析的な被覆率が基準。光量比は100%が理想。消失は評価領域が完全に黒くなった位置数の平均。斜線の垂直幅は 1/(8√2) 画素。</p>
+<p>平面鏡に映した帯の解析的な被覆率が基準。光量比は100%が理想。消失は評価領域が完全に黒くなった位置数の平均。斜線の法線方向の幅は 1/(8√2) 画素。</p>
 <label><span>検証群</span><select id="suite"></select></label>
 <label><span>帯</span><select id="band"></select></label>
 <div class="scroll"><table><thead><tr><th>方式</th><th>光量比</th><th>消失 / 24</th><th>MSE ×10⁴</th></tr></thead><tbody id="lines"></tbody></table></div>
@@ -51,7 +51,7 @@ function drawLines(){
 }
 function setBands(){options('band',[...new Set(lines[el('suite').value].map(x=>x.label))].map(x=>[x,x]));drawLines()}
 options('experiment',Object.keys(sets).map(x=>[x,x]));
-options('suite',Object.keys(lines).map(k=>[k,({'strips':'縦線','strips-shear':'縦線の再確認','diagonal':'斜線','diagonal-four':'斜線4点'})[k]]));
+options('suite',Object.keys(lines).map(k=>[k,({'strips':'縦線','strips-shear':'縦線の再確認','diagonal':'斜線','diagonal-four':'斜線4点','angles':'追加の4方向'})[k]]));
 for(const id of ['experiment','timer','order'])el(id).onchange=draw;
 el('suite').onchange=setBands;el('band').onchange=drawLines;draw();setBands();
 </script></html>
