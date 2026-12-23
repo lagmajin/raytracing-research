@@ -3,7 +3,7 @@
 RWStructuredBuffer<float4> pixels : register(u0);
 cbuffer Spatial : register(b0) {
     uint2 size;
-    uint axis;        // 0: square, 1: horizontal, 2: vertical, 3/4: local Laplace/Gaussian, 5: tiled Laplace, 6/7: local horizontal/vertical
+    uint axis;        // 0: square, 1: horizontal, 2: vertical, 3/4: local Laplace/Gaussian, 5: tiled Laplace, 6/7: local horizontal/vertical, 8: standalone vertical
     float inverse;    // 1 / (2 sigma_range^2), or k for local filters
 };
 groupshared float3 tile[144];
@@ -32,7 +32,7 @@ void main(uint3 id:SV_DispatchThreadID,uint3 tid:SV_GroupThreadID,uint lane:SV_G
     float4 center=pixels[inputBase+k];
     float3 sum=0;
     float weight=0;
-    if(axis>=3) {
+    if(axis>=3 && axis<=7) {
         // Center before accumulating moments to protect the small local variance.
         float3 first=0;
         float second=0;
@@ -66,7 +66,7 @@ void main(uint3 id:SV_DispatchThreadID,uint3 tid:SV_GroupThreadID,uint lane:SV_G
         pixels[outputBase+k]=float4(sum/weight,center.w);
         return;
     }
-    int dx=axis==2 ? 0 : 2;
+    int dx=(axis==2 || axis==8) ? 0 : 2;
     int dy=axis==1 ? 0 : 2;
     [loop] for(int y=-dy;y<=dy;y++)
         [loop] for(int x=-dx;x<=dx;x++) {

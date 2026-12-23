@@ -184,3 +184,11 @@ python tools/mirror_filter_order.py で [48組](measurements/mirror-filter/order
 |mode 12|6.195|6.426|6.281|0/24|14.98→32.41|
 
 合成のMSEは両順序のMSE平均から mean((A−B)²)/4 を引いたもの。全組で検算した。mode 12でこの減少分は表の単位で0.0288、順序差の半分0.1154を補えない。両順序を平均する案は見送り。時間は起動・描画・I/Oを除くNumPy倍精度処理の中央値で、GPU合成時間は未測定。シーンの回転で順序の優劣が入れ替わり得る。
+
+### #22 片軸だけを使う比較
+
+--mirror-filter 7 .65 で固定色尺度の縦5点だけを適用する。横パスと中間画像の往復を省き、内点の近傍参照は10→5。出力先を分離するため一時バッファの確保量は同じ。
+
+[CPU探索](measurements/mirror-filter/single-axis.json) は python tools/mirror_single_axis.py。192²、6系列各6時刻のDXR入力にNumPy倍精度で処理。mode 12のMitsuba比MSE×10⁴は横8.087、縦5.854、横→縦6.227。処理のみ予熱後3回の中央値を各組で求めた中央値は4.57 / 3.86 / 7.91 ms。画像と参照を90度回すと縦のみは元の横のみと数学的に一致するので、回転時には無処理8.003より悪くなる反例。既定化しない。
+
+[独立seedのDXR確認](measurements/mirror-filter/single-gpu.json) は python tools/mirror_single_axis.py --gpu。RTX 4070 Ti、Release、同じ192²の24時刻、4 spp、開始seed 163000+32i の6系列、予熱6枚後、起動と保存を除外。3画像でCPUとの一致を確認（atol 3e−6、rtol 1e−6）。Mitsuba 2048 spp×2平均に対し、横→縦から縦だけで新規のMSE×10⁴は6.51→6.21、mode 12は6.42→5.98。mode 12の誤差時間差も11.55→10.76。GPU timestampの系列平均の中央値はフィルタ4.20→2.13 μs、TLAS・描画・コピー込み92.04→89.93 μs。読戻し込みの壁時計は228.32→227.79 μsで明瞭な短縮を確認できない。

@@ -143,8 +143,8 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
                 for(unsigned pass=0;pass<passes;pass++) {
                     order(image.Get());
                     struct FilterConstants { unsigned x,y,axis; float inverse; };
-                    FilterConstants f{w,h,filterKind>=3?filterKind+pass:(passes==1?0u:pass+1),
-                                      filterKind>=3?sigma:.5f/(sigma*sigma)};
+                    FilterConstants f{w,h,filterKind==7?8u:filterKind>=3?filterKind+pass:(passes==1?0u:pass+1),
+                                      filterKind>=3 && filterKind<=6?sigma:.5f/(sigma*sigma)};
                     l->SetComputeRoot32BitConstants(7,4,&f,0);
                     l->Dispatch((w+7)/8,(h+7)/8,1);
                 }
