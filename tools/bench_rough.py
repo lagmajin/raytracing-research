@@ -1,5 +1,8 @@
 """Matched seeds, single scatter Mitsuba reference and compensated furnace check."""
 import json
+import sys
+smooth="--smooth" in sys.argv
+tag="smooth" if smooth else "rough"
 import random
 import subprocess
 from pathlib import Path
@@ -15,7 +18,7 @@ base = Path("scenes/ggx1.rt").read_text()
 rng = random.Random(391)
 rows = []
 modes = ["ggx", "ggxms", "ggxauto"]
-for a in (.25, .53, .875):
+for a in ((.125,.183,.24) if smooth else (.25,.53,.875)):
     paths = {}
     for mode in modes:
         path = paths[mode] = root/f"{mode}-{a}.rt"
@@ -49,4 +52,4 @@ for a in (.25, .53, .875):
         group = [r for r in rows if r["alpha"]==a and r["mode"]==mode and "ms" in r]
         print(a,mode,np.median([r["ms"] for r in group]),np.mean([r["vs_single_mi"] for r in group]),
               np.mean([r["vs_ms"] for r in group]),group[0]["fits"],flush=True)
-    Path("out/rough.json").write_text(json.dumps(rows, indent=2)+"\n")
+    Path(f"out/{tag}.json").write_text(json.dumps(rows, indent=2)+"\n")

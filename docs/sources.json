@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "master",
-      "commit": "b915d3dccfe79dd80bdd5ad98f3e3f25d286c69c",
+      "commit": "21c50fc4faea673edb3c01922cc45cfaf2aab364",
       "topics": ["rendering/275-mis-bound", "rendering/276-mis-budget", "rendering/277-mis-budget-greedy", "rendering/278-mis-unbiased", "rendering/279-mis-adaptive", "hmartix/03-hss-solve", "sampling/141-mcmc-autocorr", "montecarlo/370-error-distribution", "montecarlo/371-eta-clt", "montecarlo/372-eta-shape", "quadrature/113-multidim", "quadrature/114-adaptive-simpson"]
     },
     {
@@ -28,13 +28,13 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "9f2e400cd56513d8b8868eb98e7731b8be9b00c4",
+      "commit": "4157d3ff1d85c9d6b88186ec3115ea73afd54f6e",
       "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation"]
     },
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "03edf10a4a05dfa2fa0522c41b7088cb3b566b25",
+      "commit": "f5c2ad6eaf3134bd087adaf01fc2eb47e7091be7",
       "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl"]
     }
   ]

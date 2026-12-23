@@ -24,7 +24,7 @@ static void check(HRESULT hr,const char* operation) {
         throw std::runtime_error(s.str());
     }
 }
-struct GMaterial { float color[3]; uint32_t kind; float ior, alpha, invLoss; uint32_t cubic; float coeff[8]; };
+struct GMaterial { float color[3]; uint32_t kind; float ior, alpha, invLoss; uint32_t reduced; float coeff[8]; };
 struct GQuad { float p[3]; uint32_t material; float u[3]; uint32_t pad0; float v[3]; uint32_t pad1; };
 struct GSphere { float p[3],radius; uint32_t material,pad[3]; };
 // Estimate how much of the scene each sampled cluster spans, before paying for a sort.
@@ -324,12 +324,13 @@ int main(int argc,char** argv) {
         for(const auto& m:scene.materials) {
             if(m.invLoss>0) {
                 if(fits.tellp()>0) fits<<",";
-                fits<<"["<<m.alpha<<","<<m.invLoss<<","<<m.cubic;
+                fits<<"["<<m.alpha<<","<<m.invLoss<<","<<m.reduced;
                 for(double c:m.coeff) fits<<","<<c;
                 fits<<"]";
             }
             GMaterial g{}; store3(g.color,m.color); g.kind=uint32_t(m.kind); g.ior=float(m.ior); g.alpha=float(m.alpha);
-            g.invLoss=float(m.invLoss); g.cubic=m.cubic;
+            if(m.alpha<.25 && g.alpha==.25f) g.alpha=std::nextafter(.25f,0.f);
+            g.invLoss=float(m.invLoss); g.reduced=m.reduced;
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
             mats.push_back(g);
         }

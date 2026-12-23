@@ -8,9 +8,9 @@ int main(int argc,char** argv) {
         if(argc>1) {
             Scene sample;
             sample.load(argv[1]);
-            int cubic=0,full=0;
+            int reduced=0,full=0;
             for(const auto& m:sample.materials) if(m.kind==Kind::GGX) {
-                m.cubic ? ++cubic : ++full;
+                m.reduced ? ++reduced : ++full;
                 double loss=0;
                 for(int j=0;j<1024;++j) {
                     double v=(j+.5)/1024, e=0;
@@ -20,7 +20,7 @@ int main(int argc,char** argv) {
                 }
                 check(std::abs(loss*m.invLoss-1)<1e-5,"GGX compensation normalization");
             }
-            check(cubic==1 && full==1,"GGX adaptive fallback");
+            check(reduced==1 && full==1,"GGX adaptive fallback");
         }
         ShadowHistory history;
         history.frame=2;

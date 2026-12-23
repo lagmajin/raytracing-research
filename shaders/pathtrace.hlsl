@@ -1,5 +1,5 @@
 // DXR 1.1 inline ray tracing, Shader Model 6.5.
-struct Material { float3 color; uint kind; float ior, alpha, invLoss; uint cubic; float4 lo, hi; };
+struct Material { float3 color; uint kind; float ior, alpha, invLoss; uint reduced; float4 lo, hi; };
 struct Quad { float3 p; uint material; float3 u; uint pad0; float3 v; uint pad1; };
 struct Sphere { float3 p; float radius; uint material; uint3 pad; };
 RaytracingAccelerationStructure world : register(t0);
@@ -111,9 +111,10 @@ float fresnel(float ci,float ei,float et) {
 #include "medium_grid.hlsli"
 #endif
 float directional(Material m,float v) {
-    float x=2*v-1;
+    float x=m.alpha<.25 ? 2.8*v/(v+.4)-1 : 2*v-1;
     float y=0;
-    if(m.cubic==0) y=(((m.hi.w*x+m.hi.z)*x+m.hi.y)*x+m.hi.x);
+    if(m.reduced==0) y=(((m.hi.w*x+m.hi.z)*x+m.hi.y)*x+m.hi.x);
+    else if(m.alpha<.25) y=m.hi.y*x+m.hi.x;
     return (((y*x+m.lo.w)*x+m.lo.z)*x+m.lo.y)*x+m.lo.x;
 }
 float ggxWeight(Material m,float3 n,float3 d,float3 wi) {

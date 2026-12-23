@@ -7,24 +7,33 @@
 
 namespace rt {
 #include "energy.inc"
+#include "smooth.inc"
 
 static double albedo(const Material& m,double v) {
     double y=0;
-    for(int i=m.cubic?3:7;i>=0;--i) y=y*(2*v-1)+m.coeff[i];
+    double x=m.alpha<.25 ? 2.8*v/(v+.4)-1 : 2*v-1;
+    for(int i=m.reduced?(m.alpha<.25?5:3):7;i>=0;--i) y=y*x+m.coeff[i];
     return y;
 }
 
 static void prepareEnergy(Material& m,bool adaptive) {
-    double x=(m.alpha-.25)*64;
-    int j=std::min(47,int(x));
+    bool smooth=m.alpha<.25;
+    double x=smooth?(m.alpha-.125)*128:(m.alpha-.25)*64;
+    const auto* table=smooth?smoothWeights:weights;
+    const auto* polynomials=smooth?smoothBasis7:basis;
+    int j=std::min(smooth?15:47,int(x));
     for(int k=0;k<4;++k)
         for(int i=0;i<8;++i)
-            m.coeff[i]+=basis[k][i]*(weights[j][k]+(weights[j+1][k]-weights[j][k])*(x-j));
+            m.coeff[i]+=polynomials[k][i]*(table[j][k]+(table[j+1][k]-table[j][k])*(x-j));
     if(adaptive) {
-        // Interpolate at the four roots of T4, then round to binary16 spacing.
+        // Fit a quintic for smooth materials or interpolate at T4 roots, then quantize.
         Material c=m;
         c.coeff.fill(0);
-        for(int i=0;i<4;++i) {
+        if(smooth) {
+            for(int k=0;k<4;++k)
+                for(int i=0;i<6;++i)
+                    c.coeff[i]+=smoothBasis5[k][i]*(table[j][k]+(table[j+1][k]-table[j][k])*(x-j));
+        } else for(int i=0;i<4;++i) {
             double t=std::cos(pi*(i+.5)/4), y=albedo(m,.5*(t+1));
             double b=2*t*t-1,d=4*t*t*t-3*t;
             c.coeff[0]+=y*(.25-.5*b);
@@ -36,14 +45,22 @@ static void prepareEnergy(Material& m,bool adaptive) {
             double step=std::ldexp(1.,std::max(-24,std::ilogb(a)-10));
             a=step*std::nearbyint(a/step);
         }
-        double error=0;
-        for(int i=0;i<=64;++i)
-            error=std::max(error,std::abs(albedo(m,i/64.)-albedo(c,i/64.)));
-        if(error<=.0025) { m=c; m.cubic=true; }
+        // Linear interpolation remainder on [-1,1] with 64 intervals.
+        double error=0, curvature=0;
+        for(int k=2;k<8;++k)
+            curvature+=k*(k-1)*std::abs(m.coeff[k]-c.coeff[k]);
+        for(int i=0;i<=64;++i) {
+            double xCoord=i/32.-1, diff=0;
+            for(int k=7;k>=0;--k)
+                diff=diff*xCoord+(m.coeff[k]-c.coeff[k]);
+            error=std::max(error,std::abs(diff));
+        }
+        error+=curvature/(2*64*64);
+        if(error<=.0025) { m=c; m.reduced=true; }
     }
-    // 2 integral v E(v) dv, x=2v-1.
+    // 2 integral v E(v) dv, use the moments of the selected coordinate.
     double avg=0;
-    for(int i=0;i<8;++i) avg+=m.coeff[i]/(i+1+(i%2));
+    for(int i=0;i<8;++i) avg+=m.coeff[i]*(smooth?smoothMoments[0][i]:1./(i+1+(i%2)));
     m.invLoss=1/(1-avg);
 }
 
@@ -185,8 +202,8 @@ void Scene::load(const std::string& path) {
                 else throw std::runtime_error("unknown material kind");
                 m.color=readVec(in);
                 if(m.kind==Kind::GGX && kind!="ggx1") {
-                    if(!(in>>m.alpha) || !(m.alpha>=.25 && m.alpha<=1))
-                        throw std::runtime_error("GGX alpha outside [.25,1]");
+                    if(!(in>>m.alpha) || !(m.alpha>=.125 && m.alpha<=1))
+                        throw std::runtime_error("GGX alpha outside [.125,1]");
                     if(kind!="ggx") prepareEnergy(m,kind=="ggxauto");
                 }
                 if(m.color.x<0 || m.color.y<0 || m.color.z<0 ||
