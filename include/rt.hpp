@@ -65,7 +65,7 @@ struct Stats {
     double omittedBound=0;
     uint64_t lightWeightEvaluations=0;
 };
-enum class LightSampling { Uniform, Power, Spatial, Tree };
+enum class LightSampling { Uniform, Power, Spatial, Tree, Grid };
 struct LightBranch {
     Vec center{},normal{};
     double power=0,radius2=0;
@@ -115,6 +115,12 @@ struct Scene {
     std::vector<int> leafPosition;
     void prepareLights();
     void buildLightTree();
+    // Row-major 8x4x8 spatial lattice, six signed dominant normal axes.
+    Vec gridOrigin{},gridScale{};
+    std::vector<uint32_t> emitterCdf;
+    void buildEmitterGrid();
+    size_t emitterRow(Vec p,Vec n) const;
+    double emitterProbability(size_t row,size_t index) const;
     int walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const;
     std::vector<int> lightIndices;
     bool sah=false,wide=false,simd=false;
@@ -145,11 +151,11 @@ struct Scene {
     bool traverseRecorded(const Ray&,Hit&,Stats&,bool,bool) const;
 #endif
     bool intersect(const Ray& ray,Hit& h,Stats& stats,bool brute=false,bool any=false) const;
-    void lightProbabilities(Vec from, LightSampling mode, std::vector<double>& probabilities, Stats* stats=nullptr) const;
+    void lightProbabilities(Vec from, LightSampling mode, std::vector<double>& probabilities, Stats* stats=nullptr,Vec receiver={}) const;
     int sampleLight(Vec from, LightSampling mode, double u, double& probability,
-                    std::vector<double>& scratch, Stats& stats) const;
+                    std::vector<double>& scratch, Stats& stats,Vec receiver={}) const;
     double lightPdf(int primitive,Vec from,Vec point,Vec normal,
-                    LightSampling mode=LightSampling::Uniform, Stats* stats=nullptr) const;
+                    LightSampling mode=LightSampling::Uniform, Stats* stats=nullptr,Vec receiver={}) const;
 };
 struct Rng {
     uint64_t state, inc;

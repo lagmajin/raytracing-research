@@ -102,7 +102,7 @@ float3 volumeDirect(float3 p,float3 d,inout uint rng,inout uint4 counts) {
     float dist=length(delta);
     if(dist<=2e-5) return 0;
     float3 wi=delta/dist;
-    float pdf=lightPdf(qi,p,p+delta,normalize(cross(q.u,q.v)));
+    float pdf=lightPdf(qi,p,p+delta,normalize(cross(q.u,q.v)),float3(0,0,0));
     if(pdf<=0) return 0;
     ++counts.x;
     if(intersect(p,wi,1e-6,dist-2e-5,true).found) return 0;

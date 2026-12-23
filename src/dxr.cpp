@@ -221,7 +221,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -451,7 +451,7 @@ int main(int argc,char** argv) {
                 throw std::runtime_error("Paired transport requires path Sobol and odd resident count");
             if(pairedTransport=="full") baselineMask=1048576u|2097152u|4194304u;
             else if(pairedTransport=="tree" && emitter=="visibility") baselineMask=524288u;
-            else if(pairedTransport=="uniform") baselineMask=65536u|131072u|262144u|524288u;
+            else if(pairedTransport=="uniform") baselineMask=65536u|131072u|262144u|524288u|8388608u;
             else throw std::runtime_error("Unknown or incompatible paired transport baseline");
         }
         auto packedLights=lights;
@@ -461,7 +461,17 @@ int main(int argc,char** argv) {
             if(temporal || mode || med.enabled || clustered || morton || lights.empty())
                 throw std::runtime_error("Nonuniform light sampling requires unsorted static surface lights");
             scene.prepareLights();
-            if(emitter=="tree" || emitter=="visibility") {
+            if(emitter=="grid") {
+                cameraFlags|=8388608u;
+                scene.buildEmitterGrid();
+                float header[6];
+                store3(header,scene.gridOrigin);
+                store3(header+3,scene.gridScale);
+                packedLights.resize(lights.size()+6);
+                std::memcpy(packedLights.data()+lights.size(),header,sizeof(header));
+                packedLights.insert(packedLights.end(),scene.emitterCdf.begin(),scene.emitterCdf.end());
+                for(size_t j=0;j<lights.size();j++) quads[lights[j]].pad0=uint32_t(j);
+            } else if(emitter=="tree" || emitter=="visibility") {
                 if(emitter=="visibility") cameraFlags|=524288;
                 cameraFlags|=65536;
                 scene.buildLightTree();
@@ -908,6 +918,7 @@ int main(int argc,char** argv) {
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
+             <<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs

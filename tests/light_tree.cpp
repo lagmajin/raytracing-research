@@ -36,6 +36,31 @@ int main() {
             s.materials[j%count].color={.2+j,.3,.4};
             s.prepareLights();s.buildLightTree();
         },100)/1000;
+        s.buildEmitterGrid();
+        for(size_t i=0;i<s.emitterCdf.size();i+=count) {
+            unsigned last=0;
+            for(int j=0;j<count;j++) {
+                verify(s.emitterCdf[i+j]>last);
+                last=s.emitterCdf[i+j];
+            }
+            verify(last==(1u<<23));
+        }
+        for(Vec n:{Vec{0,1,0},Vec{0,-1,0},Vec{1,1,1},Vec{0,0,-1}}) {
+            Vec p{2,-1,1};
+            size_t start=s.emitterRow(p,n);
+            Stats stats{};
+            std::vector<double> scratch;
+            for(int i=0;i<count;i++) {
+                for(unsigned k:{i?s.emitterCdf[start+i-1]:0u,s.emitterCdf[start+i]-1}) {
+                    double pdf=0;
+                    int id=s.sampleLight(p,LightSampling::Grid,(k+.5)/8388608.,pdf,scratch,stats,n);
+                    verify(id==i);
+                    Vec q=s.primitives[i].center(),d=q-p;
+                    double recovered=s.lightPdf(id,p,q,{0,-1,0},LightSampling::Grid,nullptr,n)*.16*unit(d).y/dot(d,d);
+                    verify(std::abs(recovered-pdf)<1e-12);
+                }
+            }
+        }
         for(LightSampling mode:{LightSampling::Spatial,LightSampling::Tree}) {
             std::vector<double> probs,tmp;
             Stats stats{};

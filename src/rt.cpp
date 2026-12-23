@@ -387,6 +387,7 @@ void Scene::build() {
     }
 }
 void Scene::prepareLights() {
+    emitterCdf.clear();
     lightTree.clear(); leafPosition.clear();
     lightInfo.clear(); lightPowers.clear(); lightCdf.clear(); lightIndices.assign(primitives.size(),-1);
     double totalPower=0;
@@ -810,10 +811,67 @@ int Scene::walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) 
     }
 }
 
-void Scene::lightProbabilities(Vec from,LightSampling mode,std::vector<double>& probabilities,Stats* stats) const {
+// Each interval is an integer number of 23-bit Sobol bins. Leave one
+// bin per emitter even when a proxy is zero or rounding consumes its mass.
+static constexpr unsigned emitterBins=1u<<23;
+void Scene::buildEmitterGrid() {
+    const size_t count=lights.size();
+    if(!count || count>4096 || lightInfo.size()!=count)
+        throw std::runtime_error("emitter grid requires 1..4096 prepared lights");
+    Box b;
+    for(const auto& p:primitives) b.add(p.bounds());
+    gridOrigin=b.lo;
+    Vec extent=b.hi-b.lo;
+    auto scale=[](double x,double k){return k/std::max(x,1e-6);};
+    gridScale={scale(extent.x,8),scale(extent.y,4),scale(extent.z,8)};
+    emitterCdf.resize(8*4*8*6*count);
+    std::vector<double> w(count);
+    for(int z=0;z<8;z++) for(int y=0;y<4;y++) for(int x=0;x<8;x++) {
+        Vec p=b.lo+Vec{(x+.5)/gridScale.x,(y+.5)/gridScale.y,(z+.5)/gridScale.z};
+        for(int side=0;side<6;side++) {
+            double sum=0;
+            for(size_t j=0;j<count;j++) {
+                const auto& l=lightInfo[j];
+                Vec d=l.center-p;
+                double r2=std::max(dot(d,d),1e-12), inv=1/std::sqrt(r2);
+                double emit=std::max(0.,-dot(l.normal,d)*inv);
+                double receive=std::max(0.,(side%2 ? -1 : 1)*d[side/2]*inv);
+                w[j]=l.power*emit*(.1+.9*receive)/r2;
+                sum+=w[j];
+            }
+            size_t offset=(((z*4+y)*8+x)*6+side)*count;
+            double acc=0;
+            for(size_t j=0;j<count;j++) {
+                double q=sum>0 && std::isfinite(sum) ? w[j]/sum : lightPowers[j];
+                acc+=.94*q+.05*lightPowers[j]+.01/count;
+                emitterCdf[offset+j]=uint32_t(j+1+std::llround(std::clamp(acc,0.,1.)*(emitterBins-count)));
+            }
+            emitterCdf[offset+count-1]=emitterBins;
+        }
+    }
+}
+size_t Scene::emitterRow(Vec p,Vec n) const {
+    if(emitterCdf.empty()) throw std::runtime_error("missing emitter grid");
+    auto v=(p-gridOrigin)*gridScale;
+    auto bin=[](double x,int hi){return int(std::clamp(x,0.,double(hi)));};
+    int axis=std::abs(n.y)>std::abs(n.x) ? 1 : 0;
+    if(std::abs(n.z)>std::abs(n[axis])) axis=2;
+    int side=2*axis+(n[axis]<0);
+    return (((bin(v.z,7)*4+bin(v.y,3))*8+bin(v.x,7))*6+side)*lights.size();
+}
+double Scene::emitterProbability(size_t row,size_t index) const {
+    return (emitterCdf[row+index]-(index ? emitterCdf[row+index-1] : 0))/double(emitterBins);
+}
+
+void Scene::lightProbabilities(Vec from,LightSampling mode,std::vector<double>& probabilities,Stats* stats,Vec receiver) const {
     size_t count=lights.size();
     probabilities.assign(count,count ? 1.0/count : 0);
     if(!count || mode==LightSampling::Uniform) return;
+    if(mode==LightSampling::Grid) {
+        size_t row=emitterRow(from,receiver);
+        for(size_t i=0;i<count;i++) probabilities[i]=emitterProbability(row,i);
+        return;
+    }
     if(mode==LightSampling::Tree) {
         for(size_t i=0;i<count;++i) walkLightTree(from,int(i),0,probabilities[i],stats);
         return;
@@ -835,9 +893,17 @@ void Scene::lightProbabilities(Vec from,LightSampling mode,std::vector<double>& 
     for(double& p:probabilities) p=uniformShare/count+(1-uniformShare)*(p/sum);
 }
 int Scene::sampleLight(Vec from,LightSampling mode,double u,double& probability,
-                       std::vector<double>& scratch,Stats& stats) const {
+                       std::vector<double>& scratch,Stats& stats,Vec receiver) const {
     size_t count=lights.size();
     if(!count) { probability=0; return -1; }
+    if(mode==LightSampling::Grid) {
+        size_t row=emitterRow(from,receiver);
+        auto start=emitterCdf.begin()+row;
+        auto bin=uint32_t(std::clamp(u*emitterBins,0.,double(emitterBins-1)));
+        size_t i=std::upper_bound(start,start+count,bin)-start;
+        probability=emitterProbability(row,i);
+        return lights[i];
+    }
     if(mode==LightSampling::Tree) return lights[walkLightTree(from,-1,u,probability,&stats)];
     size_t index=0;
     if(mode==LightSampling::Uniform) {
@@ -855,7 +921,7 @@ int Scene::sampleLight(Vec from,LightSampling mode,double u,double& probability,
     }
     return lights[index];
 }
-double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling mode,Stats* stats) const {
+double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling mode,Stats* stats,Vec receiver) const {
     if(lights.empty() || materials[primitives[primitive].material].kind!=Kind::Light) return 0;
     Vec d=point-from; double dist2=dot(d,d);
     if(dist2==0) return 0;
@@ -870,7 +936,8 @@ double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling
     int index=lightIndices.at(primitive);
     if(index<0) return 0;
     double p;
-    if(mode==LightSampling::Tree) walkLightTree(from,index,0,p,stats);
+    if(mode==LightSampling::Grid) p=emitterProbability(emitterRow(from,receiver),size_t(index));
+    else if(mode==LightSampling::Tree) walkLightTree(from,index,0,p,stats);
     else if(mode==LightSampling::Power) p=lightPowers[size_t(index)];
     else {
         std::vector<double> probabilities; lightProbabilities(from,mode,probabilities,stats);
@@ -971,7 +1038,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             bin=bin+c;
         }
     };
-    Vec result{}, beta{1,1,1}, previous{};
+    Vec result{}, beta{1,1,1}, previous{},previousN{};
     // Each camera path receives its own budget.
     double remainingBudget=opt.directBudget;
     double previousPdf=0, etaScale=1; bool previousDelta=true;
@@ -984,7 +1051,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
     auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr) {
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
-        int id=s.sampleLight(p,opt.lightSampling,sample(depth,0),selectionPdf,lightScratch,stats);
+        int id=s.sampleLight(p,opt.lightSampling,sample(depth,0),selectionPdf,lightScratch,stats,n);
         const auto& light=s.primitives[id];
         Vec lp;
         if(opt.pathSobol) {
@@ -1108,7 +1175,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             if(dot(h.n,-ray.d)>0) {
                 double w=1;
                 if(!previousDelta && opt.nee)
-                    w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats));
+                    w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN));
                 record(h.primitive,beta*m.color*w);
                 result=result+beta*m.color*w;
                 if(opt.probe && depth==2) opt.probe->direct=result;
@@ -1122,7 +1189,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;
         if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr);
-        Vec wi; previous=h.p; previousDelta=!cosine;
+        Vec wi; previous=h.p; previousN=n; previousDelta=!cosine;
         if(cosine) {
             if(opt.probe && depth==1) {
                 Rng copy=rng;

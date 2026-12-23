@@ -14,7 +14,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -77,6 +77,7 @@ int main(int argc,char** argv) {
             else if(a=="--light-sampling" && i+1<argc) {
                 std::string mode=argv[++i];
                 if(mode=="uniform") opt.lightSampling=LightSampling::Uniform;
+                else if(mode=="grid") opt.lightSampling=LightSampling::Grid;
                 else if(mode=="tree") opt.lightSampling=LightSampling::Tree;
                 else if(mode=="power") opt.lightSampling=LightSampling::Power;
                 else if(mode=="spatial") opt.lightSampling=LightSampling::Spatial;
@@ -132,6 +133,10 @@ int main(int argc,char** argv) {
         }
         auto t0=clock::now(); scene.build();
         if(opt.lightSampling==LightSampling::Tree) scene.buildLightTree();
+        if(opt.lightSampling==LightSampling::Grid) {
+            if(scene.medium.enabled) throw std::runtime_error("emitter grid supports surfaces only");
+            scene.buildEmitterGrid();
+        }
         if(!grid.empty()) scene.medium.buildGrid(!flat,autoGrid);
         if(viewGrid) viewEmpty=chooseGridForView(scene);
         size_t fullBytes=scene.nodes.size()*sizeof(Node);
@@ -304,8 +309,9 @@ int main(int argc,char** argv) {
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
+            <<", \"emitter_grid_bytes\": "<<scene.emitterCdf.size()*sizeof(uint32_t)
             <<", \"light_sampling\": \""<<(opt.lightSampling==LightSampling::Uniform?"uniform":
-                                             opt.lightSampling==LightSampling::Power?"power":opt.lightSampling==LightSampling::Tree?"tree":"spatial")<<"\""
+                                             opt.lightSampling==LightSampling::Power?"power":opt.lightSampling==LightSampling::Tree?"tree":opt.lightSampling==LightSampling::Grid?"grid":"spatial")<<"\""
             <<", \"light_weight_evaluations\": "<<stats.lightWeightEvaluations
             <<", \"direct_bound\": "<<opt.directBound<<", \"direct_budget\": "<<opt.directBudget
             <<", \"bounded_skipped\": "<<stats.boundedSkipped<<", \"budget_skipped\": "<<stats.budgetSkipped

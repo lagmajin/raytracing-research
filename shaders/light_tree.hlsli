@@ -20,9 +20,33 @@ float spatialScore(uint qi,float3 p) {
     return d2>0 ? asfloat(q.pad1)*max(0.,dot(normalize(cross(q.u,q.v)),d))/(d2*sqrt(d2)) : 0;
 }
 // target=~0 draws; a real quad index requests its MIS probability.
-uint selectEmitter(float3 p,uint target,float u,out float pdf) {
+uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
     bool sampleLight=target==0xffffffffu;
     pdf=1;
+    [branch] if(control.z & 8388608u) {
+        uint k=control.w;
+        float3 origin=asfloat(uint3(lights[k],lights[k+1],lights[k+2]));
+        float3 scale=asfloat(uint3(lights[k+3],lights[k+4],lights[k+5]));
+        uint3 cell=uint3(clamp((p-origin)*scale,0,float3(7,3,7)));
+        uint axis=abs(receiver.y)>abs(receiver.x) ? 1 : 0;
+        if(abs(receiver.z)>abs(receiver[axis])) axis=2;
+        uint side=axis*2+uint(receiver[axis]<0);
+        uint row=k+6+(((cell.z*4+cell.y)*8+cell.x)*6+side)*k;
+        uint index=0;
+        if(sampleLight) {
+            uint bin=min(uint(u*8388608.),8388607u);
+            uint hi=k-1;
+            while(index<hi) {
+                uint mid=(index+hi)/2;
+                if(bin<lights[row+mid]) hi=mid;
+                else index=mid+1;
+            }
+            target=lights[index];
+        } else index=quads[target].pad0;
+        uint prev=index>0 ? lights[row+index-1] : 0;
+        pdf=float(lights[row+index]-prev)/8388608.;
+        return target;
+    }
     if(control.z & 65536u) {
         uint id=0, pos=0, level=0;
         if(!sampleLight) pos=quads[target].pad0;

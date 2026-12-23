@@ -61,7 +61,8 @@ def run(tag,methods,seeds,devices=("cpu","gpu"),spp=16,path=scene,folder=root):
                 assert np.all(samples>0) and np.isfinite(img).all()
                 diff=img-ref
                 row=dict(seed=seed,method=name,device=device,spp=spp,flags=flags,
-                         ms=samples.tolist(),bounce=c["bounce_rays"],shadow=c["shadow_rays"],
+                         ms=samples.tolist(),setup=m["build_ms" if device=="cpu" else "light_tree_ms"],
+                         grid_bytes=m.get("emitter_grid_bytes",0),bounce=c["bounce_rays"],shadow=c["shadow_rays"],
                          mse=float(np.mean(diff**2)),floor=floor,mean=float(diff.mean()),
                          l2=float(np.linalg.norm(diff)/np.linalg.norm(ref)),p99=float(np.percentile(abs(diff),99)))
                 rows.append(row)

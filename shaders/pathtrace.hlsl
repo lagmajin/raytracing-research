@@ -26,7 +26,7 @@ cbuffer Params : register(b0) {
 };
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
-#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u),control.w)
+#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u),control.w)
 #define lens float4(lens.xy,0,0)
 #define temporal uint4(0,0,0,0)
 #endif
@@ -106,13 +106,13 @@ float powerWeight(float a,float b) {
     float r=b/a; return 1/(1+r*r);
 }
 #include "light_tree.hlsli"
-float lightPdf(uint qi,float3 from,float3 p,float3 n) {
+float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
     float3 d=p-from; float d2=dot(d,d);
     if(d2==0 || control.w==0) return 0;
     float c=dot(n,-d*rsqrt(d2));
     Quad q=quads[qi];
     float probability;
-    selectEmitter(from,qi,0,probability);
+    selectEmitter(from,receiver,qi,0,probability);
 #ifdef RT_DAG
     float projected=auto_area(cross(q.u,q.v),-d*rsqrt(d2));
     return projected>0 ? probability*d2/projected : 0;
@@ -204,7 +204,7 @@ float ggxWeight(Material m,float3 n,float3 d,float3 wi) {
 }
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey) {
     float remaining=lens.z;
-    float3 result=0, beta=1, previous=0;
+    float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
     bool delta=true;
     for(uint depth=1;depth<=dimensions.w;++depth) {
@@ -234,7 +234,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         Material m=materials[h.material];
         if(m.kind==3) {
             if(dot(h.n,-d)>0) {
-                float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n));
+                float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
                 if(control.z & 8u) {
                     [unroll] for(uint l=0;l<4;l++) if(lights[l]==h.quadIndex) {
                         float3 c=beta*w;
@@ -257,7 +257,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float probability;
             float lightU=drawPath(rng,depth,0,sampleId,pixelKey);
             uint li=min(uint(lightU*control.w),control.w-1); // uniform temporal path
-            uint qi=selectEmitter(p,0xffffffffu,lightU,probability);
+            uint qi=selectEmitter(p,n,0xffffffffu,lightU,probability);
             Quad q=quads[qi];
             float a=drawPath(rng,depth,1,sampleId,pixelKey), b=drawPath(rng,depth,2,sampleId,pixelKey);
             float3 lp=q.p+q.u*a+q.v*b, v=lp-p;
@@ -332,7 +332,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             }
         }
         float3 wi;
-        previous=p; delta=m.kind!=0;
+        previous=p; previousN=n; delta=m.kind!=0;
         if(m.kind==0) {
             bool visible=mixWeight==1;
             if(mixWeight>0 && mixWeight<1) visible=drawPath(rng,depth,3,sampleId,pixelKey)<mixWeight;
