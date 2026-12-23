@@ -1,0 +1,41 @@
+[
+  {
+    "alpha": 0.125,
+    "model": "ggx",
+    "proposal": "cos",
+    "times": [],
+    "ms": null,
+    "variance": 0.051956047219044905,
+    "full_variance": 0.017670067311101104,
+    "roi_mean": 0.34145313121474224,
+    "mse": 0.017737012565717622,
+    "roi_mse": 0.0508316918277761,
+    "selected": false
+  },
+  {
+    "alpha": 0.125,
+    "model": "ggx",
+    "proposal": ":v",
+    "times": [],
+    "ms": null,
+    "variance": 0.005610434104317686,
+    "full_variance": 0.005885513820787495,
+    "roi_mean": 0.346136890964867,
+    "mse": 0.006217054075199888,
+    "roi_mse": 0.005335737228831239,
+    "selected": false
+  },
+  {
+    "alpha": 0.125,
+    "model": "ggx",
+    "proposal": ":mix",
+    "times": [],
+    "ms": null,
+    "variance": 0.005542545361168816,
+    "full_variance": 0.00577978071658776,
+    "roi_mean": 0.34899775984406745,
+    "mse": 0.006471442166866261,
+    "roi_mse": 0.006735240893229658,
+    "selected": false
+  }
+]

@@ -22,6 +22,26 @@ int main(int argc,char** argv) {
             }
             check(reduced==1 && full==1,"GGX adaptive fallback");
         }
+        // Integrate the PDF independently; rejected directions carry zero weight.
+        Rng sampler(513);
+        for(double a:{.125,.53,.875}) for(double v:{.3,1.}) {
+            Vec n{0,0,1}, d{std::sqrt(1-v*v),0,-v};
+            double mass=0, moment=0, count=0, sampled=0;
+            for(int i=0;i<256;++i) for(int j=0;j<512;++j) {
+                double z=(i+.5)/256, phi=2*pi*(j+.5)/512, r=std::sqrt(1-z*z);
+                Vec wi{r*std::cos(phi),r*std::sin(phi),z};
+                double pdf=proposalPdf(a,1,n,d,wi);
+                mass+=pdf*2*pi/(256*512);
+                moment+=pdf*z*2*pi/(256*512);
+                check(std::abs(proposalPdf(a,.75,n,d,wi)-(.75*pdf+.25*z/pi))<1e-10,"mixture PDF");
+                Vec w=visibleReflection(n,d,a,sampler);
+                check(std::abs(length(w)-1)<1e-10,"VNDF unit direction");
+                if(w.z>0) { count+=1; sampled+=w.z; }
+            }
+            if(v==1) check(std::abs(mass-1/(1+a*a))<.002,"VNDF normal mass");
+            check(std::abs(count/(256*512)-mass)<.006,"VNDF acceptance");
+            check(std::abs(sampled/(256*512)-moment)<.006,"VNDF first moment");
+        }
         ShadowHistory history;
         history.frame=2;
         Ray segment{{0,0,0},{1,0,0},0,1};

@@ -64,6 +64,27 @@ static void prepareEnergy(Material& m,bool adaptive) {
     m.invLoss=1/(1-avg);
 }
 
+double proposalPdf(double a,double mix,Vec n,Vec d,Vec wi) {
+    double l=std::max(0.,dot(n,wi));
+    if(mix==0) return l/pi;
+    double v=std::max(0.,-dot(n,d));
+    Vec h=wi-d;
+    double z=std::min(1.,(v+l)*(v+l)/std::max(1e-30,dot(h,h)));
+    double q=1-(1-a*a)*z;
+    double g=v+std::sqrt(a*a+(1-a*a)*v*v);
+    return ((1-mix)*l+mix*a*a/(2*q*q*g))/pi;
+}
+
+// Sample the spherical cap in stretched space and unstretch its half vector.
+Vec visibleReflection(Vec n,Vec d,double a,Rng& rng) {
+    Vec v=unit((-d)*a+n*((1-a)*std::max(0.,-dot(n,d))));
+    double z=1-rng.uniform()*(1+dot(n,v)), phi=2*pi*rng.uniform();
+    Vec t=unit(cross(std::abs(n.z)<.9 ? Vec{0,0,1} : Vec{0,1,0},n));
+    Vec h=v+n*z+(t*std::cos(phi)+cross(n,t)*std::sin(phi))*std::sqrt(std::max(0.,1-z*z));
+    h=unit(h*a+n*((1-a)*dot(n,h)));
+    return unit(d-h*(2*dot(d,h)));
+}
+
 static double ggxWeight(const Material& m,Vec n,Vec forward,Vec wi) {
     double v=std::max(0.,-dot(n,forward)), l=std::max(0.,dot(n,wi));
     Vec h=wi-forward;
@@ -194,6 +215,16 @@ void Scene::load(const std::string& path) {
             } else if(op=="material") {
                 std::string name,kind; if(!(in>>name>>kind) || names.count(name)) throw std::runtime_error("invalid material name");
                 Material m;
+                bool pick=false;
+                auto suffix=kind.find(':');
+                if(suffix!=std::string::npos) {
+                    std::string option=kind.substr(suffix+1);
+                    kind.resize(suffix);
+                    if(kind.rfind("ggx",0)!=0 || (option!="v" && option!="mix" && option!="pick"))
+                        throw std::runtime_error("invalid GGX proposal");
+                    pick=option=="pick";
+                    m.visible=option=="v" ? 1 : .75;
+                }
                 if(kind=="diffuse") m.kind=Kind::Diffuse;
                 else if(kind=="ggx1" || kind=="ggx" || kind=="ggxms" || kind=="ggxauto") m.kind=Kind::GGX;
                 else if(kind=="mirror") m.kind=Kind::Mirror;
@@ -206,6 +237,8 @@ void Scene::load(const std::string& path) {
                         throw std::runtime_error("GGX alpha outside [.125,1]");
                     if(kind!="ggx") prepareEnergy(m,kind=="ggxauto");
                 }
+                // Frozen heuristic from the four training roughnesses.
+                if(pick) m.visible=m.alpha<.19 ? 1 : m.alpha<(m.invLoss>0?.39:.60) ? .75 : 0;
                 if(m.color.x<0 || m.color.y<0 || m.color.z<0 ||
                     (m.kind!=Kind::Light && maxcomp(m.color)>1)) throw std::runtime_error("invalid color");
                 if(m.kind==Kind::Glass && (!(in>>m.ior) || m.ior<=1 || !std::isfinite(m.ior))) throw std::runtime_error("invalid ior");
@@ -508,7 +541,8 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(contributes) {
             pl=opt.lightSampling==LightSampling::Uniform ? d2/(double(s.lights.size())*light.area()*cl)
                                                         : selectionPdf*d2/(light.area()*cl);
-            double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) : cs/pi;
+            double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) :
+                rough ? proposalPdf(rough->alpha,rough->visible,n,forward,wi) : cs/pi;
             w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
             if(rough) factor=factor*ggxWeight(*rough,n,forward,wi);
@@ -630,9 +664,13 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                 opt.probe->bin=radial*8+int(8*copy.uniform());
                 opt.probe->direct=result;
             }
-            wi=cosineSample(n,rng); previousPdf=std::max(0.0,dot(n,wi))/pi;
+            bool visible=m.visible==1 || (m.visible>0 && rng.uniform()<m.visible);
+            wi=visible ? visibleReflection(n,ray.d,m.alpha,rng) : cosineSample(n,rng);
+            double l=dot(n,wi);
+            if(!(l>0)) break;
+            previousPdf=proposalPdf(m.alpha,m.visible,n,ray.d,wi);
             beta=beta*m.color;
-            if(rough) beta=beta*ggxWeight(m,n,ray.d,wi);
+            if(rough) beta=beta*(ggxWeight(m,n,ray.d,wi)*l/(pi*previousPdf));
         } else if(m.kind==Kind::Mirror) {
             wi=unit(ray.d-n*(2*dot(ray.d,n))); beta=beta*m.color;
         } else {

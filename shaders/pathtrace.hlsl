@@ -117,6 +117,24 @@ float directional(Material m,float v) {
     else if(m.alpha<.25) y=m.hi.y*x+m.hi.x;
     return (((y*x+m.lo.w)*x+m.lo.z)*x+m.lo.y)*x+m.lo.x;
 }
+float proposalPdf(float a,float mixWeight,float3 n,float3 d,float3 wi) {
+    float l=saturate(dot(n,wi));
+    if(mixWeight==0) return l/PI;
+    float v=saturate(-dot(n,d));
+    float3 h=wi-d;
+    float z=saturate((v+l)*(v+l)/max(1e-30,dot(h,h)));
+    float q=1-(1-a*a)*z;
+    float g=v+sqrt(a*a+(1-a*a)*v*v);
+    return ((1-mixWeight)*l+mixWeight*a*a/(2*q*q*g))/PI;
+}
+float3 visibleReflection(float3 n,float3 d,float a,inout uint rng) {
+    float3 v=normalize(-d*a+n*((1-a)*saturate(-dot(n,d))));
+    float z=1-random(rng)*(1+dot(n,v)), phi=2*PI*random(rng);
+    float3 t=normalize(cross(abs(n.z)<.9 ? float3(0,0,1) : float3(0,1,0),n));
+    float3 h=v+n*z+(t*cos(phi)+cross(n,t)*sin(phi))*sqrt(max(0.,1-z*z));
+    h=normalize(h*a+n*((1-a)*dot(n,h)));
+    return normalize(reflect(d,h));
+}
 float ggxWeight(Material m,float3 n,float3 d,float3 wi) {
     float v=saturate(-dot(n,d)), l=saturate(dot(n,wi));
     float3 h=wi-d;
@@ -174,6 +192,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         float3 n=front ? h.n : -h.n;
         // GGX, separable Smith and unit Fresnel, cosine proposal.
         bool rough=m.kind==4;
+        float mixWeight=rough ? m.ior : 0; // GGX uses the glass IOR slot.
         if(rough) m.kind=0;
         if(m.kind==0 && control.w>0) {
             uint li=min(uint(random(rng)*control.w),control.w-1);
@@ -184,12 +203,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(d2>0) {
                 float3 wi=v*rsqrt(d2), ln=normalize(cross(q.u,q.v));
                 float cs=max(0.0,dot(n,wi)), cl=max(0.0,dot(ln,-wi));
+                float pdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
                 float3 tint=rough ? m.color*ggxWeight(m,n,d,wi) : m.color;
                 bool contributes=cs>0 && cl>0;
                 bool skip=false;
                 if(contributes && lens.z>0) {
                     float pl=d2/(float(control.w)*length(cross(q.u,q.v))*cl);
-                    float w=powerWeight(pl,cs/PI);
+                    float w=powerWeight(pl,pdf);
                     float3 boundColor=beta*tint*materials[q.material].color*(cs/(PI*pl))*w;
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
                     if(bound<=remaining) {
@@ -201,7 +221,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(!skip && (contributes || (control.z & 1u)!=0)) {
                     if(contributes) {
                     float pl=d2/(float(control.w)*length(cross(q.u,q.v))*cl);
-                    float pb=cs/PI, w=powerWeight(pl,pb);
+                    float pb=pdf, w=powerWeight(pl,pb);
                     float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
                     float dist=length(sd);
                     if(dist>2e-5) {
@@ -244,8 +264,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         float3 wi;
         previous=p; delta=m.kind!=0;
         if(m.kind==0) {
-            wi=cosineSample(n,rng); previousPdf=max(0.0,dot(n,wi))/PI; beta*=m.color;
-            if(rough) beta*=ggxWeight(m,n,d,wi);
+            bool visible=mixWeight==1;
+            if(mixWeight>0 && mixWeight<1) visible=random(rng)<mixWeight;
+            if(visible) wi=visibleReflection(n,d,m.alpha,rng);
+            else wi=cosineSample(n,rng);
+            float l=dot(n,wi);
+            if(!(l>0)) break;
+            previousPdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
+            beta*=m.color;
+            if(rough) beta*=ggxWeight(m,n,d,wi)*l/(PI*previousPdf);
         } else if(m.kind==1) {
             wi=normalize(d-2*dot(d,n)*n); beta*=m.color;
         } else {

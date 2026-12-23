@@ -328,7 +328,7 @@ int main(int argc,char** argv) {
                 for(double c:m.coeff) fits<<","<<c;
                 fits<<"]";
             }
-            GMaterial g{}; store3(g.color,m.color); g.kind=uint32_t(m.kind); g.ior=float(m.ior); g.alpha=float(m.alpha);
+            GMaterial g{}; store3(g.color,m.color); g.kind=uint32_t(m.kind); g.ior=float(m.kind==Kind::GGX ? m.visible : m.ior); g.alpha=float(m.alpha);
             if(m.alpha<.25 && g.alpha==.25f) g.alpha=std::nextafter(.25f,0.f);
             g.invLoss=float(m.invLoss); g.reduced=m.reduced;
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);

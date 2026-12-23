@@ -65,6 +65,8 @@ def mitsuba_scene(scene, mi, max_depth):
             matrix[:3, 2] = normal
             matrix[:3, 3] = p + (u + v) / 2
             obj = {"type": "rectangle", "to_world": mi.ScalarTransform4f(matrix)}
+        if kind.startswith("ggx"):
+            kind=kind.split(":")[0]
         if kind == "diffuse":
             bsdf = {"type": "diffuse", "reflectance": rgb(color)}
             if shape != "sphere":

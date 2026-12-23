@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "master",
-      "commit": "21c50fc4faea673edb3c01922cc45cfaf2aab364",
+      "commit": "e9fbdfc770725fa976c430ddee6d6a333e7b045f",
       "topics": ["rendering/275-mis-bound", "rendering/276-mis-budget", "rendering/277-mis-budget-greedy", "rendering/278-mis-unbiased", "rendering/279-mis-adaptive", "hmartix/03-hss-solve", "sampling/141-mcmc-autocorr", "montecarlo/370-error-distribution", "montecarlo/371-eta-clt", "montecarlo/372-eta-shape", "quadrature/113-multidim", "quadrature/114-adaptive-simpson"]
     },
     {
@@ -16,25 +16,25 @@
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "a6bf3ebbe54a38cbb56302c6ab576385049907c0",
+      "commit": "8f375da080e70dae28f86e2d08651693ee2a871f",
       "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "experiments/expN_low_rank.mjs", "experiments/expK_visibility.mjs", "src/wavelets.mjs", "gpu/haar_gpu.cu", "Haar", "visibility"]
     },
     {
       "name": "lagmajin/OzakiFluids",
       "branch": "main",
-      "commit": "27a058634e80420ed22bf11989eeab294a0cb6e4",
+      "commit": "650a7e0cc9cd515b222216f962fdb84a1f4a3088",
       "topics": ["MRT.md", "STAGES.md", "ozaki.cu", "FAIR.md", "precision_fair.cu", "strictfair_check.jl"]
     },
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "4157d3ff1d85c9d6b88186ec3115ea73afd54f6e",
+      "commit": "dd6d790d42eaa106b18289cabe9e85b70106f07d",
       "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation"]
     },
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "f5c2ad6eaf3134bd087adaf01fc2eb47e7091be7",
+      "commit": "34fa909140ce80d2278ef79b4160716ea327a608",
       "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl"]
     }
   ]

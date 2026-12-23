@@ -33,7 +33,7 @@ struct Box {
     bool hit(const Ray& r, double limit) const;
 };
 enum class Kind { Diffuse, Mirror, Glass, Light, GGX };
-struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; };
+struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; };
 enum class Shape { Sphere, Quad, Triangle };
 struct Primitive {
     Shape shape; int material=0; Vec p,u,v; double radius=0;
@@ -136,6 +136,9 @@ struct Options {
 };
 Ray cameraRay(const Scene& s,double x,double y);
 double chooseGridForView(Scene& s);
+// d points toward the surface. Below-surface VNDF reflections are null events.
+Vec visibleReflection(Vec n,Vec d,double a,Rng& rng);
+double proposalPdf(double a,double mix,Vec n,Vec d,Vec wi);
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr);
 double shadowSurvivalProbability(double bound,double tau);
 double guideSurvivalProbability(double importance,double target);
