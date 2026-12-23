@@ -27,8 +27,9 @@ int main() {
             rays.push_back({{x,0,z},{0,0,-1},0.,2.});
             rays.push_back({{x,0,z},{1e-30,1e-30,-1},1e-8,2.});
         }
-    for(bool sah:{false,true}) for(int mode=0;mode<4;mode++) {
+    for(bool sah:{false,true}) for(int mode=0;mode<8;mode++) {
         s.sah=sah; s.wide=mode==1 || mode==2; s.simd=mode==2;
+        s.eight=mode>=4; s.avx=mode>=6; s.nearFirst=mode==5 || mode==7;
         s.build();
         if(mode==3) s.quantize();
         Stats st;
@@ -41,5 +42,5 @@ int main() {
                 throw std::runtime_error("shadow mismatch");
         }
     }
-    std::cout<<rays.size()<<" rays, 8 variants, SIMD "<<s.hasSimd()<<"\n";
+    std::cout<<rays.size()<<" rays, 16 variants, SIMD "<<s.hasSimd()<<"\n";
 }

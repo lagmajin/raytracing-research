@@ -1,13 +1,13 @@
 """Single-thread CPU traversal. Measurements come from rt_render's inner steady clock."""
 from pathlib import Path
-import json,random,subprocess
+import json,random,subprocess,sys
 import numpy as np
 import mitsuba as mi
 from reference import read_scene,mitsuba_scene,read_pfm
 from make_lights import make_scene
 
 mi.set_variant("scalar_rgb")
-root=Path("out/bvh15")
+root=Path("out/bvh8" if "--eight" in sys.argv else "out/bvh15")
 root.mkdir(parents=True,exist_ok=True)
 room=Path("scenes/cornell.rt").read_text()
 grid="\n".join(l for l in room.splitlines() if not l.startswith("sphere "))+"\n"
@@ -17,8 +17,26 @@ for i in range(30):
 variants={"median":[],"quant":["--quantized-bvh"],"sah":["--sah"],
           "sahQ":["--sah","--quantized-bvh"],"wide":["--wide"],
           "sah4":["--sah","--wide"],"simd":["--simd"],"sah4s":["--sah","--simd"]}
+if "--eight" in sys.argv:
+    variants={k:variants[k] for k in ("median","sah","sah4s")}
+    for split in ("median","sah"):
+        for kernel in ("bvh8","avx2"):
+            for near in (False,True):
+                label=split+"-"+kernel+("-near" if near else "")
+                variants[label]=variants[split]+["--"+kernel]+(["--near-first"] if near else [])
 rows=[]
-for name,text in (("room",room),("lights",make_scene(14,"occluded")),("grid",grid)):
+cases=[("room",room),("lights",make_scene(14,"occluded")),("grid",grid)]
+if "--layers" in sys.argv:
+    assert "--eight" in sys.argv
+    depth="\n".join(l for l in room.splitlines() if not l.startswith("sphere "))+"\n"
+    for z in range(12):
+        for x in range(9):
+            for y in range(7):
+                depth+=f"sphere blue {(x-4)*.21:.6f} {.15+y*.21:.6f} {-.88+.16*z:.6f} .077\n"
+    cases=[("layers",depth)]
+    root=root/"layers"
+    root.mkdir(exist_ok=True)
+for name,text in cases:
     path=root/(name+".rt")
     path.write_text(text)
     model=mitsuba_scene(read_scene(path),mi,5)
@@ -37,7 +55,7 @@ for name,text in (("room",room),("lights",make_scene(14,"occluded")),("grid",gri
             assert np.array_equal(img,initial),(name,seed,method,abs(img-initial).max())
             rows.append(dict(scene=name,method=method,err=float(np.linalg.norm(img-ref)/np.linalg.norm(ref)),
                 **{k:s[k] for k in ("seed","build_ms","render_ms","box_tests","primitive_tests",
-                                     "node_count","bvh_active_bytes","simd")}))
+                                     "node_count","bvh_active_bytes","simd","packed_count","avx2","near_first")}))
     (root/"results.json").write_text(json.dumps(rows,indent=1)+"\n")
     for method in variants:
         g=[r for r in rows if r["scene"]==name and r["method"]==method]

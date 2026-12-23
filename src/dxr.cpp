@@ -197,7 +197,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -205,7 +205,9 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #else
     (void)clustered; (void)raygen;
 #endif
-    std::ifstream f(path,std::ios::binary|std::ios::ate);
+    std::string file=path;
+    if(formula) file+="."+std::to_string(formula);
+    std::ifstream f(file,std::ios::binary|std::ios::ate);
     if(!f) throw std::runtime_error("Cannot open compiled shader");
     auto size=f.tellg(); if(size<=0) throw std::runtime_error("Empty shader");
     std::vector<char> bytes(static_cast<size_t>(size)); f.seekg(0); f.read(bytes.data(),size);
@@ -215,7 +217,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--formula 1|2|4|8|15] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -224,7 +226,7 @@ int main(int argc,char** argv) {
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0;
-        int measures=0; bool pairedResident=false; std::string pairedTransport;
+        int formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
         float motion[3]{};
         std::vector<float> history;
@@ -244,6 +246,7 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--formula" && i+1<argc) formula=std::stoi(argv[++i]);
             else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
             else if(arg=="--paired-resident") pairedResident=true;
             else if(arg=="--resident" && i+1<argc) {
@@ -613,7 +616,11 @@ int main(int argc,char** argv) {
         }
         bool fast=requestFast && !collect && !temporal && !mode && !recursive && !med.enabled &&
                   !raygen && !clustered && !eager && !bound && !budget && !roulette;
-        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        if(formula && ((formula!=1 && formula!=2 && formula!=4 && formula!=8 && formula!=15) ||
+            requestFast || temporal || mode || scene.medium.enabled || raygen || clustered ||
+            !trajectory.empty() || baselineMask || measures%2==0))
+            throw std::runtime_error("Formula comparison requires ordinary inline surface and odd resident count");
+        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         ComPtr<ID3D12PipelineState> pipeline;
@@ -641,6 +648,12 @@ int main(int argc,char** argv) {
             rays.RayGenerationShaderRecord={table->GetGPUVirtualAddress(),D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES};
             rays.Width=scene.width; rays.Height=scene.height; rays.Depth=1;
         } else check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
+        ComPtr<ID3D12PipelineState> referencePSO;
+        if(formula) {
+            auto ref=readShader(false,false,false,false);
+            ps.CS={ref.data(),ref.size()};
+            check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&referencePSO)),"Reference PSO");
+        }
         double psoMs=std::chrono::duration<double,std::milli>(Timer::now()-psoStart).count();
         uint64_t bytes=uint64_t(scene.width)*scene.height*16;
         const unsigned frames=temporal ? 6 : 1;
@@ -776,7 +789,7 @@ int main(int argc,char** argv) {
         // Repeat after the initial complete submission. AS and pipeline remain resident.
         std::ostringstream samples,baseline;
         for(int iteration=-3;measures && iteration<measures;++iteration) {
-          const bool paired=pairedResident || baselineMask;
+          const bool paired=pairedResident || baselineMask || formula;
           for(int part=0;part<(paired?2:1);++part) {
             bool compare=paired && part==((iteration+4)%2);
             Params dispatch=params;
@@ -793,7 +806,7 @@ int main(int argc,char** argv) {
                 lightBuf->Unmap(0,nullptr);
             }
             check(d.allocator->Reset(),"Reset allocator");
-            check(d.list->Reset(d.allocator.Get(),pipeline.Get()),"Reset list");
+            check(d.list->Reset(d.allocator.Get(),compare && formula ? referencePSO.Get() : pipeline.Get()),"Reset list");
             d.list->SetComputeRootSignature(rootSig.Get());
             for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
@@ -874,7 +887,7 @@ int main(int argc,char** argv) {
              <<", \"history_reserved_bytes\": "<<(uint64_t(capacity)*16+(mode?4*channels:0))*scene.width*scene.height
              <<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
              <<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
-             <<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
+             <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs

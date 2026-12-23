@@ -76,6 +76,11 @@ struct Medium {
     double transmittance(const Ray& ray,double limit,Stats* stats=nullptr) const;
 };
 struct Node { Box box; int left=-1,right=-1,begin=0,end=0; };
+struct alignas(32) Node8 {
+    double lo[3][8]{},hi[3][8]{};
+    int child[8]{},count=0;
+};
+unsigned mask8Avx(const Node8&,const Ray&,double,double*);
 struct QuantizedNode {
     uint16_t lo[3],hi[3];
     int32_t left=-1,right=-1,begin=0,end=0;
@@ -97,6 +102,11 @@ struct Scene {
     int walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const;
     std::vector<int> lightIndices;
     bool sah=false,wide=false,simd=false;
+    bool fold=false;
+    bool eight=false,avx=false,nearFirst=false;
+    static bool hasAvx2();
+    std::vector<Node8> packed;
+    int pack8(int root);
     static bool hasSimd();
     std::vector<Node> nodes;
     std::vector<QuantizedNode> quantizedNodes;

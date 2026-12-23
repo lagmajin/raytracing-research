@@ -1,3 +1,6 @@
+#ifndef RT_FORMULA
+#define RT_FORMULA 0
+#endif
 // DXR 1.1 inline ray tracing, Shader Model 6.5.
 struct Material { float3 color; uint kind; float ior, alpha, invLoss; uint reduced; float4 lo, hi; };
 struct Quad { float3 p; uint material; float3 u; uint pad0; float3 v; uint pad1; };
@@ -90,6 +93,11 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     }
     return h;
 }
+#if RT_FORMULA & 2
+#define DIRECT_TERM(pl,pb,w) (cs/(PI*((pl)+(pb)*((pb)/(pl)))))
+#else
+#define DIRECT_TERM(pl,pb,w) (cs/(PI*(pl)))*(w)
+#endif
 float powerWeight(float a,float b) {
     if(a==0) return 0;
     float r=b/a; return 1/(1+r*r);
@@ -102,7 +110,12 @@ float lightPdf(uint qi,float3 from,float3 p,float3 n) {
     Quad q=quads[qi];
     float probability;
     selectEmitter(from,qi,0,probability);
+    #if RT_FORMULA & 1
+    float projected=dot(cross(q.u,q.v),-d*rsqrt(d2));
+    return projected>0 ? probability*d2/projected : 0;
+#else
     return c>0 ? probability*d2/(length(cross(q.u,q.v))*c) : 0;
+#endif
 }
 #include "../include/camera2d.h"
 float drawPath(inout uint rng,uint depth,uint slot,uint sampleId,uint key) {
@@ -121,10 +134,11 @@ float3 cosineSample(float3 n,float u,float w) {
     float3 t=normalize(cross(abs(n.z)<0.9 ? float3(0,0,1) : float3(0,1,0),n));
     return normalize(t*(r*cos(phi))+cross(n,t)*(r*sin(phi))+n*sqrt(1-u));
 }
-float fresnel(float ci,float ei,float et) {
+float fresnel(float ci,float ei,float et,out float ct) {
+    ct=0;
     float st2=(ei/et)*(ei/et)*max(0.0,1-ci*ci);
     if(st2>=1) return 1;
-    float ct=sqrt(1-st2);
+    ct=sqrt(1-st2);
     float rs=(ei*ci-et*ct)/(ei*ci+et*ct), rp=(et*ci-ei*ct)/(et*ci+ei*ct);
     return (rs*rs+rp*rp)*0.5;
 }
@@ -243,16 +257,22 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float3 lp=q.p+q.u*a+q.v*b, v=lp-p;
             float d2=dot(v,v);
             if(d2>0) {
-                float3 wi=v*rsqrt(d2), ln=normalize(cross(q.u,q.v));
-                float cs=max(0.0,dot(n,wi)), cl=max(0.0,dot(ln,-wi));
+                float3 wi=v*rsqrt(d2);
+                float cs=max(0.0,dot(n,wi));
+#if RT_FORMULA & 1
+                float projected=dot(cross(q.u,q.v),-wi);
+#else
+                float cl=max(0.0,dot(normalize(cross(q.u,q.v)),-wi));
+                float projected=length(cross(q.u,q.v))*cl;
+#endif
                 float pdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
                 float3 tint=rough ? m.color*ggxWeight(m,n,d,wi) : m.color;
-                bool contributes=cs>0 && cl>0;
+                bool contributes=cs>0 && projected>0;
                 bool skip=false;
                 if(contributes && lens.z>0) {
-                    float pl=probability*d2/(length(cross(q.u,q.v))*cl);
+                    float pl=probability*d2/projected;
                     float w=powerWeight(pl,pdf);
-                    float3 boundColor=beta*tint*materials[q.material].color*(cs/(PI*pl))*w;
+                    float3 boundColor=beta*tint*materials[q.material].color*DIRECT_TERM(pl,pdf,w);
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
                     if(bound<=remaining) {
                         skip=true; ++counts.z; omitted+=bound;
@@ -262,17 +282,17 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(!contributes && (control.z & 1u)==0) ++counts.y;
                 if(!skip && (contributes || (control.z & 1u)!=0)) {
                     if(contributes) {
-                    float pl=probability*d2/(length(cross(q.u,q.v))*cl);
+                    float pl=probability*d2/projected;
                     float pb=pdf, w=powerWeight(pl,pb);
                     float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
                     float dist=length(sd);
                     if(dist>2e-5) {
-                        float3 unitValue=beta*tint*(cs/(PI*pl))*w;
+                        float3 unitValue=beta*tint*DIRECT_TERM(pl,pdf,w);
                         float qKeep=1;
                         if(lens.w>0) {
                             float3 candidate=unitValue;
                             if(control.z & 8u) candidate*=intensity[li];
-                            else candidate=beta*tint*materials[q.material].color*(cs/(PI*pl))*w;
+                            else candidate=beta*tint*materials[q.material].color*DIRECT_TERM(pl,pdf,w);
                             float peak=max(candidate.x,max(candidate.y,candidate.z));
                             qKeep=max(1.0,ceil(saturate(peak/lens.w)*16777216.0))/16777216.0;
                             shadowRng=hash(shadowRng+0x9e3779b9u);
@@ -284,7 +304,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     bins[groups[li]]+=unitValue/qKeep;
                                     result+=unitValue*(intensity[li]/qKeep);
                                 } else {
-                                    float3 c=beta*tint*materials[q.material].color*(cs/(PI*pl))*w/qKeep;
+                                    float3 c=beta*tint*materials[q.material].color*DIRECT_TERM(pl,pdf,w)/qKeep;
 #ifdef RT_VOLUME
                                     c*=attenuation(so,sd/dist,dist-2e-5);
 #endif
@@ -315,15 +335,27 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(!(l>0)) break;
             previousPdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
             beta*=m.color;
-            if(rough) beta*=ggxWeight(m,n,d,wi)*l/(PI*previousPdf);
+            if(rough) {
+#if RT_FORMULA & 4
+                if(mixWeight==1 && m.invLoss==0) {
+                    float a2=m.alpha*m.alpha;
+                    float nl=saturate(l);
+                    beta*=2*nl/(nl+sqrt(a2+(1-a2)*nl*nl));
+                } else
+#endif
+                beta*=ggxWeight(m,n,d,wi)*l/(PI*previousPdf);
+            }
         } else if(m.kind==1) {
             wi=normalize(d-2*dot(d,n)*n); beta*=m.color;
         } else {
             float ei=front ? 1 : m.ior, et=front ? m.ior : 1;
-            float ci=clamp(-dot(d,n),0.0,1.0), f=fresnel(ci,ei,et);
+            float ci=clamp(-dot(d,n),0.0,1.0), ct, f=fresnel(ci,ei,et,ct);
             if(drawPath(rng,depth,3,sampleId,pixelKey)<f) wi=normalize(d+2*ci*n);
             else {
-                float eta=ei/et, ct=sqrt(max(0.0,1-eta*eta*(1-ci*ci)));
+                float eta=ei/et;
+#if !(RT_FORMULA & 8)
+                ct=sqrt(max(0.0,1-eta*eta*(1-ci*ci)));
+#endif
                 wi=normalize(eta*d+(eta*ci-ct)*n);
                 beta*=eta*eta; etaScale/=eta*eta;
             }

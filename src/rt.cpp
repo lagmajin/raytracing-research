@@ -1,6 +1,9 @@
 #include "rt.hpp"
 #include "camera2d.h"
 #include <fstream>
+#if defined(_MSC_VER) && defined(_M_X64)
+#include <intrin.h>
+#endif
 #if defined(__SSE2__) || defined(_M_X64)
 #include <emmintrin.h>
 #define RT_SSE2 1
@@ -213,7 +216,7 @@ static Vec readVec(std::istringstream& in) {
 }
 void Scene::load(const std::string& path) {
     std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
-    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
+    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     std::unordered_map<std::string,int> names;
     std::string line; int lineNo=0; bool camera=false, size=false;
     while(std::getline(f,line)) {
@@ -292,9 +295,15 @@ void Scene::load(const std::string& path) {
     if(!camera || !size || primitives.empty()) throw std::runtime_error("scene needs camera, size and geometry");
 }
 void Scene::build() {
-    nodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    nodes.clear(); packed.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
     prepareLights();
-    if(!order.empty()) buildNode(0,int(order.size()));
+    if(!order.empty()) {
+        buildNode(0,int(order.size()));
+        if(eight) {
+            if(avx && !hasAvx2()) avx=false;
+            pack8(0);
+        }
+    }
 }
 void Scene::prepareLights() {
     lightTree.clear(); leafPosition.clear();
@@ -411,6 +420,67 @@ int Scene::buildNode(int begin,int end,int depth) {
     int left=buildNode(begin,mid,depth+1), right=buildNode(mid,end,depth+1);
     nodes[index].left=left; nodes[index].right=right; return index;
 }
+bool Scene::hasAvx2() {
+#if defined(_MSC_VER) && defined(_M_X64)
+    int reg[4];
+    __cpuid(reg,0);
+    if(reg[0]<7) return false;
+    __cpuidex(reg,1,0);
+    if((reg[2]&0x18000000)!=0x18000000 || (_xgetbv(0)&6)!=6) return false;
+    __cpuidex(reg,7,0);
+    return (reg[1]&32)!=0;
+#elif defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    return __builtin_cpu_supports("avx2");
+#else
+    return false;
+#endif
+}
+
+int Scene::pack8(int root) {
+    int index=int(packed.size());
+    packed.emplace_back();
+    Node8 result;
+    auto gather=[&](auto&& self,int id,int depth)->void {
+        const Node& n=nodes[id];
+        if(n.left>=0 && depth<3) {
+            self(self,n.left,depth+1);
+            self(self,n.right,depth+1);
+            return;
+        }
+        int j=result.count++;
+        for(int a=0;a<3;a++) {
+            result.lo[a][j]=n.box.lo[a];
+            result.hi[a][j]=n.box.hi[a];
+        }
+        result.child[j]=n.left<0 ? ~id : pack8(id);
+    };
+    gather(gather,root,0);
+    packed[index]=result;
+    return index;
+}
+
+static unsigned scalar8(const Node8& n,const Ray& r,double limit,double* entry) {
+    unsigned mask=0;
+    for(int j=0;j<n.count;j++) {
+        double nearT=r.lo,farT=std::min(limit,r.hi);
+        for(int a=0;a<3;a++) {
+            double lo=n.lo[a][j],hi=n.hi[a][j];
+            if(r.d[a]==0) {
+                if(r.o[a]<lo || r.o[a]>hi) { farT=-INFINITY; break; }
+            } else {
+                double x=(lo-r.o[a])/r.d[a],y=(hi-r.o[a])/r.d[a];
+                if(x>y) std::swap(x,y);
+                nearT=std::max(nearT,x);
+                farT=std::min(farT,std::nextafter(y,INFINITY));
+                if(nearT>farT) break;
+            }
+        }
+        entry[j]=nearT;
+        if(nearT<=farT) mask|=1u<<j;
+    }
+    return mask;
+}
+
 bool Scene::hasSimd() {
 #ifdef RT_SSE2
     return true;
@@ -461,6 +531,34 @@ bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) co
             if(node.left<0) {
                 for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
             } else { stack[count++]=node.right; stack[count++]=node.left; }
+        }
+    } else if(!packed.empty()) {
+        // At most ceil(56/3) levels, each contributes at most seven siblings.
+        struct Work { int id; double t; };
+        Work todo[160];
+        int size=1;
+        todo[0]={0,ray.lo};
+        const bool vectorize=avx && ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0;
+        while(size) {
+            auto w=todo[--size];
+            if(nearFirst && w.t>h.t) continue;
+            if(w.id<0) {
+                const auto& leaf=nodes[~w.id];
+                for(int j=leaf.begin;j<leaf.end;j++) if(test(order[j]) && any) return true;
+                continue;
+            }
+            const auto& n=packed[w.id];
+            stats.boxTests+=n.count;
+            double entry[8];
+            unsigned mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
+            int start=size;
+            for(int j=n.count-1;j>=0;j--) if(mask&(1u<<j)) {
+                int pos=size++;
+                if(nearFirst) while(pos>start && todo[pos-1].t<entry[j]) {
+                    todo[pos]=todo[pos-1]; --pos;
+                }
+                todo[pos]={n.child[j],entry[j]};
+            }
         }
     } else if(wide && !nodes.empty()) {
         // Collapse two levels on traversal. No separate packed tree.
@@ -616,9 +714,14 @@ double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling
     if(lights.empty() || materials[primitives[primitive].material].kind!=Kind::Light) return 0;
     Vec d=point-from; double dist2=dot(d,d);
     if(dist2==0) return 0;
-    double c=dot(normal,-d/std::sqrt(dist2));
-    if(c<=0) return 0;
-    if(mode==LightSampling::Uniform) return dist2/(double(lights.size())*primitives[primitive].area()*c);
+    const auto& emitter=primitives[primitive];
+    bool reduced=fold && emitter.shape==Shape::Quad;
+    double projected=reduced ?
+        dot(cross(emitter.u,emitter.v),-d/std::sqrt(dist2)) :
+        dot(normal,-d/std::sqrt(dist2));
+    double area=reduced ? 1 : emitter.area();
+    if(projected<=0) return 0;
+    if(mode==LightSampling::Uniform) return dist2/(double(lights.size())*area*projected);
     int index=lightIndices.at(primitive);
     if(index<0) return 0;
     double p;
@@ -628,7 +731,7 @@ double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling
         std::vector<double> probabilities; lightProbabilities(from,mode,probabilities,stats);
         p=probabilities[size_t(index)];
     }
-    return p*dist2/(primitives[primitive].area()*c);
+    return p*dist2/(area*projected);
 }
 Rng::Rng(uint64_t seed):state(0),inc((seed<<1u)|1u) {
     next(); state+=seed^0x9e3779b97f4a7c15ULL; next();
@@ -658,10 +761,11 @@ static Vec cosineSample(Vec n,double u,double w) {
     Vec bitangent=cross(n,tangent);
     return unit(tangent*(r*std::cos(phi))+bitangent*(r*std::sin(phi))+n*std::sqrt(1-u));
 }
-static double fresnel(double ci,double ei,double et) {
+static double fresnel(double ci,double ei,double et,double& ct) {
+    ct=0;
     double st2=(ei/et)*(ei/et)*std::max(0.0,1-ci*ci);
     if(st2>=1) return 1;
-    double ct=std::sqrt(1-st2);
+    ct=std::sqrt(1-st2);
     double rs=(ei*ci-et*ct)/(ei*ci+et*ct), rp=(et*ci-ei*ct)/(et*ci+ei*ct);
     return (rs*rs+rp*rp)*0.5;
 }
@@ -744,24 +848,27 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         } else lp=light.p+light.u*rng.uniform()+light.v*rng.uniform();
         Vec delta=lp-p; double d2=dot(delta,delta);
         if(d2==0) return;
-        Vec wi=delta/std::sqrt(d2), ln=unit(cross(light.u,light.v));
+        Vec wi=delta/std::sqrt(d2), areaVector=cross(light.u,light.v);
         double cs=phase ? 1 : std::max(0.0,dot(n,wi));
-        double cl=std::max(0.0,dot(ln,-wi));
+        bool reduced=s.fold && light.shape==Shape::Quad;
+        double cl=reduced ? dot(areaVector,-wi) : dot(unit(areaVector),-wi);
         bool contributes=cs>0 && cl>0;
         if(!contributes && !opt.eagerShadows) { ++stats.shadowSkipped; return; }
-        double pl=0, w=0, survival=1;
+        double pl=0, w=0, survival=1, combined=0;
         Vec factor{};
         if(contributes) {
-            pl=opt.lightSampling==LightSampling::Uniform ? d2/(double(s.lights.size())*light.area()*cl)
-                                                        : selectionPdf*d2/(light.area()*cl);
+            double area=reduced ? 1 : light.area();
+            pl=opt.lightSampling==LightSampling::Uniform ? d2/(double(s.lights.size())*area*cl)
+                                                        : selectionPdf*d2/(area*cl);
             double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) :
                 rough ? proposalPdf(rough->alpha,rough->visible,n,forward,wi) : cs/pi;
-            w=powerHeuristic(pl,pb);
+            if(s.fold) combined=1/(pl+pb*(pb/pl));
+            else w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
             if(rough) factor=factor*ggxWeight(*rough,n,forward,wi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
             if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
-                double bound=maxcomp(beta*factor*s.materials[light.material].color)*(w/pl);
+                double bound=maxcomp(beta*factor*s.materials[light.material].color)*(s.fold ? combined : w/pl);
                 if(opt.shadowRoulette>0) {
                     survival=shadowSurvivalProbability(bound,opt.shadowRoulette);
                     if(survival<1) {
@@ -801,7 +908,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         } else visible=cast();
         if(contributes && visible) {
             double tr=s.medium.transmittance(shadow,distance,&stats);
-            Vec contribution=beta*factor*s.materials[light.material].color*(tr*w/pl);
+            Vec contribution=beta*factor*s.materials[light.material].color*(s.fold ? tr*combined : tr*w/pl);
             if(survival!=1) contribution=contribution/survival;
             record(id,contribution);
             result=result+contribution;
@@ -885,15 +992,19 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             if(!(l>0)) break;
             previousPdf=proposalPdf(m.alpha,m.visible,n,ray.d,wi);
             beta=beta*m.color;
-            if(rough) beta=beta*(ggxWeight(m,n,ray.d,wi)*l/(pi*previousPdf));
+            if(rough && s.fold && m.visible==1 && m.invLoss==0) {
+                double a2=m.alpha*m.alpha,nl=std::min(l,1.);
+                beta=beta*(2*nl/(nl+std::sqrt(a2+(1-a2)*nl*nl)));
+            } else if(rough) beta=beta*(ggxWeight(m,n,ray.d,wi)*l/(pi*previousPdf));
         } else if(m.kind==Kind::Mirror) {
             wi=unit(ray.d-n*(2*dot(ray.d,n))); beta=beta*m.color;
         } else {
             double ei=front ? 1 : m.ior, et=front ? m.ior : 1;
-            double ci=std::clamp(-dot(ray.d,n),0.0,1.0), F=fresnel(ci,ei,et);
+            double ci=std::clamp(-dot(ray.d,n),0.0,1.0), ct, F=fresnel(ci,ei,et,ct);
             if(sample(depth,3)<F) wi=unit(ray.d+n*(2*ci));
             else {
-                double eta=ei/et, ct=std::sqrt(std::max(0.0,1-eta*eta*(1-ci*ci)));
+                double eta=ei/et;
+                if(!s.fold) ct=std::sqrt(std::max(0.0,1-eta*eta*(1-ci*ci)));
                 wi=unit(ray.d*eta+n*(eta*ci-ct));
                 beta=beta*(eta*eta); etaScale/=eta*eta;
             }

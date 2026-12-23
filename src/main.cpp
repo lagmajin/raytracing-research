@@ -10,7 +10,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--wide | --simd] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
         return 2;
     }
     try {
@@ -19,7 +19,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        bool sah=false,wide=false,simd=false; bool paired=false; int camera=0;
+        bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
             if(a=="--antithetic-camera") paired=true;
@@ -35,7 +35,11 @@ int main(int argc,char** argv) {
             else if(a=="--grid-view") viewGrid=true;
             else if(a=="--grid-auto") autoGrid=true;
             else if(a=="--brute") opt.brute=true;
+            else if(a=="--fold") fold=true;
             else if(a=="--sah") sah=true;
+            else if(a=="--bvh8") eight=true;
+            else if(a=="--avx2") eight=avx=true;
+            else if(a=="--near-first") nearFirst=true;
             else if(a=="--wide") wide=true;
             else if(a=="--simd") wide=simd=true;
             else if(a=="--quantized-bvh") opt.quantized=true;
@@ -73,6 +77,10 @@ int main(int argc,char** argv) {
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
         if(wide && opt.quantized) throw std::runtime_error("wide requires unquantized nodes");
+        if((nearFirst && !eight) || (eight && (wide || opt.quantized)))
+            throw std::runtime_error("Near-first needs BVH8; BVH8 excludes wide4 and quantization");
+        scene.fold=fold;
+        scene.eight=eight; scene.avx=avx; scene.nearFirst=nearFirst;
         scene.sah=sah; scene.wide=wide; scene.simd=simd && Scene::hasSimd();
         if((int(flat)+int(autoGrid)+int(viewGrid)>1) || ((flat || autoGrid || viewGrid) && grid.empty())) throw std::runtime_error("choose one walk with --density-grid");
         if(!grid.empty()) {
@@ -94,6 +102,7 @@ int main(int argc,char** argv) {
         size_t fullBytes=scene.nodes.size()*sizeof(Node);
         if(opt.quantized) scene.quantize();
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
+        activeBytes+=scene.packed.size()*sizeof(Node8);
         auto t1=clock::now();
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
@@ -152,6 +161,7 @@ int main(int argc,char** argv) {
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
             <<", \"box_tests\": "<<stats.boxTests<<", \"primitive_tests\": "<<stats.primitiveTests
             <<", \"medium_segments\": "<<stats.mediumSegments<<", \"medium_scatters\": "<<stats.mediumScatters
+            <<", \"fold\": "<<fold<<", \"packed_count\": "<<scene.packed.size()<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
             <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes

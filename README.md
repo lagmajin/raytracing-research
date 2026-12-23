@@ -129,3 +129,4 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 - [共有標本の共分散と履歴の最適混合](docs/history-overlap.md)
 - [動的鏡面の履歴混合と再投影誤差の検証](docs/mirror-blend.md)
 - [追加レイなしの鏡面誤差推定、CPU Binned SAH・4 分岐 SIMD 比較](docs/bvh15.md)
+- [BVH8・AVX2・近距離優先と経路重みの簡約](docs/bvh8.md)

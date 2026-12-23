@@ -3,7 +3,14 @@ project(raytracing_research LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-add_library(rtcore src/rt.cpp src/medium_grid.cpp)
+add_library(rtcore src/rt.cpp src/medium_grid.cpp src/bvh8.cpp)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
+  if(MSVC)
+    set_source_files_properties(src/bvh8.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+  else()
+    set_source_files_properties(src/bvh8.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
+  endif()
+endif()
 target_include_directories(rtcore PUBLIC include)
 if(MSVC)
   target_compile_options(rtcore PRIVATE /W4 /fp:precise)
@@ -54,7 +61,14 @@ if(WIN32)
       add_custom_command(OUTPUT "${SPECIAL_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_FAST_SURFACE=1 -Fo "${SPECIAL_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
-      add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}" "${SPECIAL_SHADER}")
+      foreach(mask 1 2 4 8 15)
+        set(variant "${DXR_SHADER}.${mask}")
+        add_custom_command(OUTPUT "${variant}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_FORMULA=${mask} -Fo "${variant}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        list(APPEND formula_variants "${variant}")
+      endforeach()
+      add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}" "${SPECIAL_SHADER}" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
