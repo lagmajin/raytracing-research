@@ -4,8 +4,8 @@
 
 1. [#3 局所編集後の影キャッシュ](https://github.com/lagmajin/raytracing-research/issues/3) を CPU で先に試す。現在の trace は遮蔽と媒質透過率を別々に評価するため、遮蔽の真偽だけを保存できる。一次交差と後続経路は毎回計算する。最初は直前のフレームだけを使い、画素・サンプル・深度で候補を引いた後にオフセット済み始点、方向、区間の上下限を完全照合する。追加・削除・移動で旧新の形状を包む保守的な領域に触れる場合や判定不能時は再追跡する。変更の列挙漏れが疑われる場合は全破棄する。
    - 固定カメラ・固定光源で同一シードと独立シードを試す。全再計算との可視性不一致と出力前の線形 RGB 差がともにゼロであることを要求する。全件照合は速度測定と分ける。ゼロ寄与省略済みを基準に初回構築、更新、照合、追加バイト数を記録し、編集範囲と再利用回数を振る。単独で総時間が短縮した条件でのみ #1 と組み合わせる。
-2. [#2 動的シーンの時間方向再利用](history.md) を CPU で検証した。初回と履歴棄却画素への追加サンプルを検証済み。光量比補正と対偶法の併用も検証済み。[複数光源の部分変化と低ランク履歴・影抽選](multilight.md) を検証済み。未知の調光での分割と履歴破棄を DXR 1.1 で測定済み。部分初期化と DXR 1.2 SER を実測済み。次は並べ替えの頻度と材質の複雑さを振る。
-3. [#1 確率発射の CPU・DXR 比較](https://github.com/lagmajin/raytracing-research/issues/1) は [CPU の先行結果](shadow-roulette.md) と [対偶法の追試](camera-pair.md) を引き継ぐ。残る同一時間比較では補間と実測を区別する。DXR は対応する面シーンで統計条件を統一し、ゼロ寄与省略済み、経路別予算、独立乱数の確率発射を比較する。閾値調整と評価のシードを分離し、発射本数、dispatch 時間、参照雑音補正 MSE を記録する。
+2. [#2 動的シーンの時間方向再利用](history.md) を CPU で検証した。初回と履歴棄却画素への追加サンプルを検証済み。光量比補正と対偶法の併用も検証済み。[複数光源の部分変化と低ランク履歴・影抽選](multilight.md) を検証済み。未知の調光での分割と履歴破棄を DXR 1.1 で測定済み。部分初期化と DXR 1.2 SER を実測済み。SER の追加検証はバックログに移動。
+3. [#1 確率発射の CPU・DXR 比較](https://github.com/lagmajin/raytracing-research/issues/1) は [CPU の先行結果](shadow-roulette.md) と [対偶法の追試](camera-pair.md) を引き継ぐ。[DXR 単一画像の比較](shadow-roulette.md) では発射数削減に対する安定した時間短縮を確認できず、既定採用を保留。
 
 不均質媒質の空領域省略は密度格子導入後、差角核の FFT は離散方向の散乱演算導入後に再評価する。現行の均質媒質と連続方向サンプリングには対応する計算がない。随伴誘導、低ランク制御変量、MIMC は前処理込みの統計効率で評価する。上記は計画であり、新しい速度測定は含まない。
 
@@ -59,7 +59,7 @@ Mitsuba の高サンプル画像にも分散が残る。独立シードで繰り
 | ウェーブレット | Haar の再構成と Parseval 検証 | 実画像の残差、遮蔽境界、係数選択の費用。 |
 | 時間方向 | [カメラと球の移動、履歴の検査](history.md) | 動く光源、長い系列。 |
 | 数値精度 | FP16 入力と FP32/64 累積の比較 | 誤差予算付きの動的精度選択。行列積の規模を含めて Ozaki 法を評価。 |
-| GPU | DXR 1.1 inline、Wave による統計集約、[DXR 2.0 CLAS の試作](dxr2.md) | CLAS の対応 GPU 実行、PTLAS、レイのキュー化と再編成、分岐・転送・占有率。SER は対応 API と別途検証。 |
+| GPU | DXR 1.1 inline、Wave による統計集約、[DXR 2.0 CLAS の試作](dxr2.md) | CLAS の対応 GPU 実行、PTLAS、レイのキュー化と再編成、分岐・転送・占有率。SER 追試はバックログ。 |
 
 ## 省略の上界
 
@@ -130,3 +130,7 @@ Haar の直交変換では捨てた係数の二乗和が再構成誤差の二乗
 - [圧縮 BVH](https://research.nvidia.com/sites/default/files/publications/ylitie2017hpg-paper.pdf) と [丸め誤差](https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error)
 - [ReSTIR](https://research.nvidia.com/labs/rtr/publication/bitterli2020spatiotemporal/)
 - [Tensor Core を用いた高精度行列積](https://pmc.ncbi.nlm.nih.gov/articles/PMC7295351/) と [Ozaki-II の誤差解析](https://arxiv.org/abs/2602.02549)
+
+## バックログ
+
+- DXR 1.2 SER の選択的な発動、頻度と材質の複雑さの比較は保留。既存の比較オプションを維持し、再開の指示まで追加実験を行わない。

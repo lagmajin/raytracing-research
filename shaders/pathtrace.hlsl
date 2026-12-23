@@ -108,6 +108,7 @@ float fresnel(float ci,float ei,float et) {
     return (rs*rs+rp*rp)*0.5;
 }
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng) {
+    float remaining=lens.z;
     float3 result=0, beta=1, previous=0;
     float previousPdf=0, etaScale=1;
     bool delta=true;
@@ -151,7 +152,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     float w=powerWeight(pl,cs/PI);
                     float3 boundColor=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
-                    if(bound<=lens.z) { skip=true; ++counts.z; omitted+=bound; }
+                    if(bound<=remaining) {
+                        skip=true; ++counts.z; omitted+=bound;
+                        if(control.z & 64u) remaining-=bound;
+                    }
                 }
                 if(!contributes && (control.z & 1u)==0) ++counts.y;
                 if(!skip && (contributes || (control.z & 1u)!=0)) {
@@ -163,8 +167,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     if(dist>2e-5) {
                         float3 unitValue=beta*m.color*(cs/(PI*pl))*w;
                         float qKeep=1;
-                        if((control.z & 8u) && lens.w>0) {
-                            float peak=max(unitValue.x,max(unitValue.y,unitValue.z))*intensity[li];
+                        if(lens.w>0) {
+                            float3 candidate=unitValue;
+                            if(control.z & 8u) candidate*=intensity[li];
+                            else candidate=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
+                            float peak=max(candidate.x,max(candidate.y,candidate.z));
                             qKeep=max(1.0,ceil(saturate(peak/lens.w)*16777216.0))/16777216.0;
                             shadowRng=hash(shadowRng+0x9e3779b9u);
                         }
@@ -174,7 +181,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                 if(control.z & 8u) {
                                     bins[groups[li]]+=unitValue/qKeep;
                                     result+=unitValue*(intensity[li]/qKeep);
-                                } else result+=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
+                                } else result+=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w/qKeep;
                             }
                         }
                     }

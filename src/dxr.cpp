@@ -155,7 +155,7 @@ static std::vector<char> readShader(bool clustered,bool raygen) {
 }
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--clustered | --prefer-clustered]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--clustered | --prefer-clustered]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -163,6 +163,7 @@ int main(int argc,char** argv) {
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy;
         float tau=0;
+        float budget=0,roulette=0;
         double bound=0; bool eager=false, collect=true, wave=false;
         bool raygen=false,ser=false;
         bool requireClusters=false, preferClusters=false;
@@ -170,6 +171,8 @@ int main(int argc,char** argv) {
             std::string arg=argv[i];
             if(arg=="--rr-depth" && i+1<argc) { rr=std::stoi(argv[++i]); if(rr<1) throw std::runtime_error("Invalid RR depth"); }
             else if(arg=="--direct-bound" && i+1<argc) bound=std::stod(argv[++i]);
+            else if(arg=="--direct-budget" && i+1<argc) budget=std::stof(argv[++i]);
+            else if(arg=="--shadow-roulette" && i+1<argc) roulette=std::stof(argv[++i]);
             else if(arg=="--eager-shadows") eager=true;
             else if(arg=="--no-stats") collect=false;
             else if(arg=="--sequence" && i+3<argc) {
@@ -184,6 +187,9 @@ int main(int argc,char** argv) {
             else if(arg=="--prefer-clustered") preferClusters=true;
             else throw std::runtime_error("Unknown option: "+arg);
         }
+        if(!std::isfinite(budget) || !std::isfinite(roulette) || budget<0 || roulette<0 ||
+           (budget>0)+(roulette>0)+(bound>0)>1 || ((budget>0 || roulette>0) && !sequence.empty()))
+            throw std::runtime_error("Use one shadow policy per single-frame render");
         uint32_t seed=uint32_t(std::stoull(argv[4]));
         if(spp<1 || depth<1 || depth>1024 || rr<0 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
         if(collect && double(scene.width)*scene.height*spp*depth>double(UINT32_MAX))
@@ -381,6 +387,8 @@ int main(int argc,char** argv) {
         params.control[0]=seed; params.control[1]=rr; params.control[2]=(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
         if(raygen) d.list->SetPipelineState1(state.Get());
         else d.list->SetPipelineState(pipeline.Get());
+        if(budget>0) { params.control[2]|=64; params.lens[2]=budget; }
+        params.lens[3]=roulette;
         if(ser) params.control[2]|=16;
         d.list->SetComputeRootSignature(rootSig.Get());
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
@@ -496,6 +504,7 @@ int main(int argc,char** argv) {
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
              <<", \"cluster_blas_alloc_bytes\": "<<clusterStats.blasBytes<<", \"cluster_scratch_alloc_bytes\": "<<clusterStats.scratchBytes
 #endif
+             <<", \"direct_budget\": "<<budget<<", \"shadow_roulette\": "<<roulette
              <<", \"direct_bound\": "<<bound<<", \"eager_shadows\": "<<(eager?"true":"false")
              <<", \"stats_enabled\": "<<(collect?"true":"false")<<", \"wave_stats\": "<<(wave?"true":"false")
              <<",\n  \"shadow_rays\": "<<counts[0]
