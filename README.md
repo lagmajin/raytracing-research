@@ -4,6 +4,8 @@ Mitsuba 3 を参照に、光輸送の計算を省く条件と誤差を調べる�
 C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の実験を含む。
 実装範囲と未実装の研究は [研究計画](docs/research.md) を参照。
 
+[動的鏡面の履歴再利用・空間フィルタと照明段差](docs/mirror-clamp.md)
+
 ## ビルド
 
 CMake 3.20 以上と C++17 コンパイラを使用する。DXR 版は Windows、DXR 1.1 対応 GPU、Windows SDK、`dxc` が必要。
