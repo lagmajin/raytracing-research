@@ -9,7 +9,7 @@ def pack(x):
     return base64.b64encode(np.asarray(x,dtype="<f4").tobytes()).decode("ascii")
 
 def load(tag,labels):
-    base=root if tag=="curve" else root/tag
+    base=root if tag in ("curve","twelve") else root/tag
     rows=json.loads((base/(tag+".json")).read_text())
     seed=rows[0]["seed"]
     prefix="mi-1024-" if tag=="shift" else "mi-"
@@ -32,6 +32,7 @@ normal={"baseline":"光束比例 16","rr4":"複合 4","rr8":"複合 8","rr16":"�
 blocked={"none":"補正なし","blind":"無条件補正","guard":"遮蔽確認あり"}
 sets={"標準":load("curve",{"baseline":"光束比例 16","cv8":"格子＋被覆補正 8",**normal,"short":"複合 select 16"}),"視点移動":load("shift",normal),
       "半分遮蔽":load("half",blocked),"全遮蔽":load("hidden",blocked)}
+sets["12 spp"]=load("twelve",{"rr12":"全次元","select12":"光源選択","light12":"光源とUV"})
 page="""<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>36灯の光輸送比較</title>
 <style>

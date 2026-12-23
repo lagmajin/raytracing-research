@@ -225,3 +225,5 @@ build/rt_dxr scenes/many_lights.rt out/rr4gpu.pfm 4 1201 6 --no-stats --resident
 64²の同じ8 seedで12 sppを追試。全次元版はCPU 35.959 ms、GPU 0.30208 ms、全画面2.08/2.09%、下側13.29/13.37%。Sobolを光源選択だけに絞るとGPU 0.25741 ms、下側14.75%、光源UVまで含めると0.26397 ms、14.70%。別実行のため元の計測との速度比は採用しない。独立検証でもない。
 
 再現には tools/ 以下の bench_curve36.py、bench_shift36.py、bench_twelve36.py、bench_blocked36.py を実行後、lower_light36.py で領域集計、view_light36.py で out/light36/compare.html を生成する。集計値と各試行は [測定データ](measurements/light36/) 参照。
+
+下側だけの GPU 標本分散（8 seed、画素・色平均）は power16 が 0.0013953、格子16 と cv16 がともに 0.0005671。輪郭補正の恩恵がない場所では格子の効果を分離できる。power16 比で cv8 は 0.0012046（13.7%減）、rr16 は 0.0007724（44.6%減）、rr4 は 0.0036451（161.2%増）。全画面だけで選んだ4 spp はこの領域の画質を維持できない。
