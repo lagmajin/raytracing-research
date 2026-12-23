@@ -18,3 +18,23 @@ Cornell では対偶のみが最小誤差。併用で影レイは平均 384053 �
 ~~~powershell
 .\.venv\Scripts\python.exe tools/benchmark_shadow_roulette.py --pair-camera --taus 0.5 --spp 32 --repeats 9 --reference-dir out/direct_budget_refs --report out/camera-pair.json
 ~~~
+
+## 別シードで通常版の画質を目標にした比較
+
+前回の結果を基に候補の spp を先に固定した。seed 211–225 の各回で実行順をシャッフルし、同じ参照画像と深度で通常版 32 spp 以下の平均補正 MSE を目標にした。CPU 描画ループの中央値を示す。影のみと強い併用は τ=0.5、弱い併用は τ=0.1。
+
+|方式|Cornell spp|ms|MSE|霧 spp|ms|MSE|
+|---|---:|---:|---:|---:|---:|---:|
+|通常|32|229.49|0.010977|32|315.41|0.028215|
+|影のみ|40|228.06|0.009435|36|286.94|0.025808|
+|対偶のみ|12|85.98|0.008197|36|358.86|0.023163|
+|強い併用|16|91.66|0.008818|36|293.27|0.023552|
+|弱い併用|12|80.22|0.008274|36|339.13|0.023176|
+
+Cornell の弱い併用は通常比で時間 0.350、MSE 0.754。霧の影のみは時間 0.910、MSE 0.915。シード単位の対応付き再標本化 1 万回で、各時間比の 95% 区間は 0.342–0.361 と 0.884–0.935、MSE 比は 0.625–0.913 と 0.890–0.938。参照画像は固定し、多重比較の補正はしていない。最小必要 spp の探索や GPU 実測は行っていない。霧で弱い併用の時間比は 1.075 となるため一律には有効化しない。
+
+[測定値](measurements/pair-target.json)の各行は描画 ms、補正 MSE、影レイ本数の順。再測定は参照生成後に python tools/pair_target.py を実行する。保存値の再集計は次の通り。
+
+~~~powershell
+.\.venv\Scripts\python.exe tools/pair_target.py --read docs/measurements/pair-target.json
+~~~
