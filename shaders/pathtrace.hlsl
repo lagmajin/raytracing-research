@@ -17,6 +17,9 @@ cbuffer Params : register(b0) {
     uint4 dimensions; // width, height, samples, depth
     float4 lens;      // tan(horizontal FOV/2), width/height, direct bound
     uint4 control;    // seed, roulette depth, flags, light count
+    float4 intensity;
+    uint4 groups;
+    uint4 temporal; // frame, active rank, historical path count, reserved
 };
 static const float PI = 3.14159265358979323846;
 uint hash(uint x) {
@@ -104,7 +107,7 @@ float fresnel(float ci,float ei,float et) {
     float rs=(ei*ci-et*ct)/(ei*ci+et*ct), rp=(et*ci-ei*ct)/(et*ci+ei*ct);
     return (rs*rs+rp*rp)*0.5;
 }
-float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted) {
+float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng) {
     float3 result=0, beta=1, previous=0;
     float previousPdf=0, etaScale=1;
     bool delta=true;
@@ -116,7 +119,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(m.kind==3) {
             if(dot(h.n,-d)>0) {
                 float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n));
-                result+=beta*m.color*w;
+                if(control.z & 8u) {
+                    [unroll] for(uint l=0;l<4;l++) if(lights[l]==h.quadIndex) {
+                        float3 c=beta*w;
+                        bins[groups[l]]+=c;
+                        result+=c*intensity[l];
+                    }
+                } else result+=beta*m.color*w;
             }
             break;
         }
@@ -149,9 +158,22 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
                     float dist=length(sd);
                     if(dist>2e-5) {
-                        ++counts.x;
-                        if(!intersect(so,sd/dist,1e-6,dist-2e-5,true).found)
-                        result+=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
+                        float3 unitValue=beta*m.color*(cs/(PI*pl))*w;
+                        float qKeep=1;
+                        if((control.z & 8u) && lens.w>0) {
+                            float peak=max(unitValue.x,max(unitValue.y,unitValue.z))*intensity[li];
+                            qKeep=max(1.0,ceil(saturate(peak/lens.w)*16777216.0))/16777216.0;
+                            shadowRng=hash(shadowRng+0x9e3779b9u);
+                        }
+                        if(float(shadowRng>>8)<qKeep*16777216.0) {
+                            ++counts.x;
+                            if(!intersect(so,sd/dist,1e-6,dist-2e-5,true).found) {
+                                if(control.z & 8u) {
+                                    bins[groups[li]]+=unitValue/qKeep;
+                                    result+=unitValue*(intensity[li]/qKeep);
+                                } else result+=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
+                            }
+                        }
                     }
                     } else {
                         float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
@@ -197,13 +219,30 @@ void main(uint3 id : SV_DispatchThreadID) {
     uint pixel=id.y*dimensions.x+id.x;
     uint rng=hash(pixel ^ hash(control.x));
     float3 sum=0; uint4 counts=0; float omitted=0;
+    float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
+    uint shadowRng=hash(rng^0xa0761d64u);
+    float2 jitter=0;
     for(uint s=0;s<dimensions.z;++s) {
-        float x=(2*(float(id.x)+random(rng))/float(dimensions.x)-1)*lens.x;
-        float y=(1-2*(float(id.y)+random(rng))/float(dimensions.y))*lens.x/lens.y;
+        if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
+        else { jitter.x=random(rng); jitter.y=random(rng); }
+        float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
+        float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;
         float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
-        sum+=trace(eye.xyz,d,rng,counts,omitted);
+        sum+=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng);
     }
-    outputImage[pixel]=float4(sum/float(dimensions.z),1);
+    uint stride=dimensions.x*dimensions.y;
+    if(control.z & 8u) {
+        float4 gains=0;
+        [unroll] for(uint j=0;j<4;j++) gains[groups[j]]=intensity[j];
+        for(uint k=0;k<temporal.y;k++) {
+            uint index=(6+k)*stride+pixel;
+            float3 old=0;
+            if(temporal.z) old=outputImage[index].xyz;
+            sum+=gains[k]*old;
+            outputImage[index]=float4(old+bins[k],0);
+        }
+    }
+    outputImage[temporal.x*stride+pixel]=float4(sum/float(dimensions.z+temporal.z),1);
     if((control.z & 2u)!=0) {
         float pixelBound=omitted/float(dimensions.z);
         if((control.z & 4u)!=0) {

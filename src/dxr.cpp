@@ -32,8 +32,10 @@ struct alignas(16) Params {
     uint32_t dimensions[4];
     float lens[4];
     uint32_t control[4];
+    float intensity[4];
+    uint32_t group[4], temporal[4];
 };
-static_assert(sizeof(GMaterial)==32 && sizeof(GQuad)==48 && sizeof(GSphere)==32 && sizeof(Params)==112);
+static_assert(sizeof(GMaterial)==32 && sizeof(GQuad)==48 && sizeof(GSphere)==32 && sizeof(Params)==160);
 static void store3(float* dest,Vec v) { dest[0]=float(v.x); dest[1]=float(v.y); dest[2]=float(v.z); }
 
 struct Device {
@@ -152,12 +154,14 @@ static std::vector<char> readShader(bool clustered) {
 }
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS] [--eager-shadows] [--wave-stats] [--no-stats] [--clustered | --prefer-clustered]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive tau] [--wave-stats] [--no-stats] [--clustered | --prefer-clustered]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
         if(scene.medium.enabled) throw std::runtime_error("DXR backend does not support media yet");
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
+        std::string sequence,policy;
+        float tau=0;
         double bound=0; bool eager=false, collect=true, wave=false;
         bool requireClusters=false, preferClusters=false;
         for(int i=6;i<argc;++i) {
@@ -166,6 +170,11 @@ int main(int argc,char** argv) {
             else if(arg=="--direct-bound" && i+1<argc) bound=std::stod(argv[++i]);
             else if(arg=="--eager-shadows") eager=true;
             else if(arg=="--no-stats") collect=false;
+            else if(arg=="--sequence" && i+3<argc) {
+                sequence=argv[++i]; policy=argv[++i]; tau=std::stof(argv[++i]);
+                if((policy!="adaptive" && policy!="full" && policy!="fresh") ||
+                   !std::isfinite(tau) || tau<0) throw std::runtime_error("Invalid sequence options");
+            }
             else if(arg=="--wave-stats") wave=true;
             else if(arg=="--clustered") requireClusters=true;
             else if(arg=="--prefer-clustered") preferClusters=true;
@@ -225,6 +234,9 @@ int main(int argc,char** argv) {
             std::cerr << "No triangles to cluster; using traditional BLAS/TLAS\n";
         }
 #endif
+        const bool temporal=!sequence.empty();
+        if(temporal && (lights.size()!=4 || spp!=4 || bound!=0 || eager))
+            throw std::runtime_error("Sequence needs four lights, 4 spp, no direct bound or eager mode");
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(lights);
         std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances;
         D3D12_QUERY_HEAP_DESC asQh{}; asQh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; asQh.Count=2;
@@ -300,9 +312,13 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12PipelineState> pipeline;
         check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
         uint64_t bytes=uint64_t(scene.width)*scene.height*16;
+        const unsigned frames=temporal ? 6 : 1;
+        const unsigned capacity=policy=="adaptive" ? 3 : policy=="full" ? 4 : 0;
+        const uint64_t imageBytes=bytes*frames;
+        bytes*=frames+capacity;
         auto output=d.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto readback=d.buffer(bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto readback=d.buffer(imageBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         auto counter=d.buffer(20,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto counterRead=d.buffer(20,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         uint32_t zero[5]{}; auto counterInit=d.upload(zero,sizeof(zero));
@@ -327,16 +343,61 @@ int main(int argc,char** argv) {
         for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
-        d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&params,0);
+        std::ifstream levels;
+        if(temporal) levels.open(sequence);
+        std::ostringstream ranks,priors;
+        unsigned rank=policy=="full" ? 4 : capacity ? 1 : 0, prior=0;
+        for(unsigned j=0;j<4;++j) params.group[j]=policy=="full" ? j : 0;
+        std::vector<Params> commands;
+        for(unsigned frame=0;frame<frames;++frame) {
+            if(temporal) {
+                for(float& a:params.intensity)
+                    if(!(levels>>a) || !std::isfinite(a) || a<=0)
+                        throw std::runtime_error("Expected six rows of four positive intensities");
+                // Refine only on observed differences. Never reconstruct lost components.
+                if(policy=="adaptive") {
+                    unsigned next[4]={}, count=0;
+                    for(unsigned j=0;j<4;++j) {
+                        unsigned k=0;
+                        while(k<j && (params.group[k]!=params.group[j] ||
+                                      params.intensity[k]!=params.intensity[j])) ++k;
+                        next[j]=k<j ? next[k] : count++;
+                    }
+                    if(count!=rank) prior=0;
+                    // Once all four histories diverge, fall back to fresh frames.
+                    rank=count<=capacity ? count : 0;
+                    for(unsigned j=0;j<4;++j) params.group[j]=next[j];
+                }
+                params.control[0]=seed*16+frame;
+                params.control[2]|=8;
+                params.lens[3]=tau;
+                params.temporal[0]=frame;
+                params.temporal[1]=rank;
+                params.temporal[2]=prior;
+                params.dimensions[2]=prior ? 2 : 4;
+            }
+            ranks<<(frame?",":"")<<rank;
+            priors<<(frame?",":"")<<prior;
+            commands.push_back(params);
+            if(rank) prior+=params.dimensions[2];
+        }
+        // Time a batch for tiny test scenes. Frame zero always overwrites history.
+        unsigned repeats=temporal && scene.width==64 && scene.height==64 && depth==8 ? 32 : 1;
         d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
-        d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+        for(unsigned pass=0;pass<repeats;++pass) {
+            for(const auto& cmd:commands) {
+                d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
+                d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                if(temporal) d.uavBarrier();
+            }
+        }
         d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
         d.list->ResolveQueryData(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);
         D3D12_RESOURCE_BARRIER barrier{}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         barrier.Transition.pResource=output.Get(); barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
-        d.list->ResourceBarrier(1,&barrier); d.list->CopyResource(readback.Get(),output.Get());
+        d.list->ResourceBarrier(1,&barrier); d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
         d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyResource(counterRead.Get(),counter.Get());
@@ -354,16 +415,22 @@ int main(int argc,char** argv) {
         check(counterRead->Map(0,&counterRange,&ptr),"Map counters");
         uint32_t counts[5]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
         float maxBound; std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
-        D3D12_RANGE range{0,SIZE_T(bytes)}; check(readback->Map(0,&range,&ptr),"Map image");
+        D3D12_RANGE range{0,SIZE_T(imageBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
-        for(size_t i=0;i<pixels.size();++i) pixels[i]={data[4*i],data[4*i+1],data[4*i+2]};
-        readback->Unmap(0,nullptr);
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
-        writePfm(argv[2],scene.width,scene.height,pixels);
+        for(unsigned frame=0;frame<frames;++frame) {
+            auto values=data+frame*pixels.size()*4;
+            for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
+            writePfm(temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]),
+                     scene.width,scene.height,pixels);
+        }
+        readback->Unmap(0,nullptr);
         std::ofstream stats(std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(clustered?"DXR 2.0 clustered":"DXR 1.1 inline")<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
+             <<", \"sequence_repeats\": "<<repeats<<", \"ranks\": ["<<ranks.str()<<"], \"prior_paths\": ["<<priors.str()<<"]"
+             <<", \"history_reserved_bytes\": "<<uint64_t(capacity)*scene.width*scene.height*16
              <<", \"rr_depth\": "<<rr<<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
