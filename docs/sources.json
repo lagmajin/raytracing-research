@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "master",
-      "commit": "b1e2bf46770b6198e3a8f8a6b25fecf571b0539c",
+      "commit": "37d6f788a979934338185d07376f15419af26d0d",
       "topics": ["rendering/275-mis-bound", "rendering/276-mis-budget", "rendering/277-mis-budget-greedy", "rendering/278-mis-unbiased", "rendering/279-mis-adaptive", "hmartix/03-hss-solve", "sampling/141-mcmc-autocorr", "montecarlo/370-error-distribution", "montecarlo/371-eta-clt", "montecarlo/372-eta-shape", "quadrature/113-multidim", "quadrature/114-adaptive-simpson"]
     },
     {
@@ -16,7 +16,7 @@
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "509d67fc3f3fec4cd23742bd19b33e6913764d1a",
+      "commit": "9fb1e9f830160e7c1f0081df72d1781b20399286",
       "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "experiments/expN_low_rank.mjs", "experiments/expK_visibility.mjs", "src/wavelets.mjs", "gpu/haar_gpu.cu", "Haar", "visibility"]
     },
     {
@@ -28,13 +28,13 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "d1dc199c5c43cac9de513f8802443b0fc78c4030",
+      "commit": "defb5de5c7cfad577fc06ea637e3f655039982d0",
       "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation"]
     },
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "d1f120cce7ae595c3ac84165637fc658d6403f71",
+      "commit": "783596ac4ae67c089cb30ddd113047b4757781d9",
       "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl", "experiments/symmetry_pairs.jl"]
     }
   ]

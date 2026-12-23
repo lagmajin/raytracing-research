@@ -1,6 +1,13 @@
 """High-spp matching references for resident, moving mirror experiments."""
 import numpy as np
-from bench_reflection import make,mi,N,root as base_root
+import os
+import bench_reflection as scene_model
+from bench_reflection import make,mi
+N=int(os.environ.get("MIRROR_SIZE","192"))
+if N not in (192,448):
+    raise ValueError("use 192 or 448")
+base_root=scene_model.root/("high" if N==448 else ".")
+base_root.mkdir(exist_ok=True)
 from reference import read_scene,mitsuba_scene
 import json
 
@@ -8,7 +15,14 @@ root=base_root/"filter"
 root.mkdir(exist_ok=True)
 phase=np.arange(24)*np.pi/12
 positions=np.stack([.105*np.sin(phase),.065*np.sin(phase*2)],axis=1)
-base=make("base")
+def make_base():
+    original=scene_model.root,scene_model.N
+    try:
+        scene_model.root,scene_model.N=base_root,N
+        return make("base")
+    finally:
+        scene_model.root,scene_model.N=original
+base=make_base()
 poses=root/"poses.txt"
 np.savetxt(poses,positions,fmt="%.9g")
 
