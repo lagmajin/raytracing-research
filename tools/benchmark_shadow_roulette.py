@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--taus", type=float, nargs="+", default=[0.005, 0.02, 0.1, 0.5])
     parser.add_argument("--reference-dir", type=Path)
     parser.add_argument("--report", default="out/shadow-roulette.json")
+    parser.add_argument("--pair-camera", action="store_true")
     args = parser.parse_args()
     if args.spp < 1 or args.repeats < 2 or any(not np.isfinite(t) or t <= 0 for t in args.taus):
         parser.error("positive spp and taus, and at least two repeats are required")
@@ -32,6 +33,9 @@ def main():
         modes[f"roulette_{tau:g}"] = ["--shadow-roulette", str(tau)]
     if len(modes) != 1 + 2 * len(args.taus):
         parser.error("taus must have distinct printable names")
+    if args.pair_camera:
+        modes = {name: flags for name, flags in modes.items() if not name.startswith("fixed_")}
+        modes.update({name + "_paired": flags + ["--antithetic-camera"] for name, flags in modes.items()})
     report = {"spp": args.spp, "depth": 8, "first_seed": 42, "taus": args.taus,
               "repeats": args.repeats, "scenes": {}}
     schedule = random.Random(128)

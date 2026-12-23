@@ -9,16 +9,18 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--antithetic-camera] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
         return 2;
     }
     try {
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
         Options opt; opt.maxDepth=std::stoi(argv[5]);
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
+        bool paired=false;
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
-            if(a=="--brute") opt.brute=true;
+            if(a=="--antithetic-camera") paired=true;
+            else if(a=="--brute") opt.brute=true;
             else if(a=="--quantized-bvh") opt.quantized=true;
             else if(a=="--eager-shadows") opt.eagerShadows=true;
             else if(a=="--no-nee") opt.nee=false;
@@ -67,8 +69,10 @@ int main(int argc,char** argv) {
             if(opt.shadowRoulette>0)
                 shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
             Vec sum{}; double boundBefore=stats.omittedBound;
+            double dx=0,dy=0;
             for(int k=0;k<spp;++k) {
-                double dx=rng.uniform(), dy=rng.uniform();
+                if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
+                else { dx=rng.uniform(); dy=rng.uniform(); }
                 Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
                 sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
             }
@@ -82,6 +86,7 @@ int main(int argc,char** argv) {
         std::ofstream json(std::string(argv[2])+".json");
         if(!json) throw std::runtime_error("cannot write stats");
         json<<"{\n  \"width\": "<<scene.width<<", \"height\": "<<scene.height
+            <<", \"antithetic_camera\": "<<(paired?"true":"false")
             <<", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")

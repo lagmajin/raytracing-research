@@ -10,7 +10,7 @@
 | [wavelet-render-research](https://github.com/lagmajin/wavelet-render-research) | 残差レンダリング、輸送、遮蔽マスクの増分更新 | 動き・遮蔽対応と係数の更新費用が必要。マスクの増分更新も検査が増える例があり、複数フレームで費用を測る。 |
 | [OzakiFluids](https://github.com/lagmajin/OzakiFluids) | MRT と CRT の段階別費用、整数状態の精度検証 | 混合精度の候補。現行の光源選択はスカラー主体で、整数積の変換・復元を償却できる行列処理を先に特定する。 |
 | [nuclear-transport-research](https://github.com/lagmajin/nuclear-transport-research) | 重要度重み窓、方向の誘導、正値と支持条件 | 光源中心からの幾何学的な重要度で RR を制御する CPU 試作を検証。真の随伴場や分裂は未実装。 |
-| [computational-finance-cg](https://github.com/lagmajin/computational-finance-cg) | 対偶変量法、多層モンテカルロ法（MLMC）、多指数モンテカルロ法（MIMC） | 同一時間での画像誤差を比較する候補。移植は未実施。 |
+| [computational-finance-cg](https://github.com/lagmajin/computational-finance-cg) | 対偶変量法、多層モンテカルロ法（MLMC）、多指数モンテカルロ法（MIMC） | [画素内の対偶法と影レイ省略](camera-pair.md)を CPU で検証。MLMC と MIMC は未移植。 |
 
 `provable-skips` の 277、278 を受けて、影レイの確率的省略を追加した。
 固定省略との費用と誤差の比較は [確率的な影の省略](shadow-roulette.md) を参照。
