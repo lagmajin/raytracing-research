@@ -1,7 +1,7 @@
 #ifdef RT_REPLAY
 #include "replay.hpp"
-#include <sstream>
 #endif
+#include <sstream>
 #include "rt.hpp"
 #include "camera2d.h"
 #include <chrono>
@@ -14,7 +14,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--reciprocal] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--reciprocal] [--resident-bvh N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree]\n";
         return 2;
     }
     try {
@@ -23,7 +23,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2; bool reciprocal=false,profilePack=false,cacheFaces=false;
+        int sphereMode=0,minLanes=2,rounds=0; bool reciprocal=false,profilePack=false,cacheFaces=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         for(int i=6;i<argc;++i) {
@@ -45,6 +45,14 @@ int main(int argc,char** argv) {
             else if(a=="--sah") sah=true;
             else if(a=="--bvh8") eight=true;
             else if(a=="--avx2") eight=avx=true;
+#ifndef RT_REPLAY
+            else if(a=="--resident-bvh" && i+1<argc) {
+                rounds=std::stoi(argv[++i]);
+                if(rounds<1 || rounds>1000) throw std::runtime_error("expected 1..1000 rounds");
+                avx=eight=compact=adaptive=sah=cacheFaces=reciprocal=true;
+                sphereMode=2; minLanes=3;
+            }
+#endif
             else if(a=="--reciprocal") reciprocal=true;
             else if(a=="--near-auto") adaptive=true;
             else if(a=="--cache-faces") cacheFaces=true;
@@ -143,10 +151,10 @@ int main(int argc,char** argv) {
         double maxPixelBound=0;
 #ifdef RT_REPLAY
         if(sphereMode || cacheFaces) throw std::runtime_error("shape replay requires scalar leaves");
+#endif
         std::ostringstream timings;
         auto draw=[&]() {
             stats={}; maxPixelBound=0;
-#endif
         for(int y=0;y<scene.height;++y) for(int x=0;x<scene.width;++x) {
             size_t index=size_t(y)*scene.width+x;
             // An independent deterministic stream per pixel keeps comparisons aligned.
@@ -180,8 +188,14 @@ int main(int argc,char** argv) {
             pixels[index]=sum/double(spp);
             maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/spp);
         }
-#ifdef RT_REPLAY
         };
+        auto verify=[&](const auto& reference) {
+            for(size_t i=0;i<pixels.size();i++) {
+                auto d=pixels[i]-reference[i];
+                if(d.x!=0 || d.y!=0 || d.z!=0) throw std::runtime_error("resident mismatch");
+            }
+        };
+#ifdef RT_REPLAY
         draw();
         const auto reference=pixels;
         for(int trial=0;trial<10;trial++) {
@@ -192,17 +206,45 @@ int main(int argc,char** argv) {
                 auto elapsed=ms(start,clock::now());
                 if(pass==SkipShape) shapes.finish();
                 if(pass==SkipQuery) queries.finish();
-                for(size_t i=0;i<pixels.size();i++) {
-                    auto d=pixels[i]-reference[i];
-                    if(d.x!=0 || d.y!=0 || d.z!=0) throw std::runtime_error("replay mismatch");
-                }
+                verify(reference);
                 if(trial) timings<<",["<<int(pass)<<","<<elapsed<<"]";
             }
         }
         pass=Normal;
+#else
+        if(rounds) {
+            if(!scene.avx || scene.compactNodes.empty() || sphereMode!=2 || minLanes!=3 ||
+               opt.brute || opt.quantized || nearFirst)
+                throw std::runtime_error("resident BVH requires compact AVX2, adaptive, full3");
+            // One tree, identical addresses. Swap only lookup tables outside the timer.
+            std::vector<int> packets,faces;
+            auto selectMode=[&](int method) {
+                scene.reciprocal=(method&1)!=0;
+                if(scene.cacheFaces!=bool(method&2)) {
+                    scene.packetByFirst.swap(packets);
+                    scene.faceIndex.swap(faces);
+                    scene.cacheFaces=!scene.cacheFaces;
+                }
+            };
+            selectMode(0);
+            draw();
+            const auto reference=pixels;
+            // Balanced Latin square: every ordered adjacent pair once per block.
+            const int order[4]={0,1,3,2};
+            for(int trial=-1;trial<rounds;trial++) for(int j:order) {
+                int method=(j+trial+4)%4;
+                selectMode(method);
+                auto start=clock::now();
+                draw();
+                auto elapsed=ms(start,clock::now());
+                verify(reference);
+                if(trial>=0) timings<<",["<<method<<","<<elapsed<<"]";
+            }
+            selectMode(3);
+        }
+#endif
         renderStart=clock::now();
         draw();
-#endif
         auto t2=clock::now();
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
@@ -223,6 +265,8 @@ int main(int argc,char** argv) {
 #ifdef RT_REPLAY
             <<", \"replay_ms\": ["<<timings.str().substr(1)<<"]"
             <<", \"queries\": "<<queries.flags.size()<<", \"shapes\": "<<shapes.flags.size()
+#else
+            <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
 #endif
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
