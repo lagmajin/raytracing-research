@@ -17,9 +17,9 @@ def bilateral(a,sigma,passes):
         a=total/norm
     return a
 
-def render(exe,mode,passes,sigma,seed,slots=3):
+def render(exe,mode,passes,sigma,seed,slots=3,spp=4):
     raw=root/"motion.raw"
-    cmd=[exe,base,raw,"4",str(seed),"5","--camera-strata","--stream",poses,str(slots),str(mode)]
+    cmd=[exe,base,raw,str(spp),str(seed),"5","--camera-strata","--stream",poses,str(slots),str(mode)]
     if passes:
         cmd+=["--mirror-filter",str(passes),str(sigma)]
     subprocess.run(cmd,check=True)
@@ -55,13 +55,14 @@ def reference():
     return ref,edge
 
 def measure(exe,config,seed,ref,edge):
-    m,p,s=config
-    a,t=render(exe,m,p,s,seed)
+    m,p,s=config[:3]
+    spp=config[3] if len(config)>3 else 4
+    a,t=render(exe,m,p,s,seed,spp=spp)
     err=a[...,:3]-ref
     mse=(err**2).mean(-1)
     as_ms,trace,copy,latency=np.array(t["timings"]).T
     gpu=as_ms+trace+t["filter_ms"]+copy
-    return dict(seed=seed,mode=m,passes=p,sigma=s,used=float(np.mean(a[...,3]>1)),
+    return dict(seed=seed,spp=spp,mode=m,passes=p,sigma=s,used=float(np.mean(a[...,3]>1)),
         mse=mse.mean(),edge=mse[edge].mean(),bulk=mse[~edge].mean(),
         temporal=np.mean(np.diff(err,axis=0)**2),wall=t["wall_ms"]/len(a),
         trace=trace.mean(),filter=np.mean(t["filter_ms"]),gpu=gpu.mean(),p95=np.percentile(gpu,95))
@@ -81,11 +82,16 @@ def bench(exe,configs,seeds,name):
 if __name__=="__main__":
     ap=argparse.ArgumentParser()
     ap.add_argument("--exe",default="build/rt_dxr")
+    ap.add_argument("--confirm",action="store_true")
     ap.add_argument("--check",action="store_true")
     ap.add_argument("--seeds",type=int,default=12)
     args=ap.parse_args()
     if args.check:
         check(args.exe)
+    elif args.confirm:
+        configs=[(0,0,0,4),(0,0,0,9),(0,0,0,16),(12,0,0,4),
+                 (0,1,.65,4),(0,2,.65,4),(12,2,.65,4),(12,2,1.5,4)]
+        bench(args.exe,configs,range(73000,73000+args.seeds*32,32),"confirm")
     else:
         configs=[(m,0,0) for m in (0,1,6,12,14,15)]
         configs+=[(m,p,s) for m in (0,12) for p in (1,2) for s in (.08,.25,.65,1.5)]
