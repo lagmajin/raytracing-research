@@ -215,7 +215,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--paired-resident] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree] [--path-sobol] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -224,13 +224,13 @@ int main(int argc,char** argv) {
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0;
-        int measures=0; bool pairedResident=false;
+        int measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3;
         float motion[3]{};
         std::vector<float> history;
         float tau=0;
         float budget=0,roulette=0;
-        std::string emitter="uniform"; bool requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
+        std::string emitter="uniform",pathMode="off"; bool requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
@@ -244,6 +244,7 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
             else if(arg=="--paired-resident") pairedResident=true;
             else if(arg=="--resident" && i+1<argc) {
                 measures=std::stoi(argv[++i]);
@@ -254,7 +255,8 @@ int main(int argc,char** argv) {
                 if(mode<1 || mode>4 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
             }
             else if(arg=="--light-sampling" && i+1<argc) emitter=argv[++i];
-            else if(arg=="--path-sobol") pathSobol=true;
+            else if(arg=="--path-sobol") pathMode="full";
+            else if(arg=="--path-mode" && i+1<argc) pathMode=argv[++i];
             else if(arg=="--camera-mj") cameraFlags=128|4096;
             else if(arg=="--camera-cmj") cameraFlags=128|8192;
             else if(arg=="--camera-sobol") cameraFlags=128|16384;
@@ -402,6 +404,20 @@ int main(int argc,char** argv) {
             if(morton) mortonOrder(vertices,lights,quads);
             sortingMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         }
+        auto policyStart=std::chrono::steady_clock::now();
+        // Small sets favour near-field accuracy. Keep the expensive proxy opt-in.
+        if(emitter=="auto" || emitter=="auto-visible") {
+            if(lights.size()<=8) emitter="spatial";
+            else if(lights.size()<=64) emitter="power";
+            else emitter=emitter=="auto-visible" ? "visibility" : "tree";
+        }
+        if(pathMode=="auto") pathMode=lights.size()<=8 ? "first" : lights.size()<=64 ? "select" : "light";
+        if(pathMode=="first") cameraFlags|=1048576;
+        else if(pathMode=="light") cameraFlags|=2097152;
+        else if(pathMode=="select") cameraFlags|=4194304;
+        else if(pathMode!="off" && pathMode!="full") throw std::runtime_error("Invalid path mode");
+        pathSobol=pathMode!="off";
+        double policyUs=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-policyStart).count();
         if(pathSobol) {
             if(!(cameraFlags&16384) || spp>256 || med.enabled)
                 throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
@@ -418,6 +434,15 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Resident benchmark requires static inline DXR");
         if(pairedResident && (!mode || measures%2==0))
             throw std::runtime_error("Paired history requires an odd resident count");
+        unsigned baselineMask=0;
+        if(!pairedTransport.empty()) {
+            if(pairedResident || mode || !pathSobol || measures%2==0)
+                throw std::runtime_error("Paired transport requires path Sobol and odd resident count");
+            if(pairedTransport=="full") baselineMask=1048576u|2097152u|4194304u;
+            else if(pairedTransport=="tree" && emitter=="visibility") baselineMask=524288u;
+            else if(pairedTransport=="uniform") baselineMask=65536u|131072u|262144u|524288u;
+            else throw std::runtime_error("Unknown or incompatible paired transport baseline");
+        }
         auto packedLights=lights;
         using Timer=std::chrono::steady_clock;
         auto startTree=Timer::now();
@@ -425,7 +450,8 @@ int main(int argc,char** argv) {
             if(temporal || mode || med.enabled || clustered || morton || lights.empty())
                 throw std::runtime_error("Nonuniform light sampling requires unsorted static surface lights");
             scene.prepareLights();
-            if(emitter=="tree") {
+            if(emitter=="tree" || emitter=="visibility") {
+                if(emitter=="visibility") cameraFlags|=524288;
                 cameraFlags|=65536;
                 scene.buildLightTree();
                 for(size_t j=0;j<lights.size();j++) quads[lights[j]].pad0=scene.leafPosition[j];
@@ -735,10 +761,11 @@ int main(int argc,char** argv) {
         // Repeat after the initial complete submission. AS and pipeline remain resident.
         std::ostringstream samples,baseline;
         for(int iteration=-3;measures && iteration<measures;++iteration) {
-          for(int part=0;part<(pairedResident?2:1);++part) {
-            bool compare=pairedResident && part==((iteration+4)%2);
+          const bool paired=pairedResident || baselineMask;
+          for(int part=0;part<(paired?2:1);++part) {
+            bool compare=paired && part==((iteration+4)%2);
             Params dispatch=params;
-            if(compare) dispatch.control[2]&=~1024u;
+            if(compare) dispatch.control[2]&=~(pairedResident ? 1024u : baselineMask);
             auto begin=std::chrono::steady_clock::now();
             if(mode && !compare) {
                 void* mapped=nullptr;
@@ -831,6 +858,7 @@ int main(int argc,char** argv) {
              <<", \"history_reserved_bytes\": "<<(uint64_t(capacity)*16+(mode?4*channels:0))*scene.width*scene.height
              <<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
              <<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
+             <<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs

@@ -1,0 +1,122 @@
+[
+ {
+  "scene": "fewwalls",
+  "seed": 1931,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 124.346,
+  "error": 0.021812815949611663,
+  "bias": 0.0011654022305278566
+ },
+ {
+  "scene": "fewwalls",
+  "seed": 2027,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 121.01,
+  "error": 0.019753749446699644,
+  "bias": 0.0013639824699529512
+ },
+ {
+  "scene": "fewwalls",
+  "seed": 2141,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 120.809,
+  "error": 0.02305936486525169,
+  "bias": -0.0010142208035885947
+ },
+ {
+  "scene": "smallwalls",
+  "seed": 1931,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 151.333,
+  "error": 0.030414487397939737,
+  "bias": 0.0016919586921460006
+ },
+ {
+  "scene": "smallwalls",
+  "seed": 2027,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 131.533,
+  "error": 0.033076402130406184,
+  "bias": 0.0017076375739228933
+ },
+ {
+  "scene": "smallwalls",
+  "seed": 2141,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 144.817,
+  "error": 0.032301023207595383,
+  "bias": 0.003076130977348601
+ },
+ {
+  "scene": "dense",
+  "seed": 1931,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 210.699,
+  "error": 0.08704151760367912,
+  "bias": -0.000692832803916521
+ },
+ {
+  "scene": "dense",
+  "seed": 2027,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 221.949,
+  "error": 0.0986220656452143,
+  "bias": 0.003619081117564038
+ },
+ {
+  "scene": "dense",
+  "seed": 2141,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 189.061,
+  "error": 0.09375941593956172,
+  "bias": 0.00010417791608618998
+ },
+ {
+  "scene": "tall",
+  "seed": 1931,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 216.505,
+  "error": 0.09969417017904014,
+  "bias": -0.0033926824417118695
+ },
+ {
+  "scene": "tall",
+  "seed": 2027,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 223.968,
+  "error": 0.09346872991879565,
+  "bias": -0.0017506974653539453
+ },
+ {
+  "scene": "tall",
+  "seed": 2141,
+  "method": "tree",
+  "mode": "full",
+  "spp": 16,
+  "ms": 220.802,
+  "error": 0.09629430050507116,
+  "bias": 0.002592657633911033
+ }
+]

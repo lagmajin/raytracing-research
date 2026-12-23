@@ -23,7 +23,7 @@ cbuffer Params : register(b0) {
 };
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
-#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u),control.w)
+#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u),control.w)
 #define lens float4(lens.xy,0,0)
 #define temporal uint4(0,0,0,0)
 #endif
@@ -107,7 +107,12 @@ float lightPdf(uint qi,float3 from,float3 p,float3 n) {
 #include "../include/camera2d.h"
 float drawPath(inout uint rng,uint depth,uint slot,uint sampleId,uint key) {
     float u=random(rng);
-    if((control.z & 32768u) && depth<=4)
+    uint flags=control.z;
+    bool useDim=depth<=4;
+    if(flags & 1048576u) useDim=depth==1;
+    if(flags & 2097152u) useDim=depth==1 && slot<3;
+    if(flags & 4194304u) useDim=depth==1 && slot==0;
+    [branch] if((flags & 32768u) && useDim)
         u=(pathSobol(sampleId,(depth-1)*7+slot,key)+.5)/8388608.;
     return u;
 }

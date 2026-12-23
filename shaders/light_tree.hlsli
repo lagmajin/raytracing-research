@@ -1,11 +1,17 @@
 // Packed 48-byte nodes after the original light index list.
-float treeScore(uint i,float3 p) {
+float treeScore(uint i,float3 p,uint level) {
     uint k=control.w+12*i;
     float3 center=asfloat(uint3(lights[k],lights[k+1],lights[k+2]));
     float3 normal=asfloat(uint3(lights[k+4],lights[k+5],lights[k+6]));
     float3 delta=p-center;
     float d2=max(1e-12,dot(delta,delta));
-    return asfloat(lights[k+3])*(.05+max(0.,dot(normal,delta)*rsqrt(d2)))/(d2+asfloat(lights[k+7]));
+    // Proxy only. NEE and hit MIS query the same segment from the same vertex.
+    float visibility=1;
+    [branch] if((control.z & 524288u) && level<2 && d2>1e-8) {
+        float margin=min(.25,1e-4*rsqrt(d2));
+        if(intersect(p,-delta,margin,1-margin,true).found) visibility=.12;
+    }
+    return visibility*asfloat(lights[k+3])*(.05+max(0.,dot(normal,delta)*rsqrt(d2)))/(d2+asfloat(lights[k+7]));
 }
 float spatialScore(uint qi,float3 p) {
     Quad q=quads[qi];
@@ -18,14 +24,15 @@ uint selectEmitter(float3 p,uint target,float u,out float pdf) {
     bool sampleLight=target==0xffffffffu;
     pdf=1;
     if(control.z & 65536u) {
-        uint id=0, pos=0;
+        uint id=0, pos=0, level=0;
         if(!sampleLight) pos=quads[target].pad0;
         [loop] while(true) {
             uint k=control.w+id*12;
             uint leaf=lights[k+11];
             if(leaf!=0xffffffffu) return lights[leaf];
             uint l=lights[k+8],r=lights[k+9];
-            float a=treeScore(l,p),b=treeScore(r,p);
+            float a=treeScore(l,p,level),b=treeScore(r,p,level);
+            level++;
             float q=a+b>0 && isfinite(a+b) ? .05+.90*a/(a+b) : .5;
             bool left=sampleLight ? u<q : pos<lights[k+10];
             u=left ? u/q : (u-q)/(1-q);

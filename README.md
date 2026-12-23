@@ -125,3 +125,4 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [常駐DXRの非同期読戻し、動的反射、6方式の画素サンプリング](docs/stream.md)
 
 - [多次元 Sobol・Light Tree・DXR 特殊化の比較](docs/transport-sampling.md)
+- [遮蔽付き Light Tree と Sobol 次元・光源方式の自動選択](docs/adaptive-transport.md)
