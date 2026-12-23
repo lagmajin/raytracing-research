@@ -39,6 +39,25 @@ int main() try {
         probe({{-1,0,2},{0,0,-1},3,7},3);
         probe({{-1,0,2},{0,0,-1},1e-6,1.5},-1);
         probe({{4,0,2},{0,0,-1}},-1);
+        for(unsigned width:{4u,8u}) for(bool coherent:{false,true}) for(bool shadow:{false,true}) {
+            std::vector<Ray> rays;
+            for(int i=0;i<13;i++) {
+                rays.push_back({{-.87+.21*i,.12,2},{0,0,-1},1e-6,i==3?0.5:7.});
+            }
+            std::vector<Hit> scalar(rays.size()),packed(rays.size()+1);
+            packed.back().primitive=4321;
+            Stats stats;
+            s.queryBatch(rays.data(),scalar.data(),rays.size(),1,false,shadow,stats);
+            s.queryBatch(rays.data(),packed.data(),rays.size(),width,coherent,shadow,stats);
+            check(packed.back().primitive==4321);
+            for(size_t i=0;i<rays.size();++i) {
+                check(scalar[i].primitive==packed[i].primitive);
+                if(!shadow && scalar[i].primitive>=0) {
+                    check(std::abs(scalar[i].t-packed[i].t)<1e-5);
+                    check(dot(scalar[i].n,packed[i].n)>.99999);
+                }
+            }
+        }
     }
     s.build();
     check(!s.embree);

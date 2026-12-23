@@ -129,6 +129,9 @@ struct Scene {
     std::shared_ptr<struct EmbreeScene> embree;
     void buildEmbree(bool refine=false, bool robust=false, EmitterPolicy policy=EmitterPolicy::All);
     bool intersectEmbree(const Ray&, Hit&, Stats&, bool any, bool toLight=false) const;
+    // Outputs use primitive=-1 for misses; shadow hits carry only a nonnegative marker.
+    void queryBatch(const Ray*,Hit*,size_t count,unsigned width,bool coherent,bool toLight,Stats&) const;
+    bool nativePacket(unsigned width) const;
     // Only for a segment ending at a sampled area light, not generic visibility.
     bool occludedToEmitter(const Ray& ray,Hit& h,Stats& st,bool brute=false) const {
         if(!brute && embree) return intersectEmbree(ray,h,st,true,true);

@@ -1,7 +1,7 @@
 #include "rt.hpp"
 #include <embree4/rtcore.h>
 #include <stdexcept>
-#include <utility>
+#include <type_traits>
 
 namespace rt {
 namespace {
@@ -106,6 +106,23 @@ void Scene::buildEmbree(bool refine,bool robust,EmitterPolicy policy) {
     embree=std::move(state);
 }
 
+static bool finishHit(const Scene& s,const Ray& r,Hit& h,Stats& stats,
+                      unsigned group,unsigned index,float distance,Vec normal) {
+    int id=s.embree->original[group][index];
+    if(s.embree->refine) {
+        ++stats.primitiveTests;
+        // Recheck only the selected candidate. A complete FP32 miss is
+        // still a miss, and a nearer object may have been missed.
+        if(!s.primitives[id].intersect(r,h.t,h.n)) return s.intersect(r,h,stats,true,false);
+    } else {
+        h.t=distance;
+        h.n=unit(normal);
+    }
+    h.primitive=id;
+    h.p=r.o+r.d*h.t;
+    return true;
+}
+
 bool Scene::intersectEmbree(const Ray& r,Hit& h,Stats& stats,bool any,bool toLight) const {
     h.t=r.hi; h.primitive=-1;
     if(r.hi<r.lo) return false;
@@ -120,18 +137,83 @@ bool Scene::intersectEmbree(const Ray& r,Hit& h,Stats& stats,bool any,bool toLig
     query.hit.geomID=RTC_INVALID_GEOMETRY_ID;
     rtcIntersect1(embree->scene,&query);
     if(query.hit.geomID==RTC_INVALID_GEOMETRY_ID) return false;
-    int id=embree->original[query.hit.geomID][query.hit.primID];
-    if(embree->refine) {
-        ++stats.primitiveTests;
-        // Recheck only the selected candidate. A complete FP32 miss is
-        // still a miss, and a nearer object may have been missed.
-        if(!primitives[id].intersect(r,h.t,h.n)) return intersect(r,h,stats,true,false);
-    } else {
-        h.t=query.ray.tfar;
-        h.n=unit({query.hit.Ng_x,query.hit.Ng_y,query.hit.Ng_z});
+    return finishHit(*this,r,h,stats,query.hit.geomID,query.hit.primID,query.ray.tfar,
+                     {query.hit.Ng_x,query.hit.Ng_y,query.hit.Ng_z});
+}
+
+bool Scene::nativePacket(unsigned width) const {
+    if(!embree || (width!=4 && width!=8)) return false;
+    return rtcGetDeviceProperty(embree->device,width==4?RTC_DEVICE_PROPERTY_NATIVE_RAY4_SUPPORTED:
+                                                        RTC_DEVICE_PROPERTY_NATIVE_RAY8_SUPPORTED)!=0;
+}
+
+namespace {
+template<unsigned W,bool Shadow>
+void packets(const Scene& s,const Ray* rays,Hit* out,size_t count,bool coherent,Stats& stats) {
+    static_assert(W==4 || W==8);
+    using Packet=std::conditional_t<W==4,RTCRayHit4,RTCRayHit8>;
+    const auto flags=coherent ? RTC_RAY_QUERY_FLAG_COHERENT : RTC_RAY_QUERY_FLAG_INCOHERENT;
+    RTCIntersectArguments closest;
+    rtcInitIntersectArguments(&closest);
+    closest.flags=flags;
+    RTCOccludedArguments visibility;
+    rtcInitOccludedArguments(&visibility);
+    visibility.flags=flags;
+    for(size_t start=0;start<count;start+=W) {
+        Packet packet{};
+        auto& q=packet.ray;
+        alignas(32) int valid[W]{};
+        const auto n=std::min<size_t>(W,count-start);
+        for(size_t j=0;j<n;j++) {
+            const Ray& r=rays[start+j];
+            valid[j]=r.hi>=r.lo ? -1 : 0;
+            q.org_x[j]=float(r.o.x); q.org_y[j]=float(r.o.y); q.org_z[j]=float(r.o.z);
+            q.dir_x[j]=float(r.d.x); q.dir_y[j]=float(r.d.y); q.dir_z[j]=float(r.d.z);
+            q.tnear[j]=float(r.lo); q.tfar[j]=float(r.hi);
+            q.mask[j]=Shadow?s.embree->shadowMask:~0u;
+            packet.hit.geomID[j]=RTC_INVALID_GEOMETRY_ID;
+        }
+        if constexpr(Shadow) {
+            if constexpr(W==4) rtcOccluded4(valid,s.embree->scene,&q,&visibility);
+            else rtcOccluded8(valid,s.embree->scene,&q,&visibility);
+        } else {
+            if constexpr(W==4) rtcIntersect4(valid,s.embree->scene,&packet,&closest);
+            else rtcIntersect8(valid,s.embree->scene,&packet,&closest);
+        }
+        for(size_t j=0;j<n;j++) {
+            const auto& r=rays[start+j];
+            auto& h=out[start+j];
+            h.t=r.hi; h.primitive=-1;
+            if(!valid[j]) continue;
+            if constexpr(Shadow) {
+                if(q.tfar[j]<0) h.primitive=0;
+            } else if(packet.hit.geomID[j]!=RTC_INVALID_GEOMETRY_ID) {
+                finishHit(s,r,h,stats,packet.hit.geomID[j],packet.hit.primID[j],q.tfar[j],
+                          {packet.hit.Ng_x[j],packet.hit.Ng_y[j],packet.hit.Ng_z[j]});
+            }
+        }
     }
-    h.primitive=id;
-    h.p=r.o+r.d*h.t;
-    return true;
+}
+}
+
+void Scene::queryBatch(const Ray* rays,Hit* out,size_t count,unsigned width,bool coherent,
+                       bool toLight,Stats& stats) const {
+    if(width==1) {
+        for(size_t j=0;j<count;j++) {
+            if(toLight) {
+                bool hit=occludedToEmitter(rays[j],out[j],stats);
+                out[j].primitive=hit?0:-1;
+            } else intersect(rays[j],out[j],stats);
+        }
+        return;
+    }
+    if(!embree || (width!=4 && width!=8)) throw std::runtime_error("invalid Embree packet width");
+    if(width==4) {
+        if(toLight) packets<4,true>(*this,rays,out,count,coherent,stats);
+        else packets<4,false>(*this,rays,out,count,coherent,stats);
+    } else {
+        if(toLight) packets<8,true>(*this,rays,out,count,coherent,stats);
+        else packets<8,false>(*this,rays,out,count,coherent,stats);
+    }
 }
 } // namespace rt

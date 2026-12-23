@@ -40,6 +40,62 @@ RayStream capture(const Scene& s,unsigned seed,int spp,bool grid) {
     return rays;
 }
 
+void packetsStream(std::ostream& file,const char* name,const std::vector<Ray>& rays,bool shadow,
+                   const Scene& bvh,const Scene& emb,int rounds) {
+    struct Method { const char* label; unsigned width; bool coherent; };
+    constexpr Method methods[]={{"bvh8",1,false},{"native",1,false},
+        {"4i",4,false},{"4c",4,true},{"8i",8,false},{"8c",8,true}};
+    constexpr size_t size=std::size(methods);
+    if(rays.empty() || rounds%size) throw std::runtime_error("need rays and balanced rounds");
+    std::vector<Hit> correct(rays.size()),out(rays.size());
+    auto dispatch=[&](size_t i,Hit* results) {
+        const auto& m=methods[i];
+        const auto& scene=i?emb:bvh;
+        Stats stats;
+        scene.queryBatch(rays.data(),results,rays.size(),m.width,m.coherent,shadow,stats);
+    };
+    dispatch(0,correct.data());
+    file<<'"'<<name<<"\":{\"count\":"<<rays.size()<<",\"backends\":[";
+    for(size_t i=0;i<size;i++) {
+        dispatch(i,out.data());
+        size_t miss=0,extra=0,other=0;
+        double maxT=0,maxNormal=0;
+        for(size_t j=0;j<rays.size();j++) {
+            const auto& a=correct[j];
+            const auto& b=out[j];
+            if(a.primitive!=b.primitive) {
+                if(a.primitive<0) ++extra;
+                else if(b.primitive<0) ++miss;
+                else ++other;
+            } else if(!shadow && a.primitive>=0) {
+                maxT=std::max(maxT,std::abs(a.t-b.t));
+                auto diff=a.n-b.n;
+                maxNormal=std::max(maxNormal,std::sqrt(dot(diff,diff)));
+            }
+        }
+        if(i) file<<',';
+        unsigned width=methods[i].width;
+        file<<"{\"name\":\""<<methods[i].label<<"\",\"miss\":"<<miss<<",\"extra\":"<<extra
+            <<",\"other\":"<<other<<",\"max_t\":"<<maxT<<",\"max_normal\":"<<maxNormal
+            <<",\"slots\":"<<((rays.size()+width-1)/width*width)<<"}";
+    }
+    file<<"],\"rounds\":[";
+    for(int k=0;k<rounds;k++) {
+        if(k) file<<',';
+        file<<'[';
+        for(size_t j=0;j<size;j++) {
+            size_t i=(k+j)%size;
+            if((k/size)&1) i=size-1-i;
+            auto start=Clock::now();
+            dispatch(i,out.data());
+            double ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+            file<<(j?",":"")<<'['<<i<<','<<ms<<']';
+        }
+        file<<']';
+    }
+    file<<"]}";
+}
+
 struct Backend {
     std::string name;
     Scene scene;
@@ -161,7 +217,7 @@ void testStream(std::ostream& file,const char* name,const std::vector<Ray>& rays
 }
 
 int main(int argc,char** argv) try {
-    if(argc!=7 && argc!=8) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power [plane]");
+    if(argc!=7 && argc!=8) throw std::runtime_error("usage: rt_ray_stream scene.rt file.json seed spp rounds grid|power [plane|packets]");
     auto seed=uint32_t(std::stoul(argv[3]));
     int spp=std::stoi(argv[4]),rounds=std::stoi(argv[5]);
     bool grid=std::string(argv[6])=="grid";
@@ -179,8 +235,12 @@ int main(int argc,char** argv) try {
     std::vector<Backend> engines;
     engines.push_back({"bvh8",s});
     bool plane=argc==8 && std::string(argv[7])=="plane";
-    if(argc==8 && !plane) throw std::runtime_error("unknown replay mode");
-    for(const std::string label:{"native",plane?"split":"robust",plane?"plane":"refine"}) {
+    bool packets=argc==8 && std::string(argv[7])=="packets";
+    if(argc==8 && !plane && !packets) throw std::runtime_error("unknown replay mode");
+    if(packets) {
+        engines.push_back({"plane",s});
+        engines.back().scene.buildEmbree(false,false,EmitterPolicy::Plane);
+    } else for(const std::string label:{"native",plane?"split":"robust",plane?"plane":"refine"}) {
         engines.push_back({label,s});
         engines.back().scene.buildEmbree(label=="refine",label=="robust",label=="plane"?EmitterPolicy::Plane:
                                         label=="split"?EmitterPolicy::Split:EmitterPolicy::All);
@@ -189,9 +249,17 @@ int main(int argc,char** argv) try {
     file.exceptions(std::ios::badbit|std::ios::failbit);
     file<<std::setprecision(12)<<"{\"seed\":"<<seed<<",\"spp\":"<<spp
         <<",\"primitives\":"<<s.primitives.size()<<",";
-    testStream(file,"primary",rays.primary,false,engines,rounds); file<<',';
-    testStream(file,"indirect",rays.indirect,false,engines,rounds); file<<',';
-    testStream(file,"shadow",rays.shadow,true,engines,rounds); file<<"}\n";
+    if(packets) {
+        const auto& emb=engines.back().scene;
+        file<<"\"native4\":"<<emb.nativePacket(4)<<",\"native8\":"<<emb.nativePacket(8)<<',';
+    }
+    auto run=[&](const char* key,const std::vector<Ray>& stream,bool shadow) {
+        if(packets) packetsStream(file,key,stream,shadow,s,engines.back().scene,rounds);
+        else testStream(file,key,stream,shadow,engines,rounds);
+    };
+    run("primary",rays.primary,false); file<<',';
+    run("indirect",rays.indirect,false); file<<',';
+    run("shadow",rays.shadow,true); file<<"}\n";
     std::cout<<rays.primary.size()<<' '<<rays.indirect.size()<<' '<<rays.shadow.size()<<'\n';
 } catch(const std::exception& e) {
     std::cerr<<e.what()<<'\n';
