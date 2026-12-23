@@ -30,6 +30,12 @@
       "branch": "master",
       "commit": "61db39b21cd5abe60924274a8b3e29e655e35ba9",
       "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation"]
+    },
+    {
+      "name": "lagmajin/computational-finance-cg",
+      "branch": "main",
+      "commit": "3453921b50c2c74a87bcc8130f891747672b3adf",
+      "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl"]
     }
   ]
 }

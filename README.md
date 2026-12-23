@@ -66,7 +66,7 @@ GPU 時間は dispatch のタイムスタンプ、CPU 時間は描画ループ�
 CPU の `--brute` は全形状との交差、`--quantized-bvh` は外向きに量子化した BVH を使う。
 CPU の `--light-sampling uniform|power|spatial` は面光源の選択確率を切り替える。
 多数光源のシーン生成、Mitsuba 比較、時間・画質の実験は [光源選択の検証](docs/light-sampling.md) を参照。
-5 参照元の採否は [移植判断](docs/import-review.md) に記録する。
+6 件の参照元からの移植判断は [移植判断](docs/import-review.md) に記録する。
 再検証の条件と結果は [参照元の再検証](docs/reference-checks.md) を参照。
 `--eager-shadows` は寄与ゼロの影レイも調べる比較用。
 `--direct-bound EPS` は直接光の寄与上界が EPS 以下の候補を省き、偏りを許す。
