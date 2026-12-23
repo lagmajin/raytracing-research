@@ -284,7 +284,7 @@ int main(int argc,char** argv) {
             } else if(arg=="--mirror-history" && i+6<argc) {
                 previous=argv[++i]; mode=std::stoi(argv[++i]); channels=std::stoi(argv[++i]);
                 for(float& x:motion) x=std::stof(argv[++i]);
-                if(mode<1 || mode>13 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
+                if(mode<1 || mode>17 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
             }
             else if(arg=="--mirror-weights" && i+1<argc) weightFile=argv[++i];
             else if(arg=="--mirror-edge") edgeHistory=true;
@@ -894,9 +894,9 @@ int main(int argc,char** argv) {
             if(rank) prior+=params.dimensions[2];
         }
         if(edgeHistory && (mode<3 || mode==4))
-            throw std::runtime_error("Edge experiment requires mirror mode 3 or 5-13");
+            throw std::runtime_error("Edge experiment requires mirror mode 3 or 5-17");
         if(mode>=5 && (spp!=4 || channels!=3))
-            throw std::runtime_error("Blend benchmark requires 4 current spp and 16 spp RGB history");
+            throw std::runtime_error("Blend benchmark requires 4 current spp and RGB history");
         if(mode) {
             params.control[2]|=1024;
             params.group[0]=mode; params.group[1]=channels; params.group[3]=edgeHistory;

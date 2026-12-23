@@ -604,12 +604,23 @@ void main(uint3 id : SV_DispatchThreadID) {
             float scale=max(1e-6,.04*dot(historyColor,historyColor));
             beta=.5*scale/(scale+risk);
         }
-        if(groups.x==12 || groups.x==13) {
+        if(groups.x>=12) {
             // IID proxy for variance of a four-sample mean. Stratification and
             // fitting on the same samples make this a heuristic, not unbiased.
             float v=max(0,(secondMoment-4*dot(current,current))/12);
             float discrepancy=groups.x==13 ? risk : residual;
-            beta=v/max(1e-7,1.25*v+discrepancy);
+            if(groups.x<=13) beta=v/max(1e-7,1.25*v+discrepancy);
+            else if(groups.x==17) {
+                // Diagnostics only: write the variance proxy on accepted pixels.
+                outputImage[pixel]=float4(v,v,v,2);
+                return;
+            } else {
+                // Clip the history displacement along its RGB direction.
+                // Three / one standard errors, or a quadratic tail at two.
+                float ratio=v/max(1e-30,residual);
+                if(groups.x==16) beta=.8*saturate(4*ratio);
+                else beta=.8*min(1,(groups.x==14 ? 3.0 : 1.0)*sqrt(ratio));
+            }
         }
         sum=4*lerp(current,historyColor,beta);
     }

@@ -59,3 +59,5 @@ python tools/check_mirror.py
 ## 新着提案
 
 #10 の方式記録を部分採用。CPU/DXR で strata_requested と camera_sampler を出力。tools/check_strata.py が非平方7 spp の iid 復帰を検査する。MJ、CMJ、Sobol、PMJ、STBN は別課題。#11 は常駐測定のみ先行。#12–17 のタイル、材質キュー、Wavefront、BVH、Light Tree、シェーダー特殊化は個別評価のため保留。
+
+[履歴クランプの動的検証とMitsuba比較](mirror-clamp.md)
