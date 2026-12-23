@@ -25,7 +25,12 @@ def render(exe,mode,passes,sigma,seed,slots=3,spp=4):
     subprocess.run(cmd,check=True)
     stats=json.loads(Path(str(raw)+".json").read_text())
     data=np.fromfile(raw,"<f4").reshape(len(positions),N,N,4)
-    assert np.isfinite(data).all() and np.all(data[::8,...,3]==1)
+    assert np.isfinite(data).all()
+    if mode>=19:
+        assert np.isin(data[...,3],[1,3]).all()
+        assert stats["pilot_bytes"]==16*N*N and stats["history_bytes"]==0
+    else:
+        assert np.all(data[::8,...,3]==1)
     assert stats["reuse_mode"]==mode and stats["filter_passes"]==passes
     return data,stats
 
@@ -62,7 +67,14 @@ def measure(exe,config,seed,ref,edge):
     mse=(err**2).mean(-1)
     as_ms,trace,copy,latency=np.array(t["timings"]).T
     gpu=as_ms+trace+t["filter_ms"]+copy
-    return dict(seed=seed,spp=spp,mode=m,passes=p,sigma=s,used=float(np.mean(a[...,3]>1)),
+    pilot={}
+    if m>=19:
+        skipped=a[...,3]==3
+        count=4 if m==21 else 1
+        pilot=dict(samples=count+spp*(1-skipped.mean()),miss=int(np.sum(skipped&edge)),
+                   edges=int(edge.sum()),miss_mse=mse[skipped&edge].mean() if np.any(skipped&edge) else 0.,
+                   large=int(np.sum((np.max(abs(err),axis=-1)>.1)&skipped)))
+    return dict(**pilot,seed=seed,spp=spp,mode=m,passes=p,sigma=s,used=float(np.mean(a[...,3]>1)),
         mse=mse.mean(),edge=mse[edge].mean(),bulk=mse[~edge].mean(),
         temporal=np.mean(np.diff(err,axis=0)**2),wall=t["wall_ms"]/len(a),
         trace=trace.mean(),filter=np.mean(t["filter_ms"]),gpu=gpu.mean(),p95=np.percentile(gpu,95))

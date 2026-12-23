@@ -31,6 +31,7 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
         return d.buffer(size,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     };
+    const bool adaptive=reuse>=19;
     auto image=buf(bytes*(passes?2:1)), history=buf(reuse?bytes:24);
     UINT queries=passes?5:4;
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
@@ -94,7 +95,8 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
             p.group[0]=reuse>1 ? unsigned(reuse) : 4u;
             p.group[1]=2; p.group[2]=i%2; p.group[3]=reuse>1 ? 1u : 0u;
             if(reuse) p.control[2]|=2048u;
-            if(reuse && i>0 && i%8!=0) p.control[2]|=1024u;
+            if(adaptive) p.group[3]=0;
+            if(reuse && !adaptive && i>0 && i%8!=0) p.control[2]|=1024u;
             p.intensity[0]=frame[i?i-1:0].eye-frame[i].eye;
             p.intensity[1]=p.intensity[2]=0;
             p.intensity[3]=frame[i?i-1:0].sphere;
@@ -126,6 +128,13 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
             l->SetComputeRoot32BitConstants(7,sizeof(p)/4,&p,0);
             if(reuse) order(history.Get());
             l->Dispatch((w+7)/8,(h+7)/8,1);
+            if(adaptive) {
+                // Barrier separates an immutable full RGB pilot from its consumers.
+                order(history.Get());
+                p.group[3]=1;
+                l->SetComputeRoot32BitConstants(7,sizeof(p)/4,&p,0);
+                l->Dispatch((w+7)/8,(h+7)/8,1);
+            }
             stamp(2);
             if(passes) {
                 // Keep the pre-filter estimate in the history ping-pong UAV.
@@ -163,7 +172,8 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
     if(!raw.write(reinterpret_cast<char*>(result.data()),result.size()*4)) throw std::runtime_error("Stream write failed");
     std::ofstream report(out+".json");
     report<<std::setprecision(10)<<"{\"slots\":"<<depth<<",\"camera_sampler\":\""<<cameraName(base.control[2],base.dimensions[2])<<"\",\"frames\":"<<n<<",\"wall_ms\":"<<total
-          <<",\"history_bytes\":"<<(reuse?bytes:0)<<",\"readback_bytes\":"<<depth*(bytes+queries*8)
+          <<",\"history_bytes\":"<<(reuse&&!adaptive?bytes:0)
+          <<",\"pilot_bytes\":"<<(adaptive?bytes:0)<<",\"readback_bytes\":"<<depth*(bytes+queries*8)
           <<",\"reuse_mode\":"<<reuse<<",\"filter_passes\":"<<passes
           <<",\"filter_sigma\":"<<sigma<<",\"filter_scratch_bytes\":"<<(passes?bytes:0)
           <<",\"filter_ms\":[";

@@ -481,6 +481,18 @@ void main(uint3 id : SV_DispatchThreadID) {
     // to the pixel; the clipped area uses the same half-planes.
     uint cvIndex=0, covered=0;
     uint pixelSpp=dimensions.z;
+#if RT_LANES <= 1
+    bool adaptive=(control.z & 2048u) && groups.x>=19;
+    bool pilot=adaptive && groups.w==0;
+    if(pilot) pixelSpp=groups.x==21 ? 4u : 1u;
+    if(adaptive && !pilot) {
+        float3 preview=pilotColor(pixel);
+        if(flatPilot(id.xy,pixel,preview)) {
+            outputImage[pixel]=float4(preview,3);
+            return;
+        }
+    }
+#endif
     [branch] if(control.z & 16777216u) {
         cvIndex=lights[(groups.z & 0x7fffffffu)+pixel];
         if(groups.z & 0x80000000u) {
@@ -515,6 +527,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         else if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
         else { jitter.x=random(rng); jitter.y=random(rng); }
+#if RT_LANES <= 1
+        if(pilot && groups.x!=21) jitter=.5;
+#endif
         [branch] if(cvIndex) {
             bool inside=true;
             [unroll] for(uint j=0;j<4;j++) {
@@ -542,7 +557,10 @@ void main(uint3 id : SV_DispatchThreadID) {
         float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp);
 #endif
         sum+=sampleColor;
-        if(blend && groups.x>=12) secondMoment+=dot(sampleColor,sampleColor);
+#if RT_LANES <= 1
+        if((blend && groups.x>=12) || (pilot && groups.x==21))
+            secondMoment+=dot(sampleColor,sampleColor);
+#endif
     }
 #if RT_LANES > 1
     uint local=(id.y%8)*8+(id.x%8);
@@ -634,6 +652,17 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         sum=4*lerp(current,historyColor,beta);
     }
+#if RT_LANES <= 1
+    if(pilot) {
+        float3 c=sum/float(pixelSpp);
+        counters[4*pixel]=asuint(c.r);
+        counters[4*pixel+1]=asuint(c.g);
+        counters[4*pixel+2]=asuint(c.b);
+        counters[4*pixel+3]=asuint(max(0.,secondMoment-4*dot(c,c)));
+        return;
+    }
+    if(!adaptive)
+#endif
     storeHistory(pixel,sum/float(pixelSpp));
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
     if((control.z & 2u)!=0) {

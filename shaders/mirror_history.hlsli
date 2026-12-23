@@ -100,6 +100,27 @@ bool reuseMirror(uint2 xy,out float3 color,out float risk,out float2 pixelPositi
         && all(abs(oldColor(k-dimensions.x)-color)<.02) && all(abs(oldColor(k+dimensions.x)-color)<.02);
 }
 
+// Modes 19..21 have no temporal dependency. All four words are
+// private to the pilot until an intervening UAV barrier.
+float3 pilotColor(uint k) {
+    uint i=4*k;
+    return asfloat(uint3(counters[i],counters[i+1],counters[i+2]));
+}
+bool samePilot(uint k,float3 c) {
+    return all(abs(pilotColor(k)-c)<1e-5);
+}
+bool flatPilot(uint2 xy,uint k,float3 c) {
+    uint w=dimensions.x;
+    if(any(xy==0) || any(xy+1>=dimensions.xy)) return false;
+    if(groups.x==21 && asfloat(counters[4*k+3])>1e-5) return false;
+    bool flat=samePilot(k-1,c) && samePilot(k+1,c)
+           && samePilot(k-w,c) && samePilot(k+w,c);
+    if(groups.x!=19)
+        flat=flat && samePilot(k-w-1,c) && samePilot(k-w+1,c)
+                  && samePilot(k+w-1,c) && samePilot(k+w+1,c);
+    return flat;
+}
+
 void storeHistory(uint pixel,float3 rgb) {
     if(control.z & 2048u) {
         uint i=2*(groups.z*dimensions.x*dimensions.y+pixel);

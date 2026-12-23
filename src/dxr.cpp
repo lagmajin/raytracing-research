@@ -474,7 +474,8 @@ int main(int argc,char** argv) {
         if(filterPasses && trajectory.empty()) throw std::runtime_error("mirror filter requires a stream");
         bool blendStream=(recursive==5 || recursive==6 || recursive==7 ||
                           (recursive>=12 && recursive<=16)) && spp==4;
-        if(!trajectory.empty() && (mode || measures || side!=1 || (recursive!=0 && recursive!=1 && !blendStream) ||
+        bool edgeStream=recursive>=19 && recursive<=21 && (spp==4 || spp==9 || spp==16 || spp==25);
+        if(!trajectory.empty() && (mode || measures || side!=1 || (recursive!=0 && recursive!=1 && !blendStream && !edgeStream) ||
                (recursive && (spheres.size()!=1 || depth<2))))
             throw std::runtime_error("Invalid stream configuration");
         if((!trajectory.empty() || measures || mode) && (temporal || raygen || med.enabled || clustered || ptlas || move))
