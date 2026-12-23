@@ -16,7 +16,7 @@ struct EmitterFootprint {
     double score() const { return area*(1-area)*dot(color,color); }
 };
 
-inline double coverageArea(const std::array<Vec,4>& edges) {
+inline double coverageArea(const std::array<Vec,4>& edges,Vec* interior=nullptr) {
     // Clip the unit square against the projected convex quad.
     std::array<Vec,12> a{},b{};
     a[0]={0,0,1}; a[1]={1,0,1}; a[2]={1,1,1}; a[3]={0,1,1};
@@ -34,6 +34,11 @@ inline double coverageArea(const std::array<Vec,4>& edges) {
         if(m<3) return 0;
         a.swap(b); n=m;
     }
+    if(interior) {
+        *interior={};
+        for(int j=0;j<n;j++) *interior=*interior+a[j];
+        *interior=*interior/double(n);
+    }
     double twice=0;
     for(int j=0;j<n;j++) twice+=cross(a[j],a[(j+1)%n]).z;
     return std::clamp(.5*std::abs(twice),0.,1.);
@@ -45,7 +50,11 @@ struct EmitterControls {
     const EmitterFootprint* at(size_t i) const {
         return index.empty() || !index[i] ? nullptr : &records[index[i]-1];
     }
-    void build(const Scene& scene) {
+    size_t probes=0;
+    void build(const Scene& scene,bool guard=false) {
+        struct Candidate { Vec sample; int id; };
+        std::vector<Candidate> checks;
+        probes=0;
         if(scene.medium.enabled) throw std::runtime_error("emitter CV requires surface transport");
         const int w=scene.width,h=scene.height;
         index.assign(size_t(w)*h,0);
@@ -78,13 +87,37 @@ struct EmitterControls {
                         Vec e=planes[j];
                         q.edge[j]={e.x,e.y,e.x*x+e.y*y+e.z};
                     }
-                    q.area=coverageArea(q.edge);
+                    Vec point;
+                    q.area=coverageArea(q.edge,guard ? &point : nullptr);
                     if(!(q.area>0 && q.area<1)) continue;
                     auto& slot=index[size_t(y)*w+x];
                     if(!slot) {
                         records.push_back(q); slot=uint32_t(records.size());
-                    } else if(q.score()>records[slot-1].score()) records[slot-1]=q;
+                        if(guard) checks.push_back({point,id});
+                    } else if(q.score()>records[slot-1].score()) {
+                        records[slot-1]=q;
+                        if(guard) checks[slot-1]={point,id};
+                    }
                 }
+        }
+        if(guard) {
+            // One deterministic, independent test within the clipped polygon.
+            // A wrong prediction changes variance, not the control's integral.
+            Stats stats;
+            std::vector<EmitterFootprint> kept;
+            for(size_t i=0;i<index.size();i++) {
+                auto& slot=index[i];
+                if(!slot) continue;
+                const auto& candidate=checks[slot-1];
+                Ray ray=cameraRay(scene,double(i%w)+candidate.sample.x,double(i/w)+candidate.sample.y);
+                Hit hit;
+                ++probes;
+                if(scene.intersect(ray,hit,stats,true) && hit.primitive==candidate.id) {
+                    kept.push_back(records[slot-1]);
+                    slot=uint32_t(kept.size());
+                } else slot=0;
+            }
+            records.swap(kept);
         }
     }
 };

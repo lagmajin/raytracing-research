@@ -1,0 +1,114 @@
+[
+ {
+  "device": "cpu",
+  "method": "grid",
+  "budget_ms": 75.0,
+  "expected_ms": 66.9478375,
+  "mean_batches": 1.0,
+  "rms_relative": 0.049203847138384
+ },
+ {
+  "device": "cpu",
+  "method": "gridCV",
+  "budget_ms": 75.0,
+  "expected_ms": 68.05234999999999,
+  "mean_batches": 1.0,
+  "rms_relative": 0.015991160258488634
+ },
+ {
+  "device": "cpu",
+  "method": "gridRR",
+  "budget_ms": 75.0,
+  "expected_ms": 55.8872125,
+  "mean_batches": 1.0,
+  "rms_relative": 0.04995234777739152
+ },
+ {
+  "device": "cpu",
+  "method": "joint",
+  "budget_ms": 75.0,
+  "expected_ms": 56.4338125,
+  "mean_batches": 1.0,
+  "rms_relative": 0.01816491640903713
+ },
+ {
+  "device": "cpu",
+  "method": "power",
+  "budget_ms": 75.0,
+  "expected_ms": 65.8792875,
+  "mean_batches": 1.0,
+  "rms_relative": 0.05226443875463697
+ },
+ {
+  "device": "cpu",
+  "method": "powerCV",
+  "budget_ms": 75.0,
+  "expected_ms": 65.6405125,
+  "mean_batches": 1.0,
+  "rms_relative": 0.02380079631638083
+ },
+ {
+  "device": "cpu",
+  "method": "quarter",
+  "budget_ms": 75.0,
+  "expected_ms": 69.07018749999999,
+  "mean_batches": 5.000000000000003,
+  "rms_relative": 0.017670396050459572
+ },
+ {
+  "device": "gpu",
+  "method": "grid",
+  "budget_ms": 0.55,
+  "expected_ms": 0.4992,
+  "mean_batches": 1.0,
+  "rms_relative": 0.049217901435856665
+ },
+ {
+  "device": "gpu",
+  "method": "gridCV",
+  "budget_ms": 0.55,
+  "expected_ms": 0.49536,
+  "mean_batches": 1.0,
+  "rms_relative": 0.016032789138811638
+ },
+ {
+  "device": "gpu",
+  "method": "gridRR",
+  "budget_ms": 0.55,
+  "expected_ms": 0.41011200000000003,
+  "mean_batches": 1.0,
+  "rms_relative": 0.04996750284971097
+ },
+ {
+  "device": "gpu",
+  "method": "joint",
+  "budget_ms": 0.55,
+  "expected_ms": 0.40681999999999996,
+  "mean_batches": 1.0,
+  "rms_relative": 0.01820581516234054
+ },
+ {
+  "device": "gpu",
+  "method": "power",
+  "budget_ms": 0.55,
+  "expected_ms": 0.486852,
+  "mean_batches": 1.0,
+  "rms_relative": 0.052282058966540236
+ },
+ {
+  "device": "gpu",
+  "method": "powerCV",
+  "budget_ms": 0.55,
+  "expected_ms": 0.4933120000000001,
+  "mean_batches": 1.0,
+  "rms_relative": 0.023838570088879348
+ },
+ {
+  "device": "gpu",
+  "method": "quarter",
+  "budget_ms": 0.55,
+  "expected_ms": 0.4833280000000001,
+  "mean_batches": 3.9999999999999933,
+  "rms_relative": 0.019333110608363145
+ }
+]

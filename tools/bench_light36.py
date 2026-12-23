@@ -64,7 +64,7 @@ def run(tag,methods,seeds,devices=("cpu","gpu"),spp=16,path=scene,folder=root):
                 diff=img-ref
                 row=dict(seed=seed,method=name,device=device,spp=spp,flags=flags,
                          ms=samples.tolist(),setup=m["build_ms" if device=="cpu" else "light_tree_ms"],
-                         cv_ms=m.get("cv_ms",0),cv_pixels=m.get("cv_pixels",0),cv_bytes=m.get("cv_bytes",0),
+                         cv_probes=m.get("cv_probes",0),cv_ms=m.get("cv_ms",0),cv_pixels=m.get("cv_pixels",0),cv_bytes=m.get("cv_bytes",0),
                          negative=int((img.min(axis=2)<-1e-6).sum()),minimum=float(img.min()),
                          grid_bytes=m.get("emitter_grid_bytes",0),bounce=c["bounce_rays"],shadow=c["shadow_rays"],
                          mse=float(np.mean(diff**2)),floor=floor,mean=float(diff.mean()),
