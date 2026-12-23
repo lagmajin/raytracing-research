@@ -26,7 +26,7 @@ cbuffer Params : register(b0) {
 };
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
-#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u),control.w)
+#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u),control.w)
 #define lens float4(lens.xy,0,0)
 #define temporal uint4(0,0,0,0)
 #endif
@@ -425,6 +425,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 sum=0; uint4 counts=0; float omitted=0;
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
     uint shadowRng=hash(rng^0xa0761d64u);
+    // Zero means no partial quad at this pixel. Coordinates are local
+    // to the pixel; the clipped area uses the same half-planes.
+    uint cvIndex=0, covered=0;
+    [branch] if(control.z & 16777216u) cvIndex=lights[groups.z+pixel];
     float2 jitter=0;
     uint initial=rng, side=uint(sqrt(float(dimensions.z))+.5);
     for(uint s=0;s<dimensions.z;++s) {
@@ -446,6 +450,15 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         else if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
         else { jitter.x=random(rng); jitter.y=random(rng); }
+        [branch] if(cvIndex) {
+            bool inside=true;
+            [unroll] for(uint j=0;j<4;j++) {
+                uint k=cvIndex+4+3*j;
+                float3 edge=asfloat(uint3(lights[k],lights[k+1],lights[k+2]));
+                inside=inside && dot(edge,float3(jitter,1))>=0;
+            }
+            covered+=uint(inside);
+        }
         float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
         float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;
         float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
@@ -465,6 +478,10 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
         sum+=sampleColor;
         if(blend && groups.x>=12) secondMoment+=dot(sampleColor,sampleColor);
+    }
+    [branch] if(cvIndex) {
+        float3 Le=asfloat(uint3(lights[cvIndex],lights[cvIndex+1],lights[cvIndex+2]));
+        sum+=Le*(asfloat(lights[cvIndex+3])*dimensions.z-float(covered));
     }
     uint stride=dimensions.x*dimensions.y;
     if(control.z & 8u) {

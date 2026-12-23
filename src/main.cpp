@@ -4,6 +4,7 @@
 #include <sstream>
 #include "rt.hpp"
 #include "camera2d.h"
+#include "emitter_cv.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -14,7 +15,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -23,7 +24,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2,rounds=0,repeats=0; bool reciprocal=false,profilePack=false,cacheFaces=false;
+        int sphereMode=0,minLanes=2,rounds=0,repeats=0; bool emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         for(int i=6;i<argc;++i) {
@@ -59,6 +60,7 @@ int main(int argc,char** argv) {
 #endif
             else if(a=="--reciprocal") reciprocal=true;
             else if(a=="--near-auto") adaptive=true;
+            else if(a=="--emitter-cv") emitterCV=true;
             else if(a=="--cache-faces") cacheFaces=true;
             else if(a=="--profile-pack") profilePack=true;
             else if(a=="--sphere4" && i+2<argc) {
@@ -145,6 +147,9 @@ int main(int argc,char** argv) {
         activeBytes+=scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8);
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
             +scene.compactNodes.capacity()*sizeof(Small8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
+        EmitterControls controls;
+        auto cvStart=clock::now();
+        if(emitterCV) controls.build(scene);
         auto t1=clock::now();
         std::vector<double> packTimes;
         if(profilePack && sphereMode && scene.avx) {
@@ -171,6 +176,8 @@ int main(int argc,char** argv) {
             std::optional<Rng> shadowRng;
             if(opt.shadowRoulette>0)
                 shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
+            auto cv=controls.at(index);
+            int covered=0;
             Vec sum{}; double boundBefore=stats.omittedBound;
             double dx=0,dy=0; int side=int(std::sqrt(spp));
             for(int k=0;k<spp;++k) {
@@ -191,10 +198,12 @@ int main(int argc,char** argv) {
                     else { dx=u; dy=v; }
                 } else if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
                 else { dx=rng.uniform(); dy=rng.uniform(); }
+                if(cv) covered+=cv->contains(dx,dy);
                 Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
                 sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
             }
             pixels[index]=sum/double(spp);
+            if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/spp);
             maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/spp);
         }
         };
@@ -309,6 +318,7 @@ int main(int argc,char** argv) {
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
+            <<", \"cv_pixels\": "<<controls.records.size()<<", \"cv_ms\": "<<ms(cvStart,t1)
             <<", \"emitter_grid_bytes\": "<<scene.emitterCdf.size()*sizeof(uint32_t)
             <<", \"light_sampling\": \""<<(opt.lightSampling==LightSampling::Uniform?"uniform":
                                              opt.lightSampling==LightSampling::Power?"power":opt.lightSampling==LightSampling::Tree?"tree":opt.lightSampling==LightSampling::Grid?"grid":"spatial")<<"\""

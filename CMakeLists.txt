@@ -154,3 +154,8 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/scenes/cornell.rt
     ${CMAKE_CURRENT_BINARY_DIR}/replay.pfm 1 61 3 --sah --bvh8 --compact8 --near-auto)
 endif()
+if(BUILD_TESTING)
+  add_executable(rt_emitter_cv tests/emitter_cv.cpp)
+  target_link_libraries(rt_emitter_cv PRIVATE rtcore)
+  add_test(NAME emitter_cv COMMAND rt_emitter_cv)
+endif()

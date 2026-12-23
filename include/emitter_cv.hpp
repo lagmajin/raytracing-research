@@ -1,0 +1,91 @@
+#pragma once
+#include "rt.hpp"
+#include <stdexcept>
+
+namespace rt {
+// Pinhole camera, unit box pixel filter. An unoccluded emitter is the
+// control, never a visibility decision. Keep the ordinary trace unchanged.
+struct EmitterFootprint {
+    std::array<Vec,4> edge{}; // inward half-planes in local pixel coordinates
+    Vec color;
+    double area=0;
+    bool contains(double x,double y) const {
+        for(Vec e:edge) if(e.x*x+e.y*y+e.z<0) return false;
+        return true;
+    }
+    double score() const { return area*(1-area)*dot(color,color); }
+};
+
+inline double coverageArea(const std::array<Vec,4>& edges) {
+    // Clip the unit square against the projected convex quad.
+    std::array<Vec,12> a{},b{};
+    a[0]={0,0,1}; a[1]={1,0,1}; a[2]={1,1,1}; a[3]={0,1,1};
+    int n=4;
+    for(Vec e:edges) {
+        int m=0;
+        Vec p=a[n-1];
+        double d=dot(e,p);
+        for(int j=0;j<n;j++) {
+            Vec q=a[j]; double t=dot(e,q);
+            if((d<0)!=(t<0)) b[m++]=p+(q-p)*(d/(d-t));
+            if(t>=0) b[m++]=q;
+            p=q; d=t;
+        }
+        if(m<3) return 0;
+        a.swap(b); n=m;
+    }
+    double twice=0;
+    for(int j=0;j<n;j++) twice+=cross(a[j],a[(j+1)%n]).z;
+    return std::clamp(.5*std::abs(twice),0.,1.);
+}
+
+struct EmitterControls {
+    std::vector<uint32_t> index;
+    std::vector<EmitterFootprint> records;
+    const EmitterFootprint* at(size_t i) const {
+        return index.empty() || !index[i] ? nullptr : &records[index[i]-1];
+    }
+    void build(const Scene& scene) {
+        if(scene.medium.enabled) throw std::runtime_error("emitter CV requires surface transport");
+        const int w=scene.width,h=scene.height;
+        index.assign(size_t(w)*h,0);
+        records.clear();
+        Vec f=unit(scene.target-scene.eye),r=unit(cross(f,scene.up)),u=cross(r,f);
+        double focal=.5*w/std::tan(scene.fov*pi/360.);
+        for(int id:scene.lights) {
+            const auto& light=scene.primitives[id];
+            if(light.shape!=Shape::Quad || dot(cross(light.u,light.v),scene.eye-light.p)<=0) continue;
+            Vec a=light.p-scene.eye;
+            std::array<Vec,4> p{a,a+light.u,a+light.u+light.v,a+light.v};
+            bool valid=true;
+            Box bounds;
+            for(auto& v:p) {
+                double z=dot(v,f);
+                if(!(z>1e-6)) { valid=false; break; }
+                v={w*.5+focal*dot(v,r)/z,h*.5-focal*dot(v,u)/z,1};
+                if(!(std::abs(v.x)<1e7 && std::abs(v.y)<1e7)) { valid=false; break; }
+                bounds.add(v);
+            }
+            if(!valid) continue;
+            if(cross(p[1]-p[0],p[2]-p[0]).z<0) std::reverse(p.begin(),p.end());
+            std::array<Vec,4> planes;
+            for(int j=0;j<4;j++) planes[j]=cross(p[j],p[(j+1)%4]);
+            for(int y=std::max(0,int(bounds.lo.y));y<std::min(h,int(std::ceil(bounds.hi.y)));y++)
+                for(int x=std::max(0,int(bounds.lo.x));x<std::min(w,int(std::ceil(bounds.hi.x)));x++) {
+                    EmitterFootprint q;
+                    q.color=scene.materials[light.material].color;
+                    for(int j=0;j<4;j++) {
+                        Vec e=planes[j];
+                        q.edge[j]={e.x,e.y,e.x*x+e.y*y+e.z};
+                    }
+                    q.area=coverageArea(q.edge);
+                    if(!(q.area>0 && q.area<1)) continue;
+                    auto& slot=index[size_t(y)*w+x];
+                    if(!slot) {
+                        records.push_back(q); slot=uint32_t(records.size());
+                    } else if(q.score()>records[slot-1].score()) records[slot-1]=q;
+                }
+        }
+    }
+};
+}

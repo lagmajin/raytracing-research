@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 #include "rt.hpp"
 #include "camera2d.h"
+#include "emitter_cv.hpp"
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -221,7 +222,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--emitter-cv] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -236,7 +237,7 @@ int main(int argc,char** argv) {
         std::vector<float> history;
         float tau=0;
         float budget=0,roulette=0;
-        std::string emitter="uniform",pathMode="off"; bool requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
+        std::string emitter="uniform",pathMode="off"; bool emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
@@ -250,6 +251,7 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--emitter-cv") emitterCV=true;
             else if(arg=="--probe-base" && i+1<argc) probeBase=std::stoi(argv[++i]);
             else if(arg=="--probe" && i+1<argc) probe=std::stoi(argv[++i]);
             else if(arg=="--formula" && i+1<argc) formula=std::stoi(argv[++i]);
@@ -496,6 +498,33 @@ int main(int argc,char** argv) {
             } else throw std::runtime_error("Invalid light sampling");
         }
         double treeMs=std::chrono::duration<double,std::milli>(Timer::now()-startTree).count();
+        const uint32_t cvStart=uint32_t(packedLights.size());
+        size_t cvCount=0;
+        auto beginCV=Timer::now();
+        if(emitterCV) {
+            if(mode || temporal || med.enabled || !trajectory.empty() || move || side!=1 ||
+               probe || clustered || raygen || ptlas)
+                throw std::runtime_error("emitter CV requires a static inline surface scene");
+            EmitterControls cv;
+            cv.build(scene);
+            cvCount=cv.records.size();
+            if(packedLights.size()+cv.index.size()+16*cvCount>UINT32_MAX/4)
+                throw std::runtime_error("emitter CV buffer too large");
+            cameraFlags|=16777216u;
+            size_t offset=packedLights.size()+cv.index.size();
+            packedLights.resize(offset+16*cvCount);
+            for(size_t i=0;i<cv.index.size();i++)
+                packedLights[cvStart+i]=cv.index[i] ? uint32_t(offset+16*(cv.index[i]-1)) : 0;
+            for(const auto& rec:cv.records) {
+                float v[16]{};
+                store3(v,rec.color);
+                v[3]=float(rec.area);
+                for(int j=0;j<4;j++) store3(v+4+j*3,rec.edge[j]);
+                std::memcpy(packedLights.data()+offset,v,sizeof(v));
+                offset+=16;
+            }
+        }
+        double cvMs=std::chrono::duration<double,std::milli>(Timer::now()-beginCV).count();
         std::vector<float> blendWeights;
         if((mode==9)!=!weightFile.empty()) throw std::runtime_error("Mirror mode 9 requires --mirror-weights");
         if(mode==9) {
@@ -721,6 +750,7 @@ int main(int argc,char** argv) {
         unsigned rank=policy=="full" ? 4 : capacity ? 1 : 0, prior=0;
         for(unsigned j=0;j<4;++j) params.group[j]=policy=="full" ? j : 0;
         std::vector<Params> commands;
+        if(emitterCV) params.group[2]=cvStart;
         for(unsigned frame=0;frame<frames;++frame) {
             if(temporal) {
                 for(float& a:params.intensity)
@@ -918,6 +948,8 @@ int main(int argc,char** argv) {
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
+             <<", \"cv_pixels\": "<<cvCount<<", \"cv_ms\": "<<cvMs
+             <<", \"cv_bytes\": "<<(emitterCV ? (packedLights.size()-cvStart)*4 : 0)
              <<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes

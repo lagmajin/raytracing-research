@@ -45,12 +45,14 @@ def run(tag,methods,seeds,devices=("cpu","gpu"),spp=16,path=scene,folder=root):
         elif not counts: cmd+=["--resident","21","--no-stats"]
         subprocess.run([*cmd,*flags.split()],check=True,stdout=subprocess.DEVNULL)
         return read_pfm(file),json.loads(Path(str(file)+".json").read_text())
+    samples_per_method=spp if isinstance(spp,dict) else dict.fromkeys(methods,spp)
     for seed in seeds:
         order=list(methods)
         random.Random(seed).shuffle(order)
         for device in devices:
             for name in order:
                 flags=methods[name]
+                spp=samples_per_method[name]
                 img,m=render(device,flags,seed)
                 samples=np.array(m["resident_ms"])
                 if device=="gpu":
@@ -62,6 +64,8 @@ def run(tag,methods,seeds,devices=("cpu","gpu"),spp=16,path=scene,folder=root):
                 diff=img-ref
                 row=dict(seed=seed,method=name,device=device,spp=spp,flags=flags,
                          ms=samples.tolist(),setup=m["build_ms" if device=="cpu" else "light_tree_ms"],
+                         cv_ms=m.get("cv_ms",0),cv_pixels=m.get("cv_pixels",0),cv_bytes=m.get("cv_bytes",0),
+                         negative=int((img.min(axis=2)<-1e-6).sum()),minimum=float(img.min()),
                          grid_bytes=m.get("emitter_grid_bytes",0),bounce=c["bounce_rays"],shadow=c["shadow_rays"],
                          mse=float(np.mean(diff**2)),floor=floor,mean=float(diff.mean()),
                          l2=float(np.linalg.norm(diff)/np.linalg.norm(ref)),p99=float(np.percentile(abs(diff),99)))
