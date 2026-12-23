@@ -93,6 +93,8 @@ template<class T> struct alignas(32) Packed8 {
 };
 using Node8=Packed8<double>;
 using Small8=Packed8<float>;
+// Guarded for finite compact bounds, positive normal ray intervals.
+unsigned mask8Inv(const Small8&,const Ray&,Vec inv,double,double*);
 unsigned mask8Avx(const Small8&,const Ray&,double,double*);
 unsigned mask8Avx(const Node8&,const Ray&,double,double*);
 struct QuantizedNode {
@@ -118,7 +120,7 @@ struct Scene {
     bool sah=false,wide=false,simd=false;
     bool fold=false;
     bool eight=false,avx=false,nearFirst=false;
-    bool cacheFaces=false;
+    bool reciprocal=false,cacheFaces=false;
     std::vector<int> faceIndex;
     std::vector<FaceData> faceData;
     int sphereMode=0, minLanes=2;

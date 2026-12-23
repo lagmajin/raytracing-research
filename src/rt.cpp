@@ -12,6 +12,7 @@
 #define RT_SSE2 1
 #endif
 #include <numeric>
+#include <type_traits>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
@@ -641,6 +642,17 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
             int size=1;
             todo[0]={0,ray.lo};
             const bool vectorize=avx && ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0;
+            Vec inv{};
+            bool useInv=false;
+            if constexpr(std::is_same_v<std::decay_t<decltype(tree[0])>,Small8>) {
+                if(reciprocal && vectorize && ray.lo>=1e-100 && ray.lo<=1e100) {
+                    useInv=true;
+                    for(int a=0;a<3;a++)
+                        useInv &= std::abs(ray.o[a])<=1e100 && std::abs(ray.d[a])>=1e-100
+                            && std::abs(ray.d[a])<=1e100;
+                    if(useInv) inv={1/ray.d.x,1/ray.d.y,1/ray.d.z};
+                }
+            }
             while(size) {
                 auto w=todo[--size];
                 if((nearFirst || adaptive) && w.t>h.t) continue;
@@ -674,7 +686,11 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                 const auto& n=tree[w.id];
                 stats.boxTests+=n.count;
                 double entry[8];
-                unsigned mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
+                unsigned mask;
+                if constexpr(std::is_same_v<std::decay_t<decltype(tree[0])>,Small8>) {
+                    if(useInv) mask=mask8Inv(n,ray,inv,h.t,entry);
+                    else mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
+                } else mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
                 // Any-hit rays need a blocker, not the closest primitive.
                 bool sortNear=nearFirst || (adaptive && !any && (mask & (mask-1)));
                 int start=size;

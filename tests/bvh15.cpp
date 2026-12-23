@@ -30,8 +30,37 @@ int main() try {
     rays.push_back({{.25,0,0},{0,1,0},0.,0.});
     rays.push_back({{0,0,0},{0,0,0},0.,1.});
     rays.push_back({{0,0,0},{1,0,0},0.,.25});
+    if(Scene::hasAvx2()) {
+        // Point boxes at exact and adjacent end distances. Check containment
+        // independently of tree shape and even when no primitive is hit.
+        std::mt19937 gen(352);
+        int hits=0;
+        for(int round=0;round<30000;round++) {
+            Small8 node{}; node.count=8;
+            Ray r{{u(gen),u(gen),u(gen)},{u(gen),u(gen),u(gen)}};
+            if(!r.d.x || !r.d.y || !r.d.z) continue;
+            Vec inv{1/r.d.x,1/r.d.y,1/r.d.z};
+            double t=std::ldexp(1.+std::abs(u(gen)),int(gen()%61)-30);
+            r.lo=t*.5; r.hi=t;
+            for(int a=0;a<3;a++) for(int j=0;j<8;j++) {
+                float v=float(r.o[a]+r.d[a]*t);
+                node.lo[a][j]=(j&(1<<a)) ? v : std::nextafter(v,-INFINITY);
+                node.hi[a][j]=(j&(1<<a)) ? std::nextafter(v,INFINITY) : v;
+            }
+            double ref[8],near[8];
+            auto base=mask8Avx(node,r,t,ref);
+            auto fast=mask8Inv(node,r,inv,t,near);
+            if(base & ~fast) throw std::runtime_error("reciprocal lost box");
+            for(int j=0;j<8;j++) if(base&(1u<<j)) {
+                ++hits;
+                if(near[j]>ref[j]) throw std::runtime_error("reciprocal not conservative");
+            }
+        }
+        if(hits<1000) throw std::runtime_error("missing boundary cases");
+    }
     std::vector<Node8> before;
     for(bool sah:{false,true}) for(int mode=0;mode<18;mode++) {
+        s.reciprocal=(mode==11 || mode==14 || mode==15);
         s.cacheFaces=mode%2==1;
         s.sphereMode=mode>=14 ? 1+(mode%2) : 0;
         s.minLanes=mode>=16 ? 4 : 2;
