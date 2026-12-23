@@ -1243,6 +1243,12 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         const bool cosine=m.kind==Kind::Diffuse || rough;
         if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr);
         if(opt.terminalNee && m.kind==Kind::Diffuse && depth+1==opt.maxDepth) break;
+        // Early contributions use all samples. Estimate only the tail
+        // with the first half of the randomized Sobol sequence.
+        if(depth==opt.prefixDepth) {
+            if(opt.sampleId>=uint32_t(opt.prefixCount)) break;
+            beta=beta*2;
+        }
         Vec wi; previous=h.p; previousN=n; previousDelta=!cosine;
         if(cosine) {
             if(opt.probe && depth==1) {

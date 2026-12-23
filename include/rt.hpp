@@ -190,6 +190,7 @@ struct DirectionProbe {
     Vec direct;
 };
 struct Options {
+    int prefixDepth=0, prefixCount=0;
     bool terminalNee=false; int sobolSlots=28;
     bool pathSobol=false; uint32_t sampleId=0, scramble=0;
     ShadowHistory* history=nullptr;

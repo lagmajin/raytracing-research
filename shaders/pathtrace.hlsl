@@ -26,7 +26,7 @@ cbuffer Params : register(b0) {
 };
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
-#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u|67108864u),control.w)
+#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u|67108864u|0x18000000u),control.w)
 #define lens float4(lens.xy,0,0)
 #define temporal uint4(0,0,0,0)
 #endif
@@ -221,7 +221,7 @@ bool clearSegment(float3 a,float3 b,float distance) {
            lights[k+129*l.y+h.x]+lights[k+129*h.y+l.x];
 }
 
-float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey) {
+float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp) {
     float remaining=lens.z;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
@@ -358,6 +358,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             }
         }
         if(terminal) break;
+        if(depth==((control.z>>27)&3u)) {
+            if(sampleId>=pixelSpp/2) break;
+            beta*=2;
+        }
         float3 wi;
         previous=p; previousN=n; delta=m.kind!=0;
         if(m.kind==0) {
@@ -508,7 +512,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
         }
 #else
-        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial);
+        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp);
 #endif
         sum+=sampleColor;
         if(blend && groups.x>=12) secondMoment+=dot(sampleColor,sampleColor);

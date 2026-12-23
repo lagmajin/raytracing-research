@@ -16,7 +16,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -33,6 +33,7 @@ int main(int argc,char** argv) {
             std::string a=argv[i];
             if(a=="--antithetic-camera") paired=true;
             else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
+            else if(a=="--prefix-depth" && i+1<argc) opt.prefixDepth=std::stoi(argv[++i]);
             else if(a=="--terminal-nee") opt.terminalNee=true;
             else if(a=="--path-mode" && i+1<argc) {
                 std::string mode=argv[++i];
@@ -170,6 +171,10 @@ int main(int argc,char** argv) {
         if(!budgetPath.empty() && (!guardCV || !opt.pathSobol || rounds))
             throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
         const auto budget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
+        if(opt.prefixDepth && (opt.prefixDepth<1 || opt.prefixDepth>3 || opt.prefixDepth>=opt.maxDepth ||
+           !opt.pathSobol || spp%2 || opt.directBound || opt.directBudget ||
+           std::any_of(budget.begin(),budget.end(),[](auto n){return n%2;})))
+            throw std::runtime_error("prefix requires even path Sobol counts and depth 1..3 below max");
         EmitterControls controls;
         auto cvStart=clock::now();
         if(emitterCV) controls.build(scene,guardCV);
@@ -203,6 +208,7 @@ int main(int argc,char** argv) {
             int covered=0;
             Vec sum{}; double boundBefore=stats.omittedBound;
             const int pixelSpp=budget.empty()?spp:budget[index];
+            opt.prefixCount=pixelSpp/2;
             double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
             for(int k=0;k<pixelSpp;++k) {
                 if(camera) {
@@ -342,7 +348,7 @@ int main(int argc,char** argv) {
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
-            <<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
+            <<", \"prefix_depth\": "<<opt.prefixDepth<<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
             <<", \"certified\": "<<stats.certified<<", \"clear_bytes\": "<<scene.segments.prefix.size()*4
             <<", \"cv_probes\": "<<controls.probes<<", \"cv_pixels\": "<<controls.records.size()<<", \"cv_ms\": "<<ms(cvStart,t1)
             <<", \"emitter_grid_bytes\": "<<scene.emitterCdf.size()*sizeof(uint32_t)

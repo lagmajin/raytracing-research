@@ -223,7 +223,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--prefix-depth 1|2|3] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -233,6 +233,7 @@ int main(int argc,char** argv) {
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0;
+        int prefixDepth=0;
         int probe=0,probeBase=0,formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
         float motion[3]{};
@@ -253,6 +254,7 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--prefix-depth" && i+1<argc) prefixDepth=std::stoi(argv[++i]);
             else if(arg=="--terminal-nee") terminalNee=true;
             else if(arg=="--device-lights") deviceLights=true;
             else if(arg=="--clear-segments") clearSegments=true;
@@ -535,6 +537,11 @@ int main(int argc,char** argv) {
         if(!budgetPath.empty() && (!guardCV || !pathSobol || !pairedTransport.empty()))
             throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
         const auto pixelBudget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
+        if(prefixDepth && (prefixDepth<1 || prefixDepth>3 || prefixDepth>=depth ||
+           !pathSobol || spp%2 || bound || budget || probe || mode || !trajectory.empty() ||
+           std::any_of(pixelBudget.begin(),pixelBudget.end(),[](auto n){return n%2;})))
+            throw std::runtime_error("prefix requires even path Sobol counts and depth 1..3 below max");
+        cameraFlags|=uint32_t(prefixDepth)<<27;
         const uint32_t cvStart=uint32_t(packedLights.size());
         size_t cvCount=0,cvProbes=0;
         auto beginCV=Timer::now();
@@ -1005,7 +1012,7 @@ int main(int argc,char** argv) {
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
-             <<", \"terminal_nee\": "<<terminalNee
+             <<", \"prefix_depth\": "<<prefixDepth<<", \"terminal_nee\": "<<terminalNee
              <<", \"device_light_bytes\": "<<(deviceLights ? packedLights.size()*4 : 0)
              <<", \"clear_bytes\": "<<(segmentStart ? 4*(cvStart-segmentStart) : 0)<<", \"clear_ms\": "<<segmentMs
              <<", \"cv_probes\": "<<cvProbes<<", \"cv_pixels\": "<<cvCount<<", \"cv_ms\": "<<cvMs
