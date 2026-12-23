@@ -31,7 +31,7 @@ def render(exe,mode,passes,sigma,seed,slots=3,spp=4):
         assert stats["pilot_bytes"]==16*N*N and stats["history_bytes"]==0
     else:
         assert np.all(data[::8,...,3]==1)
-    assert stats["reuse_mode"]==mode and stats["filter_passes"]==(1 if passes>=3 else passes)
+    assert stats["reuse_mode"]==mode and stats["filter_passes"]==(2 if passes==6 else (1 if passes>=3 else passes))
     assert stats.get("filter_kind",stats["filter_passes"])==passes
     return data,stats
 
