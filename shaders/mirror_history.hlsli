@@ -14,7 +14,8 @@ bool insideFace(Quad q,float3 p,float border) {
     float2 uv=float2(dot(a,q.u)/dot(q.u,q.u),dot(a,q.v)/dot(q.v,q.v));
     return all(uv>border) && all(uv<1-border);
 }
-bool reuseMirror(uint2 xy,out float3 color,out float risk) {
+bool reuseMirror(uint2 xy,out float3 color,out float risk,out float2 pixelPosition) {
+    pixelPosition=0;
     risk=0;
     color=0;
     float2 uv=2*(float2(xy)+.5)/float2(dimensions.xy)-1;
@@ -57,11 +58,18 @@ bool reuseMirror(uint2 xy,out float3 color,out float risk) {
     float z=dot(delta,forward.xyz);
     if(!(z>0)) return false;
     float2 projected=float2(dot(delta,right.xyz),-dot(delta,up.xyz)*lens.y)/(z*lens.x);
-    int2 ij=int2(floor((projected+1)*.5*float2(dimensions.xy)));
+    pixelPosition=(projected+1)*.5*float2(dimensions.xy);
+    int2 ij=int2(floor(pixelPosition));
     if(any(ij<1) || any(ij>=int2(dimensions.xy)-1)) return false;
     uint k=ij.y*dimensions.x+ij.x;
     color=oldColor(k);
     float3 expected=materials[h.material].color*materials[b.material].color;
+    // Geometry-only capture: defer the historical RGB gate to replay.
+    if(groups.x==18) {
+        color=expected;
+        risk=float(k+1);
+        return true;
+    }
     // Estimate the radiance error of nearest-pixel reprojection using
     // only the two history neighbours towards the fractional target.
     [branch] if(groups.x==10) {

@@ -284,7 +284,7 @@ int main(int argc,char** argv) {
             } else if(arg=="--mirror-history" && i+6<argc) {
                 previous=argv[++i]; mode=std::stoi(argv[++i]); channels=std::stoi(argv[++i]);
                 for(float& x:motion) x=std::stof(argv[++i]);
-                if(mode<1 || mode>17 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
+                if(mode<1 || mode>18 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
             }
             else if(arg=="--mirror-weights" && i+1<argc) weightFile=argv[++i];
             else if(arg=="--mirror-edge") edgeHistory=true;
@@ -802,8 +802,11 @@ int main(int argc,char** argv) {
         uint64_t bytes=uint64_t(scene.width)*scene.height*16;
         const unsigned frames=temporal ? 6 : 1;
         const unsigned capacity=(policy=="adaptive" || policy=="partial") ? 3 : policy=="full" ? 4 : 0;
-        const uint64_t imageBytes=bytes*frames;
-        bytes*=frames+capacity;
+        const bool capture=mode==18;
+        if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
+            throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
+        const uint64_t imageBytes=bytes*(frames+2*unsigned(capture));
+        bytes*=frames+capacity+2*unsigned(capture);
         auto output=d.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto readback=d.buffer(imageBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
@@ -894,7 +897,7 @@ int main(int argc,char** argv) {
             if(rank) prior+=params.dimensions[2];
         }
         if(edgeHistory && (mode<3 || mode==4))
-            throw std::runtime_error("Edge experiment requires mirror mode 3 or 5-17");
+            throw std::runtime_error("Edge experiment requires mirror mode 3 or 5-18");
         if(mode>=5 && (spp!=4 || channels!=3))
             throw std::runtime_error("Blend benchmark requires 4 current spp and RGB history");
         if(mode) {
@@ -934,6 +937,13 @@ int main(int argc,char** argv) {
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
         // Repeat after the initial complete submission. AS and pipeline remain resident.
+        std::ofstream features;
+        if(capture) {
+            std::filesystem::path file=argv[2];
+            if(file.has_parent_path()) std::filesystem::create_directories(file.parent_path());
+            features.exceptions(std::ios::failbit|std::ios::badbit);
+            features.open(file.string()+".features",std::ios::binary);
+        }
         std::ostringstream samples,baseline,stages;
         tickRange.End=24;
         for(int iteration=-3;measures && iteration<measures;++iteration) {
@@ -941,6 +951,7 @@ int main(int argc,char** argv) {
           for(int part=0;part<(paired?2:1);++part) {
             bool compare=paired && part==((iteration+4)%2);
             Params dispatch=params;
+            if(capture && iteration>=0) dispatch.control[0]+=unsigned(iteration);
             if(compare) dispatch.control[2]&=~(pairedResident ? 1024u : baselineMask);
             auto begin=std::chrono::steady_clock::now();
             if(mode && !compare) {
@@ -989,6 +1000,13 @@ int main(int argc,char** argv) {
             double elapsed=1000.*double(ts[1]-ts[0])/double(frequency);
             double copyMs=1000.*double(ts[2]-ts[1])/double(frequency);
             ticks->Unmap(0,nullptr);
+            if(capture && iteration>=0) {
+                D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
+                void* record=nullptr;
+                check(readback->Map(0,&readRange,&record),"Map diagnostic features");
+                features.write(static_cast<const char*>(record),std::streamsize(imageBytes));
+                readback->Unmap(0,nullptr);
+            }
             if(iteration>=0 && !compare)
                 stages<<(iteration?",":"")<<"["<<copyMs<<","<<waitMs<<"]";
             if(iteration>=0) (compare?baseline:samples)<<(iteration?",":"")<<"["<<elapsed<<","<<wall<<"]";
@@ -1000,6 +1018,7 @@ int main(int argc,char** argv) {
         double asMs=1000.0*double(ats[1]-ats[0])/double(frequency);
         double updateMs=1000.0*double(ats[2]-ats[1])/double(frequency);
         asTicks->Unmap(0,nullptr);
+        if(capture) features.close();
         D3D12_RANGE counterRange{0,24};
         check(counterRead->Map(0,&counterRange,&ptr),"Map counters");
         uint32_t counts[6]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
@@ -1016,7 +1035,7 @@ int main(int argc,char** argv) {
                      scene.width,scene.height,pixels);
         }
         unsigned reused=0;
-        if(mode) {
+        if(mode && !capture) {
             std::ofstream mask(std::string(argv[2])+".mask",std::ios::binary);
             for(size_t i=0;i<pixels.size();++i) {
                 bool hit=data[4*i+3]==2; reused+=hit; mask.put(hit?1:0);

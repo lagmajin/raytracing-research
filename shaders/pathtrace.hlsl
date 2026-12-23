@@ -460,11 +460,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     outputImage[pixel]=(a+b)+(c+e);
     return;
 #endif
-    float3 historyColor=0;
+    float3 historyColor=0; float2 pixelPosition=0;
     bool blend=false; float risk=0, secondMoment=0;
 #if RT_LANES <= 1
     if(control.z & 1024u) {
-        bool valid=reuseMirror(id.xy,historyColor,risk);
+        bool valid=reuseMirror(id.xy,historyColor,risk,pixelPosition);
         blend=valid && groups.x>=5;
         if(valid && !blend) {
             storeHistory(pixel,historyColor);
@@ -586,6 +586,16 @@ void main(uint3 id : SV_DispatchThreadID) {
             sum+=gains[k]*old;
             outputImage[index]=float4(old+bins[k],0);
         }
+    }
+    // Extra UAV storage exists only for this diagnostic. Pack three
+    // four-vectors per pixel, with zero reserved for invalid indices.
+    if((control.z & 1024u) && groups.x==18) {
+        float3 current=sum*.25;
+        float v=blend ? max(0,(secondMoment-4*dot(current,current))/12) : 0;
+        outputImage[2*stride+pixel]=blend ? float4(pixelPosition,0,0) : 0;
+        outputImage[stride+pixel]=blend ? float4(historyColor,risk) : 0;
+        outputImage[pixel]=float4(current,v);
+        return;
     }
     if(blend) {
         // Same gate as mode 3. Four new samples and sixteen old samples.

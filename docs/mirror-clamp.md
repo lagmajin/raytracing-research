@@ -51,3 +51,19 @@ python tools/bench_mirror_clamp.py --pairs
 12でGPU 0.041984 ms、同期込0.19565 ms。GPU時間比はtimestampの刻みで並んでおり、方式間の細かい優劣を示さない。前フレームのRGBをCPUから毎回供給する方式では時間の増加が大きい。画質の改善だけで既定採用しない。
 
 保存データからの再集計は python tools/summarize_mirror_clamp.py --path docs/measurements/mirror-clamp で行う。
+
+## 再投影の位置ずれを加えた44フレームの再生
+
+tools/capture_mirror.py は専用のmode 18でDXRから新規4 spp、分散代理、中心反射の予測色、前画素番号と丸め前の座標を取り出す。1フレームにつき16 seed。データ採取専用で、各反復のseedを変え、GPU出力を3面に拡張する。この実行の時間は比較に使わない。
+
+4フレームずつ静止・減光・復帰・増光・視点移動・光源移動・遮蔽物侵入・遮蔽物移動、その後8フレーム連続移動、最後に4フレーム復帰。全44フレームで座標を切り下げた番号がシェーダーの出力と一致した。10箇所では旧Mitsuba画像を共通入力とする検算だけを別途実施し、GPUの6/12/14とCPU再構成の採用画素が一致、最大色差は1.20×10⁻⁷未満。[照合記録](measurements/mirror-clamp/sequence-checks.json)。下記の再生評価には旧Mitsuba画像を履歴として使わない。
+
+tools/replay_mirror.py は先頭を4 sppの新規画像とし、以後も自分の出力だけを履歴にする。前画素の実数座標へ各軸独立の正規誤差を加えてから最近傍を選ぶ。標準偏差は0、0.3、1.0画素。元の対応点が無効なら採用しない。ずらした先も画面境界と色で検査する。空間的な誤差を線形化せず実際の色を拾う。これはDXR採取後のCPU上での画質試験である。
+
+[提案元の実験](https://github.com/lagmajin/computational-optimization-research/blob/f4a61f1/benchmarks/denoiser-history/compare.jl) に合わせて適応方式をRGBへ拡張。再投影で直近8組の (K,H) も移動し、棄却なら (K,K) から再開する。D=K−H とし、係数は Cov(K,D) / (Var(D)+‖平均D‖²) を0〜1に制限。共分散と分散はRGBのトレース、不偏標本分散の分母は n−1。4組未満または分母が10⁻¹²以下なら0.5。tools/check_mirror_policy.py は別の式 Var(K)−Cov(K,H) を使う直接計算で、履歴の分岐と棄却を含む1250更新を照合する。
+
+~~~powershell
+python tools/capture_mirror.py
+python tools/check_mirror_policy.py
+python tools/replay_mirror.py
+~~~
