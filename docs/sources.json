@@ -16,7 +16,7 @@
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "9fb1e9f830160e7c1f0081df72d1781b20399286",
+      "commit": "144b6d006846f982fc43b8f4eb8a7476df9fe068",
       "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "experiments/expN_low_rank.mjs", "experiments/expK_visibility.mjs", "src/wavelets.mjs", "gpu/haar_gpu.cu", "Haar", "visibility"]
     },
     {
@@ -28,7 +28,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "defb5de5c7cfad577fc06ea637e3f655039982d0",
+      "commit": "d295d68748e3fc4d57c69f639de682c12ffcd343",
       "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation"]
     },
     {
