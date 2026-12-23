@@ -16,12 +16,13 @@ render(sah-default "${cpu}" --sah)
 foreach(bins 4 8 16 32)
   render(sah-${bins} "${cpu}" --sah-bins ${bins})
 endforeach()
+render(parallel "${cpu}" --sah --workers 3 --resident 4)
 render(embree-off "${embree}" --embree-mode off --sah)
 foreach(width 4 8)
   render(packet-${width} "${embree}" --embree-mode refine --embree-only
     --embree-emitters plane --primary-packet ${width} --shadow-packet ${width})
   render(row-${width} "${embree}" --embree-mode refine --embree-only
-    --embree-emitters plane --primary-packet ${width} --shadow-packet ${width} --shadow-row)
+    --embree-emitters plane --primary-packet ${width} --shadow-packet ${width} --shadow-row --workers 5 --resident 3)
 endforeach()
 foreach(invalid "--shadow-row" "--sah-bins;7" "--primary-packet;3" "--embree-only;--embree-mode;off")
   execute_process(COMMAND "${embree}" "${scene}" rejected.pfm 10 12101 6

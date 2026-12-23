@@ -79,6 +79,36 @@ struct Stats {
     uint64_t pathRouletteTests=0, pathRouletteKilled=0, guideLightEvaluations=0;
     double omittedBound=0;
     uint64_t lightWeightEvaluations=0;
+    void accumulate(const Stats& b) {
+#ifdef RT_WITH_EMBREE
+        cameraPackets+=b.cameraPackets;
+        shadowPackets+=b.shadowPackets;
+        refineFallbacks+=b.refineFallbacks;
+#endif
+        primary+=b.primary;
+        bounce+=b.bounce;
+        shadow+=b.shadow;
+        shadowSkipped+=b.shadowSkipped;
+        boxTests+=b.boxTests;
+        primitiveTests+=b.primitiveTests;
+        certified+=b.certified;
+        spherePackets+=b.spherePackets;
+        sphereLanes+=b.sphereLanes;
+        sphereCandidates+=b.sphereCandidates;
+        gridCells+=b.gridCells;
+        gridJumps+=b.gridJumps;
+        mediumSegments+=b.mediumSegments;
+        mediumScatters+=b.mediumScatters;
+        boundedSkipped+=b.boundedSkipped;
+        budgetSkipped+=b.budgetSkipped;
+        rouletteTests+=b.rouletteTests;
+        rouletteSkipped+=b.rouletteSkipped;
+        pathRouletteTests+=b.pathRouletteTests;
+        pathRouletteKilled+=b.pathRouletteKilled;
+        guideLightEvaluations+=b.guideLightEvaluations;
+        omittedBound+=b.omittedBound;
+        lightWeightEvaluations+=b.lightWeightEvaluations;
+    }
 };
 enum class LightSampling { Uniform, Power, Spatial, Tree, Grid };
 struct LightBranch {

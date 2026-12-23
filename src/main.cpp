@@ -3,6 +3,7 @@
 #endif
 #include <sstream>
 #include "rt.hpp"
+#include "frame_workers.hpp"
 #include "camera2d.h"
 #include "emitter_cv.hpp"
 #include "sample_budget.hpp"
@@ -16,10 +17,11 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
+        int workers=1;
         int sahBins=16; bool skipCustom=false;
         int gridFactor=1; bool gridFit=false;
         std::string budgetPath;
@@ -85,6 +87,13 @@ int main(int argc,char** argv) {
             else if(a=="--bvh8") eight=true;
             else if(a=="--avx2") eight=avx=true;
 #ifndef RT_REPLAY
+            else if(a=="--workers" && i+1<argc) {
+                workers=std::stoi(argv[++i]);
+                if(workers<1 || workers>128) throw std::runtime_error("expected 1..128 workers");
+#ifdef RT_REPLAY
+                if(workers!=1) throw std::runtime_error("capture replay requires one worker");
+#endif
+            }
             else if(a=="--resident" && i+1<argc) {
                 repeats=std::stoi(argv[++i]);
                 if(repeats<1 || repeats>10000) throw std::runtime_error("expected 1..10000 repeats");
@@ -263,8 +272,13 @@ int main(int argc,char** argv) {
         if(sphereMode || cacheFaces) throw std::runtime_error("shape replay requires scalar leaves");
 #endif
         std::ostringstream timings;
-        auto draw=[&]() {
-            stats={}; maxPixelBound=0;
+        struct alignas(64) Result { Stats counters; double bound=0; };
+        std::vector<Result> results(workers);
+        std::atomic<int> nextRow{0};
+        auto poolStart=clock::now();
+        auto renderRows=[&](int worker,Options opt) {
+            Stats stats;
+            double maxPixelBound=0;
 #ifdef RT_WITH_EMBREE
             std::vector<Vec> rowLight(shadowRow ? scene.width : 0);
             PendingShadows pending;
@@ -274,86 +288,100 @@ int main(int argc,char** argv) {
             Hit primaryHits[8];
             Rng saved[8]={Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0)};
 #endif
-        for(int y=0;y<scene.height;++y) for(int x=0;x<scene.width;++x) {
-            size_t index=size_t(y)*scene.width+x;
+            int serialRow=0;
+            auto advance=[&](){return workers==1 ? serialRow++ : nextRow.fetch_add(1,std::memory_order_relaxed);};
+            for(int y=advance();y<scene.height;y=advance()) for(int x=0;x<scene.width;++x) {
+                size_t index=size_t(y)*scene.width+x;
 #ifdef RT_WITH_EMBREE
-            if(shadowRow) pending.sink=&rowLight[x];
+                if(shadowRow) pending.sink=&rowLight[x];
 #endif
-            // An independent deterministic stream per pixel keeps comparisons aligned.
-            Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
-            std::optional<Rng> shadowRng;
-            if(opt.shadowRoulette>0)
-                shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
-            auto cv=controls.at(index);
-            int covered=0;
-            Vec sum{}; double boundBefore=stats.omittedBound;
-            const int pixelSpp=budget.empty()?spp:budget[index];
-            opt.prefixCount=pixelSpp/2;
-            double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
-            for(int k=0;k<pixelSpp;++k) {
-                if(camera) {
-                    rng=Rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
-                                 ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
-                    double u=rng.uniform(),v=rng.uniform();
-                    uint32_t key=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(seed)));
-                    opt.sampleId=k; opt.scramble=key;
-                    if(opt.digitShift) {
-                        dx=(camera2d::cameraShift(k,0,key)+.5)/8388608.;
-                        dy=(camera2d::cameraShift(k,1,key)+.5)/8388608.;
-                    } else if(camera==6 && pixelSpp<=8388608) {
-                        dx=(camera2d::cameraSobol(k,0,key)+.5)/8388608.;
-                        dy=(camera2d::cameraSobol(k,1,key)+.5)/8388608.;
-                    } else if((camera==4 || camera==5) && side<=64 && side*side==pixelSpp) {
-                        dx=(camera2d::cameraBin(k,side,0,camera==5,key)+u)/pixelSpp;
-                        dy=(camera2d::cameraBin(k,side,1,camera==5,key)+v)/pixelSpp;
-                    } else if(camera==3 && (k&1)) { dx=1-dx; dy=1-dy; }
-                    else if(camera==2 && side*side==pixelSpp) { dx=(k%side+u)/side; dy=(k/side+v)/side; }
-                    else { dx=u; dy=v; }
-                } else if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
-                else { dx=rng.uniform(); dy=rng.uniform(); }
-                if(cv) covered+=cv->contains(dx,dy);
-                Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
+                // An independent deterministic stream per pixel keeps comparisons aligned.
+                Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
+                std::optional<Rng> shadowRng;
+                if(opt.shadowRoulette>0)
+                    shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
+                auto cv=controls.at(index);
+                int covered=0;
+                Vec sum{}; double boundBefore=stats.omittedBound;
+                const int pixelSpp=budget.empty()?spp:budget[index];
+                opt.prefixCount=pixelSpp/2;
+                double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
+                for(int k=0;k<pixelSpp;++k) {
+                    if(camera) {
+                        rng=Rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
+                                     ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
+                        double u=rng.uniform(),v=rng.uniform();
+                        uint32_t key=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(seed)));
+                        opt.sampleId=k; opt.scramble=key;
+                        if(opt.digitShift) {
+                            dx=(camera2d::cameraShift(k,0,key)+.5)/8388608.;
+                            dy=(camera2d::cameraShift(k,1,key)+.5)/8388608.;
+                        } else if(camera==6 && pixelSpp<=8388608) {
+                            dx=(camera2d::cameraSobol(k,0,key)+.5)/8388608.;
+                            dy=(camera2d::cameraSobol(k,1,key)+.5)/8388608.;
+                        } else if((camera==4 || camera==5) && side<=64 && side*side==pixelSpp) {
+                            dx=(camera2d::cameraBin(k,side,0,camera==5,key)+u)/pixelSpp;
+                            dy=(camera2d::cameraBin(k,side,1,camera==5,key)+v)/pixelSpp;
+                        } else if(camera==3 && (k&1)) { dx=1-dx; dy=1-dy; }
+                        else if(camera==2 && side*side==pixelSpp) { dx=(k%side+u)/side; dy=(k/side+v)/side; }
+                        else { dx=u; dy=v; }
+                    } else if(paired && (k&1)) { dx=1-dx; dy=1-dy; }
+                    else { dx=rng.uniform(); dy=rng.uniform(); }
+                    if(cv) covered+=cv->contains(dx,dy);
+                    Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
 #ifdef RT_WITH_EMBREE
-                if(primaryPacket) {
-                    int lane=k%primaryPacket;
-                    cameraRays[lane]=ray;
-                    saved[lane]=rng;
-                    if(lane+1<primaryPacket && k+1<pixelSpp) continue;
-                    scene.queryBatch(cameraRays,primaryHits,lane+1,primaryPacket,true,false,stats);
-                    ++stats.cameraPackets;
-                    for(int j=0;j<=lane;++j) {
-                        opt.sampleId=k-lane+j;
-                        opt.firstHit=&primaryHits[j];
-                        sum=sum+trace(scene,cameraRays[j],saved[j],opt,stats,shadowRng ? &*shadowRng : nullptr);
+                    if(primaryPacket) {
+                        int lane=k%primaryPacket;
+                        cameraRays[lane]=ray;
+                        saved[lane]=rng;
+                        if(lane+1<primaryPacket && k+1<pixelSpp) continue;
+                        scene.queryBatch(cameraRays,primaryHits,lane+1,primaryPacket,true,false,stats);
+                        ++stats.cameraPackets;
+                        for(int j=0;j<=lane;++j) {
+                            opt.sampleId=k-lane+j;
+                            opt.firstHit=&primaryHits[j];
+                            sum=sum+trace(scene,cameraRays[j],saved[j],opt,stats,shadowRng ? &*shadowRng : nullptr);
+                        }
+                        opt.firstHit=nullptr;
+                        continue;
                     }
-                    opt.firstHit=nullptr;
-                    continue;
+#endif
+                    sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
+                }
+#ifdef RT_WITH_EMBREE
+                if(shadowPacket && !shadowRow) {
+                    pending.flush(scene,stats);
+                    sum=sum+pending.sum;
+                    pending.sum={};
                 }
 #endif
-                sum=sum+trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
-            }
+                pixels[index]=sum/double(pixelSpp);
+                if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
 #ifdef RT_WITH_EMBREE
-            if(shadowPacket && !shadowRow) {
-                pending.flush(scene,stats);
-                sum=sum+pending.sum;
-                pending.sum={};
-            }
-#endif
-            pixels[index]=sum/double(pixelSpp);
-            if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
-#ifdef RT_WITH_EMBREE
-            if(shadowRow && x==scene.width-1) {
-                pending.flush(scene,stats);
-                size_t row=index-x;
-                for(int i=0;i<scene.width;i++) {
-                    int count=budget.empty()?spp:budget[row+i];
-                    pixels[row+i]=pixels[row+i]+rowLight[i]/double(count);
-                    rowLight[i]={};
+                if(shadowRow && x==scene.width-1) {
+                    pending.flush(scene,stats);
+                    size_t row=index-x;
+                    for(int i=0;i<scene.width;i++) {
+                        int count=budget.empty()?spp:budget[row+i];
+                        pixels[row+i]=pixels[row+i]+rowLight[i]/double(count);
+                        rowLight[i]={};
+                    }
                 }
-            }
 #endif
-            maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
-        }
+                maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
+            }
+            results[worker]={stats,maxPixelBound};
+        };
+        FrameWorkers pool(workers,[&](int id){ renderRows(id,opt); });
+        double workerSetup=ms(poolStart,clock::now());
+        auto draw=[&]() {
+            nextRow.store(0,std::memory_order_relaxed);
+            pool.draw();
+            stats={}; maxPixelBound=0;
+            for(const auto& result:results) {
+                stats.accumulate(result.counters);
+                maxPixelBound=std::max(maxPixelBound,result.bound);
+            }
         };
         auto verify=[&](const auto& reference) {
             for(size_t i=0;i<pixels.size();i++) {
@@ -452,6 +480,7 @@ int main(int argc,char** argv) {
             <<", \"shadow_row\": "<<shadowRow<<", \"primary_width\": "<<primaryPacket<<", \"shadow_width\": "<<shadowPacket
             <<", \"primary_packets\": "<<stats.cameraPackets<<", \"shadow_packets\": "<<stats.shadowPackets
 #endif
+            <<", \"workers\": "<<workers<<", \"worker_setup_ms\": "<<workerSetup
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
 #endif
