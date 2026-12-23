@@ -202,7 +202,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -211,6 +211,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     (void)clustered; (void)raygen;
 #endif
     std::string file=path;
+    if(lanes!=1) file+=".lanes"+std::to_string(lanes);
     if(probe) file+=".probe"+std::to_string(probe);
     if(formula) file+="."+std::to_string(formula);
     std::ifstream f(file,std::ios::binary|std::ios::ate);
@@ -223,7 +224,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -235,6 +236,7 @@ int main(int argc,char** argv) {
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0;
         bool digitShift=false;
+        int sampleLanes=1;
         int prefixDepth=0;
         int probe=0,probeBase=0,formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
@@ -256,6 +258,7 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--sample-lanes" && i+1<argc) sampleLanes=std::stoi(argv[++i]);
             else if(arg=="--digit-shift") digitShift=true;
             else if(arg=="--prefix-depth" && i+1<argc) prefixDepth=std::stoi(argv[++i]);
             else if(arg=="--terminal-nee") terminalNee=true;
@@ -746,7 +749,14 @@ int main(int argc,char** argv) {
                      mode || temporal || scene.medium.enabled || raygen || clustered || baselineMask ||
                      pairedResident || !trajectory.empty() || spp>1024))
             throw std::runtime_error("Probe requires resident inline surface, --no-stats and spp <=1024");
-        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        // The group barrier requires complete tiles, no early reuse exits,
+        // and no stateful shadow sequence carried from one sample to the next.
+        if(sampleLanes!=1 && ((sampleLanes!=2 && sampleLanes!=4) || !pathSobol ||
+           scene.width%8 || scene.height%8 || roulette || budget || bound || requestFast ||
+           probe || temporal || mode || recursive || raygen || clustered || formula ||
+           baselineMask || !trajectory.empty() || pairedResident))
+            throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no shadow thinning");
+        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         ComPtr<ID3D12PipelineState> pipeline;
@@ -1020,7 +1030,7 @@ int main(int argc,char** argv) {
              <<", \"sequence_repeats\": "<<repeats<<", \"ranks\": ["<<ranks.str()<<"], \"prior_paths\": ["<<priors.str()<<"]"
              <<", \"history_reserved_bytes\": "<<(uint64_t(capacity)*16+(mode?4*channels:0))*scene.width*scene.height
              <<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
-             <<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
+             <<", \"sample_lanes\": "<<sampleLanes<<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs

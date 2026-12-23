@@ -428,10 +428,19 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 void RayGen() {
     uint3 id=DispatchRaysIndex();
 #else
-[numthreads(8,8,1)]
+#ifndef RT_LANES
+#define RT_LANES 1
+#endif
+#if RT_LANES > 1
+groupshared float4 partial[64*RT_LANES];
+groupshared uint4 partialCounts[64*RT_LANES];
+#endif
+[numthreads(8,8,RT_LANES)]
 void main(uint3 id : SV_DispatchThreadID) {
 #endif
+#if RT_LANES <= 1
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+#endif
     uint pixel=id.y*dimensions.x+id.x;
 #if RT_PROBE == 1
     // Output-store / FP32 calibration, not a radiance image.
@@ -448,6 +457,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
     float3 historyColor=0;
     bool blend=false; float risk=0, secondMoment=0;
+#if RT_LANES <= 1
     if(control.z & 1024u) {
         bool valid=reuseMirror(id.xy,historyColor,risk);
         blend=valid && groups.x>=5;
@@ -457,6 +467,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             return;
         }
     }
+#endif
     uint rng=hash(pixel ^ hash(control.x));
     float3 sum=0; uint4 counts=0; float omitted=0;
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
@@ -474,7 +485,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
     float2 jitter=0;
     uint initial=rng, side=uint(sqrt(float(pixelSpp))+.5);
+#if RT_LANES > 1
+    for(uint s=id.z;s<pixelSpp;s+=RT_LANES) {
+#else
     for(uint s=0;s<pixelSpp;++s) {
+#endif
         if(control.z & 128u) {
             rng=hash(initial ^ hash(s+1));
             float2 u;
@@ -524,6 +539,19 @@ void main(uint3 id : SV_DispatchThreadID) {
         sum+=sampleColor;
         if(blend && groups.x>=12) secondMoment+=dot(sampleColor,sampleColor);
     }
+#if RT_LANES > 1
+    uint local=(id.y%8)*8+(id.x%8);
+    partial[local+64*id.z]=float4(sum,covered);
+    if(control.z & 2u) partialCounts[local+64*id.z]=counts;
+    GroupMemoryBarrierWithGroupSync();
+    if(id.z!=0) return;
+    [unroll] for(uint lane=1;lane<RT_LANES;lane++) {
+        float4 other=partial[local+64*lane];
+        sum+=other.xyz;
+        covered+=uint(other.w);
+        if(control.z & 2u) counts+=partialCounts[local+64*lane];
+    }
+#endif
     [branch] if(cvIndex) {
         float3 Le=asfloat(uint3(lights[cvIndex],lights[cvIndex+1],lights[cvIndex+2]));
         sum+=Le*(asfloat(lights[cvIndex+3])*pixelSpp-float(covered));

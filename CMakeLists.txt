@@ -75,6 +75,13 @@ if(WIN32)
           DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${variant}")
       endforeach()
+      foreach(lanes 2 4)
+        set(variant "${DXR_SHADER}.lanes${lanes}")
+        add_custom_command(OUTPUT "${variant}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_LANES=${lanes} -Fo "${variant}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        list(APPEND formula_variants "${variant}")
+      endforeach()
       add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}" "${SPECIAL_SHADER}" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
