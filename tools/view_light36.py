@@ -36,9 +36,16 @@ def load(tag,labels):
                 samples=2048 if tag in ("shift","holdout","baffle","verify256","confirm") else 8192)
 normal={"baseline":"光束比例 16","rr4":"複合 4","rr8":"複合 8","rr16":"複合 16","cv16":"格子＋被覆補正 16"}
 blocked={"none":"補正なし","blind":"無条件補正","guard":"遮蔽確認あり"}
-sets={"標準":load("curve",{"baseline":"光束比例 16","cv8":"格子＋被覆補正 8",**normal,"short":"複合 select 16"}),"視点移動":load("shift",normal),
-      "半分遮蔽":load("half",blocked),"全遮蔽":load("hidden",blocked)}
-sets["12 spp"]=load("twelve",{"rr12":"全次元","select12":"光源選択","light12":"光源とUV"})
+sets={}
+if (root/"curve.json").exists():
+    sets["標準"]=load("curve",{"baseline":"光束比例 16","cv8":"格子＋被覆補正 8",**normal,"short":"複合 select 16"})
+if (root/"shift/shift.json").exists():
+    sets["視点移動"]=load("shift",normal)
+for tag,label in (("half","半分遮蔽"),("hidden","全遮蔽")):
+    if (root/tag/f"{tag}.json").exists():
+        sets[label]=load(tag,blocked)
+if (root/"twelve.json").exists():
+    sets["12 spp"]=load("twelve",{"rr12":"全次元","select12":"光源選択","light12":"光源とUV"})
 variants={"cv":"均一 CV","p3Shift":"深度3・短いシフト","shift":"短いシフト＋終端","rr":"従来 RR","p2Joint":"深度2＋影間引き"}
 new={}
 if (root/"baffle/verify256gpu-pairs.json").exists():
@@ -54,6 +61,8 @@ if (root/"digit-summary.json").exists():
 if (root/"stratagpu-summary.json").exists():
     new["影レイ削減 64²"]=load("strata",{"cv":"均一 CV","p3":"深度3","clear":"空区間判定","s10":"層化 0.10","s20":"層化 0.20","s35":"層化 0.35","s10L":"層化 0.10・4分担","clearL":"空区間判定・4分担"})
 sets={**new,**sets}
+if not sets:
+    raise SystemExit("Run tools/bench_holdout36.py or tools/bench_baffle36.py first.")
 page="""<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>36灯の光輸送比較</title>
 <style>

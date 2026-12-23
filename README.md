@@ -154,4 +154,6 @@ GPU は resident_ms と baseline_ms が [描画 ms, 同期込み ms]、copy_wait
 待機は描画と重なる。GPU 用の --probe は工程の診断専用で、出力を参照画像評価に使わない。
 密な球の再現は python tools/bench_resident_bvh.py、Mitsuba 3・DXR 照合は python tools/check_resident_bvh.py。
 
-[36光源での間接レイ・影レイ削減と分散削減](docs/light36.md)
+[36光源での間接レイ・影レイ削減と分散削減](docs/light36.md)。
+[独立シードによる最終検証](docs/light36.md#独立シードによる最終検証)で、同一サンプル数と節約時間を追加標本に回した結果を区別する。
+[再現手順](docs/light36.md#再現手順)の後に python tools/view_light36.py で Mitsuba・CPU・DXR の比較ページを生成できる。
