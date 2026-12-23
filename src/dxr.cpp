@@ -223,12 +223,13 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--prefix-depth 1|2|3] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--terminal-nee] [--prefix-depth 1|2|3] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
+        int gridFactor=1; bool gridFit=false;
         std::string budgetPath;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
@@ -259,6 +260,8 @@ int main(int argc,char** argv) {
             else if(arg=="--device-lights") deviceLights=true;
             else if(arg=="--clear-segments") clearSegments=true;
             else if(arg=="--audit-clear") clearSegments=auditClear=true;
+            else if(arg=="--grid-scale" && i+1<argc) gridFactor=std::stoi(argv[++i]);
+            else if(arg=="--grid-fit") gridFit=true;
             else if(arg=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
             else if(arg=="--guard-cv") guardCV=emitterCV=true;
             else if(arg=="--emitter-cv") emitterCV=true;
@@ -482,7 +485,8 @@ int main(int argc,char** argv) {
             scene.prepareLights();
             if(emitter=="grid") {
                 cameraFlags|=8388608u;
-                scene.buildEmitterGrid();
+                scene.buildEmitterGrid(gridFactor,gridFit);
+                cameraFlags|=uint32_t(gridFactor==4 ? 2 : gridFactor==2 ? 1 : 0)<<29;
                 float header[6];
                 store3(header,scene.gridOrigin);
                 store3(header+3,scene.gridScale);
@@ -534,6 +538,8 @@ int main(int argc,char** argv) {
             }
         }
         double segmentMs=std::chrono::duration<double,std::milli>(Timer::now()-segmentBegin).count();
+        if((gridFit || gridFactor!=1) && emitter!="grid")
+            throw std::runtime_error("grid settings need grid light sampling");
         if(!budgetPath.empty() && (!guardCV || !pathSobol || !pairedTransport.empty()))
             throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
         const auto pixelBudget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
@@ -1017,7 +1023,7 @@ int main(int argc,char** argv) {
              <<", \"clear_bytes\": "<<(segmentStart ? 4*(cvStart-segmentStart) : 0)<<", \"clear_ms\": "<<segmentMs
              <<", \"cv_probes\": "<<cvProbes<<", \"cv_pixels\": "<<cvCount<<", \"cv_ms\": "<<cvMs
              <<", \"cv_bytes\": "<<(emitterCV ? (packedLights.size()-cvStart)*4 : 0)
-             <<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)
+             <<", \"grid_scale\": "<<gridFactor<<", \"grid_fit\": "<<gridFit<<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs

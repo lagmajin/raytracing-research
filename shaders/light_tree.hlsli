@@ -27,11 +27,13 @@ uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
         uint k=control.w;
         float3 origin=asfloat(uint3(lights[k],lights[k+1],lights[k+2]));
         float3 scale=asfloat(uint3(lights[k+3],lights[k+4],lights[k+5]));
-        uint3 cell=uint3(clamp((p-origin)*scale,0,float3(7,3,7)));
+        uint factor=1u<<((control.z>>29)&3u);
+        uint nx=8*factor,ny=4*factor;
+        uint3 cell=uint3(clamp((p-origin)*scale,0,float3(nx-1,ny-1,nx-1)));
         uint axis=abs(receiver.y)>abs(receiver.x) ? 1 : 0;
         if(abs(receiver.z)>abs(receiver[axis])) axis=2;
         uint side=axis*2+uint(receiver[axis]<0);
-        uint row=k+6+(((cell.z*4+cell.y)*8+cell.x)*6+side)*k;
+        uint row=k+6+(((cell.z*ny+cell.y)*nx+cell.x)*6+side)*k;
         uint index=0;
         if(sampleLight) {
             uint bin=min(uint(u*8388608.),8388607u);

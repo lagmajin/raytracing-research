@@ -16,10 +16,11 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
+        int gridFactor=1; bool gridFit=false;
         std::string budgetPath;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
         Options opt; opt.maxDepth=std::stoi(argv[5]);
@@ -73,6 +74,8 @@ int main(int argc,char** argv) {
             else if(a=="--near-auto") adaptive=true;
             else if(a=="--clear-segments") clearSegments=true;
             else if(a=="--audit-clear") clearSegments=auditClear=true;
+            else if(a=="--grid-scale" && i+1<argc) gridFactor=std::stoi(argv[++i]);
+            else if(a=="--grid-fit") gridFit=true;
             else if(a=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
             else if(a=="--guard-cv") guardCV=emitterCV=true;
             else if(a=="--emitter-cv") emitterCV=true;
@@ -154,7 +157,7 @@ int main(int argc,char** argv) {
         if(opt.lightSampling==LightSampling::Tree) scene.buildLightTree();
         if(opt.lightSampling==LightSampling::Grid) {
             if(scene.medium.enabled) throw std::runtime_error("emitter grid supports surfaces only");
-            scene.buildEmitterGrid();
+            scene.buildEmitterGrid(gridFactor,gridFit);
         }
         if(!grid.empty()) scene.medium.buildGrid(!flat,autoGrid);
         if(viewGrid) viewEmpty=chooseGridForView(scene);
@@ -168,6 +171,8 @@ int main(int argc,char** argv) {
             scene.segments.build(scene);
             scene.segments.audit=auditClear;
         }
+        if((gridFit || gridFactor!=1) && opt.lightSampling!=LightSampling::Grid)
+            throw std::runtime_error("grid settings need grid light sampling");
         if(!budgetPath.empty() && (!guardCV || !opt.pathSobol || rounds))
             throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
         const auto budget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
@@ -351,7 +356,7 @@ int main(int argc,char** argv) {
             <<", \"prefix_depth\": "<<opt.prefixDepth<<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
             <<", \"certified\": "<<stats.certified<<", \"clear_bytes\": "<<scene.segments.prefix.size()*4
             <<", \"cv_probes\": "<<controls.probes<<", \"cv_pixels\": "<<controls.records.size()<<", \"cv_ms\": "<<ms(cvStart,t1)
-            <<", \"emitter_grid_bytes\": "<<scene.emitterCdf.size()*sizeof(uint32_t)
+            <<", \"grid_scale\": "<<gridFactor<<", \"grid_fit\": "<<gridFit<<", \"emitter_grid_bytes\": "<<scene.emitterCdf.size()*sizeof(uint32_t)
             <<", \"light_sampling\": \""<<(opt.lightSampling==LightSampling::Uniform?"uniform":
                                              opt.lightSampling==LightSampling::Power?"power":opt.lightSampling==LightSampling::Tree?"tree":opt.lightSampling==LightSampling::Grid?"grid":"spatial")<<"\""
             <<", \"light_weight_evaluations\": "<<stats.lightWeightEvaluations

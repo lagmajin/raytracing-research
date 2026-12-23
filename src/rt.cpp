@@ -861,7 +861,11 @@ bool ClearSegments::clear(Vec a,Vec b,double distance) const {
 // Each interval is an integer number of 23-bit Sobol bins. Leave one
 // bin per emitter even when a proxy is zero or rounding consumes its mass.
 static constexpr unsigned emitterBins=1u<<23;
-void Scene::buildEmitterGrid() {
+void Scene::buildEmitterGrid(int scaleFactor, bool fit) {
+    if(scaleFactor!=1 && scaleFactor!=2 && scaleFactor!=4)
+        throw std::runtime_error("grid scale must be 1, 2 or 4");
+    emitterScale=scaleFactor;
+    const int nx=8*emitterScale, ny=4*emitterScale;
     const size_t count=lights.size();
     if(!count || count>4096 || lightInfo.size()!=count)
         throw std::runtime_error("emitter grid requires 1..4096 prepared lights");
@@ -870,12 +874,30 @@ void Scene::buildEmitterGrid() {
     gridOrigin=b.lo;
     Vec extent=b.hi-b.lo;
     auto scale=[](double x,double k){return k/std::max(x,1e-6);};
-    gridScale={scale(extent.x,8),scale(extent.y,4),scale(extent.z,8)};
-    emitterCdf.resize(8*4*8*6*count);
+    gridScale={scale(extent.x,nx),scale(extent.y,ny),scale(extent.z,nx)};
+    const size_t entries=size_t(nx)*ny*nx*6*count;
+    if(entries>(1u<<26)) throw std::runtime_error("emitter CDF exceeds 256 MiB");
+    emitterCdf.resize(entries);
+    std::vector<double> strengths(count);
+    for(size_t j=0;j<count;j++) {
+        const auto& q=primitives[lights[j]];
+        Vec rgb=materials[q.material].color;
+        strengths[j]=fit ? q.area()*std::sqrt(dot(rgb,rgb)) : lightInfo[j].power;
+    }
     std::vector<double> w(count);
-    for(int z=0;z<8;z++) for(int y=0;y<4;y++) for(int x=0;x<8;x++) {
-        Vec p=b.lo+Vec{(x+.5)/gridScale.x,(y+.5)/gridScale.y,(z+.5)/gridScale.z};
+    for(int z=0;z<nx;z++) for(int y=0;y<ny;y++) for(int x=0;x<nx;x++) {
+        Vec center=b.lo+Vec{(x+.5)/gridScale.x,(y+.5)/gridScale.y,(z+.5)/gridScale.z};
         for(int side=0;side<6;side++) {
+            // Anchor inward normals at the boundary for box-like scenes.
+            Vec p=center;
+            if(fit) {
+                if(side==0 && x==0) p.x=b.lo.x;
+                if(side==1 && x==nx-1) p.x=b.hi.x;
+                if(side==2 && y==0) p.y=b.lo.y;
+                if(side==3 && y==ny-1) p.y=b.hi.y;
+                if(side==4 && z==0) p.z=b.lo.z;
+                if(side==5 && z==nx-1) p.z=b.hi.z;
+            }
             double sum=0;
             for(size_t j=0;j<count;j++) {
                 const auto& l=lightInfo[j];
@@ -883,10 +905,10 @@ void Scene::buildEmitterGrid() {
                 double r2=std::max(dot(d,d),1e-12), inv=1/std::sqrt(r2);
                 double emit=std::max(0.,-dot(l.normal,d)*inv);
                 double receive=std::max(0.,(side%2 ? -1 : 1)*d[side/2]*inv);
-                w[j]=l.power*emit*(.1+.9*receive)/r2;
+                w[j]=strengths[j]*emit*(.1+.9*receive)/r2;
                 sum+=w[j];
             }
-            size_t offset=(((z*4+y)*8+x)*6+side)*count;
+            size_t offset=(((z*ny+y)*nx+x)*6+side)*count;
             double acc=0;
             for(size_t j=0;j<count;j++) {
                 double q=sum>0 && std::isfinite(sum) ? w[j]/sum : lightPowers[j];
@@ -904,7 +926,8 @@ size_t Scene::emitterRow(Vec p,Vec n) const {
     int axis=std::abs(n.y)>std::abs(n.x) ? 1 : 0;
     if(std::abs(n.z)>std::abs(n[axis])) axis=2;
     int side=2*axis+(n[axis]<0);
-    return (((bin(v.z,7)*4+bin(v.y,3))*8+bin(v.x,7))*6+side)*lights.size();
+    const int nx=8*emitterScale, ny=4*emitterScale;
+    return (((bin(v.z,nx-1)*ny+bin(v.y,ny-1))*nx+bin(v.x,nx-1))*6+side)*lights.size();
 }
 double Scene::emitterProbability(size_t row,size_t index) const {
     return (emitterCdf[row+index]-(index ? emitterCdf[row+index-1] : 0))/double(emitterBins);

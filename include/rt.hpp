@@ -130,7 +130,8 @@ struct Scene {
     ClearSegments segments;
     Vec gridOrigin{},gridScale{};
     std::vector<uint32_t> emitterCdf;
-    void buildEmitterGrid();
+    int emitterScale=1;
+    void buildEmitterGrid(int scaleFactor=1, bool fit=false);
     size_t emitterRow(Vec p,Vec n) const;
     double emitterProbability(size_t row,size_t index) const;
     int walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const;
