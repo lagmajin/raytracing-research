@@ -86,3 +86,23 @@ python tools/bench_resident_bvh.py。--resident-bvh 16 は SAH、compact8、AVX2
 原点から方向 (1,49,1) に進むと、箱 [1,2]×[0,49]×[0,2] に t=1 で接する。
 倍精度の 49×(1/49) は 0.9999999999999999。素朴な逆数乗算では y の遠端が x の近端より小さくなる。
 bvh15 に、除算版と補正版の両方がこの箱を残す回帰試験を追加した。
+
+### 最終版の参照比較
+
+python tools/check_resident_bvh.py。CPU の併用設定と通常の inline DXR を各4 spp、深さ5、カメラ層化、seed 61/79/107 で描画。
+Mitsuba 3 scalar_rgb 1024 spp、seed 3089 に対する[相対 L2 の中央値](measurements/simd/reference.json)。先頭 seed で全6シーンの CPU 併用出力と全探索 PFM も照合済み。
+
+|入力|CPU %|DXR %|
+|---|---:|---:|
+|900球|10.178|10.983|
+|12層|10.583|11.311|
+|室内|10.400|11.186|
+|床512三角形|10.466|11.036|
+|36灯|24.703|24.458|
+|鏡・ガラス|15.941|16.802|
+
+標本数の少ない描画同士であり、この表から CPU と GPU の数値精度の優劣は判定できない。36灯の差は光源選択や遮蔽を変えて分散と系統差を分ける必要がある。
+
+次の比較候補として [参照先の更新](sources.json) を確認した。rendering-research-sub1 の無遮蔽32灯と provable-skips の Sobol 射影を36灯で検証する余地がある。
+wavelet-render-research の再利用余裕の減衰、OzakiFluids の拡張範囲 FP16、nuclear-transport-research の裾の診断も候補。ここでは未移植。
+computational-finance-cg の二階差分は[履歴混合](mirror-blend.md)で検証した。
