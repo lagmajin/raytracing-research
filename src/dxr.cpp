@@ -172,17 +172,20 @@ struct Device {
         list->BuildRaytracingAccelerationStructure(&build,0,nullptr); uavBarrier(dst.Get());
         return dst;
     }
+    ComPtr<ID3D12Fence> fence;
+    HANDLE event=nullptr;
+    UINT64 fenceValue=0;
+    ~Device() { if(event) CloseHandle(event); }
     void submit() {
+        if(!fence) check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"CreateFence");
+        if(!event) event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        if(!event) throw std::runtime_error("CreateEvent failed");
         check(list->Close(),"Close command list");
         ID3D12CommandList* lists[]={list.Get()}; queue->ExecuteCommandLists(1,lists);
-        ComPtr<ID3D12Fence> fence;
-        check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"CreateFence");
-        check(queue->Signal(fence.Get(),1),"Signal");
-        HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-        if(!event) throw std::runtime_error("CreateEvent failed");
-        HRESULT hr=fence->SetEventOnCompletion(1,event);
-        if(FAILED(hr)) { CloseHandle(event); check(hr,"SetEventOnCompletion"); }
-        DWORD wait=WaitForSingleObject(event,120000); CloseHandle(event);
+        ++fenceValue;
+        check(queue->Signal(fence.Get(),fenceValue),"Signal");
+        check(fence->SetEventOnCompletion(fenceValue,event),"SetEventOnCompletion");
+        DWORD wait=WaitForSingleObject(event,120000);
         if(wait!=WAIT_OBJECT_0) {
             check(device->GetDeviceRemovedReason(),"Device removed");
             throw std::runtime_error("GPU wait timed out");
@@ -210,14 +213,18 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume) {
 }
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--camera-iid | --camera-strata | --camera-pair] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--resident N] [--paired-resident] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--camera-iid | --camera-strata | --camera-pair] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
-        std::string sequence,policy;
+        std::string sequence,policy,previous;
+        int measures=0; bool pairedResident=false;
+        unsigned mode=0,channels=3;
+        float motion[3]{};
+        std::vector<float> history;
         float tau=0;
         float budget=0,roulette=0;
         unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
@@ -231,6 +238,15 @@ int main(int argc,char** argv) {
             else if(arg=="--direct-bound" && i+1<argc) bound=std::stod(argv[++i]);
             else if(arg=="--direct-budget" && i+1<argc) budget=std::stof(argv[++i]);
             else if(arg=="--shadow-roulette" && i+1<argc) roulette=std::stof(argv[++i]);
+            else if(arg=="--paired-resident") pairedResident=true;
+            else if(arg=="--resident" && i+1<argc) {
+                measures=std::stoi(argv[++i]);
+                if(measures<1 || measures>10000) throw std::runtime_error("Invalid resident count");
+            } else if(arg=="--mirror-history" && i+6<argc) {
+                previous=argv[++i]; mode=std::stoi(argv[++i]); channels=std::stoi(argv[++i]);
+                for(float& x:motion) x=std::stof(argv[++i]);
+                if(mode<1 || mode>4 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
+            }
             else if(arg=="--camera-iid") cameraFlags=128;
             else if(arg=="--camera-strata") cameraFlags=128|256;
             else if(arg=="--camera-pair") cameraFlags=128|512;
@@ -378,7 +394,21 @@ int main(int argc,char** argv) {
         if(temporal && cameraFlags) throw std::runtime_error("camera experiments require a single frame");
         if(temporal && (lights.size()!=4 || spp!=4 || bound!=0 || eager))
             throw std::runtime_error("Sequence needs four lights, 4 spp, no direct bound or eager mode");
-        auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(lights);
+        if((measures || mode) && (temporal || raygen || med.enabled || clustered || ptlas || move))
+            throw std::runtime_error("Resident benchmark requires static inline DXR");
+        if(pairedResident && (!mode || measures%2==0))
+            throw std::runtime_error("Paired history requires an odd resident count");
+        auto packedLights=lights;
+        if(mode) {
+            if(!measures || spheres.size()!=1 || depth<2) throw std::runtime_error("Expected resident reflection benchmark");
+            history.resize(size_t(scene.width)*scene.height*3);
+            std::ifstream old(previous,std::ios::binary);
+            if(!old.read(reinterpret_cast<char*>(history.data()),history.size()*sizeof(float)) || old.peek()!=EOF)
+                throw std::runtime_error("Invalid float RGB history");
+            packedLights.resize(lights.size()+history.size()/3*channels);
+            // Activate reuse only after the initial full submission.
+        }
+        auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances;
         D3D12_QUERY_HEAP_DESC asQh{}; asQh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; asQh.Count=3;
         ComPtr<ID3D12QueryHeap> asQuery;
@@ -612,6 +642,11 @@ int main(int argc,char** argv) {
             commands.push_back(params);
             if(rank) prior+=params.dimensions[2];
         }
+        if(mode) {
+            params.control[2]|=1024;
+            params.group[0]=mode; params.group[1]=channels;
+            std::copy(motion,motion+3,params.intensity);
+        }
         // Time a batch for tiny test scenes. Frame zero always overwrites history.
         unsigned repeats=temporal && scene.width==64 && scene.height==64 && depth==8 ? 32 : 1;
         d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
@@ -639,6 +674,59 @@ int main(int argc,char** argv) {
         check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
+        // Repeat after the initial complete submission. AS and pipeline remain resident.
+        std::ostringstream samples,baseline;
+        for(int iteration=-3;measures && iteration<measures;++iteration) {
+          for(int part=0;part<(pairedResident?2:1);++part) {
+            bool compare=pairedResident && part==((iteration+4)%2);
+            Params dispatch=params;
+            if(compare) dispatch.control[2]&=~1024u;
+            auto begin=std::chrono::steady_clock::now();
+            if(mode && !compare) {
+                void* mapped=nullptr;
+                D3D12_RANGE empty{0,0};
+                check(lightBuf->Map(0,&empty,&mapped),"Map mirror history");
+                auto dst=static_cast<float*>(mapped)+lights.size();
+                for(size_t i=0;i<history.size()/3;++i)
+                    for(unsigned c=0;c<channels;++c) dst[channels*i+c]=history[3*i+c];
+                lightBuf->Unmap(0,nullptr);
+            }
+            check(d.allocator->Reset(),"Reset allocator");
+            check(d.list->Reset(d.allocator.Get(),pipeline.Get()),"Reset list");
+            d.list->SetComputeRootSignature(rootSig.Get());
+            for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
+            d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
+            d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
+            d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&dispatch,0);
+            std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
+            d.list->ResourceBarrier(1,&barrier);
+            counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_SOURCE;
+            counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;
+            d.list->ResourceBarrier(1,&counterBarrier);
+            d.list->CopyResource(counter.Get(),counterInit.Get());
+            counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+            counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            d.list->ResourceBarrier(1,&counterBarrier);
+            d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+            d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+            d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+            d.list->ResolveQueryData(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);
+            std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
+            d.list->ResourceBarrier(1,&barrier);
+            d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+            counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+            d.list->ResourceBarrier(1,&counterBarrier);
+            d.list->CopyResource(counterRead.Get(),counter.Get());
+            d.submit();
+            double wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
+            check(ticks->Map(0,&tickRange,&ptr),"Map resident timestamps");
+            ts=static_cast<const uint64_t*>(ptr);
+            double elapsed=1000.*double(ts[1]-ts[0])/double(frequency);
+            ticks->Unmap(0,nullptr);
+            if(iteration>=0) (compare?baseline:samples)<<(iteration?",":"")<<"["<<elapsed<<","<<wall<<"]";
+        }
+          }
         D3D12_RANGE asRange{0,24};
         check(asTicks->Map(0,&asRange,&ptr),"Map AS timestamps");
         auto ats=static_cast<const uint64_t*>(ptr);
@@ -660,10 +748,20 @@ int main(int argc,char** argv) {
             writePfm(temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]),
                      scene.width,scene.height,pixels);
         }
+        unsigned reused=0;
+        if(mode) {
+            std::ofstream mask(std::string(argv[2])+".mask",std::ios::binary);
+            for(size_t i=0;i<pixels.size();++i) {
+                bool hit=data[4*i+3]==2; reused+=hit; mask.put(hit?1:0);
+            }
+        }
         readback->Unmap(0,nullptr);
         std::ofstream stats(std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
-             <<"\", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
+             <<"\", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
+             <<", \"camera_sampler\": \"" <<((cameraFlags&256u) ? (int(std::sqrt(spp))*int(std::sqrt(spp))==spp ? "strata":"iid") :
+                 temporal || (cameraFlags&512u) ? "pair" : cameraFlags ? "iid" : "legacy")<<"\""
+             <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
              <<", \"span\": "<<span<<", \"ggx_fits\": ["<<fits.str()<<"]"<<", \"sorted\": "<<(morton?"true":"false")
              <<", \"morton_ms\": "<<sortingMs
              <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<med.emptyBricks
@@ -673,8 +771,8 @@ int main(int argc,char** argv) {
              <<", \"spread\": "<<(spread?"true":"false")<<", \"partitions_touched\": "<<partitionsTouched
              <<", \"gpu_update_ms\": "<<(move?updateMs:0)
              <<", \"sequence_repeats\": "<<repeats<<", \"ranks\": ["<<ranks.str()<<"], \"prior_paths\": ["<<priors.str()<<"]"
-             <<", \"history_reserved_bytes\": "<<uint64_t(capacity)*scene.width*scene.height*16
-             <<", \"rr_depth\": "<<rr<<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"gpu_as_build_ms\": "<<asMs
+             <<", \"history_reserved_bytes\": "<<(uint64_t(capacity)*16+(mode?4*channels:0))*scene.width*scene.height
+             <<", \"rr_depth\": "<<rr<<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
              <<", \"cluster_blas_alloc_bytes\": "<<clusterStats.blasBytes<<", \"cluster_scratch_alloc_bytes\": "<<clusterStats.scratchBytes
@@ -685,6 +783,6 @@ int main(int argc,char** argv) {
              <<",\n  \"shadow_rays\": "<<counts[0]
              <<", \"zero_skipped\": "<<counts[1]<<", \"bounded_skipped\": "<<counts[2]
              <<", \"bounce_rays\": "<<counts[3]<<", \"max_pixel_omitted_bound\": "<<maxBound<<"\n}\n";
-        std::cout<<"adapter="<<d.adapterName<<" gpu_dispatch_ms="<<gpuMs<<" gpu_as_build_ms="<<asMs<<"\n";
+        std::cout<<"adapter="<<d.adapterName<<" gpu_dispatch_ms="<<gpuMs<<" gpu_as_build_ms="<<asMs<<" reused="<<reused<<"\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
 }

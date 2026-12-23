@@ -13,6 +13,8 @@ for exe in ("rt_render","rt_dxr"):
     for method in ("iid","strata"):
         path=root/f"{exe}.pfm"
         subprocess.run(["build/"+exe,scene,path,"7","19","8","--camera-"+method],check=True,stdout=subprocess.DEVNULL)
+        meta=json.loads(Path(str(path)+".json").read_text())
+        assert meta["camera_sampler"]=="iid" and meta["strata_requested"]==(method=="strata")
         data.append(path.read_bytes())
     assert data[0]==data[1]
 rows=[]

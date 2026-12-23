@@ -119,3 +119,5 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [GGX の可視法線、補償との混合、粗さによる選択の3実験](docs/proposals.md)
 
 [視線・粗さ・照明の選択、全画面誤差、画素内層化](docs/lighting.md)
+
+[動的鏡面の再投影、ランク2履歴、起動を除いた常駐DXR測定](docs/mirror.md)

@@ -315,6 +315,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     }
     return result;
 }
+#include "mirror_history.hlsli"
 #ifdef RT_SER
 [shader("raygeneration")]
 void RayGen() {
@@ -325,6 +326,13 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
     uint pixel=id.y*dimensions.x+id.x;
+    if(control.z & 1024u) {
+        float3 historyColor;
+        if(reuseMirror(id.xy,historyColor)) {
+            outputImage[pixel]=float4(historyColor,2);
+            return;
+        }
+    }
     uint rng=hash(pixel ^ hash(control.x));
     float3 sum=0; uint4 counts=0; float omitted=0;
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;

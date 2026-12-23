@@ -117,7 +117,10 @@ int main(int argc,char** argv) {
             <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<scene.medium.emptyBricks
             <<", \"grid_cells\": "<<stats.gridCells<<", \"grid_jumps\": "<<stats.gridJumps
             <<", \"antithetic_camera\": "<<(paired?"true":"false")
-            <<", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
+            <<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
+             <<", \"camera_sampler\": \"" <<(camera==2 ? (int(std::sqrt(spp))*int(std::sqrt(spp))==spp ? "strata":"iid") :
+                 camera==3 || paired ? "pair" : camera ? "iid" : "legacy")<<"\""
+             <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(t1,t2)
