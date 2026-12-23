@@ -332,6 +332,7 @@ void Scene::packSpheres() {
     else pack(packed);
 }
 void Scene::build() {
+    segments.prefix.clear();
     faceData.clear(); faceIndex.clear();
     if(cacheFaces) {
         faceIndex.resize(primitives.size(),-1);
@@ -811,6 +812,52 @@ int Scene::walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) 
     }
 }
 
+void ClearSegments::build(const Scene& scene) {
+    prefix.clear();
+    if(scene.medium.enabled || scene.lights.empty()) return;
+    const double plane=scene.primitives[scene.lights.front()].p.y;
+    Box world;
+    for(const auto& p:scene.primitives) {
+        world.add(p.bounds());
+        if(scene.materials[p.material].kind==Kind::Light &&
+            (p.shape!=Shape::Quad || p.p.y!=plane || p.u.y!=0 || p.v.y!=0)) return;
+    }
+    if(maxcomp(world.hi)>8 || maxcomp(-world.lo)>8 ||
+       world.hi.x-world.lo.x<.1 || world.hi.z-world.lo.z<.1) return;
+    // Primitive boxes have a 1e-8 pad. Exclude only outer boundary strips.
+    double floor=world.lo.y+4e-6;
+    data={world.lo.x+4e-6,world.lo.z+4e-6,world.hi.x-4e-6,world.hi.z-4e-6,
+          floor,floor,side/(world.hi.x-world.lo.x),side/(world.hi.z-world.lo.z)};
+    constexpr int stride=side+1;
+    prefix.assign(stride*stride,0);
+    for(const auto& p:scene.primitives) {
+        if(scene.materials[p.material].kind==Kind::Light) continue;
+        Box b=p.bounds();
+        if(b.hi.y<=world.lo.y+1e-7 || b.hi.x<=world.lo.x+1e-7 || b.hi.z<=world.lo.z+1e-7 ||
+           b.lo.x>=world.hi.x-1e-7 || b.lo.z>=world.hi.z-1e-7) continue;
+        data[5]=std::max(data[5],b.hi.y+1e-4);
+        auto bin=[&](double v,int a){return std::clamp(int((v-data[a])*data[a+6]),0,side-1);};
+        for(int z=bin(b.lo.z-1e-4,1);z<=bin(b.hi.z+1e-4,1);z++)
+            for(int x=bin(b.lo.x-1e-4,0);x<=bin(b.hi.x+1e-4,0);x++)
+                prefix[(z+1)*stride+x+1]=1;
+    }
+    for(int z=1;z<=side;z++) for(int x=1;x<=side;x++) {
+        int i=z*stride+x;
+        prefix[i]+=prefix[i-1]+prefix[i-stride]-prefix[i-stride-1];
+    }
+}
+bool ClearSegments::clear(Vec a,Vec b,double distance) const {
+    if(prefix.empty() || b.y-a.y<=.25*distance || a.y<=data[4] ||
+       std::min(a.x,b.x)<=data[0] || std::min(a.z,b.z)<=data[1] ||
+       std::max(a.x,b.x)>=data[2] || std::max(a.z,b.z)>=data[3]) return false;
+    if(a.y>data[5]) return true;
+    Vec c=a+(b-a)*std::min(1.,(data[5]-a.y)/(b.y-a.y));
+    auto bin=[&](double v,int axis){return std::clamp(int((v-data[axis])*data[6+axis]),0,side-1);};
+    int l=bin(std::min(a.x,c.x),0),r=bin(std::max(a.x,c.x),0)+1;
+    int t=bin(std::min(a.z,c.z),1)*(side+1),u=(bin(std::max(a.z,c.z),1)+1)*(side+1);
+    return prefix[u+r]+prefix[t+l]==prefix[t+r]+prefix[u+l];
+}
+
 // Each interval is an integer number of 23-bit Sobol bins. Leave one
 // bin per emitter even when a proxy is zero or rounding consumes its mass.
 static constexpr unsigned emitterBins=1u<<23;
@@ -1109,7 +1156,11 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             return !s.intersect(shadow,sh,stats,opt.brute,true);
         };
         bool visible;
-        if(auto* cache=opt.history; cache && depth<=cache->levels) {
+        if(contributes && !s.segments.prefix.empty() && s.segments.clear(origin,lp,distance)) {
+            ++stats.certified;
+            visible=true;
+            if(s.segments.audit && !cast()) throw std::runtime_error("clear segment occluded");
+        } else if(auto* cache=opt.history; cache && depth<=cache->levels) {
             auto& entry=cache->path[depth-1];
             if(cache->lookup(shadow,entry)) {
                 ++cache->reused;

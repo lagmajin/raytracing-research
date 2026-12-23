@@ -55,6 +55,7 @@ unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double*);
 struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
 struct Stats {
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
+    uint64_t certified=0;
     uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0;
     uint64_t gridCells=0,gridJumps=0;
     uint64_t mediumSegments=0, mediumScatters=0;
@@ -101,6 +102,16 @@ struct QuantizedNode {
     uint16_t lo[3],hi[3];
     int32_t left=-1,right=-1,begin=0,end=0;
 };
+// Conservative XZ occupancy for rays to a horizontal plane of emitters.
+// If the bounds or the emitters do not qualify, the table stays empty.
+struct ClearSegments {
+    static constexpr int side=128;
+    std::array<double,8> data{}; // lo.xz, hi.xz, floor, top, scale.xz
+    std::vector<uint32_t> prefix;
+    bool audit=false;
+    void build(const struct Scene&);
+    bool clear(Vec origin,Vec target,double distance) const;
+};
 struct Scene {
     int width=64,height=64;
     Vec eye,target,up; double fov=40;
@@ -116,6 +127,7 @@ struct Scene {
     void prepareLights();
     void buildLightTree();
     // Row-major 8x4x8 spatial lattice, six signed dominant normal axes.
+    ClearSegments segments;
     Vec gridOrigin{},gridScale{};
     std::vector<uint32_t> emitterCdf;
     void buildEmitterGrid();

@@ -222,7 +222,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--emitter-cv] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--device-lights] [--emitter-cv] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--resident N] [--probe 1|2|3|4] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -237,7 +237,7 @@ int main(int argc,char** argv) {
         std::vector<float> history;
         float tau=0;
         float budget=0,roulette=0;
-        std::string emitter="uniform",pathMode="off"; bool emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
+        std::string emitter="uniform",pathMode="off"; bool deviceLights=false,clearSegments=false,auditClear=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
@@ -251,6 +251,9 @@ int main(int argc,char** argv) {
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
+            else if(arg=="--device-lights") deviceLights=true;
+            else if(arg=="--clear-segments") clearSegments=true;
+            else if(arg=="--audit-clear") clearSegments=auditClear=true;
             else if(arg=="--emitter-cv") emitterCV=true;
             else if(arg=="--probe-base" && i+1<argc) probeBase=std::stoi(argv[++i]);
             else if(arg=="--probe" && i+1<argc) probe=std::stoi(argv[++i]);
@@ -453,6 +456,8 @@ int main(int argc,char** argv) {
                 throw std::runtime_error("Paired transport requires path Sobol and odd resident count");
             if(pairedTransport=="full") baselineMask=1048576u|2097152u|4194304u;
             else if(pairedTransport=="tree" && emitter=="visibility") baselineMask=524288u;
+            else if(pairedTransport=="clear" && clearSegments && !auditClear) baselineMask=33554432u;
+            else if(pairedTransport=="cv" && emitterCV) baselineMask=16777216u;
             else if(pairedTransport=="uniform") baselineMask=65536u|131072u|262144u|524288u|8388608u;
             else throw std::runtime_error("Unknown or incompatible paired transport baseline");
         }
@@ -498,6 +503,25 @@ int main(int argc,char** argv) {
             } else throw std::runtime_error("Invalid light sampling");
         }
         double treeMs=std::chrono::duration<double,std::milli>(Timer::now()-startTree).count();
+        uint32_t segmentStart=0;
+        auto segmentBegin=Timer::now();
+        if(clearSegments) {
+            if(mode || temporal || med.enabled || !trajectory.empty() || move || side!=1 ||
+               probe || clustered || raygen || ptlas)
+                throw std::runtime_error("clear segments require static inline surface transport");
+            scene.segments.build(scene);
+            if(!scene.segments.prefix.empty()) {
+                segmentStart=uint32_t(packedLights.size());
+                cameraFlags|=33554432u;
+                float data[8];
+                for(int i=0;i<8;i++) data[i]=float(scene.segments.data[i]);
+                packedLights.resize(segmentStart+8);
+                std::memcpy(packedLights.data()+segmentStart,data,sizeof(data));
+                const auto& table=scene.segments.prefix;
+                packedLights.insert(packedLights.end(),table.begin(),table.end());
+            }
+        }
+        double segmentMs=std::chrono::duration<double,std::milli>(Timer::now()-segmentBegin).count();
         const uint32_t cvStart=uint32_t(packedLights.size());
         size_t cvCount=0;
         auto beginCV=Timer::now();
@@ -544,6 +568,20 @@ int main(int argc,char** argv) {
             // Activate reuse only after the initial full submission.
         }
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
+        ComPtr<ID3D12Resource> stagedLights;
+        if(deviceLights) {
+            if(mode || temporal || !trajectory.empty() || packedLights.empty())
+                throw std::runtime_error("device lights require static light data");
+            stagedLights=lightBuf;
+            lightBuf=d.buffer(packedLights.size()*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+            d.list->CopyBufferRegion(lightBuf.Get(),0,stagedLights.Get(),0,packedLights.size()*4);
+            D3D12_RESOURCE_BARRIER t{};
+            t.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            t.Transition.pResource=lightBuf.Get();
+            t.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+            t.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            d.list->ResourceBarrier(1,&t);
+        }
         std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances;
         D3D12_QUERY_HEAP_DESC asQh{}; asQh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; asQh.Count=3;
         ComPtr<ID3D12QueryHeap> asQuery;
@@ -751,6 +789,7 @@ int main(int argc,char** argv) {
         for(unsigned j=0;j<4;++j) params.group[j]=policy=="full" ? j : 0;
         std::vector<Params> commands;
         if(emitterCV) params.group[2]=cvStart;
+        if(segmentStart) { params.group[3]=segmentStart; params.group[1]=auditClear; }
         for(unsigned frame=0;frame<frames;++frame) {
             if(temporal) {
                 for(float& a:params.intensity)
@@ -908,7 +947,7 @@ int main(int argc,char** argv) {
         D3D12_RANGE counterRange{0,24};
         check(counterRead->Map(0,&counterRange,&ptr),"Map counters");
         uint32_t counts[6]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
-        if(counts[5]) throw std::runtime_error("volume cell traversal failed");
+        if(counts[5]) throw std::runtime_error(auditClear ? "clear segment occluded" : "volume cell traversal failed");
         float maxBound; std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
         D3D12_RANGE range{0,SIZE_T(imageBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
@@ -948,6 +987,8 @@ int main(int argc,char** argv) {
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
+             <<", \"device_light_bytes\": "<<(deviceLights ? packedLights.size()*4 : 0)
+             <<", \"clear_bytes\": "<<(segmentStart ? 4*(cvStart-segmentStart) : 0)<<", \"clear_ms\": "<<segmentMs
              <<", \"cv_pixels\": "<<cvCount<<", \"cv_ms\": "<<cvMs
              <<", \"cv_bytes\": "<<(emitterCV ? (packedLights.size()-cvStart)*4 : 0)
              <<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)

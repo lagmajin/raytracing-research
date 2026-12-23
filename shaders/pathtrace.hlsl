@@ -26,7 +26,7 @@ cbuffer Params : register(b0) {
 };
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
-#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u),control.w)
+#define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u),control.w)
 #define lens float4(lens.xy,0,0)
 #define temporal uint4(0,0,0,0)
 #endif
@@ -202,6 +202,25 @@ float ggxWeight(Material m,float3 n,float3 d,float3 wi) {
     if(m.invLoss==0) return singleWeight;
     return singleWeight+m.invLoss*(1-directional(m,v))*(1-directional(m,l));
 }
+// Same XZ occupancy proof as ClearSegments::clear. No closest-hit query
+// depends on this table; uncertain shadow segments always use the AS.
+bool clearSegment(float3 a,float3 b,float distance) {
+    uint k=groups.w;
+    float2 lo=asfloat(uint2(lights[k],lights[k+1]));
+    float2 hi=asfloat(uint2(lights[k+2],lights[k+3]));
+    float base=asfloat(lights[k+4]),top=asfloat(lights[k+5]);
+    if(b.y-a.y<=.25*distance || a.y<=base ||
+       any(min(a.xz,b.xz)<=lo) || any(max(a.xz,b.xz)>=hi)) return false;
+    if(a.y>top) return true;
+    float2 scale=asfloat(uint2(lights[k+6],lights[k+7]));
+    float2 c=a.xz+(b.xz-a.xz)*min(1.,(top-a.y)/(b.y-a.y));
+    uint2 l=uint2(clamp((min(a.xz,c)-lo)*scale,0,127));
+    uint2 h=uint2(clamp((max(a.xz,c)-lo)*scale,0,127))+1;
+    k+=8;
+    return lights[k+129*h.y+h.x]+lights[k+129*l.y+l.x]==
+           lights[k+129*l.y+h.x]+lights[k+129*h.y+l.x];
+}
+
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey) {
     float remaining=lens.z;
     float3 result=0, beta=1, previous=0, previousN=0;
@@ -306,8 +325,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             shadowRng=hash(shadowRng+0x9e3779b9u);
                         }
                         if(float(shadowRng>>8)<qKeep*16777216.0) {
-                            ++counts.x;
-                            if(!intersect(so,sd/dist,1e-6,dist-2e-5,true).found) {
+                            bool certified=false,visible=true;
+                            [branch] if(control.z & 33554432u) certified=clearSegment(so,lp,dist);
+                            [branch] if(!certified || groups.y!=0) {
+                                ++counts.x;
+                                visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
+                                if(certified && !visible) InterlockedOr(counters[5],1u);
+                            }
+                            if(visible) {
                                 if(control.z & 8u) {
                                     bins[groups[li]]+=unitValue/qKeep;
                                     result+=unitValue*(intensity[li]/qKeep);

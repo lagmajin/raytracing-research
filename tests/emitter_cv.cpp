@@ -43,5 +43,30 @@ int main() {
     s.primitives[0]={Shape::Quad,0,{-.8,-.4,-1},{1,0,0},{0,1,3}};
     cv.build(s);
     require(cv.records.empty());
+    // A blocked segment must never be certified. Include the projected
+    // edges of the sphere, interior receivers and the upper empty slab.
+    Scene t;
+    t.materials={{Kind::Light,{1,1,1}},{Kind::Diffuse,{.5,.5,.5}}};
+    t.primitives={{Shape::Quad,0,{-1,3,-1},{2,0,0},{0,0,2}},
+                  {Shape::Quad,1,{-2,0,2},{4,0,0},{0,0,-4}},
+                  {Shape::Sphere,1,{0,.5,0},{},{},.5}};
+    t.lights={0};
+    t.build(); t.segments.build(t);
+    require(!t.segments.clear({0,.01,0},{0,3,0},2.99));
+    require(t.segments.clear({1.5,1.6,0},{0,3,0},2.06));
+    int accepted=0;
+    for(int i=0;i<20000;i++) {
+        Vec start{3.8*rng.uniform()-1.9,.001+2.4*rng.uniform(),3.8*rng.uniform()-1.9};
+        Vec end{rng.uniform()*2-1,3,rng.uniform()*2-1};
+        double dist=length(end-start);
+        if(!t.segments.clear(start,end,dist)) continue;
+        Hit h;
+        require(!t.intersect({start,(end-start)/dist,1e-6,dist-2e-5},h,stats,true,true));
+        ++accepted;
+    }
+    require(accepted>10000);
+    t.primitives[0].v.y=.1;
+    t.segments.build(t);
+    require(t.segments.prefix.empty());
     std::cout<<"Verified 8192 single-sample estimates against analytic area\n";
 }
