@@ -258,7 +258,7 @@ int main(int argc,char** argv) {
             } else if(arg=="--mirror-history" && i+6<argc) {
                 previous=argv[++i]; mode=std::stoi(argv[++i]); channels=std::stoi(argv[++i]);
                 for(float& x:motion) x=std::stof(argv[++i]);
-                if(mode<1 || mode>11 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
+                if(mode<1 || mode>13 || channels<2 || channels>3) throw std::runtime_error("Invalid history mode");
             }
             else if(arg=="--mirror-weights" && i+1<argc) weightFile=argv[++i];
             else if(arg=="--mirror-edge") edgeHistory=true;

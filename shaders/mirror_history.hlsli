@@ -71,7 +71,7 @@ bool reuseMirror(uint2 xy,out float3 color,out float risk) {
         float3 e=abs(f.x)*dx+abs(f.y)*dy;
         risk=dot(e,e);
     }
-    if(groups.x==11) risk=dot(color-expected,color-expected);
+    if(groups.x==11 || groups.x==13) risk=dot(color-expected,color-expected);
     // Stress test only. Let partially covered previous pixels through.
     if(edge) return all(abs(color-expected)<=.6);
     if(any(abs(color-expected)>.02)) return false;

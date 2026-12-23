@@ -398,7 +398,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
     uint pixel=id.y*dimensions.x+id.x;
     float3 historyColor=0;
-    bool blend=false; float risk=0;
+    bool blend=false; float risk=0, secondMoment=0;
     if(control.z & 1024u) {
         bool valid=reuseMirror(id.xy,historyColor,risk);
         blend=valid && groups.x>=5;
@@ -436,7 +436,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
         float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;
         float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
-        sum+=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial);
+        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial);
+        sum+=sampleColor;
+        if(blend && groups.x>=12) secondMoment+=dot(sampleColor,sampleColor);
     }
     uint stride=dimensions.x*dimensions.y;
     if(control.z & 8u) {
@@ -480,6 +482,13 @@ void main(uint3 id : SV_DispatchThreadID) {
         if(groups.x==10 || groups.x==11) {
             float scale=max(1e-6,.04*dot(historyColor,historyColor));
             beta=.5*scale/(scale+risk);
+        }
+        if(groups.x==12 || groups.x==13) {
+            // IID proxy for variance of a four-sample mean. Stratification and
+            // fitting on the same samples make this a heuristic, not unbiased.
+            float v=max(0,(secondMoment-4*dot(current,current))/12);
+            float discrepancy=groups.x==13 ? risk : residual;
+            beta=v/max(1e-7,1.25*v+discrepancy);
         }
         sum=4*lerp(current,historyColor,beta);
     }
