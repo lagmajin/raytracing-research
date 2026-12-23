@@ -1,0 +1,29 @@
+{
+  "reviewed_utc": "2026-12-23",
+  "repositories": [
+    {
+      "name": "lagmajin/provable-skips",
+      "branch": "master",
+      "commit": "0438237105f59e78e3f58953b6f32bb3260ba443",
+      "topics": ["rendering/109-mis-direct-light", "rendering/12-indirect-lighting", "rendering/201-shadow-cache", "sampling/138-antithetic", "montecarlo/365-rb-2d", "quadrature/109-gauss-hermite", "montecarlo/366-rb-2d-gl", "sampling/139-strat-antithetic", "rendering/275-mis-bound", "sampling/140-common-random"]
+    },
+    {
+      "name": "lagmajin/rendering-research-sub1",
+      "branch": "main",
+      "commit": "71596a7b52164d8d106614291e92724d34a72464",
+      "topics": ["rendering/19-cost-mixture", "rendering/21-umvu-weights", "rendering/25-lowrank-cv", "sampling/06-mixing", "rendering/33-extra-components", "sampling/07-reservoir", "montecarlo/08-ci-coverage"]
+    },
+    {
+      "name": "lagmajin/wavelet-render-research",
+      "branch": "main",
+      "commit": "a8363f50d25a45a3e40fb3ea6460c36e7c479cd3",
+      "topics": ["docs/synthesis.md", "experiments/expH_residual_rendering.mjs", "experiments/expL_transport.mjs", "experiments/expK_visibility.mjs", "Haar", "control variates", "visibility", "spatiotemporal 3D Haar"]
+    },
+    {
+      "name": "lagmajin/OzakiFluids",
+      "branch": "main",
+      "commit": "22cf4fe97c6926afb3a57751b5c19d846db18590",
+      "topics": ["MRT.md", "STAGES.md", "ozaki.cu"]
+    }
+  ]
+}

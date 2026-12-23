@@ -1,0 +1,80 @@
+# Raytracing Research
+
+Mitsuba 3 を参照に、光輸送の計算を省く条件と誤差を調べる研究用リポジトリ。
+C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の実験を含む。
+実装範囲と未実装の研究は [研究計画](docs/research.md) を参照。
+
+## ビルド
+
+CMake 3.20 以上と C++17 コンパイラを使用する。DXR 版は Windows、DXR 1.1 対応 GPU、Windows SDK、`dxc` が必要。
+
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+```
+
+DXR を使わない場合は `-DRT_ENABLE_DXR=OFF`。DXR 版は `dxc` が見つからないとビルド対象から外れる。
+Linux では C++ 版をビルドできる。Python の実行ファイルは仮想環境に合わせて読み替える。
+
+## レンダリングと比較
+
+```powershell
+.\build\rt_render.exe scenes/cornell.rt out/cpu.pfm 512 42 8
+.\build\rt_dxr.exe scenes/cornell.rt out/gpu.pfm 512 42 8 --wave-stats
+.\.venv\Scripts\python.exe tools/reference.py render scenes/cornell.rt out/mi.pfm --spp 4096 --depth 8 --seed 3101
+.\.venv\Scripts\python.exe tools/reference.py compare out/cpu.pfm out/mi.pfm
+.\.venv\Scripts\python.exe tools/reference.py compare out/gpu.pfm out/mi.pfm
+.\.venv\Scripts\python.exe tools/preview.py out/gpu.pfm out/mi.pfm --output out/compare.png
+```
+
+引数はシーン、出力、画素当たりサンプル数、シード、最大深度の順。
+PFM は線形 RGB。比較はトーンマップ前の値を使う。各出力の `.json` に条件と統計を保存する。
+CPU と GPU は乱数生成器が異なるため、両者の画素値は統計的に比較する。
+
+CPU は球、平行四辺形、三角形、拡散、理想鏡面、誘電体、面光源、均質 HG 媒質を扱う。
+光源と BSDF の MIS、任意のロシアンルーレット、BVH、均質媒質の自由行程サンプリングに対応。
+DXR は表面のみ。球は手続き的交差、面と三角形はハードウェア三角形交差を使う。
+複雑な材質、環境光、非均質媒質、分光、実用的なメッシュ読み込みは未対応。
+
+## DXR 2.0 プレビュー
+
+Agility SDK を固定して CLAS 経路と GPU 機能診断をビルドできる。
+対応状況、再現手順、Mitsuba 比較、未検証の範囲は [DXR 2.0 の検証](docs/dxr2.md) を参照。
+
+## 実験
+
+```powershell
+.\.venv\Scripts\python.exe tools/benchmark.py --backend dxr --spp 512 --repeats 7 --match-budgets
+.\.venv\Scripts\python.exe tools/benchmark.py --backend cpu --spp 128 --repeats 3 --match-budgets
+.\.venv\Scripts\python.exe tools/make_grid.py out/grid.rt --side 20
+.\.venv\Scripts\python.exe tools/bvh_benchmark.py out/grid.rt --repeats 5
+.\.venv\Scripts\python.exe tools/numerical_experiments.py
+.\.venv\Scripts\python.exe tools/temporal_experiment.py
+.\.venv\Scripts\python.exe tools/gaussian_quadrature.py
+.\tools\check_sources.ps1
+```
+
+`--match-budgets` は同一時間と同一画質を狙う試行を記録する。目標に届かない場合も結果を残す。
+GPU 時間は dispatch のタイムスタンプ、CPU 時間は描画ループの経過時間。
+構築、転送、起動、保存は別途必要になる。条件と実測は [実験記録](docs/results.md) にまとめる。
+
+### 選択可能な条件
+
+CPU の `--brute` は全形状との交差、`--quantized-bvh` は外向きに量子化した BVH を使う。
+CPU の `--light-sampling uniform|power|spatial` は面光源の選択確率を切り替える。
+多数光源のシーン生成、Mitsuba 比較、時間・画質の実験は [光源選択の検証](docs/light-sampling.md) を参照。
+4 参照元の採否は [移植判断](docs/import-review.md) に記録する。
+`--eager-shadows` は寄与ゼロの影レイも調べる比較用。
+`--direct-bound EPS` は直接光の寄与上界が EPS 以下の候補を省き、偏りを許す。
+`--no-nee` は CPU で光源の直接サンプリングを無効にする。
+`--rr-depth N` はロシアンルーレットの開始深度を指定する。
+DXR の `--wave-stats` は統計の加算を Wave 演算でまとめる。`--no-stats` は統計を無効にする。
+
+## 研究の継続
+
+[参照元と移植状況](docs/research.md#参照元) と [参照したコミット](docs/sources.json) を記録する。
+`check_sources.ps1` は GitHub の先端と照合し、変更があれば終了コード 1 を返す。
+非公開の参照元を含むため、参照内容と実測値を公開するときは公開可否を確認する。

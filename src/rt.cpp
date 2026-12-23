@@ -1,0 +1,488 @@
+#include "rt.hpp"
+#include <fstream>
+#include <numeric>
+#include <sstream>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace rt {
+void Box::add(Vec p) {
+    lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+    hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+}
+void Box::add(const Box& b) { add(b.lo); add(b.hi); }
+bool Medium::segment(const Ray& r,double limit,double& enter,double& exit) const {
+    if(!enabled || extinction()==0) return false;
+    enter=0; exit=std::min(r.hi,limit);
+    for(int i=0;i<3;++i) {
+        if(r.d[i]==0) {
+            if(r.o[i]<lo[i] || r.o[i]>hi[i]) return false;
+        } else {
+            double a=(lo[i]-r.o[i])/r.d[i], b=(hi[i]-r.o[i])/r.d[i];
+            if(a>b) std::swap(a,b);
+            enter=std::max(enter,a); exit=std::min(exit,b);
+        }
+    }
+    return exit>enter;
+}
+double Medium::transmittance(const Ray& ray,double limit) const {
+    double a,b;
+    return segment(ray,limit,a,b) ? std::exp(-extinction()*(b-a)) : 1;
+}
+bool Box::hit(const Ray& r,double limit) const {
+    double near=r.lo, far=std::min(r.hi,limit);
+    for(int i=0;i<3;++i) {
+        if(r.d[i]==0) {
+            if(r.o[i]<lo[i] || r.o[i]>hi[i]) return false;
+            continue;
+        }
+        double a=(lo[i]-r.o[i])/r.d[i], b=(hi[i]-r.o[i])/r.d[i];
+        if(a>b) std::swap(a,b);
+        // Enlarge the far endpoint to reduce false negatives at grazing intersections.
+        b=std::nextafter(b,INFINITY);
+        near=std::max(near,a); far=std::min(far,b);
+        if(near>far) return false;
+    }
+    return near<=far;
+}
+Box Primitive::bounds() const {
+    Box b;
+    if(shape==Shape::Sphere) {
+        Vec r{radius,radius,radius}; b.add(p-r); b.add(p+r);
+    } else {
+        b.add(p); b.add(p+u); b.add(p+v);
+        if(shape==Shape::Quad) b.add(p+u+v);
+    }
+    // Zero-thickness quads need a nonzero box in finite precision.
+    Vec e{1e-8,1e-8,1e-8}; b.lo=b.lo-e; b.hi=b.hi+e;
+    return b;
+}
+Vec Primitive::center() const {
+    return shape==Shape::Sphere ? p : p+(u+v)*(shape==Shape::Triangle ? 1.0/3 : 0.5);
+}
+double Primitive::area() const {
+    return shape==Shape::Sphere ? 4*pi*radius*radius : length(cross(u,v))*(shape==Shape::Triangle ? 0.5 : 1);
+}
+bool Primitive::intersect(const Ray& r,double& t,Vec& n) const {
+    if(shape==Shape::Sphere) {
+        Vec oc=r.o-p;
+        double a=dot(r.d,r.d), b=dot(oc,r.d), c=dot(oc,oc)-radius*radius;
+        double disc=b*b-a*c;
+        if(disc<0 || a==0) return false;
+        double q=-b-std::copysign(std::sqrt(disc),b);
+        double t0=q==0 ? -b/a : q/a, t1=q==0 ? t0 : c/q;
+        if(t0>t1) std::swap(t0,t1);
+        double d=t0>=r.lo ? t0 : t1;
+        if(d<r.lo || d>std::min(r.hi,t)) return false;
+        t=d; n=(r.o+r.d*t-p)/radius; return true;
+    }
+    Vec cr=cross(u,v); double denom=dot(cr,r.d);
+    if(denom==0) return false;
+    double d=dot(p-r.o,cr)/denom;
+    if(d<r.lo || d>std::min(r.hi,t)) return false;
+    Vec w=r.o+r.d*d-p;
+    double uu=dot(u,u), uv=dot(u,v), vv=dot(v,v), wu=dot(w,u), wv=dot(w,v);
+    double det=uu*vv-uv*uv;
+    double s=(wu*vv-wv*uv)/det, q=(wv*uu-wu*uv)/det;
+    if(s<0 || s>1 || q<0 || q>1) return false;
+    if(shape==Shape::Triangle && s+q>1) return false;
+    t=d; n=cr/std::sqrt(dot(cr,cr)); return true;
+}
+static Vec readVec(std::istringstream& in) {
+    Vec v; if(!(in>>v.x>>v.y>>v.z) || !std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
+        throw std::runtime_error("invalid vector");
+    return v;
+}
+void Scene::load(const std::string& path) {
+    std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
+    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
+    std::unordered_map<std::string,int> names;
+    std::string line; int lineNo=0; bool camera=false, size=false;
+    while(std::getline(f,line)) {
+        ++lineNo; auto comment=line.find('#'); if(comment!=std::string::npos) line.resize(comment);
+        std::istringstream in(line); std::string op; if(!(in>>op)) continue;
+        try {
+            if(op=="size") {
+                if(!(in>>width>>height) || width<=0 || height<=0 || width>16384 || height>16384)
+                    throw std::runtime_error("invalid size");
+                size=true;
+            } else if(op=="camera") {
+                eye=readVec(in); target=readVec(in); up=readVec(in);
+                if(!(in>>fov) || fov<=0 || fov>=179 || length(target-eye)==0 || length(cross(target-eye,up))==0)
+                    throw std::runtime_error("invalid camera");
+                camera=true;
+            } else if(op=="medium") {
+                if(medium.enabled || !(in>>medium.absorption>>medium.scattering>>medium.g) ||
+                   !std::isfinite(medium.absorption) || !std::isfinite(medium.scattering) ||
+                   !std::isfinite(medium.g) || medium.absorption<0 || medium.scattering<0 ||
+                   std::abs(medium.g)>=1) throw std::runtime_error("invalid medium");
+                medium.lo=readVec(in); medium.hi=readVec(in);
+                for(int i=0;i<3;++i) if(medium.lo[i]>=medium.hi[i]) throw std::runtime_error("invalid medium bounds");
+                medium.enabled=true;
+            } else if(op=="material") {
+                std::string name,kind; if(!(in>>name>>kind) || names.count(name)) throw std::runtime_error("invalid material name");
+                Material m;
+                if(kind=="diffuse") m.kind=Kind::Diffuse;
+                else if(kind=="mirror") m.kind=Kind::Mirror;
+                else if(kind=="glass") m.kind=Kind::Glass;
+                else if(kind=="light") m.kind=Kind::Light;
+                else throw std::runtime_error("unknown material kind");
+                m.color=readVec(in);
+                if(m.color.x<0 || m.color.y<0 || m.color.z<0 ||
+                    (m.kind!=Kind::Light && maxcomp(m.color)>1)) throw std::runtime_error("invalid color");
+                if(m.kind==Kind::Glass && (!(in>>m.ior) || m.ior<=1 || !std::isfinite(m.ior))) throw std::runtime_error("invalid ior");
+                names[name]=int(materials.size()); materials.push_back(m);
+            } else if(op=="sphere" || op=="quad" || op=="triangle") {
+                std::string name; if(!(in>>name) || !names.count(name)) throw std::runtime_error("unknown material");
+                Primitive p; p.material=names.at(name); p.p=readVec(in);
+                if(op=="sphere") {
+                    p.shape=Shape::Sphere;
+                    if(!(in>>p.radius) || p.radius<=0 || !std::isfinite(p.radius)) throw std::runtime_error("invalid radius");
+                    if(materials[p.material].kind==Kind::Light) throw std::runtime_error("only quads may emit");
+                } else {
+                    p.shape=op=="triangle" ? Shape::Triangle : Shape::Quad; p.u=readVec(in); p.v=readVec(in);
+                    if(length(cross(p.u,p.v))<=1e-12) throw std::runtime_error("degenerate quad");
+                    if(p.shape==Shape::Triangle && materials[p.material].kind==Kind::Light)
+                        throw std::runtime_error("only quads may emit");
+                }
+                if(materials[p.material].kind==Kind::Light) lights.push_back(int(primitives.size()));
+                primitives.push_back(p);
+            } else throw std::runtime_error("unknown command");
+            std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
+        } catch(const std::exception& e) {
+            throw std::runtime_error(path+":"+std::to_string(lineNo)+": "+e.what());
+        }
+    }
+    if(!camera || !size || primitives.empty()) throw std::runtime_error("scene needs camera, size and geometry");
+}
+void Scene::build() {
+    nodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    lightInfo.clear(); lightPowers.clear(); lightCdf.clear(); lightIndices.assign(primitives.size(),-1);
+    double totalPower=0;
+    for(size_t i=0;i<lights.size();++i) {
+        int id=lights[i]; const auto& p=primitives.at(id);
+        Vec c=materials.at(p.material).color;
+        double power=p.area()*(0.2126*c.x+0.7152*c.y+0.0722*c.z);
+        lightInfo.push_back({p.center(),unit(cross(p.u,p.v)),power});
+        lightIndices[id]=int(i); totalPower+=power;
+    }
+    double cumulative=0;
+    for(const auto& light:lightInfo) {
+        double p=totalPower>0 && std::isfinite(totalPower) ? light.power/totalPower : 1.0/lights.size();
+        lightPowers.push_back(p); cumulative+=p; lightCdf.push_back(cumulative);
+    }
+    if(!lightCdf.empty()) lightCdf.back()=1;
+    if(!order.empty()) buildNode(0,int(order.size()));
+}
+Box Scene::decode(const QuantizedNode& node) const {
+    double lo[3],hi[3];
+    for(int i=0;i<3;++i) {
+        double a=quantizationBounds.lo[i], b=quantizationBounds.hi[i], extent=b-a;
+        lo[i]=node.lo[i]==0 ? a : std::nextafter(a+extent*(double(node.lo[i])/65535.0),-INFINITY);
+        hi[i]=node.hi[i]==65535 ? b : std::nextafter(a+extent*(double(node.hi[i])/65535.0),INFINITY);
+    }
+    Box box; box.lo={lo[0],lo[1],lo[2]}; box.hi={hi[0],hi[1],hi[2]}; return box;
+}
+void Scene::quantize() {
+    if(nodes.empty()) return;
+    quantizationBounds=nodes[0].box;
+    quantizedNodes.resize(nodes.size());
+    for(size_t j=0;j<nodes.size();++j) {
+        const Node& n=nodes[j]; auto& q=quantizedNodes[j];
+        q.left=n.left; q.right=n.right; q.begin=n.begin; q.end=n.end;
+        for(int i=0;i<3;++i) {
+            double a=quantizationBounds.lo[i], extent=quantizationBounds.hi[i]-a;
+            double l=extent>0 ? (n.box.lo[i]-a)/extent*65535.0 : 0;
+            double h=extent>0 ? (n.box.hi[i]-a)/extent*65535.0 : 65535;
+            q.lo[i]=uint16_t(std::clamp(std::floor(l),0.0,65535.0));
+            q.hi[i]=uint16_t(std::clamp(std::ceil(h),0.0,65535.0));
+        }
+        // Check the decoded endpoints against the original bounds in floating point.
+        for(int i=0;i<3;++i) {
+            while(decode(q).lo[i]>n.box.lo[i] && q.lo[i]>0) --q.lo[i];
+            while(decode(q).hi[i]<n.box.hi[i] && q.hi[i]<65535) ++q.hi[i];
+            Box b=decode(q);
+            if(b.lo[i]>n.box.lo[i] || b.hi[i]<n.box.hi[i]) throw std::runtime_error("Non-conservative BVH encoding");
+        }
+    }
+    std::vector<Node>().swap(nodes);
+}
+int Scene::buildNode(int begin,int end) {
+    Node node; node.begin=begin; node.end=end; Box centers;
+    for(int i=begin;i<end;++i) { const auto& p=primitives[order[i]]; node.box.add(p.bounds()); centers.add(p.center()); }
+    int index=int(nodes.size()); nodes.push_back(node);
+    if(end-begin<=4) return index;
+    Vec extent=centers.hi-centers.lo; int axis=0;
+    if(extent.y>extent.x) axis=1;
+    if(extent.z>extent[axis]) axis=2;
+    int mid=begin+(end-begin)/2;
+    std::nth_element(order.begin()+begin,order.begin()+mid,order.begin()+end,[&](int a,int b) {
+        double x=primitives[a].center()[axis], y=primitives[b].center()[axis];
+        return x==y ? a<b : x<y;
+    });
+    int left=buildNode(begin,mid), right=buildNode(mid,end);
+    nodes[index].left=left; nodes[index].right=right; return index;
+}
+bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
+    h.t=ray.hi; h.primitive=-1;
+    auto test=[&](int i) {
+        ++stats.primitiveTests; Vec n; double t=h.t;
+        if(primitives[i].intersect(ray,t,n)) {
+            h.t=t; h.n=n; h.p=ray.o+ray.d*t; h.primitive=i; return true;
+        }
+        return false;
+    };
+    if(brute) {
+        for(int i=0;i<int(primitives.size());++i) if(test(i) && any) return true;
+    } else if(!quantizedNodes.empty()) {
+        std::array<int,64> stack{}; int count=0; stack[count++]=0;
+        while(count) {
+            const auto& node=quantizedNodes[stack[--count]]; ++stats.boxTests;
+            if(!decode(node).hit(ray,h.t)) continue;
+            if(node.left<0) {
+                for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
+            } else { stack[count++]=node.right; stack[count++]=node.left; }
+        }
+    } else if(!nodes.empty()) {
+        // Median splitting gives depth <= 32 for any practical scene size.
+        std::array<int,64> stack{}; int count=0; stack[count++]=0;
+        while(count) {
+            const Node& node=nodes[stack[--count]]; ++stats.boxTests;
+            if(!node.box.hit(ray,h.t)) continue;
+            if(node.left<0) {
+                for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
+            } else {
+                stack[count++]=node.right; stack[count++]=node.left;
+            }
+        }
+    }
+    return h.primitive>=0;
+}
+void Scene::lightProbabilities(Vec from,LightSampling mode,std::vector<double>& probabilities,Stats* stats) const {
+    size_t count=lights.size();
+    probabilities.assign(count,count ? 1.0/count : 0);
+    if(!count || mode==LightSampling::Uniform) return;
+    if(mode==LightSampling::Power) { probabilities=lightPowers; return; }
+    double sum=0;
+    for(size_t i=0;i<count;++i) {
+        const auto& light=lightInfo[i];
+        Vec delta=from-light.center; double d2=dot(delta,delta);
+        double weight=d2>0 ? light.power*std::max(0.0,dot(light.normal,delta))/(d2*std::sqrt(d2)) : 0;
+        probabilities[i]=weight; sum+=weight;
+    }
+    if(stats) stats->lightWeightEvaluations+=count;
+    if(!(sum>0) || !std::isfinite(sum)) {
+        std::fill(probabilities.begin(),probabilities.end(),1.0/count); return;
+    }
+    // The uniform component preserves support when the center estimate is poor.
+    constexpr double uniformShare=0.1;
+    for(double& p:probabilities) p=uniformShare/count+(1-uniformShare)*(p/sum);
+}
+int Scene::sampleLight(Vec from,LightSampling mode,double u,double& probability,
+                       std::vector<double>& scratch,Stats& stats) const {
+    size_t count=lights.size();
+    if(!count) { probability=0; return -1; }
+    size_t index=0;
+    if(mode==LightSampling::Uniform) {
+        index=std::min(size_t(u*count),count-1); probability=1.0/count;
+    } else if(mode==LightSampling::Power) {
+        index=std::min(size_t(std::upper_bound(lightCdf.begin(),lightCdf.end(),u)-lightCdf.begin()),count-1);
+        probability=lightPowers[index];
+    } else {
+        lightProbabilities(from,mode,scratch,&stats);
+        double cumulative=0;
+        for(index=0;index+1<count;++index) {
+            cumulative+=scratch[index]; if(u<cumulative) break;
+        }
+        probability=scratch[index];
+    }
+    return lights[index];
+}
+double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling mode,Stats* stats) const {
+    if(lights.empty() || materials[primitives[primitive].material].kind!=Kind::Light) return 0;
+    Vec d=point-from; double dist2=dot(d,d);
+    if(dist2==0) return 0;
+    double c=dot(normal,-d/std::sqrt(dist2));
+    if(c<=0) return 0;
+    if(mode==LightSampling::Uniform) return dist2/(double(lights.size())*primitives[primitive].area()*c);
+    int index=lightIndices.at(primitive);
+    if(index<0) return 0;
+    double p;
+    if(mode==LightSampling::Power) p=lightPowers[size_t(index)];
+    else {
+        std::vector<double> probabilities; lightProbabilities(from,mode,probabilities,stats);
+        p=probabilities[size_t(index)];
+    }
+    return p*dist2/(primitives[primitive].area()*c);
+}
+Rng::Rng(uint64_t seed):state(0),inc((seed<<1u)|1u) {
+    next(); state+=seed^0x9e3779b97f4a7c15ULL; next();
+}
+uint32_t Rng::next() {
+    uint64_t old=state; state=old*6364136223846793005ULL+inc;
+    uint32_t x=uint32_t(((old>>18u)^old)>>27u), rot=uint32_t(old>>59u);
+    return (x>>rot)|(x<<((-rot)&31));
+}
+Ray cameraRay(const Scene& s,double x,double y) {
+    Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
+    double scale=std::tan(s.fov*pi/360.0);
+    double dx=(2*x/s.width-1)*scale, dy=(1-2*y/s.height)*scale*s.height/s.width;
+    return {s.eye,unit(f+right*dx+up*dy)};
+}
+double powerHeuristic(double a,double b) {
+    if(a==0) return 0;
+    double r=b/a; return 1/(1+r*r);
+}
+static Vec offset(Vec p,Vec n,Vec d) {
+    double scale=1e-5*std::max({1.0,std::abs(p.x),std::abs(p.y),std::abs(p.z)});
+    return p+n*(dot(n,d)>=0 ? scale : -scale);
+}
+static Vec cosineSample(Vec n,Rng& rng) {
+    double u=rng.uniform(), phi=2*pi*rng.uniform(), r=std::sqrt(u);
+    Vec tangent=unit(cross(std::abs(n.z)<0.9 ? Vec{0,0,1} : Vec{0,1,0},n));
+    Vec bitangent=cross(n,tangent);
+    return unit(tangent*(r*std::cos(phi))+bitangent*(r*std::sin(phi))+n*std::sqrt(1-u));
+}
+static double fresnel(double ci,double ei,double et) {
+    double st2=(ei/et)*(ei/et)*std::max(0.0,1-ci*ci);
+    if(st2>=1) return 1;
+    double ct=std::sqrt(1-st2);
+    double rs=(ei*ci-et*ct)/(ei*ci+et*ct), rp=(et*ci-ei*ct)/(et*ci+ei*ct);
+    return (rs*rs+rp*rp)*0.5;
+}
+double hgPhase(double cosine,double g) {
+    double d=1+g*g-2*g*std::clamp(cosine,-1.0,1.0);
+    return (1-g*g)/(4*pi*d*std::sqrt(d));
+}
+static Vec phaseSample(Vec forward,double g,Rng& rng) {
+    double u=rng.uniform(), c;
+    if(std::abs(g)<1e-4) c=2*u-1;
+    else {
+        double v=(1-g*g)/(1-g+2*g*u);
+        c=std::clamp((1+g*g-v*v)/(2*g),-1.0,1.0);
+    }
+    double phi=2*pi*rng.uniform(), sn=std::sqrt(std::max(0.0,1-c*c));
+    Vec t=unit(cross(std::abs(forward.z)<0.9 ? Vec{0,0,1} : Vec{0,1,0},forward));
+    return unit(forward*c+t*(sn*std::cos(phi))+cross(forward,t)*(sn*std::sin(phi)));
+}
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats) {
+    Vec result{}, beta{1,1,1}, previous{};
+    double previousPdf=0, etaScale=1; bool previousDelta=true;
+    std::vector<double> lightScratch;
+    auto direct=[&](Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase) {
+        if(!opt.nee || s.lights.empty()) return;
+        double selectionPdf=0;
+        int id=s.sampleLight(p,opt.lightSampling,rng.uniform(),selectionPdf,lightScratch,stats);
+        const auto& light=s.primitives[id];
+        Vec lp=light.p+light.u*rng.uniform()+light.v*rng.uniform();
+        Vec delta=lp-p; double d2=dot(delta,delta);
+        if(d2==0) return;
+        Vec wi=delta/std::sqrt(d2), ln=unit(cross(light.u,light.v));
+        double cs=phase ? 1 : std::max(0.0,dot(n,wi));
+        double cl=std::max(0.0,dot(ln,-wi));
+        bool contributes=cs>0 && cl>0;
+        if(!contributes && !opt.eagerShadows) { ++stats.shadowSkipped; return; }
+        double pl=0, w=0;
+        Vec factor{};
+        if(contributes) {
+            pl=opt.lightSampling==LightSampling::Uniform ? d2/(double(s.lights.size())*light.area()*cl)
+                                                        : selectionPdf*d2/(light.area()*cl);
+            double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) : cs/pi;
+            w=powerHeuristic(pl,pb);
+            factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
+            // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
+            if(opt.directBound>0) {
+                double bound=maxcomp(beta*factor*s.materials[light.material].color)*(w/pl);
+                if(bound<=opt.directBound) {
+                    ++stats.boundedSkipped; stats.omittedBound+=bound; return;
+                }
+            }
+        }
+        Vec origin=phase ? p : offset(p,geometricNormal,wi), segment=lp-origin;
+        double distance=length(segment);
+        if(distance<=2e-5) return;
+        Ray shadow{origin,segment/distance,1e-6,distance-2e-5};
+        Hit sh; ++stats.shadow;
+        bool visible=!s.intersect(shadow,sh,stats,opt.brute,true);
+        if(contributes && visible) {
+            double tr=s.medium.transmittance(shadow,distance);
+            result=result+beta*factor*s.materials[light.material].color*(tr*w/pl);
+        }
+    };
+    auto survive=[&](int depth) {
+        if(maxcomp(beta)<=0) return false;
+        if(opt.rrDepth>0 && depth>=opt.rrDepth) {
+            double q=std::min(0.95,maxcomp(beta)*etaScale);
+            if(q<=0 || rng.uniform()>=q) return false;
+            beta=beta/q;
+        }
+        return true;
+    };
+    for(int depth=1;depth<=opt.maxDepth;++depth) {
+        Hit h; bool hit=s.intersect(ray,h,stats,opt.brute);
+        double enter,exit;
+        if(s.medium.segment(ray,hit ? h.t : ray.hi,enter,exit)) {
+            ++stats.mediumSegments;
+            double distance=-std::log1p(-rng.uniform())/s.medium.extinction();
+            if(distance<exit-enter) {
+                if(depth==opt.maxDepth || s.medium.scattering==0) break;
+                ++stats.mediumScatters;
+                beta=beta*(s.medium.scattering/s.medium.extinction());
+                Vec p=ray.o+ray.d*(enter+distance);
+                direct(p,{},{},{},ray.d,true);
+                Vec wi=phaseSample(ray.d,s.medium.g,rng);
+                previous=p; previousPdf=hgPhase(dot(ray.d,wi),s.medium.g); previousDelta=false;
+                if(!survive(depth)) break;
+                ray={p,wi}; ++stats.bounce;
+                continue;
+            }
+        }
+        if(!hit) break;
+        const auto& prim=s.primitives[h.primitive]; const auto& m=s.materials[prim.material];
+        if(m.kind==Kind::Light) {
+            if(dot(h.n,-ray.d)>0) {
+                double w=1;
+                if(!previousDelta && opt.nee)
+                    w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats));
+                result=result+beta*m.color*w;
+            }
+            break;
+        }
+        if(depth==opt.maxDepth) break;
+        bool front=dot(ray.d,h.n)<0;
+        Vec n=front ? h.n : -h.n;
+        if(m.kind==Kind::Diffuse) direct(h.p,h.n,n,m.color,ray.d,false);
+        Vec wi; previous=h.p; previousDelta=m.kind!=Kind::Diffuse;
+        if(m.kind==Kind::Diffuse) {
+            wi=cosineSample(n,rng); previousPdf=std::max(0.0,dot(n,wi))/pi;
+            beta=beta*m.color;
+        } else if(m.kind==Kind::Mirror) {
+            wi=unit(ray.d-n*(2*dot(ray.d,n))); beta=beta*m.color;
+        } else {
+            double ei=front ? 1 : m.ior, et=front ? m.ior : 1;
+            double ci=std::clamp(-dot(ray.d,n),0.0,1.0), F=fresnel(ci,ei,et);
+            if(rng.uniform()<F) wi=unit(ray.d+n*(2*ci));
+            else {
+                double eta=ei/et, ct=std::sqrt(std::max(0.0,1-eta*eta*(1-ci*ci)));
+                wi=unit(ray.d*eta+n*(eta*ci-ct));
+                beta=beta*(eta*eta); etaScale/=eta*eta;
+            }
+            beta=beta*m.color;
+        }
+        if(!survive(depth)) break;
+        ray={offset(h.p,h.n,wi),wi}; ++stats.bounce;
+    }
+    return result;
+}
+void writePfm(const std::string& path,int width,int height,const std::vector<Vec>& pixels) {
+    std::ofstream f(path,std::ios::binary); if(!f) throw std::runtime_error("cannot write "+path);
+    // PFM uses a negative scale for little-endian data.
+    uint16_t endian=1; bool little=*reinterpret_cast<unsigned char*>(&endian)==1;
+    f<<"PF\n"<<width<<" "<<height<<"\n"<<(little ? "-1.0" : "1.0")<<"\n";
+    for(int y=height-1;y>=0;--y) for(int x=0;x<width;++x) {
+        Vec p=pixels[size_t(y)*width+x]; float rgb[3]={float(p.x),float(p.y),float(p.z)};
+        f.write(reinterpret_cast<const char*>(rgb),sizeof(rgb));
+    }
+    if(!f) throw std::runtime_error("failed writing "+path);
+}
+}

@@ -1,0 +1,180 @@
+"""Render the shared .rt scene using Mitsuba 3 and compare linear PFM images."""
+import argparse
+import json
+import math
+from pathlib import Path
+import time
+
+import numpy as np
+
+
+def read_scene(path):
+    scene = {"materials": {}, "shapes": []}
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        w = line.split("#", 1)[0].split()
+        if not w:
+            continue
+        op, a = w[0], w[1:]
+        if op == "size":
+            scene["size"] = list(map(int, a))
+        elif op == "camera":
+            v = list(map(float, a))
+            scene["camera"] = (v[:3], v[3:6], v[6:9], v[9])
+        elif op == "material":
+            scene["materials"][a[0]] = (a[1], list(map(float, a[2:5])),
+                                          float(a[5]) if len(a) > 5 else None)
+        elif op == "medium":
+            v = list(map(float, a))
+            scene["medium"] = (v[0], v[1], v[2], v[3:6], v[6:9])
+        elif op in ("sphere", "quad", "triangle"):
+            scene["shapes"].append((op, a[0], list(map(float, a[1:]))))
+        else:
+            raise ValueError(f"Unknown scene command {op}")
+    return scene
+
+
+def mitsuba_scene(scene, mi, max_depth):
+    width, height = scene["size"]
+    eye, target, up, fov = scene["camera"]
+    rgb = lambda c: {"type": "rgb", "value": c}
+    d = {
+        "type": "scene",
+        "integrator": {"type": "volpath" if "medium" in scene else "path",
+                       "max_depth": max_depth, "rr_depth": 100000},
+        "sensor": {
+            "type": "perspective", "fov": fov, "fov_axis": "x",
+            "to_world": mi.ScalarTransform4f.look_at(origin=eye, target=target, up=up),
+            "sampler": {"type": "independent", "sample_count": 1},
+            "film": {"type": "hdrfilm", "width": width, "height": height,
+                     "pixel_format": "rgb", "component_format": "float32",
+                     "rfilter": {"type": "box"}},
+        },
+    }
+    for i, (shape, name, values) in enumerate(scene["shapes"]):
+        kind, color, ior = scene["materials"][name]
+        obj = {"type": "sphere"}
+        if shape == "sphere":
+            obj.update(center=values[:3], radius=values[3])
+        else:
+            p, u, v = (np.asarray(values[j:j+3]) for j in (0, 3, 6))
+            normal = np.cross(u, v)
+            normal /= np.linalg.norm(normal)
+            matrix = np.eye(4)
+            matrix[:3, 0] = u / 2
+            matrix[:3, 1] = v / 2
+            matrix[:3, 2] = normal
+            matrix[:3, 3] = p + (u + v) / 2
+            obj = {"type": "rectangle", "to_world": mi.ScalarTransform4f(matrix)}
+        if kind == "diffuse":
+            bsdf = {"type": "diffuse", "reflectance": rgb(color)}
+            if shape != "sphere":
+                bsdf = {"type": "twosided", "material": bsdf}
+        elif kind == "mirror":
+            # eta=0 gives unit Fresnel reflectance for this ideal mirror model.
+            bsdf = {"type": "conductor", "eta": 0.0, "k": 1.0,
+                    "specular_reflectance": rgb(color)}
+            if shape != "sphere":
+                bsdf = {"type": "twosided", "material": bsdf}
+        elif kind == "glass":
+            bsdf = {"type": "dielectric", "int_ior": ior, "ext_ior": 1.0,
+                    "specular_reflectance": rgb(color),
+                    "specular_transmittance": rgb(color)}
+        elif kind == "light":
+            bsdf = {"type": "diffuse", "reflectance": 0.0}
+            obj["emitter"] = {"type": "area", "radiance": rgb(color)}
+        else:
+            raise ValueError(kind)
+        if shape == "triangle":
+            p, u, v = (np.asarray(values[j:j+3]) for j in (0, 3, 6))
+            props = mi.Properties()
+            props["bsdf"] = mi.load_dict(bsdf)
+            mesh = mi.Mesh(f"triangle_{i}", 3, 1, props)
+            params = mi.traverse(mesh)
+            params["vertex_positions"] = np.array([p, p+u, p+v], dtype=np.float32).ravel()
+            params["faces"] = np.array([0, 1, 2], dtype=np.uint32)
+            params.update()
+            d[f"shape_{i}"] = mesh
+        else:
+            obj["bsdf"] = bsdf
+            d[f"shape_{i}"] = obj
+    if "medium" in scene:
+        absorption, scattering, g, lo, hi = scene["medium"]
+        lo, hi = np.asarray(lo), np.asarray(hi)
+        matrix = np.eye(4)
+        matrix[:3, :3] = np.diag((hi - lo) / 2)
+        matrix[:3, 3] = (hi + lo) / 2
+        extinction = absorption + scattering
+        d["fog"] = {
+            "type": "cube", "to_world": mi.ScalarTransform4f(matrix),
+            "bsdf": {"type": "null"},
+            "interior": {"type": "homogeneous", "sigma_t": extinction,
+                         "albedo": scattering / extinction if extinction else 0.0,
+                         "phase": {"type": "hg", "g": g}},
+        }
+    # Keep shapes separate so their surface and medium boundaries stay explicit.
+    return mi.load_dict(d, optimize=False)
+
+
+def write_pfm(path, image):
+    image = np.asarray(image, dtype="<f4")
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError(f"Expected HxWx3, got {image.shape}")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as f:
+        f.write(f"PF\n{image.shape[1]} {image.shape[0]}\n-1.0\n".encode("ascii"))
+        f.write(image[::-1].tobytes())
+
+
+def read_pfm(path):
+    with Path(path).open("rb") as f:
+        if f.readline().strip() != b"PF":
+            raise ValueError("Expected RGB PFM")
+        w, h = map(int, f.readline().split())
+        scale = float(f.readline())
+        data = np.fromfile(f, dtype="<f4" if scale < 0 else ">f4")
+    return data.reshape(h, w, 3)[::-1].astype(np.float64) * abs(scale)
+
+
+def metrics(image, ref):
+    if image.shape != ref.shape:
+        raise ValueError(f"Image shapes differ {image.shape} vs {ref.shape}")
+    delta = image - ref
+    mse = float(np.mean(delta ** 2))
+    denom = float(np.mean(ref ** 2))
+    return {"mse": mse, "rmse": math.sqrt(mse),
+            "relative_rmse": math.sqrt(mse / denom) if denom else None,
+            "mean_rgb_error": np.mean(delta, axis=(0, 1)).tolist()}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    ref = sub.add_parser("render")
+    ref.add_argument("scene")
+    ref.add_argument("output")
+    ref.add_argument("--spp", type=int, default=128)
+    ref.add_argument("--seed", type=int, default=1)
+    ref.add_argument("--depth", type=int, default=8)
+    ref.add_argument("--variant", default="scalar_rgb")
+    cmp = sub.add_parser("compare")
+    cmp.add_argument("image")
+    cmp.add_argument("reference")
+    args = parser.parse_args()
+    if args.command == "compare":
+        print(json.dumps(metrics(read_pfm(args.image), read_pfm(args.reference)), indent=2))
+        return
+    import mitsuba as mi
+    mi.set_variant(args.variant)
+    scene = mitsuba_scene(read_scene(args.scene), mi, args.depth)
+    start = time.perf_counter()
+    image = np.array(mi.render(scene, spp=args.spp, seed=args.seed))
+    elapsed = time.perf_counter() - start
+    write_pfm(args.output, image)
+    print(json.dumps({"mitsuba": mi.__version__, "variant": args.variant,
+                      "spp": args.spp, "seed": args.seed, "depth": args.depth,
+                      "render_seconds": elapsed}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

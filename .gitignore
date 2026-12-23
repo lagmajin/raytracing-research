@@ -1,0 +1,11 @@
+.venv/
+build*/
+out/
+__pycache__/
+*.pyc
+*.pfm
+*.exr
+*.png
+*.spv
+*.dxil
+.pytest_cache/

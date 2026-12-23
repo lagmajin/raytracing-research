@@ -1,0 +1,111 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace rt {
+constexpr double pi = 3.14159265358979323846;
+struct Vec {
+    double x=0, y=0, z=0;
+    double operator[](int i) const { return i==0 ? x : (i==1 ? y : z); }
+};
+inline Vec operator+(Vec a, Vec b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
+inline Vec operator-(Vec a, Vec b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
+inline Vec operator-(Vec a) { return {-a.x,-a.y,-a.z}; }
+inline Vec operator*(Vec a, double b) { return {a.x*b,a.y*b,a.z*b}; }
+inline Vec operator*(double b, Vec a) { return a*b; }
+inline Vec operator*(Vec a, Vec b) { return {a.x*b.x,a.y*b.y,a.z*b.z}; }
+inline Vec operator/(Vec a, double b) { return a*(1/b); }
+inline double dot(Vec a, Vec b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+inline Vec cross(Vec a, Vec b) { return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x}; }
+inline double length(Vec a) { return std::sqrt(dot(a,a)); }
+inline Vec unit(Vec a) { return a/length(a); }
+inline double maxcomp(Vec a) { return std::max({a.x,a.y,a.z}); }
+struct Ray { Vec o,d; double lo=1e-6, hi=std::numeric_limits<double>::infinity(); };
+struct Box {
+    Vec lo{INFINITY,INFINITY,INFINITY}, hi{-INFINITY,-INFINITY,-INFINITY};
+    void add(Vec p);
+    void add(const Box& b);
+    bool hit(const Ray& r, double limit) const;
+};
+enum class Kind { Diffuse, Mirror, Glass, Light };
+struct Material { Kind kind; Vec color; double ior=1.5; };
+enum class Shape { Sphere, Quad, Triangle };
+struct Primitive {
+    Shape shape; int material=0; Vec p,u,v; double radius=0;
+    Box bounds() const;
+    Vec center() const;
+    double area() const;
+    bool intersect(const Ray& ray, double& t, Vec& normal) const;
+};
+struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
+struct Stats {
+    uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
+    uint64_t mediumSegments=0, mediumScatters=0;
+    uint64_t boundedSkipped=0;
+    double omittedBound=0;
+    uint64_t lightWeightEvaluations=0;
+};
+enum class LightSampling { Uniform, Power, Spatial };
+struct LightInfo { Vec center, normal; double power=0; };
+struct Medium {
+    bool enabled=false;
+    double absorption=0, scattering=0, g=0;
+    Vec lo,hi;
+    double extinction() const { return absorption+scattering; }
+    bool segment(const Ray& ray,double limit,double& enter,double& exit) const;
+    double transmittance(const Ray& ray,double limit) const;
+};
+struct Node { Box box; int left=-1,right=-1,begin=0,end=0; };
+struct QuantizedNode {
+    uint16_t lo[3],hi[3];
+    int32_t left=-1,right=-1,begin=0,end=0;
+};
+struct Scene {
+    int width=64,height=64;
+    Vec eye,target,up; double fov=40;
+    std::vector<Material> materials;
+    Medium medium;
+    std::vector<Primitive> primitives;
+    std::vector<int> lights, order;
+    std::vector<double> lightPowers;
+    std::vector<double> lightCdf;
+    std::vector<LightInfo> lightInfo;
+    std::vector<int> lightIndices;
+    std::vector<Node> nodes;
+    std::vector<QuantizedNode> quantizedNodes;
+    Box quantizationBounds;
+    void load(const std::string& path);
+    void build();
+    void quantize();
+    Box decode(const QuantizedNode& node) const;
+    int buildNode(int begin,int end);
+    bool intersect(const Ray& ray,Hit& h,Stats& stats,bool brute=false,bool any=false) const;
+    void lightProbabilities(Vec from, LightSampling mode, std::vector<double>& probabilities, Stats* stats=nullptr) const;
+    int sampleLight(Vec from, LightSampling mode, double u, double& probability,
+                    std::vector<double>& scratch, Stats& stats) const;
+    double lightPdf(int primitive,Vec from,Vec point,Vec normal,
+                    LightSampling mode=LightSampling::Uniform, Stats* stats=nullptr) const;
+};
+struct Rng {
+    uint64_t state, inc;
+    explicit Rng(uint64_t seed);
+    uint32_t next();
+    double uniform() { return (double(next())+0.5)/4294967296.0; }
+};
+struct Options {
+    int maxDepth=8, rrDepth=0;
+    bool brute=false,eagerShadows=false,nee=true,quantized=false;
+    LightSampling lightSampling=LightSampling::Uniform;
+    double directBound=0;
+};
+Ray cameraRay(const Scene& s,double x,double y);
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats);
+double powerHeuristic(double a,double b);
+double hgPhase(double cosine,double g);
+void writePfm(const std::string& path,int width,int height,const std::vector<Vec>& pixels);
+}

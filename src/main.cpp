@@ -1,0 +1,87 @@
+#include "rt.hpp"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+int main(int argc,char** argv) {
+    using namespace rt;
+    if(argc<6) {
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--direct-bound EPS] [--light-sampling uniform|power|spatial]\n";
+        return 2;
+    }
+    try {
+        int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
+        Options opt; opt.maxDepth=std::stoi(argv[5]);
+        if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
+        for(int i=6;i<argc;++i) {
+            std::string a=argv[i];
+            if(a=="--brute") opt.brute=true;
+            else if(a=="--quantized-bvh") opt.quantized=true;
+            else if(a=="--eager-shadows") opt.eagerShadows=true;
+            else if(a=="--no-nee") opt.nee=false;
+            else if(a=="--light-sampling" && i+1<argc) {
+                std::string mode=argv[++i];
+                if(mode=="uniform") opt.lightSampling=LightSampling::Uniform;
+                else if(mode=="power") opt.lightSampling=LightSampling::Power;
+                else if(mode=="spatial") opt.lightSampling=LightSampling::Spatial;
+                else throw std::runtime_error("invalid light sampling mode");
+            }
+            else if(a=="--rr-depth" && i+1<argc) {
+                opt.rrDepth=std::stoi(argv[++i]);
+                if(opt.rrDepth<1) throw std::runtime_error("invalid roulette depth");
+            } else if(a=="--direct-bound" && i+1<argc) {
+                opt.directBound=std::stod(argv[++i]);
+                if(!std::isfinite(opt.directBound) || opt.directBound<0) throw std::runtime_error("invalid bound");
+            } else throw std::runtime_error("unknown option: "+a);
+        }
+        using clock=std::chrono::steady_clock;
+        auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
+        Scene scene; scene.load(argv[1]);
+        auto t0=clock::now(); scene.build();
+        size_t fullBytes=scene.nodes.size()*sizeof(Node);
+        if(opt.quantized) scene.quantize();
+        size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
+        auto t1=clock::now();
+        std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
+        double maxPixelBound=0;
+        for(int y=0;y<scene.height;++y) for(int x=0;x<scene.width;++x) {
+            size_t index=size_t(y)*scene.width+x;
+            // An independent deterministic stream per pixel keeps comparisons aligned.
+            Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
+            Vec sum{}; double boundBefore=stats.omittedBound;
+            for(int k=0;k<spp;++k) {
+                double dx=rng.uniform(), dy=rng.uniform();
+                Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
+                sum=sum+trace(scene,ray,rng,opt,stats);
+            }
+            pixels[index]=sum/double(spp);
+            maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/spp);
+        }
+        auto t2=clock::now();
+        std::filesystem::path out(argv[2]);
+        if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
+        writePfm(argv[2],scene.width,scene.height,pixels);
+        std::ofstream json(std::string(argv[2])+".json");
+        if(!json) throw std::runtime_error("cannot write stats");
+        json<<"{\n  \"width\": "<<scene.width<<", \"height\": "<<scene.height
+            <<", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
+            <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
+            <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")
+            <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(t1,t2)
+            <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
+            <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
+            <<", \"box_tests\": "<<stats.boxTests<<", \"primitive_tests\": "<<stats.primitiveTests
+            <<", \"medium_segments\": "<<stats.mediumSegments<<", \"medium_scatters\": "<<stats.mediumScatters
+            <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
+            <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
+            <<", \"light_sampling\": \""<<(opt.lightSampling==LightSampling::Uniform?"uniform":
+                                             opt.lightSampling==LightSampling::Power?"power":"spatial")<<"\""
+            <<", \"light_weight_evaluations\": "<<stats.lightWeightEvaluations
+            <<", \"direct_bound\": "<<opt.directBound<<", \"bounded_skipped\": "<<stats.boundedSkipped
+            <<", \"max_pixel_omitted_bound\": "<<maxPixelBound<<"\n}\n";
+        std::cout<<"render_ms="<<ms(t1,t2)<<" primary="<<stats.primary
+                 <<" bounce="<<stats.bounce<<" shadow="<<stats.shadow<<" skipped="<<stats.shadowSkipped<<"\n";
+    } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
+}

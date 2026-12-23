@@ -1,0 +1,379 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+#include "rt.hpp"
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+using namespace rt;
+
+static void check(HRESULT hr,const char* operation) {
+    if(FAILED(hr)) {
+        std::ostringstream s; s<<operation<<" failed: 0x"<<std::hex<<uint32_t(hr);
+        throw std::runtime_error(s.str());
+    }
+}
+struct GMaterial { float color[3]; uint32_t kind; float ior, pad[3]; };
+struct GQuad { float p[3]; uint32_t material; float u[3]; uint32_t pad0; float v[3]; uint32_t pad1; };
+struct GSphere { float p[3],radius; uint32_t material,pad[3]; };
+struct alignas(16) Params {
+    float eye[4],forward[4],right[4],up[4];
+    uint32_t dimensions[4];
+    float lens[4];
+    uint32_t control[4];
+};
+static_assert(sizeof(GMaterial)==32 && sizeof(GQuad)==48 && sizeof(GSphere)==32 && sizeof(Params)==112);
+static void store3(float* dest,Vec v) { dest[0]=float(v.x); dest[1]=float(v.y); dest[2]=float(v.z); }
+
+struct Device {
+    ComPtr<ID3D12Device5> device;
+    ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList4> list;
+    std::vector<ComPtr<ID3D12Resource>> resources;
+    std::string adapterName;
+
+    Device() {
+        ComPtr<IDXGIFactory6> factory;
+        check(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"CreateDXGIFactory2");
+        for(UINT i=0;;++i) {
+            ComPtr<IDXGIAdapter1> adapter;
+            if(factory->EnumAdapterByGpuPreference(i,DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                                                   IID_PPV_ARGS(&adapter))==DXGI_ERROR_NOT_FOUND) break;
+            DXGI_ADAPTER_DESC1 desc{}; check(adapter->GetDesc1(&desc),"GetDesc1");
+            if(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+            ComPtr<ID3D12Device5> candidate;
+            if(FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_12_1,IID_PPV_ARGS(&candidate)))) continue;
+            D3D12_FEATURE_DATA_D3D12_OPTIONS5 options{};
+            if(FAILED(candidate->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5,&options,sizeof(options))) ||
+               options.RaytracingTier<D3D12_RAYTRACING_TIER_1_1) continue;
+            device=candidate;
+            int size=WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,nullptr,0,nullptr,nullptr);
+            if(size>1) {
+                std::vector<char> name(size);
+                WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,name.data(),size,nullptr,nullptr);
+                adapterName=name.data();
+            }
+            break;
+        }
+        if(!device) throw std::runtime_error("No hardware adapter with DXR 1.1");
+        D3D12_COMMAND_QUEUE_DESC q{}; q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
+        check(device->CreateCommandQueue(&q,IID_PPV_ARGS(&queue)),"CreateCommandQueue");
+        check(device->CreateCommandAllocator(q.Type,IID_PPV_ARGS(&allocator)),"CreateCommandAllocator");
+        ComPtr<ID3D12GraphicsCommandList> base;
+        check(device->CreateCommandList(0,q.Type,allocator.Get(),nullptr,IID_PPV_ARGS(&base)),"CreateCommandList");
+        check(base.As(&list),"Query ID3D12GraphicsCommandList4");
+    }
+    ComPtr<ID3D12Resource> buffer(uint64_t bytes,D3D12_HEAP_TYPE heap,
+                                  D3D12_RESOURCE_STATES state,D3D12_RESOURCE_FLAGS flags=D3D12_RESOURCE_FLAG_NONE) {
+        D3D12_HEAP_PROPERTIES hp{}; hp.Type=heap; hp.CreationNodeMask=hp.VisibleNodeMask=1;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER; desc.Width=std::max<uint64_t>(bytes,4);
+        desc.Height=1; desc.DepthOrArraySize=1; desc.MipLevels=1; desc.SampleDesc.Count=1;
+        desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR; desc.Flags=flags;
+        ComPtr<ID3D12Resource> r;
+        check(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&desc,state,nullptr,IID_PPV_ARGS(&r)),
+              "CreateCommittedResource");
+        resources.push_back(r); return r;
+    }
+    ComPtr<ID3D12Resource> upload(const void* data,size_t bytes) {
+        static const uint8_t zero[64]{};
+        if(!bytes) { data=zero; bytes=sizeof(zero); }
+        auto r=buffer(bytes,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        void* p=nullptr; D3D12_RANGE noRead{0,0};
+        check(r->Map(0,&noRead,&p),"Map upload"); std::memcpy(p,data,bytes); r->Unmap(0,nullptr);
+        return r;
+    }
+    template<class T> ComPtr<ID3D12Resource> upload(const std::vector<T>& v) {
+        return upload(v.data(),v.size()*sizeof(T));
+    }
+    void uavBarrier(ID3D12Resource* resource=nullptr) {
+        D3D12_RESOURCE_BARRIER b{}; b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV; b.UAV.pResource=resource;
+        list->ResourceBarrier(1,&b);
+    }
+    ComPtr<ID3D12Resource> buildAS(const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inputs) {
+        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
+        device->GetRaytracingAccelerationStructurePrebuildInfo(&inputs,&info);
+        if(!info.ResultDataMaxSizeInBytes || !info.ScratchDataSizeInBytes) throw std::runtime_error("Invalid AS size");
+        auto dst=buffer(info.ResultDataMaxSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto scratch=buffer(info.ScratchDataSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC build{};
+        build.Inputs=inputs; build.DestAccelerationStructureData=dst->GetGPUVirtualAddress();
+        build.ScratchAccelerationStructureData=scratch->GetGPUVirtualAddress();
+        list->BuildRaytracingAccelerationStructure(&build,0,nullptr); uavBarrier(dst.Get());
+        return dst;
+    }
+    void submit() {
+        check(list->Close(),"Close command list");
+        ID3D12CommandList* lists[]={list.Get()}; queue->ExecuteCommandLists(1,lists);
+        ComPtr<ID3D12Fence> fence;
+        check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"CreateFence");
+        check(queue->Signal(fence.Get(),1),"Signal");
+        HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        if(!event) throw std::runtime_error("CreateEvent failed");
+        HRESULT hr=fence->SetEventOnCompletion(1,event);
+        if(FAILED(hr)) { CloseHandle(event); check(hr,"SetEventOnCompletion"); }
+        DWORD wait=WaitForSingleObject(event,120000); CloseHandle(event);
+        if(wait!=WAIT_OBJECT_0) {
+            check(device->GetDeviceRemovedReason(),"Device removed");
+            throw std::runtime_error("GPU wait timed out");
+        }
+    }
+};
+#ifdef RT_AGILITY_PREVIEW
+#include "dxr2_cluster.hpp"
+#endif
+static std::vector<char> readShader(bool clustered) {
+    const char* path = RT_DXR_SHADER_PATH;
+#ifdef RT_AGILITY_PREVIEW
+    if (clustered) path = RT_CLUSTER_SHADER_PATH;
+#else
+    (void)clustered;
+#endif
+    std::ifstream f(path,std::ios::binary|std::ios::ate);
+    if(!f) throw std::runtime_error("Cannot open compiled shader");
+    auto size=f.tellg(); if(size<=0) throw std::runtime_error("Empty shader");
+    std::vector<char> bytes(static_cast<size_t>(size)); f.seekg(0); f.read(bytes.data(),size);
+    if(!f) throw std::runtime_error("Cannot read shader");
+    return bytes;
+}
+int main(int argc,char** argv) {
+    if(argc<6) {
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS] [--eager-shadows] [--wave-stats] [--no-stats] [--clustered | --prefer-clustered]\n"; return 2;
+    }
+    try {
+        Scene scene; scene.load(argv[1]);
+        if(scene.medium.enabled) throw std::runtime_error("DXR backend does not support media yet");
+        int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
+        double bound=0; bool eager=false, collect=true, wave=false;
+        bool requireClusters=false, preferClusters=false;
+        for(int i=6;i<argc;++i) {
+            std::string arg=argv[i];
+            if(arg=="--rr-depth" && i+1<argc) { rr=std::stoi(argv[++i]); if(rr<1) throw std::runtime_error("Invalid RR depth"); }
+            else if(arg=="--direct-bound" && i+1<argc) bound=std::stod(argv[++i]);
+            else if(arg=="--eager-shadows") eager=true;
+            else if(arg=="--no-stats") collect=false;
+            else if(arg=="--wave-stats") wave=true;
+            else if(arg=="--clustered") requireClusters=true;
+            else if(arg=="--prefer-clustered") preferClusters=true;
+            else throw std::runtime_error("Unknown option: "+arg);
+        }
+        uint32_t seed=uint32_t(std::stoull(argv[4]));
+        if(spp<1 || depth<1 || depth>1024 || rr<0 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
+        if(collect && double(scene.width)*scene.height*spp*depth>double(UINT32_MAX))
+            throw std::runtime_error("GPU counters may overflow; reduce image size or samples, or use --no-stats");
+#ifdef RT_AGILITY_PREVIEW
+        const UUID features[] = {D3D12ExperimentalShaderModels, D3D12RaytracingPreview};
+        HRESULT enable = D3D12EnableExperimentalFeatures(2, features, nullptr, nullptr);
+        if (FAILED(enable) && requireClusters) check(enable, "Enable DXR preview");
+#else
+        if (requireClusters) throw std::runtime_error("Use rt_dxr_agility for DXR 2.0");
+#endif
+        Device d;
+        bool clustered=false;
+#ifdef RT_AGILITY_PREVIEW
+        if (requireClusters || preferClusters) {
+            clustered = SUCCEEDED(enable) && supportsClusters(d.device.Get());
+            if (!clustered && requireClusters) throw std::runtime_error("DXR 2.0 CLAS/PTLAS not supported by the selected adapter and driver");
+            if (!clustered) std::cerr << "DXR 2.0 unavailable; using traditional BLAS/TLAS\n";
+        }
+        ClusterBuildStats clusterStats;
+#else
+        if (preferClusters) std::cerr << "DXR 2.0 unavailable; using traditional BLAS/TLAS\n";
+#endif
+        std::vector<GMaterial> mats; std::vector<GQuad> quads; std::vector<GSphere> spheres;
+        std::vector<uint32_t> lights; std::vector<float> vertices;
+        std::vector<D3D12_RAYTRACING_AABB> boxes;
+        for(const auto& m:scene.materials) {
+            GMaterial g{}; store3(g.color,m.color); g.kind=uint32_t(m.kind); g.ior=float(m.ior); mats.push_back(g);
+        }
+        for(const auto& p:scene.primitives) {
+            if(p.shape!=Shape::Sphere) {
+                GQuad g{}; store3(g.p,p.p); store3(g.u,p.u); store3(g.v,p.v);
+                g.material=uint32_t(p.material);
+                if(scene.materials[p.material].kind==Kind::Light) lights.push_back(uint32_t(quads.size()));
+                quads.push_back(g);
+                Vec corners[]={p.p,p.p+p.u,p.p+p.v,p.shape==Shape::Triangle ? p.p+p.u : p.p+p.u+p.v};
+                for(int i:{0,1,2,2,1,3}) {
+                    vertices.push_back(float(corners[i].x)); vertices.push_back(float(corners[i].y));
+                    vertices.push_back(float(corners[i].z));
+                }
+            } else {
+                GSphere g{}; store3(g.p,p.p); g.radius=float(p.radius); g.material=uint32_t(p.material);
+                spheres.push_back(g);
+                boxes.push_back({float(p.p.x-p.radius),float(p.p.y-p.radius),float(p.p.z-p.radius),
+                                 float(p.p.x+p.radius),float(p.p.y+p.radius),float(p.p.z+p.radius)});
+            }
+        }
+#ifdef RT_AGILITY_PREVIEW
+        if (clustered && quads.empty()) {
+            if (requireClusters) throw std::runtime_error("DXR 2.0 clustering requires at least one triangle or quad");
+            clustered = false;
+            std::cerr << "No triangles to cluster; using traditional BLAS/TLAS\n";
+        }
+#endif
+        auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(lights);
+        std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances;
+        D3D12_QUERY_HEAP_DESC asQh{}; asQh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; asQh.Count=2;
+        ComPtr<ID3D12QueryHeap> asQuery;
+        check(d.device->CreateQueryHeap(&asQh,IID_PPV_ARGS(&asQuery)),"Create AS timestamp heap");
+        auto asTicks=d.buffer(16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+        auto addInstance=[&](ComPtr<ID3D12Resource> as,UINT id) {
+            D3D12_RAYTRACING_INSTANCE_DESC inst{};
+            inst.Transform[0][0]=inst.Transform[1][1]=inst.Transform[2][2]=1;
+            inst.InstanceID=id; inst.InstanceMask=0xff; inst.AccelerationStructure=as->GetGPUVirtualAddress();
+            instances.push_back(inst);
+        };
+        auto blas=[&](const D3D12_RAYTRACING_GEOMETRY_DESC& geom) {
+            D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS in{};
+            in.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+            in.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; in.NumDescs=1; in.pGeometryDescs=&geom;
+            in.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+            return d.buildAS(in);
+        };
+        if(!quads.empty()) {
+            auto vb=d.upload(vertices);
+#ifdef RT_AGILITY_PREVIEW
+            if (clustered) {
+                addInstance(buildClustered(d,vb.Get(),UINT(quads.size()),clusterStats),0);
+            } else
+#endif
+            {
+            D3D12_RAYTRACING_GEOMETRY_DESC g{}; g.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+            g.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
+            g.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
+            g.Triangles.VertexCount=UINT(vertices.size()/3);
+            g.Triangles.VertexBuffer.StartAddress=vb->GetGPUVirtualAddress(); g.Triangles.VertexBuffer.StrideInBytes=12;
+            addInstance(blas(g),0);
+            }
+        }
+        if(!spheres.empty()) {
+            auto ab=d.upload(boxes);
+            D3D12_RAYTRACING_GEOMETRY_DESC g{}; g.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_PROCEDURAL_PRIMITIVE_AABBS;
+            g.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE; g.AABBs.AABBCount=boxes.size();
+            g.AABBs.AABBs.StartAddress=ab->GetGPUVirtualAddress(); g.AABBs.AABBs.StrideInBytes=sizeof(D3D12_RAYTRACING_AABB);
+            addInstance(blas(g),1);
+        }
+        auto ib=d.upload(instances);
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS ti{};
+        ti.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+        ti.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; ti.NumDescs=UINT(instances.size());
+        ti.InstanceDescs=ib->GetGPUVirtualAddress();
+        ti.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+        auto tlas=d.buildAS(ti);
+        d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+        d.list->ResolveQueryData(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,asTicks.Get(),0);
+
+        D3D12_ROOT_PARAMETER root[8]{};
+        for(UINT i=0;i<5;++i) {
+            root[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[i].Descriptor.ShaderRegister=i;
+            root[i].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+        }
+        root[5].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[5].Descriptor.ShaderRegister=0;
+        root[6].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[6].Descriptor.ShaderRegister=1;
+        root[7].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        root[7].Constants.ShaderRegister=0; root[7].Constants.Num32BitValues=sizeof(Params)/4;
+        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=8; rs.pParameters=root;
+        ComPtr<ID3DBlob> signature,error;
+        HRESULT hr=D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&signature,&error);
+        if(FAILED(hr) && error) throw std::runtime_error(static_cast<const char*>(error->GetBufferPointer()));
+        check(hr,"Serialize root signature");
+        ComPtr<ID3D12RootSignature> rootSig;
+        check(d.device->CreateRootSignature(0,signature->GetBufferPointer(),signature->GetBufferSize(),
+              IID_PPV_ARGS(&rootSig)),"CreateRootSignature");
+        auto shader=readShader(clustered); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
+        ComPtr<ID3D12PipelineState> pipeline;
+        check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
+        uint64_t bytes=uint64_t(scene.width)*scene.height*16;
+        auto output=d.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                             D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto readback=d.buffer(bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto counter=d.buffer(20,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto counterRead=d.buffer(20,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        uint32_t zero[5]{}; auto counterInit=d.upload(zero,sizeof(zero));
+        d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,20);
+        D3D12_RESOURCE_BARRIER counterBarrier{}; counterBarrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        counterBarrier.Transition.pResource=counter.Get(); counterBarrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+        counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        d.list->ResourceBarrier(1,&counterBarrier);
+        D3D12_QUERY_HEAP_DESC qh{}; qh.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; qh.Count=2;
+        ComPtr<ID3D12QueryHeap> query;
+        check(d.device->CreateQueryHeap(&qh,IID_PPV_ARGS(&query)),"CreateQueryHeap");
+        auto ticks=d.buffer(16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        Params params{}; Vec f=unit(scene.target-scene.eye), r=unit(cross(f,scene.up)), u=cross(r,f);
+        store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
+        params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
+        params.dimensions[2]=spp; params.dimensions[3]=depth;
+        params.lens[0]=float(std::tan(scene.fov*pi/360)); params.lens[1]=float(scene.width)/scene.height; params.lens[2]=float(bound);
+        params.control[0]=seed; params.control[1]=rr; params.control[2]=(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
+        d.list->SetPipelineState(pipeline.Get()); d.list->SetComputeRootSignature(rootSig.Get());
+        ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
+        for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
+        d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
+        d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
+        d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&params,0);
+        d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+        d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+        d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+        d.list->ResolveQueryData(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);
+        D3D12_RESOURCE_BARRIER barrier{}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition.pResource=output.Get(); barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+        d.list->ResourceBarrier(1,&barrier); d.list->CopyResource(readback.Get(),output.Get());
+        counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+        d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyResource(counterRead.Get(),counter.Get());
+        d.submit();
+        UINT64 frequency=0; check(d.queue->GetTimestampFrequency(&frequency),"GetTimestampFrequency");
+        void* ptr=nullptr; D3D12_RANGE tickRange{0,16};
+        check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
+        auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
+        ticks->Unmap(0,nullptr);
+        check(asTicks->Map(0,&tickRange,&ptr),"Map AS timestamps");
+        auto ats=static_cast<const uint64_t*>(ptr);
+        double asMs=1000.0*double(ats[1]-ats[0])/double(frequency);
+        asTicks->Unmap(0,nullptr);
+        D3D12_RANGE counterRange{0,20};
+        check(counterRead->Map(0,&counterRange,&ptr),"Map counters");
+        uint32_t counts[5]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
+        float maxBound; std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
+        D3D12_RANGE range{0,SIZE_T(bytes)}; check(readback->Map(0,&range,&ptr),"Map image");
+        auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
+        for(size_t i=0;i<pixels.size();++i) pixels[i]={data[4*i],data[4*i+1],data[4*i+2]};
+        readback->Unmap(0,nullptr);
+        std::filesystem::path out(argv[2]);
+        if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
+        writePfm(argv[2],scene.width,scene.height,pixels);
+        std::ofstream stats(std::string(argv[2])+".json");
+        stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(clustered?"DXR 2.0 clustered":"DXR 1.1 inline")<<"\", \"adapter\": \""<<d.adapterName
+             <<"\", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
+             <<", \"rr_depth\": "<<rr<<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"gpu_as_build_ms\": "<<asMs
+#ifdef RT_AGILITY_PREVIEW
+             <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
+             <<", \"cluster_blas_alloc_bytes\": "<<clusterStats.blasBytes<<", \"cluster_scratch_alloc_bytes\": "<<clusterStats.scratchBytes
+#endif
+             <<", \"direct_bound\": "<<bound<<", \"eager_shadows\": "<<(eager?"true":"false")
+             <<", \"stats_enabled\": "<<(collect?"true":"false")<<", \"wave_stats\": "<<(wave?"true":"false")
+             <<",\n  \"shadow_rays\": "<<counts[0]
+             <<", \"zero_skipped\": "<<counts[1]<<", \"bounded_skipped\": "<<counts[2]
+             <<", \"bounce_rays\": "<<counts[3]<<", \"max_pixel_omitted_bound\": "<<maxBound<<"\n}\n";
+        std::cout<<"adapter="<<d.adapterName<<" gpu_dispatch_ms="<<gpuMs<<" gpu_as_build_ms="<<asMs<<"\n";
+    } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
+}

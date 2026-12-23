@@ -1,0 +1,227 @@
+// DXR 1.1 inline ray tracing, Shader Model 6.5.
+struct Material { float3 color; uint kind; float ior; float3 pad; };
+struct Quad { float3 p; uint material; float3 u; uint pad0; float3 v; uint pad1; };
+struct Sphere { float3 p; float radius; uint material; uint3 pad; };
+RaytracingAccelerationStructure world : register(t0);
+StructuredBuffer<Material> materials : register(t1);
+StructuredBuffer<Quad> quads : register(t2);
+StructuredBuffer<Sphere> spheres : register(t3);
+StructuredBuffer<uint> lights : register(t4);
+RWStructuredBuffer<float4> outputImage : register(u0);
+RWStructuredBuffer<uint> counters : register(u1);
+cbuffer Params : register(b0) {
+    float4 eye;
+    float4 forward;
+    float4 right;
+    float4 up;
+    uint4 dimensions; // width, height, samples, depth
+    float4 lens;      // tan(horizontal FOV/2), width/height, direct bound
+    uint4 control;    // seed, roulette depth, flags, light count
+};
+static const float PI = 3.14159265358979323846;
+uint hash(uint x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15;
+    x *= 0x846ca68bu; return x ^ (x >> 16);
+}
+float random(inout uint state) {
+    state = hash(state + 0x9e3779b9u);
+    return (float(state >> 8) + 0.5) * (1.0 / 16777216.0);
+}
+float3 offsetPoint(float3 p, float3 n, float3 d) {
+    float scale = 1e-5 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z))));
+    return p + n * (dot(n,d) >= 0 ? scale : -scale);
+}
+float sphereHit(float3 o, float3 d, Sphere s, float lo, float hi) {
+    float3 oc = o-s.p;
+    float a=dot(d,d), b=dot(oc,d), c=dot(oc,oc)-s.radius*s.radius;
+    float disc=b*b-a*c;
+    if(disc<0 || a==0) return -1;
+    float root=sqrt(disc);
+    float q=-b-(b>=0 ? root : -root);
+    float t0=q==0 ? -b/a : q/a, t1=q==0 ? t0 : c/q;
+    if(t0>t1) { float tmp=t0; t0=t1; t1=tmp; }
+    float t=t0>=lo ? t0 : t1;
+    return t>=lo && t<=hi ? t : -1;
+}
+struct Hit { float t; float3 n; uint material; uint quadIndex; bool found; };
+Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
+    RayDesc ray;
+    ray.Origin=o; ray.Direction=d; ray.TMin=lo; ray.TMax=hi;
+#ifdef RT_CLUSTERED
+    // Preview DXC does not yet declare the HLSL constant from the specification.
+    RayQuery<RAY_FLAG_FORCE_OPAQUE, 0x2> q;
+#else
+    RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
+#endif
+    q.TraceRayInline(world, shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE, 0xff, ray);
+    while(q.Proceed()) {
+        if(q.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
+            uint i=q.CandidatePrimitiveIndex();
+            float limit=q.CommittedStatus()==COMMITTED_NOTHING ? hi : q.CommittedRayT();
+            float t=sphereHit(q.CandidateObjectRayOrigin(),q.CandidateObjectRayDirection(),spheres[i],lo,limit);
+            if(t>=0) q.CommitProceduralPrimitiveHit(t);
+        }
+    }
+    Hit h=(Hit)0;
+    h.found=q.CommittedStatus()!=COMMITTED_NOTHING;
+    if(!h.found || shadow) return h;
+    h.t=q.CommittedRayT();
+    uint i=q.CommittedPrimitiveIndex();
+    if(q.CommittedInstanceID()==0) {
+#ifdef RT_CLUSTERED
+        uint qi=q.CommittedGeometryIndex();
+#else
+        uint qi=i/2;
+#endif
+        Quad quad=quads[qi];
+        h.n=normalize(cross(quad.u,quad.v)); h.material=quad.material; h.quadIndex=qi;
+    } else {
+        Sphere s=spheres[i];
+        h.n=(o+d*h.t-s.p)/s.radius; h.material=s.material; h.quadIndex=0xffffffffu;
+    }
+    return h;
+}
+float powerWeight(float a,float b) {
+    if(a==0) return 0;
+    float r=b/a; return 1/(1+r*r);
+}
+float lightPdf(uint qi,float3 from,float3 p,float3 n) {
+    float3 d=p-from; float d2=dot(d,d);
+    if(d2==0 || control.w==0) return 0;
+    float c=dot(n,-d*rsqrt(d2));
+    Quad q=quads[qi];
+    return c>0 ? d2/(float(control.w)*length(cross(q.u,q.v))*c) : 0;
+}
+float3 cosineSample(float3 n,inout uint rng) {
+    float u=random(rng), phi=2*PI*random(rng), r=sqrt(u);
+    float3 t=normalize(cross(abs(n.z)<0.9 ? float3(0,0,1) : float3(0,1,0),n));
+    return normalize(t*(r*cos(phi))+cross(n,t)*(r*sin(phi))+n*sqrt(1-u));
+}
+float fresnel(float ci,float ei,float et) {
+    float st2=(ei/et)*(ei/et)*max(0.0,1-ci*ci);
+    if(st2>=1) return 1;
+    float ct=sqrt(1-st2);
+    float rs=(ei*ci-et*ct)/(ei*ci+et*ct), rp=(et*ci-ei*ct)/(et*ci+ei*ct);
+    return (rs*rs+rp*rp)*0.5;
+}
+float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted) {
+    float3 result=0, beta=1, previous=0;
+    float previousPdf=0, etaScale=1;
+    bool delta=true;
+    for(uint depth=1;depth<=dimensions.w;++depth) {
+        Hit h=intersect(o,d,1e-6,1e30,false);
+        if(!h.found) break;
+        float3 p=o+d*h.t;
+        Material m=materials[h.material];
+        if(m.kind==3) {
+            if(dot(h.n,-d)>0) {
+                float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n));
+                result+=beta*m.color*w;
+            }
+            break;
+        }
+        if(depth==dimensions.w) break;
+        bool front=dot(d,h.n)<0;
+        float3 n=front ? h.n : -h.n;
+        if(m.kind==0 && control.w>0) {
+            uint li=min(uint(random(rng)*control.w),control.w-1);
+            uint qi=lights[li]; Quad q=quads[qi];
+            float a=random(rng), b=random(rng);
+            float3 lp=q.p+q.u*a+q.v*b, v=lp-p;
+            float d2=dot(v,v);
+            if(d2>0) {
+                float3 wi=v*rsqrt(d2), ln=normalize(cross(q.u,q.v));
+                float cs=max(0.0,dot(n,wi)), cl=max(0.0,dot(ln,-wi));
+                bool contributes=cs>0 && cl>0;
+                bool skip=false;
+                if(contributes && lens.z>0) {
+                    float pl=d2/(float(control.w)*length(cross(q.u,q.v))*cl);
+                    float w=powerWeight(pl,cs/PI);
+                    float3 boundColor=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
+                    float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
+                    if(bound<=lens.z) { skip=true; ++counts.z; omitted+=bound; }
+                }
+                if(!contributes && (control.z & 1u)==0) ++counts.y;
+                if(!skip && (contributes || (control.z & 1u)!=0)) {
+                    if(contributes) {
+                    float pl=d2/(float(control.w)*length(cross(q.u,q.v))*cl);
+                    float pb=cs/PI, w=powerWeight(pl,pb);
+                    float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
+                    float dist=length(sd);
+                    if(dist>2e-5) {
+                        ++counts.x;
+                        if(!intersect(so,sd/dist,1e-6,dist-2e-5,true).found)
+                        result+=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
+                    }
+                    } else {
+                        float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
+                        float dist=length(sd);
+                        if(dist>2e-5) {
+                            ++counts.x; intersect(so,sd/dist,1e-6,dist-2e-5,true);
+                        }
+                    }
+                }
+            }
+        }
+        float3 wi;
+        previous=p; delta=m.kind!=0;
+        if(m.kind==0) {
+            wi=cosineSample(n,rng); previousPdf=max(0.0,dot(n,wi))/PI; beta*=m.color;
+        } else if(m.kind==1) {
+            wi=normalize(d-2*dot(d,n)*n); beta*=m.color;
+        } else {
+            float ei=front ? 1 : m.ior, et=front ? m.ior : 1;
+            float ci=clamp(-dot(d,n),0.0,1.0), f=fresnel(ci,ei,et);
+            if(random(rng)<f) wi=normalize(d+2*ci*n);
+            else {
+                float eta=ei/et, ct=sqrt(max(0.0,1-eta*eta*(1-ci*ci)));
+                wi=normalize(eta*d+(eta*ci-ct)*n);
+                beta*=eta*eta; etaScale/=eta*eta;
+            }
+            beta*=m.color;
+        }
+        float peak=max(beta.x,max(beta.y,beta.z));
+        if(peak<=0) break;
+        if(control.y>0 && depth>=control.y) {
+            float q=min(0.95,peak*etaScale);
+            if(random(rng)>=q) break;
+            beta/=q;
+        }
+        o=offsetPoint(p,h.n,wi); d=wi; ++counts.w;
+    }
+    return result;
+}
+[numthreads(8,8,1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+    uint pixel=id.y*dimensions.x+id.x;
+    uint rng=hash(pixel ^ hash(control.x));
+    float3 sum=0; uint4 counts=0; float omitted=0;
+    for(uint s=0;s<dimensions.z;++s) {
+        float x=(2*(float(id.x)+random(rng))/float(dimensions.x)-1)*lens.x;
+        float y=(1-2*(float(id.y)+random(rng))/float(dimensions.y))*lens.x/lens.y;
+        float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
+        sum+=trace(eye.xyz,d,rng,counts,omitted);
+    }
+    outputImage[pixel]=float4(sum/float(dimensions.z),1);
+    if((control.z & 2u)!=0) {
+        float pixelBound=omitted/float(dimensions.z);
+        if((control.z & 4u)!=0) {
+            uint4 total=WaveActiveSum(counts);
+            float maxBound=WaveActiveMax(pixelBound);
+            if(WaveIsFirstLane()) {
+                InterlockedAdd(counters[0],total.x);
+                InterlockedAdd(counters[1],total.y);
+                InterlockedAdd(counters[2],total.z);
+                InterlockedAdd(counters[3],total.w);
+                InterlockedMax(counters[4],asuint(maxBound));
+            }
+        } else {
+            InterlockedAdd(counters[0],counts.x);
+            InterlockedAdd(counters[1],counts.y);
+            InterlockedAdd(counters[2],counts.z);
+            InterlockedAdd(counters[3],counts.w);
+            InterlockedMax(counters[4],asuint(pixelBound));
+        }
+    }
+}
