@@ -93,7 +93,10 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     }
     return h;
 }
-#if RT_FORMULA & 2
+#ifdef RT_DAG
+#include "auto_transport.hlsli"
+#define DIRECT_TERM(pl,pb,w) (cs/PI*safeMIS(pl,pb,w))
+#elif RT_FORMULA & 2
 #define DIRECT_TERM(pl,pb,w) (cs/(PI*((pl)+(pb)*((pb)/(pl)))))
 #else
 #define DIRECT_TERM(pl,pb,w) (cs/(PI*(pl)))*(w)
@@ -110,7 +113,10 @@ float lightPdf(uint qi,float3 from,float3 p,float3 n) {
     Quad q=quads[qi];
     float probability;
     selectEmitter(from,qi,0,probability);
-    #if RT_FORMULA & 1
+#ifdef RT_DAG
+    float projected=auto_area(cross(q.u,q.v),-d*rsqrt(d2));
+    return projected>0 ? probability*d2/projected : 0;
+#elif RT_FORMULA & 1
     float projected=dot(cross(q.u,q.v),-d*rsqrt(d2));
     return projected>0 ? probability*d2/projected : 0;
 #else
@@ -259,7 +265,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(d2>0) {
                 float3 wi=v*rsqrt(d2);
                 float cs=max(0.0,dot(n,wi));
-#if RT_FORMULA & 1
+#ifdef RT_DAG
+                float projected=auto_area(cross(q.u,q.v),-wi);
+#elif RT_FORMULA & 1
                 float projected=dot(cross(q.u,q.v),-wi);
 #else
                 float cl=max(0.0,dot(normalize(cross(q.u,q.v)),-wi));
@@ -340,7 +348,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(mixWeight==1 && m.invLoss==0) {
                     float a2=m.alpha*m.alpha;
                     float nl=saturate(l);
-                    beta*=2*nl/(nl+sqrt(a2+(1-a2)*nl*nl));
+                    float g1=2*nl/(nl+sqrt(a2+(1-a2)*nl*nl));
+#ifdef RT_DAG
+                    beta*=auto_weight(g1);
+#else
+                    beta*=g1;
+#endif
                 } else
 #endif
                 beta*=ggxWeight(m,n,d,wi)*l/(PI*previousPdf);

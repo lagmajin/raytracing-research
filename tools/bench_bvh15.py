@@ -24,10 +24,18 @@ if "--eight" in sys.argv:
             for near in (False,True):
                 label=split+"-"+kernel+("-near" if near else "")
                 variants[label]=variants[split]+["--"+kernel]+(["--near-first"] if near else [])
+if "--compact" in sys.argv:
+    if "--eight" not in sys.argv: raise ValueError("--compact needs --eight")
+    root=Path("out/compact8-repeat" if "--repeat" in sys.argv else "out/compact8")
+    root.mkdir(exist_ok=True)
+    variants={}
+    for fmt,flags in (("base",[]),("leaf",["--inline-leaves"]),("fp32",["--compact8"])):
+        for key,order in (("fixed",[]),("near",["--near-first"]),("auto",["--near-auto"])):
+            variants[fmt+"-"+key]=["--sah","--avx2",*flags,*order]
 rows=[]
 cases=[("room",room),("lights",make_scene(14,"occluded")),("grid",grid)]
 if "--layers" in sys.argv:
-    assert "--eight" in sys.argv
+    if "--eight" not in sys.argv: raise ValueError("--compact needs --eight")
     depth="\n".join(l for l in room.splitlines() if not l.startswith("sphere "))+"\n"
     for z in range(12):
         for x in range(9):
@@ -46,8 +54,8 @@ for name,text in cases:
         subprocess.run(["build/rt_render",path,out,"4",str(seed),"5","--camera-strata",*flags],
                        stdout=subprocess.DEVNULL,check=True)
         return read_pfm(out),json.loads(Path(str(out)+".json").read_text())
-    for seed in (61,79,107,121,149):
-        initial,_=render(seed,["--brute"] if seed==61 else [])
+    for seed in ((181,191,193,197,199) if "--repeat" in sys.argv else (61,79,107,121,149)):
+        initial,_=render(seed,["--brute"] if seed in (61,181) else [])
         order=list(variants)
         random.Random(seed).shuffle(order)
         for method in order:
@@ -55,7 +63,7 @@ for name,text in cases:
             assert np.array_equal(img,initial),(name,seed,method,abs(img-initial).max())
             rows.append(dict(scene=name,method=method,err=float(np.linalg.norm(img-ref)/np.linalg.norm(ref)),
                 **{k:s[k] for k in ("seed","build_ms","render_ms","box_tests","primitive_tests",
-                                     "node_count","bvh_active_bytes","simd","packed_count","avx2","near_first")}))
+                                     "node_count","bvh_active_bytes","simd","packed_count","reserved_bytes","avx2","near_first")}))
     (root/"results.json").write_text(json.dumps(rows,indent=1)+"\n")
     for method in variants:
         g=[r for r in rows if r["scene"]==name and r["method"]==method]

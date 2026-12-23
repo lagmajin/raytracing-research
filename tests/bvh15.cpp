@@ -27,10 +27,32 @@ int main() {
             rays.push_back({{x,0,z},{0,0,-1},0.,2.});
             rays.push_back({{x,0,z},{1e-30,1e-30,-1},1e-8,2.});
         }
-    for(bool sah:{false,true}) for(int mode=0;mode<8;mode++) {
+    std::vector<Node8> before;
+    for(bool sah:{false,true}) for(int mode=0;mode<14;mode++) {
         s.sah=sah; s.wide=mode==1 || mode==2; s.simd=mode==2;
-        s.eight=mode>=4; s.avx=mode>=6; s.nearFirst=mode==5 || mode==7;
+        s.eight=mode>=4; s.avx=mode>=6; s.nearFirst=mode==5 || mode==7 || mode==10;
+        s.inlineLeaves=mode==8; s.compact=mode>=9; s.adaptive=mode>=11;
+        if(mode==12) s.avx=false;
+        if(mode==13) s.compact=false;
         s.build();
+        if((s.compact || s.inlineLeaves) && !s.nodes.empty()) throw std::runtime_error("retained binary tree");
+        if(s.compact && !s.packed.empty()) throw std::runtime_error("retained wide tree");
+        if(mode==8) before=s.packed;
+        if(s.compact) {
+            if(before.size()!=s.compactNodes.size()) throw std::runtime_error("packed size");
+            for(size_t i=0;i<before.size();++i) {
+                const auto& old=before[i];
+                const auto& now=s.compactNodes[i];
+                if(old.count!=now.count) throw std::runtime_error("child count");
+                for(int j=0;j<old.count;j++) {
+                    if(old.child[j]!=now.child[j]) throw std::runtime_error("child index");
+                    for(int a=0;a<3;a++) {
+                        if(!(now.lo[a][j]<=old.lo[a][j] && now.hi[a][j]>=old.hi[a][j]))
+                            throw std::runtime_error("inward rounding");
+                    }
+                }
+            }
+        }
         if(mode==3) s.quantize();
         Stats st;
         for(const auto& r:rays) {
@@ -42,5 +64,5 @@ int main() {
                 throw std::runtime_error("shadow mismatch");
         }
     }
-    std::cout<<rays.size()<<" rays, 16 variants, SIMD "<<s.hasSimd()<<"\n";
+    std::cout<<rays.size()<<" rays, 28 variants, SIMD "<<s.hasSimd()<<"\n";
 }

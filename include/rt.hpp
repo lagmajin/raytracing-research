@@ -76,10 +76,13 @@ struct Medium {
     double transmittance(const Ray& ray,double limit,Stats* stats=nullptr) const;
 };
 struct Node { Box box; int left=-1,right=-1,begin=0,end=0; };
-struct alignas(32) Node8 {
-    double lo[3][8]{},hi[3][8]{};
+template<class T> struct alignas(32) Packed8 {
+    T lo[3][8]{},hi[3][8]{};
     int child[8]{},count=0;
 };
+using Node8=Packed8<double>;
+using Small8=Packed8<float>;
+unsigned mask8Avx(const Small8&,const Ray&,double,double*);
 unsigned mask8Avx(const Node8&,const Ray&,double,double*);
 struct QuantizedNode {
     uint16_t lo[3],hi[3];
@@ -104,6 +107,8 @@ struct Scene {
     bool sah=false,wide=false,simd=false;
     bool fold=false;
     bool eight=false,avx=false,nearFirst=false;
+    bool inlineLeaves=false,compact=false,adaptive=false;
+    std::vector<Small8> compactNodes;
     static bool hasAvx2();
     std::vector<Node8> packed;
     int pack8(int root);

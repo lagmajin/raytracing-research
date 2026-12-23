@@ -23,6 +23,10 @@ if "--stress" in sys.argv:
     twin=glass.replace("material red diffuse","material red mirror").replace("material green diffuse","material green mirror")
     cases={"inside":inside,"mirrors":twin,"bound":rough,"roulette":rough}
     flags={"bound":["--direct-budget","0.001"],"roulette":["--shadow-roulette","0.05"]}
+if "--dag" in sys.argv:
+    root=Path("out/dag")
+    cases["held"]=rough.replace("0.125","0.38").replace("0.25","0.18").replace("0 1 4.3","0.23 1.12 4.1")
+    cases["thin"]=rough.replace("0.65 0 0  0 0 0.65","0.11 0 0  0 0 0.65")
 rows=[]
 for name,text in cases.items():
     path=root/(name+".rt")
@@ -32,6 +36,7 @@ for name,text in cases.items():
     for seed in (107,239,419):
         options=[1,2,15]+([4] if name in ("vndf","mixed","tilted") else [8] if name=="glass" else [])
         if "--stress" in sys.argv: options=[15]
+        if "--dag" in sys.argv: options=[16,17]
         random.Random(seed).shuffle(options)
         for variant in [0]+options:
             f=root/"test.pfm"
@@ -48,6 +53,6 @@ for name,text in cases.items():
             rows.append(dict(scene=name,seed=seed,variant=variant,rays=rays,changed=rays!=counts,
                 error=float(np.linalg.norm(img-ref)/np.linalg.norm(ref)),dxil=m["shader_bytes"],
                 delta=float(np.linalg.norm(img-base)/np.linalg.norm(base)),peak=float(abs(img-base).max()),
-                gpu=[x[0] for x in m["resident_ms"]],baseline=[x[0] for x in m["baseline_ms"]]))
+                pso_ms=m["pso_ms"],gpu=[x[0] for x in m["resident_ms"]],baseline=[x[0] for x in m["baseline_ms"]]))
         (root/"results.json").write_text(json.dumps(rows,indent=1)+"\n")
         print(name,seed,flush=True)

@@ -1,0 +1,50 @@
+{
+  "0": {
+    "flags": [
+      "-T",
+      "cs_6_5",
+      "-E",
+      "main",
+      "-O3",
+      "-I",
+      "out\\dag"
+    ],
+    "ms": 552.830400003586,
+    "bytes": 56488,
+    "main_digest": "76e2ab316f7bdd53f59937e8d7fb820791c53524a23124d77df21df8d2cea027"
+  },
+  "17": {
+    "flags": [
+      "-T",
+      "cs_6_5",
+      "-E",
+      "main",
+      "-O3",
+      "-I",
+      "out\\dag",
+      "-D",
+      "RT_FORMULA=7"
+    ],
+    "ms": 522.5741000031121,
+    "bytes": 56148,
+    "main_digest": "f14c7204832fc256c4c015f6db13ce3302bdafd6ddbb77c1f122a254ad4ebf2f"
+  },
+  "16": {
+    "flags": [
+      "-T",
+      "cs_6_5",
+      "-E",
+      "main",
+      "-O3",
+      "-I",
+      "out\\dag",
+      "-D",
+      "RT_FORMULA=7",
+      "-D",
+      "RT_DAG=1"
+    ],
+    "ms": 527.8284000232816,
+    "bytes": 56676,
+    "main_digest": "21be356267a4cd4741f409ae79da96bae7ed5f7d69e56cdb35b0cef2eb99362d"
+  }
+}

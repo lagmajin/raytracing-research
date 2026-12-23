@@ -216,7 +216,7 @@ static Vec readVec(std::istringstream& in) {
 }
 void Scene::load(const std::string& path) {
     std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
-    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
+    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     std::unordered_map<std::string,int> names;
     std::string line; int lineNo=0; bool camera=false, size=false;
     while(std::getline(f,line)) {
@@ -295,13 +295,41 @@ void Scene::load(const std::string& path) {
     if(!camera || !size || primitives.empty()) throw std::runtime_error("scene needs camera, size and geometry");
 }
 void Scene::build() {
-    nodes.clear(); packed.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
     prepareLights();
     if(!order.empty()) {
         buildNode(0,int(order.size()));
         if(eight) {
             if(avx && !hasAvx2()) avx=false;
+            if(compact) inlineLeaves=true;
+            if(inlineLeaves && order.size()>(1u<<29)) throw std::runtime_error("Inline BVH8 index overflow");
             pack8(0);
+            if(inlineLeaves) std::vector<Node>().swap(nodes);
+            if(compact) {
+                // Directed rounding in storage; traversal stays FP64.
+                compactNodes.resize(packed.size());
+                auto outward=[](double x,bool lower) {
+                    if(!std::isfinite(x) || std::abs(x)>std::numeric_limits<float>::max())
+                        throw std::runtime_error("Bounds outside FP32 range");
+                    float y=float(x);
+                    if(lower ? y>x : y<x)
+                        y=std::nextafter(y,lower ? -std::numeric_limits<float>::infinity()
+                                               : std::numeric_limits<float>::infinity());
+                    return y;
+                };
+                for(size_t i=0;i<packed.size();i++) {
+                    auto& dst=compactNodes[i]; const auto& src=packed[i];
+                    dst.count=src.count;
+                    for(int j=0;j<src.count;j++) {
+                        dst.child[j]=src.child[j];
+                        for(int a=0;a<3;a++) {
+                            dst.lo[a][j]=outward(src.lo[a][j],true);
+                            dst.hi[a][j]=outward(src.hi[a][j],false);
+                        }
+                    }
+                }
+                std::vector<Node8>().swap(packed);
+            }
         }
     }
 }
@@ -452,14 +480,15 @@ int Scene::pack8(int root) {
             result.lo[a][j]=n.box.lo[a];
             result.hi[a][j]=n.box.hi[a];
         }
-        result.child[j]=n.left<0 ? ~id : pack8(id);
+        if(n.left<0) result.child[j]=inlineLeaves ? ~((n.begin<<2)|(n.end-n.begin-1)) : ~id;
+        else result.child[j]=pack8(id);
     };
     gather(gather,root,0);
     packed[index]=result;
     return index;
 }
 
-static unsigned scalar8(const Node8& n,const Ray& r,double limit,double* entry) {
+template<class T> static unsigned scalar8(const Packed8<T>& n,const Ray& r,double limit,double* entry) {
     unsigned mask=0;
     for(int j=0;j<n.count;j++) {
         double nearT=r.lo,farT=std::min(limit,r.hi);
@@ -532,34 +561,42 @@ bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) co
                 for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
             } else { stack[count++]=node.right; stack[count++]=node.left; }
         }
-    } else if(!packed.empty()) {
-        // At most ceil(56/3) levels, each contributes at most seven siblings.
-        struct Work { int id; double t; };
-        Work todo[160];
-        int size=1;
-        todo[0]={0,ray.lo};
-        const bool vectorize=avx && ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0;
-        while(size) {
-            auto w=todo[--size];
-            if(nearFirst && w.t>h.t) continue;
-            if(w.id<0) {
-                const auto& leaf=nodes[~w.id];
-                for(int j=leaf.begin;j<leaf.end;j++) if(test(order[j]) && any) return true;
-                continue;
-            }
-            const auto& n=packed[w.id];
-            stats.boxTests+=n.count;
-            double entry[8];
-            unsigned mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
-            int start=size;
-            for(int j=n.count-1;j>=0;j--) if(mask&(1u<<j)) {
-                int pos=size++;
-                if(nearFirst) while(pos>start && todo[pos-1].t<entry[j]) {
-                    todo[pos]=todo[pos-1]; --pos;
+    } else if(!packed.empty() || !compactNodes.empty()) {
+        auto traverse=[&](const auto& tree) {
+            // At most ceil(56/3) levels, each contributes at most seven siblings.
+            struct Work { int id; double t; };
+            Work todo[160];
+            int size=1;
+            todo[0]={0,ray.lo};
+            const bool vectorize=avx && ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0;
+            while(size) {
+                auto w=todo[--size];
+                if((nearFirst || adaptive) && w.t>h.t) continue;
+                if(w.id<0) {
+                    int ref=~w.id;
+                    int first=inlineLeaves ? ref>>2 : nodes[ref].begin;
+                    int stop=inlineLeaves ? first+1+(ref&3) : nodes[ref].end;
+                    for(int j=first;j<stop;j++) if(test(order[j]) && any) return true;
+                    continue;
                 }
-                todo[pos]={n.child[j],entry[j]};
+                const auto& n=tree[w.id];
+                stats.boxTests+=n.count;
+                double entry[8];
+                unsigned mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
+                // Any-hit rays need a blocker, not the closest primitive.
+                bool sortNear=nearFirst || (adaptive && !any && (mask & (mask-1)));
+                int start=size;
+                for(int j=n.count-1;j>=0;j--) if(mask&(1u<<j)) {
+                    int pos=size++;
+                    if(sortNear) while(pos>start && todo[pos-1].t<entry[j]) {
+                        todo[pos]=todo[pos-1]; --pos;
+                    }
+                    todo[pos]={n.child[j],entry[j]};
+                }
             }
-        }
+            return h.primitive>=0;
+        };
+        return compactNodes.empty() ? traverse(packed) : traverse(compactNodes);
     } else if(wide && !nodes.empty()) {
         // Collapse two levels on traversal. No separate packed tree.
         int stack[128],size=0;
