@@ -125,6 +125,7 @@ void Scene::load(const std::string& path) {
                 std::string name,kind; if(!(in>>name>>kind) || names.count(name)) throw std::runtime_error("invalid material name");
                 Material m;
                 if(kind=="diffuse") m.kind=Kind::Diffuse;
+                else if(kind=="ggx1") m.kind=Kind::GGX1;
                 else if(kind=="mirror") m.kind=Kind::Mirror;
                 else if(kind=="glass") m.kind=Kind::Glass;
                 else if(kind=="light") m.kind=Kind::Light;
@@ -414,7 +415,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
     double remainingBudget=opt.directBudget;
     double previousPdf=0, etaScale=1; bool previousDelta=true;
     std::vector<double> lightScratch;
-    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase) {
+    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,bool rough=false) {
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
         int id=s.sampleLight(p,opt.lightSampling,rng.uniform(),selectionPdf,lightScratch,stats);
@@ -435,6 +436,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) : cs/pi;
             w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
+            if(rough) factor=factor/((1+std::max(0.,-dot(forward,n)))*(1+cs));
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
             if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
                 double bound=maxcomp(beta*factor*s.materials[light.material].color)*(w/pl);
@@ -542,9 +544,11 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(depth==opt.maxDepth) break;
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
-        if(m.kind==Kind::Diffuse) direct(depth,h.p,h.n,n,m.color,ray.d,false);
-        Vec wi; previous=h.p; previousDelta=m.kind!=Kind::Diffuse;
-        if(m.kind==Kind::Diffuse) {
+        const bool rough=m.kind==Kind::GGX1;
+        const bool cosine=m.kind==Kind::Diffuse || rough;
+        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough);
+        Vec wi; previous=h.p; previousDelta=!cosine;
+        if(cosine) {
             if(opt.probe && depth==1) {
                 Rng copy=rng;
                 const int radial=int(4*copy.uniform());
@@ -553,6 +557,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             }
             wi=cosineSample(n,rng); previousPdf=std::max(0.0,dot(n,wi))/pi;
             beta=beta*m.color;
+            if(rough) beta=beta/((1+std::max(0.,-dot(ray.d,n)))*(1+std::max(0.,dot(wi,n))));
         } else if(m.kind==Kind::Mirror) {
             wi=unit(ray.d-n*(2*dot(ray.d,n))); beta=beta*m.color;
         } else {

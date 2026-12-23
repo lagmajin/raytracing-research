@@ -32,7 +32,7 @@ struct Box {
     void add(const Box& b);
     bool hit(const Ray& r, double limit) const;
 };
-enum class Kind { Diffuse, Mirror, Glass, Light };
+enum class Kind { Diffuse, Mirror, Glass, Light, GGX1 };
 struct Material { Kind kind; Vec color; double ior=1.5; };
 enum class Shape { Sphere, Quad, Triangle };
 struct Primitive {
@@ -135,6 +135,7 @@ struct Options {
     std::vector<Vec>* contributions=nullptr;
 };
 Ray cameraRay(const Scene& s,double x,double y);
+double chooseGridForView(Scene& s);
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr);
 double shadowSurvivalProbability(double bound,double tau);
 double guideSurvivalProbability(double importance,double target);

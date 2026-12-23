@@ -156,6 +156,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(depth==dimensions.w) break;
         bool front=dot(d,h.n)<0;
         float3 n=front ? h.n : -h.n;
+        // GGX alpha=1, separable Smith and unit Fresnel, cosine proposal.
+        bool rough=m.kind==4;
+        if(rough) { m.kind=0; m.color/=1+max(0.0,-dot(d,n)); }
         if(m.kind==0 && control.w>0) {
             uint li=min(uint(random(rng)*control.w),control.w-1);
             uint qi=lights[li]; Quad q=quads[qi];
@@ -165,12 +168,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(d2>0) {
                 float3 wi=v*rsqrt(d2), ln=normalize(cross(q.u,q.v));
                 float cs=max(0.0,dot(n,wi)), cl=max(0.0,dot(ln,-wi));
+                float3 tint=rough ? m.color/(1+cs) : m.color;
                 bool contributes=cs>0 && cl>0;
                 bool skip=false;
                 if(contributes && lens.z>0) {
                     float pl=d2/(float(control.w)*length(cross(q.u,q.v))*cl);
                     float w=powerWeight(pl,cs/PI);
-                    float3 boundColor=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
+                    float3 boundColor=beta*tint*materials[q.material].color*(cs/(PI*pl))*w;
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
                     if(bound<=remaining) {
                         skip=true; ++counts.z; omitted+=bound;
@@ -185,12 +189,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
                     float dist=length(sd);
                     if(dist>2e-5) {
-                        float3 unitValue=beta*m.color*(cs/(PI*pl))*w;
+                        float3 unitValue=beta*tint*(cs/(PI*pl))*w;
                         float qKeep=1;
                         if(lens.w>0) {
                             float3 candidate=unitValue;
                             if(control.z & 8u) candidate*=intensity[li];
-                            else candidate=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w;
+                            else candidate=beta*tint*materials[q.material].color*(cs/(PI*pl))*w;
                             float peak=max(candidate.x,max(candidate.y,candidate.z));
                             qKeep=max(1.0,ceil(saturate(peak/lens.w)*16777216.0))/16777216.0;
                             shadowRng=hash(shadowRng+0x9e3779b9u);
@@ -202,7 +206,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     bins[groups[li]]+=unitValue/qKeep;
                                     result+=unitValue*(intensity[li]/qKeep);
                                 } else {
-                                    float3 c=beta*m.color*materials[q.material].color*(cs/(PI*pl))*w/qKeep;
+                                    float3 c=beta*tint*materials[q.material].color*(cs/(PI*pl))*w/qKeep;
 #ifdef RT_VOLUME
                                     c*=attenuation(so,sd/dist,dist-2e-5);
 #endif
@@ -225,6 +229,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         previous=p; delta=m.kind!=0;
         if(m.kind==0) {
             wi=cosineSample(n,rng); previousPdf=max(0.0,dot(n,wi))/PI; beta*=m.color;
+            if(rough) beta/=1+max(0.0,dot(n,wi));
         } else if(m.kind==1) {
             wi=normalize(d-2*dot(d,n)*n); beta*=m.color;
         } else {

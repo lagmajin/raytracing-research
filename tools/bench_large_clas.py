@@ -9,7 +9,10 @@ from reference import read_pfm
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--morton", action="store_true")
-spatial = parser.parse_args().morton
+parser.add_argument("--auto", action="store_true")
+args = parser.parse_args()
+auto = args.auto
+spatial = args.morton or auto
 root = Path("out")
 ref = [read_pfm(root/"direct_budget_refs"/f"cornell_{s}.pfm") for s in ("ref","ref2")]
 rng = random.Random(382)
@@ -34,26 +37,28 @@ for n in (16, 64, 128):
         scrambled = root/"scrambled.rt"
         scrambled.write_text("\n".join([line for line in order if not line.startswith("quad ")]+shuffled)+"\n")
         for seed in range(801,806):
-            cases = ["row", "scrambled", "morton"]
+            cases = ["row", "auto_row", "auto_scrambled", "morton"] if auto else ["row", "scrambled", "morton"]
             rng.shuffle(cases)
             images = {}
             for mode in cases:
                 dst = root/"spatial.pfm"
-                cmd = ["build-agility/rt_dxr_agility", path if mode=="row" else scrambled,
+                cmd = ["build-agility/rt_dxr_agility", path if mode in ("row","auto_row") else scrambled,
                        dst, "64", str(seed), "8", "--clustered"]
+                if mode.startswith("auto_"):
+                    cmd.append("--cluster-auto")
                 subprocess.run(cmd+(["--morton"] if mode=="morton" else []), check=True, stdout=subprocess.DEVNULL)
                 s = json.loads(Path(str(dst)+".json").read_text())
                 assert s["cluster_count"] == (5*n*n+42)//42
                 img = images[mode] = read_pfm(dst)
                 rows.append(dict(n=n, mode=mode, mse=float(np.mean((img-ref[0])*(img-ref[1]))), **s))
-            for r in rows[-3:]:
+            for r in rows[-len(cases):]:
                 r["rmse_vs_row"] = float(np.sqrt(np.mean((images[r["mode"]]-images["row"])**2)))
                 assert r["rmse_vs_row"]<.001
         for mode in cases:
             group = [r for r in rows if r["n"]==n and r["mode"]==mode]
             print(n, mode, [round(float(np.median([r[k] for r in group])),4)
                             for k in ("gpu_as_build_ms", "gpu_dispatch_ms", "morton_ms")], flush=True)
-        Path("out/morton.json").write_text(json.dumps(rows,indent=2)+"\n")
+        Path("out/cluster-auto.json" if auto else "out/morton.json").write_text(json.dumps(rows,indent=2)+"\n")
         continue
     for seed in range(801, 808):
         cases = [False, True]

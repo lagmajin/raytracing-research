@@ -69,6 +69,11 @@ def mitsuba_scene(scene, mi, max_depth):
             bsdf = {"type": "diffuse", "reflectance": rgb(color)}
             if shape != "sphere":
                 bsdf = {"type": "twosided", "material": bsdf}
+        elif kind == "ggx1":
+            bsdf = {"type": "roughconductor", "material": "none", "distribution": "ggx",
+                    "alpha": 1., "specular_reflectance": rgb(color)}
+            if shape != "sphere":
+                bsdf = {"type": "twosided", "material": bsdf}
         elif kind == "mirror":
             # eta=0 gives unit Fresnel reflectance for this ideal mirror model.
             bsdf = {"type": "conductor", "eta": 0.0, "k": 1.0,
@@ -102,13 +107,20 @@ def mitsuba_scene(scene, mi, max_depth):
         prototypes = [i for i,(shape,_,_) in enumerate(scene["shapes"]) if shape=="sphere"]
         assert len(prototypes)==1
         sphere = d.pop(f"shape_{prototypes[0]}")
+        spread = scene.get("spread", False)
         group = {"type": "shapegroup"}
         for i in range(n):
-            group[f"s{i}"] = dict(sphere, center=[((i+.5)/n-.5)*1.75, *sphere["center"][1:]])
+            center = list(sphere["center"])
+            center[int(spread)] += ((i+.5)/n-.5)*1.75
+            group[f"s{i}"] = dict(sphere, center=center)
         d["row"] = group
         for j in range(n):
+            offset = ((j+.5)/n-.5)*1.75
+            moved = (j*97 % n if spread else j) < rows
+            trans = [offset, 0, 0] if spread else [0, offset, 0]
+            trans[0] += dx if moved else 0
             d[f"row_{j}"] = {"type": "instance", "shape": {"type":"ref","id":"row"},
-                "to_world": mi.ScalarTransform4f.translate([dx if j<rows else 0, ((j+.5)/n-.5)*1.75, 0])}
+                "to_world": mi.ScalarTransform4f.translate(trans)}
     if "medium" in scene:
         absorption, scattering, g, lo, hi = scene["medium"]
         lo, hi = np.asarray(lo), np.asarray(hi)

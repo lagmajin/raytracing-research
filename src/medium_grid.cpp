@@ -35,6 +35,34 @@ void Medium::buildGrid(bool hierarchy,bool automatic) {
     }
 }
 
+// Stratified primary-ray pilot. The mask used to skip is still conservative.
+double chooseGridForView(Scene& s) {
+    auto& m=s.medium;
+    if(m.occupied[2].empty()) throw std::logic_error("view walk needs an occupied grid");
+    double total=0,empty=0;
+    Stats ignored;
+    for(int j=0;j<8;++j) for(int i=0;i<8;++i) {
+        Ray ray=cameraRay(s,(i+.5)*s.width/8,(j+.5)*s.height/8);
+        Hit hit;
+        s.intersect(ray,hit,ignored,s.nodes.empty());
+        double a,b;
+        if(!m.segment(ray,hit.t,a,b)) continue;
+        for(int k=0;k<16;++k) {
+            Vec p=ray.o+ray.d*(a+(b-a)*(k+.5)/16);
+            int idx=0;
+            for(int axis=2;axis>=0;--axis) {
+                double u=(p[axis]-m.lo[axis])/(m.hi[axis]-m.lo[axis]);
+                idx=idx*8+std::clamp(int(8*u),0,7);
+            }
+            total+=b-a;
+            if(!m.occupied[2][idx]) empty+=b-a;
+        }
+    }
+    double ratio=total>0 ? empty/total : m.emptyBricks/512.;
+    if(ratio<=.5) for(auto& level:m.occupied) level.clear();
+    return ratio;
+}
+
 double Medium::integrate(const Ray& ray,double a,double b,double target,double& event,Stats* stats) const {
     event=b;
     double origin[3],dir[3],inv[3];

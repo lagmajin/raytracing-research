@@ -9,20 +9,22 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--antithetic-camera] [--density-grid raw33f --grid-flat | --grid-auto] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--antithetic-camera] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial]\n";
         return 2;
     }
     try {
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
         Options opt; opt.maxDepth=std::stoi(argv[5]);
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
-        std::string grid; bool flat=false,autoGrid=false;
+        std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
+        double viewEmpty=-1;
         bool paired=false;
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
             if(a=="--antithetic-camera") paired=true;
             else if(a=="--density-grid" && i+1<argc) grid=argv[++i];
             else if(a=="--grid-flat") flat=true;
+            else if(a=="--grid-view") viewGrid=true;
             else if(a=="--grid-auto") autoGrid=true;
             else if(a=="--brute") opt.brute=true;
             else if(a=="--quantized-bvh") opt.quantized=true;
@@ -58,7 +60,7 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
-        if((flat && autoGrid) || ((flat || autoGrid) && grid.empty())) throw std::runtime_error("choose one walk with --density-grid");
+        if((int(flat)+int(autoGrid)+int(viewGrid)>1) || ((flat || autoGrid || viewGrid) && grid.empty())) throw std::runtime_error("choose one walk with --density-grid");
         if(!grid.empty()) {
             if(!scene.medium.enabled) throw std::runtime_error("grid requires medium bounds");
             auto& rho=scene.medium.density;
@@ -69,6 +71,7 @@ int main(int argc,char** argv) {
         }
         auto t0=clock::now(); scene.build();
         if(!grid.empty()) scene.medium.buildGrid(!flat,autoGrid);
+        if(viewGrid) viewEmpty=chooseGridForView(scene);
         size_t fullBytes=scene.nodes.size()*sizeof(Node);
         if(opt.quantized) scene.quantize();
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
@@ -101,7 +104,7 @@ int main(int argc,char** argv) {
         if(!json) throw std::runtime_error("cannot write stats");
         json<<"{\n  \"width\": "<<scene.width<<", \"height\": "<<scene.height
             <<", \"grid_skip\": "<<(!scene.medium.occupied[0].empty()?"true":"false")
-            <<", \"empty_bricks\": "<<scene.medium.emptyBricks
+            <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<scene.medium.emptyBricks
             <<", \"grid_cells\": "<<stats.gridCells<<", \"grid_jumps\": "<<stats.gridJumps
             <<", \"antithetic_camera\": "<<(paired?"true":"false")
             <<", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth

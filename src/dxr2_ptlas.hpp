@@ -1,7 +1,7 @@
 // Partition zero holds static surfaces. Pack up to 64 movable instances per partition.
 static ComPtr<ID3D12Resource> partitioned(Device& d,
     const std::vector<D3D12_RAYTRACING_INSTANCE_DESC>& instances,
-    ComPtr<ID3D12Resource> previous,UINT changed) {
+    ComPtr<ID3D12Resource> previous,const std::vector<UINT>& changed) {
     ComPtr<ID3D12DeviceRaytracing2> device;
     ComPtr<ID3D12CommandListRaytracing2> commands;
     check(d.device.As(&device),"PTLAS device");
@@ -22,7 +22,8 @@ static ComPtr<ID3D12Resource> partitioned(Device& d,
     auto tmp=d.buffer(sizes.ScratchDataSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     std::vector<D3D12_RTAS_PARTITIONED_TLAS_OPERATION_WRITE_INSTANCE_ARGS> writes;
-    for(UINT i=previous?1:0;i<(previous ? changed+1 : UINT(instances.size()));++i) {
+    for(UINT j=0;j<(previous ? changed.size() : instances.size());++j) {
+        UINT i=previous ? changed[j] : j;
         const auto& src=instances[i];
         D3D12_RTAS_PARTITIONED_TLAS_OPERATION_WRITE_INSTANCE_ARGS w{};
         std::memcpy(w.Transform,src.Transform,sizeof(w.Transform));
