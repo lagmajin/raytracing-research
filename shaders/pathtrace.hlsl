@@ -115,6 +115,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         Hit h=intersect(o,d,1e-6,1e30,false);
         if(!h.found) break;
         float3 p=o+d*h.t;
+#ifdef RT_SER
+        if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
+#endif
         Material m=materials[h.material];
         if(m.kind==3) {
             if(dot(h.n,-d)>0) {
@@ -213,8 +216,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     }
     return result;
 }
+#ifdef RT_SER
+[shader("raygeneration")]
+void RayGen() {
+    uint3 id=DispatchRaysIndex();
+#else
 [numthreads(8,8,1)]
 void main(uint3 id : SV_DispatchThreadID) {
+#endif
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
     uint pixel=id.y*dimensions.x+id.x;
     uint rng=hash(pixel ^ hash(control.x));
@@ -234,7 +243,21 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(control.z & 8u) {
         float4 gains=0;
         [unroll] for(uint j=0;j<4;j++) gains[groups[j]]=intensity[j];
-        for(uint k=0;k<temporal.y;k++) {
+        if(control.z & 32u) {
+            // Fetch all previous groups before overwriting any remapped slot.
+            float4 saved[4];
+            [unroll] for(uint j=0;j<4;j++) {
+                uint slot=(temporal.w>>(4*j))&15;
+                saved[j]=0;
+                if(slot<3) saved[j]=outputImage[(6+slot)*stride+pixel];
+            }
+            if(temporal.y) sum=0;
+            for(uint k=0;k<temporal.y;k++) {
+                float4 next=saved[k]+float4(bins[k],dimensions.z);
+                outputImage[(6+k)*stride+pixel]=next;
+                sum+=gains[k]*next.xyz/next.w;
+            }
+        } else for(uint k=0;k<temporal.y;k++) {
             uint index=(6+k)*stride+pixel;
             float3 old=0;
             if(temporal.z) old=outputImage[index].xyz;
@@ -242,7 +265,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             outputImage[index]=float4(old+bins[k],0);
         }
     }
-    outputImage[temporal.x*stride+pixel]=float4(sum/float(dimensions.z+temporal.z),1);
+    outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(dimensions.z+temporal.z),1);
     if((control.z & 2u)!=0) {
         float pixelBound=omitted/float(dimensions.z);
         if((control.z & 4u)!=0) {

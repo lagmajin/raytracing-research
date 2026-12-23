@@ -68,3 +68,41 @@ CPU は現在の白色光源 4 灯の正の FP32 光量と前回の所属だけ�
 通常の DXR ビルド後に python tools/multilight_refs.py と python tools/bench_dxr_sequence.py を実行。rt_dxr の --sequence は 6 行 4 列の光量ファイル、fresh / adaptive / full のいずれか、τ を受け取る。出力引数は連番画像の接頭辞。光量の列順はシーンの発光四角形の順。
 
 [全 54 件の実測](measurements/dxr-sequence.json) は各条件 9 シード。64×64、深度 8 の系列モードでは同じ 6 枚を 32 回反復。gpu_dispatch_ms と shadow_rays は 192 枚分の合計。時刻クエリは描画・統計・UAV バリアを含み、CPU の分類、AS 構築、転送、ファイル保存は除く。反復ごとに履歴を初期化し、独立シード数には算入しない。単発計測とも全件で MSE と 1 系列あたりの影レイ数が一致した。Mitsuba 参照、深度、画質指標は上記 CPU 試験と共通。DXR 2.0 は今回未測定。
+
+## 部分初期化と DXR 1.2 の SER
+
+**この場面では部分初期化とインライン実行を選ぶ。** 全破棄に対して最後の MSE は 34.5% 減り、全 6 枚で 7.2% 減った。新規レイ数は同じ。インラインでは 6/9 シードで速かったが、時間短縮は安定していない。
+
+### 手法
+
+--sequence の partial は分割された旧グループだけを捨てる。所属番号を再割当てしたときは、書き戻し前に旧スロットを読み出す。各 float4 の xyz は単位光量での寄与和、w は経路数。群ごとに正規化した後、現在の光量を掛けて合計する。寄与ゼロの経路も分母に含める。追加の履歴確保はない。JSON の prior_paths は従来の全破棄基準で新規 spp を決める値で、部分保持した群の個別本数は表さない。
+
+最初の分割では全灯が一つの組だったため保持できない。6 枚目は左の 2 灯だけが分かれ、右の 2 灯は過去の 6 本を保持する。新規 4 本を引いた後、左は各 4 本、右は 10 本で割る。全方式で τ=.1、画素内対偶法を使用。
+
+### 実機比較
+
+RTX 4070 Ti、ドライバー 610.88、Agility SDK 1.722.1-preview。Options5 で Tier 1.2、Options22 で ShaderExecutionReorderingActuallyReorders=1 を確認した。--raygen と --ser は同一 lib_6_9 の RayGen を DispatchRays で実行し、交差には引き続き RayQuery を使う。--ser だけが各ヒット直後に材質番号の下位 4 ビットをヒントに [dx::MaybeReorderThread](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html) を呼ぶ。実際の並べ替え回数は測っていない。インラインは cs_6_5。いずれも従来の BLAS/TLAS を使う。
+
+|64×64、9 シード|GPU µs/枚 中央値 [第1,第3四分位]|全体 MSE|6枚目 MSE|
+|---|---:|---:|---:|
+|全破棄 inline|92.1 [87.9,112.1]|.028435|.035587|
+|部分破棄 inline|87.0 [85.3,101.2]|.026388|.023306|
+|全破棄 RayGen|104.8 [99.8,203.4]|.028435|.035587|
+|部分破棄 RayGen|117.0 [99.3,123.9]|.026388|.023306|
+|全破棄 RayGen＋SER|160.4 [157.4,176.3]|.028435|.035587|
+|部分破棄 RayGen＋SER|220.6 [154.0,316.2]|.026388|.023306|
+
+同一測定内で条件順をシャッフル。上の 6 枚を 32 回反復し 192 で時間を割った。Mitsuba 参照は前節と共通。最初の 5 枚で全破棄と部分破棄を比較し、絶対・相対許容差 2e−5 で一致。6 枚目は全シードで部分破棄の MSE が小さい。
+
+**512×512 追試** は部分破棄で 6 枚を 1 回ずつ、9 シード。RayGen の中央値 0.997 ms/枚に対し SER 有効時は 1.482 ms/枚で 48.7% 増え、9/9 で遅かった。両解像度で SER 有無の画像差は絶対・相対許容差 2e−5 以内。大きい方は Mitsuba 比較なし。材質の種類が少なく、毎ヒットの並べ替えコストを回収しにくいという仮説は、複雑な材質で別途検証する。
+
+[Agility の準備](dxr2.md) 後、ルートで順に実行する。SER の性能比較には --raygen を対照にする。
+
+~~~sh
+cmake --build build-agility --target rt_dxr_agility
+python tools/multilight_refs.py
+python tools/bench_dxr_ser.py
+python tools/bench_dxr_ser_large.py
+~~~
+
+[64×64 の測定値](measurements/dxr-ser.json)・[512×512 の測定値](measurements/dxr-ser-large.json)

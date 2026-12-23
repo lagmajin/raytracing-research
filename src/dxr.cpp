@@ -138,12 +138,13 @@ struct Device {
 #ifdef RT_AGILITY_PREVIEW
 #include "dxr2_cluster.hpp"
 #endif
-static std::vector<char> readShader(bool clustered) {
+static std::vector<char> readShader(bool clustered,bool raygen) {
     const char* path = RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
+    if(raygen) path=RT_SER_SHADER_PATH;
     if (clustered) path = RT_CLUSTER_SHADER_PATH;
 #else
-    (void)clustered;
+    (void)clustered; (void)raygen;
 #endif
     std::ifstream f(path,std::ios::binary|std::ios::ate);
     if(!f) throw std::runtime_error("Cannot open compiled shader");
@@ -154,7 +155,7 @@ static std::vector<char> readShader(bool clustered) {
 }
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive tau] [--wave-stats] [--no-stats] [--clustered | --prefer-clustered]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--rr-depth N] [--direct-bound EPS] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--clustered | --prefer-clustered]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -163,6 +164,7 @@ int main(int argc,char** argv) {
         std::string sequence,policy;
         float tau=0;
         double bound=0; bool eager=false, collect=true, wave=false;
+        bool raygen=false,ser=false;
         bool requireClusters=false, preferClusters=false;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
@@ -172,10 +174,12 @@ int main(int argc,char** argv) {
             else if(arg=="--no-stats") collect=false;
             else if(arg=="--sequence" && i+3<argc) {
                 sequence=argv[++i]; policy=argv[++i]; tau=std::stof(argv[++i]);
-                if((policy!="adaptive" && policy!="full" && policy!="fresh") ||
+                if((policy!="adaptive" && policy!="partial" && policy!="full" && policy!="fresh") ||
                    !std::isfinite(tau) || tau<0) throw std::runtime_error("Invalid sequence options");
             }
             else if(arg=="--wave-stats") wave=true;
+            else if(arg=="--ser") ser=raygen=true;
+            else if(arg=="--raygen") raygen=true;
             else if(arg=="--clustered") requireClusters=true;
             else if(arg=="--prefer-clustered") preferClusters=true;
             else throw std::runtime_error("Unknown option: "+arg);
@@ -307,13 +311,50 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12RootSignature> rootSig;
         check(d.device->CreateRootSignature(0,signature->GetBufferPointer(),signature->GetBufferSize(),
               IID_PPV_ARGS(&rootSig)),"CreateRootSignature");
-        auto shader=readShader(clustered); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        if(raygen) {
+#ifdef RT_AGILITY_PREVIEW
+            D3D12_FEATURE_DATA_D3D12_OPTIONS5 caps{};
+            D3D12_FEATURE_DATA_D3D12_OPTIONS22 opts{};
+            check(d.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5,&caps,sizeof(caps)),"Tier");
+            check(d.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS22,&opts,sizeof(opts)),"SER");
+            std::cout<<"SER hardware="<<opts.ShaderExecutionReorderingActuallyReorders<<"\n";
+            if(clustered || caps.RaytracingTier<D3D12_RAYTRACING_TIER_1_2 ||
+               (ser && !opts.ShaderExecutionReorderingActuallyReorders))
+                throw std::runtime_error("Need DXR 1.2, traditional AS and hardware SER for --ser");
+#else
+            throw std::runtime_error("Use rt_dxr_agility for DXR 1.2");
+#endif
+        }
+        auto shader=readShader(clustered,raygen); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         ComPtr<ID3D12PipelineState> pipeline;
-        check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
+        ComPtr<ID3D12StateObject> state;
+        ComPtr<ID3D12Resource> table;
+        D3D12_DISPATCH_RAYS_DESC rays{};
+        if(raygen) {
+            D3D12_DXIL_LIBRARY_DESC lib{};
+            lib.DXILLibrary=ps.CS;
+            D3D12_RAYTRACING_SHADER_CONFIG config{4,8};
+            D3D12_RAYTRACING_PIPELINE_CONFIG recursion{1};
+            auto global=rootSig.Get();
+            D3D12_STATE_SUBOBJECT objects[]={
+                {D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY,&lib},
+                {D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_ROOT_SIGNATURE,&global},
+                {D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_SHADER_CONFIG,&config},
+                {D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG,&recursion}};
+            D3D12_STATE_OBJECT_DESC desc{D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE,4,objects};
+            check(d.device->CreateStateObject(&desc,IID_PPV_ARGS(&state)),"Create raygen pipeline");
+            ComPtr<ID3D12StateObjectProperties> props;
+            check(state.As(&props),"State properties");
+            auto id=props->GetShaderIdentifier(L"RayGen");
+            if(!id) throw std::runtime_error("RayGen export missing");
+            table=d.upload(id,D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
+            rays.RayGenerationShaderRecord={table->GetGPUVirtualAddress(),D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES};
+            rays.Width=scene.width; rays.Height=scene.height; rays.Depth=1;
+        } else check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
         uint64_t bytes=uint64_t(scene.width)*scene.height*16;
         const unsigned frames=temporal ? 6 : 1;
-        const unsigned capacity=policy=="adaptive" ? 3 : policy=="full" ? 4 : 0;
+        const unsigned capacity=(policy=="adaptive" || policy=="partial") ? 3 : policy=="full" ? 4 : 0;
         const uint64_t imageBytes=bytes*frames;
         bytes*=frames+capacity;
         auto output=d.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -338,7 +379,10 @@ int main(int argc,char** argv) {
         params.dimensions[2]=spp; params.dimensions[3]=depth;
         params.lens[0]=float(std::tan(scene.fov*pi/360)); params.lens[1]=float(scene.width)/scene.height; params.lens[2]=float(bound);
         params.control[0]=seed; params.control[1]=rr; params.control[2]=(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
-        d.list->SetPipelineState(pipeline.Get()); d.list->SetComputeRootSignature(rootSig.Get());
+        if(raygen) d.list->SetPipelineState1(state.Get());
+        else d.list->SetPipelineState(pipeline.Get());
+        if(ser) params.control[2]|=16;
+        d.list->SetComputeRootSignature(rootSig.Get());
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
@@ -355,13 +399,28 @@ int main(int argc,char** argv) {
                     if(!(levels>>a) || !std::isfinite(a) || a<=0)
                         throw std::runtime_error("Expected six rows of four positive intensities");
                 // Refine only on observed differences. Never reconstruct lost components.
-                if(policy=="adaptive") {
+                if(policy=="adaptive" || policy=="partial") {
                     unsigned next[4]={}, count=0;
                     for(unsigned j=0;j<4;++j) {
                         unsigned k=0;
                         while(k<j && (params.group[k]!=params.group[j] ||
                                       params.intensity[k]!=params.intensity[j])) ++k;
                         next[j]=k<j ? next[k] : count++;
+                    }
+                    if(policy=="partial") {
+                        params.control[2]|=32;
+                        params.temporal[3]=0xffff;
+                        if(frame && count<=capacity) {
+                            for(unsigned j=0;j<4;++j) {
+                                bool split=false;
+                                for(unsigned k=0;k<4;++k)
+                                    if(params.group[j]==params.group[k] && next[j]!=next[k]) split=true;
+                                if(!split) {
+                                    unsigned shift=4*next[j];
+                                    params.temporal[3]=(params.temporal[3]&~(15u<<shift))|(params.group[j]<<shift);
+                                }
+                            }
+                        }
                     }
                     if(count!=rank) prior=0;
                     // Once all four histories diverge, fall back to fresh frames.
@@ -387,7 +446,8 @@ int main(int argc,char** argv) {
         for(unsigned pass=0;pass<repeats;++pass) {
             for(const auto& cmd:commands) {
                 d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
-                d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                if(raygen) d.list->DispatchRays(&rays);
+                else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
                 if(temporal) d.uavBarrier();
             }
         }
@@ -427,7 +487,7 @@ int main(int argc,char** argv) {
         }
         readback->Unmap(0,nullptr);
         std::ofstream stats(std::string(argv[2])+".json");
-        stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(clustered?"DXR 2.0 clustered":"DXR 1.1 inline")<<"\", \"adapter\": \""<<d.adapterName
+        stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"spp\": "<<spp<<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
              <<", \"sequence_repeats\": "<<repeats<<", \"ranks\": ["<<ranks.str()<<"], \"prior_paths\": ["<<priors.str()<<"]"
              <<", \"history_reserved_bytes\": "<<uint64_t(capacity)*scene.width*scene.height*16
