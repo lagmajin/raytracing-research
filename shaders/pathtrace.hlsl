@@ -24,6 +24,10 @@ cbuffer Params : register(b0) {
     uint4 groups;
     uint4 temporal; // frame, active rank, historical path count, reserved
 };
+#ifdef RT_NO_STATS
+// Preserve transport options while making counter collection and wave reduction unreachable.
+#define control uint4(control.xy,control.z & ~6u,control.w)
+#endif
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
 #define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u|67108864u|0xf8000000u),control.w)
