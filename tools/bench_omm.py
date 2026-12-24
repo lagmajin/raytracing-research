@@ -15,7 +15,7 @@ def main():
     parser.add_argument("--level", type=int, choices=range(6), default=1)
     parser.add_argument("--tiles", type=int, choices=range(1, 17), default=1)
     parser.add_argument("--wrap", action="store_true")
-    parser.add_argument("--alpha-pattern", choices=("mixed", "checker", "opaque", "transparent"), default="mixed")
+    parser.add_argument("--alpha-pattern", choices=("mixed", "checker", "threshold", "opaque", "transparent"), default="mixed")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.trials < 3:

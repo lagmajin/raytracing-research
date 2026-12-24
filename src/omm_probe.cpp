@@ -250,13 +250,14 @@ int main(int argc, char** argv) {
                 alphaPattern=argv[++i];
                 if(alphaPattern=="mixed") textureAlpha={1.f,0.f,.25f,.85f};
                 else if(alphaPattern=="checker") textureAlpha={1.f,0.f,0.f,1.f};
+                else if(alphaPattern=="threshold") textureAlpha={.349f,.351f,.351f,.349f};
                 else if(alphaPattern=="opaque") textureAlpha={1.f,1.f,1.f,1.f};
                 else if(alphaPattern=="transparent") textureAlpha={0.f,0.f,0.f,0.f};
-                else throw std::runtime_error("Alpha pattern must be mixed, checker, opaque, or transparent");
+                else throw std::runtime_error("Alpha pattern must be mixed, checker, threshold, opaque, or transparent");
             } else throw std::runtime_error("Invalid OMM probe option");
         }
         if(argc>1 && !affine && !texture)
-            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm|--texture-anyhit] [--level 0..5] [--alpha-pattern mixed|checker|opaque|transparent] [--tiles 1..16] [--dense] [--bench]");
+            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm|--texture-anyhit] [--level 0..5] [--alpha-pattern mixed|checker|threshold|opaque|transparent] [--tiles 1..16] [--dense] [--bench]");
         if(dense && tiles>4) throw std::runtime_error("Dense mode supports up to 4x4 tiles");
         if(dense && bench) throw std::runtime_error("Dense validation and benchmarking are separate");
         ComPtr<IDXGIFactory6> factory;

@@ -167,10 +167,11 @@ build-agility/rt_omm_probe.exe --texture-anyhit
 |---|---:|---:|---:|---:|---:|
 | mixed | 8,192 | 87.5% | 0.017616 | 0.009424 | 3 |
 | checker | 9,216 | 85.94% | 0.017632 | 0.009424 | 3 |
+| threshold | 65,536 | 0% | 0.020656 | 0.010640 | 2 |
 | opaque | 0 | 100% | 0.017456 | 0.007248 | 2 |
 | transparent | 0 | 100% | 0.017488 | 0.006064 | 2 |
 
-全方式の hit mask は各試行で CPU 判定に一致した。全 opaque/transparent では OMM が候補を0にできる一方、AnyHit は全交差で起動する。GPU構築差を走査差で割った回収試算で、CPU bake、入力転送、PSO作成は含まない。2×2画像と固定レイ集合の予備測定であり、実シーン、より高周波の画像、異なるUV・レイ密度での一般化は未確認。再現例は `.venv/Scripts/python.exe tools/bench_omm.py --wrap --tiles 16 --level 5 --alpha-pattern checker --trials 7 --output docs/measurements/omm-anyhit-checker.json`。全試行値: [checker](measurements/omm-anyhit-checker.json)・[opaque](measurements/omm-anyhit-opaque.json)・[transparent](measurements/omm-anyhit-transparent.json)。
+全方式の hit mask は各試行で CPU 判定に一致した。threshold は cutoff 0.35 の ±0.001 を使い、5e-3 の保守幅により全セルが unknown で候補削減は0%。それでも AnyHit RTPSO より unknown OMM RayQuery の走査が短かったため、この時間差を候補削減の効果とは解釈できない。全 opaque/transparent では OMM が候補を0にできる一方、AnyHit は全交差で起動する。GPU構築差を走査差で割った回収試算で、CPU bake、入力転送、PSO作成は含まない。2×2画像と固定レイ集合の予備測定であり、実シーン、より高周波の画像、異なるUV・レイ密度での一般化は未確認。再現例は `.venv/Scripts/python.exe tools/bench_omm.py --wrap --tiles 16 --level 5 --alpha-pattern checker --trials 7 --output docs/measurements/omm-anyhit-checker.json`。全試行値: [checker](measurements/omm-anyhit-checker.json)・[threshold](measurements/omm-anyhit-threshold.json)・[opaque](measurements/omm-anyhit-opaque.json)・[transparent](measurements/omm-anyhit-transparent.json)。
 
 ### 分割レベルによる AnyHit 比較の変化
 
