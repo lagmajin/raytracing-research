@@ -136,6 +136,13 @@ if(WIN32)
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       set(NOSTATS_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.nostats")
+      set(RIS_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.ris")
+      add_custom_command(OUTPUT "${RIS_SHADER}"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_RIS=1 -Fo "${RIS_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      add_custom_command(OUTPUT "${RIS_SHADER}.nostats"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_RIS=1 -D RT_NO_STATS=1 -Fo "${RIS_SHADER}.nostats" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${NOSTATS_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -Fo "${NOSTATS_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
@@ -172,7 +179,7 @@ if(WIN32)
       add_custom_command(OUTPUT "${MIRROR_FILTER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${MIRROR_FILTER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mirror_filter.hlsl"
         DEPENDS shaders/mirror_filter.hlsl VERBATIM)
-      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSHADOW_SHADER}" ${formula_variants})
+      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

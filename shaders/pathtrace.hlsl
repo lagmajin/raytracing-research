@@ -320,6 +320,56 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             Quad q=quads[qi];
             float a=drawPath(rng,depth,1,sampleId,pixelKey), b=drawPath(rng,depth,2,sampleId,pixelKey);
             float3 lp=q.p+q.u*a+q.v*b, v=lp-p;
+#ifdef RT_RIS
+            // Independent weighted reservoir over area-light proposals.
+            // The target is the luminance of the unoccluded MIS contribution
+            // including the proposal correction. Visibility is evaluated once.
+            float risScale=1;
+            if(temporal.w>1) {
+                uint risRng=hash(rng^0x6a09e667u);
+                float sum=0,selectedWeight=0;
+                uint selectedQi=qi;
+                float selectedProbability=probability;
+                float3 selectedPoint=lp;
+                [loop] for(uint k=0;k<temporal.w;++k) {
+                    uint cq=qi;
+                    float cp=probability;
+                    float3 cpnt=lp;
+                    if(k!=0) {
+                        cq=selectEmitter(p,n,0xffffffffu,random(risRng),cp);
+                        Quad light=quads[cq];
+                        float u=random(risRng),v2=random(risRng);
+                        cpnt=light.p+light.u*u+light.v*v2;
+                    }
+                    Quad light=quads[cq];
+                    float3 deltaP=cpnt-p;
+                    float dist2=dot(deltaP,deltaP),weight=0;
+                    if(dist2>0 && cp>0) {
+                        float3 dir=deltaP*rsqrt(dist2);
+                        float cs=max(0.,dot(n,dir));
+                        float projected=max(0.,dot(cross(light.u,light.v),-dir));
+                        if(cs>0 && projected>0) {
+                            float pl=cp*dist2/projected;
+                            float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,dir);
+                            float3 tint=rough ? m.color*ggxWeight(m,n,d,dir) : m.color;
+                            float3 contribution=beta*tint*materials[light.material].color*
+                                DIRECT_TERM(pl,pdf,powerWeight(pl,pdf));
+                            weight=dot(contribution,float3(.2126,.7152,.0722));
+                            if(!isfinite(weight) || weight<0) weight=0;
+                        }
+                    }
+                    sum+=weight;
+                    if(weight>0 && random(risRng)*sum<weight) {
+                        selectedWeight=weight; selectedQi=cq;
+                        selectedProbability=cp; selectedPoint=cpnt;
+                    }
+                }
+                qi=selectedQi; probability=selectedProbability;
+                q=quads[qi]; lp=selectedPoint; v=lp-p;
+                if(selectedWeight>0) risScale=sum/(float(temporal.w)*selectedWeight);
+                else { v=0; risScale=0; }
+            }
+#endif
             float d2=dot(v,v);
             if(d2>0) {
                 float3 wi=v*rsqrt(d2);
@@ -391,7 +441,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_VOLUME
                                     c*=attenuation(so,sd/dist,dist-2e-5);
 #endif
+                                    #ifdef RT_RIS
+                                    result+=c*risScale;
+                                    #else
                                     result+=c;
+                                    #endif
                                 }
                             }
                         }
