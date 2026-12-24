@@ -1,0 +1,838 @@
+[
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "packet": {
+          "render_ms": 5.9773,
+          "wall_ms": 19.2547999904491
+        },
+        "scalar": {
+          "render_ms": 5.4354,
+          "wall_ms": 17.648000008193776
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 5.9775,
+          "wall_ms": 15.982799988705665
+        },
+        "scalar": {
+          "render_ms": 5.5171,
+          "wall_ms": 16.464099986478686
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 5.5876,
+          "wall_ms": 16.980000014882535
+        },
+        "packet": {
+          "render_ms": 6.0958,
+          "wall_ms": 16.29339999635704
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 1.6193,
+          "wall_ms": 13.683800003491342
+        },
+        "packet": {
+          "render_ms": 1.9554,
+          "wall_ms": 13.903800019761547
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 1.74,
+          "wall_ms": 15.088299987837672
+        },
+        "packet": {
+          "render_ms": 1.8858,
+          "wall_ms": 13.092300010612234
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 1.5829,
+          "wall_ms": 13.31380000920035
+        },
+        "scalar": {
+          "render_ms": 1.9488,
+          "wall_ms": 15.388100000564009
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 44.9812,
+          "wall_ms": 58.12660002266057
+        },
+        "packet": {
+          "render_ms": 41.0308,
+          "wall_ms": 52.47379999491386
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 41.1545,
+          "wall_ms": 59.66250001802109
+        },
+        "scalar": {
+          "render_ms": 45.4842,
+          "wall_ms": 56.09599998570047
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 45.9187,
+          "wall_ms": 56.975599989527836
+        },
+        "packet": {
+          "render_ms": 42.2622,
+          "wall_ms": 53.3061999885831
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "packet": {
+          "render_ms": 10.2418,
+          "wall_ms": 22.48479999252595
+        },
+        "scalar": {
+          "render_ms": 12.801,
+          "wall_ms": 23.84629999869503
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 12.3472,
+          "wall_ms": 21.720699995057657
+        },
+        "scalar": {
+          "render_ms": 11.4576,
+          "wall_ms": 21.597599989036098
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 10.2819,
+          "wall_ms": 19.975800008978695
+        },
+        "scalar": {
+          "render_ms": 13.968,
+          "wall_ms": 23.790600011125207
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 397.312,
+          "wall_ms": 409.08449998823926
+        },
+        "packet": {
+          "render_ms": 325.524,
+          "wall_ms": 337.3608000110835
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 325.411,
+          "wall_ms": 335.72910001385026
+        },
+        "scalar": {
+          "render_ms": 382.311,
+          "wall_ms": 392.563200002769
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 382.99,
+          "wall_ms": 393.5811999836005
+        },
+        "packet": {
+          "render_ms": 325.242,
+          "wall_ms": 336.14839997608215
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "packet": {
+          "render_ms": 97.5437,
+          "wall_ms": 109.97600000700913
+        },
+        "scalar": {
+          "render_ms": 126,
+          "wall_ms": 141.3697000243701
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 106.912,
+          "wall_ms": 116.95789999794215
+        },
+        "packet": {
+          "render_ms": 98.5007,
+          "wall_ms": 110.60159999760799
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 82.7354,
+          "wall_ms": 92.72719998261891
+        },
+        "scalar": {
+          "render_ms": 115.98,
+          "wall_ms": 126.78000002051704
+        }
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "spp": 1,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 5.5931,
+          "wall_ms": 16.18329997290857
+        },
+        "packet": {
+          "render_ms": 6.2489,
+          "wall_ms": 16.55550001305528
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 6.1341,
+          "wall_ms": 15.25160000892356
+        },
+        "scalar": {
+          "render_ms": 5.5024,
+          "wall_ms": 15.310599992517382
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 6.0689,
+          "wall_ms": 15.57909999974072
+        },
+        "packet": {
+          "render_ms": 6.3849,
+          "wall_ms": 15.62650001142174
+        }
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "spp": 1,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 1.5227,
+          "wall_ms": 12.356100021861494
+        },
+        "packet": {
+          "render_ms": 1.5896,
+          "wall_ms": 11.557799996808171
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 1.5201,
+          "wall_ms": 10.558999987551942
+        },
+        "packet": {
+          "render_ms": 1.5876,
+          "wall_ms": 10.695900011342019
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 1.4506,
+          "wall_ms": 10.757400013972074
+        },
+        "packet": {
+          "render_ms": 1.6883,
+          "wall_ms": 12.531999993370846
+        }
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "spp": 8,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 51.3172,
+          "wall_ms": 64.44940000073984
+        },
+        "packet": {
+          "render_ms": 40.8781,
+          "wall_ms": 53.649599984055385
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 41.7513,
+          "wall_ms": 54.60770000354387
+        },
+        "scalar": {
+          "render_ms": 46.3666,
+          "wall_ms": 60.65240001771599
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 52.6613,
+          "wall_ms": 68.31309999688528
+        },
+        "packet": {
+          "render_ms": 44.6943,
+          "wall_ms": 62.9336999845691
+        }
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "spp": 8,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 14.5956,
+          "wall_ms": 32.056700001703575
+        },
+        "packet": {
+          "render_ms": 16.9439,
+          "wall_ms": 34.35719999833964
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 13.4621,
+          "wall_ms": 27.503799996338785
+        },
+        "scalar": {
+          "render_ms": 14.7406,
+          "wall_ms": 29.250199993839487
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 19.051,
+          "wall_ms": 36.6945999849122
+        },
+        "packet": {
+          "render_ms": 16.5213,
+          "wall_ms": 30.67090001422912
+        }
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "spp": 64,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 502.204,
+          "wall_ms": 519.8353000159841
+        },
+        "packet": {
+          "render_ms": 354.191,
+          "wall_ms": 373.0038999929093
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 327.978,
+          "wall_ms": 338.8435000088066
+        },
+        "scalar": {
+          "render_ms": 411.011,
+          "wall_ms": 421.2324999971315
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 385.681,
+          "wall_ms": 395.7761999918148
+        },
+        "packet": {
+          "render_ms": 332.55,
+          "wall_ms": 341.93929997854866
+        }
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "spp": 64,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 107.945,
+          "wall_ms": 119.33570000110194
+        },
+        "packet": {
+          "render_ms": 87.4229,
+          "wall_ms": 98.28700000070967
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 118.129,
+          "wall_ms": 127.71000000066124
+        },
+        "packet": {
+          "render_ms": 89.4082,
+          "wall_ms": 99.69339999952354
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 94.0837,
+          "wall_ms": 104.69629999715835
+        },
+        "scalar": {
+          "render_ms": 106.051,
+          "wall_ms": 116.15350001375191
+        }
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 6.4877,
+          "wall_ms": 18.91539999633096
+        },
+        "packet": {
+          "render_ms": 6.7439,
+          "wall_ms": 17.55560000310652
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 6.7693,
+          "wall_ms": 16.4445000118576
+        },
+        "scalar": {
+          "render_ms": 6.9883,
+          "wall_ms": 17.193300009239465
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 8.6737,
+          "wall_ms": 18.550100008724257
+        },
+        "scalar": {
+          "render_ms": 6.4538,
+          "wall_ms": 16.338000015821308
+        }
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "packet": {
+          "render_ms": 1.7982,
+          "wall_ms": 13.147099991329014
+        },
+        "scalar": {
+          "render_ms": 1.8996,
+          "wall_ms": 14.12560002063401
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 1.9892,
+          "wall_ms": 13.023000006796792
+        },
+        "packet": {
+          "render_ms": 1.8286,
+          "wall_ms": 14.660799992270768
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 2.1426,
+          "wall_ms": 12.704900000244379
+        },
+        "packet": {
+          "render_ms": 2.0726,
+          "wall_ms": 13.351700006751344
+        }
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "packet": {
+          "render_ms": 49.7995,
+          "wall_ms": 63.487400009762496
+        },
+        "scalar": {
+          "render_ms": 51.4932,
+          "wall_ms": 65.62050001230091
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 54.6021,
+          "wall_ms": 66.03200000245124
+        },
+        "packet": {
+          "render_ms": 50.2584,
+          "wall_ms": 60.20010000793263
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 49.23,
+          "wall_ms": 59.27579998387955
+        },
+        "scalar": {
+          "render_ms": 52.3906,
+          "wall_ms": 62.71600001491606
+        }
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "packet": {
+          "render_ms": 13.1015,
+          "wall_ms": 23.515000008046627
+        },
+        "scalar": {
+          "render_ms": 15.9147,
+          "wall_ms": 26.631100015947595
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 13.4299,
+          "wall_ms": 23.008399992249906
+        },
+        "packet": {
+          "render_ms": 12.6606,
+          "wall_ms": 21.886700007598847
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 15.362,
+          "wall_ms": 25.59599999221973
+        },
+        "scalar": {
+          "render_ms": 13.9358,
+          "wall_ms": 23.600899992743507
+        }
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "workers": 1,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 420.524,
+          "wall_ms": 431.4060999895446
+        },
+        "packet": {
+          "render_ms": 395.951,
+          "wall_ms": 407.3233999952208
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 425.329,
+          "wall_ms": 435.05340002593584
+        },
+        "packet": {
+          "render_ms": 394.128,
+          "wall_ms": 404.37040000688285
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 391.775,
+          "wall_ms": 402.41000000969507
+        },
+        "scalar": {
+          "render_ms": 437.546,
+          "wall_ms": 448.8102000032086
+        }
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "workers": 4,
+    "mode": "full",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 131.271,
+          "wall_ms": 145.08829999249429
+        },
+        "packet": {
+          "render_ms": 115.778,
+          "wall_ms": 143.24589999159798
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 115.633,
+          "wall_ms": 126.36890000430867
+        },
+        "packet": {
+          "render_ms": 110.701,
+          "wall_ms": 121.63710000459105
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 115.163,
+          "wall_ms": 125.97380002262071
+        },
+        "scalar": {
+          "render_ms": 148.167,
+          "wall_ms": 158.9770000136923
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "workers": 1,
+    "mode": "select",
+    "rounds": [
+      {
+        "packet": {
+          "render_ms": 38.3004,
+          "wall_ms": 63.75830000615679
+        },
+        "scalar": {
+          "render_ms": 39.0196,
+          "wall_ms": 50.962100009201095
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 45.4813,
+          "wall_ms": 54.92490000324324
+        },
+        "packet": {
+          "render_ms": 38.4648,
+          "wall_ms": 48.33119999966584
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 38.3437,
+          "wall_ms": 48.444699990795925
+        },
+        "scalar": {
+          "render_ms": 40.3239,
+          "wall_ms": 49.88860001321882
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "workers": 1,
+    "mode": "first",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 41.0648,
+          "wall_ms": 52.09039998590015
+        },
+        "packet": {
+          "render_ms": 39.674,
+          "wall_ms": 50.468399975216016
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 41.3574,
+          "wall_ms": 51.4608999947086
+        },
+        "packet": {
+          "render_ms": 38.9707,
+          "wall_ms": 49.070100008975714
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 41.8151,
+          "wall_ms": 51.3861000072211
+        },
+        "packet": {
+          "render_ms": 39.1496,
+          "wall_ms": 51.93640000652522
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "workers": 1,
+    "mode": "select",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 314.047,
+          "wall_ms": 324.7613999992609
+        },
+        "packet": {
+          "render_ms": 309.224,
+          "wall_ms": 319.713499979116
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 331.724,
+          "wall_ms": 341.19199999258853
+        },
+        "scalar": {
+          "render_ms": 321.185,
+          "wall_ms": 331.40239998465404
+        }
+      },
+      {
+        "packet": {
+          "render_ms": 308.289,
+          "wall_ms": 318.7049999833107
+        },
+        "scalar": {
+          "render_ms": 317.475,
+          "wall_ms": 327.649900020333
+        }
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "workers": 1,
+    "mode": "first",
+    "rounds": [
+      {
+        "scalar": {
+          "render_ms": 344.566,
+          "wall_ms": 355.66790000302717
+        },
+        "packet": {
+          "render_ms": 314.582,
+          "wall_ms": 326.59950002562255
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 339.183,
+          "wall_ms": 350.15329997986555
+        },
+        "packet": {
+          "render_ms": 314.069,
+          "wall_ms": 324.1060000145808
+        }
+      },
+      {
+        "scalar": {
+          "render_ms": 350.87,
+          "wall_ms": 361.24040000140667
+        },
+        "packet": {
+          "render_ms": 330.117,
+          "wall_ms": 340.98410001024604
+        }
+      }
+    ]
+  }
+]

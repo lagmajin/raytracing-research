@@ -228,7 +228,7 @@ void Scene::load(const std::string& path) {
     embree.reset();
 #endif
     std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
-    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
+    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     std::unordered_map<std::string,int> names;
     std::string line; int lineNo=0; bool camera=false, size=false;
     while(std::getline(f,line)) {
@@ -331,8 +331,24 @@ void Scene::packSpheres() {
             }
         }
     };
-    if(compact) pack(compactNodes);
+    if(!tiledNodes.empty()) pack(tiledNodes);
+    else if(compact) pack(compactNodes);
     else pack(packed);
+}
+void Scene::makeTiledNodes() {
+    tiledNodes.clear();
+    tiledNodes.resize(compactNodes.size());
+    for(size_t i=0;i<compactNodes.size();i++) {
+        auto& dst=tiledNodes[i]; const auto& src=compactNodes[i];
+        dst.count=src.count;
+        for(int j=0;j<src.count;j++) {
+            dst.child[j]=src.child[j];
+            for(int a=0;a<3;a++) {
+                dst.block[j/4].lo[a][j%4]=src.lo[a][j];
+                dst.block[j/4].hi[a][j%4]=src.hi[a][j];
+            }
+        }
+    }
 }
 void Scene::build() {
 #ifdef RT_WITH_EMBREE
@@ -354,7 +370,7 @@ void Scene::build() {
         }
     }
     packetByFirst.clear(); sphereBlocks.clear();
-    nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
     prepareLights();
     if(!order.empty()) {
         buildNode(0,int(order.size()));
@@ -388,6 +404,10 @@ void Scene::build() {
                     }
                 }
                 std::vector<Node8>().swap(packed);
+                if(tileBvh) {
+                    makeTiledNodes();
+                    std::vector<Small8>().swap(compactNodes);
+                }
             }
             if(sphereMode && avx) packSpheres();
         }
@@ -396,13 +416,16 @@ void Scene::build() {
 void Scene::prepareLights() {
     emitterCdf.clear();
     lightTree.clear(); leafPosition.clear();
-    lightInfo.clear(); lightPowers.clear(); lightCdf.clear(); lightIndices.assign(primitives.size(),-1);
+    lightInfo.clear(); lightGeometry.clear(); lightPowers.clear(); lightCdf.clear(); lightIndices.assign(primitives.size(),-1);
+    if(cacheLightGeometry) lightGeometry.reserve(lights.size());
     double totalPower=0;
     for(size_t i=0;i<lights.size();++i) {
         int id=lights[i]; const auto& p=primitives.at(id);
         Vec c=materials.at(p.material).color;
         double power=p.area()*(0.2126*c.x+0.7152*c.y+0.0722*c.z);
-        lightInfo.push_back({p.center(),unit(cross(p.u,p.v)),power});
+        Vec areaVector=cross(p.u,p.v);
+        lightInfo.push_back({p.center(),unit(areaVector),power});
+        if(cacheLightGeometry) lightGeometry.push_back({areaVector,p.area()});
         lightIndices[id]=int(i); totalPower+=power;
     }
     double cumulative=0;
@@ -558,12 +581,12 @@ int Scene::pack8(int root) {
     return index;
 }
 
-template<class T> static unsigned scalar8(const Packed8<T>& n,const Ray& r,double limit,double* entry) {
+template<class T> static unsigned scalar8(const T& n,const Ray& r,double limit,double* entry) {
     unsigned mask=0;
     for(int j=0;j<n.count;j++) {
         double nearT=r.lo,farT=std::min(limit,r.hi);
         for(int a=0;a<3;a++) {
-            double lo=n.lo[a][j],hi=n.hi[a][j];
+            double lo=*boundLo(n,a,j),hi=*boundHi(n,a,j);
             if(r.d[a]==0) {
                 if(r.o[a]<lo || r.o[a]>hi) { farT=-INFINITY; break; }
             } else {
@@ -654,7 +677,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                 for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
             } else { stack[count++]=node.right; stack[count++]=node.left; }
         }
-    } else if(!packed.empty() || !compactNodes.empty()) {
+    } else if(!packed.empty() || !compactNodes.empty() || !tiledNodes.empty()) {
         auto traverse=[&](const auto& tree) {
             // At most ceil(56/3) levels, each contributes at most seven siblings.
             struct Work { int id; double t; };
@@ -664,7 +687,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
             const bool vectorize=avx && ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0;
             Vec inv{};
             bool useInv=false;
-            if constexpr(std::is_same_v<std::decay_t<decltype(tree[0])>,Small8>) {
+            if constexpr(!std::is_same_v<std::decay_t<decltype(tree[0])>,Node8>) {
                 if(reciprocal && vectorize && ray.lo>=1e-100 && ray.lo<=1e100) {
                     useInv=true;
                     for(int a=0;a<3;a++)
@@ -675,7 +698,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
             }
             while(size) {
                 auto w=todo[--size];
-                if((nearFirst || adaptive) && w.t>h.t) continue;
+                if((nearFirst || adaptive || nearestOnly) && w.t>h.t) continue;
                 if(w.id<0) {
                     int ref=~w.id;
                     int first=inlineLeaves ? ref>>2 : nodes[ref].begin;
@@ -688,13 +711,17 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                         double distances[4];
                         ++stats.spherePackets;
                         stats.sphereLanes+=count;
+                        unsigned fallback=0;
                         unsigned hits=sphereMask(sphereBlocks[packetByFirst[first]],ray,h.t,
-                                                 sphereMode==1,distances)&((1u<<count)-1);
-                        if(sphereMode==2) stats.primitiveTests+=count;
+                                                 sphereMode==1 || sphereMode==4,sphereGuardThreshold,distances,
+                                                 sphereMode==3 || sphereMode==4 ? &fallback : nullptr)&((1u<<count)-1);
+                        fallback&=(1u<<count)-1;
+                        if(sphereMode>=2) stats.primitiveTests+=count;
                         for(int j=0;j<count && hits;j++,hits>>=1) if(hits&1) {
                             ++stats.sphereCandidates;
                             int id=order[first+j];
-                            if(sphereMode==1) {
+                            if(sphereMode==1 || sphereMode==4 || (fallback&(1u<<j))) {
+                                if(fallback&(1u<<j)) ++stats.sphereFallbacks;
                                 if(test(id) && any) return true;
                             } else if(distances[j]<=h.t) {
                                 const auto& pr=primitives[id];
@@ -710,7 +737,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                 stats.boxTests+=n.count;
                 double entry[8];
                 unsigned mask;
-                if constexpr(std::is_same_v<std::decay_t<decltype(tree[0])>,Small8>) {
+                if constexpr(!std::is_same_v<std::decay_t<decltype(tree[0])>,Node8>) {
                     if(useInv) mask=mask8Inv(n,ray,inv,h.t,entry);
                     else mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
                 } else mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
@@ -724,9 +751,15 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                     }
                     todo[pos]={n.child[j],entry[j]};
                 }
+                if(nearestOnly && !any && size>start+1) {
+                    int nearest=start;
+                    for(int k=start+1;k<size;k++) if(todo[k].t<todo[nearest].t) nearest=k;
+                    std::swap(todo[nearest],todo[size-1]);
+                }
             }
             return h.primitive>=0;
         };
+        if(tileBvh && !tiledNodes.empty()) return traverse(tiledNodes);
         return compactNodes.empty() ? traverse(packed) : traverse(compactNodes);
     } else if(wide && !nodes.empty()) {
         // Collapse two levels on traversal. No separate packed tree.
@@ -1044,6 +1077,16 @@ uint32_t Rng::next() {
     uint32_t x=uint32_t(((old>>18u)^old)>>27u), rot=uint32_t(old>>59u);
     return (x>>rot)|(x<<((-rot)&31));
 }
+CameraFrame makeCameraFrame(const Scene& s) {
+    Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
+    double scale=std::tan(s.fov*pi/360.0);
+    return {s.eye,f,right,up,scale,s.width,s.height};
+}
+Ray cameraRay(const CameraFrame& frame,double x,double y) {
+    double dx=(2*x/frame.width-1)*frame.scale;
+    double dy=(1-2*y/frame.height)*frame.scale*frame.height/frame.width;
+    return {frame.eye,unit(frame.forward+frame.right*dx+frame.up*dy)};
+}
 Ray cameraRay(const Scene& s,double x,double y) {
     Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
     double scale=std::tan(s.fov*pi/360.0);
@@ -1119,7 +1162,14 @@ bool ShadowHistory::lookup(const Ray& r,const Entry& old) const {
     return separate;
 }
 
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng) {
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission) {
+    if(opt.depthSnapshots && (s.medium.enabled || opt.terminalNee || opt.prefixDepth))
+        throw std::invalid_argument("depth snapshots require surface transport without terminal NEE or prefix sampling");
+    int snapshotDepth=0;
+    if(emission) *emission={};
+#ifdef RT_REPLAY
+    if(pass==SkipTrace) return traces.read();
+#endif
     if(opt.shadowRoulette>0 && !shadowRng)
         throw std::invalid_argument("shadow roulette requires a separate random stream");
     if(opt.probe) *opt.probe=DirectionProbe{};
@@ -1139,7 +1189,8 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(!opt.pathSobol || depth>4 || (depth-1)*7+slot>=opt.sobolSlots) return independent;
         auto dim=7*(depth-1)+slot;
         auto bits=opt.digitShift ? camera2d::pathShift(opt.sampleId,dim,opt.scramble)
-                                 : camera2d::pathSobol(opt.sampleId,dim,opt.scramble);
+                  : opt.sobolCache ? opt.sobolCache->get(opt.sampleId,dim,opt.scramble)
+                  : camera2d::pathSobol(opt.sampleId,dim,opt.scramble);
         return (bits+.5)/8388608.;
     };
     auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr) {
@@ -1154,16 +1205,26 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         } else lp=light.p+light.u*rng.uniform()+light.v*rng.uniform();
         Vec delta=lp-p; double d2=dot(delta,delta);
         if(d2==0) return;
-        Vec wi=delta/std::sqrt(d2), areaVector=cross(light.u,light.v);
+        Vec wi=delta/std::sqrt(d2), areaVector;
         double cs=phase ? 1 : std::max(0.0,dot(n,wi));
         bool reduced=s.fold && light.shape==Shape::Quad;
-        double cl=reduced ? dot(areaVector,-wi) : dot(unit(areaVector),-wi);
+        const LightGeometry* cachedGeometry=nullptr;
+        double cl;
+        if(s.cacheLightGeometry) {
+            int lightIndex=s.lightIndices[id];
+            cachedGeometry=&s.lightGeometry[lightIndex];
+            areaVector=cachedGeometry->areaVector;
+            cl=reduced ? dot(areaVector,-wi) : dot(s.lightInfo[lightIndex].normal,-wi);
+        } else {
+            areaVector=cross(light.u,light.v);
+            cl=reduced ? dot(areaVector,-wi) : dot(unit(areaVector),-wi);
+        }
         bool contributes=cs>0 && cl>0;
         if(!contributes && !opt.eagerShadows) { ++stats.shadowSkipped; return; }
         double pl=0, w=0, survival=1, combined=0;
         Vec factor{};
         if(contributes) {
-            double area=reduced ? 1 : light.area();
+            double area=reduced ? 1 : cachedGeometry ? cachedGeometry->area : light.area();
             pl=opt.lightSampling==LightSampling::Uniform ? d2/(double(s.lights.size())*area*cl)
                                                         : selectionPdf*d2/(area*cl);
             double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) :
@@ -1303,6 +1364,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
         if(m.kind==Kind::Light) {
             if(dot(h.n,-ray.d)>0) {
+                if(emission && depth==1) *emission=m.color;
                 double w=1;
                 if(!previousDelta && opt.nee)
                     w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN));
@@ -1311,6 +1373,10 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                 if(opt.probe && depth==2) opt.probe->direct=result;
             }
             break;
+        }
+        if(opt.depthSnapshots) {
+            opt.depthSnapshots[depth]=result;
+            snapshotDepth=depth;
         }
         if(depth==opt.maxDepth) break;
         bool front=dot(ray.d,h.n)<0;
@@ -1362,6 +1428,11 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(!survive(depth,h.p)) break;
         ray={offset(h.p,h.n,wi),wi}; ++stats.bounce;
     }
+    if(opt.depthSnapshots)
+        for(int d=snapshotDepth+1;d<=opt.maxDepth;++d) opt.depthSnapshots[d]=result;
+#ifdef RT_REPLAY
+    if(pass==Capture) traces.record(result);
+#endif
     return result;
 }
 void writePfm(const std::string& path,int width,int height,const std::vector<Vec>& pixels) {

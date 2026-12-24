@@ -279,3 +279,17 @@ python tools/bench_reinvest.py --ablation
 ~~~
 
 生データを再集計する場合は python tools/check_embree_pairs.py、比較ページを生成する場合は python tools/view_embree.py を実行する。後者は標準ライブラリだけで out/embree/report.html を作る。再実験データは out/embree/ 以下、リポジトリに残した記録は docs/measurements/embree/ 以下に分けた。
+
+
+### MSVC 19.51 でのフレーム追試
+
+同じ `tools/bench_embree_frame.py` を Visual Studio 2026 Release、MSVC 19.51.36246、Core i5-13600KF、単一ワーカーで実行。各シーン64²、8 spp、深度6、8 seed、resident 7回。一次8本 coherent、影8本 incoherent、間接単発。再交差あり構成は全32画像で独自BVH8とPFM完全一致。独自版比は seed ごとの時間比中央値。区間はseed比のブートストラップ95%区間で、母集団保証ではない。[行データ](measurements/embree/frame-msvc)、[既存Clang測定](measurements/embree/frame)。
+
+|シーン|BVH8 ms|再交差あり ms|速度比 [95%区間]|勝ちseed|影充填率|
+|---|---:|---:|---:|---:|---:|
+|36灯|31.83|33.15|1.017 [0.900,1.105]|4/8|80%|
+|layers|77.34|64.08|1.160 [1.086,1.261]|8/8|81%|
+|grid|52.83|47.46|1.094 [0.990,1.162]|6/8|86%|
+|mesh|50.48|47.09|1.024 [0.874,1.065]|5/8|85%|
+
+36灯とmeshでは区間が1をまたぎ、layersでは8/8 seedで速かった。Clangの前測定と方向は近いが、速度量には差がある。再交差を外した方式はseedごとに差が残り、最大差はlayersで0.0329。したがってCPUパケット化の一般的な置換ではなく、再交差を含む統合候補として限定的に有望。Embreeの単精度交差境界を任意入力で保証するものではない。

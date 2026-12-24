@@ -1,0 +1,698 @@
+[
+ {
+  "scene": "many_lights",
+  "spp": 4,
+  "seed": 701,
+  "guided": false,
+  "emission_process_ms": 43.60020000603981,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 7.047,
+   "filter_ms": 5.3029,
+   "first_ms": 7.6888,
+   "peak_working_set_bytes": 23457792,
+   "resident_ms": [
+    6.3253,
+    5.4323,
+    6.7308
+   ]
+  },
+  "quality": {
+   "mse": 0.03428609369610857,
+   "corrected_mse": 0.03414568996327557,
+   "edge_corrected_mse": 0.33652834509800955,
+   "bias_rgb": [
+    -0.0010004047345734805,
+    -0.0006027945044252225,
+    0.00046639693191250544
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 4,
+  "seed": 701,
+  "guided": true,
+  "emission_process_ms": 43.60020000603981,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 4.8063,
+   "filter_ms": 26.6146,
+   "first_ms": 26.1431,
+   "peak_working_set_bytes": 44064768,
+   "resident_ms": [
+    21.9053,
+    16.2932,
+    15.7048
+   ]
+  },
+  "quality": {
+   "mse": 0.03418859751262131,
+   "corrected_mse": 0.03404819377978833,
+   "edge_corrected_mse": 0.33632488987532666,
+   "bias_rgb": [
+    -0.0002916159779338132,
+    -0.0001465880649860066,
+    -0.0003056643337291448
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 4,
+  "seed": 719,
+  "guided": true,
+  "emission_process_ms": 61.15759999374859,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 6.3164,
+   "filter_ms": 16.2759,
+   "first_ms": 16.543,
+   "peak_working_set_bytes": 44081152,
+   "resident_ms": [
+    15.3126,
+    15.462,
+    15.7349
+   ]
+  },
+  "quality": {
+   "mse": 0.034973399353596175,
+   "corrected_mse": 0.03483299562076318,
+   "edge_corrected_mse": 0.344608690479779,
+   "bias_rgb": [
+    0.002703124492254266,
+    0.0023250981739886168,
+    0.001298864466448191
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 4,
+  "seed": 719,
+  "guided": false,
+  "emission_process_ms": 61.15759999374859,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 7.507,
+   "filter_ms": 3.3637,
+   "first_ms": 7.6932,
+   "peak_working_set_bytes": 23425024,
+   "resident_ms": [
+    6.7994,
+    5.018,
+    5.1624
+   ]
+  },
+  "quality": {
+   "mse": 0.03507570019466994,
+   "corrected_mse": 0.034935296461836955,
+   "edge_corrected_mse": 0.34497634048193365,
+   "bias_rgb": [
+    0.0021245251784397018,
+    0.0019197760669220638,
+    0.0020056790349863886
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 4,
+  "seed": 733,
+  "guided": true,
+  "emission_process_ms": 43.4125000028871,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 8.7826,
+   "filter_ms": 14.5494,
+   "first_ms": 18.3065,
+   "peak_working_set_bytes": 44130304,
+   "resident_ms": [
+    13.7199,
+    15.8287,
+    15.0355
+   ]
+  },
+  "quality": {
+   "mse": 0.032027742547070005,
+   "corrected_mse": 0.03188733881423702,
+   "edge_corrected_mse": 0.3152792323795092,
+   "bias_rgb": [
+    -0.001141673990452456,
+    -0.0009924101369847794,
+    -0.0017399862924096865
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 4,
+  "seed": 733,
+  "guided": false,
+  "emission_process_ms": 43.4125000028871,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 6.8621,
+   "filter_ms": 4.2206,
+   "first_ms": 9.2847,
+   "peak_working_set_bytes": 23437312,
+   "resident_ms": [
+    5.8982,
+    6.5913,
+    7.1138
+   ]
+  },
+  "quality": {
+   "mse": 0.03211785683559217,
+   "corrected_mse": 0.031977453102759186,
+   "edge_corrected_mse": 0.31550686639583053,
+   "bias_rgb": [
+    -0.002151322392320801,
+    -0.0014900938800161859,
+    -0.0011349804021719004
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 4,
+  "seed": 751,
+  "guided": false,
+  "emission_process_ms": 58.01780000911094,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 7.6482,
+   "filter_ms": 4.7606,
+   "first_ms": 8.7801,
+   "peak_working_set_bytes": 23437312,
+   "resident_ms": [
+    5.3866,
+    5.4974,
+    6.8144
+   ]
+  },
+  "quality": {
+   "mse": 0.032003328735885885,
+   "corrected_mse": 0.0318629250030529,
+   "edge_corrected_mse": 0.31477637344572384,
+   "bias_rgb": [
+    0.0015231179881311982,
+    0.0013811345785016138,
+    0.001273070616978977
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 4,
+  "seed": 751,
+  "guided": true,
+  "emission_process_ms": 58.01780000911094,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 6.6499,
+   "filter_ms": 18.8306,
+   "first_ms": 21.8233,
+   "peak_working_set_bytes": 44081152,
+   "resident_ms": [
+    18.0367,
+    16.2657,
+    15.0459
+   ]
+  },
+  "quality": {
+   "mse": 0.03190538548286192,
+   "corrected_mse": 0.03176498175002893,
+   "edge_corrected_mse": 0.31448306751916455,
+   "bias_rgb": [
+    0.0021412414188652085,
+    0.0017687556963058258,
+    0.0007101368346203757
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 16,
+  "seed": 701,
+  "guided": true,
+  "emission_process_ms": 116.8926999962423,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 7.2565,
+   "filter_ms": 14.8545,
+   "first_ms": 20.6921,
+   "peak_working_set_bytes": 44093440,
+   "resident_ms": [
+    15.699,
+    16.369,
+    16.7897
+   ]
+  },
+  "quality": {
+   "mse": 0.002960414886279298,
+   "corrected_mse": 0.0028200111534463107,
+   "edge_corrected_mse": 0.027082080844021042,
+   "bias_rgb": [
+    -0.00024377176426744127,
+    6.509986534620376e-05,
+    -0.0002989019081665392
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 16,
+  "seed": 701,
+  "guided": false,
+  "emission_process_ms": 116.8926999962423,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 4.9661,
+   "filter_ms": 3.8275,
+   "first_ms": 9.2394,
+   "peak_working_set_bytes": 23486464,
+   "resident_ms": [
+    6.3457,
+    7.3275,
+    6.0018
+   ]
+  },
+  "quality": {
+   "mse": 0.003011347075826527,
+   "corrected_mse": 0.0028709433429935406,
+   "edge_corrected_mse": 0.027229913906084695,
+   "bias_rgb": [
+    -5.0282329961294016e-05,
+    8.698568680747097e-05,
+    0.00015936869016890012
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 16,
+  "seed": 719,
+  "guided": false,
+  "emission_process_ms": 139.12770000752062,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 7.068,
+   "filter_ms": 5.1667,
+   "first_ms": 8.0511,
+   "peak_working_set_bytes": 23400448,
+   "resident_ms": [
+    5.7735,
+    6.8829,
+    5.2906
+   ]
+  },
+  "quality": {
+   "mse": 0.0033859105955780107,
+   "corrected_mse": 0.0032455068627450234,
+   "edge_corrected_mse": 0.03109177409008739,
+   "bias_rgb": [
+    0.000626293172359265,
+    0.000470116820266317,
+    0.0005465576677789109
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 16,
+  "seed": 719,
+  "guided": true,
+  "emission_process_ms": 139.12770000752062,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 5.9019,
+   "filter_ms": 17.2585,
+   "first_ms": 17.4445,
+   "peak_working_set_bytes": 44138496,
+   "resident_ms": [
+    16.7555,
+    16.3986,
+    16.3543
+   ]
+  },
+  "quality": {
+   "mse": 0.003330539650033861,
+   "corrected_mse": 0.0031901359172008727,
+   "edge_corrected_mse": 0.030881066481860755,
+   "bias_rgb": [
+    0.0003784396465636433,
+    0.00046262138329946874,
+    7.705341588686715e-05
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 16,
+  "seed": 733,
+  "guided": false,
+  "emission_process_ms": 113.62119999830611,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 11.195,
+   "filter_ms": 3.3816,
+   "first_ms": 9.042,
+   "peak_working_set_bytes": 23486464,
+   "resident_ms": [
+    6.3834,
+    8.2849,
+    7.0764
+   ]
+  },
+  "quality": {
+   "mse": 0.0027818936175807002,
+   "corrected_mse": 0.0026414898847477125,
+   "edge_corrected_mse": 0.025146876490862616,
+   "bias_rgb": [
+    0.001061482301836686,
+    0.0009980610365472318,
+    0.0008616336886605668
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 16,
+  "seed": 733,
+  "guided": true,
+  "emission_process_ms": 113.62119999830611,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 6.9597,
+   "filter_ms": 22.4564,
+   "first_ms": 19.9498,
+   "peak_working_set_bytes": 44093440,
+   "resident_ms": [
+    15.1602,
+    15.8017,
+    15.1602
+   ]
+  },
+  "quality": {
+   "mse": 0.0027264952766769437,
+   "corrected_mse": 0.002586091543843956,
+   "edge_corrected_mse": 0.024930791773859522,
+   "bias_rgb": [
+    0.000876468470209535,
+    0.0010175968948731113,
+    0.0004430844552062805
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 16,
+  "seed": 751,
+  "guided": true,
+  "emission_process_ms": 126.00849999580532,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 9.1803,
+   "filter_ms": 18.5291,
+   "first_ms": 18.4039,
+   "peak_working_set_bytes": 44048384,
+   "resident_ms": [
+    16.3539,
+    15.3128,
+    15.1763
+   ]
+  },
+  "quality": {
+   "mse": 0.0028784050269556392,
+   "corrected_mse": 0.0027380012941226515,
+   "edge_corrected_mse": 0.026491355685450194,
+   "bias_rgb": [
+    0.0002668278349069889,
+    0.0004954639001230282,
+    2.3578028850029797e-06
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 16,
+  "seed": 751,
+  "guided": false,
+  "emission_process_ms": 126.00849999580532,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 8.6707,
+   "filter_ms": 6.4155,
+   "first_ms": 10.7049,
+   "peak_working_set_bytes": 23412736,
+   "resident_ms": [
+    6.2103,
+    6.7855,
+    6.8888
+   ]
+  },
+  "quality": {
+   "mse": 0.002925552986379056,
+   "corrected_mse": 0.002785149253546068,
+   "edge_corrected_mse": 0.026649593999783,
+   "bias_rgb": [
+    0.0004125921761432872,
+    0.0004330628431603126,
+    0.0004155815012190664
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 64,
+  "seed": 701,
+  "guided": true,
+  "emission_process_ms": 368.2390000030864,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 5.2777,
+   "filter_ms": 17.171,
+   "first_ms": 15.7998,
+   "peak_working_set_bytes": 44101632,
+   "resident_ms": [
+    14.927,
+    16.424,
+    16.1411
+   ]
+  },
+  "quality": {
+   "mse": 0.0004448221558112114,
+   "corrected_mse": 0.0003044184229782237,
+   "edge_corrected_mse": 0.002699619103057688,
+   "bias_rgb": [
+    -0.0004383446259795066,
+    -0.00022083226819092733,
+    -0.000382732330645591
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 64,
+  "seed": 701,
+  "guided": false,
+  "emission_process_ms": 368.2390000030864,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 5.4449,
+   "filter_ms": 4.4987,
+   "first_ms": 8.5821,
+   "peak_working_set_bytes": 23388160,
+   "resident_ms": [
+    6.1783,
+    6.8557,
+    6.3361
+   ]
+  },
+  "quality": {
+   "mse": 0.00046100613830760536,
+   "corrected_mse": 0.0003206024054746177,
+   "edge_corrected_mse": 0.002781221968886558,
+   "bias_rgb": [
+    -0.00025624665938785607,
+    -5.184202698235702e-06,
+    -0.00013983404482591276
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 64,
+  "seed": 719,
+  "guided": true,
+  "emission_process_ms": 365.6596999790054,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 8.9084,
+   "filter_ms": 22.6614,
+   "first_ms": 17.4258,
+   "peak_working_set_bytes": 44183552,
+   "resident_ms": [
+    15.7841,
+    14.9833,
+    15.5
+   ]
+  },
+  "quality": {
+   "mse": 0.0004271160850043588,
+   "corrected_mse": 0.00028671235217137117,
+   "edge_corrected_mse": 0.0025200038421347108,
+   "bias_rgb": [
+    -0.0004210945977676465,
+    -0.00023303263283969188,
+    -0.0003738377187975494
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 64,
+  "seed": 719,
+  "guided": false,
+  "emission_process_ms": 365.6596999790054,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 8.1165,
+   "filter_ms": 6.7035,
+   "first_ms": 10.4672,
+   "peak_working_set_bytes": 23412736,
+   "resident_ms": [
+    5.6571,
+    7.6451,
+    6.9001
+   ]
+  },
+  "quality": {
+   "mse": 0.0004434749760758633,
+   "corrected_mse": 0.00030307124324287574,
+   "edge_corrected_mse": 0.0026096075884993897,
+   "bias_rgb": [
+    -0.0002184526019863364,
+    -8.42788787934026e-06,
+    -0.00010293213204167564
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 64,
+  "seed": 733,
+  "guided": false,
+  "emission_process_ms": 392.41000000038184,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 6.4643,
+   "filter_ms": 6.6994,
+   "first_ms": 9.0189,
+   "peak_working_set_bytes": 23416832,
+   "resident_ms": [
+    6.5343,
+    5.7416,
+    5.3889
+   ]
+  },
+  "quality": {
+   "mse": 0.0004531247811501591,
+   "corrected_mse": 0.0003127210483171715,
+   "edge_corrected_mse": 0.0026897165273889164,
+   "bias_rgb": [
+    -0.00023321431016216733,
+    4.518425884264622e-06,
+    -0.0001423622374929615
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 64,
+  "seed": 733,
+  "guided": true,
+  "emission_process_ms": 392.41000000038184,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 5.1625,
+   "filter_ms": 18.5191,
+   "first_ms": 19.1296,
+   "peak_working_set_bytes": 44097536,
+   "resident_ms": [
+    16.0405,
+    17.1652,
+    16.9618
+   ]
+  },
+  "quality": {
+   "mse": 0.0004338795934639771,
+   "corrected_mse": 0.00029347586063098956,
+   "edge_corrected_mse": 0.0026009636416153316,
+   "bias_rgb": [
+    -0.0003904284607121099,
+    -0.00018711845346941654,
+    -0.00035140545403708695
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 64,
+  "seed": 751,
+  "guided": true,
+  "emission_process_ms": 458.5108000028413,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 6.2562,
+   "filter_ms": 25.3377,
+   "first_ms": 22.7177,
+   "peak_working_set_bytes": 44191744,
+   "resident_ms": [
+    18.1625,
+    18.7548,
+    20.7034
+   ]
+  },
+  "quality": {
+   "mse": 0.00038800468188234525,
+   "corrected_mse": 0.0002476009490493576,
+   "edge_corrected_mse": 0.0021388361624390694,
+   "bias_rgb": [
+    -0.0002888836962909897,
+    -0.00014520078382083924,
+    -0.00036139411820682726
+   ]
+  }
+ },
+ {
+  "scene": "many_lights",
+  "spp": 64,
+  "seed": 751,
+  "guided": false,
+  "emission_process_ms": 458.5108000028413,
+  "min_residual": 0.0,
+  "oidn": {
+   "device_ms": 8.0061,
+   "filter_ms": 5.3306,
+   "first_ms": 12.9145,
+   "peak_working_set_bytes": 23429120,
+   "resident_ms": [
+    6.4497,
+    8.5815,
+    6.7728
+   ]
+  },
+  "quality": {
+   "mse": 0.0004060430515754767,
+   "corrected_mse": 0.0002656393187424891,
+   "edge_corrected_mse": 0.002229687873433,
+   "bias_rgb": [
+    -0.00016622488708903653,
+    4.834901132590089e-05,
+    -0.00015894134502838697
+   ]
+  }
+ }
+]

@@ -35,18 +35,24 @@ def run(root,inputs,variants,fields):
             random.Random(seed).shuffle(order)
             for method in order:
                 img,meta=frame(seed,variants[method])
-                assert np.array_equal(img,baseline),(name,seed,method,abs(img-baseline).max())
+                delta=np.abs(img-baseline)
                 rays=sum(meta[k] for k in ("primary_rays","bounce_rays","shadow_rays"))
                 keys=("render_ms","build_ms","box_tests","primitive_tests","bvh_active_bytes",*fields)
                 rows.append(dict(scene=name,seed=seed,method=method,rays=rays,
-                    err=float(np.linalg.norm(img-ref)/np.linalg.norm(ref)),**{k:meta[k] for k in keys}))
+                    err=float(np.linalg.norm(img-ref)/np.linalg.norm(ref)),
+                    exact_match=bool(np.array_equal(img,baseline)),
+                    differing_components=int(np.count_nonzero(delta)),
+                    max_abs_diff=float(delta.max(initial=0)),
+                    **{k:meta[k] for k in keys}))
         (root/"results.json").write_text(json.dumps(rows,indent=1)+"\n")
         for method in variants:
             g=[x for x in rows if x["scene"]==name and x["method"]==method]
             times=[x["render_ms"] for x in g]
             print(name,method,*np.round([np.median(times),np.percentile(times,95),
                   np.median([x["rays"]/x["render_ms"]/1000 for x in g]),
-                  np.median([x["build_ms"] for x in g]),100*np.median([x["err"] for x in g])],4),flush=True)
+                  np.median([x["build_ms"] for x in g]),100*np.median([x["err"] for x in g])],4),
+                  "image mismatches",sum(not x["exact_match"] for x in g),
+                  "max |Δ|",max(x["max_abs_diff"] for x in g),flush=True)
 
 if __name__=="__main__":
     base=["--sah","--avx2","--near-auto"]
@@ -55,5 +61,7 @@ if __name__=="__main__":
     for mode in ("filter","full"):
         for n in (2,3,4):
             variants[mode+str(n)]=compact+["--sphere4",mode,str(n),"--profile-pack"]
+    for n in (2,3,4):
+        variants["guard"+str(n)]=compact+["--sphere4","guard",str(n),"--profile-pack"]
     run(Path("out/sphere4"),scenes(),variants,
-        ("sphere_bytes","sphere_blocks","sphere_packets","sphere_lanes","sphere_candidates","repack_ms"))
+        ("sphere_bytes","sphere_blocks","sphere_packets","sphere_lanes","sphere_candidates","sphere_fallbacks","repack_ms"))

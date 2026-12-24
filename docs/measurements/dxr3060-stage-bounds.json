@@ -1,0 +1,80 @@
+[
+  {
+    "scene": "cornell",
+    "size": 256,
+    "repeat_count": 15,
+    "dynamic_dispatch_ms": 6.893055,
+    "static_dispatch_ms": 6.609920000000001,
+    "dispatch_ratio": 0.9589245987446786,
+    "process_ms": 589.7429000033299,
+    "pso_ms": 149.4552,
+    "as_ms": 0.22784,
+    "repeated_dispatch_process_share": 0.17532356048613082,
+    "process_gain_if_dispatch_halved": 0.08766178024306541
+  },
+  {
+    "scene": "cornell",
+    "size": 512,
+    "repeat_count": 15,
+    "dynamic_dispatch_ms": 26.85645,
+    "static_dispatch_ms": 25.8821,
+    "dispatch_ratio": 0.9637200746934164,
+    "process_ms": 988.6863499996252,
+    "pso_ms": 149.55375,
+    "as_ms": 0.227328,
+    "repeated_dispatch_process_share": 0.4074565710350433,
+    "process_gain_if_dispatch_halved": 0.20372828551752165
+  },
+  {
+    "scene": "many_lights",
+    "size": 256,
+    "repeat_count": 15,
+    "dynamic_dispatch_ms": 4.729345,
+    "static_dispatch_ms": 4.43392,
+    "dispatch_ratio": 0.9375336330929546,
+    "process_ms": 572.0850499928929,
+    "pso_ms": 160.10055,
+    "as_ms": 0.29132800000000003,
+    "repeated_dispatch_process_share": 0.12400284713065184,
+    "process_gain_if_dispatch_halved": 0.06200142356532592
+  },
+  {
+    "scene": "many_lights",
+    "size": 512,
+    "repeat_count": 15,
+    "dynamic_dispatch_ms": 19.3464,
+    "static_dispatch_ms": 18.227800000000002,
+    "dispatch_ratio": 0.9421804573460697,
+    "process_ms": 929.1404500108911,
+    "pso_ms": 154.97125,
+    "as_ms": 0.29696,
+    "repeated_dispatch_process_share": 0.3123273774127457,
+    "process_gain_if_dispatch_halved": 0.15616368870637284
+  },
+  {
+    "scene": "specular",
+    "size": 256,
+    "repeat_count": 15,
+    "dynamic_dispatch_ms": 7.865855,
+    "static_dispatch_ms": 6.936515,
+    "dispatch_ratio": 0.8818513689865882,
+    "process_ms": 662.2351999976672,
+    "pso_ms": 160.75035,
+    "as_ms": 0.23193599999999998,
+    "repeated_dispatch_process_share": 0.17816604282045959,
+    "process_gain_if_dispatch_halved": 0.08908302141022979
+  },
+  {
+    "scene": "specular",
+    "size": 512,
+    "repeat_count": 15,
+    "dynamic_dispatch_ms": 28.83635,
+    "static_dispatch_ms": 27.69715,
+    "dispatch_ratio": 0.9604943066650252,
+    "process_ms": 1114.8433499911334,
+    "pso_ms": 166.2197,
+    "as_ms": 0.2304,
+    "repeated_dispatch_process_share": 0.38798746927399275,
+    "process_gain_if_dispatch_halved": 0.19399373463699637
+  }
+]

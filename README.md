@@ -111,6 +111,14 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [不均質ボリュームの省略・求積と間接光の低ランク制御変量](docs/grid-and-cv.md)
 
 [一般方向の格子走査と不均質媒質の Mitsuba 比較](docs/heterogeneous.md)
+[NanoVDB と既存密度格子の CPU 比較](docs/nanovdb.md)
+[OIDN の CPU ノイズ除去](docs/oidn.md)
+[描画中の直接発光 AOV](docs/emission-aov.md)
+[OpenPGL の CPU 誘導](docs/openpgl-cpu.md)・[学習標本の交差再利用](docs/guiding-reuse.md)
+[Cornell の誘導点比較](docs/openpgl-cornell-points.md)・[BVH8 の部分順序](docs/near-min.md)
+[RTX 3060 の DXR 1.1 検証](docs/dxr-3060.md)
+[RTX 3060 の HLSL 簡約](docs/dxr-reductions-3060.md)・[Haar 保存量](docs/haar-codec.md)
+[Cornell の空間と履歴の予算](docs/history-step-budget-cornell.md)
 
 [走査の自動選択、空間クラスタと PTLAS の更新率比較](docs/spatial-sweep.md)
 
@@ -131,6 +139,8 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 - [共有標本の共分散と履歴の最適混合](docs/history-overlap.md)
 - [動的鏡面の履歴混合と再投影誤差の検証](docs/mirror-blend.md)
 - [追加レイなしの鏡面誤差推定、CPU Binned SAH・4 分岐 SIMD 比較](docs/bvh15.md)
+- [大規模な36灯・起伏床でのSAH bin比較](docs/sah-large-terrain.md)
+- [CPU tile・worker 強スケーリング追試](docs/cpu-tile-scale.md)
 - [BVH8・AVX2・近距離優先と経路重みの簡約](docs/bvh8.md)
 - [BVH8の重複削除・適応走査と式DAGからのHLSL生成](docs/compact-dag.md)
 - [球の葉の4並列化と稼働率](docs/simd.md)
@@ -151,6 +161,8 @@ build/rt_render scenes/cornell.rt out/cpu.pfm 4 61 5 --camera-strata --resident-
 build/rt_dxr scenes/cornell.rt out/gpu.pfm 16 107 6 --camera-strata --resident 31 --formula 15
 ~~~
 
+面光源の外積・面積キャッシュは `--cache-light-geometry`。現状は実験用で、条件と測定値は [固定仕事量の計測](docs/limits.md) に記録した。
+
 PFM の隣に .pfm.json ができる。CPU は resident_bvh_ms の各組が [方式番号, 描画 ms]。
 GPU は resident_ms と baseline_ms が [描画 ms, 同期込み ms]、copy_wait_ms は [GPU コピー ms, CPU 待機 ms]。
 待機は描画と重なる。GPU 用の --probe は工程の診断専用で、出力を参照画像評価に使わない。
@@ -159,6 +171,8 @@ GPU は resident_ms と baseline_ms が [描画 ms, 同期込み ms]、copy_wait
 [36光源での間接レイ・影レイ削減と分散削減](docs/light36.md)。
 [独立シードによる最終検証](docs/light36.md#独立シードによる最終検証)で、同一サンプル数と節約時間を追加標本に回した結果を区別する。
 [再現手順](docs/light36.md#再現手順)の後に python tools/view_light36.py で Mitsuba・CPU・DXR の比較ページを生成できる。
+
+[CPUレンダラーのworkerスケーリングと動的タイル比較](docs/workers.md)。
 
 [Intel Embree 4 と独自 BVH8 の比較・導入手順](docs/embree.md)
 

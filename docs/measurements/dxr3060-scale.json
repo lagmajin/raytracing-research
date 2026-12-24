@@ -1,0 +1,2738 @@
+[
+ {
+  "scene": "diffuse",
+  "size": 64,
+  "spp": 16,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.0301445473516012e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   0.651264,
+   0.647168,
+   0.648192,
+   0.65024,
+   0.649216,
+   0.648192,
+   0.649216
+  ],
+  "variant_gpu_ms": [
+   0.651264,
+   0.64512,
+   0.646144,
+   0.644096,
+   0.64512,
+   0.64448,
+   0.64512
+  ],
+  "generic_submit_wall_ms": [
+   0.8006,
+   0.796,
+   0.8213,
+   0.7881,
+   0.8033,
+   0.8161,
+   0.8121
+  ],
+  "variant_submit_wall_ms": [
+   0.7895,
+   0.7818,
+   0.8029,
+   0.794,
+   0.8591,
+   0.8194,
+   0.802
+  ],
+  "process_ms": 1158.96060000523,
+  "generic_process_ms": 879.9630000139587,
+  "pso_ms": 628.2316,
+  "as_ms": 0.269312,
+  "initial_dispatch_ms": 0.656384,
+  "generic_as_ms": 0.376832,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 64,
+  "spp": 16,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.0301445473516012e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   0.648192,
+   0.878336,
+   0.653312,
+   0.996352,
+   0.649216,
+   0.65024,
+   0.647168
+  ],
+  "variant_gpu_ms": [
+   0.646144,
+   0.644096,
+   0.652288,
+   0.644096,
+   0.646144,
+   0.644096,
+   0.646144
+  ],
+  "generic_submit_wall_ms": [
+   0.9618,
+   1.1331,
+   0.9111,
+   1.2662,
+   0.8407,
+   0.9964,
+   1.0133
+  ],
+  "variant_submit_wall_ms": [
+   0.8907,
+   1.0243,
+   0.889,
+   0.9732,
+   0.935,
+   1.0633,
+   0.9388
+  ],
+  "process_ms": 1558.235299977241,
+  "generic_process_ms": 879.9630000139587,
+  "pso_ms": 853.9319,
+  "as_ms": 0.413696,
+  "initial_dispatch_ms": 0.657408,
+  "generic_as_ms": 0.376832,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 64,
+  "spp": 16,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.686592434840657e-09,
+  "peak_delta": 2.384185791015625e-07,
+  "generic_gpu_ms": [
+   0.65024,
+   0.65024,
+   0.653312,
+   0.652288,
+   0.881088,
+   0.66048,
+   0.649216
+  ],
+  "variant_gpu_ms": [
+   0.644096,
+   0.644096,
+   0.649216,
+   0.64512,
+   0.653312,
+   0.64512,
+   0.643072
+  ],
+  "generic_submit_wall_ms": [
+   0.7873,
+   0.7793,
+   0.9001,
+   0.9295,
+   1.2885,
+   0.8332,
+   0.7729
+  ],
+  "variant_submit_wall_ms": [
+   0.7504,
+   0.7783,
+   0.9545,
+   0.8881,
+   0.784,
+   0.8094,
+   0.8162
+  ],
+  "process_ms": 852.1679999830667,
+  "generic_process_ms": 842.0017999887932,
+  "pso_ms": 431.8788,
+  "as_ms": 0.238592,
+  "initial_dispatch_ms": 0.656384,
+  "generic_as_ms": 0.28672,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 64,
+  "spp": 16,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.686592434840657e-09,
+  "peak_delta": 2.384185791015625e-07,
+  "generic_gpu_ms": [
+   0.647168,
+   0.647168,
+   0.647168,
+   0.647168,
+   0.651264,
+   0.647168,
+   0.65024
+  ],
+  "variant_gpu_ms": [
+   0.649216,
+   0.648192,
+   0.646144,
+   0.644096,
+   0.644096,
+   0.642048,
+   0.644096
+  ],
+  "generic_submit_wall_ms": [
+   0.7916,
+   0.7932,
+   0.7839,
+   0.7882,
+   0.8187,
+   0.8229,
+   0.7741
+  ],
+  "variant_submit_wall_ms": [
+   0.7747,
+   0.7699,
+   0.7656,
+   0.7685,
+   0.8137,
+   0.789,
+   0.7753
+  ],
+  "process_ms": 1007.5898999930359,
+  "generic_process_ms": 842.0017999887932,
+  "pso_ms": 511.9326,
+  "as_ms": 0.265216,
+  "initial_dispatch_ms": 0.652288,
+  "generic_as_ms": 0.28672,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 64,
+  "spp": 64,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.066104220670623e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   2.57331,
+   2.58765,
+   2.57434,
+   2.85696,
+   2.5897,
+   2.57741,
+   2.56614
+  ],
+  "variant_gpu_ms": [
+   2.85184,
+   2.89997,
+   2.56205,
+   2.56,
+   2.56922,
+   2.55693,
+   2.80166
+  ],
+  "generic_submit_wall_ms": [
+   2.6855,
+   2.6915,
+   2.728,
+   2.9907,
+   2.8104,
+   2.7039,
+   2.6914
+  ],
+  "variant_submit_wall_ms": [
+   2.9961,
+   3.0223,
+   2.8052,
+   2.9113,
+   2.7216,
+   2.688,
+   3.0372
+  ],
+  "process_ms": 980.2042999945115,
+  "generic_process_ms": 740.3610000037588,
+  "pso_ms": 414.6631,
+  "as_ms": 0.249856,
+  "initial_dispatch_ms": 2.572288,
+  "generic_as_ms": 0.270336,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 64,
+  "spp": 64,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.066104220670623e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   2.57229,
+   2.57638,
+   2.57946,
+   2.57434,
+   2.83443,
+   2.58253,
+   2.56819
+  ],
+  "variant_gpu_ms": [
+   2.55078,
+   2.5559,
+   2.55386,
+   2.54976,
+   2.89382,
+   2.5559,
+   2.55283
+  ],
+  "generic_submit_wall_ms": [
+   2.7934,
+   2.9069,
+   2.9466,
+   2.8548,
+   3.1738,
+   2.8568,
+   2.8516
+  ],
+  "variant_submit_wall_ms": [
+   2.9506,
+   2.9156,
+   2.8018,
+   2.7589,
+   3.0811,
+   2.7792,
+   2.7208
+  ],
+  "process_ms": 906.4007999841124,
+  "generic_process_ms": 740.3610000037588,
+  "pso_ms": 454.7461,
+  "as_ms": 0.242688,
+  "initial_dispatch_ms": 2.765824,
+  "generic_as_ms": 0.270336,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 64,
+  "spp": 64,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.0995919853913156e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   2.89382,
+   2.57229,
+   2.56,
+   2.56307,
+   2.56922,
+   2.56205,
+   2.56614
+  ],
+  "variant_gpu_ms": [
+   3.12934,
+   2.8928,
+   2.55283,
+   2.87437,
+   2.55488,
+   2.54157,
+   2.88256
+  ],
+  "generic_submit_wall_ms": [
+   3.0164,
+   2.7328,
+   2.6882,
+   2.826,
+   2.7699,
+   2.6649,
+   2.9957
+  ],
+  "variant_submit_wall_ms": [
+   3.4025,
+   3.266,
+   2.7399,
+   3.0889,
+   2.6875,
+   2.631,
+   3.2986
+  ],
+  "process_ms": 779.8234000219963,
+  "generic_process_ms": 480.4459000006318,
+  "pso_ms": 388.1675,
+  "as_ms": 0.950272,
+  "initial_dispatch_ms": 2.553856,
+  "generic_as_ms": 0.226304,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 64,
+  "spp": 64,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.0995919853913156e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   2.88154,
+   2.57434,
+   2.5641,
+   2.57536,
+   2.56102,
+   2.81293,
+   2.90918
+  ],
+  "variant_gpu_ms": [
+   2.8887,
+   2.55181,
+   2.82214,
+   2.56307,
+   2.53952,
+   2.54566,
+   2.55693
+  ],
+  "generic_submit_wall_ms": [
+   3.1059,
+   2.7126,
+   2.7576,
+   2.6958,
+   2.6568,
+   2.9485,
+   3.1012
+  ],
+  "variant_submit_wall_ms": [
+   3.1023,
+   2.7548,
+   2.9512,
+   2.6889,
+   2.6956,
+   2.7173,
+   2.673
+  ],
+  "process_ms": 793.6941999942064,
+  "generic_process_ms": 480.4459000006318,
+  "pso_ms": 355.5918,
+  "as_ms": 0.314368,
+  "initial_dispatch_ms": 2.553856,
+  "generic_as_ms": 0.226304,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 256,
+  "spp": 16,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.137699762215709e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   3.7888,
+   3.80211,
+   3.77446,
+   4.2793,
+   3.70586,
+   3.77856,
+   3.74784
+  ],
+  "variant_gpu_ms": [
+   3.68947,
+   3.6823,
+   3.69664,
+   4.18099,
+   3.67514,
+   3.67514,
+   3.67821
+  ],
+  "generic_submit_wall_ms": [
+   4.2992,
+   4.3316,
+   4.2645,
+   4.7726,
+   4.1559,
+   4.1946,
+   4.1425
+  ],
+  "variant_submit_wall_ms": [
+   4.037,
+   4.2375,
+   4.137,
+   4.7277,
+   4.1568,
+   4.0709,
+   4.1735
+  ],
+  "process_ms": 902.4342999910004,
+  "generic_process_ms": 510.1081999891903,
+  "pso_ms": 401.0297,
+  "as_ms": 0.340992,
+  "initial_dispatch_ms": 3.675136,
+  "generic_as_ms": 0.248832,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 256,
+  "spp": 16,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.137699762215709e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   3.7591,
+   3.76627,
+   4.02944,
+   3.72941,
+   3.7632,
+   3.73146,
+   3.74067
+  ],
+  "variant_gpu_ms": [
+   4.75034,
+   3.66592,
+   3.69152,
+   3.68538,
+   4.63565,
+   3.67104,
+   4.15539
+  ],
+  "generic_submit_wall_ms": [
+   4.0019,
+   3.9832,
+   4.312,
+   3.9112,
+   4.0208,
+   3.9313,
+   3.9762
+  ],
+  "variant_submit_wall_ms": [
+   4.981,
+   3.8981,
+   3.9303,
+   3.8831,
+   4.8569,
+   3.8924,
+   4.4229
+  ],
+  "process_ms": 932.4647999892477,
+  "generic_process_ms": 510.1081999891903,
+  "pso_ms": 424.8135,
+  "as_ms": 0.26624,
+  "initial_dispatch_ms": 4.671488,
+  "generic_as_ms": 0.248832,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 256,
+  "spp": 16,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.114251571767843e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   4.25779,
+   3.72634,
+   3.73658,
+   4.25165,
+   3.7167,
+   3.73965,
+   3.7335
+  ],
+  "variant_gpu_ms": [
+   3.72224,
+   3.69459,
+   3.70688,
+   3.69357,
+   3.66899,
+   3.67002,
+   3.68742
+  ],
+  "generic_submit_wall_ms": [
+   4.6334,
+   4.1904,
+   4.0493,
+   5.1185,
+   4.2144,
+   4.0768,
+   4.1127
+  ],
+  "variant_submit_wall_ms": [
+   4.1336,
+   4.0605,
+   4.0479,
+   4.2176,
+   4.0175,
+   4.0451,
+   4.0795
+  ],
+  "process_ms": 913.064199994551,
+  "generic_process_ms": 468.0655999982264,
+  "pso_ms": 410.2877,
+  "as_ms": 0.244736,
+  "initial_dispatch_ms": 3.694592,
+  "generic_as_ms": 0.24064,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 256,
+  "spp": 16,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.114251571767843e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   3.7376,
+   3.71712,
+   3.75398,
+   3.72326,
+   3.74374,
+   3.74067,
+   3.74682
+  ],
+  "variant_gpu_ms": [
+   3.71098,
+   4.54042,
+   3.67411,
+   3.68128,
+   3.68211,
+   4.51482,
+   3.70586
+  ],
+  "generic_submit_wall_ms": [
+   3.927,
+   3.9217,
+   3.943,
+   3.9589,
+   3.9682,
+   3.9564,
+   3.9495
+  ],
+  "variant_submit_wall_ms": [
+   3.9468,
+   4.7323,
+   3.8932,
+   3.8741,
+   3.8853,
+   4.7031,
+   3.8795
+  ],
+  "process_ms": 781.1644000175875,
+  "generic_process_ms": 468.0655999982264,
+  "pso_ms": 313.2508,
+  "as_ms": 0.247808,
+  "initial_dispatch_ms": 3.72224,
+  "generic_as_ms": 0.24064,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 256,
+  "spp": 64,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.123936206589674e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   16.7485,
+   14.9432,
+   16.3686,
+   13.5332,
+   13.5793,
+   16.0225,
+   13.7339
+  ],
+  "variant_gpu_ms": [
+   14.5367,
+   17.7275,
+   14.8603,
+   15.0344,
+   14.506,
+   13.4922,
+   16.126
+  ],
+  "generic_submit_wall_ms": [
+   17.0164,
+   15.2586,
+   16.6928,
+   13.8413,
+   13.9014,
+   16.3232,
+   14.0209
+  ],
+  "variant_submit_wall_ms": [
+   14.8346,
+   18.0939,
+   15.1877,
+   15.3221,
+   14.8003,
+   13.8038,
+   16.3917
+  ],
+  "process_ms": 1207.7824999869335,
+  "generic_process_ms": 676.866699999664,
+  "pso_ms": 387.3588,
+  "as_ms": 0.216064,
+  "initial_dispatch_ms": 14.63808,
+  "generic_as_ms": 0.359424,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 256,
+  "spp": 64,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.123936206589674e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   13.6489,
+   14.9309,
+   13.7462,
+   13.526,
+   15.4061,
+   13.7236,
+   15.0047
+  ],
+  "variant_gpu_ms": [
+   14.8675,
+   13.3949,
+   14.6534,
+   13.5987,
+   13.4093,
+   15.9406,
+   13.4584
+  ],
+  "generic_submit_wall_ms": [
+   14.4148,
+   15.5274,
+   14.334,
+   14.136,
+   16.2611,
+   14.4547,
+   15.2835
+  ],
+  "variant_submit_wall_ms": [
+   15.4187,
+   14.0879,
+   15.2826,
+   14.0933,
+   14.1347,
+   16.7644,
+   13.7751
+  ],
+  "process_ms": 1126.0861000046134,
+  "generic_process_ms": 676.866699999664,
+  "pso_ms": 427.7092,
+  "as_ms": 0.251904,
+  "initial_dispatch_ms": 13.4656,
+  "generic_as_ms": 0.359424,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 256,
+  "spp": 64,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.15665424432092e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   13.6192,
+   15.7133,
+   14.8316,
+   14.4015,
+   15.1235,
+   13.7352,
+   15.4921
+  ],
+  "variant_gpu_ms": [
+   16.3166,
+   15.8505,
+   14.933,
+   15.5884,
+   13.8127,
+   13.44,
+   14.2684
+  ],
+  "generic_submit_wall_ms": [
+   13.9924,
+   16.1563,
+   15.2773,
+   14.7406,
+   15.4538,
+   14.3428,
+   15.9086
+  ],
+  "variant_submit_wall_ms": [
+   16.6885,
+   16.349,
+   15.5398,
+   16.0035,
+   14.1167,
+   13.8439,
+   14.5869
+  ],
+  "process_ms": 914.121099980548,
+  "generic_process_ms": 499.38039999688044,
+  "pso_ms": 301.931,
+  "as_ms": 0.229376,
+  "initial_dispatch_ms": 15.051776,
+  "generic_as_ms": 0.263168,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 256,
+  "spp": 64,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.15665424432092e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   13.5229,
+   14.8265,
+   13.7656,
+   13.7554,
+   15.0129,
+   13.5537,
+   15.0784
+  ],
+  "variant_gpu_ms": [
+   15.2535,
+   13.3007,
+   13.6458,
+   14.8258,
+   13.4328,
+   15.1747,
+   13.4748
+  ],
+  "generic_submit_wall_ms": [
+   13.8168,
+   15.3457,
+   14.2268,
+   14.1597,
+   15.4114,
+   14.0319,
+   15.5017
+  ],
+  "variant_submit_wall_ms": [
+   15.5939,
+   13.7074,
+   14.1264,
+   15.2579,
+   13.8831,
+   15.5703,
+   13.893
+  ],
+  "process_ms": 921.6446000209544,
+  "generic_process_ms": 499.38039999688044,
+  "pso_ms": 317.2073,
+  "as_ms": 0.23552,
+  "initial_dispatch_ms": 13.45024,
+  "generic_as_ms": 0.263168,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 512,
+  "spp": 16,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 9.07769998799321e-09,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   13.4257,
+   13.4054,
+   12.927,
+   13.8742,
+   13.3436,
+   12.93,
+   13.8322
+  ],
+  "variant_gpu_ms": [
+   13.4595,
+   13.2219,
+   13.1738,
+   13.2741,
+   13.7308,
+   12.7601,
+   13.2762
+  ],
+  "generic_submit_wall_ms": [
+   14.0603,
+   14.2164,
+   14.0091,
+   14.429,
+   13.8849,
+   13.3657,
+   14.2476
+  ],
+  "variant_submit_wall_ms": [
+   14.0711,
+   13.9828,
+   13.9968,
+   13.9446,
+   14.1919,
+   13.5515,
+   13.7018
+  ],
+  "process_ms": 954.9897000251804,
+  "generic_process_ms": 582.289000012679,
+  "pso_ms": 307.716,
+  "as_ms": 0.226304,
+  "initial_dispatch_ms": 13.203456,
+  "generic_as_ms": 0.24576,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 512,
+  "spp": 16,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 9.07769998799321e-09,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   12.8922,
+   13.9141,
+   12.9393,
+   12.8907,
+   14.0954,
+   12.8973,
+   12.8983
+  ],
+  "variant_gpu_ms": [
+   13.4885,
+   12.713,
+   13.4257,
+   12.7078,
+   12.7201,
+   13.6192,
+   13.396
+  ],
+  "generic_submit_wall_ms": [
+   13.583,
+   14.4801,
+   13.5395,
+   13.394,
+   14.6424,
+   13.6495,
+   13.8047
+  ],
+  "variant_submit_wall_ms": [
+   14.5063,
+   13.3971,
+   13.957,
+   13.2067,
+   13.3651,
+   14.2142,
+   14.3293
+  ],
+  "process_ms": 945.030200004112,
+  "generic_process_ms": 582.289000012679,
+  "pso_ms": 304.9931,
+  "as_ms": 0.23552,
+  "initial_dispatch_ms": 13.791232,
+  "generic_as_ms": 0.24576,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 512,
+  "spp": 16,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.069723070802393e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   13.0038,
+   13.0038,
+   13.7206,
+   13.5383,
+   13.9827,
+   13.9274,
+   12.9638
+  ],
+  "variant_gpu_ms": [
+   13.8813,
+   12.7959,
+   13.2106,
+   13.525,
+   12.799,
+   12.8133,
+   13.7902
+  ],
+  "generic_submit_wall_ms": [
+   13.8805,
+   13.6333,
+   14.2253,
+   14.1042,
+   14.625,
+   14.6359,
+   13.5558
+  ],
+  "variant_submit_wall_ms": [
+   14.5664,
+   13.3482,
+   13.6833,
+   14.0035,
+   13.339,
+   13.5452,
+   14.4918
+  ],
+  "process_ms": 925.3571000008378,
+  "generic_process_ms": 549.711900006514,
+  "pso_ms": 314.9976,
+  "as_ms": 0.242688,
+  "initial_dispatch_ms": 12.814336,
+  "generic_as_ms": 0.237568,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 512,
+  "spp": 16,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.069723070802393e-09,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   13.0181,
+   12.9961,
+   13.8588,
+   14.2828,
+   13.7011,
+   13.5506,
+   13.5608
+  ],
+  "variant_gpu_ms": [
+   13.8916,
+   12.8256,
+   12.8451,
+   13.8158,
+   12.8205,
+   13.2332,
+   13.8834
+  ],
+  "generic_submit_wall_ms": [
+   13.545,
+   13.5565,
+   14.4024,
+   14.8187,
+   14.258,
+   14.1461,
+   14.1621
+  ],
+  "variant_submit_wall_ms": [
+   14.3813,
+   13.8701,
+   13.4356,
+   14.3259,
+   13.6366,
+   13.9793,
+   14.5246
+  ],
+  "process_ms": 947.3104999924544,
+  "generic_process_ms": 549.711900006514,
+  "pso_ms": 332.0347,
+  "as_ms": 0.342016,
+  "initial_dispatch_ms": 13.344768,
+  "generic_as_ms": 0.237568,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 512,
+  "spp": 64,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 9.049593211890127e-09,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   53.6218,
+   55.2049,
+   53.9914,
+   55.3994,
+   53.3606,
+   53.9054,
+   55.211
+  ],
+  "variant_gpu_ms": [
+   55.2346,
+   52.6479,
+   52.865,
+   56.705,
+   54.5372,
+   54.6499,
+   55.0564
+  ],
+  "generic_submit_wall_ms": [
+   54.4514,
+   56.0412,
+   54.5188,
+   56.3717,
+   54.1494,
+   54.425,
+   55.833
+  ],
+  "variant_submit_wall_ms": [
+   56.0622,
+   53.6408,
+   53.6624,
+   57.7436,
+   55.2815,
+   55.163,
+   55.7744
+  ],
+  "process_ms": 1804.415999999037,
+  "generic_process_ms": 517.4183000053745,
+  "pso_ms": 336.0933,
+  "as_ms": 0.218112,
+  "initial_dispatch_ms": 55.261184,
+  "generic_as_ms": 0.22016,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 512,
+  "spp": 64,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 9.049593211890127e-09,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   55.5315,
+   55.4076,
+   55.682,
+   55.1455,
+   53.5081,
+   55.1434,
+   53.4886
+  ],
+  "variant_gpu_ms": [
+   52.6029,
+   53.0664,
+   53.3289,
+   54.6038,
+   52.9782,
+   54.1471,
+   53.3851
+  ],
+  "generic_submit_wall_ms": [
+   63.8453,
+   60.3491,
+   56.9628,
+   59.5357,
+   57.2652,
+   58.3486,
+   56.5919
+  ],
+  "variant_submit_wall_ms": [
+   57.0383,
+   54.6427,
+   53.902,
+   56.5549,
+   59.5378,
+   57.5371,
+   56.2814
+  ],
+  "process_ms": 2445.9035999898333,
+  "generic_process_ms": 517.4183000053745,
+  "pso_ms": 419.6644,
+  "as_ms": 0.216064,
+  "initial_dispatch_ms": 52.630528,
+  "generic_as_ms": 0.22016,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 512,
+  "spp": 64,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.027982181539768e-09,
+  "peak_delta": 1.7881393432617188e-07,
+  "generic_gpu_ms": [
+   55.8234,
+   56.4593,
+   55.5018,
+   53.378,
+   55.0052,
+   56.5514,
+   55.8397
+  ],
+  "variant_gpu_ms": [
+   55.7732,
+   52.5629,
+   52.7155,
+   55.0881,
+   54.8762,
+   54.4973,
+   56.7192
+  ],
+  "generic_submit_wall_ms": [
+   56.7769,
+   57.0233,
+   56.2242,
+   54.3554,
+   55.7725,
+   57.4193,
+   57.1447
+  ],
+  "variant_submit_wall_ms": [
+   56.7246,
+   53.1392,
+   53.3798,
+   55.8024,
+   55.7259,
+   55.3743,
+   57.7126
+  ],
+  "process_ms": 2424.648799991701,
+  "generic_process_ms": 1273.1274999969173,
+  "pso_ms": 669.1407,
+  "as_ms": 0.26112,
+  "initial_dispatch_ms": 60.169216,
+  "generic_as_ms": 0.224256,
+  "rays_equal": true
+ },
+ {
+  "scene": "diffuse",
+  "size": 512,
+  "spp": 64,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 9.027982181539768e-09,
+  "peak_delta": 1.7881393432617188e-07,
+  "generic_gpu_ms": [
+   53.9924,
+   56.1377,
+   53.5153,
+   56.3507,
+   53.5122,
+   55.4691,
+   53.5921
+  ],
+  "variant_gpu_ms": [
+   52.866,
+   54.9202,
+   54.3068,
+   52.5322,
+   52.4687,
+   53.2111,
+   55.1416
+  ],
+  "generic_submit_wall_ms": [
+   54.7306,
+   57.1232,
+   54.2298,
+   57.4105,
+   54.7117,
+   56.142,
+   54.7962
+  ],
+  "variant_submit_wall_ms": [
+   53.45,
+   55.9799,
+   55.171,
+   53.5173,
+   53.6187,
+   54.0976,
+   56.289
+  ],
+  "process_ms": 1954.7717999957968,
+  "generic_process_ms": 1273.1274999969173,
+  "pso_ms": 376.4927,
+  "as_ms": 0.275456,
+  "initial_dispatch_ms": 53.27872,
+  "generic_as_ms": 0.224256,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 64,
+  "spp": 16,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.3020438979303017e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   0.61952,
+   0.620544,
+   0.620544,
+   0.618496,
+   0.622592,
+   0.618496,
+   0.620544
+  ],
+  "variant_gpu_ms": [
+   0.610304,
+   0.613376,
+   0.610304,
+   0.612352,
+   0.6144,
+   0.610304,
+   0.612352
+  ],
+  "generic_submit_wall_ms": [
+   0.7014,
+   0.7027,
+   0.7016,
+   0.6959,
+   0.7022,
+   0.7007,
+   0.7046
+  ],
+  "variant_submit_wall_ms": [
+   0.6939,
+   0.6958,
+   0.7123,
+   0.6926,
+   0.6939,
+   0.6913,
+   0.6971
+  ],
+  "process_ms": 701.5729999984615,
+  "generic_process_ms": 481.6630000132136,
+  "pso_ms": 332.9686,
+  "as_ms": 0.234496,
+  "initial_dispatch_ms": 0.621568,
+  "generic_as_ms": 0.233472,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 64,
+  "spp": 16,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.3020438979303017e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   0.61952,
+   0.852992,
+   0.62976,
+   0.62464,
+   0.618496,
+   0.61952,
+   0.61952
+  ],
+  "variant_gpu_ms": [
+   0.612352,
+   0.615424,
+   0.620352,
+   0.606208,
+   0.613376,
+   0.610304,
+   0.613376
+  ],
+  "generic_submit_wall_ms": [
+   0.725,
+   0.9603,
+   0.7307,
+   0.7192,
+   0.7034,
+   0.7041,
+   0.7092
+  ],
+  "variant_submit_wall_ms": [
+   0.7419,
+   0.7034,
+   1.0118,
+   0.7363,
+   0.6978,
+   0.6929,
+   0.7014
+  ],
+  "process_ms": 634.771399985766,
+  "generic_process_ms": 481.6630000132136,
+  "pso_ms": 311.8577,
+  "as_ms": 0.234496,
+  "initial_dispatch_ms": 0.61952,
+  "generic_as_ms": 0.233472,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 64,
+  "spp": 16,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.3473942126721221e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   0.67072,
+   0.674816,
+   0.671744,
+   0.924672,
+   0.678912,
+   0.671744,
+   0.671744
+  ],
+  "variant_gpu_ms": [
+   0.662528,
+   0.661504,
+   0.659456,
+   0.66048,
+   0.668928,
+   0.66048,
+   0.661504
+  ],
+  "generic_submit_wall_ms": [
+   0.7821,
+   0.7605,
+   0.7569,
+   1.0281,
+   1.0247,
+   0.7653,
+   0.763
+  ],
+  "variant_submit_wall_ms": [
+   0.784,
+   0.7552,
+   0.7447,
+   0.7488,
+   0.8023,
+   0.772,
+   0.7461
+  ],
+  "process_ms": 662.5401999917813,
+  "generic_process_ms": 450.6958000129089,
+  "pso_ms": 318.1169,
+  "as_ms": 0.233472,
+  "initial_dispatch_ms": 0.669696,
+  "generic_as_ms": 0.2304,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 64,
+  "spp": 16,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.3473942126721221e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   0.672768,
+   0.676864,
+   0.671744,
+   0.671744,
+   0.672768,
+   0.674816,
+   0.672768
+  ],
+  "variant_gpu_ms": [
+   0.663552,
+   0.6656,
+   0.664576,
+   0.662528,
+   0.661856,
+   0.659456,
+   0.661504
+  ],
+  "generic_submit_wall_ms": [
+   0.7616,
+   0.7657,
+   0.7577,
+   0.7577,
+   0.7865,
+   0.7631,
+   0.7559
+  ],
+  "variant_submit_wall_ms": [
+   0.7597,
+   0.7664,
+   0.7496,
+   0.7492,
+   0.7655,
+   0.7483,
+   0.7493
+  ],
+  "process_ms": 655.3881999861915,
+  "generic_process_ms": 450.6958000129089,
+  "pso_ms": 330.6587,
+  "as_ms": 0.238592,
+  "initial_dispatch_ms": 0.673792,
+  "generic_as_ms": 0.2304,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 64,
+  "spp": 64,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.3221162077840068e-08,
+  "peak_delta": 5.960464477539062e-07,
+  "generic_gpu_ms": [
+   2.69619,
+   2.69414,
+   2.69722,
+   2.70131,
+   2.69926,
+   2.69722,
+   2.69926
+  ],
+  "variant_gpu_ms": [
+   2.66083,
+   2.66342,
+   2.8743,
+   2.99008,
+   2.66957,
+   2.66547,
+   2.65933
+  ],
+  "generic_submit_wall_ms": [
+   2.7871,
+   2.8174,
+   2.9768,
+   2.8143,
+   2.8158,
+   2.8129,
+   2.8218
+  ],
+  "variant_submit_wall_ms": [
+   2.7994,
+   2.7649,
+   2.9959,
+   3.0885,
+   2.7557,
+   2.7548,
+   2.753
+  ],
+  "process_ms": 684.4704999821261,
+  "generic_process_ms": 460.02390002831817,
+  "pso_ms": 329.913,
+  "as_ms": 0.272384,
+  "initial_dispatch_ms": 2.921472,
+  "generic_as_ms": 0.227328,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 64,
+  "spp": 64,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.3221162077840068e-08,
+  "peak_delta": 5.960464477539062e-07,
+  "generic_gpu_ms": [
+   2.69926,
+   2.69005,
+   2.70029,
+   2.95219,
+   3.02899,
+   2.69824,
+   2.70234
+  ],
+  "variant_gpu_ms": [
+   2.65318,
+   2.6583,
+   2.65933,
+   2.6583,
+   2.66547,
+   2.65728,
+   2.6583
+  ],
+  "generic_submit_wall_ms": [
+   2.8261,
+   2.8265,
+   2.8658,
+   3.1231,
+   3.1809,
+   2.842,
+   2.815
+  ],
+  "variant_submit_wall_ms": [
+   2.7858,
+   2.7899,
+   2.8434,
+   2.8485,
+   2.8303,
+   2.8126,
+   2.8102
+  ],
+  "process_ms": 701.7055000178516,
+  "generic_process_ms": 460.02390002831817,
+  "pso_ms": 322.6165,
+  "as_ms": 0.248832,
+  "initial_dispatch_ms": 2.6624,
+  "generic_as_ms": 0.227328,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 64,
+  "spp": 64,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.4353535610144882e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   2.6921,
+   2.6839,
+   2.69107,
+   2.688,
+   2.68083,
+   2.69619,
+   2.6839
+  ],
+  "variant_gpu_ms": [
+   2.65728,
+   2.64602,
+   2.64806,
+   2.64602,
+   2.89382,
+   2.97882,
+   2.65011
+  ],
+  "generic_submit_wall_ms": [
+   2.9896,
+   2.9329,
+   2.8517,
+   2.8285,
+   2.8126,
+   2.8609,
+   2.816
+  ],
+  "variant_submit_wall_ms": [
+   2.8294,
+   2.787,
+   2.8053,
+   2.8098,
+   3.0185,
+   3.1477,
+   2.7872
+  ],
+  "process_ms": 828.653700009454,
+  "generic_process_ms": 505.76749999891035,
+  "pso_ms": 404.6322,
+  "as_ms": 0.239616,
+  "initial_dispatch_ms": 2.6624,
+  "generic_as_ms": 0.226304,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 64,
+  "spp": 64,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.4353535610144882e-08,
+  "peak_delta": 4.76837158203125e-07,
+  "generic_gpu_ms": [
+   2.69107,
+   2.69693,
+   2.6839,
+   2.68698,
+   2.98291,
+   2.69619,
+   2.69107
+  ],
+  "variant_gpu_ms": [
+   2.65523,
+   2.93171,
+   2.6583,
+   2.65626,
+   2.98803,
+   2.65523,
+   2.92659
+  ],
+  "generic_submit_wall_ms": [
+   2.8278,
+   2.9473,
+   2.855,
+   2.8717,
+   3.1904,
+   2.8143,
+   2.8383
+  ],
+  "variant_submit_wall_ms": [
+   2.8867,
+   3.23,
+   2.82,
+   2.8249,
+   3.1637,
+   2.7856,
+   3.054
+  ],
+  "process_ms": 715.6644000206143,
+  "generic_process_ms": 505.76749999891035,
+  "pso_ms": 336.9141,
+  "as_ms": 0.238592,
+  "initial_dispatch_ms": 2.669568,
+  "generic_as_ms": 0.226304,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 256,
+  "spp": 16,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.195380679714861e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   4.31514,
+   3.87891,
+   3.87686,
+   3.85024,
+   4.34278,
+   3.94035,
+   3.89325
+  ],
+  "variant_gpu_ms": [
+   3.83482,
+   3.82566,
+   3.79085,
+   3.77549,
+   4.28339,
+   3.80342,
+   3.79699
+  ],
+  "generic_submit_wall_ms": [
+   4.5137,
+   4.1228,
+   4.2026,
+   4.0946,
+   4.6139,
+   4.1232,
+   4.0744
+  ],
+  "variant_submit_wall_ms": [
+   4.2468,
+   4.0508,
+   4.1459,
+   4.0831,
+   4.6021,
+   4.067,
+   4.0956
+  ],
+  "process_ms": 713.0425000214018,
+  "generic_process_ms": 523.687599983532,
+  "pso_ms": 310.8001,
+  "as_ms": 0.24064,
+  "initial_dispatch_ms": 4.257792,
+  "generic_as_ms": 0.265216,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 256,
+  "spp": 16,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.195380679714861e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   3.59219,
+   3.54611,
+   3.57376,
+   4.43187,
+   3.59731,
+   3.55533,
+   3.5625
+  ],
+  "variant_gpu_ms": [
+   3.46522,
+   3.50822,
+   3.5031,
+   3.4816,
+   3.50413,
+   3.5287,
+   3.52256
+  ],
+  "generic_submit_wall_ms": [
+   3.9416,
+   3.7908,
+   3.8241,
+   4.6527,
+   3.9072,
+   3.7838,
+   3.8059
+  ],
+  "variant_submit_wall_ms": [
+   3.6787,
+   3.7348,
+   3.7335,
+   3.7427,
+   3.8218,
+   3.7718,
+   3.7728
+  ],
+  "process_ms": 699.0045999991708,
+  "generic_process_ms": 523.687599983532,
+  "pso_ms": 316.6288,
+  "as_ms": 0.228352,
+  "initial_dispatch_ms": 3.493888,
+  "generic_as_ms": 0.265216,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 256,
+  "spp": 16,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.2391928737380525e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   3.54509,
+   4.2711,
+   3.55738,
+   4.29466,
+   4.0663,
+   3.57274,
+   3.53792
+  ],
+  "variant_gpu_ms": [
+   3.46829,
+   3.44986,
+   3.47443,
+   3.46419,
+   3.46112,
+   3.47034,
+   3.50925
+  ],
+  "generic_submit_wall_ms": [
+   3.7511,
+   4.4473,
+   3.7585,
+   4.6344,
+   4.3332,
+   3.867,
+   3.8234
+  ],
+  "variant_submit_wall_ms": [
+   3.7083,
+   3.9113,
+   3.6719,
+   3.7664,
+   3.6928,
+   3.7967,
+   3.7991
+  ],
+  "process_ms": 722.7491000085138,
+  "generic_process_ms": 496.67190000764094,
+  "pso_ms": 303.881,
+  "as_ms": 0.218112,
+  "initial_dispatch_ms": 3.459072,
+  "generic_as_ms": 0.265216,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 256,
+  "spp": 16,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.2391928737380525e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   3.90794,
+   3.88813,
+   3.92192,
+   4.71962,
+   3.88506,
+   4.29363,
+   3.90861
+  ],
+  "variant_gpu_ms": [
+   3.81338,
+   3.79085,
+   4.29875,
+   3.79699,
+   3.8359,
+   3.7632,
+   3.7847
+  ],
+  "generic_submit_wall_ms": [
+   4.4172,
+   4.1827,
+   4.2347,
+   4.961,
+   4.2443,
+   4.8859,
+   4.3163
+  ],
+  "variant_submit_wall_ms": [
+   4.138,
+   4.0408,
+   4.5916,
+   4.0702,
+   4.24,
+   4.2606,
+   4.217
+  ],
+  "process_ms": 719.7723999852315,
+  "generic_process_ms": 496.67190000764094,
+  "pso_ms": 306.882,
+  "as_ms": 0.2304,
+  "initial_dispatch_ms": 3.822592,
+  "generic_as_ms": 0.265216,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 256,
+  "spp": 64,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.2121916754988346e-08,
+  "peak_delta": 7.152557373046875e-07,
+  "generic_gpu_ms": [
+   16.0143,
+   15.146,
+   15.9539,
+   15.6856,
+   17.0373,
+   15.6457,
+   16.6595
+  ],
+  "variant_gpu_ms": [
+   13.8127,
+   15.6252,
+   13.7452,
+   16.4024,
+   15.2156,
+   15.017,
+   15.5638
+  ],
+  "generic_submit_wall_ms": [
+   16.5696,
+   15.4704,
+   16.2336,
+   15.9439,
+   17.2993,
+   15.9881,
+   16.9785
+  ],
+  "variant_submit_wall_ms": [
+   14.3247,
+   15.9781,
+   13.9896,
+   16.6762,
+   15.519,
+   15.3653,
+   15.9367
+  ],
+  "process_ms": 972.7390000189189,
+  "generic_process_ms": 630.8045999903698,
+  "pso_ms": 323.0555,
+  "as_ms": 0.247808,
+  "initial_dispatch_ms": 16.847872,
+  "generic_as_ms": 0.260096,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 256,
+  "spp": 64,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.2121916754988346e-08,
+  "peak_delta": 7.152557373046875e-07,
+  "generic_gpu_ms": [
+   15.9549,
+   14.1568,
+   17.0936,
+   14.4005,
+   14.4364,
+   16.042,
+   14.1148
+  ],
+  "variant_gpu_ms": [
+   13.782,
+   15.1828,
+   13.8834,
+   15.7153,
+   14.6309,
+   13.7718,
+   15.1603
+  ],
+  "generic_submit_wall_ms": [
+   16.4957,
+   14.6051,
+   17.5065,
+   14.7634,
+   14.9033,
+   16.7823,
+   14.5813
+  ],
+  "variant_submit_wall_ms": [
+   14.336,
+   15.6099,
+   14.2477,
+   16.1378,
+   15.1259,
+   14.2948,
+   15.4837
+  ],
+  "process_ms": 1076.1409999977332,
+  "generic_process_ms": 630.8045999903698,
+  "pso_ms": 377.7637,
+  "as_ms": 0.283648,
+  "initial_dispatch_ms": 13.863936,
+  "generic_as_ms": 0.260096,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 256,
+  "spp": 64,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.2045122403663299e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   14.3544,
+   15.5197,
+   14.0872,
+   16.0819,
+   14.2244,
+   14.4916,
+   15.5658
+  ],
+  "variant_gpu_ms": [
+   14.7569,
+   13.782,
+   15.5781,
+   13.8762,
+   15.2863,
+   13.7923,
+   13.7789
+  ],
+  "generic_submit_wall_ms": [
+   14.7245,
+   15.949,
+   14.4981,
+   16.4904,
+   14.6197,
+   15.0967,
+   16.2198
+  ],
+  "variant_submit_wall_ms": [
+   15.314,
+   14.2853,
+   15.9586,
+   14.3322,
+   15.7349,
+   14.371,
+   14.288
+  ],
+  "process_ms": 1091.7698999983259,
+  "generic_process_ms": 496.2470000027679,
+  "pso_ms": 386.4579,
+  "as_ms": 0.258048,
+  "initial_dispatch_ms": 15.224832,
+  "generic_as_ms": 0.277504,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 256,
+  "spp": 64,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.2045122403663299e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   15.2484,
+   16.1352,
+   16.4905,
+   15.2586,
+   14.0349,
+   15.8771,
+   14.0954
+  ],
+  "variant_gpu_ms": [
+   15.0866,
+   16.126,
+   15.8034,
+   14.0513,
+   14.7487,
+   13.8138,
+   14.8705
+  ],
+  "generic_submit_wall_ms": [
+   15.5885,
+   16.4414,
+   16.7866,
+   15.6783,
+   14.6671,
+   16.2342,
+   14.5047
+  ],
+  "variant_submit_wall_ms": [
+   15.4242,
+   16.4044,
+   16.1574,
+   14.395,
+   15.2775,
+   14.2179,
+   15.2187
+  ],
+  "process_ms": 1052.5452999863774,
+  "generic_process_ms": 496.2470000027679,
+  "pso_ms": 342.6169,
+  "as_ms": 0.222208,
+  "initial_dispatch_ms": 14.6176,
+  "generic_as_ms": 0.277504,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 512,
+  "spp": 16,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.2142462690191005e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   14.4701,
+   13.3786,
+   13.3837,
+   14.3391,
+   13.397,
+   13.3724,
+   14.3094
+  ],
+  "variant_gpu_ms": [
+   13.058,
+   13.7769,
+   13.8957,
+   13.0888,
+   14.1097,
+   13.0843,
+   13.0621
+  ],
+  "generic_submit_wall_ms": [
+   15.0298,
+   13.9512,
+   13.9407,
+   14.9192,
+   13.948,
+   13.927,
+   14.951
+  ],
+  "variant_submit_wall_ms": [
+   13.801,
+   14.831,
+   14.4355,
+   13.7336,
+   14.9503,
+   13.7226,
+   13.9712
+  ],
+  "process_ms": 999.2510000010952,
+  "generic_process_ms": 576.7049000132829,
+  "pso_ms": 335.1172,
+  "as_ms": 0.241664,
+  "initial_dispatch_ms": 14.050304,
+  "generic_as_ms": 0.308224,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 512,
+  "spp": 16,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.2142462690191005e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   13.3489,
+   14.6852,
+   13.3407,
+   13.995,
+   14.4077,
+   13.9811,
+   14.0298
+  ],
+  "variant_gpu_ms": [
+   13.9602,
+   13.5782,
+   13.0488,
+   13.503,
+   13.5045,
+   14.0718,
+   13.0675
+  ],
+  "generic_submit_wall_ms": [
+   14.0415,
+   15.2812,
+   13.8839,
+   14.7613,
+   14.9681,
+   14.6312,
+   15.128
+  ],
+  "variant_submit_wall_ms": [
+   14.5477,
+   14.1414,
+   14.051,
+   14.126,
+   14.2196,
+   14.7221,
+   14.0808
+  ],
+  "process_ms": 965.7380999997258,
+  "generic_process_ms": 576.7049000132829,
+  "pso_ms": 323.3562,
+  "as_ms": 0.280576,
+  "initial_dispatch_ms": 13.58848,
+  "generic_as_ms": 0.308224,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 512,
+  "spp": 16,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.2092710978431816e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   13.356,
+   14.2223,
+   13.3683,
+   13.3325,
+   13.8121,
+   13.3663,
+   14.4763
+  ],
+  "variant_gpu_ms": [
+   13.9991,
+   13.0406,
+   14.2756,
+   13.5045,
+   13.0468,
+   13.9643,
+   13.0263
+  ],
+  "generic_submit_wall_ms": [
+   14.2827,
+   14.8014,
+   14.0249,
+   14.6141,
+   14.7151,
+   14.0408,
+   15.0767
+  ],
+  "variant_submit_wall_ms": [
+   14.7454,
+   13.8332,
+   14.8579,
+   14.378,
+   13.7386,
+   14.6851,
+   13.7724
+  ],
+  "process_ms": 1036.6690999944694,
+  "generic_process_ms": 516.4440000080504,
+  "pso_ms": 404.4006,
+  "as_ms": 0.227328,
+  "initial_dispatch_ms": 13.067264,
+  "generic_as_ms": 0.273408,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 512,
+  "spp": 16,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.2092710978431816e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   13.3591,
+   13.7585,
+   13.3406,
+   13.9182,
+   14.3729,
+   13.9889,
+   13.3499
+  ],
+  "variant_gpu_ms": [
+   14.1281,
+   13.055,
+   14.1076,
+   13.9459,
+   13.5895,
+   14.3227,
+   13.5093
+  ],
+  "generic_submit_wall_ms": [
+   14.3628,
+   14.3551,
+   14.2091,
+   14.8678,
+   15.2745,
+   14.6835,
+   14.335
+  ],
+  "variant_submit_wall_ms": [
+   14.8401,
+   13.6353,
+   14.8362,
+   14.7073,
+   14.2702,
+   15.0579,
+   14.2062
+  ],
+  "process_ms": 998.9383000065573,
+  "generic_process_ms": 516.4440000080504,
+  "pso_ms": 341.4352,
+  "as_ms": 0.219136,
+  "initial_dispatch_ms": 13.049856,
+  "generic_as_ms": 0.273408,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 512,
+  "spp": 64,
+  "seed": 107,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.200703823437736e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   57.2959,
+   57.684,
+   54.8936,
+   60.1559,
+   58.0413,
+   58.3557,
+   56.0343
+  ],
+  "variant_gpu_ms": [
+   53.4733,
+   55.8684,
+   54.4236,
+   56.9149,
+   56.8095,
+   57.6881,
+   57.8472
+  ],
+  "generic_submit_wall_ms": [
+   58.036,
+   58.4291,
+   55.8316,
+   60.9742,
+   58.8936,
+   59.1084,
+   56.7855
+  ],
+  "variant_submit_wall_ms": [
+   54.2698,
+   56.5899,
+   55.0209,
+   57.4962,
+   57.4345,
+   58.297,
+   58.5988
+  ],
+  "process_ms": 1938.4627000254113,
+  "generic_process_ms": 599.5194999850355,
+  "pso_ms": 343.251,
+  "as_ms": 0.263168,
+  "initial_dispatch_ms": 59.895808,
+  "generic_as_ms": 0.224256,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 512,
+  "spp": 64,
+  "seed": 107,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   15,
+   17
+  ],
+  "relative_delta": 1.200703823437736e-08,
+  "peak_delta": 9.5367431640625e-07,
+  "generic_gpu_ms": [
+   56.2524,
+   55.7466,
+   54.955,
+   54.9765,
+   56.6272,
+   57.5652,
+   56.8975
+  ],
+  "variant_gpu_ms": [
+   53.8235,
+   55.425,
+   56.8873,
+   55.1926,
+   56.2811,
+   53.5091,
+   57.0225
+  ],
+  "generic_submit_wall_ms": [
+   57.031,
+   56.3462,
+   55.5037,
+   55.4568,
+   57.1882,
+   58.3793,
+   57.7513
+  ],
+  "variant_submit_wall_ms": [
+   54.3409,
+   56.0839,
+   57.6919,
+   55.7587,
+   57.1084,
+   54.3153,
+   58.2958
+  ],
+  "process_ms": 1861.0044000088237,
+  "generic_process_ms": 599.5194999850355,
+  "pso_ms": 312.9306,
+  "as_ms": 0.238592,
+  "initial_dispatch_ms": 54.513664,
+  "generic_as_ms": 0.224256,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 512,
+  "spp": 64,
+  "seed": 239,
+  "variant": 17,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.1806116803674046e-08,
+  "peak_delta": 1.1920928955078125e-06,
+  "generic_gpu_ms": [
+   57.2815,
+   57.4925,
+   54.8803,
+   54.9571,
+   55.4568,
+   56.3958,
+   57.6727
+  ],
+  "variant_gpu_ms": [
+   54.7604,
+   56.4388,
+   53.9474,
+   55.6841,
+   55.8868,
+   57.4597,
+   57.218
+  ],
+  "generic_submit_wall_ms": [
+   57.8034,
+   58.011,
+   55.6298,
+   55.8848,
+   56.1109,
+   57.3484,
+   58.4076
+  ],
+  "variant_submit_wall_ms": [
+   55.2552,
+   57.1194,
+   54.732,
+   56.4787,
+   56.4163,
+   58.0851,
+   57.9819
+  ],
+  "process_ms": 1830.9860000154004,
+  "generic_process_ms": 543.895100010559,
+  "pso_ms": 306.4254,
+  "as_ms": 0.244736,
+  "initial_dispatch_ms": 58.72128,
+  "generic_as_ms": 0.246784,
+  "rays_equal": true
+ },
+ {
+  "scene": "vndf",
+  "size": 512,
+  "spp": 64,
+  "seed": 239,
+  "variant": 15,
+  "adapter": "NVIDIA GeForce RTX 3060",
+  "order": [
+   17,
+   15
+  ],
+  "relative_delta": 1.1806116803674046e-08,
+  "peak_delta": 1.1920928955078125e-06,
+  "generic_gpu_ms": [
+   57.1034,
+   57.047,
+   56.6415,
+   56.4726,
+   54.8362,
+   54.9007,
+   56.6718
+  ],
+  "variant_gpu_ms": [
+   53.9761,
+   54.3939,
+   55.0257,
+   55.8295,
+   55.4312,
+   56.3139,
+   54.7738
+  ],
+  "generic_submit_wall_ms": [
+   57.6573,
+   57.8352,
+   57.4191,
+   57.0317,
+   55.3532,
+   55.7003,
+   57.2011
+  ],
+  "variant_submit_wall_ms": [
+   54.7139,
+   54.9994,
+   55.5694,
+   56.3759,
+   56.2351,
+   56.9403,
+   55.2955
+  ],
+  "process_ms": 1835.8955000003334,
+  "generic_process_ms": 543.895100010559,
+  "pso_ms": 298.3362,
+  "as_ms": 0.251904,
+  "initial_dispatch_ms": 56.572928,
+  "generic_as_ms": 0.246784,
+  "rays_equal": true
+ }
+]

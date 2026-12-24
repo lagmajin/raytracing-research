@@ -72,7 +72,8 @@ int main() try {
         if(hits<1000) throw std::runtime_error("missing boundary cases");
     }
     std::vector<Node8> before;
-    for(bool sah:{false,true}) for(int mode=0;mode<18;mode++) {
+    for(bool sah:{false,true}) for(int mode=0;mode<22;mode++) {
+        s.nearestOnly=mode>=18;
         s.reciprocal=(mode==11 || mode==14 || mode==15);
         s.cacheFaces=mode%2==1;
         s.sphereMode=mode>=14 ? 1+(mode%2) : 0;
@@ -82,6 +83,10 @@ int main() try {
         s.inlineLeaves=mode==8; s.compact=mode>=9; s.adaptive=mode>=11;
         if(mode==12) s.avx=false;
         if(mode==13) s.compact=false;
+        if(mode==18) { s.adaptive=false; s.compact=false; }
+        if(mode==19) { s.adaptive=false; s.avx=false; }
+        if(mode==20) s.adaptive=false;
+        if(mode==21) { s.adaptive=false; s.inlineLeaves=true; }
         s.build();
         if((s.compact || s.inlineLeaves) && !s.nodes.empty()) throw std::runtime_error("retained binary tree");
         if(s.compact && !s.packed.empty()) throw std::runtime_error("retained wide tree");
@@ -127,6 +132,61 @@ int main() try {
         }
         if(!st.spherePackets) throw std::runtime_error("missing four-lane coverage");
     }
-    std::cout<<rays.size()<<" rays, 36 variants, SIMD "<<s.hasSimd()<<"\n";
+    // Check the tiled representation against the original compact bounds.
+    s.tileBvh=false; s.compact=s.eight=s.sah=true; s.inlineLeaves=true;
+    s.build();
+    auto original=s.compactNodes;
+    s.tileBvh=true; s.build();
+    if(!s.compactNodes.empty() || original.size()!=s.tiledNodes.size())
+        throw std::runtime_error("tile allocation mismatch");
+    for(size_t i=0;i<original.size();i++) {
+        const auto& a=original[i]; const auto& b=s.tiledNodes[i];
+        if(a.count!=b.count) throw std::runtime_error("tile count mismatch");
+        for(int j=0;j<a.count;j++) {
+            if(a.child[j]!=b.child[j]) throw std::runtime_error("tile child mismatch");
+            for(int axis=0;axis<3;axis++)
+                if(a.lo[axis][j]!=*boundLo(b,axis,j) || a.hi[axis][j]!=*boundHi(b,axis,j))
+                    throw std::runtime_error("tile bounds mismatch");
+        }
+    }
+    for(int mode=0;mode<8;mode++) {
+        s.avx=(mode&1)!=0; s.reciprocal=s.avx && (mode&2)!=0;
+        s.adaptive=(mode&4)!=0; s.nearestOnly=false; s.sphereMode=s.avx ? 2 : 0;
+        s.minLanes=2; s.build();
+        Stats st;
+        for(const auto& r:rays) {
+            Hit ref,h,shadow;
+            bool found=s.intersect(r,ref,st,true);
+            if(found!=s.intersect(r,h,st) || (found && (ref.primitive!=h.primitive || ref.t!=h.t)) ||
+               found!=s.intersect(r,shadow,st,false,true))
+                throw std::runtime_error("tile intersection mismatch");
+        }
+    }
+    s.tileBvh=false;
+    // Separate closest-hit and any-hit work on the same fixed ray list.
+    s.sah=s.eight=s.avx=s.compact=true;
+    s.inlineLeaves=false; s.nearFirst=false; s.sphereMode=0;
+    s.build();
+    for(int mode=0;mode<3;mode++) {
+        s.adaptive=mode==1; s.nearestOnly=mode==2;
+        for(bool any:{false,true}) {
+            Stats work;
+            for(const auto& r:rays) {
+                Hit ref,h;
+                Stats referenceStats;
+                bool found=s.intersect(r,ref,referenceStats,true);
+                Stats actual;
+                bool got=s.intersect(r,h,actual,false,any);
+                if(found!=got || (found && !any && (ref.primitive!=h.primitive || ref.t!=h.t)))
+                    throw std::runtime_error("ordering mismatch");
+                // Brute-force counters are excluded from the traversal totals.
+                work.boxTests+=actual.boxTests;
+                work.primitiveTests+=actual.primitiveTests;
+            }
+            std::cout<<"ordering "<<mode<<" any "<<any<<" boxes "<<work.boxTests
+                     <<" primitives "<<work.primitiveTests<<"\n";
+        }
+    }
+    std::cout<<rays.size()<<" rays, 44 variants, SIMD "<<s.hasSimd()<<"\n";
 }
 catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }

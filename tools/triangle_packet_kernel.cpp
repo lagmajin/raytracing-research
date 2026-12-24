@@ -1,0 +1,56 @@
+#include "triangle_packet_kernel.hpp"
+#include <immintrin.h>
+#include <algorithm>
+
+namespace triangle_packet {
+using namespace rt;
+using V=__m256d;
+static V load(const double* p) { return _mm256_load_pd(p); }
+static V splat(double x) { return _mm256_set1_pd(x); }
+static V dot(V x,V y,V z,double a,double b,double c) {
+    return _mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(x,splat(a)),
+                                      _mm256_mul_pd(y,splat(b))),
+                                      _mm256_mul_pd(z,splat(c)));
+}
+Hit packet(const Ray& ray,const std::vector<Packet>& packets,
+           const std::vector<Face>& faces,const std::vector<Primitive>& triangles) {
+    Hit hit;
+    const V zero=splat(0), one=splat(1);
+    for(size_t bi=0;bi<packets.size();++bi) {
+        const Packet& p=packets[bi];
+        V denom=dot(load(p.nx),load(p.ny),load(p.nz),ray.d.x,ray.d.y,ray.d.z);
+        V num=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(_mm256_sub_pd(load(p.px),splat(ray.o.x)),load(p.nx)),
+                                          _mm256_mul_pd(_mm256_sub_pd(load(p.py),splat(ray.o.y)),load(p.ny))),
+                                          _mm256_mul_pd(_mm256_sub_pd(load(p.pz),splat(ray.o.z)),load(p.nz)));
+        V d=_mm256_div_pd(num,denom);
+        V wx=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.x),_mm256_mul_pd(splat(ray.d.x),d)),load(p.px));
+        V wy=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.y),_mm256_mul_pd(splat(ray.d.y),d)),load(p.py));
+        V wz=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.z),_mm256_mul_pd(splat(ray.d.z),d)),load(p.pz));
+        V wu=dot(wx,wy,wz,0,0,0);
+        wu=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(wx,load(p.ux)),_mm256_mul_pd(wy,load(p.uy))),_mm256_mul_pd(wz,load(p.uz)));
+        V wv=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(wx,load(p.vx)),_mm256_mul_pd(wy,load(p.vy))),_mm256_mul_pd(wz,load(p.vz)));
+        V s=_mm256_div_pd(_mm256_sub_pd(_mm256_mul_pd(wu,load(p.vv)),_mm256_mul_pd(wv,load(p.uv))),load(p.det));
+        V q=_mm256_div_pd(_mm256_sub_pd(_mm256_mul_pd(wv,load(p.uu)),_mm256_mul_pd(wu,load(p.uv))),load(p.det));
+        V sum=_mm256_add_pd(s,q);
+        unsigned mask=unsigned(_mm256_movemask_pd(_mm256_and_pd(
+            _mm256_and_pd(_mm256_cmp_pd(denom,zero,_CMP_NEQ_OQ),
+                _mm256_and_pd(_mm256_cmp_pd(d,splat(ray.lo),_CMP_GE_OQ),
+                              _mm256_cmp_pd(d,splat(std::min(ray.hi,hit.t)),_CMP_LE_OQ))),
+            _mm256_and_pd(_mm256_and_pd(_mm256_cmp_pd(s,zero,_CMP_GE_OQ),
+                                        _mm256_cmp_pd(s,one,_CMP_LE_OQ)),
+                _mm256_and_pd(_mm256_and_pd(_mm256_cmp_pd(q,zero,_CMP_GE_OQ),
+                                            _mm256_cmp_pd(q,one,_CMP_LE_OQ)),
+                              _mm256_cmp_pd(sum,one,_CMP_LE_OQ))))));
+        alignas(32) double ts[4]; _mm256_store_pd(ts,d);
+        for(unsigned lane=0;lane<4;++lane) if(mask&(1u<<lane)) {
+            const Face& f=faces[bi*4+lane];
+            if(ts[lane]<=hit.t) hit={f.id,ts[lane],f.d.normal};
+        }
+    }
+    for(size_t i=packets.size()*4;i<faces.size();++i) {
+        double t=hit.t; Vec n{};
+        if(triangles[faces[i].id].intersectFace(ray,t,n,&faces[i].d)) hit={faces[i].id,t,n};
+    }
+    return hit;
+}
+}

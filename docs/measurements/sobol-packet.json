@@ -1,0 +1,41 @@
+{
+  "values": 917504,
+  "rounds": [
+    {
+      "scalar_ms": 6.9321,
+      "avx2_ms": 2.7134
+    },
+    {
+      "scalar_ms": 8.1763,
+      "avx2_ms": 2.1864
+    },
+    {
+      "scalar_ms": 6.7666,
+      "avx2_ms": 2.1555
+    },
+    {
+      "scalar_ms": 7.2898,
+      "avx2_ms": 2.108
+    },
+    {
+      "scalar_ms": 6.7874,
+      "avx2_ms": 2.1333
+    },
+    {
+      "scalar_ms": 6.8488,
+      "avx2_ms": 2.1937
+    },
+    {
+      "scalar_ms": 6.8137,
+      "avx2_ms": 2.1408
+    },
+    {
+      "scalar_ms": 6.7754,
+      "avx2_ms": 2.1074
+    },
+    {
+      "scalar_ms": 7.0508,
+      "avx2_ms": 2.3064
+    }
+  ]
+}

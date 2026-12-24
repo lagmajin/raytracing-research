@@ -10,15 +10,15 @@ namespace rt {
 static __m256d load4(const double* p) { return _mm256_load_pd(p); }
 static __m256d load4(const float* p) { return _mm256_cvtps_pd(_mm_load_ps(p)); }
 #endif
-template<bool reciprocal=false,class T> static unsigned maskKernel(const Packed8<T>& n,const Ray& ray,double limit,double* entry,Vec inv={}) {
+template<bool reciprocal=false,class T> static unsigned maskKernel(const T& n,const Ray& ray,double limit,double* entry,Vec inv={}) {
 #if defined(__x86_64__) || defined(_M_X64)
     unsigned bits=0;
     for(int j=0;j<n.count;j+=4) {
         auto lo=_mm256_set1_pd(ray.lo),hi=_mm256_set1_pd(std::min(limit,ray.hi));
         for(int a=0;a<3;a++) {
             auto o=_mm256_set1_pd(ray.o[a]);
-            auto x=_mm256_sub_pd(load4(n.lo[a]+j),o);
-            auto y=_mm256_sub_pd(load4(n.hi[a]+j),o);
+            auto x=_mm256_sub_pd(load4(boundLo(n,a,j)),o);
+            auto y=_mm256_sub_pd(load4(boundHi(n,a,j)),o);
             if constexpr(reciprocal) {
                 auto scale=_mm256_set1_pd(inv[a]);
                 x=_mm256_mul_pd(x,scale);
@@ -57,12 +57,17 @@ template<bool reciprocal=false,class T> static unsigned maskKernel(const Packed8
 unsigned mask8Inv(const Small8& n,const Ray& r,Vec inv,double t,double* e) {
     return maskKernel<true>(n,r,t,e,inv);
 }
+unsigned mask8Inv(const Tiled8& n,const Ray& r,Vec inv,double t,double* e) {
+    return maskKernel<true>(n,r,t,e,inv);
+}
+unsigned mask8Avx(const Tiled8& n,const Ray& r,double t,double* e) { return maskKernel(n,r,t,e); }
 unsigned mask8Avx(const Node8& n,const Ray& r,double t,double* e) { return maskKernel(n,r,t,e); }
 unsigned mask8Avx(const Small8& n,const Ray& r,double t,double* e) { return maskKernel(n,r,t,e); }
 }
 
 namespace rt {
-unsigned sphereMask(const Sphere4& s,const Ray& r,double limit,bool filter,double* t) {
+unsigned sphereMask(const Sphere4& s,const Ray& r,double limit,bool filter,double guardThreshold,
+                    double* t,unsigned* fallback) {
 #if defined(__x86_64__) || defined(_M_X64)
     auto splat=[](double d){return _mm256_set1_pd(d);};
     const auto x=_mm256_sub_pd(splat(r.o.x),load4(s.x));
@@ -78,6 +83,15 @@ unsigned sphereMask(const Sphere4& s,const Ray& r,double limit,bool filter,doubl
     const auto zero=_mm256_setzero_pd();
     const auto valid=_mm256_cmp_pd(disc,zero,_CMP_GE_OQ);
     unsigned bits=_mm256_movemask_pd(valid);
+    if(fallback) {
+        const auto sign=_mm256_set1_pd(-0.);
+        auto scale=_mm256_add_pd(_mm256_andnot_pd(sign,_mm256_mul_pd(b,b)),
+                                 _mm256_andnot_pd(sign,_mm256_mul_pd(a,c)));
+        auto nearZero=_mm256_andnot_pd(sign,disc);
+        auto sensitive=_mm256_cmp_pd(nearZero,_mm256_mul_pd(scale,_mm256_set1_pd(guardThreshold)),_CMP_LE_OQ);
+        *fallback=unsigned(_mm256_movemask_pd(sensitive));
+        bits|=*fallback;
+    }
     if(filter || !bits) return bits;
     const auto sign=splat(-0.);
     const auto root=_mm256_sqrt_pd(_mm256_max_pd(zero,disc));
@@ -91,7 +105,7 @@ unsigned sphereMask(const Sphere4& s,const Ray& r,double limit,bool filter,doubl
     return bits & _mm256_movemask_pd(_mm256_and_pd(_mm256_cmp_pd(pick,splat(r.lo),_CMP_GE_OQ),
         _mm256_cmp_pd(pick,splat(std::min(r.hi,limit)),_CMP_LE_OQ)));
 #else
-    (void)s; (void)r; (void)limit; (void)filter; (void)t;
+    (void)s; (void)r; (void)limit; (void)filter; (void)guardThreshold; (void)t; (void)fallback;
     return 0;
 #endif
 }

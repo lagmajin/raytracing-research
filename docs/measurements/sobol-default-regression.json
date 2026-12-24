@@ -1,0 +1,482 @@
+[
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "workers": 1,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "baseline": 4.7788,
+        "current": 7.4178
+      },
+      {
+        "current": 4.8166,
+        "baseline": 4.7113
+      },
+      {
+        "baseline": 7.4916,
+        "current": 5.1385
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "workers": 1,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "current": 5.4112,
+        "baseline": 5.4663
+      },
+      {
+        "baseline": 5.4677,
+        "current": 5.4532
+      },
+      {
+        "baseline": 5.3776,
+        "current": 5.5106
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "workers": 4,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 1.6099,
+        "baseline": 1.4118
+      },
+      {
+        "baseline": 1.3658,
+        "current": 1.3834
+      },
+      {
+        "baseline": 1.2238,
+        "current": 1.2317
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "workers": 4,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "current": 1.8146,
+        "baseline": 1.6312
+      },
+      {
+        "baseline": 1.7918,
+        "current": 1.733
+      },
+      {
+        "current": 1.9833,
+        "baseline": 1.9269
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "workers": 1,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 47.6841,
+        "baseline": 51.0064
+      },
+      {
+        "baseline": 37.3205,
+        "current": 37.1142
+      },
+      {
+        "baseline": 37.2168,
+        "current": 39.2889
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "workers": 1,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "current": 47.8677,
+        "baseline": 44.9888
+      },
+      {
+        "baseline": 45.2799,
+        "current": 67.5004
+      },
+      {
+        "baseline": 46.4608,
+        "current": 44.7448
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "workers": 4,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "baseline": 10.5194,
+        "current": 9.5193
+      },
+      {
+        "baseline": 9.382,
+        "current": 11.3724
+      },
+      {
+        "baseline": 11.7302,
+        "current": 13.712
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "workers": 4,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "current": 12.5609,
+        "baseline": 12.0237
+      },
+      {
+        "current": 13.1877,
+        "baseline": 11.9666
+      },
+      {
+        "baseline": 11.7342,
+        "current": 12.5593
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "workers": 1,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 291.775,
+        "baseline": 333.254
+      },
+      {
+        "current": 292.526,
+        "baseline": 293.344
+      },
+      {
+        "baseline": 328.647,
+        "current": 317.534
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "workers": 1,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "baseline": 477.054,
+        "current": 429.849
+      },
+      {
+        "baseline": 451.863,
+        "current": 482.837
+      },
+      {
+        "current": 436.809,
+        "baseline": 395.518
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "workers": 4,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 90.4054,
+        "baseline": 77.9935
+      },
+      {
+        "current": 74.9408,
+        "baseline": 80.1696
+      },
+      {
+        "current": 89.2889,
+        "baseline": 93.4039
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "workers": 4,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "baseline": 113.207,
+        "current": 114.138
+      },
+      {
+        "baseline": 127.942,
+        "current": 124.419
+      },
+      {
+        "current": 116.205,
+        "baseline": 128.752
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "workers": 1,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 6.0159,
+        "baseline": 6.0128
+      },
+      {
+        "current": 6.9289,
+        "baseline": 6.0251
+      },
+      {
+        "baseline": 6.0076,
+        "current": 6.0899
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "workers": 1,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "current": 6.9467,
+        "baseline": 6.5292
+      },
+      {
+        "current": 6.4458,
+        "baseline": 6.3919
+      },
+      {
+        "current": 9.8347,
+        "baseline": 6.7166
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "workers": 4,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 2.1645,
+        "baseline": 1.8272
+      },
+      {
+        "current": 1.6197,
+        "baseline": 1.7324
+      },
+      {
+        "current": 1.9022,
+        "baseline": 1.7338
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "workers": 4,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "baseline": 2.0899,
+        "current": 1.7424
+      },
+      {
+        "baseline": 1.7082,
+        "current": 1.7077
+      },
+      {
+        "baseline": 1.8712,
+        "current": 1.986
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "workers": 1,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 46.2554,
+        "baseline": 65.8878
+      },
+      {
+        "baseline": 64.8588,
+        "current": 46.9694
+      },
+      {
+        "baseline": 46.6107,
+        "current": 64.3492
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "workers": 1,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "current": 51.3897,
+        "baseline": 52.6831
+      },
+      {
+        "current": 57.8267,
+        "baseline": 52.4573
+      },
+      {
+        "baseline": 51.1271,
+        "current": 52.0833
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "workers": 4,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 12.1557,
+        "baseline": 13.5579
+      },
+      {
+        "baseline": 13.5643,
+        "current": 12.3912
+      },
+      {
+        "baseline": 12.8919,
+        "current": 12.8888
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "workers": 4,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "current": 16.4396,
+        "baseline": 14.7425
+      },
+      {
+        "current": 13.8576,
+        "baseline": 13.8478
+      },
+      {
+        "baseline": 14.5881,
+        "current": 14.3336
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "workers": 1,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "baseline": 384.877,
+        "current": 401.975
+      },
+      {
+        "current": 415.423,
+        "baseline": 389.618
+      },
+      {
+        "baseline": 411.608,
+        "current": 381.816
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "workers": 1,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "baseline": 420.396,
+        "current": 416.463
+      },
+      {
+        "current": 418.359,
+        "baseline": 425.912
+      },
+      {
+        "current": 420.274,
+        "baseline": 426.601
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "workers": 4,
+    "sampler": "iid",
+    "rounds": [
+      {
+        "current": 117.931,
+        "baseline": 108.177
+      },
+      {
+        "current": 100.187,
+        "baseline": 104.867
+      },
+      {
+        "baseline": 112.811,
+        "current": 93.3839
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "workers": 4,
+    "sampler": "sobol",
+    "rounds": [
+      {
+        "baseline": 118.296,
+        "current": 123.086
+      },
+      {
+        "baseline": 123.157,
+        "current": 112.489
+      },
+      {
+        "baseline": 113.374,
+        "current": 120.003
+      }
+    ]
+  }
+]

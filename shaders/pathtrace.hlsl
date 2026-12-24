@@ -24,6 +24,10 @@ cbuffer Params : register(b0) {
     uint4 groups;
     uint4 temporal; // frame, active rank, historical path count, reserved
 };
+#ifdef RT_NO_STATS
+// Preserve transport options while making counter collection and wave reduction unreachable.
+#define control uint4(control.xy,control.z & ~6u,control.w)
+#endif
 #ifdef RT_FAST_SURFACE
 // One surface-only variant: no instrumentation, history or shadow thinning.
 #define control uint4(control.xy,control.z & (128u|256u|512u|4096u|8192u|16384u|32768u|65536u|131072u|262144u|524288u|1048576u|2097152u|4194304u|8388608u|16777216u|33554432u|67108864u|0xf8000000u),control.w)
@@ -103,7 +107,14 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
 #endif
 float powerWeight(float a,float b) {
     if(a==0) return 0;
+#if RT_FORMULA & 32
+    if(a>=b) {
+        float r=b/a; return 1/(1+r*r);
+    }
+    float r=a/b; return r*r/(1+r*r);
+#else
     float r=b/a; return 1/(1+r*r);
+#endif
 }
 #include "light_tree.hlsli"
 float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
@@ -337,12 +348,17 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         }
                         if(float(shadowRng>>8)<qKeep*16777216.0) {
                             bool certified=false,visible=true;
+#ifdef RT_ABLATE_NO_SHADOW_TRAVERSAL
+                            // Stage ablation only: keep every sampled direct-light contribution.
+                            // This biased image must not be used for quality comparisons.
+#else
                             [branch] if(control.z & 33554432u) certified=clearSegment(so,lp,dist);
                             [branch] if(!certified || groups.y!=0) {
                                 ++counts.x;
                                 visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
                                 if(certified && !visible) InterlockedOr(counters[5],1u);
                             }
+#endif
                             if(visible) {
                                 if(control.z & 8u) {
                                     bins[groups[li]]+=unitValue/qKeep;

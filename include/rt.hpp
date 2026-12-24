@@ -54,7 +54,7 @@ struct alignas(32) Sphere4 {
     double x[4]{},y[4]{},z[4]{},r2[4]{};
 };
 // FP64 four lanes. Returns possible hits in filter mode, actual hits otherwise.
-unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double*);
+unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double,double*,unsigned*);
 struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
 #ifdef RT_WITH_EMBREE
 enum class EmitterPolicy { All, Split, Plane };
@@ -63,6 +63,7 @@ struct RayStream {
 };
 #endif
 struct Stats {
+    uint64_t sobolPackets=0,sobolUsedLanes=0;
 #ifdef RT_WITH_EMBREE
     RayStream* stream=nullptr;
     std::vector<int>* leafVisits=nullptr;
@@ -70,7 +71,7 @@ struct Stats {
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t certified=0;
-    uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0;
+    uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0,sphereFallbacks=0;
     uint64_t gridCells=0,gridJumps=0;
     uint64_t mediumSegments=0, mediumScatters=0;
     uint64_t boundedSkipped=0;
@@ -80,6 +81,8 @@ struct Stats {
     double omittedBound=0;
     uint64_t lightWeightEvaluations=0;
     void accumulate(const Stats& b) {
+        sobolPackets+=b.sobolPackets;
+        sobolUsedLanes+=b.sobolUsedLanes;
 #ifdef RT_WITH_EMBREE
         cameraPackets+=b.cameraPackets;
         shadowPackets+=b.shadowPackets;
@@ -95,6 +98,7 @@ struct Stats {
         spherePackets+=b.spherePackets;
         sphereLanes+=b.sphereLanes;
         sphereCandidates+=b.sphereCandidates;
+        sphereFallbacks+=b.sphereFallbacks;
         gridCells+=b.gridCells;
         gridJumps+=b.gridJumps;
         mediumSegments+=b.mediumSegments;
@@ -117,6 +121,7 @@ struct LightBranch {
     int left=0,right=0,split=0,index=-1;
 };
 struct LightInfo { Vec center, normal; double power=0; };
+struct LightGeometry { Vec areaVector; double area=0; };
 struct Medium {
     bool enabled=false;
     double absorption=0, scattering=0, g=0;
@@ -138,8 +143,19 @@ template<class T> struct alignas(32) Packed8 {
 };
 using Node8=Packed8<double>;
 using Small8=Packed8<float>;
+// Two four-child blocks, with all six bound planes adjacent per block.
+struct alignas(32) Tiled8 {
+    struct alignas(32) Block { float lo[3][4]{},hi[3][4]{}; } block[2];
+    int child[8]{},count=0;
+};
+template<class T> inline const T* boundLo(const Packed8<T>& n,int a,int j) { return n.lo[a]+j; }
+template<class T> inline const T* boundHi(const Packed8<T>& n,int a,int j) { return n.hi[a]+j; }
+inline const float* boundLo(const Tiled8& n,int a,int j) { return n.block[j/4].lo[a]+j%4; }
+inline const float* boundHi(const Tiled8& n,int a,int j) { return n.block[j/4].hi[a]+j%4; }
 // Guarded for finite compact bounds, positive normal ray intervals.
 unsigned mask8Inv(const Small8&,const Ray&,Vec inv,double,double*);
+unsigned mask8Inv(const Tiled8&,const Ray&,Vec inv,double,double*);
+unsigned mask8Avx(const Tiled8&,const Ray&,double,double*);
 unsigned mask8Avx(const Small8&,const Ray&,double,double*);
 unsigned mask8Avx(const Node8&,const Ray&,double,double*);
 struct QuantizedNode {
@@ -180,6 +196,8 @@ struct Scene {
     std::vector<double> lightPowers;
     std::vector<double> lightCdf;
     std::vector<LightInfo> lightInfo;
+    bool cacheLightGeometry=false;
+    std::vector<LightGeometry> lightGeometry;
     std::vector<LightBranch> lightTree;
     std::vector<int> leafPosition;
     void prepareLights();
@@ -202,11 +220,15 @@ struct Scene {
     std::vector<int> faceIndex;
     std::vector<FaceData> faceData;
     int sphereMode=0, minLanes=2;
+    double sphereGuardThreshold=1e-6;
     std::vector<int> packetByFirst;
     std::vector<Sphere4> sphereBlocks;
     void packSpheres();
-    bool inlineLeaves=false,compact=false,adaptive=false;
+    bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false;
     std::vector<Small8> compactNodes;
+    bool tileBvh=false;
+    std::vector<Tiled8> tiledNodes;
+    void makeTiledNodes();
     static bool hasAvx2();
     std::vector<Node8> packed;
     int pack8(int root);
@@ -249,6 +271,30 @@ struct DirectionProbe {
     int bin=-1;
     Vec direct;
 };
+// One pixel's current eight-sample block. Dimensions are filled on demand.
+void pathSobolPacket8(uint32_t first,unsigned dim,uint32_t key,uint32_t* out);
+struct PathSobolCache {
+    uint32_t values[28][8];
+    uint32_t valid=0,block=~uint32_t(0),key=0;
+    bool profile=false;
+    uint8_t used[28];
+    uint64_t packets=0,usedLanes=0;
+    uint32_t get(uint32_t sample,unsigned dim,uint32_t scramble) {
+        uint32_t b=sample&~7u;
+        if(b!=block || scramble!=key) { block=b; key=scramble; valid=0; }
+        uint32_t bit=1u<<dim;
+        if(!(valid&bit)) {
+            pathSobolPacket8(b,dim,scramble,values[dim]);
+            valid|=bit;
+            if(profile) { ++packets; used[dim]=0; }
+        }
+        if(profile && !(used[dim]&(1u<<(sample&7u)))) {
+            used[dim]|=uint8_t(1u<<(sample&7u));
+            ++usedLanes;
+        }
+        return values[dim][sample&7u];
+    }
+};
 #ifdef RT_WITH_EMBREE
 // Direct-light visibility affects only the added radiance, not subsequent
 // scattering. The owner must flush the remaining rays before closing a pixel or row.
@@ -270,6 +316,11 @@ struct Options {
     int prefixDepth=0, prefixCount=0;
     bool terminalNee=false; int sobolSlots=28;
     bool strataShadow=false, digitShift=false, pathSobol=false; uint32_t sampleId=0, scramble=0;
+    bool pathSobolPacket=false;
+    PathSobolCache* sobolCache=nullptr;
+    // Optional maxDepth+1 outputs for surface-only, non-terminal-NEE traces.
+    // Entry d equals a trace stopped at depth d with the same random stream.
+    Vec* depthSnapshots=nullptr;
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;
@@ -282,12 +333,15 @@ struct Options {
     // Optional additive per-emitter radiance, indexed in Scene::lights order.
     std::vector<Vec>* contributions=nullptr;
 };
+struct CameraFrame { Vec eye,forward,right,up; double scale=0; int width=0,height=0; };
+CameraFrame makeCameraFrame(const Scene& s);
+Ray cameraRay(const CameraFrame& frame,double x,double y);
 Ray cameraRay(const Scene& s,double x,double y);
 double chooseGridForView(Scene& s);
 // d points toward the surface. Below-surface VNDF reflections are null events.
 Vec visibleReflection(Vec n,Vec d,double a,Rng& rng);
 double proposalPdf(double a,double mix,Vec n,Vec d,Vec wi);
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr);
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr,Vec* emission=nullptr);
 double shadowSurvivalProbability(double bound,double tau);
 double guideSurvivalProbability(double importance,double target);
 double powerHeuristic(double a,double b);

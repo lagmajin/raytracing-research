@@ -1,0 +1,140 @@
+[
+  {
+    "scene": "cornell",
+    "size": 64,
+    "seeds": [
+      317,
+      541,
+      809,
+      1009,
+      1327
+    ],
+    "dynamic_gpu_ms": 1.28102,
+    "static_gpu_ms": 1.24006,
+    "ablation_gpu_ms": 0.905216,
+    "static_over_dynamic_paired_ratio": 0.968,
+    "ablation_over_static_paired_ratio": 0.7270447973376845,
+    "median_ablation_abs_rmse": 0.056996580269276766,
+    "median_ablation_mean_abs_delta": 0.01909939190197285,
+    "shader_bytes": {
+      "dynamic_no_stats": 73032,
+      "static_no_stats": 71632,
+      "shadow_ablation": 69844
+    }
+  },
+  {
+    "scene": "cornell",
+    "size": 256,
+    "seeds": [
+      317,
+      541,
+      809,
+      1009,
+      1327
+    ],
+    "dynamic_gpu_ms": 7.08813,
+    "static_gpu_ms": 7.03078,
+    "ablation_gpu_ms": 5.12102,
+    "static_over_dynamic_paired_ratio": 0.9618386842293295,
+    "ablation_over_static_paired_ratio": 0.735367813954051,
+    "median_ablation_abs_rmse": 0.05784950520251496,
+    "median_ablation_mean_abs_delta": 0.019072458009120528,
+    "shader_bytes": {
+      "dynamic_no_stats": 73032,
+      "static_no_stats": 71632,
+      "shadow_ablation": 69844
+    }
+  },
+  {
+    "scene": "cornell",
+    "size": 512,
+    "seeds": [
+      317,
+      541,
+      809,
+      1009,
+      1327
+    ],
+    "dynamic_gpu_ms": 26.7606,
+    "static_gpu_ms": 25.8541,
+    "ablation_gpu_ms": 19.1662,
+    "static_over_dynamic_paired_ratio": 0.9633654040234139,
+    "ablation_over_static_paired_ratio": 0.7443572726523467,
+    "median_ablation_abs_rmse": 0.057869074173284886,
+    "median_ablation_mean_abs_delta": 0.019047947964810005,
+    "shader_bytes": {
+      "dynamic_no_stats": 73032,
+      "static_no_stats": 71632,
+      "shadow_ablation": 69844
+    }
+  },
+  {
+    "scene": "many_lights",
+    "size": 64,
+    "seeds": [
+      317,
+      541,
+      809,
+      1009,
+      1327
+    ],
+    "dynamic_gpu_ms": 1.26362,
+    "static_gpu_ms": 1.22061,
+    "ablation_gpu_ms": 0.886784,
+    "static_over_dynamic_paired_ratio": 0.9667700732815245,
+    "ablation_over_static_paired_ratio": 0.7256699519092913,
+    "median_ablation_abs_rmse": 0.04320057945061214,
+    "median_ablation_mean_abs_delta": 0.014626799316655337,
+    "shader_bytes": {
+      "dynamic_no_stats": 73032,
+      "static_no_stats": 71632,
+      "shadow_ablation": 69844
+    }
+  },
+  {
+    "scene": "many_lights",
+    "size": 256,
+    "seeds": [
+      317,
+      541,
+      809,
+      1009,
+      1327
+    ],
+    "dynamic_gpu_ms": 5.13126,
+    "static_gpu_ms": 4.80973,
+    "ablation_gpu_ms": 3.28704,
+    "static_over_dynamic_paired_ratio": 0.9388145463857127,
+    "ablation_over_static_paired_ratio": 0.7379020770305654,
+    "median_ablation_abs_rmse": 0.045497834040149183,
+    "median_ablation_mean_abs_delta": 0.014815535237534353,
+    "shader_bytes": {
+      "dynamic_no_stats": 73032,
+      "static_no_stats": 71632,
+      "shadow_ablation": 69844
+    }
+  },
+  {
+    "scene": "many_lights",
+    "size": 512,
+    "seeds": [
+      317,
+      541,
+      809,
+      1009,
+      1327
+    ],
+    "dynamic_gpu_ms": 19.1795,
+    "static_gpu_ms": 17.8586,
+    "ablation_gpu_ms": 13.313,
+    "static_over_dynamic_paired_ratio": 0.9382766337021646,
+    "ablation_over_static_paired_ratio": 0.7255845534545102,
+    "median_ablation_abs_rmse": 0.04574900229074501,
+    "median_ablation_mean_abs_delta": 0.014817124467675883,
+    "shader_bytes": {
+      "dynamic_no_stats": 73032,
+      "static_no_stats": 71632,
+      "shadow_ablation": 69844
+    }
+  }
+]

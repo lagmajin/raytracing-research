@@ -1,0 +1,4433 @@
+{
+  "grid": {
+    "rays": 257972,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86125,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0002,
+          6.76055,
+          0.00015000000000000001,
+          6.76085
+        ],
+        "p95_total_ms": 7.7553,
+        "paired_speedup": 0.603031011414978
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0930751010171,
+        "median_ms": [
+          0.0002,
+          5.01995,
+          0.00015000000000000001,
+          5.02035
+        ],
+        "p95_total_ms": 5.1382,
+        "paired_speedup": 0.7657661598893
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0930751010171,
+        "median_ms": [
+          0.0001,
+          7.4246,
+          0.0002,
+          7.425
+        ],
+        "p95_total_ms": 7.8633,
+        "paired_speedup": 0.5196142687121872
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0868924791826,
+        "median_ms": [
+          0.0002,
+          3.8295000000000003,
+          0.00015000000000000001,
+          3.83005
+        ],
+        "p95_total_ms": 4.3655,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0868924791826,
+        "median_ms": [
+          0.0002,
+          6.0265,
+          0.0002,
+          6.0268
+        ],
+        "p95_total_ms": 6.5733,
+        "paired_speedup": 0.6424174968801738
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.349115880967,
+        "median_ms": [
+          3.1463,
+          3.54845,
+          0.2032,
+          7.222799999999999
+        ],
+        "p95_total_ms": 7.9342,
+        "paired_speedup": 0.5653579117171667
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.137242477524,
+        "median_ms": [
+          3.01165,
+          3.6497,
+          0.21635,
+          7.46175
+        ],
+        "p95_total_ms": 9.5799,
+        "paired_speedup": 0.559327503463
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.137242477524,
+        "median_ms": [
+          0.9702500000000001,
+          3.99525,
+          0.39265,
+          5.5508
+        ],
+        "p95_total_ms": 7.4707,
+        "paired_speedup": 0.7831521161309682
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.231622598945,
+        "median_ms": [
+          3.6239,
+          3.5481,
+          0.2908,
+          7.54575
+        ],
+        "p95_total_ms": 9.2646,
+        "paired_speedup": 0.5177520065924779
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.231622598945,
+        "median_ms": [
+          1.33415,
+          3.7914000000000003,
+          0.313,
+          5.427899999999999
+        ],
+        "p95_total_ms": 6.315,
+        "paired_speedup": 0.738011179668604
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.27238164748,
+        "median_ms": [
+          3.6580500000000002,
+          3.73335,
+          0.28859999999999997,
+          7.7272
+        ],
+        "p95_total_ms": 8.7957,
+        "paired_speedup": 0.516345712793969
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.27238164748,
+        "median_ms": [
+          1.32765,
+          3.6517,
+          0.22735,
+          5.3999500000000005
+        ],
+        "p95_total_ms": 7.0108,
+        "paired_speedup": 0.7505328142890919
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.664585475898,
+        "median_ms": [
+          4.4681999999999995,
+          3.74535,
+          0.29485,
+          8.486699999999999
+        ],
+        "p95_total_ms": 9.7697,
+        "paired_speedup": 0.4774477700167211
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.140241515443,
+        "median_ms": [
+          4.14575,
+          3.83745,
+          0.2101,
+          8.1152
+        ],
+        "p95_total_ms": 10.1013,
+        "paired_speedup": 0.4748997549893613
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.140241515443,
+        "median_ms": [
+          0.8496,
+          3.60495,
+          0.2918,
+          5.04035
+        ],
+        "p95_total_ms": 5.8774,
+        "paired_speedup": 0.7851041294855196
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.274451779849,
+        "median_ms": [
+          4.76445,
+          3.5531499999999996,
+          0.374,
+          9.0688
+        ],
+        "p95_total_ms": 10.0261,
+        "paired_speedup": 0.445809469681985
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.274451779849,
+        "median_ms": [
+          1.0689000000000002,
+          3.3354,
+          0.3231,
+          5.0377
+        ],
+        "p95_total_ms": 5.4028,
+        "paired_speedup": 0.7967656317641592
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.395869687821,
+        "median_ms": [
+          5.3072,
+          3.64935,
+          0.27475000000000005,
+          9.1568
+        ],
+        "p95_total_ms": 10.1715,
+        "paired_speedup": 0.4248181430269039
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.395869687821,
+        "median_ms": [
+          0.9960500000000001,
+          3.47145,
+          0.23315,
+          4.896599999999999
+        ],
+        "p95_total_ms": 5.4238,
+        "paired_speedup": 0.8002037992184142
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.225757223899,
+        "median_ms": [
+          3.26245,
+          3.6971499999999997,
+          0.2667,
+          7.5427
+        ],
+        "p95_total_ms": 8.3248,
+        "paired_speedup": 0.558913182092241
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.162004445477,
+        "median_ms": [
+          3.4025499999999997,
+          4.02595,
+          0.24020000000000002,
+          7.7979
+        ],
+        "p95_total_ms": 9.3879,
+        "paired_speedup": 0.5233452649744599
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.162004445477,
+        "median_ms": [
+          1.0729000000000002,
+          3.7186,
+          0.2525,
+          5.121
+        ],
+        "p95_total_ms": 6.2207,
+        "paired_speedup": 0.7931807781234899
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.20782934678,
+        "median_ms": [
+          3.659,
+          3.64675,
+          0.28200000000000003,
+          7.6427
+        ],
+        "p95_total_ms": 8.9194,
+        "paired_speedup": 0.5145849853864404
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.20782934678,
+        "median_ms": [
+          1.2903,
+          3.4800000000000004,
+          0.25345,
+          5.129200000000001
+        ],
+        "p95_total_ms": 7.0344,
+        "paired_speedup": 0.7351102080034235
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.212254918223,
+        "median_ms": [
+          3.5412,
+          3.4905999999999997,
+          0.29545,
+          7.510400000000001
+        ],
+        "p95_total_ms": 8.4905,
+        "paired_speedup": 0.5275733861015991
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.212254918223,
+        "median_ms": [
+          1.205,
+          3.54195,
+          0.27905,
+          5.1636500000000005
+        ],
+        "p95_total_ms": 6.7627,
+        "paired_speedup": 0.7599802881684512
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.330524499884,
+        "median_ms": [
+          4.1277,
+          3.20885,
+          0.32115000000000005,
+          8.0009
+        ],
+        "p95_total_ms": 8.7323,
+        "paired_speedup": 0.5025268278237465
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.170490661182,
+        "median_ms": [
+          4.1838999999999995,
+          3.4694000000000003,
+          0.219,
+          8.10495
+        ],
+        "p95_total_ms": 9.3809,
+        "paired_speedup": 0.47723295789396636
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.170490661182,
+        "median_ms": [
+          1.0568,
+          3.55145,
+          0.2593,
+          5.1265
+        ],
+        "p95_total_ms": 5.6539,
+        "paired_speedup": 0.8171624947483211
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.261019142089,
+        "median_ms": [
+          4.5358,
+          3.56365,
+          0.22975,
+          8.74445
+        ],
+        "p95_total_ms": 9.6108,
+        "paired_speedup": 0.4793396692244041
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.261019142089,
+        "median_ms": [
+          0.9431499999999999,
+          3.6696,
+          0.2737,
+          4.7369
+        ],
+        "p95_total_ms": 5.6196,
+        "paired_speedup": 0.8252384294912618
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.321666721959,
+        "median_ms": [
+          5.0870999999999995,
+          3.3905000000000003,
+          0.33399999999999996,
+          8.863949999999999
+        ],
+        "p95_total_ms": 12.5739,
+        "paired_speedup": 0.4393039937513856
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.321666721959,
+        "median_ms": [
+          1.28885,
+          3.66595,
+          0.2713,
+          5.18585
+        ],
+        "p95_total_ms": 6.3766,
+        "paired_speedup": 0.7603212191479349
+      }
+    ]
+  },
+  "layers": {
+    "rays": 184407,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0002,
+          9.0353,
+          0.00019999999999999998,
+          9.0357
+        ],
+        "p95_total_ms": 17.6054,
+        "paired_speedup": 0.9277500424692771
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.156271678807,
+        "median_ms": [
+          0.0001,
+          9.3828,
+          0.0002,
+          9.38325
+        ],
+        "p95_total_ms": 10.9618,
+        "paired_speedup": 0.8507241220249563
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.156271678807,
+        "median_ms": [
+          0.0002,
+          11.39075,
+          0.0003,
+          11.39125
+        ],
+        "p95_total_ms": 14.4379,
+        "paired_speedup": 0.7148738815088183
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.147916047272,
+        "median_ms": [
+          0.00015000000000000001,
+          8.386700000000001,
+          0.0002,
+          8.387049999999999
+        ],
+        "p95_total_ms": 9.8014,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.147916047272,
+        "median_ms": [
+          0.00015000000000000001,
+          9.20655,
+          0.0002,
+          9.207049999999999
+        ],
+        "p95_total_ms": 13.1435,
+        "paired_speedup": 0.8362284213090112
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.408753902185,
+        "median_ms": [
+          2.7817499999999997,
+          6.9626,
+          0.32625000000000004,
+          10.252500000000001
+        ],
+        "p95_total_ms": 13.067,
+        "paired_speedup": 0.7139277991557327
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.177340382043,
+        "median_ms": [
+          2.3013500000000002,
+          7.3868,
+          0.2732,
+          9.89825
+        ],
+        "p95_total_ms": 12.0277,
+        "paired_speedup": 0.7966117513264745
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.177340382043,
+        "median_ms": [
+          0.95895,
+          7.4849,
+          0.36150000000000004,
+          8.90695
+        ],
+        "p95_total_ms": 13.1517,
+        "paired_speedup": 0.8293451145504371
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.258608034785,
+        "median_ms": [
+          2.98125,
+          7.42825,
+          0.36724999999999997,
+          10.56245
+        ],
+        "p95_total_ms": 15.6196,
+        "paired_speedup": 0.6607220507070828
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.258608034785,
+        "median_ms": [
+          1.0398,
+          7.65965,
+          0.28090000000000004,
+          8.8184
+        ],
+        "p95_total_ms": 16.39,
+        "paired_speedup": 0.9483292208545094
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.314293147019,
+        "median_ms": [
+          3.06955,
+          7.4576,
+          0.32115000000000005,
+          11.3325
+        ],
+        "p95_total_ms": 15.7461,
+        "paired_speedup": 0.6867949706597134
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.314293147019,
+        "median_ms": [
+          0.94075,
+          7.42995,
+          0.3246,
+          8.5461
+        ],
+        "p95_total_ms": 10.3063,
+        "paired_speedup": 1.025546430035723
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.693093132154,
+        "median_ms": [
+          3.7914,
+          7.6871,
+          0.37625,
+          11.793
+        ],
+        "p95_total_ms": 36.643,
+        "paired_speedup": 0.5806775261060901
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.181001003419,
+        "median_ms": [
+          2.9122,
+          7.36195,
+          0.34835000000000005,
+          10.517199999999999
+        ],
+        "p95_total_ms": 13.9888,
+        "paired_speedup": 0.7510136153742004
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.181001003419,
+        "median_ms": [
+          0.8751500000000001,
+          7.71055,
+          0.4129,
+          9.238150000000001
+        ],
+        "p95_total_ms": 16.0591,
+        "paired_speedup": 0.8504694161722544
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.295321094098,
+        "median_ms": [
+          4.0769,
+          6.44335,
+          0.2742,
+          10.8295
+        ],
+        "p95_total_ms": 14.2509,
+        "paired_speedup": 0.685387252762647
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.295321094098,
+        "median_ms": [
+          0.937,
+          7.21435,
+          0.29455,
+          8.3416
+        ],
+        "p95_total_ms": 9.3942,
+        "paired_speedup": 0.9752712315381178
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.4108954586,
+        "median_ms": [
+          4.2593,
+          7.30335,
+          0.42755,
+          11.82235
+        ],
+        "p95_total_ms": 16.1802,
+        "paired_speedup": 0.6008344502793624
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.4108954586,
+        "median_ms": [
+          0.96235,
+          7.22605,
+          0.30935,
+          8.530000000000001
+        ],
+        "p95_total_ms": 9.4931,
+        "paired_speedup": 0.93584324891274
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.227432362123,
+        "median_ms": [
+          2.70165,
+          7.2023,
+          0.2913,
+          10.403099999999998
+        ],
+        "p95_total_ms": 13.546,
+        "paired_speedup": 0.7422506097081915
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.171933068232,
+        "median_ms": [
+          2.5143500000000003,
+          7.44355,
+          0.2781,
+          10.314499999999999
+        ],
+        "p95_total_ms": 12.4027,
+        "paired_speedup": 0.7903731887564582
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.171933068232,
+        "median_ms": [
+          1.03515,
+          7.339600000000001,
+          0.29185,
+          8.451550000000001
+        ],
+        "p95_total_ms": 10.0628,
+        "paired_speedup": 1.02551957003418
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.207679872157,
+        "median_ms": [
+          3.08385,
+          7.26905,
+          0.404,
+          10.8497
+        ],
+        "p95_total_ms": 16.1703,
+        "paired_speedup": 0.6417397480753755
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.207679872157,
+        "median_ms": [
+          1.0173999999999999,
+          7.2591,
+          0.2496,
+          8.49615
+        ],
+        "p95_total_ms": 11.7737,
+        "paired_speedup": 0.9436079537874003
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.216037052178,
+        "median_ms": [
+          3.2474,
+          7.215,
+          0.36560000000000004,
+          10.764949999999999
+        ],
+        "p95_total_ms": 12.4885,
+        "paired_speedup": 0.7561559718197833
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.216037052178,
+        "median_ms": [
+          0.9457,
+          7.7917000000000005,
+          0.2803,
+          8.99995
+        ],
+        "p95_total_ms": 15.1046,
+        "paired_speedup": 0.8080237470283071
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.279981789802,
+        "median_ms": [
+          3.66645,
+          6.7757000000000005,
+          0.28359999999999996,
+          10.91665
+        ],
+        "p95_total_ms": 12.2776,
+        "paired_speedup": 0.7076797494065602
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.175584398692,
+        "median_ms": [
+          3.09945,
+          7.6169,
+          0.2589,
+          11.066749999999999
+        ],
+        "p95_total_ms": 11.9889,
+        "paired_speedup": 0.7642316146112835
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.175584398692,
+        "median_ms": [
+          0.8726499999999999,
+          6.8197,
+          0.28305,
+          7.96745
+        ],
+        "p95_total_ms": 11.912,
+        "paired_speedup": 0.8652613947838397
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.228045562658,
+        "median_ms": [
+          3.8733,
+          7.13075,
+          0.32625,
+          12.136849999999999
+        ],
+        "p95_total_ms": 13.4847,
+        "paired_speedup": 0.6962956532199973
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.228045562658,
+        "median_ms": [
+          0.9139,
+          7.021000000000001,
+          0.33005,
+          8.362449999999999
+        ],
+        "p95_total_ms": 9.4844,
+        "paired_speedup": 1.0286684573983826
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.263346402557,
+        "median_ms": [
+          4.073,
+          6.9319500000000005,
+          0.30169999999999997,
+          11.8569
+        ],
+        "p95_total_ms": 18.0337,
+        "paired_speedup": 0.6209819958102072
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.263346402557,
+        "median_ms": [
+          1.18475,
+          6.898,
+          0.4373,
+          8.3696
+        ],
+        "p95_total_ms": 10.7988,
+        "paired_speedup": 0.9371247950485291
+      }
+    ]
+  },
+  "room": {
+    "rays": 239891,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80146,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0002,
+          6.041449999999999,
+          0.00035,
+          6.04185
+        ],
+        "p95_total_ms": 7.802,
+        "paired_speedup": 0.589283059975871
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80148,
+        "direction_pair_agreement": 0.0862107688596,
+        "median_ms": [
+          0.00025,
+          4.6243,
+          0.0002,
+          4.62475
+        ],
+        "p95_total_ms": 6.7684,
+        "paired_speedup": 0.7467365217145009
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80148,
+        "direction_pair_agreement": 0.0862107688596,
+        "median_ms": [
+          0.0002,
+          6.456300000000001,
+          0.00039999999999999996,
+          6.457
+        ],
+        "p95_total_ms": 9.2247,
+        "paired_speedup": 0.5054845207182632
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0838166877596,
+        "median_ms": [
+          0.0003,
+          3.2465,
+          0.0002,
+          3.2468000000000004
+        ],
+        "p95_total_ms": 7.6849,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0838166877596,
+        "median_ms": [
+          0.0002,
+          6.55905,
+          0.0003,
+          6.5596
+        ],
+        "p95_total_ms": 7.2921,
+        "paired_speedup": 0.5909290961279545
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.336165130746,
+        "median_ms": [
+          4.209350000000001,
+          3.4543,
+          0.58125,
+          8.360800000000001
+        ],
+        "p95_total_ms": 12.4879,
+        "paired_speedup": 0.44509820504436604
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.13129177733,
+        "median_ms": [
+          3.9056499999999996,
+          4.1009,
+          0.7701,
+          9.064699999999998
+        ],
+        "p95_total_ms": 11.6931,
+        "paired_speedup": 0.3995694782520276
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.13129177733,
+        "median_ms": [
+          1.7443,
+          4.163,
+          0.44765,
+          6.2123
+        ],
+        "p95_total_ms": 8.1086,
+        "paired_speedup": 0.623204740816658
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.222837382578,
+        "median_ms": [
+          4.1133,
+          3.14905,
+          0.6429,
+          8.2039
+        ],
+        "p95_total_ms": 11.1632,
+        "paired_speedup": 0.41943685202043535
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.222837382578,
+        "median_ms": [
+          2.2253,
+          3.5315000000000003,
+          0.74255,
+          6.80805
+        ],
+        "p95_total_ms": 9.1877,
+        "paired_speedup": 0.6234727452928495
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.268173472844,
+        "median_ms": [
+          4.31935,
+          3.45065,
+          0.54855,
+          8.1097
+        ],
+        "p95_total_ms": 11.6987,
+        "paired_speedup": 0.4145252364421256
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.268173472844,
+        "median_ms": [
+          1.7366,
+          3.547,
+          0.6296999999999999,
+          5.994350000000001
+        ],
+        "p95_total_ms": 11.5111,
+        "paired_speedup": 0.6178673974369202
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.659831375555,
+        "median_ms": [
+          5.0926,
+          3.60405,
+          0.65205,
+          9.411000000000001
+        ],
+        "p95_total_ms": 11.0775,
+        "paired_speedup": 0.3846171799936364
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.133822926508,
+        "median_ms": [
+          4.5840499999999995,
+          3.86145,
+          0.68555,
+          9.03855
+        ],
+        "p95_total_ms": 10.7901,
+        "paired_speedup": 0.3618205851019626
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.133822926508,
+        "median_ms": [
+          1.9478499999999999,
+          3.7018,
+          0.7367,
+          6.38785
+        ],
+        "p95_total_ms": 8.4766,
+        "paired_speedup": 0.5842821449657354
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.26563162867,
+        "median_ms": [
+          5.6129999999999995,
+          3.94285,
+          0.76125,
+          10.166350000000001
+        ],
+        "p95_total_ms": 14.0394,
+        "paired_speedup": 0.37807558263257096
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.26563162867,
+        "median_ms": [
+          1.5709,
+          3.3011,
+          0.6649499999999999,
+          6.07385
+        ],
+        "p95_total_ms": 8.4285,
+        "paired_speedup": 0.6047429297913924
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.395615051425,
+        "median_ms": [
+          5.668150000000001,
+          3.4444,
+          0.66235,
+          10.00765
+        ],
+        "p95_total_ms": 13.3482,
+        "paired_speedup": 0.35180850813877107
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.395615051425,
+        "median_ms": [
+          1.6781,
+          3.80235,
+          0.7698,
+          6.2883
+        ],
+        "p95_total_ms": 10.631,
+        "paired_speedup": 0.600610951167621
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.215942674819,
+        "median_ms": [
+          3.7028499999999998,
+          3.2397,
+          0.53015,
+          7.4749
+        ],
+        "p95_total_ms": 10.6472,
+        "paired_speedup": 0.4678671533072075
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.154004384949,
+        "median_ms": [
+          4.2165,
+          4.1549499999999995,
+          0.68135,
+          8.85435
+        ],
+        "p95_total_ms": 13.2385,
+        "paired_speedup": 0.43058077969478686
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.154004384949,
+        "median_ms": [
+          1.4971999999999999,
+          3.3382,
+          0.4407,
+          5.2646
+        ],
+        "p95_total_ms": 10.1162,
+        "paired_speedup": 0.7292829701672364
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.194869966667,
+        "median_ms": [
+          4.29875,
+          3.8592500000000003,
+          0.6871,
+          8.6019
+        ],
+        "p95_total_ms": 12.1929,
+        "paired_speedup": 0.42902928176551547
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.194869966667,
+        "median_ms": [
+          1.7932000000000001,
+          4.1413,
+          0.7141,
+          6.56995
+        ],
+        "p95_total_ms": 9.5762,
+        "paired_speedup": 0.6355967109854862
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.200880554714,
+        "median_ms": [
+          4.104900000000001,
+          3.1099,
+          0.60305,
+          7.8626000000000005
+        ],
+        "p95_total_ms": 10.7284,
+        "paired_speedup": 0.4303629969953128
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.200880554714,
+        "median_ms": [
+          1.5796999999999999,
+          3.89445,
+          0.41075,
+          5.94725
+        ],
+        "p95_total_ms": 8.2164,
+        "paired_speedup": 0.5980575127114254
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.320354360885,
+        "median_ms": [
+          4.787649999999999,
+          3.86695,
+          0.7546999999999999,
+          9.447099999999999
+        ],
+        "p95_total_ms": 10.8134,
+        "paired_speedup": 0.4091559030069801
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.162047022335,
+        "median_ms": [
+          4.71205,
+          3.34285,
+          0.5299,
+          8.7025
+        ],
+        "p95_total_ms": 11.0473,
+        "paired_speedup": 0.39039175408540483
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.162047022335,
+        "median_ms": [
+          1.4398,
+          3.7047999999999996,
+          0.5659000000000001,
+          5.48565
+        ],
+        "p95_total_ms": 7.3765,
+        "paired_speedup": 0.6521659314635928
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.24916846402,
+        "median_ms": [
+          5.1558,
+          3.0794,
+          0.46745000000000003,
+          9.146450000000002
+        ],
+        "p95_total_ms": 10.7424,
+        "paired_speedup": 0.36458512000118054
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.24916846402,
+        "median_ms": [
+          1.9046500000000002,
+          3.2984999999999998,
+          0.7828999999999999,
+          6.19735
+        ],
+        "p95_total_ms": 9.2157,
+        "paired_speedup": 0.6927572708931321
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.3064615604,
+        "median_ms": [
+          5.46305,
+          3.082,
+          0.6351,
+          9.4073
+        ],
+        "p95_total_ms": 12.7503,
+        "paired_speedup": 0.3691110353452291
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.3064615604,
+        "median_ms": [
+          1.48045,
+          3.04195,
+          0.52785,
+          4.94115
+        ],
+        "p95_total_ms": 9.2046,
+        "paired_speedup": 0.7140130685044195
+      }
+    ]
+  },
+  "many_lights": {
+    "rays": 139369,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46314,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0001,
+          6.22365,
+          0.0001,
+          6.22385
+        ],
+        "p95_total_ms": 8.567,
+        "paired_speedup": 0.593966014332441
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46316,
+        "direction_pair_agreement": 0.0418460032532,
+        "median_ms": [
+          0.0001,
+          3.8853999999999997,
+          0.0001,
+          3.8859000000000004
+        ],
+        "p95_total_ms": 5.1111,
+        "paired_speedup": 0.7517812358352256
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46316,
+        "direction_pair_agreement": 0.0418460032532,
+        "median_ms": [
+          0.00015000000000000001,
+          6.52595,
+          0.0003,
+          6.52635
+        ],
+        "p95_total_ms": 15.7762,
+        "paired_speedup": 0.47358294017552927
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0437094754246,
+        "median_ms": [
+          0.0001,
+          2.661,
+          0.0001,
+          2.66125
+        ],
+        "p95_total_ms": 5.4894,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0437094754246,
+        "median_ms": [
+          0.0001,
+          5.5875,
+          0.0002,
+          5.5881
+        ],
+        "p95_total_ms": 9.0867,
+        "paired_speedup": 0.5953146132408622
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.306034190249,
+        "median_ms": [
+          2.4436999999999998,
+          3.2757,
+          0.16820000000000002,
+          6.53815
+        ],
+        "p95_total_ms": 11.8088,
+        "paired_speedup": 0.5410841363289323
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0934216776789,
+        "median_ms": [
+          1.9677,
+          2.6496500000000003,
+          0.1533,
+          5.27185
+        ],
+        "p95_total_ms": 7.9402,
+        "paired_speedup": 0.5643730714098423
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0934216776789,
+        "median_ms": [
+          0.66975,
+          2.5134,
+          0.1125,
+          3.4219999999999997
+        ],
+        "p95_total_ms": 4.9202,
+        "paired_speedup": 0.7881619305664529
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.217979801719,
+        "median_ms": [
+          2.48455,
+          3.7018,
+          0.16995,
+          6.7322
+        ],
+        "p95_total_ms": 11.3169,
+        "paired_speedup": 0.5063007422383661
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.217979801719,
+        "median_ms": [
+          0.5863499999999999,
+          2.61815,
+          0.12155,
+          3.6981
+        ],
+        "p95_total_ms": 6.0611,
+        "paired_speedup": 0.8141296200924661
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.264490138377,
+        "median_ms": [
+          2.40175,
+          2.88015,
+          0.11465,
+          5.76835
+        ],
+        "p95_total_ms": 7.334,
+        "paired_speedup": 0.505325312491987
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.264490138377,
+        "median_ms": [
+          0.65915,
+          3.97845,
+          0.16475,
+          4.7234
+        ],
+        "p95_total_ms": 10.3278,
+        "paired_speedup": 0.6790821931724473
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.652316879816,
+        "median_ms": [
+          2.9029499999999997,
+          2.5593,
+          0.14715,
+          6.10185
+        ],
+        "p95_total_ms": 7.6174,
+        "paired_speedup": 0.47782798988244035
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0970615634235,
+        "median_ms": [
+          2.7395,
+          2.5574000000000003,
+          0.13605,
+          5.99145
+        ],
+        "p95_total_ms": 7.2282,
+        "paired_speedup": 0.4842283105453147
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0970615634235,
+        "median_ms": [
+          0.55855,
+          2.5431999999999997,
+          0.12719999999999998,
+          3.4491
+        ],
+        "p95_total_ms": 4.984,
+        "paired_speedup": 0.8256994577735811
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.262096450803,
+        "median_ms": [
+          3.64085,
+          3.65135,
+          0.1609,
+          7.7608
+        ],
+        "p95_total_ms": 12.8172,
+        "paired_speedup": 0.40264747315963323
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.262096450803,
+        "median_ms": [
+          0.7005,
+          2.6381,
+          0.14555,
+          4.760149999999999
+        ],
+        "p95_total_ms": 6.6272,
+        "paired_speedup": 0.6699264511285956
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.397722295226,
+        "median_ms": [
+          3.4828,
+          2.56165,
+          0.1275,
+          6.4113500000000005
+        ],
+        "p95_total_ms": 8.5718,
+        "paired_speedup": 0.45074726159238987
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.397722295226,
+        "median_ms": [
+          0.63765,
+          3.5216000000000003,
+          0.13624999999999998,
+          5.701700000000001
+        ],
+        "p95_total_ms": 9.8119,
+        "paired_speedup": 0.6923260747208518
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0749569691473,
+        "median_ms": [
+          2.20585,
+          3.17875,
+          0.12115000000000001,
+          5.58855
+        ],
+        "p95_total_ms": 8.1543,
+        "paired_speedup": 0.5640546462964366
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.058367727169,
+        "median_ms": [
+          1.93575,
+          2.5464,
+          0.1419,
+          6.3894
+        ],
+        "p95_total_ms": 12.3186,
+        "paired_speedup": 0.5518647249992639
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.058367727169,
+        "median_ms": [
+          0.55165,
+          2.47515,
+          0.14100000000000001,
+          3.4682
+        ],
+        "p95_total_ms": 6.849,
+        "paired_speedup": 0.8232387425790353
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0675599809986,
+        "median_ms": [
+          2.1148499999999997,
+          2.4982499999999996,
+          0.15765,
+          5.03525
+        ],
+        "p95_total_ms": 7.0835,
+        "paired_speedup": 0.5667815299781855
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0675599809986,
+        "median_ms": [
+          0.7516,
+          2.49355,
+          0.1014,
+          3.7901499999999997
+        ],
+        "p95_total_ms": 4.6029,
+        "paired_speedup": 0.8104280487635038
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0709284176368,
+        "median_ms": [
+          2.1997999999999998,
+          2.49925,
+          0.14,
+          5.12435
+        ],
+        "p95_total_ms": 7.8873,
+        "paired_speedup": 0.5566171605056953
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0709284176368,
+        "median_ms": [
+          0.61745,
+          3.7859,
+          0.10675000000000001,
+          4.59255
+        ],
+        "p95_total_ms": 6.5621,
+        "paired_speedup": 0.8028251699802275
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0956919792958,
+        "median_ms": [
+          3.0246500000000003,
+          3.6972,
+          0.13690000000000002,
+          7.03795
+        ],
+        "p95_total_ms": 12.2264,
+        "paired_speedup": 0.5278864124259537
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.060779922637,
+        "median_ms": [
+          2.74,
+          2.4675000000000002,
+          0.1196,
+          6.62795
+        ],
+        "p95_total_ms": 13.7476,
+        "paired_speedup": 0.48986103019141114
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.060779922637,
+        "median_ms": [
+          0.6223000000000001,
+          2.6473,
+          0.12885,
+          3.7573
+        ],
+        "p95_total_ms": 5.1618,
+        "paired_speedup": 0.7726327553883636
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0753271270197,
+        "median_ms": [
+          2.82295,
+          2.4039,
+          0.10665,
+          5.7113499999999995
+        ],
+        "p95_total_ms": 7.0604,
+        "paired_speedup": 0.49853000131581343
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0753271270197,
+        "median_ms": [
+          0.65485,
+          2.4295999999999998,
+          0.11174999999999999,
+          3.8644499999999997
+        ],
+        "p95_total_ms": 6.4435,
+        "paired_speedup": 0.855577602019457
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0868822219343,
+        "median_ms": [
+          2.9833,
+          2.6131,
+          0.172,
+          6.427350000000001
+        ],
+        "p95_total_ms": 12.529,
+        "paired_speedup": 0.4873949886422476
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0868822219343,
+        "median_ms": [
+          0.7820499999999999,
+          2.2695,
+          0.15245,
+          3.18825
+        ],
+        "p95_total_ms": 4.5798,
+        "paired_speedup": 0.8674239009790574
+      }
+    ]
+  },
+  "rough": {
+    "rays": 239891,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80146,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.00025,
+          7.0524000000000004,
+          0.0004,
+          7.053599999999999
+        ],
+        "p95_total_ms": 8.0493,
+        "paired_speedup": 0.5287958235467822
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80148,
+        "direction_pair_agreement": 0.0862107688596,
+        "median_ms": [
+          0.0002,
+          4.2303,
+          0.0002,
+          4.230700000000001
+        ],
+        "p95_total_ms": 5.5211,
+        "paired_speedup": 0.7680756197850371
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80148,
+        "direction_pair_agreement": 0.0862107688596,
+        "median_ms": [
+          0.0001,
+          6.6065000000000005,
+          0.00025,
+          6.607150000000001
+        ],
+        "p95_total_ms": 8.5097,
+        "paired_speedup": 0.5069953766215911
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0838166877596,
+        "median_ms": [
+          0.00025,
+          3.47555,
+          0.0002,
+          3.47605
+        ],
+        "p95_total_ms": 4.4922,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0838166877596,
+        "median_ms": [
+          0.0002,
+          5.19815,
+          0.00025,
+          5.198650000000001
+        ],
+        "p95_total_ms": 7.4366,
+        "paired_speedup": 0.600739604471022
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.336165130746,
+        "median_ms": [
+          3.2270000000000003,
+          4.371449999999999,
+          0.58555,
+          9.79595
+        ],
+        "p95_total_ms": 12.0903,
+        "paired_speedup": 0.44566447937450854
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.13129177733,
+        "median_ms": [
+          3.1997,
+          3.45955,
+          0.4616,
+          7.1155
+        ],
+        "p95_total_ms": 10.3369,
+        "paired_speedup": 0.5114518183772344
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.13129177733,
+        "median_ms": [
+          1.88275,
+          4.0295,
+          0.58305,
+          6.7554
+        ],
+        "p95_total_ms": 8.1705,
+        "paired_speedup": 0.562151066892153
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.222837382578,
+        "median_ms": [
+          4.3491,
+          3.16175,
+          0.5548500000000001,
+          7.937149999999999
+        ],
+        "p95_total_ms": 11.525,
+        "paired_speedup": 0.43031327764815713
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.222837382578,
+        "median_ms": [
+          1.9607,
+          3.32555,
+          0.44115000000000004,
+          6.4977
+        ],
+        "p95_total_ms": 7.2718,
+        "paired_speedup": 0.6152739674437732
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.268173472844,
+        "median_ms": [
+          3.7302,
+          3.18505,
+          0.40075,
+          7.40385
+        ],
+        "p95_total_ms": 9.7566,
+        "paired_speedup": 0.46512174169545395
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.268173472844,
+        "median_ms": [
+          1.7117,
+          3.7649,
+          0.41225,
+          6.232150000000001
+        ],
+        "p95_total_ms": 9.6508,
+        "paired_speedup": 0.7059619461061127
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.659831375555,
+        "median_ms": [
+          4.38575,
+          3.2775,
+          0.39749999999999996,
+          7.9139
+        ],
+        "p95_total_ms": 10.9864,
+        "paired_speedup": 0.4243685868459338
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.133822926508,
+        "median_ms": [
+          4.77275,
+          3.29895,
+          0.56525,
+          8.83445
+        ],
+        "p95_total_ms": 10.7163,
+        "paired_speedup": 0.4358110367736339
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.133822926508,
+        "median_ms": [
+          1.60775,
+          3.8955,
+          0.6782,
+          6.3756
+        ],
+        "p95_total_ms": 9.8469,
+        "paired_speedup": 0.578319228009954
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.26563162867,
+        "median_ms": [
+          5.59905,
+          3.3094,
+          0.5305500000000001,
+          9.5717
+        ],
+        "p95_total_ms": 12.5326,
+        "paired_speedup": 0.35279892630031207
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.26563162867,
+        "median_ms": [
+          1.3787500000000001,
+          3.6793500000000003,
+          0.344,
+          5.2271
+        ],
+        "p95_total_ms": 7.8334,
+        "paired_speedup": 0.695143860790191
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.395615051425,
+        "median_ms": [
+          5.2805,
+          3.03695,
+          0.47485,
+          8.87555
+        ],
+        "p95_total_ms": 13.1433,
+        "paired_speedup": 0.3967053469430753
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.395615051425,
+        "median_ms": [
+          1.81305,
+          3.2898,
+          0.44994999999999996,
+          5.59945
+        ],
+        "p95_total_ms": 6.9962,
+        "paired_speedup": 0.6457108078239475
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.215942674819,
+        "median_ms": [
+          3.9628,
+          3.2675,
+          0.5634,
+          7.893700000000001
+        ],
+        "p95_total_ms": 9.3524,
+        "paired_speedup": 0.47604950382777345
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.154004384949,
+        "median_ms": [
+          3.7652,
+          3.2960000000000003,
+          0.4571,
+          7.658049999999999
+        ],
+        "p95_total_ms": 9.474,
+        "paired_speedup": 0.46198459259840396
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.154004384949,
+        "median_ms": [
+          1.6083500000000002,
+          3.14085,
+          0.63655,
+          5.2848500000000005
+        ],
+        "p95_total_ms": 6.3638,
+        "paired_speedup": 0.6903032271487574
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.194869966667,
+        "median_ms": [
+          4.187250000000001,
+          3.4493,
+          0.4823,
+          7.960800000000001
+        ],
+        "p95_total_ms": 13.931,
+        "paired_speedup": 0.4429384940896439
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.194869966667,
+        "median_ms": [
+          1.47295,
+          3.3151,
+          0.38745,
+          5.21335
+        ],
+        "p95_total_ms": 8.2728,
+        "paired_speedup": 0.752555062516309
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.200880554714,
+        "median_ms": [
+          4.2837499999999995,
+          3.2367999999999997,
+          0.513,
+          8.15155
+        ],
+        "p95_total_ms": 10.6599,
+        "paired_speedup": 0.44269004675657836
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.200880554714,
+        "median_ms": [
+          1.9263,
+          4.2707,
+          0.41915,
+          6.241149999999999
+        ],
+        "p95_total_ms": 8.1227,
+        "paired_speedup": 0.564952907051016
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.320354360885,
+        "median_ms": [
+          4.8799,
+          3.2135499999999997,
+          0.3948,
+          8.47575
+        ],
+        "p95_total_ms": 12.3429,
+        "paired_speedup": 0.42495325165516407
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.162047022335,
+        "median_ms": [
+          4.9064,
+          4.0419,
+          0.3474,
+          9.4276
+        ],
+        "p95_total_ms": 11.2956,
+        "paired_speedup": 0.4209334544879363
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.162047022335,
+        "median_ms": [
+          1.2085,
+          3.81615,
+          0.3618,
+          5.31775
+        ],
+        "p95_total_ms": 7.7849,
+        "paired_speedup": 0.6593632032622596
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.24916846402,
+        "median_ms": [
+          5.755050000000001,
+          4.1007,
+          0.49935,
+          10.5579
+        ],
+        "p95_total_ms": 13.3058,
+        "paired_speedup": 0.37133533477026737
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.24916846402,
+        "median_ms": [
+          1.9375499999999999,
+          3.29335,
+          0.48009999999999997,
+          5.7506
+        ],
+        "p95_total_ms": 8.2514,
+        "paired_speedup": 0.6047482181860169
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.3064615604,
+        "median_ms": [
+          5.41905,
+          3.2108,
+          0.52025,
+          9.448450000000001
+        ],
+        "p95_total_ms": 11.5735,
+        "paired_speedup": 0.409727192370113
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.3064615604,
+        "median_ms": [
+          1.613,
+          3.26385,
+          0.39365,
+          5.0692
+        ],
+        "p95_total_ms": 6.9742,
+        "paired_speedup": 0.7112864152851694
+      }
+    ]
+  },
+  "specular": {
+    "rays": 215315,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72062,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0003,
+          4.4791,
+          0.0004,
+          4.4803
+        ],
+        "p95_total_ms": 6.9814,
+        "paired_speedup": 0.8413418718279151
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0896929439084,
+        "median_ms": [
+          0.0002,
+          4.54405,
+          0.0003,
+          4.5446
+        ],
+        "p95_total_ms": 5.5507,
+        "paired_speedup": 0.8680554499715105
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0896929439084,
+        "median_ms": [
+          0.00025,
+          7.203950000000001,
+          0.0005,
+          7.20545
+        ],
+        "p95_total_ms": 10.2129,
+        "paired_speedup": 0.6526191463807072
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0884299257368,
+        "median_ms": [
+          0.0002,
+          3.9797,
+          0.00025,
+          3.9801
+        ],
+        "p95_total_ms": 5.0674,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0884299257368,
+        "median_ms": [
+          0.0002,
+          5.42495,
+          0.00025,
+          5.4261
+        ],
+        "p95_total_ms": 6.4133,
+        "paired_speedup": 0.8145041339719779
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.344850145315,
+        "median_ms": [
+          3.5098000000000003,
+          3.6673,
+          0.8934,
+          7.909750000000001
+        ],
+        "p95_total_ms": 9.1039,
+        "paired_speedup": 0.505544700891067
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.138772694292,
+        "median_ms": [
+          3.48405,
+          3.1576,
+          0.6212,
+          7.585850000000001
+        ],
+        "p95_total_ms": 10.2933,
+        "paired_speedup": 0.5067573693371452
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.138772694292,
+        "median_ms": [
+          2.2803,
+          3.64515,
+          0.4296,
+          6.26085
+        ],
+        "p95_total_ms": 10.5527,
+        "paired_speedup": 0.5868435443226807
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.233828024947,
+        "median_ms": [
+          4.37785,
+          3.27445,
+          0.6736,
+          8.5328
+        ],
+        "p95_total_ms": 11.8021,
+        "paired_speedup": 0.46011480928402937
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.233828024947,
+        "median_ms": [
+          1.7943500000000001,
+          3.0872,
+          0.60365,
+          5.2789
+        ],
+        "p95_total_ms": 10.4931,
+        "paired_speedup": 0.7209787761439019
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.275721518887,
+        "median_ms": [
+          4.046749999999999,
+          3.5009,
+          0.6006,
+          8.0476
+        ],
+        "p95_total_ms": 12.6639,
+        "paired_speedup": 0.5084008340050036
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.275721518887,
+        "median_ms": [
+          1.56285,
+          3.0278,
+          0.33099999999999996,
+          5.7031
+        ],
+        "p95_total_ms": 9.7442,
+        "paired_speedup": 0.6920020712476588
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.657314708716,
+        "median_ms": [
+          4.49705,
+          2.9017999999999997,
+          0.43025,
+          7.9392
+        ],
+        "p95_total_ms": 10.4932,
+        "paired_speedup": 0.47380754657634855
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.1423292402,
+        "median_ms": [
+          4.4862,
+          3.3430999999999997,
+          0.5017,
+          8.7369
+        ],
+        "p95_total_ms": 11.4267,
+        "paired_speedup": 0.49753321754469026
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.1423292402,
+        "median_ms": [
+          1.1752500000000001,
+          2.86915,
+          0.49105,
+          4.9995
+        ],
+        "p95_total_ms": 7.9529,
+        "paired_speedup": 0.8115114777562046
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.277787249565,
+        "median_ms": [
+          5.1213,
+          3.069,
+          0.6899,
+          9.31655
+        ],
+        "p95_total_ms": 10.4879,
+        "paired_speedup": 0.4614133663378679
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.277787249565,
+        "median_ms": [
+          1.38815,
+          3.1332500000000003,
+          0.25165,
+          4.92185
+        ],
+        "p95_total_ms": 8.952,
+        "paired_speedup": 0.8912035328820253
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.402389269302,
+        "median_ms": [
+          4.7134,
+          3.2075,
+          0.4786,
+          9.2837
+        ],
+        "p95_total_ms": 13.2241,
+        "paired_speedup": 0.422314384869257
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.402389269302,
+        "median_ms": [
+          1.919,
+          2.8662,
+          0.36305,
+          5.36365
+        ],
+        "p95_total_ms": 7.974,
+        "paired_speedup": 0.7357689720254037
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.225917981373,
+        "median_ms": [
+          3.68365,
+          2.77345,
+          0.40015,
+          7.4918499999999995
+        ],
+        "p95_total_ms": 9.5185,
+        "paired_speedup": 0.5341228759459585
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.160611551439,
+        "median_ms": [
+          4.01645,
+          3.653,
+          0.5127999999999999,
+          8.21585
+        ],
+        "p95_total_ms": 11.7564,
+        "paired_speedup": 0.43530178740853165
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.160611551439,
+        "median_ms": [
+          1.7463000000000002,
+          3.5817,
+          0.5823,
+          5.6608
+        ],
+        "p95_total_ms": 8.4782,
+        "paired_speedup": 0.6611035553490254
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.205625448533,
+        "median_ms": [
+          4.0095,
+          3.59185,
+          0.5904,
+          7.9099
+        ],
+        "p95_total_ms": 12.5324,
+        "paired_speedup": 0.5043694241906636
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.205625448533,
+        "median_ms": [
+          1.786,
+          2.774,
+          0.63445,
+          5.56555
+        ],
+        "p95_total_ms": 7.951,
+        "paired_speedup": 0.6691384752887384
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.212453065092,
+        "median_ms": [
+          3.9178499999999996,
+          3.6724,
+          0.5525,
+          8.44065
+        ],
+        "p95_total_ms": 9.556,
+        "paired_speedup": 0.46785042101099034
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.212453065092,
+        "median_ms": [
+          1.8937499999999998,
+          3.6310000000000002,
+          0.66765,
+          6.02305
+        ],
+        "p95_total_ms": 9.2409,
+        "paired_speedup": 0.626904792439377
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.329577219075,
+        "median_ms": [
+          4.878,
+          3.0689,
+          0.63835,
+          8.735199999999999
+        ],
+        "p95_total_ms": 10.422,
+        "paired_speedup": 0.48920871357082896
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.168117171733,
+        "median_ms": [
+          4.5313,
+          3.6959,
+          0.80775,
+          9.07005
+        ],
+        "p95_total_ms": 12.7066,
+        "paired_speedup": 0.43287238625523716
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.168117171733,
+        "median_ms": [
+          1.9497,
+          2.8266999999999998,
+          0.48734999999999995,
+          5.74165
+        ],
+        "p95_total_ms": 7.3622,
+        "paired_speedup": 0.7070590765845919
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.257308364822,
+        "median_ms": [
+          5.325749999999999,
+          2.8485,
+          0.50725,
+          8.680800000000001
+        ],
+        "p95_total_ms": 12.7013,
+        "paired_speedup": 0.4554231577537983
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.257308364822,
+        "median_ms": [
+          1.64365,
+          2.73485,
+          0.3853,
+          4.6805
+        ],
+        "p95_total_ms": 7.5368,
+        "paired_speedup": 0.7829456764678855
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.319843305803,
+        "median_ms": [
+          5.05415,
+          2.80055,
+          0.54315,
+          8.56635
+        ],
+        "p95_total_ms": 10.9554,
+        "paired_speedup": 0.43320500487517316
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.319843305803,
+        "median_ms": [
+          1.8512,
+          3.1688,
+          0.62825,
+          5.76965
+        ],
+        "p95_total_ms": 7.8588,
+        "paired_speedup": 0.7037706051655661
+      }
+    ]
+  },
+  "triangles": {
+    "rays": 54265,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18097,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0002,
+          0.7457,
+          0.0001,
+          0.7462
+        ],
+        "p95_total_ms": 1.474,
+        "paired_speedup": 0.4323799789521594
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18100,
+        "direction_pair_agreement": 0.160035366932,
+        "median_ms": [
+          0.0001,
+          0.3788,
+          0.0001,
+          0.37895
+        ],
+        "p95_total_ms": 0.5982,
+        "paired_speedup": 0.8149736036316924
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18100,
+        "direction_pair_agreement": 0.160035366932,
+        "median_ms": [
+          0.0002,
+          0.9921,
+          0.0001,
+          0.99285
+        ],
+        "p95_total_ms": 1.4731,
+        "paired_speedup": 0.3718140266360076
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.173203233548,
+        "median_ms": [
+          0.00015000000000000001,
+          0.3581,
+          0.0001,
+          0.35845
+        ],
+        "p95_total_ms": 0.6426,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.173203233548,
+        "median_ms": [
+          0.00015000000000000001,
+          0.5984499999999999,
+          5e-05,
+          0.59895
+        ],
+        "p95_total_ms": 0.7428,
+        "paired_speedup": 0.6117921362979322
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.524962106859,
+        "median_ms": [
+          0.64615,
+          0.28725,
+          0.0216,
+          0.9516
+        ],
+        "p95_total_ms": 1.7747,
+        "paired_speedup": 0.30165681793114524
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.235837438424,
+        "median_ms": [
+          0.57035,
+          0.34565,
+          0.02545,
+          0.91075
+        ],
+        "p95_total_ms": 1.2665,
+        "paired_speedup": 0.34716581435751204
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.235837438424,
+        "median_ms": [
+          0.15675,
+          0.2969,
+          0.02725,
+          0.5397000000000001
+        ],
+        "p95_total_ms": 0.625,
+        "paired_speedup": 0.64419489323669
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.3013136289,
+        "median_ms": [
+          0.80955,
+          0.3677,
+          0.038349999999999995,
+          1.22685
+        ],
+        "p95_total_ms": 1.5646,
+        "paired_speedup": 0.3116238550647079
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.3013136289,
+        "median_ms": [
+          0.18155,
+          0.32394999999999996,
+          0.0238,
+          0.5623
+        ],
+        "p95_total_ms": 0.7959,
+        "paired_speedup": 0.6175355856097531
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.365795124416,
+        "median_ms": [
+          0.71485,
+          0.28959999999999997,
+          0.0202,
+          1.0106
+        ],
+        "p95_total_ms": 1.4589,
+        "paired_speedup": 0.28585726304135284
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.365795124416,
+        "median_ms": [
+          0.17975000000000002,
+          0.2965,
+          0.02475,
+          0.49634999999999996
+        ],
+        "p95_total_ms": 0.9541,
+        "paired_speedup": 0.6048337797859917
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.797098016926,
+        "median_ms": [
+          1.0389499999999998,
+          0.33105,
+          0.033049999999999996,
+          1.3742999999999999
+        ],
+        "p95_total_ms": 1.9254,
+        "paired_speedup": 0.2666064239310493
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.240131994442,
+        "median_ms": [
+          0.8062499999999999,
+          0.345,
+          0.032049999999999995,
+          1.32415
+        ],
+        "p95_total_ms": 1.6759,
+        "paired_speedup": 0.2698413859272454
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.240131994442,
+        "median_ms": [
+          0.14355,
+          0.323,
+          0.0252,
+          0.48760000000000003
+        ],
+        "p95_total_ms": 0.8852,
+        "paired_speedup": 0.6791909778913757
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.318949728432,
+        "median_ms": [
+          0.9511499999999999,
+          0.3407,
+          0.02665,
+          1.3109
+        ],
+        "p95_total_ms": 1.7245,
+        "paired_speedup": 0.26813518664885416
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.318949728432,
+        "median_ms": [
+          0.15485,
+          0.2823,
+          0.02085,
+          0.4487
+        ],
+        "p95_total_ms": 0.6167,
+        "paired_speedup": 0.6747376132177909
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.412514209928,
+        "median_ms": [
+          1.08385,
+          0.3332,
+          0.02785,
+          1.47615
+        ],
+        "p95_total_ms": 1.9674,
+        "paired_speedup": 0.22914996493698747
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.412514209928,
+        "median_ms": [
+          0.21515,
+          0.35875,
+          0.029650000000000003,
+          0.6201
+        ],
+        "p95_total_ms": 0.6847,
+        "paired_speedup": 0.6176976503142176
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.210449033725,
+        "median_ms": [
+          0.5378499999999999,
+          0.2877,
+          0.021699999999999997,
+          0.8326
+        ],
+        "p95_total_ms": 1.5183,
+        "paired_speedup": 0.3254665437148191
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.178634583807,
+        "median_ms": [
+          0.3479,
+          0.3043,
+          0.023,
+          0.67015
+        ],
+        "p95_total_ms": 1.1808,
+        "paired_speedup": 0.46376279486669886
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.178634583807,
+        "median_ms": [
+          0.2183,
+          0.36860000000000004,
+          0.030850000000000002,
+          0.6215999999999999
+        ],
+        "p95_total_ms": 0.8725,
+        "paired_speedup": 0.6311234193437312
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.186371100164,
+        "median_ms": [
+          0.44589999999999996,
+          0.33265,
+          0.024550000000000002,
+          0.8367
+        ],
+        "p95_total_ms": 1.1116,
+        "paired_speedup": 0.4429451617901884
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.186371100164,
+        "median_ms": [
+          0.22125,
+          0.3822,
+          0.02765,
+          0.6528
+        ],
+        "p95_total_ms": 0.86,
+        "paired_speedup": 0.5703547620969696
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.194676013642,
+        "median_ms": [
+          0.49639999999999995,
+          0.27745,
+          0.0286,
+          0.8923000000000001
+        ],
+        "p95_total_ms": 1.3995,
+        "paired_speedup": 0.3694605268202906
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.194676013642,
+        "median_ms": [
+          0.2031,
+          0.33694999999999997,
+          0.02885,
+          0.6105499999999999
+        ],
+        "p95_total_ms": 0.8742,
+        "paired_speedup": 0.62482938638877
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.222369584439,
+        "median_ms": [
+          0.71025,
+          0.2314,
+          0.020749999999999998,
+          0.96845
+        ],
+        "p95_total_ms": 1.2314,
+        "paired_speedup": 0.29073947011803025
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.180545029683,
+        "median_ms": [
+          0.62715,
+          0.34404999999999997,
+          0.02775,
+          0.9903500000000001
+        ],
+        "p95_total_ms": 1.5492,
+        "paired_speedup": 0.3639119334208678
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 2,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.180545029683,
+        "median_ms": [
+          0.1927,
+          0.34535000000000005,
+          0.027200000000000002,
+          0.6109
+        ],
+        "p95_total_ms": 0.7477,
+        "paired_speedup": 0.6752562190140186
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.194186560566,
+        "median_ms": [
+          0.7161,
+          0.33855,
+          0.0237,
+          1.0739
+        ],
+        "p95_total_ms": 1.5574,
+        "paired_speedup": 0.34054345642590916
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.194186560566,
+        "median_ms": [
+          0.22845,
+          0.32295,
+          0.02445,
+          0.5875
+        ],
+        "p95_total_ms": 0.9571,
+        "paired_speedup": 0.6243068407744619
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.204465075155,
+        "median_ms": [
+          0.65985,
+          0.27545,
+          0.0212,
+          0.96425
+        ],
+        "p95_total_ms": 1.4396,
+        "paired_speedup": 0.3214401873518342
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 8,
+        "counting": 1,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.204465075155,
+        "median_ms": [
+          0.16310000000000002,
+          0.2922,
+          0.025500000000000002,
+          0.4633
+        ],
+        "p95_total_ms": 0.8635,
+        "paired_speedup": 0.7037965647980642
+      }
+    ]
+  }
+}

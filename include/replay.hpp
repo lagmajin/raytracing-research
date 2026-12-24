@@ -23,7 +23,18 @@ struct Tape {
         pos=next=0;
     }
 };
-enum Pass { Capture, Normal, SkipShape, SkipQuery };
+struct TraceTape {
+    std::vector<Vec> values;
+    size_t pos=0;
+    void record(Vec value) { values.push_back(value); }
+    Vec read() { return values.at(pos++); }
+    void finish() {
+        if(pos!=values.size()) throw std::runtime_error("incomplete trace replay");
+        pos=0;
+    }
+};
+enum Pass { Capture, Normal, SkipShape, SkipQuery, SkipTrace };
 inline Pass pass=Capture;
 inline Tape queries, shapes;
+inline TraceTape traces;
 }

@@ -1,0 +1,245 @@
+[
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "mode": "select",
+    "packets": 4024,
+    "generated": 32192,
+    "used": 4024,
+    "unused": 28168
+  },
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "mode": "first",
+    "packets": 20120,
+    "generated": 160960,
+    "used": 20120,
+    "unused": 140840
+  },
+  {
+    "scene": "cornell",
+    "spp": 1,
+    "mode": "full",
+    "packets": 58290,
+    "generated": 466320,
+    "used": 58290,
+    "unused": 408030
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "mode": "select",
+    "packets": 4048,
+    "generated": 32384,
+    "used": 32243,
+    "unused": 141
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "mode": "first",
+    "packets": 20240,
+    "generated": 161920,
+    "used": 161215,
+    "unused": 705
+  },
+  {
+    "scene": "cornell",
+    "spp": 8,
+    "mode": "full",
+    "packets": 80350,
+    "generated": 642800,
+    "used": 464735,
+    "unused": 178065
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "mode": "select",
+    "packets": 32384,
+    "generated": 259072,
+    "used": 257942,
+    "unused": 1130
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "mode": "first",
+    "packets": 161920,
+    "generated": 1295360,
+    "used": 1289710,
+    "unused": 5650
+  },
+  {
+    "scene": "cornell",
+    "spp": 64,
+    "mode": "full",
+    "packets": 643090,
+    "generated": 5144720,
+    "used": 3724005,
+    "unused": 1420715
+  },
+  {
+    "scene": "rough",
+    "spp": 1,
+    "mode": "select",
+    "packets": 4024,
+    "generated": 32192,
+    "used": 4024,
+    "unused": 28168
+  },
+  {
+    "scene": "rough",
+    "spp": 1,
+    "mode": "first",
+    "packets": 20120,
+    "generated": 160960,
+    "used": 20120,
+    "unused": 140840
+  },
+  {
+    "scene": "rough",
+    "spp": 1,
+    "mode": "full",
+    "packets": 58290,
+    "generated": 466320,
+    "used": 58290,
+    "unused": 408030
+  },
+  {
+    "scene": "rough",
+    "spp": 8,
+    "mode": "select",
+    "packets": 4048,
+    "generated": 32384,
+    "used": 32243,
+    "unused": 141
+  },
+  {
+    "scene": "rough",
+    "spp": 8,
+    "mode": "first",
+    "packets": 20240,
+    "generated": 161920,
+    "used": 161215,
+    "unused": 705
+  },
+  {
+    "scene": "rough",
+    "spp": 8,
+    "mode": "full",
+    "packets": 80350,
+    "generated": 642800,
+    "used": 464735,
+    "unused": 178065
+  },
+  {
+    "scene": "rough",
+    "spp": 64,
+    "mode": "select",
+    "packets": 32384,
+    "generated": 259072,
+    "used": 257942,
+    "unused": 1130
+  },
+  {
+    "scene": "rough",
+    "spp": 64,
+    "mode": "first",
+    "packets": 161920,
+    "generated": 1295360,
+    "used": 1289710,
+    "unused": 5650
+  },
+  {
+    "scene": "rough",
+    "spp": 64,
+    "mode": "full",
+    "packets": 643090,
+    "generated": 5144720,
+    "used": 3724005,
+    "unused": 1420715
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "mode": "select",
+    "packets": 3183,
+    "generated": 25464,
+    "used": 3183,
+    "unused": 22281
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "mode": "first",
+    "packets": 15915,
+    "generated": 127320,
+    "used": 15915,
+    "unused": 111405
+  },
+  {
+    "scene": "many_lights",
+    "spp": 1,
+    "mode": "full",
+    "packets": 31030,
+    "generated": 248240,
+    "used": 31030,
+    "unused": 217210
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "mode": "select",
+    "packets": 3219,
+    "generated": 25752,
+    "used": 25473,
+    "unused": 279
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "mode": "first",
+    "packets": 16095,
+    "generated": 128760,
+    "used": 127365,
+    "unused": 1395
+  },
+  {
+    "scene": "many_lights",
+    "spp": 8,
+    "mode": "full",
+    "packets": 56985,
+    "generated": 455880,
+    "used": 248625,
+    "unused": 207255
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "mode": "select",
+    "packets": 25754,
+    "generated": 206032,
+    "used": 203805,
+    "unused": 2227
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "mode": "first",
+    "packets": 128770,
+    "generated": 1030160,
+    "used": 1019025,
+    "unused": 11135
+  },
+  {
+    "scene": "many_lights",
+    "spp": 64,
+    "mode": "full",
+    "packets": 456715,
+    "generated": 3653720,
+    "used": 1989960,
+    "unused": 1663760
+  }
+]

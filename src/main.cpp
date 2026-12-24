@@ -8,30 +8,49 @@
 #include "emitter_cv.hpp"
 #include "sample_budget.hpp"
 #include <chrono>
+#include <cstring>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
 
+// Headerless top-to-bottom RGB float32, explicitly little endian.
+static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>& pixels) {
+    std::ofstream out(path,std::ios::binary);
+    if(!out) throw std::runtime_error("cannot open emission AOV");
+    for(const auto& p:pixels) for(double x:{p.x,p.y,p.z}) {
+        float f=static_cast<float>(x);
+        uint32_t bits;
+        std::memcpy(&bits,&f,sizeof(bits));
+        unsigned char bytes[4]={static_cast<unsigned char>(bits),static_cast<unsigned char>(bits>>8),
+            static_cast<unsigned char>(bits>>16),static_cast<unsigned char>(bits>>24)};
+        out.write(reinterpret_cast<const char*>(bytes),4);
+    }
+    if(!out) throw std::runtime_error("cannot write emission AOV");
+}
+
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]\n";
         return 2;
     }
     try {
-        int workers=1,edgePilot=0;
+        int workers=1,edgePilot=0,tile=0;
+        bool sobolProfile=false;
         int sahBins=16; bool skipCustom=false;
         int gridFactor=1; bool gridFit=false;
-        std::string budgetPath;
+        std::string budgetPath,emissionPath;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
         Options opt; opt.maxDepth=std::stoi(argv[5]);
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2,rounds=0,repeats=0; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false;
-        bool inlineLeaves=false,compact=false,adaptive=false;
+        int sphereMode=0,minLanes=2,rounds=0,repeats=0,tileRounds=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false,cacheCameraFrame=false;
+        bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false,tileBvh=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
@@ -55,6 +74,8 @@ int main(int argc,char** argv) {
             else if(a=="--shadow-packet" && i+1<argc) shadowPacket=std::stoi(argv[++i]);
 #endif
             else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
+            else if(a=="--path-sobol-packet") { opt.pathSobol=true; opt.sobolSlots=28; opt.pathSobolPacket=true; }
+            else if(a=="--sobol-packet-profile") sobolProfile=true;
             else if(a=="--strata-shadow") opt.strataShadow=true;
             else if(a=="--digit-shift") opt.digitShift=true;
             else if(a=="--prefix-depth" && i+1<argc) opt.prefixDepth=std::stoi(argv[++i]);
@@ -107,9 +128,17 @@ int main(int argc,char** argv) {
                 if(workers!=1) throw std::runtime_error("capture replay requires one worker");
 #endif
             }
+            else if(a=="--tile" && i+1<argc) {
+                tile=std::stoi(argv[++i]);
+                if(tile!=16 && tile!=32) throw std::runtime_error("expected 16 or 32 tile size");
+            }
             else if(a=="--resident" && i+1<argc) {
                 repeats=std::stoi(argv[++i]);
                 if(repeats<1 || repeats>10000) throw std::runtime_error("expected 1..10000 repeats");
+            }
+            else if(a=="--resident-tile" && i+1<argc) {
+                tileRounds=std::stoi(argv[++i]);
+                if(tileRounds<1 || tileRounds>1000) throw std::runtime_error("expected 1..1000 tile rounds");
             }
             else if(a=="--resident-bvh" && i+1<argc) {
                 rounds=std::stoi(argv[++i]);
@@ -120,24 +149,35 @@ int main(int argc,char** argv) {
 #endif
             else if(a=="--reciprocal") reciprocal=true;
             else if(a=="--near-auto") adaptive=true;
+            else if(a=="--near-min") nearestOnly=true;
             else if(a=="--clear-segments") clearSegments=true;
             else if(a=="--audit-clear") clearSegments=auditClear=true;
             else if(a=="--grid-scale" && i+1<argc) gridFactor=std::stoi(argv[++i]);
             else if(a=="--grid-fit") gridFit=true;
             else if(a=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
+            else if(a=="--emission-aov" && i+1<argc) emissionPath=argv[++i];
             else if(a=="--guard-bvh") guardBvh=guardCV=emitterCV=true;
             else if(a=="--guard-fraction") guardFraction=guardBvh=guardCV=emitterCV=true;
             else if(a=="--guard-cv") guardCV=emitterCV=true;
             else if(a=="--emitter-cv") emitterCV=true;
             else if(a=="--cache-faces") cacheFaces=true;
+            else if(a=="--cache-light-geometry") cacheLightGeometry=true;
+            else if(a=="--cache-camera-frame") cacheCameraFrame=true;
             else if(a=="--profile-pack") profilePack=true;
             else if(a=="--sphere4" && i+2<argc) {
                 std::string variant=argv[++i]; minLanes=std::stoi(argv[++i]);
-                sphereMode=variant=="full" ? 2 : variant=="filter" ? 1 : 0;
+                sphereMode=variant=="filter-guard" ? 4 : variant=="guard" ? 3 :
+                           variant=="full" ? 2 : variant=="filter" ? 1 : 0;
                 if(!sphereMode || minLanes<2 || minLanes>4) throw std::runtime_error("Invalid sphere4 configuration");
+            }
+            else if(a=="--sphere-guard-eps" && i+1<argc) {
+                sphereGuardThreshold=std::stod(argv[++i]);
+                if(!std::isfinite(sphereGuardThreshold) || sphereGuardThreshold<=0 || sphereGuardThreshold>1)
+                    throw std::runtime_error("sphere guard threshold must be in (0,1]");
             }
             else if(a=="--inline-leaves") inlineLeaves=true;
             else if(a=="--compact8") compact=true;
+            else if(a=="--tile-bvh4") tileBvh=true;
             else if(a=="--near-first") nearFirst=true;
             else if(a=="--wide") wide=true;
             else if(a=="--simd") wide=simd=true;
@@ -176,16 +216,29 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
+        if(!emissionPath.empty() && (scene.medium.enabled || edgePilot || emitterCV || rounds))
+            throw std::runtime_error("emission AOV requires surfaces without pilot, control variates, or capture rounds");
+#ifdef RT_WITH_EMBREE
+        if(!emissionPath.empty() && primaryPacket)
+            throw std::runtime_error("emission AOV requires scalar primary rays");
+#endif
+#ifdef RT_REPLAY
+        if(!emissionPath.empty()) throw std::runtime_error("emission AOV unavailable for replay");
+#endif
         if(wide && opt.quantized) throw std::runtime_error("wide requires unquantized nodes");
-        if((nearFirst && adaptive) || ((nearFirst || adaptive || inlineLeaves || compact) && !eight) || (eight && (wide || opt.quantized)))
+        if((int(nearFirst)+int(adaptive)+int(nearestOnly)>1) || ((nearFirst || adaptive || nearestOnly || inlineLeaves || compact) && !eight) || (eight && (wide || opt.quantized)))
             throw std::runtime_error("Choose one ordering with BVH8; packing requires BVH8 without wide4 or quantization");
         scene.fold=fold;
         if(sphereMode && !avx) throw std::runtime_error("--sphere4 requires --avx2");
         if(reciprocal && !(avx && compact)) throw std::runtime_error("--reciprocal requires --avx2 --compact8");
+        if(tileBvh && !compact) throw std::runtime_error("--tile-bvh4 requires --compact8");
+        scene.tileBvh=tileBvh;
         scene.reciprocal=reciprocal;
         scene.cacheFaces=cacheFaces;
+        scene.cacheLightGeometry=cacheLightGeometry;
         scene.sphereMode=sphereMode; scene.minLanes=minLanes;
-        scene.inlineLeaves=inlineLeaves; scene.compact=compact; scene.adaptive=adaptive;
+        scene.sphereGuardThreshold=sphereGuardThreshold;
+        scene.inlineLeaves=inlineLeaves; scene.compact=compact; scene.adaptive=adaptive; scene.nearestOnly=nearestOnly;
         scene.eight=eight; scene.avx=avx; scene.nearFirst=nearFirst;
         scene.sahBins=sahBins; scene.sah=sah; scene.wide=wide; scene.simd=simd && Scene::hasSimd();
         if((int(flat)+int(autoGrid)+int(viewGrid)>1) || ((flat || autoGrid || viewGrid) && grid.empty())) throw std::runtime_error("choose one walk with --density-grid");
@@ -203,14 +256,26 @@ int main(int argc,char** argv) {
             if(camera!=6 || spp>256 || scene.medium.enabled)
                 throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
         }
+        if(opt.pathSobolPacket && (!opt.pathSobol || opt.digitShift))
+            throw std::runtime_error("--path-sobol-packet requires path Sobol without digit shift");
+        if(sobolProfile && !opt.pathSobolPacket)
+            throw std::runtime_error("--sobol-packet-profile requires --path-sobol-packet");
+        // AVX2 code is isolated in its own translation unit. Unsupported
+        // machines keep the scalar sampler.
+        opt.pathSobolPacket=opt.pathSobolPacket && Scene::hasAvx2();
 #ifdef RT_WITH_EMBREE
-        if(skipCustom && (backend=="off" || opt.quantized || eight || wide || cacheFaces || sah || fold || sphereMode))
+        if(skipCustom && (backend=="off" || opt.quantized || eight || wide || cacheFaces || cacheLightGeometry || sah || fold || sphereMode))
             throw std::runtime_error("--embree-only requires Embree without custom BVH options");
 #endif
         auto t0=clock::now();
         if(skipCustom) scene.prepareLights();
         else scene.build();
         double customMs=ms(t0,clock::now());
+        if(tileRounds) {
+            if(!compact || tileBvh || repeats || rounds || skipCustom)
+                throw std::runtime_error("resident-tile requires compact8 without other resident modes or tile-bvh4");
+            scene.makeTiledNodes();
+        }
 #ifdef RT_WITH_EMBREE
         if(shadowRow && !shadowPacket) throw std::runtime_error("--shadow-row requires --shadow-packet");
         if(primaryPacket || shadowPacket) {
@@ -244,9 +309,9 @@ int main(int argc,char** argv) {
         size_t fullBytes=scene.nodes.size()*sizeof(Node);
         if(opt.quantized) scene.quantize();
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
-        activeBytes+=scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8);
+        activeBytes+=scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8)+scene.tiledNodes.size()*sizeof(Tiled8);
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
-            +scene.compactNodes.capacity()*sizeof(Small8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
+            +scene.compactNodes.capacity()*sizeof(Small8)+scene.tiledNodes.capacity()*sizeof(Tiled8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
         if(clearSegments) {
             scene.segments.build(scene);
             scene.segments.audit=auditClear;
@@ -289,16 +354,29 @@ int main(int argc,char** argv) {
             }
             std::sort(packTimes.begin(),packTimes.end());
         }
+        CameraFrame cachedCameraFrame;
+        double cameraFrameMs=0;
+        if(cacheCameraFrame) {
+            auto start=clock::now();
+            cachedCameraFrame=makeCameraFrame(scene);
+            cameraFrameMs=ms(start,clock::now());
+        }
         auto renderStart=clock::now();
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
 #ifdef RT_REPLAY
         if(sphereMode || cacheFaces) throw std::runtime_error("shape replay requires scalar leaves");
 #endif
-        std::ostringstream timings;
+        std::ostringstream timings,tileTimings;
         struct alignas(64) Result { Stats counters; double bound=0; };
         std::vector<Result> results(workers);
-        std::atomic<int> nextRow{0};
+        std::atomic<int> nextTask{0};
+        const int tileWidth=tile?tile:scene.width;
+        const int tileHeight=tile?tile:1;
+        const int tileColumns=(scene.width+tileWidth-1)/tileWidth;
+        const int tileRows=(scene.height+tileHeight-1)/tileHeight;
+        const int tileCount=tileColumns*tileRows;
+        std::vector<Vec> emissionPixels(emissionPath.empty() ? 0 : pixels.size());
         std::vector<Vec> preview(edgePilot ? pixels.size() : 0);
         std::vector<unsigned char> varied(edgePilot==21 ? pixels.size() : 0);
         bool pilot=false;
@@ -321,6 +399,9 @@ int main(int argc,char** argv) {
         auto renderRows=[&](int worker,Options opt) {
             Stats stats;
             double maxPixelBound=0;
+            PathSobolCache sobolCache;
+            sobolCache.profile=sobolProfile;
+            opt.sobolCache=opt.pathSobolPacket ? &sobolCache : nullptr;
 #ifdef RT_WITH_EMBREE
             std::vector<Vec> rowLight(shadowRow ? scene.width : 0);
             PendingShadows pending;
@@ -330,9 +411,15 @@ int main(int argc,char** argv) {
             Hit primaryHits[8];
             Rng saved[8]={Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0)};
 #endif
-            int serialRow=0;
-            auto advance=[&](){return workers==1 ? serialRow++ : nextRow.fetch_add(1,std::memory_order_relaxed);};
-            for(int y=advance();y<scene.height;y=advance()) for(int x=0;x<scene.width;++x) {
+            int serialTask=0;
+            auto advance=[&](){return workers==1 ? serialTask++ : nextTask.fetch_add(1,std::memory_order_relaxed);};
+            for(int task=advance();task<tileCount;task=advance()) {
+              const int x0=(task%tileColumns)*tileWidth;
+              const int x1=std::min(scene.width,x0+tileWidth);
+              const int y0=(task/tileColumns)*tileHeight;
+              const int y1=std::min(scene.height,y0+tileHeight);
+              for(int y=y0;y<y1;++y) {
+               for(int x=x0;x<x1;++x) {
                 size_t index=size_t(y)*scene.width+x;
 #ifdef RT_WITH_EMBREE
                 if(shadowRow) pending.sink=&rowLight[x];
@@ -343,13 +430,17 @@ int main(int argc,char** argv) {
                     continue;
                 }
                 // An independent deterministic stream per pixel keeps comparisons aligned.
+                if(opt.sobolCache) {
+                    sobolCache.valid=0;
+                    sobolCache.block=~uint32_t(0);
+                }
                 Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
                 std::optional<Rng> shadowRng;
                 if(opt.shadowRoulette>0)
                     shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
                 auto cv=controls.at(index);
                 int covered=0;
-                Vec sum{}; double boundBefore=stats.omittedBound;
+                Vec sum{},emissionSum{}; double boundBefore=stats.omittedBound;
                 double second=0;
                 const int pixelSpp=pilot ? (edgePilot==21 ? 4 : 1) : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
@@ -380,7 +471,9 @@ int main(int argc,char** argv) {
                         dy=(((unsigned(y)+3u*unsigned(x))&7u)+.5)*.125;
                     } else if(pilot && edgePilot!=21) dx=dy=.5;
                     if(cv) covered+=cv->contains(dx,dy);
-                    Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
+                    Ray ray=cacheCameraFrame ? cameraRay(cachedCameraFrame,x+dx,y+dy)
+                                             : cameraRay(scene,x+dx,y+dy);
+                    ++stats.primary;
 #ifdef RT_WITH_EMBREE
                     if(primaryPacket) {
                         int lane=k%primaryPacket;
@@ -398,7 +491,10 @@ int main(int argc,char** argv) {
                         continue;
                     }
 #endif
-                    Vec sample=trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
+                    Vec sampleEmission{};
+                    Vec sample=trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr,
+                                      emissionPath.empty() ? nullptr : &sampleEmission);
+                    if(!emissionPath.empty()) emissionSum=emissionSum+sampleEmission;
                     if(pilot && edgePilot==21) second+=dot(sample,sample);
                     sum=sum+sample;
                 }
@@ -416,26 +512,31 @@ int main(int argc,char** argv) {
                     continue;
                 }
                 pixels[index]=sum/double(pixelSpp);
+                if(!emissionPath.empty()) emissionPixels[index]=emissionSum/double(pixelSpp);
                 if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
-#ifdef RT_WITH_EMBREE
-                if(shadowRow && x==scene.width-1) {
-                    pending.flush(scene,stats);
-                    size_t row=index-x;
-                    for(int i=0;i<scene.width;i++) {
-                        int count=budget.empty()?spp:budget[row+i];
-                        pixels[row+i]=pixels[row+i]+rowLight[i]/double(count);
-                        rowLight[i]={};
-                    }
-                }
-#endif
                 maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
+               }
+#ifdef RT_WITH_EMBREE
+               if(shadowRow && !pilot) {
+                   pending.flush(scene,stats);
+                   size_t row=size_t(y)*scene.width;
+                   for(int i=x0;i<x1;i++) {
+                       int count=budget.empty()?spp:budget[row+i];
+                       pixels[row+i]=pixels[row+i]+rowLight[i]/double(count);
+                       rowLight[i]={};
+                   }
+               }
+#endif
+              }
             }
+            stats.sobolPackets=sobolCache.packets;
+            stats.sobolUsedLanes=sobolCache.usedLanes;
             results[worker]={stats,maxPixelBound};
         };
         FrameWorkers pool(workers,[&](int id){ renderRows(id,opt); });
         double workerSetup=ms(poolStart,clock::now());
         auto runPass=[&]() {
-            nextRow.store(0,std::memory_order_relaxed);
+            nextTask.store(0,std::memory_order_relaxed);
             pool.draw();
             for(const auto& result:results) {
                 stats.accumulate(result.counters);
@@ -461,13 +562,14 @@ int main(int argc,char** argv) {
         draw();
         const auto reference=pixels;
         for(int trial=0;trial<10;trial++) {
-            for(int k=0;k<3;k++) {
-                pass=Pass(1+(trial+(trial%2 ? 2*k : k))%3);
+            for(int k=0;k<4;k++) {
+                pass=Pass(1+(trial+(trial%2 ? 3*k : k))%4);
                 auto start=clock::now();
                 draw();
                 auto elapsed=ms(start,clock::now());
                 if(pass==SkipShape) shapes.finish();
                 if(pass==SkipQuery) queries.finish();
+                if(pass==SkipTrace) traces.finish();
                 verify(reference);
                 if(trial) timings<<",["<<int(pass)<<","<<elapsed<<"]";
             }
@@ -516,6 +618,24 @@ int main(int argc,char** argv) {
             }
             selectMode(3);
         }
+        if(tileRounds) {
+            scene.tileBvh=false;
+            draw();
+            const auto reference=pixels;
+            for(int trial=-1;trial<tileRounds;trial++) {
+                const int order[4]={0,1,1,0};
+                for(int j:order) {
+                    int method=j^((trial+1)&1);
+                    scene.tileBvh=method!=0;
+                    auto start=clock::now();
+                    draw();
+                    auto elapsed=ms(start,clock::now());
+                    verify(reference);
+                    if(trial>=0) tileTimings<<",["<<method<<","<<elapsed<<"]";
+                }
+            }
+            scene.tileBvh=false;
+        }
 #endif
         renderStart=clock::now();
         draw();
@@ -523,6 +643,7 @@ int main(int argc,char** argv) {
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
         writePfm(argv[2],scene.width,scene.height,pixels);
+        if(!emissionPath.empty()) writeEmissionRaw(emissionPath,emissionPixels);
         std::ofstream json(std::string(argv[2])+".json");
         if(!json) throw std::runtime_error("cannot write stats");
         json<<"{\n  \"width\": "<<scene.width<<", \"height\": "<<scene.height
@@ -539,6 +660,7 @@ int main(int argc,char** argv) {
 #ifdef RT_REPLAY
             <<", \"replay_ms\": ["<<timings.str().substr(1)<<"]"
             <<", \"queries\": "<<queries.flags.size()<<", \"shapes\": "<<shapes.flags.size()
+            <<", \"trace_samples\": "<<traces.values.size()
 #else
 #ifdef RT_WITH_EMBREE
             <<", \"embree_mode\": \""<<backend<<"\", \"embree_robust\": "<<robust
@@ -548,9 +670,10 @@ int main(int argc,char** argv) {
             <<", \"shadow_row\": "<<shadowRow<<", \"primary_width\": "<<primaryPacket<<", \"shadow_width\": "<<shadowPacket
             <<", \"primary_packets\": "<<stats.cameraPackets<<", \"shadow_packets\": "<<stats.shadowPackets
 #endif
-            <<", \"workers\": "<<workers<<", \"worker_setup_ms\": "<<workerSetup
+            <<", \"workers\": "<<workers<<", \"tile\": "<<tile<<", \"worker_setup_ms\": "<<workerSetup
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
+            <<", \"resident_tile_ms\": ["<<(tileRounds ? tileTimings.str().substr(1) : "")<<"]"
 #endif
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
@@ -559,20 +682,26 @@ int main(int argc,char** argv) {
             <<", \"medium_segments\": "<<stats.mediumSegments<<", \"medium_scatters\": "<<stats.mediumScatters
             <<", \"reciprocal\": "<<reciprocal
             <<", \"face_bytes\": "<<scene.faceIndex.capacity()*sizeof(int)+scene.faceData.capacity()*sizeof(FaceData)
+            <<", \"cache_light_geometry\": "<<cacheLightGeometry
+            <<", \"light_geometry_bytes\": "<<scene.lightGeometry.capacity()*sizeof(LightGeometry)
+            <<", \"cache_camera_frame\": "<<cacheCameraFrame<<", \"camera_frame_ms\": "<<cameraFrameMs
             <<", \"fold\": "<<fold<<", \"sphere_blocks\": "<<scene.sphereBlocks.size()
             <<", \"sphere_bytes\": "<<scene.packetByFirst.size()*sizeof(int)+scene.sphereBlocks.size()*sizeof(Sphere4)
             <<", \"repack_ms\": "<<(packTimes.empty()?0:packTimes[10])
             <<", \"sphere_packets\": "<<stats.spherePackets<<", \"sphere_lanes\": "<<stats.sphereLanes
             <<", \"sphere_candidates\": "<<stats.sphereCandidates
-            <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"adaptive\": "<<adaptive
+            <<", \"sphere_fallbacks\": "<<stats.sphereFallbacks
+            <<", \"sphere_guard_threshold\": "<<sphereGuardThreshold
+            <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"tile_bvh4\": "<<tileBvh<<", \"adaptive\": "<<adaptive<<", \"nearest_only\": "<<nearestOnly
             <<", \"reserved_bytes\": "<<reserved
-            <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
+            <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size()+scene.tiledNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
             <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"sah_bins\": "<<(sah?sahBins:0)<<", \"custom_build_ms\": "<<(skipCustom?0:customMs)
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
-            <<", \"strata_shadow\": "<<opt.strataShadow<<", \"digit_shift\": "<<opt.digitShift<<", \"prefix_depth\": "<<opt.prefixDepth<<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
+            <<", \"sobol_packet\": "<<opt.pathSobolPacket<<", \"strata_shadow\": "<<opt.strataShadow<<", \"digit_shift\": "<<opt.digitShift<<", \"prefix_depth\": "<<opt.prefixDepth<<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
+            <<", \"sobol_packets\": "<<stats.sobolPackets<<", \"sobol_used_lanes\": "<<stats.sobolUsedLanes
             <<", \"certified\": "<<stats.certified<<", \"clear_bytes\": "<<scene.segments.prefix.size()*4
             <<", \"cv_partial\": "<<controls.partial<<", \"cv_bvh\": "<<guardBvh<<", \"cv_boxes\": "<<controls.probeStats.boxTests
             <<", \"cv_prims\": "<<controls.probeStats.primitiveTests

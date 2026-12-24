@@ -1,0 +1,146 @@
+{
+  "cornell": [
+    {
+      "round": 0,
+      "mode": "mlmc",
+      "wall_ms": 121.23819999396801
+    },
+    {
+      "round": 0,
+      "mode": "direct",
+      "wall_ms": 49.92240000865422
+    },
+    {
+      "round": 1,
+      "mode": "direct",
+      "wall_ms": 40.309400006663054
+    },
+    {
+      "round": 1,
+      "mode": "mlmc",
+      "wall_ms": 130.1984000019729
+    },
+    {
+      "round": 2,
+      "mode": "mlmc",
+      "wall_ms": 135.6841000088025
+    },
+    {
+      "round": 2,
+      "mode": "direct",
+      "wall_ms": 44.19620000408031
+    },
+    {
+      "round": 3,
+      "mode": "direct",
+      "wall_ms": 50.093700003344566
+    },
+    {
+      "round": 3,
+      "mode": "mlmc",
+      "wall_ms": 136.3429999910295
+    },
+    {
+      "round": 4,
+      "mode": "mlmc",
+      "wall_ms": 157.1025000012014
+    },
+    {
+      "round": 4,
+      "mode": "direct",
+      "wall_ms": 54.38479999429546
+    },
+    {
+      "round": 5,
+      "mode": "direct",
+      "wall_ms": 61.25120000797324
+    },
+    {
+      "round": 5,
+      "mode": "mlmc",
+      "wall_ms": 344.407600001432
+    },
+    {
+      "round": 6,
+      "mode": "mlmc",
+      "wall_ms": 180.80890001147054
+    },
+    {
+      "round": 6,
+      "mode": "direct",
+      "wall_ms": 60.3438000252936
+    }
+  ],
+  "rough": [
+    {
+      "round": 0,
+      "mode": "mlmc",
+      "wall_ms": 154.40379999927245
+    },
+    {
+      "round": 0,
+      "mode": "direct",
+      "wall_ms": 44.481499993707985
+    },
+    {
+      "round": 1,
+      "mode": "direct",
+      "wall_ms": 49.55130000598729
+    },
+    {
+      "round": 1,
+      "mode": "mlmc",
+      "wall_ms": 160.6350000074599
+    },
+    {
+      "round": 2,
+      "mode": "mlmc",
+      "wall_ms": 135.62340001226403
+    },
+    {
+      "round": 2,
+      "mode": "direct",
+      "wall_ms": 47.862299979897216
+    },
+    {
+      "round": 3,
+      "mode": "direct",
+      "wall_ms": 46.1799000040628
+    },
+    {
+      "round": 3,
+      "mode": "mlmc",
+      "wall_ms": 144.42510000662878
+    },
+    {
+      "round": 4,
+      "mode": "mlmc",
+      "wall_ms": 139.87040001666173
+    },
+    {
+      "round": 4,
+      "mode": "direct",
+      "wall_ms": 46.53829999733716
+    },
+    {
+      "round": 5,
+      "mode": "direct",
+      "wall_ms": 45.11609999462962
+    },
+    {
+      "round": 5,
+      "mode": "mlmc",
+      "wall_ms": 150.1134000136517
+    },
+    {
+      "round": 6,
+      "mode": "mlmc",
+      "wall_ms": 129.8669000098016
+    },
+    {
+      "round": 6,
+      "mode": "direct",
+      "wall_ms": 43.264900014037266
+    }
+  ]
+}
