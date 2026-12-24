@@ -146,3 +146,25 @@ cmake --build build-agility --target rt_dxr -j 8
 長時間測定では `--cache <directory>` で再開可能。キャッシュは実行ファイル、同じビルドディレクトリの checker DXIL、NVIDIA GPU ID・ドライバー、シーン内容、実行引数に依存する。測定環境を変えたら別ディレクトリを使う。DXR アダプター検出失敗のみ最大5回試行する。
 
 [実測と区間](measurements/ray-cone-equal-quality.json)
+
+### 選択後の独立検証
+
+選択に使った候補を固定し、seed 501〜506 と別の4096 spp参照で再測定した。差は cone の MSE から固定目標の MSE を引いた値。GPU 時間は RTX 4070 Ti の常駐 dispatch 中央値。
+
+| 場面 | 固定目標 spp | cone spp | MSE 差 | 95%区間 | 固定 / cone GPU ms |
+|---|---:|---:|---:|---|---|
+| 斜めの床 | 16 | 16 | −0.009415 | [−0.011390, −0.007498] | 0.249856 / 0.249856 |
+| 斜めの床 | 64 | 512 | +0.002151 | [0.001364, 0.002830] | 0.978944 / 7.751520 |
+| 斜めの床 | 128 | 512 | +0.010761 | [0.010440, 0.011130] | 1.956355 / 7.751520 |
+| 鏡・ガラス | 16 | 16 | −0.000534 | [−0.000697, −0.000390] | 0.293040 / 0.292864 |
+| 鏡・ガラス | 64 | 128 | −0.003078 | [−0.004292, −0.002131] | 1.145345 / 2.291200 |
+| 鏡・ガラス | 128 | 256 | −0.001615 | [−0.001874, −0.001338] | 2.288130 / 4.761600 |
+
+床の64・128 spp目標では選択時に合格候補がなく、最大512 sppも未達と確認した。低 spp の画質改善は再現したが、同じ目標に対する GPU 時間短縮は確認できなかった。共通参照の誤差、6 seed の少なさ、場面限定の結果に注意。
+
+```powershell
+.venv/Scripts/python.exe tools/bench_ray_cone_path.py --spp 16 64 128 256 512 --reference-spp 4096 --seeds 6 --seed-start 501 --reference-seed 910001 --resident 7 --output docs/measurements/ray-cone-holdout.json
+.venv/Scripts/python.exe tools/validate_ray_cone_quality.py --selection docs/measurements/ray-cone-equal-quality.json --holdout docs/measurements/ray-cone-holdout.json --output docs/measurements/ray-cone-holdout-summary.json
+```
+
+[独立測定](measurements/ray-cone-holdout.json)・[候補固定の比較](measurements/ray-cone-holdout-summary.json)

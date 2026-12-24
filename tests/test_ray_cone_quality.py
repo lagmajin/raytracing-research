@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from bench_ray_cone_path import equal_quality
+from validate_ray_cone_quality import validate
 
 
 class EqualQualityTests(unittest.TestCase):
@@ -24,6 +25,15 @@ class EqualQualityTests(unittest.TestCase):
         for bad in ([], rows[:-1], rows + rows[:1]):
             with self.assertRaises(ValueError):
                 equal_quality(bad)
+
+    def test_holdout_rejects_seed_overlap(self):
+        selection = dict(reference_seed=900001, results=[dict(rows=self.rows())])
+        with self.assertRaises(ValueError):
+            validate(selection, selection)
+        holdout = dict(reference_seed=900003, results=[dict(rows=[dict(r, seed=r["seed"]+10)
+                                                                  for r in self.rows()])])
+        with self.assertRaises(ValueError):
+            validate(selection, holdout)
 
 
 if __name__ == "__main__":

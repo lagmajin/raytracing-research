@@ -56,6 +56,8 @@ def main():
     p.add_argument("--spp", nargs="+", type=int, default=[1, 16, 64])
     p.add_argument("--reference-spp", type=int, default=1024)
     p.add_argument("--seeds", type=int, default=3)
+    p.add_argument("--seed-start", type=int, default=101)
+    p.add_argument("--reference-seed", type=int, default=900001)
     p.add_argument("--resident", type=int, default=5)
     p.add_argument("--motion", type=float, default=0, help="Translate camera and target along X by this distance")
     p.add_argument("--cache", type=Path, help="Resume renders from a directory keyed by executable, shader and scene")
@@ -110,10 +112,10 @@ def main():
             return pixels, stats, times, wall
 
         for scene in a.scenes:
-            ra, _, _, _ = render(scene, "fixed", a.reference_spp, 900001, 0)
-            rb, _, _, _ = render(scene, "fixed", a.reference_spp, 900002, 0)
-            ca, _, _, _ = render(scene, "cone", a.reference_spp, 900003, 0)
-            cb, _, _, _ = render(scene, "cone", a.reference_spp, 900004, 0)
+            ra, _, _, _ = render(scene, "fixed", a.reference_spp, a.reference_seed, 0)
+            rb, _, _, _ = render(scene, "fixed", a.reference_spp, a.reference_seed+1, 0)
+            ca, _, _, _ = render(scene, "cone", a.reference_spp, a.reference_seed+2, 0)
+            cb, _, _, _ = render(scene, "cone", a.reference_spp, a.reference_seed+3, 0)
             motion_scene = None
             if a.motion:
                 lines = Path(scene).read_text(encoding="utf-8").splitlines()
@@ -128,11 +130,11 @@ def main():
                     raise ValueError("Missing camera")
                 motion_scene = str(Path(tmp) / "moved.rt")
                 Path(motion_scene).write_text("\n".join(lines) + "\n", encoding="utf-8")
-                ma, _, _, _ = render(motion_scene, "fixed", a.reference_spp, 900001, 0)
-                mb, _, _, _ = render(motion_scene, "fixed", a.reference_spp, 900002, 0)
+                ma, _, _, _ = render(motion_scene, "fixed", a.reference_spp, a.reference_seed, 0)
+                mb, _, _, _ = render(motion_scene, "fixed", a.reference_spp, a.reference_seed+1, 0)
             rows = []
             for spp in a.spp:
-                for seed in range(101, 101 + a.seeds):
+                for seed in range(a.seed_start, a.seed_start + a.seeds):
                     for mode in (["fixed", "cone"] if seed % 2 else ["cone", "fixed"]):
                         im, stats, times, wall = render(scene, mode, spp, seed, a.resident)
                         if times.shape != (a.resident, 2):
@@ -166,7 +168,8 @@ def main():
                                 cone_bias_mse_cross=float(np.mean((ca-ra)*(cb-rb))),
                                 cone_mean_difference=float(np.mean((ca+cb-ra-rb)/2)),
                                 summary=summary, equal_quality=equal_quality(rows), rows=rows))
-    a.output.write_text(json.dumps(dict(reference_spp=a.reference_spp, depth=4, motion=a.motion,
+    a.output.write_text(json.dumps(dict(reference_spp=a.reference_spp, reference_seed=a.reference_seed,
+        seed_start=a.seed_start, depth=4, motion=a.motion,
         resident=a.resident, results=results), indent=2) + "\n", encoding="utf-8")
 
 

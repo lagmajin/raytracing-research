@@ -1,0 +1,92 @@
+[
+  {
+    "scene": "scenes/checker_grazing.rt",
+    "target_spp": 16,
+    "selected_spp": 16,
+    "evaluated_spp": 16,
+    "mse_delta": -0.00941467839173653,
+    "paired_bootstrap_95": [
+      -0.011390118328827437,
+      -0.007498212215008273
+    ],
+    "fixed_gpu_ms": 0.249856,
+    "cone_gpu_ms": 0.249856,
+    "fixed_wall_ms": 0.3933,
+    "cone_wall_ms": 0.387
+  },
+  {
+    "scene": "scenes/checker_grazing.rt",
+    "target_spp": 64,
+    "selected_spp": null,
+    "evaluated_spp": 512,
+    "mse_delta": 0.002150816495621891,
+    "paired_bootstrap_95": [
+      0.0013643244411116798,
+      0.002829908789678819
+    ],
+    "fixed_gpu_ms": 0.978944,
+    "cone_gpu_ms": 7.75152,
+    "fixed_wall_ms": 1.1976,
+    "cone_wall_ms": 8.18685
+  },
+  {
+    "scene": "scenes/checker_grazing.rt",
+    "target_spp": 128,
+    "selected_spp": null,
+    "evaluated_spp": 512,
+    "mse_delta": 0.010760696107091147,
+    "paired_bootstrap_95": [
+      0.010439667276627746,
+      0.011130315345669736
+    ],
+    "fixed_gpu_ms": 1.9563549999999998,
+    "cone_gpu_ms": 7.75152,
+    "fixed_wall_ms": 2.24845,
+    "cone_wall_ms": 8.18685
+  },
+  {
+    "scene": "scenes/specular.rt",
+    "target_spp": 16,
+    "selected_spp": 16,
+    "evaluated_spp": 16,
+    "mse_delta": -0.0005337789743341502,
+    "paired_bootstrap_95": [
+      -0.0006970213171563674,
+      -0.0003897786624983424
+    ],
+    "fixed_gpu_ms": 0.29303999999999997,
+    "cone_gpu_ms": 0.292864,
+    "fixed_wall_ms": 0.4631,
+    "cone_wall_ms": 0.424
+  },
+  {
+    "scene": "scenes/specular.rt",
+    "target_spp": 64,
+    "selected_spp": 128,
+    "evaluated_spp": 128,
+    "mse_delta": -0.0030780240601330547,
+    "paired_bootstrap_95": [
+      -0.004291904391365033,
+      -0.0021314708834255405
+    ],
+    "fixed_gpu_ms": 1.145345,
+    "cone_gpu_ms": 2.2912,
+    "fixed_wall_ms": 1.40185,
+    "cone_wall_ms": 2.66525
+  },
+  {
+    "scene": "scenes/specular.rt",
+    "target_spp": 128,
+    "selected_spp": 256,
+    "evaluated_spp": 256,
+    "mse_delta": -0.001614868565482607,
+    "paired_bootstrap_95": [
+      -0.0018738242208013256,
+      -0.001338311874951429
+    ],
+    "fixed_gpu_ms": 2.2881299999999998,
+    "cone_gpu_ms": 4.7616,
+    "fixed_wall_ms": 2.57695,
+    "cone_wall_ms": 5.18915
+  }
+]
