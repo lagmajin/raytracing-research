@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "master",
-      "commit": "ff47977959b76b97245cb3b6f175103224bff166",
+      "commit": "972f333991da81f6a4d1f617b535dee4d3ce1da7",
       "topics": ["rendering/275-mis-bound", "rendering/276-mis-budget", "rendering/277-mis-budget-greedy", "rendering/278-mis-unbiased", "rendering/279-mis-adaptive", "hmartix/03-hss-solve", "sampling/141-mcmc-autocorr", "montecarlo/370-error-distribution", "montecarlo/371-eta-clt", "montecarlo/372-eta-shape", "quadrature/113-multidim", "quadrature/114-adaptive-simpson"]
     },
     {
@@ -16,8 +16,8 @@
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "7dbfe705a7a720ffa5345ce202ed9d73eaad73ab",
-      "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "experiments/expN_low_rank.mjs", "experiments/expK_visibility.mjs", "src/wavelets.mjs", "gpu/haar_gpu.cu", "Haar", "visibility"]
+      "commit": "70012ebe66984081834556be9510d3122d65a07c",
+      "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "experiments/expN_low_rank.mjs", "experiments/expK_visibility.mjs", "src/wavelets.mjs", "gpu/haar_gpu.cu", "Haar", "visibility", "experiments/expAE_denoise.mjs"]
     },
     {
       "name": "lagmajin/OzakiFluids",
@@ -28,14 +28,14 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "a27aa0abdb2e94633941203405e292a1c06c15b8",
-      "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation"]
+      "commit": "d73dacc7ec164a424144b6eef1c10c933cce0170",
+      "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation", "experiments/123-lognormal-h1m"]
     },
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "783596ac4ae67c089cb30ddd113047b4757781d9",
-      "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl", "experiments/symmetry_pairs.jl"]
+      "commit": "8e93a2664d8f77a5d4d46f8d7ad0dade7acc88c3",
+      "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl", "experiments/symmetry_pairs.jl", "experiments/history_step_budget.jl"]
     },
     {
       "name": "AcademySoftwareFoundation/openvdb",
