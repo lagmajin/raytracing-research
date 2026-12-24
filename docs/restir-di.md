@@ -45,7 +45,25 @@ grid refinementで参照に対する値は小さく変化したが、この粗�
 | 36灯 | 1024 | 8 | 0.17075 | 0.051167 → 0.023415 | 8× | 45,240 / 48,937 |
 | 36灯 | 1024 | 64 | 0.06693 | 0.051167 → 0.018902 | 64× | 45,240 / 49,152 |
 
-分散比は固定出力数あたりで、M=64ではCornellで約85.5%、36灯で約93.3%小さくなった。一方、候補生成・target評価は64倍である。影レイ数の削減だけを見て高速化とはいえず、等時間・等候補評価数の画質比較もまだしていない。中点参照には有限格子誤差があり、RMSEには有限seedの揺れも含む。単回のCPU計時は方式ごとに独立・交互計時しておらず性能結論には使わない。
+分散比は固定出力数あたりで、M=64ではCornellで約85.5%、36灯で約93.3%小さくなった。一方、候補生成・target評価は64倍である。影レイ数の削減だけを見て高速化とはいえない。M=8の等時間GPU比較は下節で同一seedの実測を行ったが、等候補評価数の画質比較はしていない。中点参照には有限格子誤差があり、RMSEには有限seedの揺れも含む。単回のCPU計時は方式ごとに独立・交互計時しておらず性能結論には使わない。
+
+### GPU時間をそろえた M=8 RIS と NEE
+
+固定sppでの分散低下が、候補評価費を含めた同時間でも残るかを確認した。RTX 4070 Ti / driver 621.47、64×64、深度4、NEE 16 spp と RIS M=8 の10 sppを比較。Cornell と36灯で seed 101〜112 を使い、各描画はresident 7回のGPU timestamp中央値。seedでNEE/RISの順序を入れ替え、各方式が先になるのは12 seed中6 seedずつ。画質は独立した2048 spp画像2枚 A/Bに対する線形RGB cross-MSE `mean((X-A)*(X-B))` で評価した。A/Bが独立・不偏なら真の画像への二乗誤差の不偏推定だが、有限参照と12 seedの揺れは残る。
+
+| scene | GPU ms NEE → RIS | GPU時間比 RIS/NEE median [seed 5–95%] | wall ms NEE → RIS | wall時間比 RIS/NEE median [seed 5–95%] | normalized cross-MSE NEE → RIS | MSE比 RIS/NEE [paired bootstrap 95%] |
+|---|---:|---:|---:|---:|---:|---:|
+| Cornell | 0.26675 → 0.26880 | 1.011 [0.997, 1.025] | 0.34080 → 0.33365 | 0.973 [0.841, 1.179] | 0.01008 → 0.01479 | 1.468 [1.328, 1.620] |
+| 36灯 | 0.29338 → 0.29184 | 0.995 [0.984, 1.005] | 0.36470 → 0.37060 | 0.993 [0.909, 1.106] | 0.02633 → 0.03731 | 1.417 [1.335, 1.506] |
+
+この2 sceneではGPU時間がほぼ一致した一方、M=8 RISのcross-MSEは約42〜47%大きく、seed対応bootstrap区間も1を上回った。wall時間比のseed間5–95%範囲は広く、同期・読戻し込み時間の優劣はこの12 seedでは決められない。固定sppのRISが良く見える場合でも、候補評価時間のために出力sppが減ると利点が消える例である。M=8 10 sppは試したspp列のうちNEE 16 sppに最も近い条件で、厳密な時間一致ではない。結果は静的な2 sceneとこのspp範囲に限定し、他の光源配置・遮蔽・高sppへの外挿はしない。[交互順のCornell標本](measurements/restir-gpu-equal-time-paired-cornell.json)・[36灯標本](measurements/restir-gpu-equal-time-paired-many.json)。[10/12/14 spp sweep](measurements/restir-gpu-equal-time-cornell.json)・[36灯 sweep](measurements/restir-gpu-equal-time-many.json)。
+
+再現:
+
+```powershell
+.venv/Scripts/python.exe tools/bench_restir_equal_time_pair.py --scene scenes/cornell.rt --nee-spp 16 --ris-spp 10 --ris-candidates 8 --reference-spp 2048 --seeds 12 --resident 7 --depth 4 --output docs/measurements/restir-gpu-equal-time-paired-cornell.json
+.venv/Scripts/python.exe tools/bench_restir_equal_time_pair.py --scene scenes/many_lights.rt --nee-spp 16 --ris-spp 10 --ris-candidates 8 --reference-spp 2048 --seeds 12 --resident 7 --depth 4 --output docs/measurements/restir-gpu-equal-time-paired-many.json
+```
 
 ## 一回の空間再利用
 
@@ -81,7 +99,7 @@ RTX 4070 Ti、ドライバー 621.47、64×64、深度4、16 spp、6 seed。静�
 | 36灯 | 4 | 0.3773 | 0.5123 | 0.065558 |
 | 36灯 | 8 | 0.4577 | 0.6015 | 0.064556 |
 
-M=0 は通常 NEE。M=8 の 8/10/12/16 spp を線形補間し、NEE 16 spp の GPU 時間に合わせた MSE は Cornell 0.03200、36灯 0.09886。固定 spp での改善はこの条件の等 GPU 時間では失われた。補間値は直接測定した同時間画像ではない。wall は常駐コマンド記録・同期・読戻しを含み、初期化、AS 構築、PSO 作成を含まない。候補評価が増える一方、別の画質・光源配置では結果が変わり得る。
+M=0 は通常 NEE。M=8 の 8/10/12/16 spp を線形補間した旧推定では、NEE 16 spp 時間に合わせた MSE は Cornell 0.03200、36灯 0.09886だった。これは実測同時間画像ではなく、上の12 seed交互順ペア測定に置き換えて読む。wall は常駐コマンド記録・同期・読戻しを含み、初期化、AS 構築、PSO 作成を含まない。候補評価が増える一方、別の画質・光源配置では結果が変わり得る。
 
 ```powershell
 cmake --build build-agility --target rt_dxr -j 8
