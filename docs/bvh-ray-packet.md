@@ -131,3 +131,16 @@ Friederichs et al. の方法（[Computer Graphics Forum, 2025](https://diglib.eg
 scalar・axis-normalized・AVX2 divide・AVX2 reciprocalで hit mask は全 pair 一致し、hit数は163,097。正規化方式の計測にはrayごとの変換を含め、各replayで作った正規化rayをそのrayの32 box判定へ再利用した。正規化/3軸時間比中央値は1.289（process範囲1.246–1.333）で、この条件では28.9%遅い。AVX2 divide/scalar比中央値は0.412。reciprocal/divide packet比は1.033で、rayごとの逆数作成とpacket laneへのgatherも含めると約3.3%遅い。6 fixture（軸平行、接線上、ゼロ方向、subnormal方向）もroot boxで既存 `Box::hit` と一致した。論文が示すような「除算を6回から4回へ減らす」だけでは速度向上を予測できない。支配軸選択、ray変換、追加の区間clip、分岐と浮動小数点の特性が費用に加わる。AVX2 packet側はray/box pair groupingを測定前に用意しているため、groupingやデータ詰替え費は含まない。全方式ともisolated box kernelで、BVH traversal時間ではない。
 
 このprobeはisolated box kernelであり、BVH8 traversal比較ではない。境界の正しさは固定pairと少数edge fixtureで確認したが、全てのparallel/subnormal/nonfinite入力やGPU実測の結論ではない。正規化方式はこのCPU条件では採用せず、packet方式もpair groupingを含むend-to-end費用は未測定。全process標本と再現script: [axis-normalized-box-replay.json](measurements/axis-normalized-box-replay.json)、`python tools/bench_axis_normalized_box.py`。
+
+### many_lights BVH boundsでも固定box replay
+
+同じray seed、pair数、kernelを `scenes/many_lights.rt` のbinary BVH node boundsへ適用した。16,384 rays × 32 boxes、524,288 pair、Core i7-13700KF / Clang 22.1.3 Release AVX2、30 process。box hit数は90,851で、scalar・axis-normalized・AVX2 divide・AVX2 reciprocalの全maskが一致した。
+
+|方式|中央値 ms|scalar 3軸比|
+|---|---:|---:|
+|scalar 3軸|38.48|1.000|
+|axis-normalized（変換費込み）|54.29|1.397|
+|AVX2 4-lane divide mask|18.70|0.484|
+|AVX2 reciprocal mask|18.66|0.485|
+
+axis-normalized/scalar比のprocess範囲は1.338–1.496。Cornellの1.289より遅れが大きく、ray変換を32 boxへ再利用してもこの独立box workloadでは逆転しなかった。AVX2 packet比較では reciprocal が divide より約0.9%速い中央値だったが、この単回条件のpacket差を安定差とは主張しない。再現は `python tools/bench_axis_normalized_box.py scenes/many_lights.rt`、全process標本は [JSON](measurements/axis-normalized-box-replay-many_lights.json)。node bounds由来のpair replayであり、親子依存やearly pruningを含む実traversalではない。
