@@ -8,18 +8,26 @@ Core i5-13600KF / Visual Studio 2026 Release、MSVC x64、AVX2 double、単一th
 
 | scene | ray class | active node-lane fill | binary scalar ms | 4-ray packet ms | BVH8 ms | packet / binary [95%] | packet / BVH8 [95%] |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Cornell | camera | 100.0% | 7.950 | 6.270 | 4.043 | 0.782 [0.769, 0.807] | 1.500 [1.476, 1.598] |
-| Cornell | random | 58.7% | 3.037 | 3.252 | 2.235 | 1.077 [1.068, 1.107] | 1.470 [1.447, 1.505] |
-| 36灯 | camera | 97.8% | 11.530 | 8.913 | 5.597 | 0.763 [0.765, 0.809] | 1.575 [1.551, 1.627] |
-| 36灯 | random | 81.6% | 8.565 | 8.907 | 4.702 | 1.035 [1.013, 1.064] | 1.879 [1.845, 1.935] |
-| terrain | camera | 86.6% | 83.396 | 79.516 | 45.246 | 0.941 [0.931, 0.960] | 1.722 [1.690, 1.757] |
-| terrain | random | 68.3% | 82.466 | 85.486 | 49.867 | 1.027 [1.012, 1.045] | 1.666 [1.645, 1.700] |
+| Cornell | camera | 100.0% | 17.045 | 15.474 | 9.160 | 0.856 [0.842, 0.931] | 1.596 [1.511, 1.693] |
+| Cornell | random | 58.7% | 6.033 | 6.610 | 4.502 | 1.167 [1.097, 1.242] | 1.529 [1.468, 1.649] |
+| 36灯 | camera | 97.8% | 25.074 | 22.071 | 12.857 | 0.889 [0.844, 0.931] | 1.697 [1.604, 1.777] |
+| 36灯 | random | 81.6% | 17.508 | 19.609 | 9.540 | 1.117 [1.065, 1.143] | 2.029 [1.927, 2.094] |
+| terrain | camera | 86.6% | 107.710 | 107.188 | 66.261 | 0.976 [0.951, 0.995] | 1.579 [1.544, 1.636] |
+| terrain | random | 68.3% | 120.737 | 121.736 | 77.966 | 1.003 [0.991, 1.052] | 1.561 [1.520, 1.642] |
 
 active node-lane fillはnode処理roundごとの有効ray lane数を4 lane slotsで割った値。camera rayは近いsampleを隣接laneへ置くためfillが86.6〜100%で、packet4はbinary scalarより6〜24%短かった。一方、4-ray kernelは異なるnodeのbounds gather、rayごとのstack維持、BVH8で行う2段collapseの欠如を含み、既存BVH8より全条件で50〜88%長かった。random raysはpacket4がbinary scalarより2.7〜7.7%遅く、fillも58.7〜81.6%に留まる。lane fillが高いことだけではAVX2 BVH8を超える根拠にならない。
 
 各processで全generated rayのhit ID・距離・normalがbinary scalar、4-ray packet、BVH8の三方式で完全一致した。さらにroot AABBの軸parallel rayとpacket端数1〜12 rayを照合した。全てのbenchmark ray groupは4の倍数なので、表のnode-lane fillは階層内のlane activityを示し、stream tailのpaddingは表していない。
 
-このprobeはAVX2 across raysの成立性確認で、実renderのray gather/sort/scatter、material shading、shadow any-hit、multi-threadingは含まない。binary scalarへの短縮も描画時間への短縮ではない。現状では実装候補のまま保留し、次に調べる価値があれば既存BVH8形式のままray laneをまとめるか、必要なsource grouping費を含む比較へ進む。
+このprobeはAVX2 across raysの成立性確認で、material shading、shadow any-hit、multi-threadingは含まない。binary scalarへの短縮も描画時間への短縮ではない。
+
+## ray grouping費を含める
+
+4-bit Morton keyのstable counting partitionを追加し、方向、原点、方向primary+原点secondaryの順にrayを並べた。計時にはkey計算、partition、gather、4-ray traversal、hit scatterを含む。scratch capacityは8,192 rayで1,245,184 B、16,384 rayで2,424,832 B。
+
+camera streamは元から近接sampleが続き、どのsceneでもraw packetのnode-lane fillが最も高い（86.6〜100%）。sorting後は同等以下で、全3 sceneで処理時間が増えた。random streamではorigin/combined sortがCornell 58.7→66.2%、many_lights 81.6→84.2%、terrain 68.3→73.4%までlane fillを上げた。時間比はsorted packet/BVH8でそれぞれ1.94/2.36/1.42。95% paired-bootstrap区間は全て1を上回り、scratchとscatter費を含めたsortは既存BVH8に追いつかない。大規模terrainのcombined sortはraw packet binaryより約5%短いが、BVH8より41.6%長かった。
+
+この4-bit Morton groupingではlane fillの上昇を時間短縮へ変換できなかった。別key、windowed grouping、より重いleaf/shadingを含むrenderでは結果が異なる可能性があるが、現時点では採用候補にしない。[sortを含む全標本](measurements/bvh-ray-packet.json)。
 
 ## 再現
 
@@ -30,4 +38,4 @@ cl /nologo /O2 /MD /EHsc /std:c++17 /arch:AVX2 /Iinclude /Itools tools/bvh_ray_p
 ./.venv/Scripts/python.exe tools/bench_bvh_ray_packet.py
 ```
 
-probeはterrain入力を `out/ray-packet-terrain-384.rt` に生成し、30 paired processの全出力を [measurement JSON](measurements/bvh-ray-packet.json) に保存する。
+probeはterrain入力を `out/ray-packet-terrain-384.rt` に生成し、30 paired processの全出力を [measurement JSON](measurements/bvh-ray-packet.json) に保存する。counting partition、gather、scatterまで同じmeasurementに含む。

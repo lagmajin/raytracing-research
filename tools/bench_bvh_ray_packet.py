@@ -41,29 +41,37 @@ for scene_name in scenes:
     for kind in ("camera", "random"):
         group = [next(x for x in row["classes"] if x["class"] == kind)
                  for row in rows if row["scene"] == scene_name]
-        ratios = [row["ratio_packet_over_scalar"] for row in group]
-        wide_ratios = [row["ratio_packet_over_bvh8"] for row in group]
-        rng = random.Random(70091 + sum(map(ord, scene_name)) + (1 if kind == "random" else 0))
-        bootstrap = [statistics.mean(rng.choices(ratios, k=len(ratios))) for _ in range(50000)]
-        ordered = sorted(bootstrap)
-        wide_rng = random.Random(80311 + sum(map(ord, scene_name)) + (1 if kind == "random" else 0))
-        wide_bootstrap = sorted(statistics.mean(wide_rng.choices(wide_ratios, k=len(wide_ratios)))
-                                for _ in range(50000))
-        summary.append({
-            "scene": scene_name, "class": kind, "process_pairs": len(group),
-            "rays": group[0]["rays"], "node_lane_fill_median": statistics.median(x["lane_fill"] for x in group),
-            "node_ray_lanes_median": statistics.median(x["node_ray_lanes"] for x in group),
-            "scalar_binary_ms_median": statistics.median(x["scalar_binary_ms"] for x in group),
-            "packet4_ms_median": statistics.median(x["packet4_ms"] for x in group),
-            "bvh8_ms_median": statistics.median(x["bvh8_ms"] for x in group),
-            "ratio_packet_over_scalar_median": statistics.median(ratios),
-            "ratio_packet_over_scalar_range": [min(ratios), max(ratios)],
-            "ratio_bootstrap_mean_95": [ordered[int((len(ordered)-1)*.025)], ordered[int((len(ordered)-1)*.975)]],
-            "ratio_packet_over_bvh8_median": statistics.median(wide_ratios),
-            "ratio_packet_over_bvh8_range": [min(wide_ratios), max(wide_ratios)],
-            "ratio_packet_over_bvh8_bootstrap_mean_95": [wide_bootstrap[int((len(wide_bootstrap)-1)*.025)],
-                                                          wide_bootstrap[int((len(wide_bootstrap)-1)*.975)]],
-        })
+        methods = {
+            "packet4": ("packet4_ms", "lane_fill"),
+            "direction_sort": ("direction_sort_packet_ms", "sorted_direction_fill"),
+            "origin_sort": ("origin_sort_packet_ms", "sorted_origin_fill"),
+            "combined_sort": ("combined_sort_packet_ms", "sorted_combined_fill"),
+        }
+        for name, (time_key, fill_key) in methods.items():
+            binary_ratios = [x[time_key] / x["scalar_binary_ms"] for x in group]
+            bvh8_ratios = [x[time_key] / x["bvh8_ms"] for x in group]
+            rng = random.Random(70091 + sum(map(ord, scene_name + kind + name)))
+            binary_bootstrap = sorted(statistics.mean(rng.choices(binary_ratios, k=len(binary_ratios)))
+                                      for _ in range(50000))
+            wide_rng = random.Random(80311 + sum(map(ord, scene_name + kind + name)))
+            wide_bootstrap = sorted(statistics.mean(wide_rng.choices(bvh8_ratios, k=len(bvh8_ratios)))
+                                    for _ in range(50000))
+            summary.append({
+                "scene": scene_name, "class": kind, "method": name, "process_pairs": len(group),
+                "rays": group[0]["rays"], "node_lane_fill_median": statistics.median(x[fill_key] for x in group),
+                "binary_ms_median": statistics.median(x["scalar_binary_ms"] for x in group),
+                "method_ms_median": statistics.median(x[time_key] for x in group),
+                "bvh8_ms_median": statistics.median(x["bvh8_ms"] for x in group),
+                "ratio_method_over_binary_median": statistics.median(binary_ratios),
+                "ratio_method_over_binary_range": [min(binary_ratios), max(binary_ratios)],
+                "ratio_method_over_binary_bootstrap_mean_95": [binary_bootstrap[int((len(binary_bootstrap)-1)*.025)],
+                                                                binary_bootstrap[int((len(binary_bootstrap)-1)*.975)]],
+                "ratio_method_over_bvh8_median": statistics.median(bvh8_ratios),
+                "ratio_method_over_bvh8_range": [min(bvh8_ratios), max(bvh8_ratios)],
+                "ratio_method_over_bvh8_bootstrap_mean_95": [wide_bootstrap[int((len(wide_bootstrap)-1)*.025)],
+                                                              wide_bootstrap[int((len(wide_bootstrap)-1)*.975)]],
+                "sort_scratch_bytes": group[0]["sort_memory_bytes"] if name != "packet4" else 0,
+            })
 print(json.dumps(summary, indent=1), flush=True)
 Path("docs/measurements/bvh-ray-packet.json").write_text(
     json.dumps({"scenes": {name: str(path) for name, path in scenes.items()},

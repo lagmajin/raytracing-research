@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <numeric>
 #include <vector>
 
 using namespace rt;
@@ -108,6 +109,55 @@ static double millis(Clock::time_point a,Clock::time_point b) {
     return std::chrono::duration<double,std::milli>(b-a).count();
 }
 
+static uint64_t morton4(Vec value,Vec lo,Vec hi) {
+    unsigned q[3]{};
+    for(int axis=0;axis<3;++axis) {
+        double t=hi[axis]>lo[axis] ? (value[axis]-lo[axis])/(hi[axis]-lo[axis]) : 0;
+        q[axis]=unsigned(std::clamp(t,0.,1.)*15.);
+    }
+    uint64_t code=0;
+    for(unsigned bit=0;bit<4;++bit) for(unsigned axis=0;axis<3;++axis)
+        code|=uint64_t((q[axis]>>bit)&1u)<<(3*bit+axis);
+    return code;
+}
+
+struct SortScratch {
+    std::vector<size_t> order,temp;
+    std::vector<Ray> rays;
+    std::vector<Hit> hits;
+    std::vector<size_t> counts,offsets;
+    explicit SortScratch(size_t count):order(count),temp(count),rays(count),hits(count),counts(4096),offsets(4096) {}
+};
+
+static void intersectSorted4(const Scene& s,const std::vector<Ray>& rays,std::vector<Hit>& hits,
+                             int keyMode,SortScratch& scratch,uint64_t& lanes,uint64_t& slots) {
+    const Vec dirLo{-1,-1,-1},dirHi{1,1,1}; const Box& bounds=s.nodes[0].box;
+    auto directionKey=[&](size_t i) { return size_t(morton4(rays[i].d,dirLo,dirHi)); };
+    auto originKey=[&](size_t i) { return size_t(morton4(rays[i].o,bounds.lo,bounds.hi)); };
+    auto countingPass=[&](const std::vector<size_t>& input,std::vector<size_t>& output,auto&& key) {
+        std::fill(scratch.counts.begin(),scratch.counts.end(),0);
+        for(size_t i:input) ++scratch.counts[key(i)];
+        size_t sum=0;
+        for(size_t bin=0;bin<scratch.counts.size();++bin) {
+            const size_t n=scratch.counts[bin]; scratch.offsets[bin]=sum; sum+=n;
+        }
+        for(size_t i:input) output[scratch.offsets[key(i)]++]=i;
+    };
+    std::iota(scratch.order.begin(),scratch.order.end(),size_t(0));
+    if(keyMode==3) {
+        countingPass(scratch.order,scratch.temp,originKey);
+        countingPass(scratch.temp,scratch.order,directionKey);
+    } else {
+        if(keyMode==1) countingPass(scratch.order,scratch.temp,directionKey);
+        else countingPass(scratch.order,scratch.temp,originKey);
+        scratch.order.swap(scratch.temp);
+    }
+    for(size_t i=0;i<rays.size();++i) scratch.rays[i]=rays[scratch.order[i]];
+    Stats laneStats[4]{};
+    intersectBatch4(s,scratch.rays.data(),scratch.hits.data(),rays.size(),lanes,slots,laneStats);
+    for(size_t i=0;i<rays.size();++i) hits[scratch.order[i]]=scratch.hits[i];
+}
+
 static void runClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& rays,const char* label) {
     std::vector<Hit> reference(rays.size()),wideReference(rays.size()),packet(rays.size()); Stats stats;
     for(size_t i=0;i<rays.size();++i) {
@@ -123,12 +173,19 @@ static void runClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& ra
     }
     for(size_t i=0;i<rays.size();++i) if(!same(wideReference[i],packet[i]))
         throw std::runtime_error("ray packet and BVH8 correctness mismatch");
-    int order[3]={0,1,2}; volatile uint64_t sink=0;
-    double scalarMs=0,packetMs=0,wideMs=0;
+    SortScratch scratch(rays.size());
+    for(int keyMode=1;keyMode<=3;++keyMode) {
+        uint64_t work=0,slotWork=0;
+        intersectSorted4(s,rays,packet,keyMode,scratch,work,slotWork);
+        for(size_t i=0;i<rays.size();++i) if(!same(reference[i],packet[i]))
+            throw std::runtime_error("sorted ray packet correctness mismatch");
+    }
+    int order[6]={0,1,2,3,4,5}; volatile uint64_t sink=0;
+    double timeMs[6]{}; uint64_t activeLanes[5]{},laneSlots[5]{};
     for(int rep=0;rep<7;++rep) {
-        const int rotate=rep%3;
-        for(int i=0;i<3;++i) order[i]=(i+rotate)%3;
-        if(rep&1) std::swap(order[0],order[2]);
+        const int rotate=rep%6;
+        for(int i=0;i<6;++i) order[i]=(i+rotate)%6;
+        if(rep&1) std::reverse(order,order+6);
         for(int mode:order) {
         const auto start=Clock::now();
         for(int inner=0;inner<5;++inner) {
@@ -137,20 +194,32 @@ static void runClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& ra
                 sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests;
             }
             else if(mode==1) { uint64_t work=0,slotWork=0; Stats laneWork[4]{}; intersectBatch4(s,rays.data(),packet.data(),rays.size(),work,slotWork,laneWork);
+                   activeLanes[0]+=work; laneSlots[0]+=slotWork;
                    for(const Hit& h:packet) sink+=uint64_t(h.primitive+1);
                    for(const Stats& st:laneWork) sink+=st.boxTests+st.primitiveTests; }
-            else for(const Ray& r:rays) { Hit h; Stats st; bvh8.intersect(r,h,st,false,false); sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests; }
+            else if(mode>=2 && mode<=4) {
+                uint64_t work=0,slotWork=0; intersectSorted4(s,rays,packet,mode-1,scratch,work,slotWork);
+                activeLanes[mode-1]+=work; laneSlots[mode-1]+=slotWork;
+                for(const Hit& h:packet) sink+=uint64_t(h.primitive+1);
+            } else for(const Ray& r:rays) { Hit h; Stats st; bvh8.intersect(r,h,st,false,false); sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests; }
         }
-            if(mode==0) scalarMs+=millis(start,Clock::now());
-            else if(mode==1) packetMs+=millis(start,Clock::now()); else wideMs+=millis(start,Clock::now());
+            timeMs[mode]+=millis(start,Clock::now());
         }
     }
-    scalarMs/=7; packetMs/=7; wideMs/=7;
+    for(double& value:timeMs) value/=7;
     std::printf("{\"class\":\"%s\",\"rays\":%zu,\"node_ray_lanes\":%llu,\"node_lane_slots\":%llu,"
-                "\"lane_fill\":%.9f,\"scalar_binary_ms\":%.6f,\"packet4_ms\":%.6f,\"bvh8_ms\":%.6f,"
-                "\"ratio_packet_over_scalar\":%.9f,\"ratio_packet_over_bvh8\":%.9f,\"sink\":%llu}\n",
+                "\"lane_fill\":%.9f,\"sorted_direction_fill\":%.9f,\"sorted_origin_fill\":%.9f,\"sorted_combined_fill\":%.9f,"
+                "\"scalar_binary_ms\":%.6f,\"packet4_ms\":%.6f,\"direction_sort_packet_ms\":%.6f,"
+                "\"origin_sort_packet_ms\":%.6f,\"combined_sort_packet_ms\":%.6f,\"bvh8_ms\":%.6f,"
+                "\"ratio_packet_over_scalar\":%.9f,\"ratio_packet_over_bvh8\":%.9f,\"sort_memory_bytes\":%zu,\"sink\":%llu}\n",
         label,rays.size(),(unsigned long long)lanes,(unsigned long long)slots,
-        slots?double(lanes)/slots:0,scalarMs,packetMs,wideMs,packetMs/scalarMs,packetMs/wideMs,
+        slots?double(lanes)/slots:0,
+        laneSlots[1]?double(activeLanes[1])/laneSlots[1]:0,
+        laneSlots[2]?double(activeLanes[2])/laneSlots[2]:0,
+        laneSlots[3]?double(activeLanes[3])/laneSlots[3]:0,
+        timeMs[0],timeMs[1],timeMs[2],timeMs[3],timeMs[4],timeMs[5],timeMs[1]/timeMs[0],timeMs[1]/timeMs[5],
+        (scratch.order.capacity()+scratch.temp.capacity()+scratch.counts.capacity()+scratch.offsets.capacity())*sizeof(size_t)
+          +scratch.rays.capacity()*sizeof(Ray)+scratch.hits.capacity()*sizeof(Hit),
         (unsigned long long)sink);
 }
 
