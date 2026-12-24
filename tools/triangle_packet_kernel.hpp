@@ -1,5 +1,7 @@
 #pragma once
 #include "rt.hpp"
+#include <array>
+#include <cstddef>
 #include <vector>
 namespace triangle_packet {
 struct alignas(32) Packet {
@@ -25,6 +27,15 @@ static_assert(sizeof(PacketNoDet) == 480, "4-wide recomputed-determinant packet 
 struct Face { int id; rt::FaceData d; };
 struct CompactFace { int id; rt::Vec normal; };
 static_assert(sizeof(CompactFace) == 32, "compact leaf metadata size changed");
+struct GlobalSoA {
+    enum Field { PX,PY,PZ,UX,UY,UZ,VX,VY,VZ,NX,NY,NZ,UU,UV,VV,DET,COUNT };
+    std::array<std::vector<double>,COUNT> field;
+    size_t bytes() const {
+        size_t total=0;
+        for(const auto& v:field) total+=v.capacity()*sizeof(double);
+        return total;
+    }
+};
 struct Hit { int id=-1; double t=INFINITY; rt::Vec n{}; };
 Hit packet(const rt::Ray&,const std::vector<Packet>&,const std::vector<Face>&,
            const std::vector<rt::Primitive>&);
@@ -38,4 +49,5 @@ Hit packet_compact_nodet(const rt::Ray&,const std::vector<PacketNoDet>&,const st
                          const std::vector<rt::Primitive>&);
 Hit packet_compact_nodet_recipdet(const rt::Ray&,const std::vector<PacketNoDet>&,
                                   const std::vector<CompactFace>&,const std::vector<rt::Primitive>&);
+Hit packet_global_soa(const rt::Ray&,const GlobalSoA&,size_t base,size_t validLanes,bool reciprocalDet=false);
 }

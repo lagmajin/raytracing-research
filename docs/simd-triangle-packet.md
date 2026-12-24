@@ -93,6 +93,21 @@ Core i7-13700KF / MSVC 19.51 Release / AVX2 double、同じ24,576 rays、各grid
 
 全4サイズでbootstrap区間が1を含み、実行時間の改善は確認できなかった。これは32 Bを節約する代わりにlaneごとにベクトル乗算2回と減算を増やす交換であり、このCPU・規則grid・leaf traversal loopでは追加演算を回収できる速度差を示さない。別CPU、変形後の再構築、全描画は未評価。[paired全データ](measurements/bvh-leaf-packet-det.json)。
 
+### per-leaf AoSoA4とscene-wide SoA
+
+次に、leafごとに4面のAoSoA packetとID/normalを持つ形に対し、三角形属性をBVH orderでscene-wide SoAへ一度だけ並べる方式を比較した。SoA版は16本の属性配列と、BVH order位置から三角形配列indexを引く`uint32_t` prefixを持つ。leaf内の4 laneは連続だがprefix値は常に4倍数とは限らないため、AVX2 `_mm256_loadu_pd`を使う。hit後のprimitive IDはscene orderから復元し、normalは既存face cacheを参照する。計測にはこのmappingとunaligned loadを含む。
+
+Core i7-13700KF / MSVC 19.51 Release / AVX2 double、同じ24,576 rays、各grid30 paired process。比はscene-wide SoA/per-leaf packetで1超がSoA側の遅さ。leaf storageには配列capacityとprefix capacityを含む。
+
+| grid | triangles | packet ms compact / SoA | ratio median [bootstrap 95%] | storage B compact / SoA | build ms compact / SoA |
+|---:|---:|---:|---:|---:|---:|
+| 16² | 512 | 19.289 / 21.577 | 1.112 [1.075, 1.175] | 81,920 / 67,616 | 0.055 / 0.017 |
+| 32² | 2,048 | 21.200 / 23.518 | 1.094 [1.061, 1.144] | 327,680 / 270,368 | 0.198 / 0.074 |
+| 64² | 8,192 | 22.862 / 24.992 | 1.067 [1.055, 1.146] | 1,310,720 / 1,081,376 | 0.798 / 0.398 |
+| 128² | 32,768 | 28.871 / 30.779 | 1.083 [1.018, 1.134] | 5,242,880 / 4,325,408 | 3.056 / 1.571 |
+
+SoAはstorageを17.5%減らし、packing/build時間も短くしたが、leaf traversalは全4サイズで6.7〜11.2%遅く、bootstrap区間は1より上だった。prefixからprimitive indexを戻す処理とunaligned loadが含まれるため、配列配置だけの費用ではない。それでもこのCPUではSoAの容量・build利点をquery速度で回収できなかった。データは規則床だけで、不規則meshやmixed sceneのpaired時間、描画全体は未評価。[paired全データ](measurements/bvh-leaf-packet-soa.json)。
+
 ## 共有 determinant の除算を一度にまとめる
 
 AVX2 packet kernel は各4面で barycentric `s` と `q` を同じ determinant で割っていた。`1/det` を1回計算し2つの分子へ掛ける候補を加え、通常除算版と同じ面順・同じレイ列で比べた。交点距離の除算は両方で維持している。
@@ -122,5 +137,7 @@ Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` �
 ./tools/build_bvh_leaf_packet_layout.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_layout.py
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_det.py
+./tools/build_bvh_leaf_soa.ps1
+./.venv/Scripts/python.exe tools/bench_bvh_leaf_soa.py
 ./.venv/Scripts/python.exe tools/bench_triangle_packet.py
 ```

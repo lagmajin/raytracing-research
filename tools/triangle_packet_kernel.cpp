@@ -15,6 +15,9 @@ static V determinant(const PacketNoDet& p) {
     V uu=load(p.uu), uv=load(p.uv), vv=load(p.vv);
     return _mm256_sub_pd(_mm256_mul_pd(uu,vv),_mm256_mul_pd(uv,uv));
 }
+static V loadu(const GlobalSoA& s,GlobalSoA::Field field,size_t base) {
+    return _mm256_loadu_pd(s.field[field].data()+base);
+}
 static V dot(V x,V y,V z,double a,double b,double c) {
     return _mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(x,splat(a)),
                                       _mm256_mul_pd(y,splat(b))),
@@ -104,5 +107,54 @@ Hit packet_compact_nodet(const Ray& ray,const std::vector<PacketNoDet>& packets,
 Hit packet_compact_nodet_recipdet(const Ray& ray,const std::vector<PacketNoDet>& packets,
                                   const std::vector<CompactFace>& faces,const std::vector<Primitive>& triangles) {
     return packetImpl<true>(ray,packets,faces,triangles);
+}
+template<bool ReciprocalDet>
+static Hit globalSoAImpl(const Ray& ray,const GlobalSoA& s,size_t base,size_t validLanes) {
+    Hit hit;
+    const V zero=splat(0), one=splat(1);
+    V px=loadu(s,GlobalSoA::PX,base), py=loadu(s,GlobalSoA::PY,base), pz=loadu(s,GlobalSoA::PZ,base);
+    V ux=loadu(s,GlobalSoA::UX,base), uy=loadu(s,GlobalSoA::UY,base), uz=loadu(s,GlobalSoA::UZ,base);
+    V vx=loadu(s,GlobalSoA::VX,base), vy=loadu(s,GlobalSoA::VY,base), vz=loadu(s,GlobalSoA::VZ,base);
+    V nx=loadu(s,GlobalSoA::NX,base), ny=loadu(s,GlobalSoA::NY,base), nz=loadu(s,GlobalSoA::NZ,base);
+    V uu=loadu(s,GlobalSoA::UU,base), uv=loadu(s,GlobalSoA::UV,base), vv=loadu(s,GlobalSoA::VV,base);
+    V denom=dot(nx,ny,nz,ray.d.x,ray.d.y,ray.d.z);
+    V num=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(_mm256_sub_pd(px,splat(ray.o.x)),nx),
+                                      _mm256_mul_pd(_mm256_sub_pd(py,splat(ray.o.y)),ny)),
+                                      _mm256_mul_pd(_mm256_sub_pd(pz,splat(ray.o.z)),nz));
+    V d=_mm256_div_pd(num,denom);
+    V wx=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.x),_mm256_mul_pd(splat(ray.d.x),d)),px);
+    V wy=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.y),_mm256_mul_pd(splat(ray.d.y),d)),py);
+    V wz=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.z),_mm256_mul_pd(splat(ray.d.z),d)),pz);
+    V wu=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(wx,ux),_mm256_mul_pd(wy,uy)),_mm256_mul_pd(wz,uz));
+    V wv=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(wx,vx),_mm256_mul_pd(wy,vy)),_mm256_mul_pd(wz,vz));
+    V sn=_mm256_sub_pd(_mm256_mul_pd(wu,vv),_mm256_mul_pd(wv,uv));
+    V qn=_mm256_sub_pd(_mm256_mul_pd(wv,uu),_mm256_mul_pd(wu,uv));
+    V det=loadu(s,GlobalSoA::DET,base), baryS, baryQ;
+    if constexpr(ReciprocalDet) {
+        V invdet=_mm256_div_pd(one,det);
+        baryS=_mm256_mul_pd(sn,invdet); baryQ=_mm256_mul_pd(qn,invdet);
+    } else {
+        baryS=_mm256_div_pd(sn,det); baryQ=_mm256_div_pd(qn,det);
+    }
+    V sum=_mm256_add_pd(baryS,baryQ);
+    unsigned mask=unsigned(_mm256_movemask_pd(_mm256_and_pd(
+        _mm256_and_pd(_mm256_cmp_pd(denom,zero,_CMP_NEQ_OQ),
+            _mm256_and_pd(_mm256_cmp_pd(d,splat(ray.lo),_CMP_GE_OQ),
+                          _mm256_cmp_pd(d,splat(std::min(ray.hi,hit.t)),_CMP_LE_OQ))),
+        _mm256_and_pd(_mm256_and_pd(_mm256_cmp_pd(baryS,zero,_CMP_GE_OQ),
+                                    _mm256_cmp_pd(baryS,one,_CMP_LE_OQ)),
+            _mm256_and_pd(_mm256_and_pd(_mm256_cmp_pd(baryQ,zero,_CMP_GE_OQ),
+                                        _mm256_cmp_pd(baryQ,one,_CMP_LE_OQ)),
+                          _mm256_cmp_pd(sum,one,_CMP_LE_OQ))))));
+    const unsigned validMask=validLanes>=4?0x0fu:((1u<<unsigned(validLanes))-1u);
+    mask&=validMask;
+    alignas(32) double ts[4]; _mm256_store_pd(ts,d);
+    for(unsigned lane=0;lane<4;++lane) if(mask&(1u<<lane))
+        if(ts[lane]<=hit.t) hit={int(base+lane),ts[lane],{}};
+    return hit;
+}
+Hit packet_global_soa(const Ray& ray,const GlobalSoA& s,size_t base,size_t validLanes,bool reciprocalDet) {
+    return reciprocalDet?globalSoAImpl<true>(ray,s,base,validLanes):
+                         globalSoAImpl<false>(ray,s,base,validLanes);
 }
 }
