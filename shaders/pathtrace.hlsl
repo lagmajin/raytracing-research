@@ -60,6 +60,7 @@ float sphereHit(float3 o, float3 d, Sphere s, float lo, float hi) {
     return t>=lo && t<=hi ? t : -1;
 }
 struct Hit { float t; float3 n; uint material; uint quadIndex; bool found; };
+struct PathGuide { float3 normal; float viewZ; float roughness; uint kind; float diffuseHitDistance; float specularHitDistance; };
 Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     RayDesc ray;
     ray.Origin=o; ray.Direction=d; ray.TMin=lo; ray.TMax=hi;
@@ -237,7 +238,16 @@ bool clearSegment(float3 a,float3 b,float distance) {
            lights[k+129*l.y+h.x]+lights[k+129*h.y+l.x];
 }
 
-float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp) {
+float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp
+#if RT_PROBE == 7
+             ,out PathGuide guide
+#endif
+             ) {
+#if RT_PROBE == 7
+    guide.normal=0; guide.viewZ=0; guide.roughness=1; guide.kind=0xffffffffu;
+    guide.diffuseHitDistance=1e6; guide.specularHitDistance=1e6;
+    bool primarySpecular=false;
+#endif
     float remaining=lens.z;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
@@ -263,6 +273,19 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         if(!h.found) break;
         float3 p=o+d*h.t;
+#if RT_PROBE == 7
+        if(depth==1) {
+            Material primary=materials[h.material];
+            guide.kind=primary.kind;
+            guide.normal=dot(h.n,d)<0 ? h.n : -h.n;
+            guide.viewZ=dot(p-eye.xyz,forward.xyz);
+            guide.roughness=primary.kind==4 ? sqrt(saturate(primary.alpha)) : ((primary.kind==1 || primary.kind==2) ? 0 : 1);
+            primarySpecular=primary.kind==1 || primary.kind==2 || primary.kind==4;
+        } else if(depth==2) {
+            if(primarySpecular) guide.specularHitDistance=h.t;
+            else guide.diffuseHitDistance=h.t;
+        }
+#endif
 #ifdef RT_SER
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
@@ -491,6 +514,10 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
     uint rng=hash(pixel ^ hash(control.x));
     float3 sum=0; float probeAux=0; uint4 counts=0; float omitted=0;
+#if RT_PROBE == 7
+    float3 diffuseSum=0, specularSum=0;
+    PathGuide firstGuide; bool haveGuide=false;
+#endif
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
     uint shadowRng=hash(rng^0xa0761d64u);
     // Zero means no partial quad at this pixel. Coordinates are local
@@ -572,7 +599,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         float3 sampleColor=0;
         if(probeHit.found) {
             Material probeMaterial=materials[probeHit.material];
-            float roughness=probeMaterial.kind==1 ? 0 : probeMaterial.kind==4 ? sqrt(saturate(probeMaterial.alpha)) : 1;
+            float roughness=(probeMaterial.kind==1 || probeMaterial.kind==2) ? 0 : probeMaterial.kind==4 ? sqrt(saturate(probeMaterial.alpha)) : 1;
             float3 hitPoint=eye.xyz+d*probeHit.t;
             float3 normal=dot(probeHit.n,d)<0 ? probeHit.n : -probeHit.n;
             if(RT_PROBE==5) {
@@ -598,7 +625,15 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
         }
 #else
+#if RT_PROBE == 7
+        PathGuide sampleGuide;
+        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,sampleGuide);
+        if(sampleGuide.kind==1 || sampleGuide.kind==2 || sampleGuide.kind==4) specularSum+=sampleColor;
+        else diffuseSum+=sampleColor;
+        if(!haveGuide) { firstGuide=sampleGuide; haveGuide=true; }
+#else
         float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp);
+#endif
 #endif
         sum+=sampleColor;
         probeAux+=sampleAux;
@@ -711,6 +746,12 @@ void main(uint3 id : SV_DispatchThreadID) {
     storeHistory(pixel,sum/float(pixelSpp));
 #if RT_PROBE == 5 || RT_PROBE == 6
     outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),probeAux/float(pixelSpp));
+#elif RT_PROBE == 7
+    outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),1);
+    outputImage[stride+pixel]=float4(diffuseSum/float(pixelSpp),firstGuide.diffuseHitDistance);
+    outputImage[2*stride+pixel]=float4(specularSum/float(pixelSpp),firstGuide.specularHitDistance);
+    outputImage[3*stride+pixel]=float4(firstGuide.normal,firstGuide.roughness);
+    outputImage[4*stride+pixel]=float4(firstGuide.viewZ,0,0,firstGuide.kind==0xffffffffu ? -1 : float(firstGuide.kind));
 #else
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
 #endif

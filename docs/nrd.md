@@ -38,7 +38,26 @@ build/rt_dxr.exe scenes/specular.rt out/nrd/specular-normal.pfm 4 42000 5 --came
 build/rt_dxr.exe scenes/specular.rt out/nrd/specular-guides.pfm 4 42000 5 --camera-strata --no-stats --resident 1 --probe 6
 ```
 
-`--probe 5|6` はガイド検査専用で、各画素のパス放射輝度を出さない。probe 6 の距離も完全鏡面の一次面に限るため、NRD向けの diffuse/specular radiance 分離、任意ローブの hit distance、motion vectors は未実装。次は同一標本から radiance と AOV を同時に出し、行列規約・カメラ移動の再投影を検査する。
+`--probe 5|6` はガイド検査専用で、各画素のパス放射輝度を出さない。probe 6 の距離も完全鏡面の一次面に限る。probe 7 では同じ経路標本の radiance と初回 AOV を同時に出すようにしたが、NRD規約のローブ分離、動的 motion vectors、時間再投影はまだ未実装。
+
+その次段階として `--probe 7` は各画素の通常の spp を追跡し、全経路寄与を一次ヒットの材質種別で diffuse / specular に排他的分類する。通常 PFM に加えて `.aov.raw` に4枚の float4 面を並べる（1画素あたり64 bytes）:
+
+| 面 | RGBA |
+|---|---|
+| 0 | diffuse RGB と、サンプル0の最初のBSDF継続交点距離 |
+| 1 | specular RGB と、サンプル0の最初のBSDF継続交点距離 |
+| 2 | サンプル0の view-facing normal と roughness |
+| 3 | サンプル0の viewZ、未実装の motion 2成分（0）、一次材質種別（未交差は `-1`） |
+
+RTX 4070 Ti、`specular.rt` の64²・4 spp・seed 42000 ではrawが262,144 bytesだった。diffuse+specularの再合成と通常RGBの最大差は `2.98e-8`、平均絶対差は `7.55e-11`。放射輝度が非ゼロの画素数は各側3334 / 714、交差部のnormal長は0.9999927〜1.0000089、roughnessは0〜1。各距離はサンプル0だけのBSDF継続ヒットを記録し、missは1e6。比較した経路寄与は全て一度だけ分類され、合算で通常画像を再構成する。
+
+同条件で9回の常駐dispatchを比べると、通常描画のGPU時間中央値 / p95 は 0.096256 / 0.096256 ms、probe 7 は 0.097280 / 0.097280 ms（いずれも+1.06%）。probe 7と通常画像は同一seedでbit一致した。これは64²の単一シーンでのシェーダー追加費用で、タイマーの量子化もあり、一般的な速度比ではない。読戻し待ちやファイル保存を含まないdispatch時間である。
+
+この分割は一次材質種別に経路全体を割り当てる診断上の近似で、混合ローブ材質に対する厳密なNRD用ローブ分離ではない。ガラス一次面をspecular、一次発光面をdiffuse側に割り当てる。viewZ と motion はサンプル0のジッター付き一次レイに基づき、motion は常に0のため静止画専用。NRDのテクスチャ形式・座標空間・roughness規約にはまだ変換していない。追加出力/readback は各64 bytes/画素（64²では各256 KiB、合わせて512 KiB）であり、NRDの処理時間・画質・時間再投影の証拠にはならない。
+
+```powershell
+build/rt_dxr.exe scenes/specular.rt out/nrd/specular-nrd-input.pfm 4 42000 5 --camera-strata --no-stats --resident 9 --probe 7
+```
 
 NRD の公式ガイドでは、Diffuse / specular の分離、normal・roughness、viewZ、motion vectors とローブに合う hit distance が必要で、hit distance は通常一次交差後の最初の当たりを基準にできる。2D motion は奥行き方向の移動情報を欠くため、まずカメラ行列からの内部再投影か2.5D motionを使う。入力放射輝度は正である必要があり、RELAX は二次モーメントの範囲にも注意する。詳細は[公式の noisy inputs と motion 説明](https://github.com/NVIDIA-RTX/NRD/blob/v4.18.0/README.md)を参照。
 
