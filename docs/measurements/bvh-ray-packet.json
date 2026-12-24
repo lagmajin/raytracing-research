@@ -1,0 +1,3066 @@
+{
+  "scenes": {
+    "cornell": "scenes\\cornell.rt",
+    "many_lights": "scenes\\many_lights.rt",
+    "terrain_384": "out\\ray-packet-terrain-384.rt"
+  },
+  "process_pairs": 30,
+  "summary": [
+    {
+      "scene": "cornell",
+      "class": "camera",
+      "process_pairs": 30,
+      "rays": 16384,
+      "node_lane_fill_median": 1.0,
+      "node_ray_lanes_median": 81920.0,
+      "scalar_binary_ms_median": 7.9503284999999995,
+      "packet4_ms_median": 6.270207,
+      "bvh8_ms_median": 4.0430715,
+      "ratio_packet_over_scalar_median": 0.7815589095,
+      "ratio_packet_over_scalar_range": [
+        0.694256533,
+        0.947604701
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.7690636359,
+        0.8065115391
+      ],
+      "ratio_packet_over_bvh8_median": 1.4998321125,
+      "ratio_packet_over_bvh8_range": [
+        1.262119761,
+        1.961249599
+      ],
+      "ratio_packet_over_bvh8_bootstrap_mean_95": [
+        1.4761044432,
+        1.597842541
+      ]
+    },
+    {
+      "scene": "cornell",
+      "class": "random",
+      "process_pairs": 30,
+      "rays": 8192,
+      "node_lane_fill_median": 0.587241824,
+      "node_ray_lanes_median": 21836.0,
+      "scalar_binary_ms_median": 3.037236,
+      "packet4_ms_median": 3.251886,
+      "bvh8_ms_median": 2.2345715,
+      "ratio_packet_over_scalar_median": 1.07738961,
+      "ratio_packet_over_scalar_range": [
+        0.993172185,
+        1.281909977
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.0678417195333334,
+        1.1071746803666667
+      ],
+      "ratio_packet_over_bvh8_median": 1.470237815,
+      "ratio_packet_over_bvh8_range": [
+        1.308388954,
+        1.676408167
+      ],
+      "ratio_packet_over_bvh8_bootstrap_mean_95": [
+        1.4471721144666667,
+        1.5050650494333333
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "class": "camera",
+      "process_pairs": 30,
+      "rays": 16384,
+      "node_lane_fill_median": 0.977761565,
+      "node_ray_lanes_median": 144740.0,
+      "scalar_binary_ms_median": 11.529807,
+      "packet4_ms_median": 8.91335,
+      "bvh8_ms_median": 5.596864500000001,
+      "ratio_packet_over_scalar_median": 0.763067492,
+      "ratio_packet_over_scalar_range": [
+        0.708824752,
+        1.019153714
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.7651999948333333,
+        0.8086406636
+      ],
+      "ratio_packet_over_bvh8_median": 1.5749114245,
+      "ratio_packet_over_bvh8_range": [
+        1.312453352,
+        1.817325231
+      ],
+      "ratio_packet_over_bvh8_bootstrap_mean_95": [
+        1.5513529987,
+        1.6268233708666666
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "class": "random",
+      "process_pairs": 30,
+      "rays": 8192,
+      "node_lane_fill_median": 0.815808249,
+      "node_ray_lanes_median": 96050.0,
+      "scalar_binary_ms_median": 8.564857499999999,
+      "packet4_ms_median": 8.907057,
+      "bvh8_ms_median": 4.7024075,
+      "ratio_packet_over_scalar_median": 1.03517998,
+      "ratio_packet_over_scalar_range": [
+        0.852351456,
+        1.285729611
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.0126585402666666,
+        1.0643327215
+      ],
+      "ratio_packet_over_bvh8_median": 1.8788996414999999,
+      "ratio_packet_over_bvh8_range": [
+        1.509887299,
+        2.180093719
+      ],
+      "ratio_packet_over_bvh8_bootstrap_mean_95": [
+        1.8452790127,
+        1.9354174629
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "class": "camera",
+      "process_pairs": 30,
+      "rays": 16384,
+      "node_lane_fill_median": 0.865801788,
+      "node_ray_lanes_median": 544714.0,
+      "scalar_binary_ms_median": 83.39617899999999,
+      "packet4_ms_median": 79.51556450000001,
+      "bvh8_ms_median": 45.2459,
+      "ratio_packet_over_scalar_median": 0.9414736045000001,
+      "ratio_packet_over_scalar_range": [
+        0.892580596,
+        1.053811806
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.9308116809,
+        0.9599777892
+      ],
+      "ratio_packet_over_bvh8_median": 1.72247677,
+      "ratio_packet_over_bvh8_range": [
+        1.500336366,
+        1.99364499
+      ],
+      "ratio_packet_over_bvh8_bootstrap_mean_95": [
+        1.6895652775333334,
+        1.7574892495666667
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "class": "random",
+      "process_pairs": 30,
+      "rays": 8192,
+      "node_lane_fill_median": 0.683495513,
+      "node_ray_lanes_median": 375928.0,
+      "scalar_binary_ms_median": 82.4660925,
+      "packet4_ms_median": 85.48635,
+      "bvh8_ms_median": 49.866664,
+      "ratio_packet_over_scalar_median": 1.0273360355,
+      "ratio_packet_over_scalar_range": [
+        0.92389422,
+        1.130876832
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.0119729674,
+        1.0454041861
+      ],
+      "ratio_packet_over_bvh8_median": 1.6661150390000001,
+      "ratio_packet_over_bvh8_range": [
+        1.483023649,
+        1.828535488
+      ],
+      "ratio_packet_over_bvh8_bootstrap_mean_95": [
+        1.6448235230000001,
+        1.7002118952666667
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "scene": "cornell",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.012243,
+          "packet4_ms": 5.988886,
+          "bvh8_ms": 4.1537,
+          "ratio_packet_over_scalar": 0.747466823,
+          "ratio_packet_over_bvh8": 1.441819514,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.059071,
+          "packet4_ms": 3.274086,
+          "bvh8_ms": 2.245829,
+          "ratio_packet_over_scalar": 1.070287435,
+          "ratio_packet_over_bvh8": 1.457852018,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.341557,
+          "packet4_ms": 7.400129,
+          "bvh8_ms": 4.107357,
+          "ratio_packet_over_scalar": 0.887139948,
+          "ratio_packet_over_bvh8": 1.801676434,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.268057,
+          "packet4_ms": 3.522357,
+          "bvh8_ms": 2.455143,
+          "ratio_packet_over_scalar": 1.077813817,
+          "ratio_packet_over_bvh8": 1.434685209,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.823157,
+          "packet4_ms": 6.387457,
+          "bvh8_ms": 4.3741,
+          "ratio_packet_over_scalar": 0.816480741,
+          "ratio_packet_over_bvh8": 1.460290607,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.1636,
+          "packet4_ms": 3.422314,
+          "bvh8_ms": 2.429914,
+          "ratio_packet_over_scalar": 1.081778444,
+          "ratio_packet_over_bvh8": 1.408409468,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 10.6213,
+          "packet4_ms": 8.396457,
+          "bvh8_ms": 6.094171,
+          "ratio_packet_over_scalar": 0.79053008,
+          "ratio_packet_over_bvh8": 1.377784862,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.219643,
+          "packet4_ms": 3.461629,
+          "bvh8_ms": 2.332071,
+          "ratio_packet_over_scalar": 1.075159179,
+          "ratio_packet_over_bvh8": 1.484357867,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.611914,
+          "packet4_ms": 6.856586,
+          "bvh8_ms": 4.293443,
+          "ratio_packet_over_scalar": 0.796174403,
+          "ratio_packet_over_bvh8": 1.596990095,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.174443,
+          "packet4_ms": 3.678486,
+          "bvh8_ms": 2.284057,
+          "ratio_packet_over_scalar": 1.158781518,
+          "ratio_packet_over_bvh8": 1.610505116,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.370543,
+          "packet4_ms": 6.5871,
+          "bvh8_ms": 4.295243,
+          "ratio_packet_over_scalar": 0.786938208,
+          "ratio_packet_over_bvh8": 1.53358034,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.870943,
+          "packet4_ms": 3.051957,
+          "bvh8_ms": 2.040743,
+          "ratio_packet_over_scalar": 1.063050466,
+          "ratio_packet_over_bvh8": 1.495512838,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.433314,
+          "packet4_ms": 5.787229,
+          "bvh8_ms": 3.791629,
+          "ratio_packet_over_scalar": 0.778552924,
+          "ratio_packet_over_bvh8": 1.526317376,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.056229,
+          "packet4_ms": 3.3193,
+          "bvh8_ms": 2.259343,
+          "ratio_packet_over_scalar": 1.086077145,
+          "ratio_packet_over_bvh8": 1.469143999,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.971014,
+          "packet4_ms": 7.907,
+          "bvh8_ms": 6.264857,
+          "ratio_packet_over_scalar": 0.881394205,
+          "ratio_packet_over_bvh8": 1.262119761,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.908686,
+          "packet4_ms": 3.129471,
+          "bvh8_ms": 2.116057,
+          "ratio_packet_over_scalar": 1.075905662,
+          "ratio_packet_over_bvh8": 1.478916313,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.869657,
+          "packet4_ms": 6.760529,
+          "bvh8_ms": 4.307143,
+          "ratio_packet_over_scalar": 0.762208557,
+          "ratio_packet_over_bvh8": 1.569608624,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.3016,
+          "packet4_ms": 3.529757,
+          "bvh8_ms": 2.529857,
+          "ratio_packet_over_scalar": 1.069105023,
+          "ratio_packet_over_bvh8": 1.395239709,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.908686,
+          "packet4_ms": 7.656729,
+          "bvh8_ms": 3.918371,
+          "ratio_packet_over_scalar": 0.859467807,
+          "ratio_packet_over_bvh8": 1.954058902,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.9078,
+          "packet4_ms": 3.1316,
+          "bvh8_ms": 2.228843,
+          "ratio_packet_over_scalar": 1.076965403,
+          "ratio_packet_over_bvh8": 1.405034002,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 10.524343,
+          "packet4_ms": 7.399157,
+          "bvh8_ms": 4.9584,
+          "ratio_packet_over_scalar": 0.703051701,
+          "ratio_packet_over_bvh8": 1.492246923,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.287214,
+          "packet4_ms": 3.531286,
+          "bvh8_ms": 2.698957,
+          "ratio_packet_over_scalar": 1.074248713,
+          "ratio_packet_over_bvh8": 1.308388954,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.604886,
+          "packet4_ms": 6.3562,
+          "bvh8_ms": 4.0634,
+          "ratio_packet_over_scalar": 0.738673378,
+          "ratio_packet_over_bvh8": 1.564256534,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.299529,
+          "packet4_ms": 3.277,
+          "bvh8_ms": 2.474971,
+          "ratio_packet_over_scalar": 0.993172185,
+          "ratio_packet_over_bvh8": 1.324055689,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.883757,
+          "packet4_ms": 6.3488,
+          "bvh8_ms": 3.914471,
+          "ratio_packet_over_scalar": 0.805301316,
+          "ratio_packet_over_bvh8": 1.621879254,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.167214,
+          "packet4_ms": 3.4514,
+          "bvh8_ms": 2.397514,
+          "ratio_packet_over_scalar": 1.08972734,
+          "ratio_packet_over_bvh8": 1.439574321,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.476543,
+          "packet4_ms": 5.898157,
+          "bvh8_ms": 3.935829,
+          "ratio_packet_over_scalar": 0.788888294,
+          "ratio_packet_over_bvh8": 1.498580803,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.7356,
+          "packet4_ms": 4.248486,
+          "bvh8_ms": 2.632386,
+          "ratio_packet_over_scalar": 1.137296743,
+          "ratio_packet_over_bvh8": 1.613929787,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.281314,
+          "packet4_ms": 6.756971,
+          "bvh8_ms": 3.806357,
+          "ratio_packet_over_scalar": 0.815929839,
+          "ratio_packet_over_bvh8": 1.775180619,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.113671,
+          "packet4_ms": 3.564614,
+          "bvh8_ms": 2.190629,
+          "ratio_packet_over_scalar": 1.144826732,
+          "ratio_packet_over_bvh8": 1.627210716,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.505971,
+          "packet4_ms": 5.816629,
+          "bvh8_ms": 3.7801,
+          "ratio_packet_over_scalar": 0.774933482,
+          "ratio_packet_over_bvh8": 1.53874992,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.957986,
+          "packet4_ms": 3.229686,
+          "bvh8_ms": 2.107271,
+          "ratio_packet_over_scalar": 1.091853047,
+          "ratio_packet_over_bvh8": 1.532638686,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.452914,
+          "packet4_ms": 5.587643,
+          "bvh8_ms": 4.085686,
+          "ratio_packet_over_scalar": 0.749725898,
+          "ratio_packet_over_bvh8": 1.367614459,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.292186,
+          "packet4_ms": 4.220286,
+          "bvh8_ms": 2.517457,
+          "ratio_packet_over_scalar": 1.281909977,
+          "ratio_packet_over_bvh8": 1.676408167,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.4412,
+          "packet4_ms": 6.430671,
+          "bvh8_ms": 3.665129,
+          "ratio_packet_over_scalar": 0.761819579,
+          "ratio_packet_over_bvh8": 1.754555482,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.018243,
+          "packet4_ms": 3.0489,
+          "bvh8_ms": 2.151657,
+          "ratio_packet_over_scalar": 1.010157282,
+          "ratio_packet_over_bvh8": 1.41700085,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.296271,
+          "packet4_ms": 5.690457,
+          "bvh8_ms": 3.7909,
+          "ratio_packet_over_scalar": 0.779913028,
+          "ratio_packet_over_bvh8": 1.501083422,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.328871,
+          "packet4_ms": 3.4661,
+          "bvh8_ms": 2.355757,
+          "ratio_packet_over_scalar": 1.041223752,
+          "ratio_packet_over_bvh8": 1.471331631,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.796286,
+          "packet4_ms": 5.8861,
+          "bvh8_ms": 3.979543,
+          "ratio_packet_over_scalar": 0.754987723,
+          "ratio_packet_over_bvh8": 1.479089486,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.972086,
+          "packet4_ms": 3.090857,
+          "bvh8_ms": 2.110357,
+          "ratio_packet_over_scalar": 1.039962316,
+          "ratio_packet_over_bvh8": 1.464613302,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.573757,
+          "packet4_ms": 6.059214,
+          "bvh8_ms": 3.772971,
+          "ratio_packet_over_scalar": 0.800027539,
+          "ratio_packet_over_bvh8": 1.605952868,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 3.074643,
+          "packet4_ms": 3.636771,
+          "bvh8_ms": 2.462143,
+          "ratio_packet_over_scalar": 1.182827274,
+          "ratio_packet_over_bvh8": 1.477075718,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.813629,
+          "packet4_ms": 5.835414,
+          "bvh8_ms": 3.687286,
+          "ratio_packet_over_scalar": 0.746825144,
+          "ratio_packet_over_bvh8": 1.582577196,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.947443,
+          "packet4_ms": 3.211986,
+          "bvh8_ms": 2.133714,
+          "ratio_packet_over_scalar": 1.089753346,
+          "ratio_packet_over_bvh8": 1.505349491,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.905486,
+          "packet4_ms": 6.191614,
+          "bvh8_ms": 4.741071,
+          "ratio_packet_over_scalar": 0.783204791,
+          "ratio_packet_over_bvh8": 1.305952542,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.948129,
+          "packet4_ms": 3.0449,
+          "bvh8_ms": 2.167186,
+          "ratio_packet_over_scalar": 1.032824698,
+          "ratio_packet_over_bvh8": 1.405001879,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.316529,
+          "packet4_ms": 5.733186,
+          "bvh8_ms": 3.863786,
+          "ratio_packet_over_scalar": 0.783593703,
+          "ratio_packet_over_bvh8": 1.483826003,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.839671,
+          "packet4_ms": 3.0827,
+          "bvh8_ms": 2.078514,
+          "ratio_packet_over_scalar": 1.085583342,
+          "ratio_packet_over_bvh8": 1.483126684,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.710871,
+          "packet4_ms": 5.789457,
+          "bvh8_ms": 4.022743,
+          "ratio_packet_over_scalar": 0.750817491,
+          "ratio_packet_over_bvh8": 1.439181511,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.907043,
+          "packet4_ms": 3.051614,
+          "bvh8_ms": 2.044543,
+          "ratio_packet_over_scalar": 1.04973144,
+          "ratio_packet_over_bvh8": 1.492565575,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.323129,
+          "packet4_ms": 6.852786,
+          "bvh8_ms": 4.900629,
+          "ratio_packet_over_scalar": 0.823342527,
+          "ratio_packet_over_bvh8": 1.398348317,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.965429,
+          "packet4_ms": 3.088014,
+          "bvh8_ms": 2.138157,
+          "ratio_packet_over_scalar": 1.041338279,
+          "ratio_packet_over_bvh8": 1.444241035,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.506786,
+          "packet4_ms": 5.746571,
+          "bvh8_ms": 4.305643,
+          "ratio_packet_over_scalar": 0.765516913,
+          "ratio_packet_over_bvh8": 1.334660495,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.921643,
+          "packet4_ms": 3.042971,
+          "bvh8_ms": 2.072857,
+          "ratio_packet_over_scalar": 1.041527516,
+          "ratio_packet_over_bvh8": 1.46800827,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.995171,
+          "packet4_ms": 5.5507,
+          "bvh8_ms": 4.120414,
+          "ratio_packet_over_scalar": 0.694256533,
+          "ratio_packet_over_bvh8": 1.347121822,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.857,
+          "packet4_ms": 3.180629,
+          "bvh8_ms": 2.2403,
+          "ratio_packet_over_scalar": 1.113275664,
+          "ratio_packet_over_bvh8": 1.419733327,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 8.117686,
+          "packet4_ms": 7.692357,
+          "bvh8_ms": 3.922171,
+          "ratio_packet_over_scalar": 0.947604701,
+          "ratio_packet_over_bvh8": 1.961249599,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.962529,
+          "packet4_ms": 3.201743,
+          "bvh8_ms": 2.082014,
+          "ratio_packet_over_scalar": 1.080746659,
+          "ratio_packet_over_bvh8": 1.537810225,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 81920,
+          "node_lane_slots": 81920,
+          "lane_fill": 1.0,
+          "scalar_binary_ms": 7.459943,
+          "packet4_ms": 5.484014,
+          "bvh8_ms": 3.747771,
+          "ratio_packet_over_scalar": 0.735128189,
+          "ratio_packet_over_bvh8": 1.463273412,
+          "sink": 21590450
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 21836,
+          "node_lane_slots": 37184,
+          "lane_fill": 0.587241824,
+          "scalar_binary_ms": 2.824957,
+          "packet4_ms": 3.195071,
+          "bvh8_ms": 2.103486,
+          "ratio_packet_over_scalar": 1.131015894,
+          "ratio_packet_over_bvh8": 1.518941349,
+          "sink": 5340335
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.293157,
+          "packet4_ms": 8.587,
+          "bvh8_ms": 5.4681,
+          "ratio_packet_over_scalar": 0.760371957,
+          "ratio_packet_over_bvh8": 1.570380937,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 10.623571,
+          "packet4_ms": 10.975257,
+          "bvh8_ms": 5.975571,
+          "ratio_packet_over_scalar": 1.033104283,
+          "ratio_packet_over_bvh8": 1.836687466,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 13.2823,
+          "packet4_ms": 11.045214,
+          "bvh8_ms": 7.782057,
+          "ratio_packet_over_scalar": 0.831573921,
+          "ratio_packet_over_bvh8": 1.419318065,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 9.953214,
+          "packet4_ms": 11.335171,
+          "bvh8_ms": 5.799114,
+          "ratio_packet_over_scalar": 1.138845312,
+          "ratio_packet_over_bvh8": 1.954638393,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 12.435886,
+          "packet4_ms": 8.848643,
+          "bvh8_ms": 5.679214,
+          "ratio_packet_over_scalar": 0.711541024,
+          "ratio_packet_over_bvh8": 1.558075186,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.239529,
+          "packet4_ms": 8.608014,
+          "bvh8_ms": 4.635071,
+          "ratio_packet_over_scalar": 1.044721699,
+          "ratio_packet_over_bvh8": 1.857148141,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.917243,
+          "packet4_ms": 8.873843,
+          "bvh8_ms": 5.570014,
+          "ratio_packet_over_scalar": 0.744622138,
+          "ratio_packet_over_bvh8": 1.593145439,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.235371,
+          "packet4_ms": 8.8833,
+          "bvh8_ms": 4.515914,
+          "ratio_packet_over_scalar": 1.078676302,
+          "ratio_packet_over_bvh8": 1.967109967,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.323214,
+          "packet4_ms": 8.767914,
+          "bvh8_ms": 5.265229,
+          "ratio_packet_over_scalar": 0.774330863,
+          "ratio_packet_over_bvh8": 1.665248558,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.601529,
+          "packet4_ms": 8.728229,
+          "bvh8_ms": 4.7909,
+          "ratio_packet_over_scalar": 1.01472994,
+          "ratio_packet_over_bvh8": 1.821834848,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.387829,
+          "packet4_ms": 8.325443,
+          "bvh8_ms": 5.418029,
+          "ratio_packet_over_scalar": 0.731082559,
+          "ratio_packet_over_bvh8": 1.536618485,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 9.014657,
+          "packet4_ms": 9.198714,
+          "bvh8_ms": 5.116071,
+          "ratio_packet_over_scalar": 1.020417542,
+          "ratio_packet_over_bvh8": 1.79800349,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.908186,
+          "packet4_ms": 8.889,
+          "bvh8_ms": 5.9748,
+          "ratio_packet_over_scalar": 0.746461318,
+          "ratio_packet_over_bvh8": 1.487748544,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 10.980129,
+          "packet4_ms": 9.358929,
+          "bvh8_ms": 6.198429,
+          "ratio_packet_over_scalar": 0.852351456,
+          "ratio_packet_over_bvh8": 1.509887299,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.551657,
+          "packet4_ms": 11.772914,
+          "bvh8_ms": 6.6692,
+          "ratio_packet_over_scalar": 1.019153714,
+          "ratio_packet_over_bvh8": 1.765266342,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.554186,
+          "packet4_ms": 8.494414,
+          "bvh8_ms": 4.913657,
+          "ratio_packet_over_scalar": 0.99301261,
+          "ratio_packet_over_bvh8": 1.728735652,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.507957,
+          "packet4_ms": 8.7347,
+          "bvh8_ms": 5.691243,
+          "ratio_packet_over_scalar": 0.759013949,
+          "ratio_packet_over_bvh8": 1.534761425,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.279586,
+          "packet4_ms": 8.930814,
+          "bvh8_ms": 4.579457,
+          "ratio_packet_over_scalar": 1.078654729,
+          "ratio_packet_over_bvh8": 1.950190603,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.349414,
+          "packet4_ms": 8.525943,
+          "bvh8_ms": 5.578757,
+          "ratio_packet_over_scalar": 0.751223159,
+          "ratio_packet_over_bvh8": 1.52828715,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.308643,
+          "packet4_ms": 8.952071,
+          "bvh8_ms": 4.498986,
+          "ratio_packet_over_scalar": 1.077440875,
+          "ratio_packet_over_bvh8": 1.9897977,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.264171,
+          "packet4_ms": 9.434729,
+          "bvh8_ms": 5.973457,
+          "ratio_packet_over_scalar": 0.837587445,
+          "ratio_packet_over_bvh8": 1.579441912,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.715757,
+          "packet4_ms": 9.387043,
+          "bvh8_ms": 4.632543,
+          "ratio_packet_over_scalar": 1.077019782,
+          "ratio_packet_over_bvh8": 2.026326177,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.6846,
+          "packet4_ms": 9.4799,
+          "bvh8_ms": 5.557286,
+          "ratio_packet_over_scalar": 0.811315749,
+          "ratio_packet_over_bvh8": 1.705850749,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.376043,
+          "packet4_ms": 8.882371,
+          "bvh8_ms": 4.4195,
+          "ratio_packet_over_scalar": 1.060449616,
+          "ratio_packet_over_bvh8": 2.009813651,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.207514,
+          "packet4_ms": 8.944757,
+          "bvh8_ms": 5.5259,
+          "ratio_packet_over_scalar": 0.798103568,
+          "ratio_packet_over_bvh8": 1.61869689,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.575529,
+          "packet4_ms": 8.766429,
+          "bvh8_ms": 4.623,
+          "ratio_packet_over_scalar": 1.022261018,
+          "ratio_packet_over_bvh8": 1.896264022,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.505214,
+          "packet4_ms": 9.093843,
+          "bvh8_ms": 5.903886,
+          "ratio_packet_over_scalar": 0.790410559,
+          "ratio_packet_over_bvh8": 1.540314853,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 9.345643,
+          "packet4_ms": 9.340071,
+          "bvh8_ms": 4.654786,
+          "ratio_packet_over_scalar": 0.999403847,
+          "ratio_packet_over_bvh8": 2.006552396,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.728914,
+          "packet4_ms": 9.562586,
+          "bvh8_ms": 5.631814,
+          "ratio_packet_over_scalar": 0.815300162,
+          "ratio_packet_over_bvh8": 1.697958283,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.504486,
+          "packet4_ms": 8.812271,
+          "bvh8_ms": 4.816443,
+          "ratio_packet_over_scalar": 1.036190985,
+          "ratio_packet_over_bvh8": 1.829622335,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.396386,
+          "packet4_ms": 8.452286,
+          "bvh8_ms": 5.607229,
+          "ratio_packet_over_scalar": 0.74166371,
+          "ratio_packet_over_bvh8": 1.50739097,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.3897,
+          "packet4_ms": 10.786886,
+          "bvh8_ms": 4.9479,
+          "ratio_packet_over_scalar": 1.285729611,
+          "ratio_packet_over_bvh8": 2.180093719,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.844,
+          "packet4_ms": 10.536886,
+          "bvh8_ms": 6.449871,
+          "ratio_packet_over_scalar": 0.889639118,
+          "ratio_packet_over_bvh8": 1.633658257,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 9.853671,
+          "packet4_ms": 9.287614,
+          "bvh8_ms": 5.492357,
+          "ratio_packet_over_scalar": 0.942553682,
+          "ratio_packet_over_bvh8": 1.691006984,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.756543,
+          "packet4_ms": 8.333329,
+          "bvh8_ms": 5.465329,
+          "ratio_packet_over_scalar": 0.708824752,
+          "ratio_packet_over_bvh8": 1.524762594,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.469757,
+          "packet4_ms": 9.2184,
+          "bvh8_ms": 4.519057,
+          "ratio_packet_over_scalar": 1.088390121,
+          "ratio_packet_over_bvh8": 2.039894542,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.760543,
+          "packet4_ms": 8.541071,
+          "bvh8_ms": 6.507714,
+          "ratio_packet_over_scalar": 0.726248059,
+          "ratio_packet_over_bvh8": 1.312453352,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.117929,
+          "packet4_ms": 9.080029,
+          "bvh8_ms": 4.591343,
+          "ratio_packet_over_scalar": 1.118515455,
+          "ratio_packet_over_bvh8": 1.977641151,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.344129,
+          "packet4_ms": 8.453871,
+          "bvh8_ms": 5.687657,
+          "ratio_packet_over_scalar": 0.745219994,
+          "ratio_packet_over_bvh8": 1.486353909,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.483029,
+          "packet4_ms": 8.821871,
+          "bvh8_ms": 4.386814,
+          "ratio_packet_over_scalar": 1.039943619,
+          "ratio_packet_over_bvh8": 2.010997242,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.909243,
+          "packet4_ms": 10.003014,
+          "bvh8_ms": 6.021943,
+          "ratio_packet_over_scalar": 0.839937048,
+          "ratio_packet_over_bvh8": 1.661094189,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 9.879257,
+          "packet4_ms": 9.2755,
+          "bvh8_ms": 5.149514,
+          "ratio_packet_over_scalar": 0.938886382,
+          "ratio_packet_over_bvh8": 1.801237842,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.253971,
+          "packet4_ms": 9.245186,
+          "bvh8_ms": 5.5865,
+          "ratio_packet_over_scalar": 0.821504282,
+          "ratio_packet_over_bvh8": 1.654915549,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.405286,
+          "packet4_ms": 8.692486,
+          "bvh8_ms": 4.753471,
+          "ratio_packet_over_scalar": 1.034168975,
+          "ratio_packet_over_bvh8": 1.828660558,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.370286,
+          "packet4_ms": 8.601886,
+          "bvh8_ms": 5.547643,
+          "ratio_packet_over_scalar": 0.756523269,
+          "ratio_packet_over_bvh8": 1.550547852,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.230057,
+          "packet4_ms": 8.583829,
+          "bvh8_ms": 4.562557,
+          "ratio_packet_over_scalar": 1.042985294,
+          "ratio_packet_over_bvh8": 1.881363521,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.757314,
+          "packet4_ms": 9.096,
+          "bvh8_ms": 5.395143,
+          "ratio_packet_over_scalar": 0.773646071,
+          "ratio_packet_over_bvh8": 1.685960917,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.843129,
+          "packet4_ms": 8.7642,
+          "bvh8_ms": 4.523229,
+          "ratio_packet_over_scalar": 0.991074587,
+          "ratio_packet_over_bvh8": 1.937598302,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 12.181114,
+          "packet4_ms": 8.9377,
+          "bvh8_ms": 5.219486,
+          "ratio_packet_over_scalar": 0.733734188,
+          "ratio_packet_over_bvh8": 1.712371772,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 9.467971,
+          "packet4_ms": 9.947229,
+          "bvh8_ms": 4.9857,
+          "ratio_packet_over_scalar": 1.050618778,
+          "ratio_packet_over_bvh8": 1.995151849,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.244357,
+          "packet4_ms": 9.254943,
+          "bvh8_ms": 6.244343,
+          "ratio_packet_over_scalar": 0.823074431,
+          "ratio_packet_over_bvh8": 1.482132399,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 9.325557,
+          "packet4_ms": 9.512786,
+          "bvh8_ms": 5.118014,
+          "ratio_packet_over_scalar": 1.020076931,
+          "ratio_packet_over_bvh8": 1.858686823,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 14.703214,
+          "packet4_ms": 12.183971,
+          "bvh8_ms": 6.704343,
+          "ratio_packet_over_scalar": 0.8286604,
+          "ratio_packet_over_bvh8": 1.817325231,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.522157,
+          "packet4_ms": 8.505243,
+          "bvh8_ms": 4.622157,
+          "ratio_packet_over_scalar": 0.998015258,
+          "ratio_packet_over_bvh8": 1.840102488,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.2289,
+          "packet4_ms": 8.5516,
+          "bvh8_ms": 5.303129,
+          "ratio_packet_over_scalar": 0.76157059,
+          "ratio_packet_over_bvh8": 1.612557547,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.717186,
+          "packet4_ms": 8.752371,
+          "bvh8_ms": 4.793686,
+          "ratio_packet_over_scalar": 1.004036362,
+          "ratio_packet_over_bvh8": 1.825812527,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.961657,
+          "packet4_ms": 9.145457,
+          "bvh8_ms": 5.353543,
+          "ratio_packet_over_scalar": 0.764564394,
+          "ratio_packet_over_bvh8": 1.708299978,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.641014,
+          "packet4_ms": 8.547343,
+          "bvh8_ms": 4.692286,
+          "ratio_packet_over_scalar": 0.989159672,
+          "ratio_packet_over_bvh8": 1.821573403,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 144740,
+          "node_lane_slots": 148032,
+          "lane_fill": 0.977761565,
+          "scalar_binary_ms": 11.308943,
+          "packet4_ms": 8.579471,
+          "bvh8_ms": 5.584457,
+          "ratio_packet_over_scalar": 0.758644865,
+          "ratio_packet_over_bvh8": 1.53631252,
+          "sink": 35911750
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 96050,
+          "node_lane_slots": 117736,
+          "lane_fill": 0.815808249,
+          "scalar_binary_ms": 8.358129,
+          "packet4_ms": 8.842757,
+          "bvh8_ms": 4.712529,
+          "ratio_packet_over_scalar": 1.057982905,
+          "ratio_packet_over_bvh8": 1.876435762,
+          "sink": 20266505
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 59.477957,
+          "packet4_ms": 54.665957,
+          "bvh8_ms": 34.183543,
+          "ratio_packet_over_scalar": 0.919096078,
+          "ratio_packet_over_bvh8": 1.599189334,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 56.338357,
+          "packet4_ms": 63.711743,
+          "bvh8_ms": 37.284071,
+          "ratio_packet_over_scalar": 1.130876832,
+          "ratio_packet_over_bvh8": 1.708819354,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 58.239086,
+          "packet4_ms": 53.264043,
+          "bvh8_ms": 31.874543,
+          "ratio_packet_over_scalar": 0.914575533,
+          "ratio_packet_over_bvh8": 1.671052761,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 52.658343,
+          "packet4_ms": 51.787714,
+          "bvh8_ms": 31.222614,
+          "ratio_packet_over_scalar": 0.983466465,
+          "ratio_packet_over_bvh8": 1.658660412,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 60.205043,
+          "packet4_ms": 57.984114,
+          "bvh8_ms": 34.744671,
+          "ratio_packet_over_scalar": 0.963110589,
+          "ratio_packet_over_bvh8": 1.668863509,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 62.956586,
+          "packet4_ms": 62.685643,
+          "bvh8_ms": 37.535171,
+          "ratio_packet_over_scalar": 0.995696354,
+          "ratio_packet_over_bvh8": 1.670050794,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 60.9744,
+          "packet4_ms": 60.613314,
+          "bvh8_ms": 33.4976,
+          "ratio_packet_over_scalar": 0.994078077,
+          "ratio_packet_over_bvh8": 1.8094823,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 59.735971,
+          "packet4_ms": 60.232457,
+          "bvh8_ms": 34.198671,
+          "ratio_packet_over_scalar": 1.008311336,
+          "ratio_packet_over_bvh8": 1.761251377,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 65.2644,
+          "packet4_ms": 61.440371,
+          "bvh8_ms": 33.989086,
+          "ratio_packet_over_scalar": 0.941407129,
+          "ratio_packet_over_bvh8": 1.807650019,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 56.017486,
+          "packet4_ms": 53.748514,
+          "bvh8_ms": 32.336171,
+          "ratio_packet_over_scalar": 0.9594953,
+          "ratio_packet_over_bvh8": 1.662179284,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 64.261386,
+          "packet4_ms": 57.5083,
+          "bvh8_ms": 36.994786,
+          "ratio_packet_over_scalar": 0.89491223,
+          "ratio_packet_over_bvh8": 1.554497448,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 59.590029,
+          "packet4_ms": 59.9512,
+          "bvh8_ms": 36.188757,
+          "ratio_packet_over_scalar": 1.006060937,
+          "ratio_packet_over_bvh8": 1.656625005,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 72.317314,
+          "packet4_ms": 69.1121,
+          "bvh8_ms": 38.407886,
+          "ratio_packet_over_scalar": 0.955678466,
+          "ratio_packet_over_bvh8": 1.799424746,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 67.439314,
+          "packet4_ms": 70.374057,
+          "bvh8_ms": 40.123314,
+          "ratio_packet_over_scalar": 1.043516796,
+          "ratio_packet_over_bvh8": 1.753944269,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 76.2401,
+          "packet4_ms": 68.296271,
+          "bvh8_ms": 38.780629,
+          "ratio_packet_over_scalar": 0.895805113,
+          "ratio_packet_over_bvh8": 1.761092431,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 63.626343,
+          "packet4_ms": 66.9996,
+          "bvh8_ms": 39.149286,
+          "ratio_packet_over_scalar": 1.053016675,
+          "ratio_packet_over_bvh8": 1.711387546,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 83.802429,
+          "packet4_ms": 81.028443,
+          "bvh8_ms": 45.6305,
+          "ratio_packet_over_scalar": 0.966898504,
+          "ratio_packet_over_bvh8": 1.775751808,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 84.862457,
+          "packet4_ms": 92.733257,
+          "bvh8_ms": 51.649657,
+          "ratio_packet_over_scalar": 1.092747727,
+          "ratio_packet_over_bvh8": 1.79542832,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 83.607829,
+          "packet4_ms": 81.0035,
+          "bvh8_ms": 45.694771,
+          "ratio_packet_over_scalar": 0.968850661,
+          "ratio_packet_over_bvh8": 1.772708287,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 89.210071,
+          "packet4_ms": 89.9893,
+          "bvh8_ms": 56.647171,
+          "ratio_packet_over_scalar": 1.00873476,
+          "ratio_packet_over_bvh8": 1.588593,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 85.876743,
+          "packet4_ms": 86.118686,
+          "bvh8_ms": 50.4684,
+          "ratio_packet_over_scalar": 1.002817327,
+          "ratio_packet_over_bvh8": 1.706388269,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 95.4632,
+          "packet4_ms": 103.616057,
+          "bvh8_ms": 60.099271,
+          "ratio_packet_over_scalar": 1.085403141,
+          "ratio_packet_over_bvh8": 1.724081751,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 91.536357,
+          "packet4_ms": 96.081729,
+          "bvh8_ms": 49.950129,
+          "ratio_packet_over_scalar": 1.04965646,
+          "ratio_packet_over_bvh8": 1.923553178,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 94.8836,
+          "packet4_ms": 96.071829,
+          "bvh8_ms": 59.344786,
+          "ratio_packet_over_scalar": 1.012523013,
+          "ratio_packet_over_bvh8": 1.61887565,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 97.024271,
+          "packet4_ms": 90.417686,
+          "bvh8_ms": 51.728271,
+          "ratio_packet_over_scalar": 0.931907907,
+          "ratio_packet_over_bvh8": 1.747935572,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 102.176771,
+          "packet4_ms": 94.400529,
+          "bvh8_ms": 57.307057,
+          "ratio_packet_over_scalar": 0.92389422,
+          "ratio_packet_over_bvh8": 1.647275803,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 86.495257,
+          "packet4_ms": 80.956129,
+          "bvh8_ms": 47.242671,
+          "ratio_packet_over_scalar": 0.93596032,
+          "ratio_packet_over_bvh8": 1.713623005,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 85.763429,
+          "packet4_ms": 88.521729,
+          "bvh8_ms": 55.894571,
+          "ratio_packet_over_scalar": 1.032161727,
+          "ratio_packet_over_bvh8": 1.583726761,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 87.179986,
+          "packet4_ms": 84.338171,
+          "bvh8_ms": 48.955657,
+          "ratio_packet_over_scalar": 0.967402905,
+          "ratio_packet_over_bvh8": 1.722746182,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 87.074571,
+          "packet4_ms": 93.852629,
+          "bvh8_ms": 53.509657,
+          "ratio_packet_over_scalar": 1.077841981,
+          "ratio_packet_over_bvh8": 1.753938141,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 87.645886,
+          "packet4_ms": 82.522114,
+          "bvh8_ms": 49.3445,
+          "ratio_packet_over_scalar": 0.94154008,
+          "ratio_packet_over_bvh8": 1.672367017,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 89.488543,
+          "packet4_ms": 94.4216,
+          "bvh8_ms": 57.9615,
+          "ratio_packet_over_scalar": 1.055125014,
+          "ratio_packet_over_bvh8": 1.629039966,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 87.069271,
+          "packet4_ms": 82.266829,
+          "bvh8_ms": 47.666186,
+          "ratio_packet_over_scalar": 0.944843424,
+          "ratio_packet_over_bvh8": 1.725894937,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 94.950386,
+          "packet4_ms": 107.092857,
+          "bvh8_ms": 63.6435,
+          "ratio_packet_over_scalar": 1.127882276,
+          "ratio_packet_over_bvh8": 1.682699052,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 98.021771,
+          "packet4_ms": 103.2965,
+          "bvh8_ms": 51.812886,
+          "ratio_packet_over_scalar": 1.053811806,
+          "ratio_packet_over_bvh8": 1.99364499,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 87.629714,
+          "packet4_ms": 85.005657,
+          "bvh8_ms": 51.715586,
+          "ratio_packet_over_scalar": 0.970055167,
+          "ratio_packet_over_bvh8": 1.643714481,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 59.068471,
+          "packet4_ms": 52.723371,
+          "bvh8_ms": 31.1678,
+          "ratio_packet_over_scalar": 0.892580596,
+          "ratio_packet_over_bvh8": 1.691597464,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 52.668486,
+          "packet4_ms": 53.854071,
+          "bvh8_ms": 34.356543,
+          "ratio_packet_over_scalar": 1.022510344,
+          "ratio_packet_over_bvh8": 1.567505545,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 55.419029,
+          "packet4_ms": 49.551143,
+          "bvh8_ms": 30.3539,
+          "ratio_packet_over_scalar": 0.894117853,
+          "ratio_packet_over_bvh8": 1.632447325,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 56.578271,
+          "packet4_ms": 58.466343,
+          "bvh8_ms": 37.602814,
+          "ratio_packet_over_scalar": 1.033370963,
+          "ratio_packet_over_bvh8": 1.55483955,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 55.836671,
+          "packet4_ms": 50.499471,
+          "bvh8_ms": 30.655843,
+          "ratio_packet_over_scalar": 0.904414073,
+          "ratio_packet_over_bvh8": 1.647303311,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 58.003657,
+          "packet4_ms": 57.409786,
+          "bvh8_ms": 34.275957,
+          "ratio_packet_over_scalar": 0.989761483,
+          "ratio_packet_over_bvh8": 1.67492874,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 61.430471,
+          "packet4_ms": 55.356157,
+          "bvh8_ms": 31.961214,
+          "ratio_packet_over_scalar": 0.901118872,
+          "ratio_packet_over_bvh8": 1.731979162,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 59.6638,
+          "packet4_ms": 63.544743,
+          "bvh8_ms": 34.751714,
+          "ratio_packet_over_scalar": 1.06504686,
+          "ratio_packet_over_bvh8": 1.828535488,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 69.818386,
+          "packet4_ms": 64.829814,
+          "bvh8_ms": 37.643443,
+          "ratio_packet_over_scalar": 0.928549316,
+          "ratio_packet_over_bvh8": 1.722207358,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 65.162729,
+          "packet4_ms": 65.8855,
+          "bvh8_ms": 37.533314,
+          "ratio_packet_over_scalar": 1.011091792,
+          "ratio_packet_over_bvh8": 1.755387214,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 77.4631,
+          "packet4_ms": 69.586971,
+          "bvh8_ms": 39.711186,
+          "ratio_packet_over_scalar": 0.898324124,
+          "ratio_packet_over_bvh8": 1.75232671,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 65.9825,
+          "packet4_ms": 63.566214,
+          "bvh8_ms": 37.446871,
+          "ratio_packet_over_scalar": 0.963379901,
+          "ratio_packet_over_bvh8": 1.697504007,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 83.184529,
+          "packet4_ms": 79.4911,
+          "bvh8_ms": 52.982186,
+          "ratio_packet_over_scalar": 0.955599573,
+          "ratio_packet_over_bvh8": 1.500336366,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 84.052914,
+          "packet4_ms": 87.260271,
+          "bvh8_ms": 53.7062,
+          "ratio_packet_over_scalar": 1.038158786,
+          "ratio_packet_over_bvh8": 1.62477091,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 83.768557,
+          "packet4_ms": 79.879557,
+          "bvh8_ms": 44.8613,
+          "ratio_packet_over_scalar": 0.953574466,
+          "ratio_packet_over_bvh8": 1.780589442,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 88.324186,
+          "packet4_ms": 89.051714,
+          "bvh8_ms": 60.0474,
+          "ratio_packet_over_scalar": 1.008237026,
+          "ratio_packet_over_bvh8": 1.483023649,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 85.159014,
+          "packet4_ms": 79.540029,
+          "bvh8_ms": 48.221714,
+          "ratio_packet_over_scalar": 0.934017722,
+          "ratio_packet_over_bvh8": 1.649464971,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 80.879271,
+          "packet4_ms": 85.967043,
+          "bvh8_ms": 48.083671,
+          "ratio_packet_over_scalar": 1.062905752,
+          "ratio_packet_over_bvh8": 1.787863537,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 86.391443,
+          "packet4_ms": 79.629071,
+          "bvh8_ms": 47.297157,
+          "ratio_packet_over_scalar": 0.92172406,
+          "ratio_packet_over_bvh8": 1.683591071,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 86.180186,
+          "packet4_ms": 87.1899,
+          "bvh8_ms": 52.843414,
+          "ratio_packet_over_scalar": 1.011716316,
+          "ratio_packet_over_bvh8": 1.649967194,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 90.863814,
+          "packet4_ms": 88.001429,
+          "bvh8_ms": 50.409871,
+          "ratio_packet_over_scalar": 0.968498068,
+          "ratio_packet_over_bvh8": 1.745718171,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 90.734286,
+          "packet4_ms": 94.352357,
+          "bvh8_ms": 55.743714,
+          "ratio_packet_over_scalar": 1.039875461,
+          "ratio_packet_over_bvh8": 1.692609801,
+          "sink": 172070339000
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "node_ray_lanes": 544714,
+          "node_lane_slots": 629144,
+          "lane_fill": 0.865801788,
+          "scalar_binary_ms": 86.586114,
+          "packet4_ms": 82.083314,
+          "bvh8_ms": 47.753843,
+          "ratio_packet_over_scalar": 0.94799628,
+          "ratio_packet_over_bvh8": 1.718883955,
+          "sink": 331446481660
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "node_ray_lanes": 375928,
+          "node_lane_slots": 550008,
+          "lane_fill": 0.683495513,
+          "scalar_binary_ms": 87.238743,
+          "packet4_ms": 91.065243,
+          "bvh8_ms": 56.5371,
+          "ratio_packet_over_scalar": 1.043862393,
+          "ratio_packet_over_bvh8": 1.610716554,
+          "sink": 172070339000
+        }
+      ]
+    }
+  ]
+}

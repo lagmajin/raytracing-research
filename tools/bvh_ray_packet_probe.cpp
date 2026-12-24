@@ -1,0 +1,200 @@
+#include "rt.hpp"
+#include <immintrin.h>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+using namespace rt;
+using Clock=std::chrono::steady_clock;
+
+static unsigned boxMask4(const Ray* rays,const Box* boxes,const double* limits,unsigned active) {
+    alignas(32) double lo[4],hi[4],origins[4],directions[4],lower[4],upper[4];
+    for(int lane=0;lane<4;++lane) {
+        lo[lane]=rays[lane].lo;
+        hi[lane]=std::min(rays[lane].hi,limits[lane]);
+    }
+    for(int axis=0;axis<3;++axis) {
+        for(int lane=0;lane<4;++lane) {
+            origins[lane]=rays[lane].o[axis]; directions[lane]=rays[lane].d[axis];
+            lower[lane]=boxes[lane].lo[axis]; upper[lane]=boxes[lane].hi[axis];
+        }
+        const __m256d o=_mm256_load_pd(origins),d=_mm256_load_pd(directions);
+        const __m256d b0=_mm256_load_pd(lower),b1=_mm256_load_pd(upper);
+        const __m256d zero=_mm256_setzero_pd();
+        const __m256d parallel=_mm256_cmp_pd(d,zero,_CMP_EQ_OQ);
+        const __m256d outside=_mm256_or_pd(_mm256_cmp_pd(o,b0,_CMP_LT_OQ),
+                                           _mm256_cmp_pd(o,b1,_CMP_GT_OQ));
+        __m256d nearv=_mm256_load_pd(lo),farv=_mm256_load_pd(hi);
+        const __m256d safeD=_mm256_blendv_pd(d,_mm256_set1_pd(1),parallel);
+        __m256d a=_mm256_div_pd(_mm256_sub_pd(b0,o),safeD);
+        __m256d b=_mm256_div_pd(_mm256_sub_pd(b1,o),safeD);
+        const __m256d a0=_mm256_min_pd(a,b),b0v=_mm256_max_pd(a,b);
+        const __m256d nonparallel=_mm256_andnot_pd(parallel,_mm256_castsi256_pd(_mm256_set1_epi64x(-1)));
+        nearv=_mm256_max_pd(nearv,_mm256_blendv_pd(nearv,a0,nonparallel));
+        __m256d expanded=b0v;
+        const __m256d negative=_mm256_cmp_pd(b0v,zero,_CMP_LT_OQ);
+        const __m256i step=_mm256_or_si256(_mm256_castpd_si256(negative),_mm256_set1_epi64x(1));
+        const __m256d normalized=_mm256_add_pd(b0v,zero);
+        const __m256d next=_mm256_castsi256_pd(_mm256_add_epi64(_mm256_castpd_si256(normalized),step));
+        const __m256d infinity=_mm256_cmp_pd(b0v,_mm256_set1_pd(INFINITY),_CMP_EQ_OQ);
+        expanded=_mm256_blendv_pd(next,b0v,infinity);
+        farv=_mm256_min_pd(farv,_mm256_blendv_pd(farv,expanded,nonparallel));
+        _mm256_store_pd(lo,nearv); _mm256_store_pd(hi,farv);
+        alignas(32) int outsideBits[4]; _mm256_store_si256(reinterpret_cast<__m256i*>(outsideBits),
+                                                           _mm256_castpd_si256(_mm256_and_pd(parallel,outside)));
+        for(int lane=0;lane<4;++lane) if(outsideBits[lane]) active&=~(1u<<lane);
+    }
+    unsigned hits=0;
+    for(int lane=0;lane<4;++lane) if((active&(1u<<lane)) && lo[lane]<=hi[lane]) hits|=1u<<lane;
+    return hits;
+}
+
+static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t count,uint64_t& nodeLanes,uint64_t& nodeSlots,Stats* laneStats=nullptr) {
+    for(size_t first=0;first<count;first+=4) {
+        const size_t n=std::min<size_t>(4,count-first);
+        alignas(32) Ray lanes[4]{};
+        alignas(32) Box boxes[4]{};
+        alignas(32) double limits[4];
+        int stack[4][128]{}; int top[4]{};
+        unsigned active=(1u<<unsigned(n))-1u;
+        for(size_t lane=0;lane<n;++lane) {
+            lanes[lane]=rays[first+lane]; hits[first+lane].t=lanes[lane].hi;
+            hits[first+lane].primitive=-1; stack[lane][top[lane]++]=0;
+        }
+        for(int lane=int(n);lane<4;++lane) { lanes[lane]=lanes[0]; limits[lane]=0; }
+        while(active) {
+            unsigned current=0;
+            int nodeIds[4]{-1,-1,-1,-1};
+            for(size_t lane=0;lane<n;++lane) if(top[lane]) {
+                nodeIds[lane]=stack[lane][--top[lane]];
+                boxes[lane]=s.nodes[size_t(nodeIds[lane])].box;
+                limits[lane]=hits[first+lane].t; current|=1u<<lane;
+            }
+            for(size_t lane=n;lane<4;++lane) { boxes[lane]=boxes[0]; limits[lane]=0; }
+            if(!current) break;
+            nodeLanes+=unsigned((current&1u)!=0)+unsigned((current&2u)!=0)+unsigned((current&4u)!=0)+unsigned((current&8u)!=0);
+            nodeSlots+=4;
+            if(laneStats) for(size_t lane=0;lane<n;++lane) if(current&(1u<<lane)) ++laneStats[lane].boxTests;
+            const unsigned hitMask=boxMask4(lanes,boxes,limits,current);
+            for(size_t lane=0;lane<n;++lane) if(hitMask&(1u<<lane)) {
+                const Node& node=s.nodes[size_t(nodeIds[lane])];
+                Hit& h=hits[first+lane]; const Ray& ray=lanes[lane];
+                if(node.left>=0) {
+                    if(top[lane]+2>128) throw std::runtime_error("packet traversal stack overflow");
+                    stack[lane][top[lane]++]=node.right; stack[lane][top[lane]++]=node.left;
+                } else for(int i=node.begin;i<node.end;++i) {
+                    if(laneStats) ++laneStats[lane].primitiveTests;
+                    const int primitive=s.order[size_t(i)]; double t=h.t; Vec normal{};
+                    const int face=s.faceIndex.empty()?-1:s.faceIndex[size_t(primitive)];
+                    const bool found=face>=0 ? s.primitives[size_t(primitive)].intersectFace(ray,t,normal,&s.faceData[size_t(face)])
+                                              : s.primitives[size_t(primitive)].intersect(ray,t,normal);
+                    if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t; }
+                }
+            }
+            active=0;
+            for(size_t lane=0;lane<n;++lane) if(top[lane]) active|=1u<<lane;
+        }
+    }
+}
+
+static bool same(const Hit& a,const Hit& b) {
+    return a.primitive==b.primitive && (a.primitive<0 ||
+        (a.t==b.t && a.n.x==b.n.x && a.n.y==b.n.y && a.n.z==b.n.z));
+}
+
+static double millis(Clock::time_point a,Clock::time_point b) {
+    return std::chrono::duration<double,std::milli>(b-a).count();
+}
+
+static void runClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& rays,const char* label) {
+    std::vector<Hit> reference(rays.size()),wideReference(rays.size()),packet(rays.size()); Stats stats;
+    for(size_t i=0;i<rays.size();++i) {
+        s.intersect(rays[i],reference[i],stats,false,false);
+        Stats wideStats; bvh8.intersect(rays[i],wideReference[i],wideStats,false,false);
+    }
+    uint64_t lanes=0,slots=0; Stats laneStats[4]{};
+    intersectBatch4(s,rays.data(),packet.data(),rays.size(),lanes,slots,laneStats);
+    for(size_t i=0;i<rays.size();++i) if(!same(reference[i],packet[i])) {
+        std::fprintf(stderr,"%s mismatch ray=%zu ref=%d got=%d t=%.17g/%.17g\n",label,i,
+                     reference[i].primitive,packet[i].primitive,reference[i].t,packet[i].t);
+        throw std::runtime_error("ray packet correctness mismatch");
+    }
+    for(size_t i=0;i<rays.size();++i) if(!same(wideReference[i],packet[i]))
+        throw std::runtime_error("ray packet and BVH8 correctness mismatch");
+    int order[3]={0,1,2}; volatile uint64_t sink=0;
+    double scalarMs=0,packetMs=0,wideMs=0;
+    for(int rep=0;rep<7;++rep) {
+        const int rotate=rep%3;
+        for(int i=0;i<3;++i) order[i]=(i+rotate)%3;
+        if(rep&1) std::swap(order[0],order[2]);
+        for(int mode:order) {
+        const auto start=Clock::now();
+        for(int inner=0;inner<5;++inner) {
+            if(mode==0) for(const Ray& r:rays) {
+                Hit h; Stats st; s.intersect(r,h,st,false,false);
+                sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests;
+            }
+            else if(mode==1) { uint64_t work=0,slotWork=0; Stats laneWork[4]{}; intersectBatch4(s,rays.data(),packet.data(),rays.size(),work,slotWork,laneWork);
+                   for(const Hit& h:packet) sink+=uint64_t(h.primitive+1);
+                   for(const Stats& st:laneWork) sink+=st.boxTests+st.primitiveTests; }
+            else for(const Ray& r:rays) { Hit h; Stats st; bvh8.intersect(r,h,st,false,false); sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests; }
+        }
+            if(mode==0) scalarMs+=millis(start,Clock::now());
+            else if(mode==1) packetMs+=millis(start,Clock::now()); else wideMs+=millis(start,Clock::now());
+        }
+    }
+    scalarMs/=7; packetMs/=7; wideMs/=7;
+    std::printf("{\"class\":\"%s\",\"rays\":%zu,\"node_ray_lanes\":%llu,\"node_lane_slots\":%llu,"
+                "\"lane_fill\":%.9f,\"scalar_binary_ms\":%.6f,\"packet4_ms\":%.6f,\"bvh8_ms\":%.6f,"
+                "\"ratio_packet_over_scalar\":%.9f,\"ratio_packet_over_bvh8\":%.9f,\"sink\":%llu}\n",
+        label,rays.size(),(unsigned long long)lanes,(unsigned long long)slots,
+        slots?double(lanes)/slots:0,scalarMs,packetMs,wideMs,packetMs/scalarMs,packetMs/wideMs,
+        (unsigned long long)sink);
+}
+
+int main(int argc,char** argv) try {
+    if(argc<2) return 2;
+    if(!Scene::hasAvx2()) return 0;
+    Scene s; s.load(argv[1]); s.sah=true; s.cacheFaces=true; s.build();
+    Scene bvh8; bvh8.load(argv[1]); bvh8.sah=true; bvh8.cacheFaces=true;
+    bvh8.eight=true; bvh8.avx=true; bvh8.build();
+    std::vector<Ray> camera,random;
+    const CameraFrame frame=makeCameraFrame(s);
+    for(int y=0;y<s.height;++y) for(int x=0;x<s.width;++x) for(int q=0;q<4;++q) {
+        Rng rng(uint64_t(y*s.width+x)*1315423911u+uint64_t(q)*2654435761u);
+        camera.push_back(cameraRay(frame,x+rng.uniform(),y+rng.uniform()));
+    }
+    for(int i=0;i<8192;++i) {
+        Rng rng(0x387421u+unsigned(i));
+        Vec origin{-2+4*rng.uniform(),.1+2*rng.uniform(),-2+4*rng.uniform()};
+        Vec direction=unit(Vec{rng.uniform()*2-1,-rng.uniform(),rng.uniform()*2-1});
+        random.push_back({origin,direction});
+    }
+    std::vector<Ray> edge;
+    const Box& root=s.nodes[0].box;
+    const Vec center=(root.lo+root.hi)*.5;
+    auto setComponent=[](Vec& v,int axis,double value) {
+        if(axis==0) v.x=value; else if(axis==1) v.y=value; else v.z=value;
+    };
+    for(int axis=0;axis<3;++axis) for(int side=0;side<4;++side) {
+        Vec origin=center,direction{};
+        setComponent(direction,axis,side&1 ? -1 : 1);
+        int other0=(axis+1)%3,other1=(axis+2)%3;
+        setComponent(origin,other0,(side&2) ? root.hi[other0] : root.lo[other0]);
+        setComponent(origin,other1,center[other1]);
+        edge.push_back({origin,direction,0,std::numeric_limits<double>::infinity()});
+    }
+    for(size_t n=1;n<=edge.size();++n) {
+        std::vector<Hit> reference(n),candidate(n); Stats stats;
+        for(size_t i=0;i<n;++i) s.intersect(edge[i],reference[i],stats,false,false);
+        for(size_t i=0;i<n;++i) { Hit wide; Stats wideStats; bvh8.intersect(edge[i],wide,wideStats,false,false);
+            if(!same(reference[i],wide)) throw std::runtime_error("axis-parallel BVH8 reference mismatch"); }
+        uint64_t lanes=0,slots=0; Stats laneStats[4]{};
+        intersectBatch4(s,edge.data(),candidate.data(),n,lanes,slots,laneStats);
+        for(size_t i=0;i<n;++i) if(!same(reference[i],candidate[i]))
+            throw std::runtime_error("axis-parallel or partial-packet edge case mismatch");
+    }
+    runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random");
+} catch(const std::exception& e) { std::fprintf(stderr,"%s\n",e.what()); return 1; }
