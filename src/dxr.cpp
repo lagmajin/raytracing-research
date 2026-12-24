@@ -260,8 +260,8 @@ int main(int argc,char** argv) {
             }
             else if(arg=="--mirror-filter" && i+2<argc) {
                 filterKind=std::stoul(argv[++i]); filterSigma=std::stof(argv[++i]);
-                if((filterKind<1 || filterKind>7) || !(filterSigma>=1e-5f && filterSigma<=1000))
-                    throw std::runtime_error("expected filter kind 1..7 and valid scale");
+                if((filterKind<1 || filterKind>8) || !(filterSigma>=1e-5f && filterSigma<=1000))
+                    throw std::runtime_error("expected filter kind 1..8 and valid scale");
             }
             else if(arg=="--sample-lanes" && i+1<argc) sampleLanes=std::stoi(argv[++i]);
             else if(arg=="--strata-shadow") strataShadow=true;

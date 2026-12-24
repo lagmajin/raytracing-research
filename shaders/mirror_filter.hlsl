@@ -68,6 +68,15 @@ void main(uint3 id:SV_DispatchThreadID,uint3 tid:SV_GroupThreadID,uint lane:SV_G
     }
     int dx=(axis==2 || axis==8) ? 0 : 2;
     int dy=axis==1 ? 0 : 2;
+    if(axis==9) {
+        int2 pos=int2(id.xy);
+        float3 h=pixels[reflected(pos-int2(1,0))].rgb-pixels[reflected(pos+int2(1,0))].rgb;
+        float3 v=pixels[reflected(pos-int2(0,1))].rgb-pixels[reflected(pos+int2(0,1))].rgb;
+        float gh=dot(h,h),gv=dot(v,v);
+        // Keep the center when the preferred direction is ambiguous.
+        dx=gh<gv ? 2 : 0;
+        dy=gv<gh ? 2 : 0;
+    }
     [loop] for(int y=-dy;y<=dy;y++)
         [loop] for(int x=-dx;x<=dx;x++) {
             int2 q=int2(id.xy)+int2(x,y);

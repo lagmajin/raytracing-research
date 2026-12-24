@@ -192,3 +192,19 @@ python tools/mirror_filter_order.py で [48組](measurements/mirror-filter/order
 [CPU探索](measurements/mirror-filter/single-axis.json) は python tools/mirror_single_axis.py。192²、6系列各6時刻のDXR入力にNumPy倍精度で処理。mode 12のMitsuba比MSE×10⁴は横8.087、縦5.854、横→縦6.227。処理のみ予熱後3回の中央値を各組で求めた中央値は4.57 / 3.86 / 7.91 ms。画像と参照を90度回すと縦のみは元の横のみと数学的に一致するので、回転時には無処理8.003より悪くなる反例。既定化しない。
 
 [独立seedのDXR確認](measurements/mirror-filter/single-gpu.json) は python tools/mirror_single_axis.py --gpu。RTX 4070 Ti、Release、同じ192²の24時刻、4 spp、開始seed 163000+32i の6系列、予熱6枚後、起動と保存を除外。3画像でCPUとの一致を確認（atol 3e−6、rtol 1e−6）。Mitsuba 2048 spp×2平均に対し、横→縦から縦だけで新規のMSE×10⁴は6.51→6.21、mode 12は6.42→5.98。mode 12の誤差時間差も11.55→10.76。GPU timestampの系列平均の中央値はフィルタ4.20→2.13 μs、TLAS・描画・コピー込み92.04→89.93 μs。読戻し込みの壁時計は228.32→227.79 μsで明瞭な短縮を確認できない。
+
+### #22 画素単位の軸選択
+
+--mirror-filter 8 .65 は左右と上下の対向画素のRGB二乗距離を比較し、小さい軸だけ5点処理する。判定では端を複製し、同点なら中心色を維持する。4点の判定読み出しを追加した。中心だけに異常値があり周囲が一定なら同点で雑音が残る。遮蔽や未観測光を復元する保証はない。
+
+[CPU](measurements/mirror-filter/direction.json) は python tools/mirror_axis_selection.py。6系列×6時刻×2方式で入力の90度回転に対する出力の一致を倍精度で確認。両軸を計算後に選択するNumPy版の処理中央値はmode 12で10.09 ms。単軸のGPU版と演算量は異なる。
+
+[GPU](measurements/mirror-filter/direction-gpu.json) は同スクリプトに --gpu を付ける。RTX 4070 Ti、Release、192²、4 spp、24時刻、開始seed 178000+32i の6系列、予熱後、起動と保存は除く。3枚でNumPy参照との最大絶対差4.77×10⁻⁷以下。Mitsuba 2048 spp×2平均へのMSE×10⁴、時間は各系列平均の中央値。
+
+|mode 12|MSE|時間差MSE|単体 μs|GPU全体 μs|回収込み μs|
+|---|---:|---:|---:|---:|---:|
+|縦横|6.41|11.54|4.22|92.46|128.17|
+|縦固定|5.96|10.75|2.24|90.43|128.65|
+|軸選択|4.81|9.23|2.75|90.58|142.88|
+
+縦固定比で画質改善と引き換えに単体時間が増加。縦横比ではGPU全体で約2%短縮した一方、回収込みは悪化した。履歴なしでも縦固定6.19から軸選択5.20に改善した。別シーンでの汎化は未確認。
