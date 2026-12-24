@@ -293,3 +293,13 @@ python tools/bench_reinvest.py --ablation
 |mesh|50.48|47.09|1.024 [0.874,1.065]|5/8|85%|
 
 36灯とmeshでは区間が1をまたぎ、layersでは8/8 seedで速かった。Clangの前測定と方向は近いが、速度量には差がある。再交差を外した方式はseedごとに差が残り、最大差はlayersで0.0329。したがってCPUパケット化の一般的な置換ではなく、再交差を含む統合候補として限定的に有望。Embreeの単精度交差境界を任意入力で保証するものではない。
+
+## 外部実装で見たパケットの縮退
+
+Embree の現行ソース `kernels/bvh/bvh_intersector_hybrid.cpp` では、パケット走査中に有効レーンが減った時点で残りを単レイ走査へ切り替える。ノード通過後のアクティブレーン数も判定する。幅8の構成では非 coherent 経路の閾値が通常7、coherent ヒントでは2（ソースのテンプレート分岐で幅・ノード幅ごとに設定）になっている。これは全場面の最適値ではなく、Embree が用意した内部カーネル選択の閾値である。
+
+この考え方は、パケット幅だけでなく各ノードで残るレーン数も費用判断に使うもの。現行の独自 BVH は1レイ単位でノードを走査し、形状側だけ球4個を AVX2 化しているため、同じ処理を持ち込むには複数レイのBVH走査プローブが別途必要になる。既存の `--primary-packet` / `--shadow-packet` は Embree の API を使う比較であり、独自 BVH の新しい走査実装ではない。コード移植はせず、設計だけを将来の比較候補として記録する。
+
+OSPRay の CPU 実装は ISPC カーネルに加えてタイル単位の render task を load balancer から renderer へ渡す。pbrt-v4 の GPU wavefront は仕事別の `WorkQueue` を使い、キュー容量を scanline pass 単位で割り当てる。CPU のレイパケット、CPU のタイル task、GPU の仕事別キューは並列化の粒度が異なるので、ひとつの方式を全経路へ当てはめない。
+
+参照したコミットは [docs/sources.json](sources.json) に固定した。Embree、OSPRay、pbrt-v4 は Apache-2.0。現時点では外部ソースコードを取り込まず、設計だけを参考にする。
