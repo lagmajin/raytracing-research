@@ -20,6 +20,26 @@ MODES = {
 }
 
 
+def hierarchical_ratio_interval(group, numerator, denominator, label):
+    by_seed = {}
+    for row in group:
+        top = row["modes"][numerator]["gpu_ms"]
+        bottom = row["modes"][denominator]["gpu_ms"]
+        by_seed[row["seed"]] = [a / b for a, b in zip(top, bottom)]
+    seeds = sorted(by_seed)
+    ratios = [ratio for seed in seeds for ratio in by_seed[seed]]
+    rng = random.Random(98713 + sum(map(ord, label)))
+    boot = []
+    for _ in range(50000):
+        sample = []
+        for seed in rng.choices(seeds, k=len(seeds)):
+            sample.extend(rng.choices(by_seed[seed], k=len(by_seed[seed])))
+        boot.append(statistics.median(sample))
+    boot.sort()
+    return statistics.median(ratios), [boot[int((len(boot) - 1) * .025)],
+                                      boot[int((len(boot) - 1) * .975)]]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--build", type=Path, default=ROOT / "build-dxr-3060-fixed")
@@ -94,17 +114,19 @@ def main():
             group = [r for r in rows if r["scene"] == scene_name and r["size"] == size]
             med_gpu = lambda mode: statistics.median(
                 x for r in group for x in r["modes"][mode]["gpu_ms"])
-            paired = lambda numerator, denominator: statistics.median(
-                a / b for r in group
-                for a, b in zip(r["modes"][numerator]["gpu_ms"],
-                                r["modes"][denominator]["gpu_ms"]))
+            static_dynamic_ratio, static_dynamic_ci = hierarchical_ratio_interval(
+                group, "static_no_stats", "dynamic_no_stats", scene_name + str(size) + "static")
+            ablation_ratio, ablation_ci = hierarchical_ratio_interval(
+                group, "shadow_ablation", "static_no_stats", scene_name + str(size) + "ablation")
             summary.append(dict(
                 scene=scene_name, size=size, seeds=[r["seed"] for r in group],
                 dynamic_gpu_ms=med_gpu("dynamic_no_stats"),
                 static_gpu_ms=med_gpu("static_no_stats"),
                 ablation_gpu_ms=med_gpu("shadow_ablation"),
-                static_over_dynamic_paired_ratio=paired("static_no_stats", "dynamic_no_stats"),
-                ablation_over_static_paired_ratio=paired("shadow_ablation", "static_no_stats"),
+                static_over_dynamic_paired_ratio=static_dynamic_ratio,
+                static_over_dynamic_hierarchical_bootstrap_median_95=static_dynamic_ci,
+                ablation_over_static_paired_ratio=ablation_ratio,
+                ablation_over_static_hierarchical_bootstrap_median_95=ablation_ci,
                 median_ablation_abs_rmse=statistics.median(r["ablation_rmse"] for r in group),
                 median_ablation_mean_abs_delta=statistics.median(
                     r["ablation_mean_abs_delta"] for r in group),

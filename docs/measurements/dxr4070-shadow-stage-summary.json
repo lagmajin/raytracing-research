@@ -1,0 +1,218 @@
+{
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 4070 Ti (12 GiB)",
+    "driver": "621.47",
+    "api": "DXR 1.1 inline",
+    "dxc": "1.9.0.5180",
+    "os": "Windows 10 Home",
+    "build": "Release, existing build/rt_dxr.exe",
+    "scenes": [
+      "cornell",
+      "many_lights"
+    ],
+    "sizes": [
+      64,
+      256,
+      512
+    ],
+    "spp": 32,
+    "max_depth": 6,
+    "seeds": [
+      317,
+      541,
+      809,
+      1009,
+      1327
+    ],
+    "resident_repeats_per_mode_seed": 11,
+    "timing": "GPU timestamp per resident dispatch; AS build, PSO and readback are reported separately in raw rows"
+  },
+  "summary": [
+    {
+      "scene": "cornell",
+      "size": 64,
+      "seeds": [
+        317,
+        541,
+        809,
+        1009,
+        1327
+      ],
+      "dynamic_gpu_ms": 0.823296,
+      "static_gpu_ms": 0.79872,
+      "ablation_gpu_ms": 0.579584,
+      "static_over_dynamic_paired_ratio": 0.9689440993788819,
+      "static_over_dynamic_hierarchical_bootstrap_median_95": [
+        0.9677018633540372,
+        0.9713930348258706
+      ],
+      "ablation_over_static_paired_ratio": 0.7268041237113403,
+      "ablation_over_static_hierarchical_bootstrap_median_95": [
+        0.7240051347881901,
+        0.7340153452685422
+      ],
+      "median_ablation_abs_rmse": 0.056996580269276766,
+      "median_ablation_mean_abs_delta": 0.01909939190197285,
+      "shader_bytes": {
+        "dynamic_no_stats": 73056,
+        "static_no_stats": 71652,
+        "shadow_ablation": 69864
+      }
+    },
+    {
+      "scene": "cornell",
+      "size": 256,
+      "seeds": [
+        317,
+        541,
+        809,
+        1009,
+        1327
+      ],
+      "dynamic_gpu_ms": 2.59891,
+      "static_gpu_ms": 2.52826,
+      "ablation_gpu_ms": 1.84218,
+      "static_over_dynamic_paired_ratio": 0.9711012827551013,
+      "static_over_dynamic_hierarchical_bootstrap_median_95": [
+        0.966482598214767,
+        0.9780526393727544
+      ],
+      "ablation_over_static_paired_ratio": 0.7307551552953157,
+      "ablation_over_static_hierarchical_bootstrap_median_95": [
+        0.7229636192480203,
+        0.7357636082861921
+      ],
+      "median_ablation_abs_rmse": 0.05784950520251496,
+      "median_ablation_mean_abs_delta": 0.019072458009120528,
+      "shader_bytes": {
+        "dynamic_no_stats": 73056,
+        "static_no_stats": 71652,
+        "shadow_ablation": 69864
+      }
+    },
+    {
+      "scene": "cornell",
+      "size": 512,
+      "seeds": [
+        317,
+        541,
+        809,
+        1009,
+        1327
+      ],
+      "dynamic_gpu_ms": 7.68717,
+      "static_gpu_ms": 7.50387,
+      "ablation_gpu_ms": 5.39546,
+      "static_over_dynamic_paired_ratio": 0.9742278392539061,
+      "static_over_dynamic_hierarchical_bootstrap_median_95": [
+        0.9681043369916966,
+        1.064352730724299
+      ],
+      "ablation_over_static_paired_ratio": 0.7199510646651239,
+      "ablation_over_static_hierarchical_bootstrap_median_95": [
+        0.6611046306461732,
+        0.7240314834411377
+      ],
+      "median_ablation_abs_rmse": 0.057869074173284886,
+      "median_ablation_mean_abs_delta": 0.019047947964810005,
+      "shader_bytes": {
+        "dynamic_no_stats": 73056,
+        "static_no_stats": 71652,
+        "shadow_ablation": 69864
+      }
+    },
+    {
+      "scene": "many_lights",
+      "size": 64,
+      "seeds": [
+        317,
+        541,
+        809,
+        1009,
+        1327
+      ],
+      "dynamic_gpu_ms": 0.856064,
+      "static_gpu_ms": 0.828416,
+      "ablation_gpu_ms": 0.59904,
+      "static_over_dynamic_paired_ratio": 0.9688622754491019,
+      "static_over_dynamic_hierarchical_bootstrap_median_95": [
+        0.9688249400479616,
+        0.9701670644391409
+      ],
+      "ablation_over_static_paired_ratio": 0.7195571955719557,
+      "ablation_over_static_hierarchical_bootstrap_median_95": [
+        0.7181705809641533,
+        0.7264851485148515
+      ],
+      "median_ablation_abs_rmse": 0.04320057945061214,
+      "median_ablation_mean_abs_delta": 0.014626799316655337,
+      "shader_bytes": {
+        "dynamic_no_stats": 73056,
+        "static_no_stats": 71652,
+        "shadow_ablation": 69864
+      }
+    },
+    {
+      "scene": "many_lights",
+      "size": 256,
+      "seeds": [
+        317,
+        541,
+        809,
+        1009,
+        1327
+      ],
+      "dynamic_gpu_ms": 1.76538,
+      "static_gpu_ms": 1.70701,
+      "ablation_gpu_ms": 1.24109,
+      "static_over_dynamic_paired_ratio": 0.9664751174132947,
+      "static_over_dynamic_hierarchical_bootstrap_median_95": [
+        0.9610326378939827,
+        0.9719473077406025
+      ],
+      "ablation_over_static_paired_ratio": 0.7272145640667713,
+      "ablation_over_static_hierarchical_bootstrap_median_95": [
+        0.7246530483125465,
+        0.7304702285631096
+      ],
+      "median_ablation_abs_rmse": 0.045497834040149183,
+      "median_ablation_mean_abs_delta": 0.014815535237534353,
+      "shader_bytes": {
+        "dynamic_no_stats": 73056,
+        "static_no_stats": 71652,
+        "shadow_ablation": 69864
+      }
+    },
+    {
+      "scene": "many_lights",
+      "size": 512,
+      "seeds": [
+        317,
+        541,
+        809,
+        1009,
+        1327
+      ],
+      "dynamic_gpu_ms": 5.27053,
+      "static_gpu_ms": 5.56954,
+      "ablation_gpu_ms": 3.78675,
+      "static_over_dynamic_paired_ratio": 1.052055368328859,
+      "static_over_dynamic_hierarchical_bootstrap_median_95": [
+        0.9627180673543689,
+        1.0594309984263117
+      ],
+      "ablation_over_static_paired_ratio": 0.7425203144209985,
+      "ablation_over_static_hierarchical_bootstrap_median_95": [
+        0.6771301814922698,
+        0.7452974634653263
+      ],
+      "median_ablation_abs_rmse": 0.04574900229074501,
+      "median_ablation_mean_abs_delta": 0.014817124467675883,
+      "shader_bytes": {
+        "dynamic_no_stats": 73056,
+        "static_no_stats": 71652,
+        "shadow_ablation": 69864
+      }
+    }
+  ]
+}

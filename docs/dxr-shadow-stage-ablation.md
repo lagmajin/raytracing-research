@@ -28,3 +28,26 @@ Release DXR build 成功。静的 ablation option は `--no-stats --static-no-st
 ```
 
 [全30条件の生データ](measurements/dxr3060-shadow-stage-raw.json)と[集計](measurements/dxr3060-shadow-stage-summary.json)。
+
+## RTX 4070 Ti での再測定
+
+同じablationを現行の RTX 4070 Ti / driver 621.47 / Windows 10 / DXC 1.9.0.5180、DXR 1.1 inline、Release buildで実行した。Cornell・many_lights、64²/256²/512²、32 spp、深さ6、seed 317/541/809/1009/1327。modeごと各seedで11回resident dispatchし、seed内・process内のtimestamp ratioを階層bootstrapした。GPU dispatch時間だけを比較し、AS build、PSO、readbackを含めない。
+
+|scene|size|dynamic no-stats ms|static no-stats ms|shadow ablation ms|static/dynamic [95%]|ablation/static [95%]|
+|---|---:|---:|---:|---:|---:|---:|
+|Cornell|64|0.823|0.799|0.580|0.969 [0.968, 0.971]|0.727 [0.724, 0.734]|
+|Cornell|256|2.599|2.528|1.842|0.971 [0.966, 0.978]|0.731 [0.723, 0.736]|
+|Cornell|512|7.687|7.504|5.395|0.974 [0.968, 1.064]|0.720 [0.661, 0.724]|
+|36灯|64|0.856|0.828|0.599|0.969 [0.969, 0.970]|0.720 [0.718, 0.726]|
+|36灯|256|1.765|1.707|1.241|0.966 [0.961, 0.972]|0.727 [0.725, 0.730]|
+|36灯|512|5.271|5.570|3.787|1.052 [0.963, 1.059]|0.743 [0.677, 0.745]|
+
+static no-stats と dynamic no-stats の画像は全30 seed/解像度で一致した。shadow ablation / static no-stats のratioは0.720〜0.743で区間も1を下回る。visibilityを全て可視と仮定し、shadow traversalとその周辺制御を外すと、この条件ではdispatchが約26〜28%短い。ただし交差判定命令だけの費用ではなく、分岐・依存関係・occupancyも変わる。遮蔽を無視する画像のstatic版からのRGB RMSE中央値はCornell 0.0570〜0.0579、36灯0.0432〜0.0457であり、これは画質指標ではなく意図した出力差の確認値である。偏ったablationの短縮分を、不偏な実装で回収できるとは限らない。
+
+この端末にはNsight Graphics/Systemsがなく、GPU counterやRT live-state spillは未確認。工程内訳はtimestampと診断用A/Bによる推定に限る。動的/静的shaderの差も大半の条件で約3%以内だが、36灯512²は区間が1を含み、差を判定できなかった。[4070 Tiの全30条件](measurements/dxr4070-shadow-stage-raw.json)と[階層bootstrap集計](measurements/dxr4070-shadow-stage-summary.json)。
+
+再現:
+
+```powershell
+python tools/bench_dxr_shadow_stage_ablation.py --build build --out out/dxr-shadow-stage-4070 --sizes 64 256 512 --spp 32 --repeats 11
+```
