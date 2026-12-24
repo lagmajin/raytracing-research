@@ -29,6 +29,8 @@ pwsh -NoProfile -File tools/build_nrd.ps1
 
 NRD の公式ガイドでは、Diffuse / specular の分離、normal・roughness、viewZ、motion vectors とローブに合う hit distance が必要で、hit distance は通常一次交差後の最初の当たりを基準にできる。2D motion は奥行き方向の移動情報を欠くため、まずカメラ行列からの内部再投影か2.5D motionを使う。入力放射輝度は正である必要があり、RELAX は二次モーメントの範囲にも注意する。詳細は[公式の noisy inputs と motion 説明](https://github.com/NVIDIA-RTX/NRD/blob/v4.18.0/README.md)を参照。
 
+同版の `Denoiser::REFERENCE` は `IN_SIGNAL` だけを受けるスカラー信号の時間収束確認用で、RGBの鏡面放射輝度をデノイズする REBLUR / RELAX の代用にはならない。将来、AOV統合前の配線確認に使う場合も、#19 の画質比較とは別の検査として扱う。
+
 ## 比較の進め方
 
 最初は同じ4 spp層化入力から AOV と NRD入力テクスチャを出し、静止・カメラ回転の短い系列で REBLUR と RELAX を動かす。現行の固定混合、mode 12、未処理4 sppを同じMitsuba参照・seedで比較する。次に遮蔽進入と視点移動を追加し、全画面MSEだけでなく鏡面領域、細線・残像、時間変動を分ける。NRD dispatchのGPU timestampと同期込み時間を取り、入力生成・前後処理・履歴のVRAMも別計上する。
