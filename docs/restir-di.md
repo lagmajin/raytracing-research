@@ -134,6 +134,29 @@ build-agility/rt_dxr.exe scenes/cornell.rt out/temporal.pfm 1 123 4 --no-stats -
 
 [Cornell 生データ](measurements/restir-temporal-cornell.json)・[36灯生データ](measurements/restir-temporal-many.json)。
 
+## DXR 時間合流での光源強度変更
+
+`--previous-light-scale S --previous-light-index I` は前フレームの面光源 I の材質色を S 倍する。同じ材質を共有する光源も変わる。現在フレームは元の強度を使う。前フレームの候補選択には変更後の材質を使い、保存した target と重み和を合流に渡す。正の有限倍率では光源の支持が保存される。S=0 では支持が変わるため、全履歴を棄却して局所 RIS へ戻す。光源の位置・面積・形状は固定。変形、光源の追加削除、複数フレーム蓄積は未対応。
+
+RTX 4070 Ti、36灯、64²、深度4、M=8、カメラ移動0.18、光源指数6、24 seed。独立2048 spp参照2枚。GPU時間は履歴生成と合流込み、常駐7回の中央値。
+
+| 方式 / 前光源倍率 | MSE | GPU ms | 履歴採用平均 |
+|---|---:|---:|---:|
+| 局所 RIS | 0.892698 | 0.036864 | 0 |
+| 1 | 0.887198 | 0.060416 | 2896.6 |
+| 0.1 | 0.890345 | 0.060416 | 2896.6 |
+| 10 | 0.890914 | 0.060416 | 2896.6 |
+| 0 | 0.892698 | 0.056320 | 0 |
+
+倍率0は履歴を画面外にした同一シェーダーと画像全バイト一致。倍率1は従来の静的経路と一致した。有限 seed のバイアス二乗推定は負にもなり、不偏性の証明には使えない。この場面では履歴生成費を回収できなかった。倍率0でも履歴生成を実行しており、棄却時の費用削減は今後の課題。
+
+```powershell
+build-agility/rt_dxr.exe scenes/many_lights.rt out/dynamic.pfm 1 123 4 --no-stats --static-no-stats --temporal-ris 8 0.18 --previous-light-scale 0.1 --previous-light-index 6
+.venv/Scripts/python.exe tools/bench_dynamic_ris_gpu.py --seeds 24 --resident 7 --output docs/measurements/restir-dynamic-lights.json
+```
+
+[生データ](measurements/restir-dynamic-lights.json)
+
 ## 二フレームの時間再利用
 
 `--temporal [camera_shift]` は前カメラを右方向へ指定距離だけ移し、8×8の履歴点を生成する。現在の受光点を前カメラへ投影し、画面内、再投影位置での交差位置と primitive の一致、近傍履歴点の primitive 一致・法線内積 > 0.9・位置距離 < 0.6 を検査する。再投影位置の検査には追加の交差レイを使う。履歴代表を現在点で再評価し、空間合流と同じ支持領域の正規化を適用する。可視性は現在点から再追跡する。履歴不一致では局所RISへ戻す。

@@ -1031,6 +1031,11 @@ void temporalMain(uint3 id:SV_DispatchThreadID) {
     uint pixel=id.y*dimensions.x+id.x;
     SpatialRecord local=spatialRecords[pixel];
     if(!local.pointValid.w) return;
+    // A previously switched-off emitter has different target support.
+    if(intensity.y<0) {
+        InterlockedAdd(counters[1],1);
+        return;
+    }
     float3 previousEye=eye.xyz+right.xyz*intensity.x;
     float3 v=local.pointValid.xyz-previousEye;
     float z=dot(v,forward.xyz);

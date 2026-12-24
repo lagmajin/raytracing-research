@@ -289,7 +289,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--previous-light-scale S] [--previous-light-index I] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -305,6 +305,9 @@ int main(int argc,char** argv) {
         unsigned risCandidates=0;
         bool spatialRis=false, temporalRis=false;
         float risCameraShift=0;
+        float previousLightScale=1;
+        bool changePreviousLight=false;
+        unsigned previousLightIndex=0;
         int prefixDepth=0;
         int probe=0,probeBase=0,formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
@@ -335,6 +338,16 @@ int main(int argc,char** argv) {
                 int n=std::stoi(argv[++i]);
                 if(n<1 || n>64) throw std::runtime_error("Spatial RIS candidates must be 1..64");
                 risCandidates=unsigned(n); spatialRis=true;
+            }
+            else if(arg=="--previous-light-index" && i+1<argc) {
+                int index=std::stoi(argv[++i]);
+                if(index<0) throw std::runtime_error("Previous light index must be nonnegative");
+                previousLightIndex=unsigned(index);
+            }
+            else if(arg=="--previous-light-scale" && i+1<argc) {
+                previousLightScale=std::stof(argv[++i]); changePreviousLight=true;
+                if(!std::isfinite(previousLightScale) || previousLightScale<0)
+                    throw std::runtime_error("Previous light scale must be finite and nonnegative");
             }
             else if(arg=="--temporal-ris" && i+2<argc) {
                 int n=std::stoi(argv[++i]);
@@ -717,7 +730,22 @@ int main(int argc,char** argv) {
             packedLights.resize(lights.size()+history.size()/3*channels+blendWeights.size());
             // Activate reuse only after the initial full submission.
         }
+        if((changePreviousLight || previousLightIndex) &&
+           (!temporalRis || previousLightIndex>=lights.size()))
+            throw std::runtime_error("Previous light scale requires temporal RIS and a valid area-light index");
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
+        ComPtr<ID3D12Resource> previousMatBuf;
+        if(changePreviousLight && previousLightScale!=1) {
+            auto previousMats=mats;
+            auto& light=previousMats[quads[lights[previousLightIndex]].material];
+            for(float& channel:light.color) {
+                float scaled=channel*previousLightScale;
+                if(!std::isfinite(scaled) || (channel>0 && previousLightScale>0 && scaled==0))
+                    throw std::runtime_error("Previous light scale exceeds representable range");
+                channel=scaled;
+            }
+            previousMatBuf=d.upload(previousMats);
+        }
         ComPtr<ID3D12Resource> stagedLights;
         if(deviceLights) {
             if(mode || temporal || !trajectory.empty() || packedLights.empty())
@@ -989,7 +1017,10 @@ int main(int argc,char** argv) {
         Params params{}; Vec f=unit(scene.target-scene.eye), r=unit(cross(f,scene.up)), u=cross(r,f);
         if(checkerMode) params.intensity[1]=checkerMode==2 ? 1.f : 0.f;
         params.temporal[3]=risCandidates;
-        if(temporalRis) params.intensity[0]=risCameraShift;
+        if(temporalRis) {
+            params.intensity[0]=risCameraShift;
+            params.intensity[1]=changePreviousLight && previousLightScale==0 ? -1.f : 0.f;
+        }
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
         params.dimensions[2]=spp; params.dimensions[3]=depth;
@@ -1082,10 +1113,12 @@ int main(int argc,char** argv) {
                 for(unsigned i=0;i<3;++i) previous.eye[i]+=cmd.right[i]*risCameraShift;
                 previous.control[0]^=0x9e3779b9u;
                 previous.temporal[1]=1;
+                if(previousMatBuf) d.list->SetComputeRootShaderResourceView(1,previousMatBuf->GetGPUVirtualAddress());
                 d.list->SetComputeRootUnorderedAccessView(9,risHistory->GetGPUVirtualAddress());
                 d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&previous,0);
                 d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
                 d.uavBarrier();
+                if(previousMatBuf) d.list->SetComputeRootShaderResourceView(1,matBuf->GetGPUVirtualAddress());
                 d.list->SetComputeRootUnorderedAccessView(9,spatialRecords->GetGPUVirtualAddress());
             }
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
@@ -1271,6 +1304,8 @@ int main(int argc,char** argv) {
              <<", \"ris_candidates\": "<<risCandidates
              <<", \"spatial_ris\": "<<(spatialRis && !temporalRis?"true":"false")<<", \"spatial_record_bytes\": "<<spatialBytes
              <<", \"temporal_ris\": "<<(temporalRis?"true":"false")<<", \"ris_camera_shift\": "<<risCameraShift
+             <<", \"previous_light_scale\": "<<previousLightScale
+             <<", \"previous_light_index\": "<<previousLightIndex
              <<", \"history_record_bytes\": "<<(temporalRis?spatialBytes:0)
              <<", \"history_accepted\": "<<(temporalRis?counts[0]:0)<<", \"history_rejected\": "<<(temporalRis?counts[1]:0)
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
