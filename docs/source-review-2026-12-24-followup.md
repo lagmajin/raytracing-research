@@ -48,3 +48,4 @@
 - computational-finance-cg の a15c936..6cbbe82 は、アメリカンオプションの有限木で Snell 包絡線と全経路列挙を照合する理論例を追加した。最適停止の exact MDP で、現在の光輸送・ReSTIR estimator に直接対応しないためコードや数値は移植せず、参照 SHA のみ更新した。
 - computational-finance-cg の 6cbbe82..23044d1 は、CARA 効用の確実性等価とリスクプレミアムを正規分布で閉形式検算する教材を追加した。トレーサの重み分布や tail-risk 実測ではなく、ReSTIR target floor への式の直接移植はしない。参照 SHA のみ更新した。
 - computational-finance-cg の 23044d1..8617d8c は、対称2状態 Markov の regime-switching pilot と確率・滞留の exact oracle を追加した。可視性や reservoir target の連続・点質量混合を直接表さず、現在の estimator には移植しない。参照 SHA のみ更新した。
+- computational-finance-cg の 8617d8c..4246e16 は、離散分布の VaR / expected shortfall と Fisher z による相関 CI の教材を追加した。統計的なtail riskや相関区間は ReSTIR の estimator correctness を直接検証しないため、コード・数値は移植せず SHA のみ更新した。

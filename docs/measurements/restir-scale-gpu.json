@@ -1,0 +1,73 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti",
+  "driver": "621.47",
+  "resolution": "64x64",
+  "spp": 64,
+  "seed": 17,
+  "max_depth": 4,
+  "flags": [
+    "--no-stats",
+    "--static-no-stats",
+    "--ris-candidates"
+  ],
+  "timings_are_single_run_diagnostics": true,
+  "cases": {
+    "normal_m1": {
+      "scene": "scenes/cornell.rt",
+      "candidates": 1,
+      "gpu_dispatch_ms_single_run": 1.06803,
+      "gpu_as_build_ms_single_run": 0.16896,
+      "pfm_max": 12.0,
+      "pfm_nonzero_components": 12288,
+      "finite": true
+    },
+    "normal_m8": {
+      "scene": "scenes/cornell.rt",
+      "candidates": 8,
+      "gpu_dispatch_ms_single_run": 2.0521,
+      "gpu_as_build_ms_single_run": 0.167936,
+      "pfm_max": 12.0,
+      "pfm_nonzero_components": 12288,
+      "finite": true
+    },
+    "small_fp32_m1": {
+      "scene": "scenes/ris-small-fp32.rt",
+      "candidates": 1,
+      "gpu_dispatch_ms_single_run": 1.25133,
+      "gpu_as_build_ms_single_run": 0.16896,
+      "pfm_max": 1.1999992702968173e-30,
+      "pfm_nonzero_components": 12288,
+      "finite": true
+    },
+    "small_fp32_m8": {
+      "scene": "scenes/ris-small-fp32.rt",
+      "candidates": 8,
+      "gpu_dispatch_ms_single_run": 1.69677,
+      "gpu_as_build_ms_single_run": 0.165888,
+      "pfm_max": 1.1999992702968173e-30,
+      "pfm_nonzero_components": 12288,
+      "finite": true
+    },
+    "tiny_cpu_scale_m8": {
+      "scene": "scenes/ris-tiny-positive.rt",
+      "candidates": 8,
+      "gpu_dispatch_ms_single_run": 1.75104,
+      "gpu_as_build_ms_single_run": 0.175104,
+      "pfm_max": 0.0,
+      "pfm_nonzero_components": 0,
+      "finite": true
+    }
+  },
+  "scale_checks": {
+    "m1": {
+      "small_over_normal_expected_scale": 1e-31,
+      "relative_rmse_after_rescaling": 5.658481531127942e-07,
+      "max_relative_error_after_rescaling": 6.080859857130841e-07
+    },
+    "m8": {
+      "small_over_normal_expected_scale": 1e-31,
+      "relative_rmse_after_rescaling": 7.150853168420904e-07,
+      "max_relative_error_after_rescaling": 5.207316131368896e-06
+    }
+  }
+}

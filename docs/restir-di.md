@@ -336,3 +336,17 @@ build-agility/rt_restir_di_cpu_probe.exe scenes/ris-tiny-positive.rt 2048 64 8 m
 ```
 
 [通常強度と3 floor 条件の生データ](measurements/restir-tiny-positive-floor.json)。この結果は double precision CPU probe と固定 Cornell 構成に限られ、GPUの単精度、別の輝度域、極小正値の下限保証にはならない。
+
+## DXR FP32 での radiance scale
+
+CPU double probe の tiny-light (`1.2e-120`) は、DXR の `GMaterial.color` が float へ詰め替えられる段階で0となり、M=8のGPU画像は全成分0だった。これは target floor の検証ではなく、CPU double の正の寄与がGPUの材料値へ保持される保証がないことを示す。
+
+FP32で通常に表現できる `1.2e-30` では、64×64、64 spp、seed 17、深度4、RTX 4070 Ti / driver 621.47 で通常強度画像を1e-31倍した結果と比較した。M=1は rescale 後 relative RMSE 5.66e-7、M=8は7.15e-7。差はこの1回の有限標本GPU比較であり、時間優位の測定ではない。spatial target floor 自体は DXR 経路に未接続なので、CPU floor 実験のGPU再現ではない。
+
+```powershell
+build-agility/rt_dxr.exe scenes/cornell.rt out/normal.pfm 64 17 4 --no-stats --static-no-stats --ris-candidates 8
+build-agility/rt_dxr.exe scenes/ris-small-fp32.rt out/small.pfm 64 17 4 --no-stats --static-no-stats --ris-candidates 8
+build-agility/rt_dxr.exe scenes/ris-tiny-positive.rt out/tiny.pfm 64 17 4 --no-stats --static-no-stats --ris-candidates 8
+```
+
+[GPU 条件と画像差](measurements/restir-scale-gpu.json)。
