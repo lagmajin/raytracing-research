@@ -140,8 +140,19 @@ template<class T> struct alignas(32) Packed8 {
 };
 using Node8=Packed8<double>;
 using Small8=Packed8<float>;
+// Two four-child blocks, with all six bound planes adjacent per block.
+struct alignas(32) Tiled8 {
+    struct alignas(32) Block { float lo[3][4]{},hi[3][4]{}; } block[2];
+    int child[8]{},count=0;
+};
+template<class T> inline const T* boundLo(const Packed8<T>& n,int a,int j) { return n.lo[a]+j; }
+template<class T> inline const T* boundHi(const Packed8<T>& n,int a,int j) { return n.hi[a]+j; }
+inline const float* boundLo(const Tiled8& n,int a,int j) { return n.block[j/4].lo[a]+j%4; }
+inline const float* boundHi(const Tiled8& n,int a,int j) { return n.block[j/4].hi[a]+j%4; }
 // Guarded for finite compact bounds, positive normal ray intervals.
 unsigned mask8Inv(const Small8&,const Ray&,Vec inv,double,double*);
+unsigned mask8Inv(const Tiled8&,const Ray&,Vec inv,double,double*);
+unsigned mask8Avx(const Tiled8&,const Ray&,double,double*);
 unsigned mask8Avx(const Small8&,const Ray&,double,double*);
 unsigned mask8Avx(const Node8&,const Ray&,double,double*);
 struct QuantizedNode {
@@ -212,6 +223,9 @@ struct Scene {
     void packSpheres();
     bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false;
     std::vector<Small8> compactNodes;
+    bool tileBvh=false;
+    std::vector<Tiled8> tiledNodes;
+    void makeTiledNodes();
     static bool hasAvx2();
     std::vector<Node8> packed;
     int pack8(int root);

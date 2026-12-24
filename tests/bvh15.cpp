@@ -132,6 +132,37 @@ int main() try {
         }
         if(!st.spherePackets) throw std::runtime_error("missing four-lane coverage");
     }
+    // Check the tiled representation against the original compact bounds.
+    s.tileBvh=false; s.compact=s.eight=s.sah=true; s.inlineLeaves=true;
+    s.build();
+    auto original=s.compactNodes;
+    s.tileBvh=true; s.build();
+    if(!s.compactNodes.empty() || original.size()!=s.tiledNodes.size())
+        throw std::runtime_error("tile allocation mismatch");
+    for(size_t i=0;i<original.size();i++) {
+        const auto& a=original[i]; const auto& b=s.tiledNodes[i];
+        if(a.count!=b.count) throw std::runtime_error("tile count mismatch");
+        for(int j=0;j<a.count;j++) {
+            if(a.child[j]!=b.child[j]) throw std::runtime_error("tile child mismatch");
+            for(int axis=0;axis<3;axis++)
+                if(a.lo[axis][j]!=*boundLo(b,axis,j) || a.hi[axis][j]!=*boundHi(b,axis,j))
+                    throw std::runtime_error("tile bounds mismatch");
+        }
+    }
+    for(int mode=0;mode<8;mode++) {
+        s.avx=(mode&1)!=0; s.reciprocal=s.avx && (mode&2)!=0;
+        s.adaptive=(mode&4)!=0; s.nearestOnly=false; s.sphereMode=s.avx ? 2 : 0;
+        s.minLanes=2; s.build();
+        Stats st;
+        for(const auto& r:rays) {
+            Hit ref,h,shadow;
+            bool found=s.intersect(r,ref,st,true);
+            if(found!=s.intersect(r,h,st) || (found && (ref.primitive!=h.primitive || ref.t!=h.t)) ||
+               found!=s.intersect(r,shadow,st,false,true))
+                throw std::runtime_error("tile intersection mismatch");
+        }
+    }
+    s.tileBvh=false;
     // Separate closest-hit and any-hit work on the same fixed ray list.
     s.sah=s.eight=s.avx=s.compact=true;
     s.inlineLeaves=false; s.nearFirst=false; s.sphereMode=0;

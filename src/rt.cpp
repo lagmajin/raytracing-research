@@ -228,7 +228,7 @@ void Scene::load(const std::string& path) {
     embree.reset();
 #endif
     std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
-    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
+    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     std::unordered_map<std::string,int> names;
     std::string line; int lineNo=0; bool camera=false, size=false;
     while(std::getline(f,line)) {
@@ -331,8 +331,24 @@ void Scene::packSpheres() {
             }
         }
     };
-    if(compact) pack(compactNodes);
+    if(!tiledNodes.empty()) pack(tiledNodes);
+    else if(compact) pack(compactNodes);
     else pack(packed);
+}
+void Scene::makeTiledNodes() {
+    tiledNodes.clear();
+    tiledNodes.resize(compactNodes.size());
+    for(size_t i=0;i<compactNodes.size();i++) {
+        auto& dst=tiledNodes[i]; const auto& src=compactNodes[i];
+        dst.count=src.count;
+        for(int j=0;j<src.count;j++) {
+            dst.child[j]=src.child[j];
+            for(int a=0;a<3;a++) {
+                dst.block[j/4].lo[a][j%4]=src.lo[a][j];
+                dst.block[j/4].hi[a][j%4]=src.hi[a][j];
+            }
+        }
+    }
 }
 void Scene::build() {
 #ifdef RT_WITH_EMBREE
@@ -354,7 +370,7 @@ void Scene::build() {
         }
     }
     packetByFirst.clear(); sphereBlocks.clear();
-    nodes.clear(); packed.clear(); compactNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
     prepareLights();
     if(!order.empty()) {
         buildNode(0,int(order.size()));
@@ -388,6 +404,10 @@ void Scene::build() {
                     }
                 }
                 std::vector<Node8>().swap(packed);
+                if(tileBvh) {
+                    makeTiledNodes();
+                    std::vector<Small8>().swap(compactNodes);
+                }
             }
             if(sphereMode && avx) packSpheres();
         }
@@ -561,12 +581,12 @@ int Scene::pack8(int root) {
     return index;
 }
 
-template<class T> static unsigned scalar8(const Packed8<T>& n,const Ray& r,double limit,double* entry) {
+template<class T> static unsigned scalar8(const T& n,const Ray& r,double limit,double* entry) {
     unsigned mask=0;
     for(int j=0;j<n.count;j++) {
         double nearT=r.lo,farT=std::min(limit,r.hi);
         for(int a=0;a<3;a++) {
-            double lo=n.lo[a][j],hi=n.hi[a][j];
+            double lo=*boundLo(n,a,j),hi=*boundHi(n,a,j);
             if(r.d[a]==0) {
                 if(r.o[a]<lo || r.o[a]>hi) { farT=-INFINITY; break; }
             } else {
@@ -657,7 +677,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                 for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
             } else { stack[count++]=node.right; stack[count++]=node.left; }
         }
-    } else if(!packed.empty() || !compactNodes.empty()) {
+    } else if(!packed.empty() || !compactNodes.empty() || !tiledNodes.empty()) {
         auto traverse=[&](const auto& tree) {
             // At most ceil(56/3) levels, each contributes at most seven siblings.
             struct Work { int id; double t; };
@@ -667,7 +687,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
             const bool vectorize=avx && ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0;
             Vec inv{};
             bool useInv=false;
-            if constexpr(std::is_same_v<std::decay_t<decltype(tree[0])>,Small8>) {
+            if constexpr(!std::is_same_v<std::decay_t<decltype(tree[0])>,Node8>) {
                 if(reciprocal && vectorize && ray.lo>=1e-100 && ray.lo<=1e100) {
                     useInv=true;
                     for(int a=0;a<3;a++)
@@ -717,7 +737,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                 stats.boxTests+=n.count;
                 double entry[8];
                 unsigned mask;
-                if constexpr(std::is_same_v<std::decay_t<decltype(tree[0])>,Small8>) {
+                if constexpr(!std::is_same_v<std::decay_t<decltype(tree[0])>,Node8>) {
                     if(useInv) mask=mask8Inv(n,ray,inv,h.t,entry);
                     else mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
                 } else mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
@@ -739,6 +759,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
             }
             return h.primitive>=0;
         };
+        if(tileBvh && !tiledNodes.empty()) return traverse(tiledNodes);
         return compactNodes.empty() ? traverse(packed) : traverse(compactNodes);
     } else if(wide && !nodes.empty()) {
         // Collapse two levels on traversal. No separate packed tree.

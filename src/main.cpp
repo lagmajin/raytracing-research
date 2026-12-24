@@ -47,8 +47,8 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2,rounds=0,repeats=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false,cacheCameraFrame=false;
-        bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false;
+        int sphereMode=0,minLanes=2,rounds=0,repeats=0,tileRounds=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false,cacheCameraFrame=false;
+        bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false,tileBvh=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
@@ -132,6 +132,10 @@ int main(int argc,char** argv) {
                 repeats=std::stoi(argv[++i]);
                 if(repeats<1 || repeats>10000) throw std::runtime_error("expected 1..10000 repeats");
             }
+            else if(a=="--resident-tile" && i+1<argc) {
+                tileRounds=std::stoi(argv[++i]);
+                if(tileRounds<1 || tileRounds>1000) throw std::runtime_error("expected 1..1000 tile rounds");
+            }
             else if(a=="--resident-bvh" && i+1<argc) {
                 rounds=std::stoi(argv[++i]);
                 if(rounds<1 || rounds>1000) throw std::runtime_error("expected 1..1000 rounds");
@@ -169,6 +173,7 @@ int main(int argc,char** argv) {
             }
             else if(a=="--inline-leaves") inlineLeaves=true;
             else if(a=="--compact8") compact=true;
+            else if(a=="--tile-bvh4") tileBvh=true;
             else if(a=="--near-first") nearFirst=true;
             else if(a=="--wide") wide=true;
             else if(a=="--simd") wide=simd=true;
@@ -222,6 +227,8 @@ int main(int argc,char** argv) {
         scene.fold=fold;
         if(sphereMode && !avx) throw std::runtime_error("--sphere4 requires --avx2");
         if(reciprocal && !(avx && compact)) throw std::runtime_error("--reciprocal requires --avx2 --compact8");
+        if(tileBvh && !compact) throw std::runtime_error("--tile-bvh4 requires --compact8");
+        scene.tileBvh=tileBvh;
         scene.reciprocal=reciprocal;
         scene.cacheFaces=cacheFaces;
         scene.cacheLightGeometry=cacheLightGeometry;
@@ -253,6 +260,11 @@ int main(int argc,char** argv) {
         if(skipCustom) scene.prepareLights();
         else scene.build();
         double customMs=ms(t0,clock::now());
+        if(tileRounds) {
+            if(!compact || tileBvh || repeats || rounds || skipCustom)
+                throw std::runtime_error("resident-tile requires compact8 without other resident modes or tile-bvh4");
+            scene.makeTiledNodes();
+        }
 #ifdef RT_WITH_EMBREE
         if(shadowRow && !shadowPacket) throw std::runtime_error("--shadow-row requires --shadow-packet");
         if(primaryPacket || shadowPacket) {
@@ -286,9 +298,9 @@ int main(int argc,char** argv) {
         size_t fullBytes=scene.nodes.size()*sizeof(Node);
         if(opt.quantized) scene.quantize();
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
-        activeBytes+=scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8);
+        activeBytes+=scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8)+scene.tiledNodes.size()*sizeof(Tiled8);
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
-            +scene.compactNodes.capacity()*sizeof(Small8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
+            +scene.compactNodes.capacity()*sizeof(Small8)+scene.tiledNodes.capacity()*sizeof(Tiled8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
         if(clearSegments) {
             scene.segments.build(scene);
             scene.segments.audit=auditClear;
@@ -344,7 +356,7 @@ int main(int argc,char** argv) {
 #ifdef RT_REPLAY
         if(sphereMode || cacheFaces) throw std::runtime_error("shape replay requires scalar leaves");
 #endif
-        std::ostringstream timings;
+        std::ostringstream timings,tileTimings;
         struct alignas(64) Result { Stats counters; double bound=0; };
         std::vector<Result> results(workers);
         std::atomic<int> nextTask{0};
@@ -586,6 +598,24 @@ int main(int argc,char** argv) {
             }
             selectMode(3);
         }
+        if(tileRounds) {
+            scene.tileBvh=false;
+            draw();
+            const auto reference=pixels;
+            for(int trial=-1;trial<tileRounds;trial++) {
+                const int order[4]={0,1,1,0};
+                for(int j:order) {
+                    int method=j^((trial+1)&1);
+                    scene.tileBvh=method!=0;
+                    auto start=clock::now();
+                    draw();
+                    auto elapsed=ms(start,clock::now());
+                    verify(reference);
+                    if(trial>=0) tileTimings<<",["<<method<<","<<elapsed<<"]";
+                }
+            }
+            scene.tileBvh=false;
+        }
 #endif
         renderStart=clock::now();
         draw();
@@ -623,6 +653,7 @@ int main(int argc,char** argv) {
             <<", \"workers\": "<<workers<<", \"tile\": "<<tile<<", \"worker_setup_ms\": "<<workerSetup
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
+            <<", \"resident_tile_ms\": ["<<(tileRounds ? tileTimings.str().substr(1) : "")<<"]"
 #endif
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
@@ -641,9 +672,9 @@ int main(int argc,char** argv) {
             <<", \"sphere_candidates\": "<<stats.sphereCandidates
             <<", \"sphere_fallbacks\": "<<stats.sphereFallbacks
             <<", \"sphere_guard_threshold\": "<<sphereGuardThreshold
-            <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"adaptive\": "<<adaptive<<", \"nearest_only\": "<<nearestOnly
+            <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"tile_bvh4\": "<<tileBvh<<", \"adaptive\": "<<adaptive<<", \"nearest_only\": "<<nearestOnly
             <<", \"reserved_bytes\": "<<reserved
-            <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
+            <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size()+scene.tiledNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
             <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"sah_bins\": "<<(sah?sahBins:0)<<", \"custom_build_ms\": "<<(skipCustom?0:customMs)
