@@ -93,7 +93,7 @@ static uint8_t bakeAffineLevel1(const std::array<float, 3>& a, float cutoff) {
 
 // R32_FLOAT, bilinear filtering, clamp addressing, mip 0. The triangle's
 // texture coordinates are (w1,w2). Bound each cell by its UV rectangle.
-static constexpr std::array<float, 4> textureAlpha = {1.f, 0.f, .25f, .85f};
+static std::array<float, 4> textureAlpha = {1.f, 0.f, .25f, .85f};
 static float sampleAlpha(float u, float v) {
     const float x=std::clamp(2*u-.5f,0.f,1.f), y=std::clamp(2*v-.5f,0.f,1.f);
     return (1-y)*((1-x)*textureAlpha[0]+x*textureAlpha[1])+
@@ -225,6 +225,7 @@ int main(int argc, char** argv) {
         unsigned level=1;
         unsigned tiles=1;
         bool wrap=false;
+        std::string alphaPattern="mixed";
         const bool textureBaseline=mode=="--texture-baseline";
         const bool textureAnyHit=mode=="--texture-anyhit";
         const bool noOmm=mode=="--texture-no-omm" || textureAnyHit;
@@ -245,10 +246,17 @@ int main(int argc, char** argv) {
                 int n=std::stoi(argv[++i]);
                 if(n<0 || n>5) throw std::runtime_error("Level must be 0..5");
                 level=unsigned(n);
+            } else if(option=="--alpha-pattern" && texture && i+1<argc) {
+                alphaPattern=argv[++i];
+                if(alphaPattern=="mixed") textureAlpha={1.f,0.f,.25f,.85f};
+                else if(alphaPattern=="checker") textureAlpha={1.f,0.f,0.f,1.f};
+                else if(alphaPattern=="opaque") textureAlpha={1.f,1.f,1.f,1.f};
+                else if(alphaPattern=="transparent") textureAlpha={0.f,0.f,0.f,0.f};
+                else throw std::runtime_error("Alpha pattern must be mixed, checker, opaque, or transparent");
             } else throw std::runtime_error("Invalid OMM probe option");
         }
         if(argc>1 && !affine && !texture)
-            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm|--texture-anyhit] [--level 0..5] [--tiles 1..16] [--dense] [--bench]");
+            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm|--texture-anyhit] [--level 0..5] [--alpha-pattern mixed|checker|opaque|transparent] [--tiles 1..16] [--dense] [--bench]");
         if(dense && tiles>4) throw std::runtime_error("Dense mode supports up to 4x4 tiles");
         if(dense && bench) throw std::runtime_error("Dense validation and benchmarking are separate");
         ComPtr<IDXGIFactory6> factory;
@@ -725,7 +733,7 @@ int main(int argc, char** argv) {
             }
             candidateCount += actual[i] >> 8;
         }
-        passed = passed && ((affine || texture) ? candidateCount > 0 : candidateCount == 0);
+        passed = passed && (affine ? candidateCount > 0 : texture || candidateCount == 0);
         if(texture) passed=passed && ((textureBaseline || noOmm) ? candidateCount==rayCount : candidateCount<=rayCount);
         if (!passed) {
             unsigned mismatches=0;
@@ -750,6 +758,7 @@ int main(int argc, char** argv) {
         if (!passed) throw std::runtime_error("OMM ray results differ from expected mask");
         std::cout << "omm_supported=1 array_bytes=" << arraySizes.ResultDataMaxSizeInBytes
                   << " blas_bytes=" << blasSizes.ResultDataMaxSizeInBytes
+                  << " alpha_pattern=" << alphaPattern
                   << " subdivision=" << level << " tiles=" << tiles << " triangles=" << tiles*tiles
                   << " states=" << ((affine || texture) ? 4 : 2)
                   << " packed=" << unsigned(packed[0]) << " input_bytes=" << packed.size()

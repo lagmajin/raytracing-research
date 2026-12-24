@@ -159,6 +159,19 @@ build-agility/rt_omm_probe.exe --texture-anyhit
 
 [比較計測と試行ごとの値](measurements/omm-anyhit-compare.json)。
 
+### アルファ分布を変えた初期比較
+
+`--alpha-pattern` で mixed（既定）、checker、opaque、transparent の2×2 R32_FLOAT入力を選べるようにした。ベイク、GPU texture、CPU独立判定が同じ配列を使う。level 5、wrap UV、256三角形共有、65,536 ray/dispatch、64反復、7 interleaved trials の結果:
+
+| pattern | OMM候補 | OMM候補削減 | AnyHit GPU ms | OMM GPU ms | GPU-only回収dispatch試算 |
+|---|---:|---:|---:|---:|---:|
+| mixed | 8,192 | 87.5% | 0.017616 | 0.009424 | 3 |
+| checker | 9,216 | 85.94% | 0.017632 | 0.009424 | 3 |
+| opaque | 0 | 100% | 0.017456 | 0.007248 | 2 |
+| transparent | 0 | 100% | 0.017488 | 0.006064 | 2 |
+
+全方式の hit mask は各試行で CPU 判定に一致した。全 opaque/transparent では OMM が候補を0にできる一方、AnyHit は全交差で起動する。GPU構築差を走査差で割った回収試算で、CPU bake、入力転送、PSO作成は含まない。2×2画像と固定レイ集合の予備測定であり、実シーン、より高周波の画像、異なるUV・レイ密度での一般化は未確認。再現例は `.venv/Scripts/python.exe tools/bench_omm.py --wrap --tiles 16 --level 5 --alpha-pattern checker --trials 7 --output docs/measurements/omm-anyhit-checker.json`。全試行値: [checker](measurements/omm-anyhit-checker.json)・[opaque](measurements/omm-anyhit-opaque.json)・[transparent](measurements/omm-anyhit-transparent.json)。
+
 ### 分割レベルによる AnyHit 比較の変化
 
 同じ RTX 4070 Ti / driver 621.47、wrap UV、256三角形共有、65,536 ray/dispatch、64反復で level 1・3・5 をそれぞれ7回インターリーブ計測した。各 dispatch の結果は CPU mask と照合され、全試行で `verify=ok`。このベンチの固定 alpha pattern では level 1 の OMM は候補を除外できず、level 3 は20,480候補（68.75%減）、level 5 は8,192候補（87.5%減）だった。
