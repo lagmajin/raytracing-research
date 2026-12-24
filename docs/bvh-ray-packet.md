@@ -50,18 +50,18 @@ fallback方式も全条件でBVH8より遅く、fallback / BVH8時間比のmedia
 
 AVX2 BVH8にある「rayごとに `1/d` を作り、各nodeではbound差との乗算にする」方法を、4-ray packetの箱判定へ移した。基準kernelはnodeごとに3軸・両端の除算を実行する。逆数kernelはbundle開始時に最大12個の逆数を作り、nodeごとに積を計算し、積の丸め誤差を含む幅を区間の両端へ加える。逆数が非有限なら既存の除算kernelへ戻す。AVX2命令の削減だけでなく、追加の保守計算とBVH8への対照も含めた。
 
-Core i5-13600KF / MSVC Release / AVX2、3 scene×camera/random、各30 process pair。比は逆数/除算時間、区間はpaired ratio meanのbootstrap 95%。すべてのrayでbinary scalar、packet両方式、BVH8両方式のhit ID・距離・法線が一致し、軸平行rayとpacket端数1〜12も照合した。
+Core i7-13700KF / Clang 22.1.3 `-O2 -mavx2` / AVX2、3 scene×camera/random、各30 process pair。比は逆数/除算時間、区間はprocess ratio meanのbootstrap 95%。すべてのrayでbinary scalar、packet両方式、BVH8両方式のhit ID・距離・法線が一致し、軸平行rayとpacket端数1〜12も照合した。
 
 | scene | ray class | packet inverse/divide | BVH8 inverse/divide |
 |---|---|---:|---:|
-| Cornell | camera | 1.439 [1.407, 1.463] | 0.995 [0.970, 1.014] |
-| Cornell | random | 1.460 [1.423, 1.496] | 1.017 [0.967, 1.031] |
-| 36灯 | camera | 1.284 [1.257, 1.295] | 1.006 [0.985, 1.028] |
-| 36灯 | random | 1.136 [1.112, 1.150] | 0.993 [0.958, 1.009] |
-| terrain | camera | 1.037 [1.026, 1.051] | 1.008 [0.991, 1.022] |
-| terrain | random | 1.028 [1.011, 1.042] | 1.003 [0.992, 1.021] |
+| Cornell | camera | 1.583 [1.570, 1.609] | 1.015 [0.988, 1.024] |
+| Cornell | random | 1.611 [1.605, 1.628] | 1.015 [0.996, 1.020] |
+| 36灯 | camera | 1.428 [1.408, 1.451] | 0.997 [0.987, 1.021] |
+| 36灯 | random | 1.202 [1.196, 1.220] | 0.999 [0.993, 1.007] |
+| terrain | camera | 1.068 [1.050, 1.069] | 1.003 [0.996, 1.011] |
+| terrain | random | 1.030 [1.023, 1.048] | 1.001 [0.973, 1.006] |
 
-公平な計測ではinverse packetは全6条件で遅く、比は1.028〜1.460（約2.8〜46.0%増、各95%区間も1より上）。laneごとに6つのt値と保守幅を計算する費用が、AVX2除算を除いた効果を上回った。既存BVH8のinverse/divideは全条件で区間が1を含み、今回の計測では差を判別できない。inverse packet / inverse BVH8は各条件で中央値約1.8〜2.4と遅い。全rayのhit ID・距離・normalは両packet kernelとBVH8の除算/逆数kernel間で一致した。追加の軸平行・端数1〜36・境界接触と1e-14のnear-grazing rayも照合した。乗算へ置き換えるときは、bound差の減算・逆数・乗算の丸めを包む幅が要り、単純な演算数比較では性能を予測できない。[全標本](measurements/bvh-ray-inverse.json)・[再現スクリプト](../tools/bench_bvh_ray_inverse.py)。terrain入力は既存のpacketベンチで生成してから同スクリプトを実行する。
+前回のAVX2 box maskは32-byte SIMD storeを16-byte `int[4]`へ書く幅不整合があったため、mask格納を`int64_t[4]`へ修正し、全測定を取り直した。修正版ではinverse packetは全6条件で遅く、比は1.030〜1.611（約3.0〜61.1%増、各95%区間も1より上）。laneごとに6つのt値と保守幅を計算する費用が、AVX2除算を除いた効果を上回った。既存BVH8のinverse/divideは全条件で区間が1を含み、差を判別できない。inverse packet / inverse BVH8の時間比は1.58〜2.24。全rayのhit ID・距離・normalは両packet kernelとBVH8の除算/逆数kernel間で一致した。追加の軸平行・端数1〜36・境界接触と1e-14のnear-grazing rayも照合した。乗算へ置き換えるときは、bound差の減算・逆数・乗算の丸めを包む幅が要り、単純な演算数比較では性能を予測できない。[全標本](measurements/bvh-ray-inverse.json)・[再現スクリプト](../tools/bench_bvh_ray_inverse.py)。terrain入力は既存のpacketベンチで生成してから同スクリプトを実行する。
 
 ## traversal終了laneへstreamの次rayを補充する
 
