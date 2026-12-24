@@ -490,13 +490,16 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
 #endif
     uint rng=hash(pixel ^ hash(control.x));
-    float3 sum=0; uint4 counts=0; float omitted=0;
+    float3 sum=0; float probeAux=0; uint4 counts=0; float omitted=0;
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
     uint shadowRng=hash(rng^0xa0761d64u);
     // Zero means no partial quad at this pixel. Coordinates are local
     // to the pixel; the clipped area uses the same half-planes.
     uint cvIndex=0, covered=0;
     uint pixelSpp=dimensions.z;
+#if RT_PROBE == 5 || RT_PROBE == 6
+    pixelSpp=1;
+#endif
 #if RT_LANES <= 1
     bool adaptive=(control.z & 2048u) && groups.x>=19;
     bool pilot=adaptive && groups.w==0;
@@ -543,6 +546,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         else if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
         else { jitter.x=random(rng); jitter.y=random(rng); }
+#if RT_PROBE == 5 || RT_PROBE == 6
+        jitter=.5;
+#endif
 #if RT_LANES <= 1
         if(pilot && groups.x!=21) jitter=pilotOffset(id.xy,s);
 #endif
@@ -558,8 +564,30 @@ void main(uint3 id : SV_DispatchThreadID) {
         float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
         float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;
         float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
+        float sampleAux=0;
 #if RT_PROBE == 2
         float3 sampleColor=abs(d);
+#elif RT_PROBE == 5 || RT_PROBE == 6
+        Hit probeHit=intersect(eye.xyz,d,1e-6,1e30,false);
+        float3 sampleColor=0;
+        if(probeHit.found) {
+            Material probeMaterial=materials[probeHit.material];
+            float roughness=probeMaterial.kind==1 ? 0 : probeMaterial.kind==4 ? sqrt(saturate(probeMaterial.alpha)) : 1;
+            float3 hitPoint=eye.xyz+d*probeHit.t;
+            float3 normal=dot(probeHit.n,d)<0 ? probeHit.n : -probeHit.n;
+            if(RT_PROBE==5) {
+                sampleColor=normal;
+                sampleAux=roughness;
+            } else {
+                sampleColor=float3(dot(hitPoint-eye.xyz,forward.xyz),roughness,float(probeMaterial.kind));
+                sampleAux=1e6;
+                if(probeMaterial.kind==1) {
+                    float3 reflected=reflect(d,normal);
+                    Hit reflectedHit=intersect(offsetPoint(hitPoint,normal,reflected),reflected,1e-6,1e30,false);
+                    if(reflectedHit.found) sampleAux=reflectedHit.t;
+                }
+            }
+        }
 #elif RT_PROBE == 3 || RT_PROBE == 4
         Hit probeHit=intersect(eye.xyz,d,1e-6,1e30,false);
         float3 sampleColor=0;
@@ -573,6 +601,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp);
 #endif
         sum+=sampleColor;
+        probeAux+=sampleAux;
 #if RT_LANES <= 1
         if((blend && groups.x>=12) || (pilot && pixelSpp>1))
             secondMoment+=dot(sampleColor,sampleColor);
@@ -680,7 +709,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(!adaptive)
 #endif
     storeHistory(pixel,sum/float(pixelSpp));
+#if RT_PROBE == 5 || RT_PROBE == 6
+    outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),probeAux/float(pixelSpp));
+#else
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
+#endif
     if((control.z & 2u)!=0) {
         float pixelBound=omitted/float(pixelSpp);
         if((control.z & 4u)!=0) {

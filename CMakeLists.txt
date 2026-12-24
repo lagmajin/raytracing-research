@@ -90,7 +90,7 @@ if(WIN32)
           DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${variant}")
       endforeach()
-      foreach(probe 1 2 3 4)
+      foreach(probe 1 2 3 4 5 6)
         set(variant "${DXR_SHADER}.probe${probe}")
         add_custom_command(OUTPUT "${variant}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_PROBE=${probe} -Fo "${variant}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

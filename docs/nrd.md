@@ -27,6 +27,19 @@ pwsh -NoProfile -File tools/build_nrd.ps1
 | Lobe hit distance | 後続交差の距離を出していない | diffuse / specular に対応するローブ内距離を記録 |
 | 履歴とdispatch | 各フレームの再投影フィルタはPythonから個別DXR実行 | NRI/NRDを同じD3D12 device・queueへ接続し、履歴リソースを維持 |
 
+## 最初の DXR AOV 診断
+
+NRD 本体の接続に先立ち、`--probe 5` は初回レイの view-facing normal と roughness、`--probe 6` は viewZ・roughness・材質種別と、鏡面一次ヒットからの反射先距離を RGBA32F に記録する。ガイドは画素中央の1レイで作り、要求 spp に依存させない。通常の PFM とは別に `<output>.aov.raw` を出力する。raw は画像順の連続 float32 RGBA、幅×高さ×16 bytes。
+
+既存の `scenes/specular.rt`、RTX 4070 Ti で確認した例では、64×64・要求4 sppのプローブ出力が各 65,536 bytes（4096×16）だった。normal 長は交差画素で 0.9999918〜1.0000094。viewZ は 3.54277〜5.3、材質種別は 0〜3、鏡面反射先距離は最小 0.0824、未取得を示す sentinel は 1e6 だった。これはフィールド生成と形式の検査であり、参照画像との幾何一致、時間再投影、NRD入力適合、denoise品質や速度の検証ではない。
+
+```powershell
+build/rt_dxr.exe scenes/specular.rt out/nrd/specular-normal.pfm 4 42000 5 --camera-strata --no-stats --resident 1 --probe 5
+build/rt_dxr.exe scenes/specular.rt out/nrd/specular-guides.pfm 4 42000 5 --camera-strata --no-stats --resident 1 --probe 6
+```
+
+`--probe 5|6` はガイド検査専用で、各画素のパス放射輝度を出さない。probe 6 の距離も完全鏡面の一次面に限るため、NRD向けの diffuse/specular radiance 分離、任意ローブの hit distance、motion vectors は未実装。次は同一標本から radiance と AOV を同時に出し、行列規約・カメラ移動の再投影を検査する。
+
 NRD の公式ガイドでは、Diffuse / specular の分離、normal・roughness、viewZ、motion vectors とローブに合う hit distance が必要で、hit distance は通常一次交差後の最初の当たりを基準にできる。2D motion は奥行き方向の移動情報を欠くため、まずカメラ行列からの内部再投影か2.5D motionを使う。入力放射輝度は正である必要があり、RELAX は二次モーメントの範囲にも注意する。詳細は[公式の noisy inputs と motion 説明](https://github.com/NVIDIA-RTX/NRD/blob/v4.18.0/README.md)を参照。
 
 同版の `Denoiser::REFERENCE` は `IN_SIGNAL` だけを受けるスカラー信号の時間収束確認用で、RGBの鏡面放射輝度をデノイズする REBLUR / RELAX の代用にはならない。将来、AOV統合前の配線確認に使う場合も、#19 の画質比較とは別の検査として扱う。
