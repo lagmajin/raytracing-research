@@ -1039,13 +1039,18 @@ void temporalMain(uint3 id:SV_DispatchThreadID) {
         InterlockedAdd(counters[1],1);
         return;
     }
-    if(intensity.z>0 && local.ids.w==(0x80000000u|uint(intensity.z-1))) {
+    bool moving=intensity.z>0 && local.ids.w==(0x80000000u|uint(intensity.z-1));
+    if(moving && intensity.w==0) {
         InterlockedAdd(counters[1],1);
         InterlockedAdd(counters[2],1);
         return;
     }
+    // Translation maps the current sphere point into the previous scene.
+    // The normal is unchanged by translation.
+    SpatialRecord mapped=local;
+    if(moving) mapped.pointValid.x+=intensity.w;
     float3 previousEye=eye.xyz+right.xyz*intensity.x;
-    float3 v=local.pointValid.xyz-previousEye;
+    float3 v=mapped.pointValid.xyz-previousEye;
     float z=dot(v,forward.xyz);
     float2 uv=0;
     if(z>0) {
@@ -1059,11 +1064,12 @@ void temporalMain(uint3 id:SV_DispatchThreadID) {
         old=historyRecords[xy.y*dimensions.x+xy.x];
         bool samePrimitive=local.ids.w==old.ids.w && local.pointValid.w==old.pointValid.w;
         if(!samePrimitive && old.pointValid.w>0) InterlockedAdd(counters[3],1);
-        valid=compatible(local,old) && samePrimitive;
+        valid=compatible(mapped,old) && samePrimitive;
     }
     // Count accepted and rejected diffuse receivers for diagnostics.
     if(valid) {
         InterlockedAdd(counters[0],1);
+        if(moving) InterlockedAdd(counters[4],1);
         mergeSpatial(pixel,local,old,0x3c6ef372u);
     } else InterlockedAdd(counters[1],1);
 }

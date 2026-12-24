@@ -290,7 +290,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--previous-light-scale S] [--previous-light-index I] [--previous-sphere-shift DX] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--previous-light-scale S] [--previous-light-index I] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -310,7 +310,7 @@ int main(int argc,char** argv) {
         bool changePreviousLight=false;
         unsigned previousLightIndex=0;
         float previousSphereShift=0;
-        bool changePreviousSphere=false;
+        bool changePreviousSphere=false, reprojectMovingSphere=false;
         int prefixDepth=0;
         int probe=0,probeBase=0,formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
@@ -342,6 +342,7 @@ int main(int argc,char** argv) {
                 if(n<1 || n>64) throw std::runtime_error("Spatial RIS candidates must be 1..64");
                 risCandidates=unsigned(n); spatialRis=true;
             }
+            else if(arg=="--reproject-moving-sphere") reprojectMovingSphere=true;
             else if(arg=="--previous-sphere-shift" && i+1<argc) {
                 previousSphereShift=std::stof(argv[++i]); changePreviousSphere=true;
                 if(!std::isfinite(previousSphereShift)) throw std::runtime_error("Invalid previous sphere shift");
@@ -742,6 +743,8 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Previous light scale requires temporal RIS and a valid area-light index");
         if(changePreviousSphere && (!temporalRis || side!=1 || move || ptlas || clustered || raygen))
             throw std::runtime_error("Previous sphere shift requires ordinary temporal RIS");
+        if(reprojectMovingSphere && (!changePreviousSphere || previousSphereShift==0))
+            throw std::runtime_error("Moving sphere reprojection requires a nonzero previous sphere shift");
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         ComPtr<ID3D12Resource> previousMatBuf;
         if(changePreviousLight && previousLightScale>0 && previousLightScale!=1) {
@@ -1066,6 +1069,7 @@ int main(int argc,char** argv) {
             params.intensity[0]=risCameraShift;
             params.intensity[1]=changePreviousLight && previousLightScale==0 ? -1.f : 0.f;
             if(movingSphere!=UINT_MAX) params.intensity[2]=float(movingSphere+1);
+            if(reprojectMovingSphere) params.intensity[3]=previousSphereShift;
         }
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
@@ -1313,7 +1317,7 @@ int main(int argc,char** argv) {
         check(counterRead->Map(0,&counterRange,&ptr),"Map counters");
         uint32_t counts[6]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
         if(counts[5]) throw std::runtime_error(auditClear ? "clear segment occluded" : "volume cell traversal failed");
-        float maxBound; std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
+        float maxBound=0; if(!temporalRis) std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
         D3D12_RANGE range{0,SIZE_T(imageBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
         std::filesystem::path out(argv[2]);
@@ -1361,9 +1365,11 @@ int main(int argc,char** argv) {
              <<", \"previous_light_scale\": "<<previousLightScale
              <<", \"previous_light_index\": "<<previousLightIndex
              <<", \"previous_sphere_shift\": "<<previousSphereShift
+             <<", \"reproject_moving_sphere\": "<<(reprojectMovingSphere?"true":"false")
              <<", \"previous_as_bytes\": "<<previousAsBytes
              <<", \"gpu_previous_as_ms\": "<<(previousTlas?updateMs:0)
              <<", \"history_moving_rejected\": "<<(temporalRis?counts[2]:0)
+             <<", \"history_moving_accepted\": "<<(temporalRis?counts[4]:0)
              <<", \"history_primitive_mismatch\": "<<(temporalRis?counts[3]:0)
              <<", \"history_record_bytes\": "<<(temporalRis?spatialBytes:0)
              <<", \"history_accepted\": "<<(temporalRis?counts[0]:0)<<", \"history_rejected\": "<<(temporalRis?counts[1]:0)

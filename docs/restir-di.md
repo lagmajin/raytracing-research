@@ -194,6 +194,28 @@ build-agility/rt_dxr.exe scenes/cornell.rt out/moving.pfm 1 123 4 --no-stats --s
 
 [Cornell 生データ](measurements/restir-moving-cornell.json)・[36灯生データ](measurements/restir-moving-many.json)
 
+### 平行移動する球の再投影
+
+`--reproject-moving-sphere` は `--previous-sphere-shift DX` で移動した球の現在点を X に DX だけ写し、前カメラへ投影する。平行移動では法線と面積が変わらない。対応する instance/primitive、材質、法線、位置を確認し、現在点で光源 target と可視性を再評価する。既定では移動球の履歴を棄却する。回転・変形・光源移動の対応は未実装。
+
+24 seed、1 spp、M=8、RTX 4070 Ti。差は再投影 MSE から移動球棄却 MSE を引いた値。参照は独立2048 spp画像2枚。
+
+| 場面 / 前球の移動 | 移動球の採用中央値 | MSE 差 | seed 対応95%区間 | GPU ms 棄却 / 再投影 |
+|---|---:|---:|---|---:|
+| Cornell +0.7 | 174 | +0.0000972 | [0.0000837, 0.0001114] | 0.057344 / 0.057344 |
+| Cornell −0.7 | 109 | +0.0000109 | [0.0000060, 0.0000155] | 0.057344 / 0.057344 |
+| 36灯 +0.7 | 4 | −0.0000091 | [−0.0000150, −0.0000037] | 0.060416 / 0.060416 |
+| 36灯 −0.7 | 5 | −0.0000109 | [−0.0000182, −0.0000039] | 0.060416 / 0.060416 |
+
+場面によって小さな差の符号が変わる。区間は共通参照を固定した seed 再標本化の目安。位置の対応だけで画質改善を保証できないため既定は棄却のまま。前フレーム AS 構築費は上の測定に別記。
+
+```powershell
+.venv/Scripts/python.exe tools/bench_moving_ris_gpu.py --reprojection --scene scenes/cornell.rt --seeds 24 --resident 7 --output docs/measurements/restir-reproject-cornell.json
+.venv/Scripts/python.exe tools/bench_moving_ris_gpu.py --reprojection --scene scenes/many_lights.rt --seeds 24 --resident 7 --output docs/measurements/restir-reproject-many.json
+```
+
+[Cornell](measurements/restir-reproject-cornell.json)・[36灯](measurements/restir-reproject-many.json)
+
 ## 局所 RIS の同一目標画質比較
 
 通常 NEE の8、32、64 sppを目標に、局所 RIS の候補数4、8、16、32と1〜64 sppを測定した。6 seed の対応する MSE 差を4000回再標本化し、95%区間上端が0以下の実測点から GPU 時間最小の点を選ぶ。独立2048 spp参照2枚を使用。区間は参照を固定した探索用の目安で、多重比較は補正していない。
