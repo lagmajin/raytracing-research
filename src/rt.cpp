@@ -396,13 +396,16 @@ void Scene::build() {
 void Scene::prepareLights() {
     emitterCdf.clear();
     lightTree.clear(); leafPosition.clear();
-    lightInfo.clear(); lightPowers.clear(); lightCdf.clear(); lightIndices.assign(primitives.size(),-1);
+    lightInfo.clear(); lightGeometry.clear(); lightPowers.clear(); lightCdf.clear(); lightIndices.assign(primitives.size(),-1);
+    if(cacheLightGeometry) lightGeometry.reserve(lights.size());
     double totalPower=0;
     for(size_t i=0;i<lights.size();++i) {
         int id=lights[i]; const auto& p=primitives.at(id);
         Vec c=materials.at(p.material).color;
         double power=p.area()*(0.2126*c.x+0.7152*c.y+0.0722*c.z);
-        lightInfo.push_back({p.center(),unit(cross(p.u,p.v)),power});
+        Vec areaVector=cross(p.u,p.v);
+        lightInfo.push_back({p.center(),unit(areaVector),power});
+        if(cacheLightGeometry) lightGeometry.push_back({areaVector,p.area()});
         lightIndices[id]=int(i); totalPower+=power;
     }
     double cumulative=0;
@@ -1161,16 +1164,26 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         } else lp=light.p+light.u*rng.uniform()+light.v*rng.uniform();
         Vec delta=lp-p; double d2=dot(delta,delta);
         if(d2==0) return;
-        Vec wi=delta/std::sqrt(d2), areaVector=cross(light.u,light.v);
+        Vec wi=delta/std::sqrt(d2), areaVector;
         double cs=phase ? 1 : std::max(0.0,dot(n,wi));
         bool reduced=s.fold && light.shape==Shape::Quad;
-        double cl=reduced ? dot(areaVector,-wi) : dot(unit(areaVector),-wi);
+        const LightGeometry* cachedGeometry=nullptr;
+        double cl;
+        if(s.cacheLightGeometry) {
+            int lightIndex=s.lightIndices[id];
+            cachedGeometry=&s.lightGeometry[lightIndex];
+            areaVector=cachedGeometry->areaVector;
+            cl=reduced ? dot(areaVector,-wi) : dot(s.lightInfo[lightIndex].normal,-wi);
+        } else {
+            areaVector=cross(light.u,light.v);
+            cl=reduced ? dot(areaVector,-wi) : dot(unit(areaVector),-wi);
+        }
         bool contributes=cs>0 && cl>0;
         if(!contributes && !opt.eagerShadows) { ++stats.shadowSkipped; return; }
         double pl=0, w=0, survival=1, combined=0;
         Vec factor{};
         if(contributes) {
-            double area=reduced ? 1 : light.area();
+            double area=reduced ? 1 : cachedGeometry ? cachedGeometry->area : light.area();
             pl=opt.lightSampling==LightSampling::Uniform ? d2/(double(s.lights.size())*area*cl)
                                                         : selectionPdf*d2/(area*cl);
             double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) :

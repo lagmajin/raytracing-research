@@ -151,6 +151,8 @@ build/rt_render scenes/cornell.rt out/cpu.pfm 4 61 5 --camera-strata --resident-
 build/rt_dxr scenes/cornell.rt out/gpu.pfm 16 107 6 --camera-strata --resident 31 --formula 15
 ~~~
 
+面光源の外積・面積キャッシュは `--cache-light-geometry`。現状は実験用で、条件と測定値は [固定仕事量の計測](docs/limits.md) に記録した。
+
 PFM の隣に .pfm.json ができる。CPU は resident_bvh_ms の各組が [方式番号, 描画 ms]。
 GPU は resident_ms と baseline_ms が [描画 ms, 同期込み ms]、copy_wait_ms は [GPU コピー ms, CPU 待機 ms]。
 待機は描画と重なる。GPU 用の --probe は工程の診断専用で、出力を参照画像評価に使わない。

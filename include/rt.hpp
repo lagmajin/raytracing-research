@@ -118,6 +118,7 @@ struct LightBranch {
     int left=0,right=0,split=0,index=-1;
 };
 struct LightInfo { Vec center, normal; double power=0; };
+struct LightGeometry { Vec areaVector; double area=0; };
 struct Medium {
     bool enabled=false;
     double absorption=0, scattering=0, g=0;
@@ -181,6 +182,8 @@ struct Scene {
     std::vector<double> lightPowers;
     std::vector<double> lightCdf;
     std::vector<LightInfo> lightInfo;
+    bool cacheLightGeometry=false;
+    std::vector<LightGeometry> lightGeometry;
     std::vector<LightBranch> lightTree;
     std::vector<int> leafPosition;
     void prepareLights();
