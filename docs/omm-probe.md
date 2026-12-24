@@ -118,6 +118,24 @@ RTX 4070 Ti、65536レイ/dispatch、64反復、9試行の中央値。
 
 現状は level 0〜5、mip 0、固定サイズの合成アルファ画像と限られた UV 変換に限定する。次はベイク・転送を含む総費用、異なる画像・UV・材質での共有条件、ミップ選択と更新を検証する。GPU補間の閾値近傍には機器依存の差があり、5e-3 の余裕は今回の構成で照合した値である。
 
+## DXR renderer への traversal 結線デモ
+
+独立プローブで確かめた OMM 配列を Agility renderer の通常 RayQuery 経路にも結線した。`rt_dxr_agility` を OMM 対応 DXC 1.10.2605.37-preview で作ると `pathtrace_omm.dxil` を生成する。実行時に `--omm-demo` を指定した場合だけ Tier 1.2 adapter を選び、level 1 / OC1 2-state の `0x05` micromap 1枚を作り、quad BLAS の全三角形へ index buffer でリンクする。RayQuery は `RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS` で作成する。標準 `rt_dxr` ではこのフラグを拒否する。
+
+このデモはアルファテクスチャの実装ではない。各三角形で頂点0側と頂点1側のmicrotriangleを不透明、中央と頂点2側を透明にする固定診断マスクで、すべてのquad表面と面光源にも適用される。透明領域を通るRayQueryが進むこと、既定経路を変えずにOMM BLASを選べることを確認するためのAPI統合である。画像は意図的に変化するので画質比較や性能優位の主張には使わない。
+
+再現:
+
+```powershell
+cmake -S . -B build-agility
+cmake --build build-agility --target rt_dxr_agility -j 8
+build-agility/rt_dxr_agility.exe scenes/cornell.rt build-agility/omm-demo.pfm 1 17 4 --no-stats --omm-demo
+```
+
+RTX 4070 Ti / driver 621.47 で成功し、JSON は backend `DXR 1.2 OMM demo`、OMM array resource width 640 bytes を報告した。64×64 Cornell、1 spp、seed 17、depth 4で、通常経路に対し 2,560 pixels が1e-6を超えて変化した。相対RMSE 0.7302はマスク適用による意図した差で、参照画質誤差ではない。GPU dispatch / AS build 時刻は単発診断値なので比較しない。標準 `rt_dxr` での指定はAgility build限定エラーになった。
+
+[renderer結線の実行条件と出力統計](measurements/omm-runtime-demo.json)
+
 D3D12の入力配置、bit順序、RayQueryフラグは [DirectX Raytracing Functional Spec: OMM](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromaps) を参照。個人ノートの一般化した説明: [OMM初期プローブ](https://github.com/lagmajin/rendering-notes/blob/main/shading/opacity-micromap-first-probe.md)。
 
 ## Repeat アドレスと UV 境界

@@ -1,0 +1,59 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti",
+  "driver": "621.47",
+  "api": "Agility preview 1.722; runtime reports DXR 1.2 OMM path",
+  "purpose": "renderer traversal smoke test with fixed level-1 OC1 2-state mask 0x05 applied to every triangle in the quad BLAS",
+  "scope": "synthetic diagnostic mask, not alpha-texture integration or image-quality comparison",
+  "cases": {
+    "baseline": {
+      "scene": "scenes/cornell.rt",
+      "output": "build-agility/omm-runtime-baseline.pfm",
+      "resolution": [
+        64,
+        64
+      ],
+      "spp": 1,
+      "seed": 17,
+      "max_depth": 4,
+      "flags": [
+        "--no-stats"
+      ],
+      "pfm_nonzero_components": 11043,
+      "pfm_sum": 4186.3056640625,
+      "pfm_max": 12.0,
+      "gpu_dispatch_ms_single_run": 0.029696,
+      "gpu_as_build_ms_single_run": 0.176128,
+      "backend": "DXR 1.1 inline",
+      "omm_array_resource_width_bytes": 0
+    },
+    "omm_demo": {
+      "scene": "scenes/cornell.rt",
+      "output": "build-agility/omm-runtime-omm_demo.pfm",
+      "resolution": [
+        64,
+        64
+      ],
+      "spp": 1,
+      "seed": 17,
+      "max_depth": 4,
+      "flags": [
+        "--no-stats",
+        "--omm-demo"
+      ],
+      "pfm_nonzero_components": 5268,
+      "pfm_sum": 1815.2034912109375,
+      "pfm_max": 12.0,
+      "gpu_dispatch_ms_single_run": 0.027648,
+      "gpu_as_build_ms_single_run": 0.187392,
+      "backend": "DXR 1.2 OMM demo",
+      "omm_array_resource_width_bytes": 640
+    }
+  },
+  "comparison": {
+    "changed_pixels_abs_gt_1e-6": 2560,
+    "relative_rmse_vs_baseline": 0.7302354574203491,
+    "timings_note": "single-run diagnostics only; not a performance comparison"
+  },
+  "standard_rt_dxr_omm_demo_exit_code": 1,
+  "standard_rt_dxr_omm_demo_error": "--omm-demo requires the Agility build with the OMM DXC path"
+}

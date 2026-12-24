@@ -239,9 +239,20 @@ if(WIN32)
           add_executable(rt_dxr_agility src/dxr.cpp src/agility_exports.cpp)
           target_include_directories(rt_dxr_agility BEFORE PRIVATE "${RT_AGILITY_INCLUDE}")
           target_link_libraries(rt_dxr_agility PRIVATE rtcore d3d12 dxgi dxguid)
-          target_compile_definitions(rt_dxr_agility PRIVATE RT_AGILITY_PREVIEW=1 RT_SER_SHADER_PATH="${SER_SHADER}"
+          target_compile_definitions(rt_dxr_agility PRIVATE RT_AGILITY_PREVIEW=1 RT_FILTER_PATH="${MIRROR_FILTER}" RT_SER_SHADER_PATH="${SER_SHADER}"
             RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}" RT_CLUSTER_SHADER_PATH="${CLUSTER_SHADER}")
           add_dependencies(rt_dxr_agility dxr_shader dxr_cluster_shader dxr_ser_shader dxr_volume)
+          if(RT_OMM_DXC_DIR AND EXISTS "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe")
+            set(OMM_RENDER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_omm.dxil")
+            add_custom_command(OUTPUT "${OMM_RENDER_SHADER}"
+              COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_OMM=1
+                -Fo "${OMM_RENDER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+              DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h
+                include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+            add_custom_target(dxr_omm_shader DEPENDS "${OMM_RENDER_SHADER}")
+            add_dependencies(rt_dxr_agility dxr_omm_shader)
+            target_compile_definitions(rt_dxr_agility PRIVATE RT_OMM_DXR=1 RT_OMM_SHADER_PATH="${OMM_RENDER_SHADER}")
+          endif()
           rt_deploy_agility(rt_dxr_agility)
         else()
           message(STATUS "Set RT_DXC_PREVIEW_EXECUTABLE to build the DXR 2.0 clustered renderer")

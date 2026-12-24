@@ -84,7 +84,9 @@ struct PathGuide { float3 normal; float viewZ; float roughness; uint kind; float
 Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     RayDesc ray;
     ray.Origin=o; ray.Direction=d; ray.TMin=lo; ray.TMax=hi;
-#ifdef RT_CLUSTERED
+#ifdef RT_OMM
+    RayQuery<RAY_FLAG_NONE, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> q;
+#elif defined(RT_CLUSTERED)
     // Preview DXC does not yet declare the HLSL constant from the specification.
     RayQuery<RAY_FLAG_FORCE_OPAQUE, 0x2> q;
 #else
