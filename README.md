@@ -115,6 +115,8 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [OIDN の CPU ノイズ除去](docs/oidn.md)
 [描画中の直接発光 AOV](docs/emission-aov.md)
 [OpenPGL の CPU 誘導](docs/openpgl-cpu.md)・[学習標本の交差再利用](docs/guiding-reuse.md)
+[Cornell の誘導点比較](docs/openpgl-cornell-points.md)・[BVH8 の部分順序](docs/near-min.md)
+[RTX 3060 の DXR 1.1 検証](docs/dxr-3060.md)
 
 [走査の自動選択、空間クラスタと PTLAS の更新率比較](docs/spatial-sweep.md)
 
