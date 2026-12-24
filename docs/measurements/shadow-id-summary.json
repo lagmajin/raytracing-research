@@ -1,0 +1,1836 @@
+{
+  "grid": {
+    "rays": 257972,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "slots": 86125,
+        "median_ms": [
+          0.0,
+          6.1681,
+          0.0,
+          6.168150000000001
+        ],
+        "p95_total_ms": 8.0186,
+        "paired_speedup": 0.6185217416643632,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "slots": 86125,
+        "median_ms": [
+          0.0001,
+          5.0086,
+          0.0001,
+          5.00865
+        ],
+        "p95_total_ms": 5.3184,
+        "paired_speedup": 0.7802802168789857,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "slots": 86125,
+        "median_ms": [
+          0.0,
+          7.4052500000000006,
+          0.0,
+          7.4052500000000006
+        ],
+        "p95_total_ms": 7.7308,
+        "paired_speedup": 0.5257302965542294,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "slots": 86125,
+        "median_ms": [
+          0.0,
+          3.9228,
+          0.0,
+          3.9229
+        ],
+        "p95_total_ms": 4.3636,
+        "paired_speedup": 1.0,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "slots": 86125,
+        "median_ms": [
+          0.0,
+          5.952500000000001,
+          0.0,
+          5.9526
+        ],
+        "p95_total_ms": 6.4251,
+        "paired_speedup": 0.6605933248972268,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 256,
+        "slots": 86128,
+        "median_ms": [
+          0.7927,
+          4.9437999999999995,
+          0.14984999999999998,
+          5.9957
+        ],
+        "p95_total_ms": 6.7027,
+        "paired_speedup": 0.6522026823458436,
+        "input_fill": 0.9999689898441739
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 256,
+        "slots": 86128,
+        "median_ms": [
+          0.8267,
+          7.4838000000000005,
+          0.27025,
+          8.63545
+        ],
+        "p95_total_ms": 9.0357,
+        "paired_speedup": 0.4648571127586247,
+        "input_fill": 0.9999689898441739
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 86128,
+        "median_ms": [
+          0.88875,
+          4.9788499999999996,
+          0.1824,
+          6.173299999999999
+        ],
+        "p95_total_ms": 6.8054,
+        "paired_speedup": 0.638520671781927,
+        "input_fill": 0.9999689898441739
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 86128,
+        "median_ms": [
+          0.7781,
+          7.388450000000001,
+          0.2712,
+          8.4235
+        ],
+        "p95_total_ms": 8.9685,
+        "paired_speedup": 0.47643475196714546,
+        "input_fill": 0.9999689898441739
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 86125,
+        "slots": 86128,
+        "median_ms": [
+          0.8192999999999999,
+          5.05655,
+          0.20550000000000002,
+          6.083349999999999
+        ],
+        "p95_total_ms": 6.8612,
+        "paired_speedup": 0.6301272197011193,
+        "input_fill": 0.9999689898441739
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 86125,
+        "slots": 86128,
+        "median_ms": [
+          0.7341500000000001,
+          7.47115,
+          0.3196,
+          8.59795
+        ],
+        "p95_total_ms": 9.0322,
+        "paired_speedup": 0.459315233521449,
+        "input_fill": 0.9999689898441739
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "slots": 86128,
+        "median_ms": [
+          0.8674,
+          4.059749999999999,
+          0.1522,
+          5.1591000000000005
+        ],
+        "p95_total_ms": 5.6665,
+        "paired_speedup": 0.7685747041814575,
+        "input_fill": 0.9999534854874721
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "slots": 86128,
+        "median_ms": [
+          0.8578,
+          6.0156,
+          0.2067,
+          7.15105
+        ],
+        "p95_total_ms": 7.9935,
+        "paired_speedup": 0.5504576084055148,
+        "input_fill": 0.9999534854874721
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 86128,
+        "median_ms": [
+          0.60745,
+          3.9472500000000004,
+          0.25505,
+          5.0383
+        ],
+        "p95_total_ms": 5.6043,
+        "paired_speedup": 0.8060180247308314,
+        "input_fill": 0.9999534854874721
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 86128,
+        "median_ms": [
+          0.9091,
+          5.991149999999999,
+          0.2001,
+          7.04955
+        ],
+        "p95_total_ms": 7.8356,
+        "paired_speedup": 0.5566747565775669,
+        "input_fill": 0.9999534854874721
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 86125,
+        "slots": 86128,
+        "median_ms": [
+          0.7726999999999999,
+          3.9135999999999997,
+          0.15460000000000002,
+          4.9681
+        ],
+        "p95_total_ms": 5.5632,
+        "paired_speedup": 0.8077000342389167,
+        "input_fill": 0.9999534854874721
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 86125,
+        "slots": 86128,
+        "median_ms": [
+          0.7012,
+          6.015,
+          0.23270000000000002,
+          7.10625
+        ],
+        "p95_total_ms": 7.5857,
+        "paired_speedup": 0.5546597417064695,
+        "input_fill": 0.9999534854874721
+      }
+    ],
+    "lights": 1
+  },
+  "layers": {
+    "rays": 184407,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "slots": 61504,
+        "median_ms": [
+          0.0001,
+          6.5741,
+          0.0,
+          6.5741499999999995
+        ],
+        "p95_total_ms": 6.7694,
+        "paired_speedup": 0.8626068340577197,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "slots": 61504,
+        "median_ms": [
+          5e-05,
+          6.6866,
+          0.0,
+          6.68665
+        ],
+        "p95_total_ms": 7.1138,
+        "paired_speedup": 0.8428143412755549,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "slots": 61504,
+        "median_ms": [
+          5e-05,
+          7.9782,
+          0.0,
+          7.9783
+        ],
+        "p95_total_ms": 8.2535,
+        "paired_speedup": 0.7077856199459314,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "slots": 61504,
+        "median_ms": [
+          0.0001,
+          5.6752,
+          0.0,
+          5.67525
+        ],
+        "p95_total_ms": 5.9671,
+        "paired_speedup": 1.0,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "slots": 61504,
+        "median_ms": [
+          0.0001,
+          6.96455,
+          0.0,
+          6.964650000000001
+        ],
+        "p95_total_ms": 7.3359,
+        "paired_speedup": 0.8097246835942824,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 256,
+        "slots": 61504,
+        "median_ms": [
+          0.5681,
+          6.7219,
+          0.23085,
+          7.5843
+        ],
+        "p95_total_ms": 7.9209,
+        "paired_speedup": 0.7455419795678908,
+        "input_fill": 0.9999728867969546
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 256,
+        "slots": 61504,
+        "median_ms": [
+          0.54905,
+          8.073599999999999,
+          0.25665000000000004,
+          8.90135
+        ],
+        "p95_total_ms": 10.1227,
+        "paired_speedup": 0.6362757103041259,
+        "input_fill": 0.9999728867969546
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 61504,
+        "median_ms": [
+          0.5891,
+          6.742850000000001,
+          0.20839999999999997,
+          7.6389499999999995
+        ],
+        "p95_total_ms": 8.979,
+        "paired_speedup": 0.7544081481131338,
+        "input_fill": 0.9999728867969546
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 61504,
+        "median_ms": [
+          0.5133,
+          7.94555,
+          0.15425,
+          8.68705
+        ],
+        "p95_total_ms": 10.2367,
+        "paired_speedup": 0.6465320603559908,
+        "input_fill": 0.9999728867969546
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 61504,
+        "slots": 61504,
+        "median_ms": [
+          0.61295,
+          6.708600000000001,
+          0.17215,
+          7.5131
+        ],
+        "p95_total_ms": 8.4108,
+        "paired_speedup": 0.7574700257386446,
+        "input_fill": 0.9999728867969546
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 61504,
+        "slots": 61504,
+        "median_ms": [
+          0.6297999999999999,
+          8.05625,
+          0.21525,
+          8.878699999999998
+        ],
+        "p95_total_ms": 9.8122,
+        "paired_speedup": 0.6394693891640847,
+        "input_fill": 0.9999728867969546
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "slots": 61504,
+        "median_ms": [
+          0.4554,
+          5.6943,
+          0.17265,
+          6.3834
+        ],
+        "p95_total_ms": 7.0371,
+        "paired_speedup": 0.8778324821751753,
+        "input_fill": 0.9999511972930766
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "slots": 61504,
+        "median_ms": [
+          0.6334500000000001,
+          6.9633,
+          0.16325,
+          7.8167
+        ],
+        "p95_total_ms": 8.7413,
+        "paired_speedup": 0.7238582558957971,
+        "input_fill": 0.9999511972930766
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 61504,
+        "median_ms": [
+          0.54515,
+          5.63945,
+          0.13955,
+          6.34835
+        ],
+        "p95_total_ms": 7.4482,
+        "paired_speedup": 0.9042709853037225,
+        "input_fill": 0.9999511972930766
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 61504,
+        "median_ms": [
+          0.6429,
+          6.942399999999999,
+          0.15715,
+          7.6530000000000005
+        ],
+        "p95_total_ms": 8.9936,
+        "paired_speedup": 0.7328236794536176,
+        "input_fill": 0.9999511972930766
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 61504,
+        "slots": 61504,
+        "median_ms": [
+          0.5782,
+          5.588150000000001,
+          0.17265,
+          6.45205
+        ],
+        "p95_total_ms": 6.8801,
+        "paired_speedup": 0.9021139753769223,
+        "input_fill": 0.9999511972930766
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 61504,
+        "slots": 61504,
+        "median_ms": [
+          0.5536000000000001,
+          6.99575,
+          0.18405,
+          7.6904
+        ],
+        "p95_total_ms": 8.8656,
+        "paired_speedup": 0.734450447201233,
+        "input_fill": 0.9999511972930766
+      }
+    ],
+    "lights": 1
+  },
+  "room": {
+    "rays": 239891,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0,
+          4.9032,
+          0.0,
+          4.90335
+        ],
+        "p95_total_ms": 5.1221,
+        "paired_speedup": 0.620788074248213,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0,
+          4.0958000000000006,
+          0.0,
+          4.09585
+        ],
+        "p95_total_ms": 4.2762,
+        "paired_speedup": 0.7519422145809478,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0001,
+          6.2315000000000005,
+          0.0,
+          6.23165
+        ],
+        "p95_total_ms": 6.6532,
+        "paired_speedup": 0.48738577377470715,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0,
+          3.0448500000000003,
+          0.0,
+          3.04495
+        ],
+        "p95_total_ms": 3.2749,
+        "paired_speedup": 1.0,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          5e-05,
+          4.8388,
+          0.0,
+          4.83885
+        ],
+        "p95_total_ms": 5.2424,
+        "paired_speedup": 0.6287045491551693,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 256,
+        "slots": 80148,
+        "median_ms": [
+          0.7137,
+          4.111000000000001,
+          0.20655,
+          4.9853000000000005
+        ],
+        "p95_total_ms": 5.8378,
+        "paired_speedup": 0.620589758487603,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 256,
+        "slots": 80148,
+        "median_ms": [
+          0.6939500000000001,
+          6.24085,
+          0.266,
+          7.2288499999999996
+        ],
+        "p95_total_ms": 8.7791,
+        "paired_speedup": 0.41831708446290616,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 80148,
+        "median_ms": [
+          0.7629,
+          4.07235,
+          0.20135,
+          5.0477
+        ],
+        "p95_total_ms": 5.8997,
+        "paired_speedup": 0.6029740101785401,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 80148,
+        "median_ms": [
+          0.66815,
+          6.3117,
+          0.32184999999999997,
+          7.4297
+        ],
+        "p95_total_ms": 7.9027,
+        "paired_speedup": 0.41723232264768284,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 80146,
+        "slots": 80148,
+        "median_ms": [
+          0.57715,
+          4.071300000000001,
+          0.1917,
+          4.89685
+        ],
+        "p95_total_ms": 5.9879,
+        "paired_speedup": 0.6254805288459582,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 80146,
+        "slots": 80148,
+        "median_ms": [
+          0.76865,
+          6.21795,
+          0.2585,
+          7.26125
+        ],
+        "p95_total_ms": 9.1575,
+        "paired_speedup": 0.4222742951360564,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "slots": 80152,
+        "median_ms": [
+          0.65225,
+          3.0494,
+          0.16525,
+          3.8629
+        ],
+        "p95_total_ms": 5.2878,
+        "paired_speedup": 0.7953935678285879,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "slots": 80152,
+        "median_ms": [
+          0.7847,
+          4.93325,
+          0.2324,
+          6.0226500000000005
+        ],
+        "p95_total_ms": 6.6919,
+        "paired_speedup": 0.5245974945240753,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 80152,
+        "median_ms": [
+          0.6974,
+          3.08405,
+          0.20585,
+          4.1002
+        ],
+        "p95_total_ms": 5.4771,
+        "paired_speedup": 0.7760653891168596,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 80152,
+        "median_ms": [
+          0.6152,
+          4.8685,
+          0.17664999999999997,
+          5.784
+        ],
+        "p95_total_ms": 6.9805,
+        "paired_speedup": 0.5369739519743979,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 80146,
+        "slots": 80152,
+        "median_ms": [
+          0.65345,
+          3.0877999999999997,
+          0.17099999999999999,
+          3.92855
+        ],
+        "p95_total_ms": 4.8893,
+        "paired_speedup": 0.787432687731239,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 80146,
+        "slots": 80152,
+        "median_ms": [
+          0.5992,
+          4.844799999999999,
+          0.22825,
+          5.72295
+        ],
+        "p95_total_ms": 6.3821,
+        "paired_speedup": 0.5399451311198225,
+        "input_fill": 0.9999458116579966
+      }
+    ],
+    "lights": 1
+  },
+  "many_lights": {
+    "rays": 139369,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "slots": 46314,
+        "median_ms": [
+          5e-05,
+          3.1567,
+          0.0,
+          3.1567499999999997
+        ],
+        "p95_total_ms": 3.3222,
+        "paired_speedup": 0.5576806964199048,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "slots": 46314,
+        "median_ms": [
+          0.0,
+          2.30915,
+          0.0,
+          2.30925
+        ],
+        "p95_total_ms": 2.4867,
+        "paired_speedup": 0.7679577383257827,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "slots": 46314,
+        "median_ms": [
+          0.0,
+          3.8175,
+          0.0,
+          3.8175499999999998
+        ],
+        "p95_total_ms": 3.9578,
+        "paired_speedup": 0.4640659422384601,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "slots": 46314,
+        "median_ms": [
+          0.0,
+          1.7716,
+          0.0,
+          1.7717
+        ],
+        "p95_total_ms": 1.9247,
+        "paired_speedup": 1.0,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "slots": 46314,
+        "median_ms": [
+          0.0,
+          3.059,
+          0.0,
+          3.05905
+        ],
+        "p95_total_ms": 3.2415,
+        "paired_speedup": 0.5775639277374047,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 256,
+        "slots": 55048,
+        "median_ms": [
+          0.41805000000000003,
+          2.4465000000000003,
+          0.0986,
+          2.9892000000000003
+        ],
+        "p95_total_ms": 3.1397,
+        "paired_speedup": 0.5902443324808702,
+        "input_fill": 0.8403012251591743
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 256,
+        "slots": 55048,
+        "median_ms": [
+          0.4133,
+          3.8061,
+          0.1008,
+          4.341950000000001
+        ],
+        "p95_total_ms": 4.7395,
+        "paired_speedup": 0.40691476841607255,
+        "input_fill": 0.8403012251591743
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 47004,
+        "median_ms": [
+          0.3446,
+          2.37255,
+          0.0693,
+          2.7969
+        ],
+        "p95_total_ms": 2.9391,
+        "paired_speedup": 0.6285804709843527,
+        "input_fill": 0.9860549030706098
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 47004,
+        "median_ms": [
+          0.3486,
+          3.6344,
+          0.08655,
+          4.086
+        ],
+        "p95_total_ms": 4.3494,
+        "paired_speedup": 0.43597630556412237,
+        "input_fill": 0.9860549030706098
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 46314,
+        "slots": 46364,
+        "median_ms": [
+          0.33775,
+          2.36235,
+          0.06915,
+          2.79145
+        ],
+        "p95_total_ms": 3.0062,
+        "paired_speedup": 0.6309136956621184,
+        "input_fill": 0.9987745449333525
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 46314,
+        "slots": 46364,
+        "median_ms": [
+          0.33735000000000004,
+          3.58835,
+          0.07255,
+          4.0209
+        ],
+        "p95_total_ms": 4.1314,
+        "paired_speedup": 0.44115764645077604,
+        "input_fill": 0.9987745449333525
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "slots": 68520,
+        "median_ms": [
+          0.5063500000000001,
+          2.3440000000000003,
+          0.14234999999999998,
+          2.9362
+        ],
+        "p95_total_ms": 3.4681,
+        "paired_speedup": 0.6072039974985521,
+        "input_fill": 0.6744531552458382
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "slots": 68520,
+        "median_ms": [
+          0.47724999999999995,
+          3.4295999999999998,
+          0.1538,
+          4.05215
+        ],
+        "p95_total_ms": 4.4389,
+        "paired_speedup": 0.4354324781592622,
+        "input_fill": 0.6744531552458382
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 47952,
+        "median_ms": [
+          0.33830000000000005,
+          1.8565,
+          0.07015,
+          2.2751
+        ],
+        "p95_total_ms": 2.3212,
+        "paired_speedup": 0.7942534354257189,
+        "input_fill": 0.967678997944787
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 47952,
+        "median_ms": [
+          0.3247,
+          2.9395499999999997,
+          0.0736,
+          3.35345
+        ],
+        "p95_total_ms": 3.705,
+        "paired_speedup": 0.5314393397698497,
+        "input_fill": 0.967678997944787
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 46314,
+        "slots": 46432,
+        "median_ms": [
+          0.32705,
+          1.80285,
+          0.0698,
+          2.19535
+        ],
+        "p95_total_ms": 2.6612,
+        "paired_speedup": 0.8086572526448217,
+        "input_fill": 0.9973165216395695
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 46314,
+        "slots": 46432,
+        "median_ms": [
+          0.31705,
+          2.9093,
+          0.07825,
+          3.3598
+        ],
+        "p95_total_ms": 3.7589,
+        "paired_speedup": 0.529678559098737,
+        "input_fill": 0.9973165216395695
+      }
+    ],
+    "lights": 36
+  },
+  "rough": {
+    "rays": 239891,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0,
+          5.0085999999999995,
+          0.0,
+          5.00865
+        ],
+        "p95_total_ms": 5.1553,
+        "paired_speedup": 0.6207475020428349,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0,
+          4.17405,
+          0.0,
+          4.1741
+        ],
+        "p95_total_ms": 4.4857,
+        "paired_speedup": 0.7399348651218873,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0,
+          6.3185,
+          0.0,
+          6.31865
+        ],
+        "p95_total_ms": 6.5572,
+        "paired_speedup": 0.49141654446378613,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0,
+          3.07775,
+          0.0,
+          3.0778
+        ],
+        "p95_total_ms": 3.2883,
+        "paired_speedup": 1.0,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "slots": 80146,
+        "median_ms": [
+          0.0,
+          4.8576,
+          0.0,
+          4.8576999999999995
+        ],
+        "p95_total_ms": 5.2942,
+        "paired_speedup": 0.6292481998605461,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 256,
+        "slots": 80148,
+        "median_ms": [
+          0.6166499999999999,
+          4.08065,
+          0.13995,
+          4.943149999999999
+        ],
+        "p95_total_ms": 5.4505,
+        "paired_speedup": 0.6256493985245317,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 256,
+        "slots": 80148,
+        "median_ms": [
+          0.6153,
+          6.29435,
+          0.17995,
+          7.2087
+        ],
+        "p95_total_ms": 7.7412,
+        "paired_speedup": 0.430716943873859,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 80148,
+        "median_ms": [
+          0.4315,
+          4.13985,
+          0.15095,
+          4.783250000000001
+        ],
+        "p95_total_ms": 5.344,
+        "paired_speedup": 0.6585467149991984,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 80148,
+        "median_ms": [
+          0.5468999999999999,
+          6.2718,
+          0.18,
+          7.12395
+        ],
+        "p95_total_ms": 7.4235,
+        "paired_speedup": 0.4337108651240498,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 80146,
+        "slots": 80148,
+        "median_ms": [
+          0.58155,
+          4.11935,
+          0.16845,
+          4.9423
+        ],
+        "p95_total_ms": 5.3275,
+        "paired_speedup": 0.6286114366386577,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 80146,
+        "slots": 80148,
+        "median_ms": [
+          0.57555,
+          6.31515,
+          0.2066,
+          7.1066
+        ],
+        "p95_total_ms": 7.4592,
+        "paired_speedup": 0.434128902575384,
+        "input_fill": 0.9999791576349751
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "slots": 80152,
+        "median_ms": [
+          0.4881,
+          3.04115,
+          0.119,
+          3.70155
+        ],
+        "p95_total_ms": 4.1721,
+        "paired_speedup": 0.8416884590476277,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "slots": 80152,
+        "median_ms": [
+          0.60785,
+          4.93385,
+          0.17205,
+          5.75995
+        ],
+        "p95_total_ms": 6.0651,
+        "paired_speedup": 0.5530040610418545,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 80152,
+        "median_ms": [
+          0.51465,
+          3.03775,
+          0.13095,
+          3.7285500000000003
+        ],
+        "p95_total_ms": 4.2489,
+        "paired_speedup": 0.8328522735764472,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 80152,
+        "median_ms": [
+          0.52475,
+          4.862349999999999,
+          0.15255,
+          5.7872
+        ],
+        "p95_total_ms": 6.1023,
+        "paired_speedup": 0.5449831601445357,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 80146,
+        "slots": 80152,
+        "median_ms": [
+          0.6017,
+          3.1167,
+          0.15789999999999998,
+          3.93055
+        ],
+        "p95_total_ms": 4.7202,
+        "paired_speedup": 0.791069632331034,
+        "input_fill": 0.9999458116579966
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 80146,
+        "slots": 80152,
+        "median_ms": [
+          0.5758000000000001,
+          4.8887,
+          0.17025,
+          5.7649
+        ],
+        "p95_total_ms": 6.2799,
+        "paired_speedup": 0.5354024415184637,
+        "input_fill": 0.9999458116579966
+      }
+    ],
+    "lights": 1
+  },
+  "specular": {
+    "rays": 215315,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "slots": 72062,
+        "median_ms": [
+          5e-05,
+          4.429,
+          0.0,
+          4.4292
+        ],
+        "p95_total_ms": 4.6853,
+        "paired_speedup": 0.6088284094963746,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "slots": 72062,
+        "median_ms": [
+          0.0,
+          3.61855,
+          0.0,
+          3.6186499999999997
+        ],
+        "p95_total_ms": 3.8602,
+        "paired_speedup": 0.7408468242123076,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "slots": 72062,
+        "median_ms": [
+          0.0,
+          5.48035,
+          0.0,
+          5.48035
+        ],
+        "p95_total_ms": 5.8644,
+        "paired_speedup": 0.4944488210024819,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "slots": 72062,
+        "median_ms": [
+          0.0,
+          2.67415,
+          0.0,
+          2.67425
+        ],
+        "p95_total_ms": 2.8581,
+        "paired_speedup": 1.0,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "slots": 72062,
+        "median_ms": [
+          5e-05,
+          4.24295,
+          0.0,
+          4.24305
+        ],
+        "p95_total_ms": 4.4606,
+        "paired_speedup": 0.6280460879126823,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 256,
+        "slots": 72064,
+        "median_ms": [
+          0.46014999999999995,
+          3.5974500000000003,
+          0.12865,
+          4.2176
+        ],
+        "p95_total_ms": 4.7545,
+        "paired_speedup": 0.6344205123240788,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 256,
+        "slots": 72064,
+        "median_ms": [
+          0.347,
+          5.517950000000001,
+          0.15595,
+          6.14255
+        ],
+        "p95_total_ms": 6.7307,
+        "paired_speedup": 0.4384244119102918,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 72064,
+        "median_ms": [
+          0.47325,
+          3.60245,
+          0.1113,
+          4.2039
+        ],
+        "p95_total_ms": 4.6151,
+        "paired_speedup": 0.6348849878662517,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 72064,
+        "median_ms": [
+          0.46395,
+          5.4483999999999995,
+          0.14375,
+          6.09425
+        ],
+        "p95_total_ms": 6.7221,
+        "paired_speedup": 0.43927315097084424,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 72062,
+        "slots": 72064,
+        "median_ms": [
+          0.41595,
+          3.5861,
+          0.13395,
+          4.1857500000000005
+        ],
+        "p95_total_ms": 4.5723,
+        "paired_speedup": 0.6447912555553399,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 72062,
+        "slots": 72064,
+        "median_ms": [
+          0.42200000000000004,
+          5.45605,
+          0.1436,
+          6.07205
+        ],
+        "p95_total_ms": 6.385,
+        "paired_speedup": 0.4420346457969244,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "slots": 72064,
+        "median_ms": [
+          0.37670000000000003,
+          2.7202,
+          0.13374999999999998,
+          3.2584999999999997
+        ],
+        "p95_total_ms": 3.7771,
+        "paired_speedup": 0.8234321339873368,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "slots": 72064,
+        "median_ms": [
+          0.43825000000000003,
+          4.2495,
+          0.11935000000000001,
+          4.911849999999999
+        ],
+        "p95_total_ms": 5.5443,
+        "paired_speedup": 0.5590729477884009,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 72064,
+        "median_ms": [
+          0.37995,
+          2.6528,
+          0.10935,
+          3.1729000000000003
+        ],
+        "p95_total_ms": 3.9577,
+        "paired_speedup": 0.8446750866707062,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 72064,
+        "median_ms": [
+          0.44265,
+          4.2776,
+          0.1317,
+          4.9282
+        ],
+        "p95_total_ms": 5.3856,
+        "paired_speedup": 0.5466175911808105,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 72062,
+        "slots": 72064,
+        "median_ms": [
+          0.45175,
+          2.6706,
+          0.11499999999999999,
+          3.31105
+        ],
+        "p95_total_ms": 3.6001,
+        "paired_speedup": 0.8186779194984748,
+        "input_fill": 0.9999767787479101
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 72062,
+        "slots": 72064,
+        "median_ms": [
+          0.42885,
+          4.24295,
+          0.11829999999999999,
+          4.86365
+        ],
+        "p95_total_ms": 5.2258,
+        "paired_speedup": 0.5577283449881882,
+        "input_fill": 0.9999767787479101
+      }
+    ],
+    "lights": 1
+  },
+  "triangles": {
+    "rays": 54265,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "slots": 18097,
+        "median_ms": [
+          0.0,
+          0.61595,
+          0.0,
+          0.61595
+        ],
+        "p95_total_ms": 0.7098,
+        "paired_speedup": 0.4010055582928026,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "slots": 18097,
+        "median_ms": [
+          0.0,
+          0.35295,
+          0.0,
+          0.353
+        ],
+        "p95_total_ms": 0.3834,
+        "paired_speedup": 0.6989467999945684,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "slots": 18097,
+        "median_ms": [
+          0.0,
+          0.66425,
+          0.0,
+          0.66425
+        ],
+        "p95_total_ms": 0.7344,
+        "paired_speedup": 0.37393813641165463,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "slots": 18097,
+        "median_ms": [
+          0.0,
+          0.2485,
+          0.0,
+          0.2485
+        ],
+        "p95_total_ms": 0.2689,
+        "paired_speedup": 1.0,
+        "input_fill": 1.0
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "slots": 18097,
+        "median_ms": [
+          0.0,
+          0.4476,
+          0.0,
+          0.4477
+        ],
+        "p95_total_ms": 0.5161,
+        "paired_speedup": 0.5562904731417178,
+        "input_fill": 1.0
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 256,
+        "slots": 18100,
+        "median_ms": [
+          0.08555,
+          0.35309999999999997,
+          0.019799999999999998,
+          0.45885
+        ],
+        "p95_total_ms": 0.6303,
+        "paired_speedup": 0.5357543568222883,
+        "input_fill": 0.9998710200471698
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 256,
+        "slots": 18100,
+        "median_ms": [
+          0.08265,
+          0.6658,
+          0.02,
+          0.7745
+        ],
+        "p95_total_ms": 0.8968,
+        "paired_speedup": 0.31896611495125027,
+        "input_fill": 0.9998710200471698
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 18100,
+        "median_ms": [
+          0.0816,
+          0.35085,
+          0.01915,
+          0.4557
+        ],
+        "p95_total_ms": 0.5161,
+        "paired_speedup": 0.5456290603268368,
+        "input_fill": 0.9998710200471698
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 18100,
+        "median_ms": [
+          0.08195,
+          0.6676500000000001,
+          0.02015,
+          0.77865
+        ],
+        "p95_total_ms": 1.1119,
+        "paired_speedup": 0.3189647114421511,
+        "input_fill": 0.9998710200471698
+      },
+      {
+        "width": 4,
+        "coherent": 0,
+        "window": 18097,
+        "slots": 18100,
+        "median_ms": [
+          0.07825,
+          0.35065,
+          0.019200000000000002,
+          0.44945
+        ],
+        "p95_total_ms": 0.4885,
+        "paired_speedup": 0.5493011081179378,
+        "input_fill": 0.9998710200471698
+      },
+      {
+        "width": 4,
+        "coherent": 1,
+        "window": 18097,
+        "slots": 18100,
+        "median_ms": [
+          0.09104999999999999,
+          0.6615500000000001,
+          0.0201,
+          0.7838499999999999
+        ],
+        "p95_total_ms": 0.8255,
+        "paired_speedup": 0.3215200180600023,
+        "input_fill": 0.9998710200471698
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "slots": 18104,
+        "median_ms": [
+          0.08405,
+          0.24745,
+          0.01965,
+          0.35585
+        ],
+        "p95_total_ms": 0.4669,
+        "paired_speedup": 0.7010100677247841,
+        "input_fill": 0.9997236551215918
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "slots": 18104,
+        "median_ms": [
+          0.08255,
+          0.45045,
+          0.01935,
+          0.5593999999999999
+        ],
+        "p95_total_ms": 0.617,
+        "paired_speedup": 0.4460421362163685,
+        "input_fill": 0.9997236551215918
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "slots": 18104,
+        "median_ms": [
+          0.07825,
+          0.24515,
+          0.019200000000000002,
+          0.34540000000000004
+        ],
+        "p95_total_ms": 0.3655,
+        "paired_speedup": 0.7238236163404375,
+        "input_fill": 0.9997236551215918
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "slots": 18104,
+        "median_ms": [
+          0.07944999999999999,
+          0.45430000000000004,
+          0.0199,
+          0.5570999999999999
+        ],
+        "p95_total_ms": 0.6513,
+        "paired_speedup": 0.44906973960780094,
+        "input_fill": 0.9997236551215918
+      },
+      {
+        "width": 8,
+        "coherent": 0,
+        "window": 18097,
+        "slots": 18104,
+        "median_ms": [
+          0.0816,
+          0.2475,
+          0.019200000000000002,
+          0.351
+        ],
+        "p95_total_ms": 0.3856,
+        "paired_speedup": 0.7101959135556682,
+        "input_fill": 0.9997236551215918
+      },
+      {
+        "width": 8,
+        "coherent": 1,
+        "window": 18097,
+        "slots": 18104,
+        "median_ms": [
+          0.07865,
+          0.44925000000000004,
+          0.019700000000000002,
+          0.5469
+        ],
+        "p95_total_ms": 0.6752,
+        "paired_speedup": 0.4512937861270502,
+        "input_fill": 0.9997236551215918
+      }
+    ],
+    "lights": 1
+  }
+}
