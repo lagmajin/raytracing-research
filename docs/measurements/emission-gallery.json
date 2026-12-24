@@ -1,0 +1,673 @@
+{
+  "settings": {
+    "spp": 256,
+    "seed": 4242,
+    "seeds": [
+      4242,
+      4243,
+      4244,
+      4245,
+      4246,
+      4247,
+      4248,
+      4249
+    ],
+    "accumulate": 8,
+    "depth": 4,
+    "gallery_size": [
+      1920,
+      1440
+    ],
+    "closeup_size": [
+      1024,
+      1024
+    ],
+    "camera": [
+      [
+        0.3,
+        1.4,
+        3.9
+      ],
+      [
+        0.0,
+        1.55,
+        -1.6
+      ],
+      [
+        0.0,
+        1.0,
+        0.0
+      ],
+      45.0
+    ],
+    "wall_roi": [
+      -0.35,
+      1.6,
+      0.35,
+      1.9,
+      -2.4
+    ],
+    "renderer": "W:\\Sim\\raytracing-research\\build-dxr\\Release\\rt_dxr.exe",
+    "cpu": "build\\Release\\rt_render.exe",
+    "constants": {
+      "T0": 2856.0,
+      "dim_p": 0.25,
+      "T_dim": 2019.49696706878,
+      "phi_inc": 806.0,
+      "glass_tau": 0.85,
+      "wire_d": 4.6e-05,
+      "wire_l": 0.58,
+      "fil_d": 0.0022,
+      "fil_l": 0.016,
+      "t8_d": 0.026,
+      "t8_emit_len": 1.16,
+      "t8_lv": 11000.0,
+      "t8_rated": 3350.0,
+      "led_s": 0.6,
+      "led_lv": 2900.0,
+      "led_rated": 3240.0,
+      "neon_d": 0.015,
+      "neon_l": 1.2,
+      "neon_lv": 1000.0,
+      "larrabee": "JOSA 49, 619 (1959) Table II"
+    }
+  },
+  "lamps": {
+    "incandescent": {
+      "name": "白熱灯 2856 K (タングステン フィラメント)",
+      "form": "コイル円柱 D 2.2 mm × 16 mm",
+      "luminance_cd_m2": 2320024.8299921663,
+      "flux_lm": 806.0,
+      "rated_lm": 806.0,
+      "rgb_cd_m2": [
+        4137777.567788906,
+        1955692.6146543843,
+        578070.9640250137
+      ],
+      "xy": [
+        0.4409437889998843,
+        0.4075598604975037
+      ],
+      "width_px": 0.8458256590151707
+    },
+    "incandescent_dim": {
+      "name": "白熱灯 調光 p=0.25 (2019.5 K, タングステン)",
+      "form": "コイル円柱 D 2.2 mm × 16 mm",
+      "luminance_cd_m2": 62939.74745320514,
+      "flux_lm": 21.865902378059737,
+      "rated_lm": null,
+      "rgb_cd_m2": [
+        152627.3258683562,
+        42458.08667927588,
+        1779.9986052431557
+      ],
+      "xy": [
+        0.5192250733974617,
+        0.41658873170774563
+      ],
+      "width_px": 0.8458256590151707
+    },
+    "fluorescent": {
+      "name": "蛍光灯 T8 36 W (4000 K モデル)",
+      "form": "円柱側面 D 26 mm × 1.16 m (+ 口金 20 mm × 2)",
+      "luminance_cd_m2": 11000.0,
+      "flux_lm": 3274.3399561054052,
+      "rated_lm": 3350.0,
+      "rgb_cd_m2": [
+        15465.573970493964,
+        10192.28178349892,
+        5858.888402292891
+      ],
+      "xy": [
+        0.37994604599063597,
+        0.37720234974975597
+      ],
+      "width_px": 8.092646162317477
+    },
+    "led": {
+      "name": "LED パネル 600×600 (450 nm ポンプ)",
+      "form": "平面 600 × 600 mm",
+      "luminance_cd_m2": 2900.0,
+      "flux_lm": 3279.8227303477443,
+      "rated_lm": 3240.0,
+      "rgb_cd_m2": [
+        3182.533050147928,
+        2823.8191427655684,
+        2824.4361800142738
+      ],
+      "xy": [
+        0.3212859134075027,
+        0.329
+      ],
+      "width_px": 206.08047075182176
+    },
+    "neon": {
+      "name": "ネオン管 15 mm × 1.2 m (Ne I 輝線, 色域写像後)",
+      "form": "円柱側面 D 15 mm × 1.2 m",
+      "luminance_cd_m2": 1000.0,
+      "flux_lm": 177.65287921960842,
+      "rated_lm": null,
+      "rgb_cd_m2": [
+        4660.6836797613305,
+        0.0,
+        127.53246170982483
+      ],
+      "xy": [
+        0.6162624893716606,
+        0.3168356426217772
+      ],
+      "width_px": 4.163507485341439
+    }
+  },
+  "tungsten_extra": {
+    "Yw": 8543085.20906254,
+    "Ywd": 231764.5994898357,
+    "L_coil": 2320024.8299921663,
+    "L_coil_dim": 62939.74745320514,
+    "wire_area": 8.381769199777566e-05,
+    "wire_area_need": 3.533064006266216e-05,
+    "fill": 0.3194912504871156,
+    "T8_LV_req": 11254.176565047466,
+    "LED_LV_req": 2864.7889756541163,
+    "neon_lm_per_m": 148.04406601634034
+  },
+  "renders": {
+    "gallery_incandescent": {
+      "file": "gallery_incandescent.png",
+      "size": [
+        1920,
+        1440
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 0.06476902830938903,
+      "median_luminance": 2.779106074282527,
+      "gpu_dispatch_ms": 3805.9171840000004,
+      "gpu_as_build_ms": 2.4596479999999996,
+      "wall_ms": 9132.342400029302,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 10.490926834557767,
+      "camera": [
+        [
+          0.3,
+          1.4,
+          3.9
+        ],
+        [
+          0.0,
+          1.55,
+          -1.6
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        45.0
+      ]
+    },
+    "gallery_incandescent_dim": {
+      "file": "gallery_incandescent_dim.png",
+      "size": [
+        1920,
+        1440
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 2.387444669356434,
+      "median_luminance": 0.07539441743314673,
+      "gpu_dispatch_ms": 3745.580032,
+      "gpu_as_build_ms": 2.409472,
+      "wall_ms": 8861.69270001119,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 0.28460829226808987,
+      "camera": [
+        [
+          0.3,
+          1.4,
+          3.9
+        ],
+        [
+          0.0,
+          1.55,
+          -1.6
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        45.0
+      ]
+    },
+    "gallery_fluorescent": {
+      "file": "gallery_fluorescent.png",
+      "size": [
+        1920,
+        1440
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 0.018435884737464797,
+      "median_luminance": 9.763567225727439,
+      "gpu_dispatch_ms": 3726.83264,
+      "gpu_as_build_ms": 2.3306240000000003,
+      "wall_ms": 8753.66189982742,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 43.9469513867209,
+      "camera": [
+        [
+          0.3,
+          1.4,
+          3.9
+        ],
+        [
+          0.0,
+          1.55,
+          -1.6
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        45.0
+      ]
+    },
+    "gallery_led": {
+      "file": "gallery_led.png",
+      "size": [
+        1920,
+        1440
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 0.01684537231642272,
+      "median_luminance": 10.685427227067947,
+      "gpu_dispatch_ms": 3727.7542399999998,
+      "gpu_as_build_ms": 2.341888,
+      "wall_ms": 8833.55899999151,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 39.65498253415537,
+      "camera": [
+        [
+          0.3,
+          1.4,
+          3.9
+        ],
+        [
+          0.0,
+          1.55,
+          -1.6
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        45.0
+      ]
+    },
+    "gallery_neon": {
+      "file": "gallery_neon.png",
+      "size": [
+        1920,
+        1440
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 0.4574781458657584,
+      "median_luminance": 0.39346141805169177,
+      "gpu_dispatch_ms": 3665.099776,
+      "gpu_as_build_ms": 2.335744,
+      "wall_ms": 8739.561400085222,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 1.4043029630213761,
+      "camera": [
+        [
+          0.3,
+          1.4,
+          3.9
+        ],
+        [
+          0.0,
+          1.55,
+          -1.6
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        45.0
+      ]
+    },
+    "closeup_incandescent": {
+      "file": "closeup_incandescent.png",
+      "size": [
+        1024,
+        1024
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 0.030924971655518375,
+      "median_luminance": 5.820538883756101,
+      "gpu_dispatch_ms": 1393.52576,
+      "gpu_as_build_ms": 2.470912,
+      "wall_ms": 5868.451000016648,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 273.9655232461702,
+      "camera": [
+        [
+          -0.15,
+          1.8,
+          -0.02
+        ],
+        [
+          -0.45,
+          2.13,
+          -0.5
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        40.0
+      ]
+    },
+    "closeup_fluorescent": {
+      "file": "closeup_fluorescent.png",
+      "size": [
+        1024,
+        1024
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 0.0036273819834993443,
+      "median_luminance": 49.622565480780594,
+      "gpu_dispatch_ms": 1413.6371200000003,
+      "gpu_as_build_ms": 2.3091200000000005,
+      "wall_ms": 5869.758999964688,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 224.9496937323347,
+      "camera": [
+        [
+          -0.2,
+          2.15,
+          0.1
+        ],
+        [
+          -1.3,
+          2.66,
+          -1.3
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        42.0
+      ]
+    },
+    "closeup_led": {
+      "file": "closeup_led.png",
+      "size": [
+        1024,
+        1024
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 0.015382808261579756,
+      "median_luminance": 11.701374478518963,
+      "gpu_dispatch_ms": 1268.714496,
+      "gpu_as_build_ms": 2.317312,
+      "wall_ms": 5910.844700119924,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 451.27455155674505,
+      "camera": [
+        [
+          1.05,
+          1.75,
+          0.25
+        ],
+        [
+          1.1,
+          2.79,
+          -0.9
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        45.0
+      ]
+    },
+    "closeup_neon": {
+      "file": "closeup_neon.png",
+      "size": [
+        1024,
+        1024
+      ],
+      "spp": 256,
+      "seeds": [
+        4242,
+        4243,
+        4244,
+        4245,
+        4246,
+        4247,
+        4248,
+        4249
+      ],
+      "spp_total": 2048,
+      "depth": 4,
+      "exposure": 0.13410213010351898,
+      "median_luminance": 1.34226055813618,
+      "gpu_dispatch_ms": 1412.8609279999998,
+      "gpu_as_build_ms": 2.4483840000000003,
+      "wall_ms": 5970.899300009478,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 15.340654452860342,
+      "camera": [
+        [
+          0.45,
+          1.4,
+          -0.95
+        ],
+        [
+          0.0,
+          1.35,
+          -2.36
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        40.0
+      ]
+    }
+  },
+  "checks": {
+    "incandescent_wall_xy_diff": 3.1003777323235227e-09,
+    "incandescent_dim_wall_xy_diff": 4.294586686270918e-09,
+    "fluorescent_wall_xy_diff": 8.762822023555827e-09,
+    "led_wall_xy_diff": 9.754648366833152e-09,
+    "neon_wall_xy_diff": 1.0342729450663057e-09,
+    "dim_Y_ratio_pred": 0.02712891113903193,
+    "dim_Y_ratio_measured": 0.027129018199401975,
+    "incandescent_emitter_coverage": 0.664063747742018,
+    "incandescent_dim_emitter_coverage": 0.6640632989171199,
+    "fluorescent_emitter_pixel_rel_diff": 1.7874730959789951e-06,
+    "led_emitter_pixel_rel_diff": 2.963149376126591e-06,
+    "neon_emitter_pixel_rel_diff": 2.224151400297904e-06,
+    "cpu_gpu_incandescent_relative_rmse": 4.029938103434321e-06,
+    "cpu_gpu_incandescent_mean_relative": 1.2311590601214543e-05,
+    "cpu_gpu_neon_relative_rmse": 2.4345991730295286e-06,
+    "cpu_gpu_neon_mean_relative": 4.386872914279959e-06
+  },
+  "emitter_pixels": {
+    "incandescent": {
+      "max_rgb": [
+        2747751.21875,
+        1298703.15625,
+        383875.94921875
+      ],
+      "rel_diff": 0.33593625225798196,
+      "coverage": 0.664063747742018,
+      "box": [
+        692,
+        697,
+        406,
+        411
+      ]
+    },
+    "incandescent_dim": {
+      "max_rgb": [
+        101354.2861328125,
+        28194.81884765625,
+        1182.0324096679688
+      ],
+      "rel_diff": 0.3359367010828801,
+      "coverage": 0.6640632989171199,
+      "box": [
+        692,
+        697,
+        406,
+        411
+      ]
+    },
+    "fluorescent": {
+      "max_rgb": [
+        15465.55078125,
+        10192.26953125,
+        5858.8779296875
+      ],
+      "rel_diff": 1.7874730959789951e-06,
+      "box": [
+        384,
+        389,
+        231,
+        236
+      ]
+    },
+    "led": {
+      "max_rgb": [
+        3182.54248046875,
+        2823.81396484375,
+        2824.437255859375
+      ],
+      "rel_diff": 2.963149376126591e-06,
+      "box": [
+        1471,
+        1476,
+        107,
+        112
+      ]
+    },
+    "neon": {
+      "max_rgb": [
+        4660.6796875,
+        0.0,
+        127.53274536132812
+      ],
+      "rel_diff": 2.224151400297904e-06,
+      "box": [
+        973,
+        978,
+        799,
+        804
+      ]
+    }
+  }
+}

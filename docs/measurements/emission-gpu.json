@@ -1,0 +1,342 @@
+{
+  "settings": {
+    "spp": 256,
+    "seed": 4242,
+    "depth": 4,
+    "room_size": [
+      1024,
+      1024
+    ],
+    "neon_size": [
+      1920,
+      1080
+    ],
+    "kT_ne": 0.2,
+    "renderer": "W:\\Sim\\raytracing-research\\build-dxr\\Release\\rt_dxr.exe",
+    "cpu": "build\\Release\\rt_render.exe"
+  },
+  "light_models": {
+    "incandescent": {
+      "name": "白熱灯 2856 K 黒体 (ε=1)",
+      "luminance_cd_m2": 19784364.21673331,
+      "xy": [
+        0.4463857621146253,
+        0.40848859381698593
+      ],
+      "xy_mapped": [
+        0.4463857621146253,
+        0.40848859381698605
+      ],
+      "rgb_cd_m2": [
+        36144131.32373681,
+        16455744.985043673,
+        4597744.353827964
+      ],
+      "rgb_raw_cd_m2": [
+        36144131.32373681,
+        16455744.985043673,
+        4597744.353827964
+      ],
+      "white_added": 0.0,
+      "scale": 1.0
+    },
+    "incandescent_dim": {
+      "name": "白熱灯 2856 K 調光 p=0.25 (2019.5 K)",
+      "luminance_cd_m2": 524317.1783446297,
+      "xy": [
+        0.5221589088363648,
+        0.4159430500670236
+      ],
+      "xy_mapped": [
+        0.5221589088363648,
+        0.4159430500670236
+      ],
+      "rgb_cd_m2": [
+        1288103.68777786,
+        349014.8609377132,
+        12174.519866170876
+      ],
+      "rgb_raw_cd_m2": [
+        1288103.68777786,
+        349014.8609377132,
+        12174.519866170876
+      ],
+      "white_added": 0.0,
+      "scale": 1.0
+    },
+    "fluorescent": {
+      "name": "蛍光灯モデル (4000 K 相当)",
+      "luminance_cd_m2": 11000.0,
+      "xy": [
+        0.37994604599063597,
+        0.37720234974975597
+      ],
+      "xy_mapped": [
+        0.379946045990636,
+        0.377202349749756
+      ],
+      "rgb_cd_m2": [
+        15465.573970493964,
+        10192.28178349892,
+        5858.888402292891
+      ],
+      "rgb_raw_cd_m2": [
+        15465.573970493964,
+        10192.28178349892,
+        5858.888402292891
+      ],
+      "white_added": 0.0,
+      "scale": 4.346757578069976e-05
+    },
+    "led": {
+      "name": "白色 LED (450 nm ポンプ)",
+      "luminance_cd_m2": 2900.0,
+      "xy": [
+        0.3212859134075027,
+        0.329
+      ],
+      "xy_mapped": [
+        0.3212859134075027,
+        0.329
+      ],
+      "rgb_cd_m2": [
+        3182.533050147928,
+        2823.8191427655684,
+        2824.4361800142738
+      ],
+      "rgb_raw_cd_m2": [
+        3182.533050147928,
+        2823.8191427655684,
+        2824.4361800142738
+      ],
+      "white_added": 0.0,
+      "scale": 0.08580915078419385
+    },
+    "neon": {
+      "name": "ネオン管 (Ne I 輝線, kT_exc = 0.2 eV)",
+      "luminance_cd_m2": 999.9999999999999,
+      "xy": [
+        0.6859408561731318,
+        0.31404393414143494
+      ],
+      "xy_mapped": [
+        0.6162624893716606,
+        0.3168356426217772
+      ],
+      "rgb_cd_m2": [
+        4660.6836797613305,
+        0.0,
+        127.53246170982483
+      ],
+      "rgb_raw_cd_m2": [
+        5540.957268162342,
+        -240.4881752872348,
+        -82.28778660908019
+      ],
+      "white_added": 240.4881752872348,
+      "scale": 6.677369649929605e+34
+    }
+  },
+  "renders": {
+    "room_incandescent": {
+      "file": "room_incandescent.png",
+      "size": [
+        1024,
+        1024
+      ],
+      "spp": 256,
+      "seed": 4242,
+      "depth": 4,
+      "exposure": 3.648443697587786e-07,
+      "median_luminance": 493361.04629765626,
+      "gpu_dispatch_ms": 188.420096,
+      "gpu_as_build_ms": 0.126976,
+      "wall_ms": 757.4130000430159,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 750746.2823217375,
+      "camera": [
+        [
+          0.0,
+          1.0,
+          4.3
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        32.0
+      ]
+    },
+    "room_incandescent_dim": {
+      "file": "room_incandescent_dim.png",
+      "size": [
+        1024,
+        1024
+      ],
+      "spp": 256,
+      "seed": 4242,
+      "depth": 4,
+      "exposure": 1.3766828030140744e-05,
+      "median_luminance": 13074.907277545166,
+      "gpu_dispatch_ms": 170.855424,
+      "gpu_as_build_ms": 0.116736,
+      "wall_ms": 691.7907000170089,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 19896.04613452034,
+      "camera": [
+        [
+          0.0,
+          1.0,
+          4.3
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        32.0
+      ]
+    },
+    "room_fluorescent": {
+      "file": "room_fluorescent.png",
+      "size": [
+        1024,
+        1024
+      ],
+      "spp": 256,
+      "seed": 4242,
+      "depth": 4,
+      "exposure": 0.0006562031645491254,
+      "median_luminance": 274.30529098968503,
+      "gpu_dispatch_ms": 174.897152,
+      "gpu_as_build_ms": 0.11264,
+      "wall_ms": 707.4508999940008,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 417.4094750217701,
+      "camera": [
+        [
+          0.0,
+          1.0,
+          4.3
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        32.0
+      ]
+    },
+    "room_led": {
+      "file": "room_led.png",
+      "size": [
+        1024,
+        1024
+      ],
+      "spp": 256,
+      "seed": 4242,
+      "depth": 4,
+      "exposure": 0.00248905429675592,
+      "median_luminance": 72.31662251586914,
+      "gpu_dispatch_ms": 174.144512,
+      "gpu_as_build_ms": 0.11264,
+      "wall_ms": 693.9344000420533,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 110.04400305375782,
+      "camera": [
+        [
+          0.0,
+          1.0,
+          4.3
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        32.0
+      ]
+    },
+    "neon_room": {
+      "file": "neon_room.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "spp": 256,
+      "seed": 4242,
+      "depth": 4,
+      "exposure": 0.013317412945410927,
+      "median_luminance": 3.7544829618901017,
+      "gpu_dispatch_ms": 392.18688,
+      "gpu_as_build_ms": 0.222208,
+      "wall_ms": 964.4829999888316,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "mean_luminance": 20.41582875902032,
+      "camera": [
+        [
+          0.85,
+          1.3,
+          2.7
+        ],
+        [
+          -0.1,
+          1.1,
+          -1.7
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        42.0
+      ]
+    }
+  },
+  "checks": {
+    "room_incandescent_xy_diff": 2.5374371492858927e-09,
+    "room_incandescent_dim_xy_diff": 1.2081566858057613e-09,
+    "room_fluorescent_xy_diff": 8.547028973460158e-09,
+    "room_led_xy_diff": 9.987337457051382e-09,
+    "dim_Y_ratio_pred": 0.02650159351095904,
+    "dim_Y_ratio_measured": 0.02650169630041736,
+    "neon_wall_xy_diff": 1.0717110532354468e-09,
+    "neon_wall_rgb_ratio_expected": [
+      1.0,
+      0.0,
+      0.027363466493901954
+    ],
+    "neon_wall_rgb_ratio_measured": [
+      1.0,
+      0.0,
+      0.02736346732811367
+    ],
+    "neon_roi_pixels": [
+      465,
+      93
+    ],
+    "cpu_gpu_relative_rmse": 1.9901193168526462e-06,
+    "cpu_gpu_mean_relative": 8.252336969310473e-07
+  }
+}
