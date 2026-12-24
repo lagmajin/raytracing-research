@@ -114,9 +114,9 @@ RTX 4070 Ti、65536レイ/dispatch、64反復、9試行の中央値。
 
 ## 範囲と次の検証
 
-これは既存レンダラーから独立した API・ベイク・走査プローブで、RTX 4070 Ti と driver 621.47 の1構成で、単一三角形から256三角形共有まで固定レイ配置のマスク照合と GPU timestamp を記録した。通常レンダーには統合していない。AnyHit との比較は合成 cutout・固定 ray 配置で実施したが、CPU ベイク・転送、実シーンでの速度向上は未確認。
+独立した API・ベイク・走査プローブに加え、Agility rendererへ `--omm-demo`、`--alpha-cutout`、`--omm-alpha` の明示 opt-in 経路を結線した。RTX 4070 Ti と driver 621.47 の1構成でマスク照合とGPU timestampを記録したが、renderer経路は合成2×2 alpha textureと各三角形共通のbarycentric UVだけである。通常経路は既定のまま残し、実材質・任意UVへ自動適用しない。AnyHit比較は合成cutout・固定ray配置で、CPUベイク・転送を含む全費用や実シーンの速度向上は未確認。
 
-現状は level 0〜5、mip 0、固定サイズの合成アルファ画像と限られた UV 変換に限定する。次はベイク・転送を含む総費用、異なる画像・UV・材質での共有条件、ミップ選択と更新を検証する。GPU補間の閾値近傍には機器依存の差があり、5e-3 の余裕は今回の構成で照合した値である。
+独立probeはlevel 0〜5、mip 0、合成画像と限られたUV変換、renderer結線はlevel 1の2×2 textureに限定する。次はmaterial/mesh UVの入力、異なる画像でのOMM共有条件、mip選択・更新、CPUベイクと転送込みの総費用を検証する。GPU補間の閾値近傍には機器依存の差があり、5e-3の余裕は今回の構成で照合した値である。
 
 ## DXR renderer への traversal 結線デモ
 
@@ -135,6 +135,22 @@ build-agility/rt_dxr_agility.exe scenes/cornell.rt build-agility/omm-demo.pfm 1 
 RTX 4070 Ti / driver 621.47 で成功し、JSON は backend `DXR 1.2 OMM demo`、OMM array resource width 640 bytes を報告した。64×64 Cornell、1 spp、seed 17、depth 4で、通常経路に対し 2,560 pixels が1e-6を超えて変化した。相対RMSE 0.7302はマスク適用による意図した差で、参照画質誤差ではない。GPU dispatch / AS build 時刻は単発診断値なので比較しない。標準 `rt_dxr` での指定はAgility build限定エラーになった。
 
 [renderer結線の実行条件と出力統計](measurements/omm-runtime-demo.json)
+
+### 2×2 alpha texture による cutout parity
+
+`--alpha-cutout` は OMM を使わず、通常の非opaque triangle candidateを同じ2×2 R32_FLOAT textureで判定する比較経路。`--omm-alpha` は同じGPU alpha判定を保守的にベイクした level 1 OC1 4-state OMMへリンクする。不透明/透明と確定したセルはmicromapで処理し、unknownセルだけRayQuery candidateとして同じ線形clamp textureをsampleしてthreshold 0.35でcommitする。各三角形のUVは重心座標の (w1,w2) に固定した。
+
+RTX 4070 Ti / driver 621.47、64×64 Cornell、1 spp、seed 17、depth 4で両renderer経路を描画した。PFMは全成分で一致（最大絶対差0、RMSE 0、relative L2 0）。独立OMM probeは同じalpha入力をCPU判定へ照合し、256 rayで非OMM候補256・all-unknown OMM候補256・ベイク済みOMM候補128、全方式186 hit、不一致0だった。したがってこの固定プローブでは候補通知を128/256 (50%) 減らしつつmaskを保った。renderer全体の時間短縮や他UVへの一般化は示さない。
+
+```powershell
+build-agility/rt_dxr_agility.exe scenes/cornell.rt build-agility/alpha-base.pfm 1 17 4 --no-stats --alpha-cutout
+build-agility/rt_dxr_agility.exe scenes/cornell.rt build-agility/alpha-omm.pfm 1 17 4 --no-stats --omm-alpha
+build-agility/rt_omm_probe.exe --texture-no-omm
+build-agility/rt_omm_probe.exe --texture-baseline
+build-agility/rt_omm_probe.exe --texture
+```
+
+[renderer parityとprobe候補数](measurements/omm-alpha-renderer.json)。統合範囲は合成2×2 texture、固定threshold、全quad三角形で共有するbarycentric UVに限る。面光源にもcutoutを適用するため、任意scene向けのmaterial/UV機能としてはまだ扱わない。GPU dispatch値は一回計測の診断値で、方式間の性能比較に使っていない。
 
 D3D12の入力配置、bit順序、RayQueryフラグは [DirectX Raytracing Functional Spec: OMM](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromaps) を参照。個人ノートの一般化した説明: [OMM初期プローブ](https://github.com/lagmajin/rendering-notes/blob/main/shading/opacity-micromap-first-probe.md)。
 

@@ -244,14 +244,27 @@ if(WIN32)
           add_dependencies(rt_dxr_agility dxr_shader dxr_cluster_shader dxr_ser_shader dxr_volume)
           if(RT_OMM_DXC_DIR AND EXISTS "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe")
             set(OMM_RENDER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_omm.dxil")
+            set(ALPHA_RENDER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_alpha.dxil")
+            set(OMM_ALPHA_RENDER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_omm_alpha.dxil")
             add_custom_command(OUTPUT "${OMM_RENDER_SHADER}"
               COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_OMM=1
                 -Fo "${OMM_RENDER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
               DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h
                 include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
-            add_custom_target(dxr_omm_shader DEPENDS "${OMM_RENDER_SHADER}")
+            add_custom_command(OUTPUT "${ALPHA_RENDER_SHADER}"
+              COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_ALPHA_CUTOUT=1
+                -Fo "${ALPHA_RENDER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+              DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h
+                include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+            add_custom_command(OUTPUT "${OMM_ALPHA_RENDER_SHADER}"
+              COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_OMM=1 -D RT_ALPHA_CUTOUT=1
+                -Fo "${OMM_ALPHA_RENDER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+              DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h
+                include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+            add_custom_target(dxr_omm_shader DEPENDS "${OMM_RENDER_SHADER}" "${ALPHA_RENDER_SHADER}" "${OMM_ALPHA_RENDER_SHADER}")
             add_dependencies(rt_dxr_agility dxr_omm_shader)
-            target_compile_definitions(rt_dxr_agility PRIVATE RT_OMM_DXR=1 RT_OMM_SHADER_PATH="${OMM_RENDER_SHADER}")
+            target_compile_definitions(rt_dxr_agility PRIVATE RT_OMM_DXR=1 RT_OMM_SHADER_PATH="${OMM_RENDER_SHADER}"
+              RT_ALPHA_SHADER_PATH="${ALPHA_RENDER_SHADER}" RT_OMM_ALPHA_SHADER_PATH="${OMM_ALPHA_RENDER_SHADER}")
           endif()
           rt_deploy_agility(rt_dxr_agility)
         else()

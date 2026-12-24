@@ -10,7 +10,7 @@ StructuredBuffer<Material> materials : register(t1);
 StructuredBuffer<Quad> quads : register(t2);
 StructuredBuffer<Sphere> spheres : register(t3);
 StructuredBuffer<uint> lights : register(t4);
-#ifdef RT_CHECKER
+#if defined(RT_CHECKER) || defined(RT_ALPHA_CUTOUT)
 Texture2D<float> checkerTexture : register(t6);
 SamplerState checkerSampler : register(s0);
 #endif
@@ -86,6 +86,8 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     ray.Origin=o; ray.Direction=d; ray.TMin=lo; ray.TMax=hi;
 #ifdef RT_OMM
     RayQuery<RAY_FLAG_NONE, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> q;
+#elif defined(RT_ALPHA_CUTOUT)
+    RayQuery<RAY_FLAG_NONE> q;
 #elif defined(RT_CLUSTERED)
     // Preview DXC does not yet declare the HLSL constant from the specification.
     RayQuery<RAY_FLAG_FORCE_OPAQUE, 0x2> q;
@@ -94,6 +96,13 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
 #endif
     q.TraceRayInline(world, shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE, 0xff, ray);
     while(q.Proceed()) {
+#ifdef RT_ALPHA_CUTOUT
+        if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
+            float2 uv=q.CandidateTriangleBarycentrics();
+            float alpha=checkerTexture.SampleLevel(checkerSampler,uv,0);
+            if(alpha>=.35) q.CommitNonOpaqueTriangleHit();
+        }
+#endif
         if(q.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
             uint i=q.CandidatePrimitiveIndex();
             float limit=q.CommittedStatus()==COMMITTED_NOTHING ? hi : q.CommittedRayT();

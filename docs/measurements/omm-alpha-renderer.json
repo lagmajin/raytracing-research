@@ -1,0 +1,129 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti",
+  "driver": "621.47",
+  "alpha_texture": {
+    "format": "R32_FLOAT",
+    "size": [
+      2,
+      2
+    ],
+    "row_major_values": [
+      1.0,
+      0.0,
+      0.25,
+      0.85
+    ],
+    "filter": "linear mip 0",
+    "address": "clamp",
+    "cutoff": 0.35,
+    "bake": "level-1 OC1 4-state; 5e-3 conservative margin"
+  },
+  "renderer_cases": {
+    "alpha-baseline-verified": {
+      "scene": "scenes/cornell.rt",
+      "resolution": [
+        64,
+        64
+      ],
+      "spp": 1,
+      "seed": 17,
+      "max_depth": 4,
+      "flags": [
+        "--no-stats",
+        "--alpha-cutout"
+      ],
+      "backend": "DXR alpha-cutout baseline",
+      "alpha_cutout_mode": "texture",
+      "omm_array_resource_width_bytes": 0,
+      "pfm_nonzero_components": 8412,
+      "pfm_sum": 3233.02734375,
+      "gpu_dispatch_ms_single_run": 0.032288,
+      "gpu_as_build_ms_single_run": 0.186368
+    },
+    "alpha-omm-verified": {
+      "scene": "scenes/cornell.rt",
+      "resolution": [
+        64,
+        64
+      ],
+      "spp": 1,
+      "seed": 17,
+      "max_depth": 4,
+      "flags": [
+        "--no-stats",
+        "--omm-alpha"
+      ],
+      "backend": "DXR 1.2 OMM alpha cutout",
+      "alpha_cutout_mode": "omm",
+      "omm_array_resource_width_bytes": 640,
+      "pfm_nonzero_components": 8412,
+      "pfm_sum": 3233.02734375,
+      "gpu_dispatch_ms_single_run": 0.03072,
+      "gpu_as_build_ms_single_run": 0.18944
+    }
+  },
+  "renderer_parity": {
+    "max_abs_component_error": 0.0,
+    "rms_component_error": 0.0,
+    "differing_pixels_abs_gt_1e-6": 0,
+    "relative_l2_error": 0.0
+  },
+  "independent_probe": {
+    "--texture-no-omm": {
+      "omm_supported": 1,
+      "array_bytes": 0,
+      "blas_bytes": 2560,
+      "alpha_pattern": "mixed",
+      "subdivision": 1,
+      "tiles": 1,
+      "triangles": 1,
+      "states": 4,
+      "packed": 165,
+      "input_bytes": 1,
+      "rays": 256,
+      "hits": 186,
+      "candidates": 256,
+      "cpu_mask": "independent",
+      "cpu_near_cutoff": 0,
+      "verify": "ok"
+    },
+    "--texture-baseline": {
+      "omm_supported": 1,
+      "array_bytes": 640,
+      "blas_bytes": 3328,
+      "alpha_pattern": "mixed",
+      "subdivision": 1,
+      "tiles": 1,
+      "triangles": 1,
+      "states": 4,
+      "packed": 170,
+      "input_bytes": 1,
+      "rays": 256,
+      "hits": 186,
+      "candidates": 256,
+      "cpu_mask": "independent",
+      "cpu_near_cutoff": 0,
+      "verify": "ok"
+    },
+    "--texture": {
+      "omm_supported": 1,
+      "array_bytes": 640,
+      "blas_bytes": 3328,
+      "alpha_pattern": "mixed",
+      "subdivision": 1,
+      "tiles": 1,
+      "triangles": 1,
+      "states": 4,
+      "packed": 165,
+      "input_bytes": 1,
+      "rays": 256,
+      "hits": 186,
+      "candidates": 128,
+      "cpu_mask": "independent",
+      "cpu_near_cutoff": 0,
+      "verify": "ok"
+    }
+  },
+  "timings_note": "renderer timings are one-shot diagnostics and are not a performance comparison",
+  "scope": "all quad triangles share barycentric UV and one alpha texture; synthetic test only, no arbitrary mesh UV/material plumbing"
+}

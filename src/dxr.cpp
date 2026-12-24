@@ -9,6 +9,7 @@
 #include "emitter_cv.hpp"
 #include "sample_budget.hpp"
 #include <chrono>
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -213,7 +214,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -222,9 +223,11 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     (void)clustered; (void)raygen;
 #endif
 #ifdef RT_OMM_DXR
-    if(omm) path=RT_OMM_SHADER_PATH;
+    if(ommAlpha) path=RT_OMM_ALPHA_SHADER_PATH;
+    else if(alphaCutout) path=RT_ALPHA_SHADER_PATH;
+    else if(omm) path=RT_OMM_SHADER_PATH;
 #else
-    (void)omm;
+    (void)omm; (void)alphaCutout; (void)ommAlpha;
 #endif
     std::string file=filter?RT_FILTER_PATH:path;
     if(spatial) file+=temporalEntry ? ".spatial.temporal" : merge ? ".spatial.merge" : ".spatial.nostats";
@@ -244,6 +247,68 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(!f) throw std::runtime_error("Cannot read shader");
     return bytes;
 }
+static constexpr std::array<float,4> ommAlphaValues={1.f,0.f,.25f,.85f};
+static float sampleOmmAlpha(float u,float v) {
+    const float x=std::clamp(2*u-.5f,0.f,1.f), y=std::clamp(2*v-.5f,0.f,1.f);
+    return (1-y)*((1-x)*ommAlphaValues[0]+x*ommAlphaValues[1])+
+           y*((1-x)*ommAlphaValues[2]+x*ommAlphaValues[3]);
+}
+static uint8_t bakeOmmAlphaLevel1() {
+    const std::array<std::array<float,4>,4> boxes={{{{0,.5f,0,.5f}},{{0,.5f,0,.5f}},
+                                                      {{.5f,1,0,.5f}},{{0,.5f,.5f,1}}}};
+    uint8_t packed=0;
+    for(size_t i=0;i<boxes.size();++i) {
+        const auto& b=boxes[i]; float lo=1,hi=0;
+        for(float u:{b[0],b[1],std::clamp(.25f,b[0],b[1]),std::clamp(.75f,b[0],b[1])})
+            for(float v:{b[2],b[3],std::clamp(.25f,b[2],b[3]),std::clamp(.75f,b[2],b[3])}) {
+                const float a=sampleOmmAlpha(u,v); lo=std::min(lo,a); hi=std::max(hi,a);
+            }
+        const unsigned state=lo>=.355f ? 1u : hi<.345f ? 0u : 2u;
+        packed|=uint8_t(state<<(2*i));
+    }
+    return packed;
+}
+struct OmmAlphaTexture {
+    ComPtr<ID3D12Resource> texture;
+    ComPtr<ID3D12DescriptorHeap> heap;
+    explicit OmmAlphaTexture(Device& d) {
+        D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT;
+        hp.CreationNodeMask=hp.VisibleNodeMask=1;
+        D3D12_RESOURCE_DESC td{}; td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        td.Width=td.Height=2; td.DepthOrArraySize=1; td.MipLevels=1;
+        td.Format=DXGI_FORMAT_R32_FLOAT; td.SampleDesc.Count=1;
+        check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,D3D12_RESOURCE_STATE_COPY_DEST,
+              nullptr,IID_PPV_ARGS(&texture)),"Create OMM alpha texture");
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{}; UINT rows=0; UINT64 rowBytes=0,total=0;
+        d.device->GetCopyableFootprints(&td,0,1,0,&fp,&rows,&rowBytes,&total);
+        auto upload=d.buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        void* mapped=nullptr; D3D12_RANGE empty{0,0};
+        check(upload->Map(0,&empty,&mapped),"Map OMM alpha upload");
+        for(UINT y=0;y<2;++y)
+            std::memcpy(static_cast<char*>(mapped)+fp.Offset+y*fp.Footprint.RowPitch,
+                        ommAlphaValues.data()+2*y,2*sizeof(float));
+        upload->Unmap(0,nullptr);
+        D3D12_TEXTURE_COPY_LOCATION dst{},src{};
+        dst.pResource=texture.Get(); dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        src.pResource=upload.Get(); src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; src.PlacedFootprint=fp;
+        d.list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
+        D3D12_RESOURCE_BARRIER b{}; b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition.pResource=texture.Get(); b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST; b.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        d.list->ResourceBarrier(1,&b);
+        D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors=1;
+        hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        check(d.device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)),"Create OMM alpha heap");
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{}; srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.Format=DXGI_FORMAT_R32_FLOAT; srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D; srv.Texture2D.MipLevels=1;
+        d.device->CreateShaderResourceView(texture.Get(),&srv,heap->GetCPUDescriptorHandleForHeapStart());
+    }
+    void bind(Device& d) {
+        ID3D12DescriptorHeap* heaps[]={heap.Get()}; d.list->SetDescriptorHeaps(1,heaps);
+        d.list->SetComputeRootDescriptorTable(11,heap->GetGPUDescriptorHandleForHeapStart());
+    }
+};
+
 // Upload a linear 256x256 checker and its box-filtered mip chain.
 struct CheckerTexture {
     ComPtr<ID3D12Resource> texture;
@@ -304,7 +369,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo (Agility OMM)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -335,7 +400,7 @@ int main(int argc,char** argv) {
         float budget=0,roulette=0;
         std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardFraction=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false; bool staticNoStats=false,noShadowTraversal=false;
         int checkerMode=0;
-        bool ommDemo=false;
+        bool ommDemo=false,alphaCutout=false,ommAlpha=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
@@ -352,6 +417,14 @@ int main(int argc,char** argv) {
                 ommDemo=true;
 #else
                 throw std::runtime_error("--omm-demo requires the Agility build with the OMM DXC path");
+#endif
+            }
+            else if(arg=="--alpha-cutout" || arg=="--omm-alpha") {
+#ifdef RT_OMM_DXR
+                if(arg=="--alpha-cutout") alphaCutout=true;
+                else ommAlpha=true;
+#else
+                throw std::runtime_error("alpha cutout modes require the Agility build with the OMM DXC path");
 #endif
             }
             else if(arg=="--rr-depth" && i+1<argc) { rr=std::stoi(argv[++i]); if(rr<1) throw std::runtime_error("Invalid RR depth"); }
@@ -479,11 +552,13 @@ int main(int argc,char** argv) {
 #ifdef RT_AGILITY_PREVIEW
         const UUID previewFeatures[] = {D3D12ExperimentalShaderModels, D3D12RaytracingPreview};
         HRESULT enable = D3D12EnableExperimentalFeatures(2, previewFeatures, nullptr, nullptr);
-        if (FAILED(enable) && (requireClusters || ommDemo)) check(enable, "Enable DXR preview");
+        if (FAILED(enable) && (requireClusters || ommDemo || ommAlpha)) check(enable, "Enable DXR preview");
 #else
         if (requireClusters || ptlas) throw std::runtime_error("Use rt_dxr_agility for DXR 2.0");
 #endif
-        Device d(ommDemo);
+        if(int(ommDemo)+int(alphaCutout)+int(ommAlpha)>1)
+            throw std::runtime_error("Choose only one OMM or alpha-cutout mode");
+        Device d(ommDemo || ommAlpha);
         bool clustered=false;
 #ifdef RT_AGILITY_PREVIEW
         if (requireClusters || preferClusters) {
@@ -497,11 +572,11 @@ int main(int argc,char** argv) {
 #else
         if (preferClusters) std::cerr << "DXR 2.0 unavailable; using traditional BLAS/TLAS\n";
 #endif
-        if(ommDemo && (checkerMode || risCandidates || spatialRis || temporalRis || scene.medium.enabled || raygen ||
+        if((ommDemo || alphaCutout || ommAlpha) && (checkerMode || risCandidates || spatialRis || temporalRis || scene.medium.enabled || raygen ||
            clustered || requestFast || staticNoStats || noShadowTraversal || formula || probe || sampleLanes!=1 || move ||
            ptlas || !sequence.empty() || !trajectory.empty() || mode || recursive || bound || budget || roulette ||
            emitterCV || guardCV || deviceLights || pathMode!="off" || eager))
-            throw std::runtime_error("--omm-demo currently supports ordinary static inline surface rendering only");
+            throw std::runtime_error("alpha cutout demos currently support ordinary static inline surface rendering only");
         const auto& med=scene.medium;
         ComPtr<ID3D12Resource> gridBuf;
         if(med.enabled || !grid.empty() || flat || autoGrid || viewGrid) {
@@ -567,7 +642,7 @@ int main(int argc,char** argv) {
                                  float(p.p.x+p.radius),float(p.p.y+p.radius),float(p.p.z+p.radius)});
             }
         }
-        if(ommDemo && quads.empty()) throw std::runtime_error("--omm-demo needs at least one quad or triangle");
+        if((ommDemo || ommAlpha) && quads.empty()) throw std::runtime_error("OMM modes need at least one quad or triangle");
 #ifdef RT_AGILITY_PREVIEW
         if (clustered && quads.empty()) {
             if (requireClusters || ptlas) throw std::runtime_error("DXR 2.0 clustering requires at least one triangle or quad");
@@ -826,13 +901,15 @@ int main(int argc,char** argv) {
         uint64_t ommArrayBytes=0;
 #ifdef RT_OMM_DXR
         ComPtr<ID3D12Resource> ommArray;
-        if(ommDemo) {
+        if(ommDemo || ommAlpha) {
             std::vector<uint8_t> packed(128,0);
-            packed[0]=0x05; // level 1: vertex 0 and vertex 1 microtriangles opaque
+            const auto format=ommAlpha ? D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_4_STATE :
+                                         D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
+            packed[0]=ommAlpha ? bakeOmmAlphaLevel1() : 0x05;
             D3D12_RAYTRACING_OPACITY_MICROMAP_DESC ommDesc{};
             ommDesc.ByteOffset=0;
             ommDesc.SubdivisionLevel=1;
-            ommDesc.Format=D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
+            ommDesc.Format=format;
             D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY histogram{};
             histogram.Count=1;
             histogram.SubdivisionLevel=ommDesc.SubdivisionLevel;
@@ -868,7 +945,8 @@ int main(int argc,char** argv) {
             g.Triangles.VertexCount=UINT(vertices.size()/3);
             g.Triangles.VertexBuffer.StartAddress=vb->GetGPUVirtualAddress(); g.Triangles.VertexBuffer.StrideInBytes=12;
 #ifdef RT_OMM_DXR
-            if(ommDemo) {
+            g.Flags=(alphaCutout || ommAlpha) ? D3D12_RAYTRACING_GEOMETRY_FLAG_NONE : D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
+            if(ommDemo || ommAlpha) {
                 std::vector<uint32_t> indices(vertices.size()/9,0);
                 auto indexBuffer=d.upload(indices);
                 D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC linkage{};
@@ -973,6 +1051,9 @@ int main(int argc,char** argv) {
 
         std::unique_ptr<CheckerTexture> checker;
         if(checkerMode) checker=std::make_unique<CheckerTexture>(d);
+        std::unique_ptr<OmmAlphaTexture> alphaTexture;
+        if(alphaCutout || ommAlpha) alphaTexture=std::make_unique<OmmAlphaTexture>(d);
+        const bool textureBinding=checkerMode || alphaCutout || ommAlpha;
         D3D12_ROOT_PARAMETER root[12]{};
         D3D12_DESCRIPTOR_RANGE checkerRange{}; checkerRange.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
         checkerRange.NumDescriptors=1; checkerRange.BaseShaderRegister=6;
@@ -991,10 +1072,12 @@ int main(int argc,char** argv) {
         root[7].Constants.ShaderRegister=0; root[7].Constants.Num32BitValues=sizeof(Params)/4;
         D3D12_STATIC_SAMPLER_DESC checkerSampler{};
         checkerSampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        checkerSampler.AddressU=checkerSampler.AddressV=checkerSampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        checkerSampler.AddressU=checkerSampler.AddressV=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        checkerSampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        if(alphaCutout || ommAlpha) checkerSampler.AddressU=checkerSampler.AddressV=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         checkerSampler.MaxLOD=D3D12_FLOAT32_MAX; checkerSampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;
-        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=checkerMode ? 12 : temporalRis ? 11 : spatialRis ? 10 : med.enabled ? 9 : 8; rs.pParameters=root;
-        if(checkerMode) { rs.NumStaticSamplers=1; rs.pStaticSamplers=&checkerSampler; }
+        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=textureBinding ? 12 : temporalRis ? 11 : spatialRis ? 10 : med.enabled ? 9 : 8; rs.pParameters=root;
+        if(textureBinding) { rs.NumStaticSamplers=1; rs.pStaticSamplers=&checkerSampler; }
         ComPtr<ID3DBlob> signature,error;
         HRESULT hr=D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&signature,&error);
         if(FAILED(hr) && error) throw std::runtime_error(static_cast<const char*>(error->GetBufferPointer()));
@@ -1053,7 +1136,7 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
-        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0,ommDemo); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0,ommDemo,alphaCutout,ommAlpha); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         ComPtr<ID3D12PipelineState> pipeline;
@@ -1166,6 +1249,7 @@ int main(int argc,char** argv) {
         if(ser) params.control[2]|=16;
         d.list->SetComputeRootSignature(rootSig.Get());
         if(checker) checker->bind(d);
+        else if(alphaTexture) alphaTexture->bind(d);
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
         if(med.enabled) d.list->SetComputeRootShaderResourceView(8,gridBuf->GetGPUVirtualAddress());
@@ -1335,6 +1419,7 @@ int main(int argc,char** argv) {
             check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase) ? referencePSO.Get() : pipeline.Get()),"Reset list");
             d.list->SetComputeRootSignature(rootSig.Get());
             if(checker) checker->bind(d);
+            else if(alphaTexture) alphaTexture->bind(d);
             for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
@@ -1427,7 +1512,7 @@ int main(int argc,char** argv) {
         }
         readback->Unmap(0,nullptr);
         std::ofstream stats(std::string(argv[2])+".json");
-        stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(ommDemo?"DXR 1.2 OMM demo":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
+        stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(ommAlpha?"DXR 1.2 OMM alpha cutout":ommDemo?"DXR 1.2 OMM demo":alphaCutout?"DXR alpha-cutout baseline":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
@@ -1460,7 +1545,7 @@ int main(int argc,char** argv) {
              <<", \"history_accepted\": "<<(temporalRis?counts[0]:0)<<", \"history_rejected\": "<<(temporalRis?counts[1]:0)
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
              <<", \"checker_mode\": \""<<(checkerMode==2 ? "cone" : checkerMode==1 ? "fixed" : "off")<<"\", \"checker_mip_bytes\": "<<(checkerMode ? 349524 : 0)
-             <<", \"omm_demo\": "<<(ommDemo?"true":"false")<<", \"omm_array_resource_width_bytes\": "<<ommArrayBytes
+             <<", \"alpha_cutout_mode\": \""<<(ommAlpha?"omm":alphaCutout?"texture":"off")<<"\", \"omm_demo\": "<<(ommDemo?"true":"false")<<", \"omm_array_resource_width_bytes\": "<<ommArrayBytes
              <<", \"static_no_stats\": "<<(staticNoStats?"true":"false")<<", \"ablate_no_shadow_traversal\": "<<(noShadowTraversal?"true":"false")<<", \"sample_lanes\": "<<sampleLanes<<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs

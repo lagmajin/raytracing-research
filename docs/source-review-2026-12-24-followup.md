@@ -60,3 +60,5 @@
 
 これらの参照元コードと数値は取り込まず、各リポジトリの追跡SHAのみ更新した。
 - `computational-finance-cg` の `42c691c..76a5bac` は MLMC/Neyman の費用込み最適配分を厳密小例で確認し、pilot で分散0と観測された level が配分0になる問題と下限・信頼上限の扱いを記録した。これは稀な深反射の pilot 配分に関係するため一般的な注意だけ個人ノートへ追加する。今回の OMM 実装とは独立し、コード・配分値は移植しない。
+- `nuclear-transport-research` の `e7801ad..8d5e47c` は窓効率・時間・parent-seedを複数実験から統合した。複数条件の合成とばらつきを分ける報告形は参考になるが、中性子輸送の親seed構造とOMMの固定レイ再現は異なり、数値・方法を移植しない。
+- `computational-finance-cg` の `76a5bac..7abd279` は Frechet-Hoeffding copula bound の厳密例を追加した。依存構造の一般教材であり、現在の直接alpha cutout/OMM mask parityには対応しないため実装・数値を移植しない。
