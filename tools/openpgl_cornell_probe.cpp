@@ -3,6 +3,7 @@
 #include <openpgl/cpp/SurfaceSamplingDistribution.h>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace pgl = openpgl::cpp;
@@ -17,9 +18,13 @@ Vec direction(double y,double phi) {
     return {r*std::cos(phi),y,r*std::sin(phi)};
 }
 struct Result { double mean,variance,ms; };
-int main() {
+int main(int argc,char** argv) {
     Scene scene; scene.load("scenes/cornell.rt"); scene.build();
-    const Vec point{0,0,.6};
+    const Vec points[]={{0,0,.6},{-.8,0,-.8},{-.45,0,-.5}};
+    int pointId=argc>1 ? std::atoi(argv[1]) : 0;
+    int trainingSeed=argc>2 ? std::atoi(argv[2]) : 71001;
+    if(pointId<0 || pointId>=3 || trainingSeed<0) return 1;
+    const Vec point=points[pointId];
     Options opt; opt.maxDepth=6;
     auto incident=[&](Vec d,Rng& rng) {
         Stats stats;
@@ -33,7 +38,7 @@ int main() {
     pgl::SampleStorage storage;
     std::vector<pgl::SampleData> samples;
     std::vector<pgl::ZeroValueSampleData> zeros;
-    Rng train(71001);
+    Rng train(trainingSeed);
     auto start=Clock::now();
     for(int i=0;i<32768;++i) {
         Vec d=direction(train.uniform(),2*pi*train.uniform());
