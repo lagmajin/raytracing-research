@@ -15,7 +15,8 @@ void main(uint3 id : SV_DispatchThreadID)
     RayDesc ray;
     float2 rayXY;
     if(Affine==2) {
-        float2 bary=(float2(id.x%16,id.x/16)+float2(.37,.61))/16;
+        uint probe=id.x%256;
+        float2 bary=(float2(probe%16,probe/16)+float2(.37,.61))/16;
         if(bary.x+bary.y>1) bary=1-bary;
         rayXY=float2(-1+2*bary.x+bary.y,-1+2*bary.y);
     } else rayXY=points[id.x];

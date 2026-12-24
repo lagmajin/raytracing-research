@@ -45,6 +45,26 @@ build-agility/rt_omm_probe.exe --texture-baseline
 build-agility/rt_omm_probe.exe --texture
 ~~~
 
+## GPU 走査時間の比較
+
+`--bench` は65536レイを1 dispatchで照会し、ウォームアップ後に64回反復する。256種類のレイ位置を繰り返す。GPU timestamp は各 dispatch 後の UAV barrier を含み、AS構築・CPU転送・読戻しを除く。RTX 4070 Ti、driver 621.47、方式の順序を乱した15試行の中央値。
+
+| 方式 | 候補/256レイ | GPU ms/dispatch |
+|---|---:|---:|
+| 非 OMM | 256 | 0.009424 |
+| 全 unknown OMM | 256 | 0.009792 |
+| ベイク OMM | 128 | 0.008256 |
+
+非 OMM 比で約12.4%短縮。GPU 上で構築も64回反復し、各回の UAV barrier を含めた中央値は非 OMM の BLAS が0.042896 ms、ベイク OMM の配列が0.007904 ms、BLAS が0.044288 ms。合計構築費の試行中央値はそれぞれ0.042896、0.052288 msだった。差0.009392 msを走査1 dispatchの節約0.001168 msで割ると、約9 dispatchで GPU 構築差を回収する試算になる。CPU ベイク・割当・転送・更新は含めていない。
+
+単一三角形、同じ小画像、非常に高いキャッシュ再利用の測定で、実シーンでの速度向上は未確認。構築タイミングも同一入力・出力を再利用した条件である。
+
+~~~powershell
+.venv/Scripts/python.exe tools/bench_omm.py --trials 15 --output docs/measurements/omm-texture-gpu.json
+~~~
+
+[生データ](measurements/omm-texture-gpu.json)
+
 ## 範囲と次の検証
 
 これはAPI接続と透明セルの機能確認で、AnyHitとの速度比較ではない。対象GPU・ドライバー1構成、単一三角形、8レイに限る。既存シーンにはアルファカットアウト経路がないため、通常レンダーの統合はしていない。現状の成果は透明マイクロ三角形を traversal が無視することの機能確認であり、計算節約や性能向上の数値はない。

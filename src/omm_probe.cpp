@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -144,11 +145,14 @@ static ComPtr<IDxcBlob> loadShader() {
 
 int main(int argc, char** argv) {
     try {
-        const bool textureBaseline = argc == 2 && std::string(argv[1]) == "--texture-baseline";
-        const bool noOmm = argc == 2 && std::string(argv[1]) == "--texture-no-omm";
-        const bool texture = textureBaseline || noOmm || (argc == 2 && std::string(argv[1]) == "--texture");
-        const bool affine = argc == 2 && std::string(argv[1]) == "--affine";
-        if (argc > 1 && !affine && !texture) throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm]");
+        const std::string mode=argc>1 ? argv[1] : "";
+        const bool bench=argc==3 && std::string(argv[2])=="--bench";
+        const bool textureBaseline=mode=="--texture-baseline";
+        const bool noOmm=mode=="--texture-no-omm";
+        const bool texture=textureBaseline || noOmm || mode=="--texture";
+        const bool affine=mode=="--affine";
+        if(argc>3 || (argc==3 && (!bench || !texture)) || (argc>1 && !affine && !texture))
+            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm] [--bench]");
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
         ComPtr<ID3D12Device5> device;
@@ -258,6 +262,14 @@ int main(int argc, char** argv) {
         D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO arraySizes{};
         D3D12_RESOURCE_BARRIER barrier{};
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        ComPtr<ID3D12QueryHeap> buildTiming;
+        ComPtr<ID3D12Resource> buildTimestamps;
+        if(bench) {
+            D3D12_QUERY_HEAP_DESC q{}; q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; q.Count=4;
+            check(device->CreateQueryHeap(&q,IID_PPV_ARGS(&buildTiming)),"Create build timestamp heap");
+            buildTimestamps=buffer(device.Get(),32,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        }
+        D3D12_RESOURCE_BARRIER globalUav{}; globalUav.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
         if(!noOmm) {
             raw = buffer(device.Get(), 128, D3D12_HEAP_TYPE_UPLOAD,
                               D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -292,6 +304,17 @@ int main(int argc, char** argv) {
             list->BuildRaytracingAccelerationStructure(&arrayBuild, 0, nullptr);
             barrier.UAV.pResource = ommArray.Get();
             list->ResourceBarrier(1, &barrier);
+            if(bench) {
+                list->EndQuery(buildTiming.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+                for(unsigned i=0;i<64;++i) {
+                    list->BuildRaytracingAccelerationStructure(&arrayBuild,0,nullptr);
+                    list->ResourceBarrier(1,&globalUav);
+                }
+                list->EndQuery(buildTiming.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+            }
+        } else if(bench) {
+            list->EndQuery(buildTiming.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+            list->EndQuery(buildTiming.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
         }
 
         ComPtr<ID3D12Resource> alphaTexture, alphaUpload;
@@ -370,6 +393,15 @@ int main(int argc, char** argv) {
         list->BuildRaytracingAccelerationStructure(&blasBuild, 0, nullptr);
         barrier.UAV.pResource = blas.Get();
         list->ResourceBarrier(1, &barrier);
+        if(bench) {
+            list->EndQuery(buildTiming.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
+            for(unsigned i=0;i<64;++i) {
+                list->BuildRaytracingAccelerationStructure(&blasBuild,0,nullptr);
+                list->ResourceBarrier(1,&globalUav);
+            }
+            list->EndQuery(buildTiming.Get(),D3D12_QUERY_TYPE_TIMESTAMP,3);
+            list->ResolveQueryData(buildTiming.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,4,buildTimestamps.Get(),0);
+        }
 
         auto tlasInput = buffer(device.Get(), sizeof(D3D12_RAYTRACING_INSTANCE_DESC),
                                 D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -401,9 +433,10 @@ int main(int argc, char** argv) {
         list->ResourceBarrier(1, &barrier);
 
         const UINT rayCount=texture ? 256u : 8u;
-        auto resultBuffer = buffer(device.Get(), sizeof(uint32_t) * rayCount, D3D12_HEAP_TYPE_DEFAULT,
+        const UINT workCount=bench ? 65536u : rayCount;
+        auto resultBuffer = buffer(device.Get(), sizeof(uint32_t) * workCount, D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto readback = buffer(device.Get(), sizeof(uint32_t) * rayCount, D3D12_HEAP_TYPE_READBACK,
+        auto readback = buffer(device.Get(), sizeof(uint32_t) * workCount, D3D12_HEAP_TYPE_READBACK,
             D3D12_RESOURCE_STATE_COPY_DEST);
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -427,7 +460,23 @@ int main(int argc, char** argv) {
         list->SetComputeRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
         list->SetComputeRootUnorderedAccessView(1, resultBuffer->GetGPUVirtualAddress());
         list->SetComputeRoot32BitConstant(2, texture ? 2u : affine ? 1u : 0u, 0);
-        list->Dispatch(rayCount/8, 1, 1);
+        ComPtr<ID3D12QueryHeap> timing;
+        ComPtr<ID3D12Resource> timestamps;
+        if(bench) {
+            D3D12_QUERY_HEAP_DESC q{}; q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; q.Count=2;
+            check(device->CreateQueryHeap(&q,IID_PPV_ARGS(&timing)),"Create timestamp heap");
+            timestamps=buffer(device.Get(),16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+            list->Dispatch(workCount/8,1,1);
+            barrier.UAV.pResource=resultBuffer.Get();
+            list->ResourceBarrier(1,&barrier);
+            list->EndQuery(timing.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+            for(unsigned i=0;i<64;++i) {
+                list->Dispatch(workCount/8,1,1);
+                list->ResourceBarrier(1,&barrier);
+            }
+            list->EndQuery(timing.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+            list->ResolveQueryData(timing.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,timestamps.Get(),0);
+        } else list->Dispatch(workCount/8,1,1);
         barrier.UAV.pResource = resultBuffer.Get();
         list->ResourceBarrier(1, &barrier);
         D3D12_RESOURCE_BARRIER toCopy{};
@@ -451,6 +500,22 @@ int main(int argc, char** argv) {
             WaitForSingleObject(event, INFINITE);
         }
         CloseHandle(event);
+        double gpuMs=0,ommBuildMs=0,blasBuildMs=0;
+        if(bench) {
+            UINT64 frequency=0;
+            check(queue->GetTimestampFrequency(&frequency),"Get timestamp frequency");
+            void* data=nullptr; D3D12_RANGE range{0,16};
+            check(timestamps->Map(0,&range,&data),"Map timestamps");
+            const auto* t=static_cast<const uint64_t*>(data);
+            gpuMs=1000.*double(t[1]-t[0])/double(frequency)/64.;
+            timestamps->Unmap(0,nullptr);
+            D3D12_RANGE buildRange{0,32};
+            check(buildTimestamps->Map(0,&buildRange,&data),"Map build timestamps");
+            t=static_cast<const uint64_t*>(data);
+            if(!noOmm) ommBuildMs=1000.*double(t[1]-t[0])/double(frequency)/64.;
+            blasBuildMs=1000.*double(t[3]-t[2])/double(frequency)/64.;
+            buildTimestamps->Unmap(0,nullptr);
+        }
         struct Point { float x, y; };
         const Point points[8] = {{-0.6f,-0.6f}, {0.6f,-0.6f}, {0.f,0.6f}, {-0.4f,-0.4f},
                                  {0.4f,-0.4f}, {0.f,0.4f}, {0.f,-0.34f}, {0.f,0.8f}};
@@ -493,7 +558,10 @@ int main(int argc, char** argv) {
                   << " packed=" << unsigned(opaqueLevel1) << " rays=" << rayCount << " hits="
                   << std::count(std::begin(expected), std::end(expected), 1u)
                   << " candidates=" << candidateCount
-                  << " cpu_mask=independent verify=ok\n";
+                  << " cpu_mask=independent verify=ok";
+        if(bench) std::cout << " bench_rays=65536 repeats=64 gpu_ms=" << gpuMs
+                            << " omm_build_ms=" << ommBuildMs << " blas_build_ms=" << blasBuildMs;
+        std::cout << "\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "OMM probe failed: " << e.what() << "\n";

@@ -23,7 +23,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "8e6ccc17c6c1631db052c7023e3c8a551adbc3ca",
+      "commit": "c11472f461fb33cb162ed80633f7242ce1b47f49",
       "topics": [
         "experiments/montecarlo/10-mis-budget-allocation/note.md",
         "experiments/rendering/42-ggx-emitter-cap-variance/note.md",
@@ -75,7 +75,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "b89c6047278ddc11ebab10cf6fdb26668f7b19e0",
+      "commit": "2e8c40ba96cafbbad9b1309d93cfe9eb046d8026",
       "topics": [
         "experiments/153-window-efficiency-harness/README.md",
         "experiments/154-total-cost-h40k/README.md",
