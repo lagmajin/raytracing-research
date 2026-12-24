@@ -1,0 +1,56 @@
+[
+  {
+    "level": 0,
+    "rays": 16384,
+    "mismatches": 0,
+    "candidates": 16384,
+    "input_bytes": 1,
+    "array_prebuild_bytes": 640,
+    "cpu_near_cutoff": 6
+  },
+  {
+    "level": 1,
+    "rays": 16384,
+    "mismatches": 0,
+    "candidates": 16384,
+    "input_bytes": 1,
+    "array_prebuild_bytes": 640,
+    "cpu_near_cutoff": 6
+  },
+  {
+    "level": 2,
+    "rays": 16384,
+    "mismatches": 0,
+    "candidates": 16384,
+    "input_bytes": 4,
+    "array_prebuild_bytes": 640,
+    "cpu_near_cutoff": 6
+  },
+  {
+    "level": 3,
+    "rays": 16384,
+    "mismatches": 0,
+    "candidates": 5120,
+    "input_bytes": 16,
+    "array_prebuild_bytes": 640,
+    "cpu_near_cutoff": 6
+  },
+  {
+    "level": 4,
+    "rays": 16384,
+    "mismatches": 0,
+    "candidates": 3328,
+    "input_bytes": 64,
+    "array_prebuild_bytes": 640,
+    "cpu_near_cutoff": 6
+  },
+  {
+    "level": 5,
+    "rays": 16384,
+    "mismatches": 0,
+    "candidates": 2016,
+    "input_bytes": 256,
+    "array_prebuild_bytes": 768,
+    "cpu_near_cutoff": 6
+  }
+]

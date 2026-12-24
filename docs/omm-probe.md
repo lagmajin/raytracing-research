@@ -119,3 +119,18 @@ RTX 4070 Ti、65536レイ/dispatch、64反復、9試行の中央値。
 次段階では、複数 subdivision level の曲線順生成、wrap、ミップと一般画像への対応を検討する。現状は固定2×2画像、mip 0、level 0〜5 に限定する。同じカットアウトで通常の候補判定と OMM の結果一致、配列サイズ・構築費、レイトラバーサル時間を測る。現状の線形アルファの頂点極値判定は一般のテクスチャには適用できない。
 
 D3D12の入力配置、bit順序、RayQueryフラグは [DirectX Raytracing Functional Spec: OMM](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromaps) を参照。個人ノートの一般化した説明: [OMM初期プローブ](https://github.com/lagmajin/rendering-notes/blob/main/shading/opacity-micromap-first-probe.md)。
+
+## Repeat アドレスと UV 境界
+
+`--wrap` は UV を `2 * (w1,w2) + (0.125,-0.375)` とし、線形 repeat サンプラーで mip 0 を読む。ベイクでは各セルの重心座標矩形を UV に写し、周期をまたぐすべての texel center と矩形端を列挙する。各区画の双線形補間の極値を隅で評価するため、三角形を覆う矩形の範囲を保守的に評価できる。固定変換の範囲を対象にした実装で、任意の UV 変換への一般化は未実施。
+
+GPU 非 OMM のヒットマスクと level 0〜5 の各マスクを16,384レイで比較し、全レベルで不一致0。CPU の理想補間と GPU は閾値付近6本で異なった。ベイクの5e-3余裕は今回の GPU で検証した値で、他機種での精度保証はない。
+
+256三角形共有、level 5、65,536レイ/dispatch、64反復、7試行の GPU 中央値は非 OMM 0.010064 ms、全 unknown 0.010624 ms、ベイク 0.009440 ms。非 OMM 比で0.000624 ms、約6.2%短縮。構築合計は0.102448 msから0.114032 msで、差を走査差で割った回収試算は19 dispatch。CPU ベイクと転送は含まない。小画像と同一マップの共有を繰り返す条件で、実シーンの性能は未確認。
+
+```powershell
+.venv/Scripts/python.exe tools/check_omm_levels.py --wrap --output docs/measurements/omm-wrap-validation.json
+.venv/Scripts/python.exe tools/bench_omm.py --wrap --tiles 16 --level 5 --trials 7 --output docs/measurements/omm-wrap-tiles-5.json
+```
+
+[マスク検証](measurements/omm-wrap-validation.json)・[GPU 計測](measurements/omm-wrap-tiles-5.json)

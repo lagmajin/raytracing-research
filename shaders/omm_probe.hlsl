@@ -1,8 +1,8 @@
 RaytracingAccelerationStructure Scene : register(t0);
 RWStructuredBuffer<uint> Results : register(u0);
 Texture2D<float> Alpha : register(t1);
-SamplerState LinearClamp : register(s0);
-cbuffer ProbeMode : register(b0) { uint Affine; uint Dense; uint Tiles; };
+SamplerState LinearSampler : register(s0);
+cbuffer ProbeMode : register(b0) { uint Affine; uint Dense; uint Tiles; uint Wrap; };
 
 [numthreads(8, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -40,7 +40,8 @@ void main(uint3 id : SV_DispatchThreadID)
         // probe alpha at vertices (0,1,2) is (0,1,0), hence alpha = bary.x.
         if (Affine != 0 && query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) {
             float2 bary=query.CandidateTriangleBarycentrics();
-            float alpha=Affine==2 ? Alpha.SampleLevel(LinearClamp,bary,0) : bary.x;
+            float2 uv=Wrap!=0 ? 2*bary+float2(.125,-.375) : bary;
+            float alpha=Affine==2 ? Alpha.SampleLevel(LinearSampler,uv,0) : bary.x;
             if(alpha >= 0.35) query.CommitNonOpaqueTriangleHit();
         }
     }
