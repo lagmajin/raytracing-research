@@ -209,12 +209,16 @@ build-agility/rt_dxr.exe scenes/cornell.rt out/moving.pfm 1 123 4 --no-stats --s
 
 場面によって小さな差の符号が変わる。区間は共通参照を固定した seed 再標本化の目安。位置の対応だけで画質改善を保証できないため既定は棄却のまま。前フレーム AS 構築費は上の測定に別記。
 
+さらに常駐31回で GPU timestamp を取り直した。seed 対応で再投影から棄却を引いた差は、Cornell +0.7 が +0.0000549 ms（95% bootstrap −0.0000878〜+0.0002006）、−0.7 が +0.0000661 ms（−0.0001129〜+0.0002347）。36灯 +0.7 は −0.0000332 ms（−0.0002266〜+0.0001549）、−0.7 は +0.0000425 ms（−0.0000830〜+0.0001695）。全て0を含むため GPU 時間の差は測定ノイズから区別できない。同期込み時間も区間が0を含む。
+
 ```powershell
 .venv/Scripts/python.exe tools/bench_moving_ris_gpu.py --reprojection --scene scenes/cornell.rt --seeds 24 --resident 7 --output docs/measurements/restir-reproject-cornell.json
 .venv/Scripts/python.exe tools/bench_moving_ris_gpu.py --reprojection --scene scenes/many_lights.rt --seeds 24 --resident 7 --output docs/measurements/restir-reproject-many.json
 ```
 
 [Cornell](measurements/restir-reproject-cornell.json)・[36灯](measurements/restir-reproject-many.json)
+
+[Cornell 時間反復](measurements/restir-reproject-timing-cornell.json)・[36灯 時間反復](measurements/restir-reproject-timing-many.json)
 
 ## 局所 RIS の同一目標画質比較
 
