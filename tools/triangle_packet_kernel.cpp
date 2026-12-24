@@ -1,10 +1,13 @@
 #include "triangle_packet_kernel.hpp"
 #include <immintrin.h>
 #include <algorithm>
+#include <type_traits>
 
 namespace triangle_packet {
 using namespace rt;
 using V=__m256d;
+static Vec faceNormal(const Face& f) { return f.d.normal; }
+static Vec faceNormal(const CompactFace& f) { return f.normal; }
 static V load(const double* p) { return _mm256_load_pd(p); }
 static V splat(double x) { return _mm256_set1_pd(x); }
 static V dot(V x,V y,V z,double a,double b,double c) {
@@ -12,9 +15,9 @@ static V dot(V x,V y,V z,double a,double b,double c) {
                                       _mm256_mul_pd(y,splat(b))),
                                       _mm256_mul_pd(z,splat(c)));
 }
-template<bool ReciprocalDet>
+template<bool ReciprocalDet,class FaceT>
 static Hit packetImpl(const Ray& ray,const std::vector<Packet>& packets,
-                      const std::vector<Face>& faces,const std::vector<Primitive>& triangles) {
+                      const std::vector<FaceT>& faces,const std::vector<Primitive>& triangles) {
     Hit hit;
     const V zero=splat(0), one=splat(1);
     for(size_t bi=0;bi<packets.size();++bi) {
@@ -53,13 +56,18 @@ static Hit packetImpl(const Ray& ray,const std::vector<Packet>& packets,
                               _mm256_cmp_pd(sum,one,_CMP_LE_OQ))))));
         alignas(32) double ts[4]; _mm256_store_pd(ts,d);
         for(unsigned lane=0;lane<4;++lane) if(mask&(1u<<lane)) {
-            const Face& f=faces[bi*4+lane];
-            if(ts[lane]<=hit.t) hit={f.id,ts[lane],f.d.normal};
+            const FaceT& f=faces[bi*4+lane];
+            if(ts[lane]<=hit.t) hit={f.id,ts[lane],faceNormal(f)};
         }
     }
     for(size_t i=packets.size()*4;i<faces.size();++i) {
         double t=hit.t; Vec n{};
-        if(triangles[faces[i].id].intersectFace(ray,t,n,&faces[i].d)) hit={faces[i].id,t,n};
+        const FaceT& f=faces[i];
+        if constexpr(std::is_same_v<FaceT,Face>) {
+            if(triangles[f.id].intersectFace(ray,t,n,&f.d)) hit={f.id,t,n};
+        } else {
+            if(triangles[f.id].intersectFace(ray,t,n,nullptr)) hit={f.id,t,n};
+        }
     }
     return hit;
 }
@@ -69,6 +77,14 @@ Hit packet(const Ray& ray,const std::vector<Packet>& packets,
 }
 Hit packet_recipdet(const Ray& ray,const std::vector<Packet>& packets,
                     const std::vector<Face>& faces,const std::vector<Primitive>& triangles) {
+    return packetImpl<true>(ray,packets,faces,triangles);
+}
+Hit packet_compact(const Ray& ray,const std::vector<Packet>& packets,
+                   const std::vector<CompactFace>& faces,const std::vector<Primitive>& triangles) {
+    return packetImpl<false>(ray,packets,faces,triangles);
+}
+Hit packet_compact_recipdet(const Ray& ray,const std::vector<Packet>& packets,
+                            const std::vector<CompactFace>& faces,const std::vector<Primitive>& triangles) {
     return packetImpl<true>(ray,packets,faces,triangles);
 }
 }

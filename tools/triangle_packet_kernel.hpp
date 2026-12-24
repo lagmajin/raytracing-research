@@ -12,9 +12,14 @@ struct alignas(32) Packet {
 static_assert(alignof(Packet) == 32 && sizeof(Packet) % 32 == 0,
               "AVX2 packet arrays must remain 32-byte aligned");
 struct Face { int id; rt::FaceData d; };
+struct CompactFace { int id; rt::Vec normal; };
 struct Hit { int id=-1; double t=INFINITY; rt::Vec n{}; };
 Hit packet(const rt::Ray&,const std::vector<Packet>&,const std::vector<Face>&,
            const std::vector<rt::Primitive>&);
 Hit packet_recipdet(const rt::Ray&,const std::vector<Packet>&,const std::vector<Face>&,
                     const std::vector<rt::Primitive>&);
+Hit packet_compact(const rt::Ray&,const std::vector<Packet>&,const std::vector<CompactFace>&,
+                   const std::vector<rt::Primitive>&);
+Hit packet_compact_recipdet(const rt::Ray&,const std::vector<Packet>&,const std::vector<CompactFace>&,
+                            const std::vector<rt::Primitive>&);
 }

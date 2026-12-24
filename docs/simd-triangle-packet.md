@@ -61,6 +61,21 @@ Issue #22 の葉probeを床グリッド16²〜128²（512〜32,768三角形）�
 
 比はthreshold方式/all-packet方式で1未満がfallback側の短縮。各値は3 generation seedのprocess比中央値の中央値。30 process比の最小–最大はirregularでthreshold2/3/4が0.797–1.346 / 0.824–1.726 / 0.832–1.381、mixedで0.533–1.248 / 0.545–1.201 / 0.503–1.514と広い。閾値3/4はlane利用率を上げる代わりに不規則sceneで最大200、mixed sceneで最大304 triangleをscalarへ戻すが、時間短縮の方向はseedで揃わない。全閾値は24,576 rayでcore hit ID・距離・法線と一致した。よってこのBVH葉probeでは低稼働fallbackの汎用閾値を選べない。[mixed条件と全試行](measurements/bvh-leaf-packet-mixed.json)。
 
+### 葉packetの重複FaceDataを省く
+
+従来の葉はAVX2 packet（128 B/triangle）に加え、scalar fallback用の `FaceData` と ID（88 B/triangle）を複製していた。一方、BVH構築後にはscene全体の `faceData` がすでにある。比較版は葉側にIDとhit normalだけ（`CompactFace` 32 B/triangle）を置き、scalar fallbackはsceneの既存FaceDataを参照する。packet演算、レイ列、BVHは同じ。全モードのhit ID・距離・法線をcoreと照合し、threshold1〜4も一致した。
+
+Core i7-13700KF / MSVC 19.51 Release / AVX2 double。gridごとに同じ24,576 raysで30 paired process、全packet4とcompact packet4を交互順に測定した。比はcompact/fullで、1未満がcompact側の短縮。区間はpaired ratioの平均に対する50,000回bootstrap 95%。
+
+| grid | triangles | full / compact leaf storage | packet ms full / compact | ratio median [bootstrap 95%] | ratio range | leaf build ms full / compact |
+|---:|---:|---:|---:|---:|---:|---:|
+| 16² | 512 | 110,592 / 81,920 B | 18.963 / 19.445 | 1.025 [0.996, 1.103] | 0.764–1.512 | 0.075 / 0.044 |
+| 32² | 2,048 | 442,368 / 327,680 B | 20.737 / 19.662 | 0.979 [0.968, 1.071] | 0.827–1.440 | 0.283 / 0.200 |
+| 64² | 8,192 | 1,769,472 / 1,310,720 B | 18.944 / 18.756 | 0.991 [0.948, 1.037] | 0.815–1.443 | 0.950 / 0.649 |
+| 128² | 32,768 | 7,077,888 / 5,242,880 B | 23.846 / 22.397 | 0.951 [0.923, 0.992] | 0.689–1.147 | 3.275 / 2.474 |
+
+metadata削減で葉専用storageは全条件で25.9%減った。packet時間は512〜8,192面では区間が1をまたぐ。32,768面では中央値4.9%短く、bootstrap区間も1未満だったが、個別paired比の範囲は0.689〜1.147と広い。これは単一scene規則格子のleaf traversal loopであり、描画全体の速度効果ではない。build時間も短くなったが、旧版は葉用FaceDataを再計算し、compact版は構築済みscene配列からnormalを参照するため、これは配置だけの差ではない。変形meshの再構築、別CPU、複数workerは未評価。[paired全データ](measurements/bvh-leaf-packet-layout.json)。
+
 ## 共有 determinant の除算を一度にまとめる
 
 AVX2 packet kernel は各4面で barycentric `s` と `q` を同じ determinant で割っていた。`1/det` を1回計算し2つの分子へ掛ける候補を加え、通常除算版と同じ面順・同じレイ列で比べた。交点距離の除算は両方で維持している。
@@ -87,5 +102,7 @@ Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` �
 ./.venv/Scripts/python.exe tools/bench_triangle_packet.py
 ./tools/build_bvh_leaf_packet.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet.py
+./tools/build_bvh_leaf_packet_layout.ps1
+./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_layout.py
 ./.venv/Scripts/python.exe tools/bench_triangle_packet.py
 ```
