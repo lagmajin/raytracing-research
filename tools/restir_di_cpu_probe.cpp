@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -255,10 +256,124 @@ static double meanVariance(const std::vector<std::vector<Vec>>& samples) {
     return values>0 ? total/double(values) : 0;
 }
 
+struct HistoryPoint {
+    Vec p,n,reflectance;
+    int primitive=-1;
+};
+struct TemporalResult {
+    std::vector<Vec> localMean, temporalMean;
+    double localVariance=0, temporalVariance=0;
+    uint64_t accepted=0, rejected=0, previousCandidates=0, shadowRays=0, reprojectionRays=0;
+    ReuseWork work;
+};
+
+static TemporalResult temporalProbe(const Scene& scene,const CameraFrame& camera,
+    const std::vector<Vec>& points,const std::vector<Vec>& normals,
+    const std::vector<Vec>& reflectances,const std::vector<int>& primitives,
+    const std::vector<std::vector<Reservoir>>& local,unsigned seeds,unsigned candidates,bool withMis,
+    double cameraShift,bool movingOccluder) {
+    constexpr unsigned side=8;
+    CameraFrame previous=camera;
+    // Translate the previous camera without changing its orientation.
+    previous.eye=previous.eye+camera.right*cameraShift;
+    std::unique_ptr<Scene> changed;
+    if(movingOccluder) {
+        changed=std::make_unique<Scene>(scene);
+        bool moved=false;
+        for(auto& p:changed->primitives) {
+            if(p.shape==Shape::Sphere && changed->materials[size_t(p.material)].kind==Kind::Diffuse) {
+                p.p=p.p+camera.right*0.7;
+                moved=true;
+                break;
+            }
+        }
+        if(!moved) throw std::runtime_error("moving occluder requires a diffuse sphere");
+        changed->build();
+    }
+    const Scene& oldScene=changed?*changed:scene;
+    std::array<HistoryPoint,side*side> history;
+    for(unsigned y=0;y<side;++y) for(unsigned x=0;x<side;++x) {
+        Ray ray=cameraRay(previous,(x+.5)*camera.width/side,(y+.5)*camera.height/side);
+        Hit hit; Stats stats;
+        if(!oldScene.intersect(ray,hit,stats)) continue;
+        const Material& mat=scene.materials[size_t(scene.primitives[size_t(hit.primitive)].material)];
+        if(mat.kind!=Kind::Diffuse) continue;
+        history[y*side+x]={hit.p,dot(ray.d,hit.n)<0?hit.n:-hit.n,mat.color,hit.primitive};
+    }
+    std::vector<int> mapping(points.size(),-1);
+    TemporalResult result;
+    for(size_t i=0;i<points.size();++i) {
+        Vec v=points[i]-previous.eye;
+        double z=dot(v,previous.forward);
+        if(z>0) {
+            double sx=(dot(v,previous.right)/(z*previous.scale)+1)*.5*camera.width;
+            double sy=(1-dot(v,previous.up)/(z*previous.scale)*camera.width/camera.height)*.5*camera.height;
+            if(sx>=0 && sy>=0 && sx<camera.width && sy<camera.height) {
+                unsigned x=unsigned(sx*side/camera.width),y=unsigned(sy*side/camera.height);
+                const HistoryPoint& h=history[y*side+x];
+                // Check visibility at the exact reprojected location as well
+                // as the nearest stored sample to reject disocclusions.
+                Hit projected; Stats st;
+                ++result.reprojectionRays;
+                bool same=oldScene.intersect(cameraRay(previous,sx,sy),projected,st) &&
+                    projected.primitive==primitives[i] &&
+                    length(projected.p-points[i])<1e-4;
+                if(same && h.primitive==primitives[i] && dot(h.n,normals[i])>.9 &&
+                   length(h.p-points[i])<0.6) mapping[i]=int(y*side+x);
+            }
+        }
+        if(mapping[i]>=0) ++result.accepted; else ++result.rejected;
+    }
+    std::array<std::vector<Reservoir>,side*side> previousReservoirs;
+    for(size_t i=0;i<history.size();++i) {
+        const auto& h=history[i];
+        if(h.primitive<0) continue;
+        previousReservoirs[i].reserve(seeds);
+        for(unsigned s=0;s<seeds;++s) {
+            Rng rng(0x6a09e667f3bcc909ULL ^ (uint64_t(i)*0x9e3779b97f4a7c15ULL) ^ uint64_t(s+1));
+            Stats st; std::vector<double> scratch;
+            previousReservoirs[i].push_back(makeReservoir(oldScene,h.p,h.n,h.reflectance,
+                candidates,rng,scratch,st,withMis));
+            result.previousCandidates+=candidates;
+        }
+    }
+    std::vector<std::vector<Vec>> a(points.size()),b(points.size());
+    for(size_t i=0;i<points.size();++i) for(unsigned s=0;s<seeds;++s) {
+        Stats sa,sb;
+        Vec current=estimateReservoir(scene,points[i],normals[i],local[i][s],sa);
+        Vec combined;
+        Rng choose(0xbb67ae8584caa73bULL ^ (uint64_t(i)*0x9e3779b97f4a7c15ULL) ^ uint64_t(s+1));
+        if(mapping[i]>=0) {
+            size_t j=size_t(mapping[i]); const auto& h=history[j];
+            combined=spatialReuse(scene,points[i],normals[i],reflectances[i],local[i][s],
+                previousReservoirs[j][s],h.p,h.n,h.reflectance,choose,sb,result.work,withMis,0);
+        } else combined=estimateReservoir(scene,points[i],normals[i],local[i][s],sb);
+        if(withMis) {
+            uint64_t key=0x3c6ef372fe94f82bULL ^ (uint64_t(i)*0x9e3779b97f4a7c15ULL) ^ uint64_t(s+1);
+            Rng ba(key),bb(key);
+            current=add(current,bsdfDirect(scene,points[i],normals[i],reflectances[i],ba,sa,true));
+            combined=add(combined,bsdfDirect(scene,points[i],normals[i],reflectances[i],bb,sb,true));
+        }
+        a[i].push_back(current); b[i].push_back(combined);
+        result.shadowRays+=sb.shadow;
+    }
+    auto means=[seeds](const std::vector<std::vector<Vec>>& samples) {
+        std::vector<Vec> out(samples.size());
+        for(size_t i=0;i<samples.size();++i) {
+            for(Vec v:samples[i]) out[i]=add(out[i],v);
+            out[i]=divv(out[i],double(seeds));
+        }
+        return out;
+    };
+    result.localMean=means(a); result.temporalMean=means(b);
+    result.localVariance=meanVariance(a); result.temporalVariance=meanVariance(b);
+    return result;
+}
+
 int main(int argc,char** argv) {
     try {
-        if(argc<2 || argc>7) {
-            std::cerr<<"usage: rt_restir_di_cpu_probe scene.rt [seeds=128] [grid=128] [ris_candidates=8] [light-only|mis] [spatial_target_floor=0]\n";
+        if(argc<2 || argc>10) {
+            std::cerr<<"usage: rt_restir_di_cpu_probe scene.rt [seeds=128] [grid=128] [ris_candidates=8] [light-only|mis] [spatial_target_floor=0] [--temporal [camera_shift=0.18 [--moving-occluder]]]\n";
             return 2;
         }
         const unsigned seeds=argc>2 ? unsigned(std::stoul(argv[2])) : 128;
@@ -266,6 +381,13 @@ int main(int argc,char** argv) {
         const unsigned candidateCount=argc>4 ? unsigned(std::stoul(argv[4])) : 8;
         const std::string mode=argc>5 ? argv[5] : "light-only";
         const double spatialTargetFloor=argc>6 ? std::stod(argv[6]) : 0;
+        const bool temporal=argc>7 && std::string(argv[7])=="--temporal";
+        const double cameraShift=argc>8 ? std::stod(argv[8]) : 0.18;
+        const bool movingOccluder=argc>9 && std::string(argv[9])=="--moving-occluder";
+        if(argc>9 && !movingOccluder) throw std::runtime_error("unknown moving occluder option");
+        if(!std::isfinite(cameraShift)) throw std::runtime_error("camera shift must be finite");
+        if(argc>7 && (!temporal || spatialTargetFloor!=0))
+            throw std::runtime_error("--temporal requires zero target floor");
         const bool withMis=mode=="mis";
         if(!seeds || grid<8 || !candidateCount || candidateCount>4096 ||
            !(spatialTargetFloor>=0) || !std::isfinite(spatialTargetFloor))
@@ -279,6 +401,7 @@ int main(int argc,char** argv) {
         constexpr unsigned side=8;
         const CameraFrame camera=makeCameraFrame(scene);
         std::vector<Vec> points,normals,reflectances;
+        std::vector<int> primitives;
         std::vector<Stats> stats;
         std::vector<int> pixelAtGrid(side*side,-1);
         for(unsigned y=0;y<side;++y) for(unsigned x=0;x<side;++x) {
@@ -292,6 +415,7 @@ int main(int argc,char** argv) {
             Vec n=dot(cameraRay(camera,sx,sy).d,hit.n)<0 ? hit.n : -hit.n;
             pixelAtGrid[y*side+x]=static_cast<int>(points.size());
             points.push_back(hit.p); normals.push_back(n); reflectances.push_back(material.color);
+            primitives.push_back(hit.primitive);
             stats.push_back({});
         }
         if(points.empty()) throw std::runtime_error("no diffuse receiver points found");
@@ -361,6 +485,9 @@ int main(int argc,char** argv) {
         }
         const double estimatorMs=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-estimatorStart).count();
+        TemporalResult temporalResult;
+        if(temporal) temporalResult=temporalProbe(scene,camera,points,normals,reflectances,
+            primitives,spatialReservoirs,seeds,candidateCount,withMis,cameraShift,movingOccluder);
         auto means=[](const std::vector<std::vector<Vec>>& values) {
             std::vector<Vec> out(values.size());
             for(size_t i=0;i<values.size();++i) {
@@ -411,7 +538,24 @@ int main(int argc,char** argv) {
             <<",\"spatial_shadow_rays\":"<<spatialShadowRays
             <<",\"spatial_target_floor\":"<<spatialTargetFloor
             <<",\"initial_candidates_per_final_sample\":"<<candidateCount
-            <<",\"spatial_reuse\":true,\"temporal_reuse\":false,\"verification_scope\":\"fixed diffuse receivers; one-pass one-neighbor spatial reservoir reuse; area-light first-bounce direct illumination; deterministic midpoint reference\"}\n";
+            <<",\"spatial_reuse\":true,\"temporal_reuse\":"<<(temporal?"true":"false");
+        if(temporal) std::cout
+            <<",\"previous_camera_shift\":"<<cameraShift
+            <<",\"moving_occluder\":"<<(movingOccluder?"true":"false")
+            <<",\"temporal_local_relative_rmse\":"<<relativeRmse(temporalResult.localMean,reference)
+            <<",\"temporal_relative_rmse\":"<<relativeRmse(temporalResult.temporalMean,reference)
+            <<",\"temporal_local_mean_luminance\":"<<meanLuminance(temporalResult.localMean)
+            <<",\"temporal_mean_luminance\":"<<meanLuminance(temporalResult.temporalMean)
+            <<",\"temporal_local_variance\":"<<temporalResult.localVariance
+            <<",\"temporal_variance\":"<<temporalResult.temporalVariance
+            <<",\"history_accepted_pixels\":"<<temporalResult.accepted
+            <<",\"history_rejected_pixels\":"<<temporalResult.rejected
+            <<",\"history_reprojection_rays\":"<<temporalResult.reprojectionRays
+            <<",\"history_initial_candidates\":"<<temporalResult.previousCandidates
+            <<",\"history_target_evaluations\":"<<temporalResult.work.neighborEvaluations
+            <<",\"history_support_evaluations\":"<<temporalResult.work.supportEvaluations
+            <<",\"temporal_shadow_rays\":"<<temporalResult.shadowRays;
+        std::cout<<",\"verification_scope\":\"diffuse receivers; one-pass reservoir reuse; fixed area lights; current visibility; deterministic midpoint reference\"}\n";
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"restir_di_probe: "<<e.what()<<"\n";

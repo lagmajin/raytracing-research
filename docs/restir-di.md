@@ -62,6 +62,26 @@ grid refinementで参照に対する値は小さく変化したが、この粗�
 
 再現は既存コマンドのseedを8192または4096にし、末尾に `mis 0` を指定する。例えば `build-agility/rt_restir_di_cpu_probe.exe scenes/cornell.rt 8192 128 8 mis 0`。正のfloorは末尾の数値で指定できる。
 
+## 二フレームの時間再利用
+
+`--temporal [camera_shift]` は前カメラを右方向へ指定距離だけ移し、8×8の履歴点を生成する。現在の受光点を前カメラへ投影し、画面内、再投影位置での交差位置と primitive の一致、近傍履歴点の primitive 一致・法線内積 > 0.9・位置距離 < 0.6 を検査する。再投影位置の検査には追加の交差レイを使う。履歴代表を現在点で再評価し、空間合流と同じ支持領域の正規化を適用する。可視性は現在点から再追跡する。履歴不一致では局所RISへ戻す。
+
+`--moving-occluder` は前フレームの最初の拡散球をカメラ右方向へ0.7移動し、前シーンのBVHを再構築する。光源は固定する。球上の移動点は厳しい位置一致検査で棄却する。動く光源の標本対応、物体のモーションベクトル、複数フレームの再帰履歴は未対応。
+
+4096 seed、M=8、カメラ移動0.18、前フレームの球移動あり、MISありのCPU結果。
+
+| シーン | 履歴採用 / 棄却 | 局所RIS分散 | 時間合流分散 | 局所RMSE → 時間RMSE |
+|---|---:|---:|---:|---:|
+| Cornell | 38 / 26 | 0.00071664 | 0.00065298 | 0.0020763 → 0.0019517 |
+| 36灯 | 36 / 14 | 0.0206498 | 0.0149372 | 0.0108139 → 0.0100138 |
+
+Cornellでは再投影検査56本。静止カメラ・静止球の8192 seedでは64点全て採用し、分散は0.00071883から0.00056032になった。分散は有限標本、RMSEは有限seed平均と有限midpoint参照との差である。共有履歴により画素間の誤差は相関しうる。履歴生成と追加の検査費を含む等時間比較は未実施。
+
+```powershell
+build-agility/rt_restir_di_cpu_probe.exe scenes/cornell.rt 4096 64 8 mis 0 --temporal 0.18 --moving-occluder
+build-agility/rt_restir_di_cpu_probe.exe scenes/many_lights.rt 4096 64 8 mis 0 --temporal 0.18 --moving-occluder
+```
+
 参考 [Bitterli ほか、ReSTIR 原論文](https://cs.dartmouth.edu/~wjarosz/publications/bitterli20spatiotemporal.pdf)。
 
 初回の `mis` 実装では、BSDF方向が発光面の裏側から当たった寄与まで加算していた。Cornellで参照平均輝度0.1152に対し推定平均0.3268、相対RMSE 7.06と明確に破綻した。既存 `trace` と同じ `dot(lightNormal, -rayDirection)>0` の片面発光判定を加えると上記の値へ戻った。この反例は、MISのpdfだけを一致させても、光源の片面性と支持領域が揃わなければ推定量が異なることを示す。
