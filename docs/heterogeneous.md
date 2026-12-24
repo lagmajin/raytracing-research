@@ -71,3 +71,24 @@ python tools/hetero_view.py --gpu
 ~~~
 
 CPU と DXR の --grid-auto は空ブロック率から全走査と階層省略を選択する。[選択条件と測定](spatial-sweep.md) を参照。
+
+## #24 NanoVDB の小格子 CPU 比較
+
+2026-12-24 UTC、[OpenVDB v14.0.0](https://github.com/AcademySoftwareFoundation/openvdb/tree/ecae2bda85744412b0cd47e1b8e1e4e76beb7b88/nanovdb)、Apache-2.0。Windows x64、Clang C++17 -O3、Core i7-13700KF。NanoVDBヘッダをローカル参照し本体に同梱しない。OpenVDB本体・CUDA・追加並列ライブラリは不使用。CPU単一スレッドで予熱2回後13回、走査順を交替。[実測値](measurements/volume/nano.json) の中央値。単位はバイトとms。
+
+|33³|非ゼロ点|Nanoバッファ|木構築|変換|密配列走査|Nano走査|全点復元|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|雲|2998|356544|0.070|0.560|0.0555|0.391|0.090|
+|霧|35937|573088|0.233|0.929|0.0461|0.281|0.090|
+
+密配列143748バイトに対して疎な雲でも2.48倍。木の一時領域、ピークRSSや既存階層の補助配列は含まない。各列の中心を通る1024本の軸平行レイで4隅平均と台形積分を使い、長さ2.2、消散係数0.73で透過率を計算。三線形場は区間内で軸方向に線形なので実数上は厳密。全点と全透過率が一致。空領域を飛ばさず同じ位置を照会する試験で、既存階層とNanoVDBの専用スキップ同士の比較は未実施。
+
+Nanoから密配列へ復元後、fog.rt の既存CPUパストレーサーで64²、64 spp、深度8、seed 901〜903を描画。元の密配列とのPFM差ゼロ。Mitsuba volpath 1024 spp×2の平均に対するRGB MSEは雲0.005984、霧0.014149。画像は変換検査でありNano直接描画の時間ではない。小格子への採用は保留。動的更新、大格子、VRAM・転送・GPU走査は未検証。
+
+~~~powershell
+git clone --depth 1 --filter=blob:none --sparse --branch v14.0.0 https://github.com/AcademySoftwareFoundation/openvdb.git out/vdb14
+git -C out/vdb14 sparse-checkout set nanovdb/nanovdb
+clang++ -std=c++17 -O3 -Iout/vdb14/nanovdb tools/nanovdb_columns.cpp -o out/nanocol.exe
+python tools/hetero_refs.py
+python tools/bench_nanovdb_columns.py
+~~~
