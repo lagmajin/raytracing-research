@@ -111,6 +111,7 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [不均質ボリュームの省略・求積と間接光の低ランク制御変量](docs/grid-and-cv.md)
 
 [一般方向の格子走査と不均質媒質の Mitsuba 比較](docs/heterogeneous.md)
+[NanoVDB と既存密度格子の CPU 比較](docs/nanovdb.md)
 
 [走査の自動選択、空間クラスタと PTLAS の更新率比較](docs/spatial-sweep.md)
 

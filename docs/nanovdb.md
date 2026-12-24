@@ -1,0 +1,51 @@
+# NanoVDB と既存密度格子の CPU 比較（#24）
+
+## 条件
+
+[OpenVDB v14.0.0](https://github.com/AcademySoftwareFoundation/openvdb/releases/tag/v14.0.0)
+の `ecae2bda85744412b0cd47e1b8e1e4e76beb7b88` を使用。試した NanoVDB ヘッダーの SPDX は Apache-2.0。
+[公式 FAQ](https://academysoftwarefoundation.github.io/openvdb/NanoVDB_FAQ.html) の説明では、生成済みの NanoVDB 格子は固定トポロジーを前提とする。
+構造が変わる場合は別の格子の構築が必要になる。この試験では値の更新や GPU への転送は測っていない。
+
+既存の[不均質媒質](heterogeneous.md)と同じ 33³ の FP32 節点値を使用。
+雲は局所的な二つの密度塊、霧は全域が正値の場。座標と補間は同じで、ゼロを背景値として NanoVDB を構築した。
+Core i5-13600KF、Windows x64、MSVC 19.51.36246 /O2、単一スレッド。
+各10 seed、点40万個、密度アクセス17回。順序は交互に入れ替え、seed 内の中央値を集計。
+構築は各 seed で5回。入力読み込みを除き、ビルダーへの挿入と NanoVDB への変換を含む。
+[全標本](measurements/nanovdb-v14-cpu.json)。
+
+|場|非ゼロ節点|dense＋階層 B|NanoVDB B|構築 ms|dense 点 ms|NanoVDB 点 ms|dense/NanoVDB 対応比|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|雲|2,998|181,197|356,544|1.028|3.995|16.345|0.270|
+|霧|35,937|181,197|573,088|1.684|3.729|13.560|0.283|
+
+dense の143,748 B と既存階層の37,449 Bを合算。NanoVDB は GridHandle の常駐バッファのみ。
+構築時の一時ツリー、入力配列、プロセス全体のピークメモリは含まない。
+この実装の NanoVDB 常駐量は合計の1.97倍／3.16倍で、点アクセスは10 seedすべてで dense が速かった。
+時間比は各 seed の dense/NanoVDB を先に求めた中央値なので、列の中央値同士の商とは異なる。
+
+## 区間積分の対照
+
+単位立方体の内部を結ぶランダムな3,000区間／seed を各格子面で分割し、各セルの2点 Gauss 則を使う。
+区間と評価点の作成は時間外。両方式に同じ点と重みを渡し、密度積分と `exp(-0.7 S)` を計算する。
+各方式7回の中央値を seed ごとに集約した。走査、空ブロック省略、光路生成の時間は含まない。
+
+|場|dense ms|NanoVDB ms|対応比 dense/NanoVDB|最大透過率差|
+|---|---:|---:|---:|---:|
+|雲|2.335|4.273|0.567|1.28×10⁻⁸|
+|霧|2.174|4.372|0.512|7.42×10⁻⁹|
+
+点の最大絶対差は雲で7.14×10⁻⁷、霧で1.76×10⁻⁷以下。NanoVDB の値は FP32 に丸められる。
+この差は画像誤差の保証ではない。現行の dense 積分はセル内の値を再利用し、空ブロックも省略できるため、
+この対照をレンダラー全体の速度比に外挿しない。33³では CPU の置換を保留する。大きな疎な場、動的更新、
+GPU 常駐・転送費は別途検証が必要。
+
+## 再現
+
+Windows の Visual Studio x64 開発者プロンプトから実行する。
+
+```powershell
+./tools/get_nanovdb.ps1
+cl /nologo /O2 /std:c++17 /EHsc /wd4819 /Iout/openvdb-v14/nanovdb tools/nanovdb_probe.cpp /Fo:out/nanovdb_probe.obj /Fe:out/nanovdb_probe.exe
+./.venv/Scripts/python.exe tools/bench_nanovdb.py
+```

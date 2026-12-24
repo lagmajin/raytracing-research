@@ -36,6 +36,12 @@
       "branch": "main",
       "commit": "783596ac4ae67c089cb30ddd113047b4757781d9",
       "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl", "experiments/symmetry_pairs.jl"]
+    },
+    {
+      "name": "AcademySoftwareFoundation/openvdb",
+      "branch": "v14.0.0",
+      "commit": "ecae2bda85744412b0cd47e1b8e1e4e76beb7b88",
+      "topics": ["nanovdb/nanovdb/tools/GridBuilder.h", "nanovdb/nanovdb/tools/CreateNanoGrid.h", "nanovdb/nanovdb/math/SampleFromVoxels.h"]
     }
   ]
 }
