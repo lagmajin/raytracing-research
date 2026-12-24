@@ -8,11 +8,28 @@
 #include "emitter_cv.hpp"
 #include "sample_budget.hpp"
 #include <chrono>
+#include <cstring>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
+
+// Headerless top-to-bottom RGB float32, explicitly little endian.
+static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>& pixels) {
+    std::ofstream out(path,std::ios::binary);
+    if(!out) throw std::runtime_error("cannot open emission AOV");
+    for(const auto& p:pixels) for(double x:{p.x,p.y,p.z}) {
+        float f=static_cast<float>(x);
+        uint32_t bits;
+        std::memcpy(&bits,&f,sizeof(bits));
+        unsigned char bytes[4]={static_cast<unsigned char>(bits),static_cast<unsigned char>(bits>>8),
+            static_cast<unsigned char>(bits>>16),static_cast<unsigned char>(bits>>24)};
+        out.write(reinterpret_cast<const char*>(bytes),4);
+    }
+    if(!out) throw std::runtime_error("cannot write emission AOV");
+}
 
 int main(int argc,char** argv) {
     using namespace rt;
@@ -24,7 +41,7 @@ int main(int argc,char** argv) {
         int workers=1,edgePilot=0,tile=0;
         int sahBins=16; bool skipCustom=false;
         int gridFactor=1; bool gridFit=false;
-        std::string budgetPath;
+        std::string budgetPath,emissionPath;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
         Options opt; opt.maxDepth=std::stoi(argv[5]);
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
@@ -129,6 +146,7 @@ int main(int argc,char** argv) {
             else if(a=="--grid-scale" && i+1<argc) gridFactor=std::stoi(argv[++i]);
             else if(a=="--grid-fit") gridFit=true;
             else if(a=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
+            else if(a=="--emission-aov" && i+1<argc) emissionPath=argv[++i];
             else if(a=="--guard-bvh") guardBvh=guardCV=emitterCV=true;
             else if(a=="--guard-fraction") guardFraction=guardBvh=guardCV=emitterCV=true;
             else if(a=="--guard-cv") guardCV=emitterCV=true;
@@ -188,6 +206,15 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
+        if(!emissionPath.empty() && (scene.medium.enabled || edgePilot || emitterCV || rounds))
+            throw std::runtime_error("emission AOV requires surfaces without pilot, control variates, or capture rounds");
+#ifdef RT_WITH_EMBREE
+        if(!emissionPath.empty() && primaryPacket)
+            throw std::runtime_error("emission AOV requires scalar primary rays");
+#endif
+#ifdef RT_REPLAY
+        if(!emissionPath.empty()) throw std::runtime_error("emission AOV unavailable for replay");
+#endif
         if(wide && opt.quantized) throw std::runtime_error("wide requires unquantized nodes");
         if((nearFirst && adaptive) || ((nearFirst || adaptive || inlineLeaves || compact) && !eight) || (eight && (wide || opt.quantized)))
             throw std::runtime_error("Choose one ordering with BVH8; packing requires BVH8 without wide4 or quantization");
@@ -325,6 +352,7 @@ int main(int argc,char** argv) {
         const int tileColumns=(scene.width+tileWidth-1)/tileWidth;
         const int tileRows=(scene.height+tileHeight-1)/tileHeight;
         const int tileCount=tileColumns*tileRows;
+        std::vector<Vec> emissionPixels(emissionPath.empty() ? 0 : pixels.size());
         std::vector<Vec> preview(edgePilot ? pixels.size() : 0);
         std::vector<unsigned char> varied(edgePilot==21 ? pixels.size() : 0);
         bool pilot=false;
@@ -381,7 +409,7 @@ int main(int argc,char** argv) {
                     shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
                 auto cv=controls.at(index);
                 int covered=0;
-                Vec sum{}; double boundBefore=stats.omittedBound;
+                Vec sum{},emissionSum{}; double boundBefore=stats.omittedBound;
                 double second=0;
                 const int pixelSpp=pilot ? (edgePilot==21 ? 4 : 1) : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
@@ -432,7 +460,10 @@ int main(int argc,char** argv) {
                         continue;
                     }
 #endif
-                    Vec sample=trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr);
+                    Vec sampleEmission{};
+                    Vec sample=trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr,
+                                      emissionPath.empty() ? nullptr : &sampleEmission);
+                    if(!emissionPath.empty()) emissionSum=emissionSum+sampleEmission;
                     if(pilot && edgePilot==21) second+=dot(sample,sample);
                     sum=sum+sample;
                 }
@@ -450,6 +481,7 @@ int main(int argc,char** argv) {
                     continue;
                 }
                 pixels[index]=sum/double(pixelSpp);
+                if(!emissionPath.empty()) emissionPixels[index]=emissionSum/double(pixelSpp);
                 if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
                 maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
                }
@@ -560,6 +592,7 @@ int main(int argc,char** argv) {
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
         writePfm(argv[2],scene.width,scene.height,pixels);
+        if(!emissionPath.empty()) writeEmissionRaw(emissionPath,emissionPixels);
         std::ofstream json(std::string(argv[2])+".json");
         if(!json) throw std::runtime_error("cannot write stats");
         json<<"{\n  \"width\": "<<scene.width<<", \"height\": "<<scene.height

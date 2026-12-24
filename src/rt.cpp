@@ -1136,7 +1136,8 @@ bool ShadowHistory::lookup(const Ray& r,const Entry& old) const {
     return separate;
 }
 
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng) {
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission) {
+    if(emission) *emission={};
 #ifdef RT_REPLAY
     if(pass==SkipTrace) return traces.read();
 #endif
@@ -1333,6 +1334,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
         if(m.kind==Kind::Light) {
             if(dot(h.n,-ray.d)>0) {
+                if(emission && depth==1) *emission=m.color;
                 double w=1;
                 if(!previousDelta && opt.nee)
                     w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN));

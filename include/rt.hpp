@@ -295,7 +295,7 @@ double chooseGridForView(Scene& s);
 // d points toward the surface. Below-surface VNDF reflections are null events.
 Vec visibleReflection(Vec n,Vec d,double a,Rng& rng);
 double proposalPdf(double a,double mix,Vec n,Vec d,Vec wi);
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr);
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr,Vec* emission=nullptr);
 double shadowSurvivalProbability(double bound,double tau);
 double guideSurvivalProbability(double importance,double target);
 double powerHeuristic(double a,double b);
