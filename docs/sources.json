@@ -23,7 +23,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "c11472f461fb33cb162ed80633f7242ce1b47f49",
+      "commit": "cbf5c0768cdec5fdc9c2f9e62f0d205fd6b5eea7",
       "topics": [
         "experiments/montecarlo/10-mis-budget-allocation/note.md",
         "experiments/rendering/42-ggx-emitter-cap-variance/note.md",

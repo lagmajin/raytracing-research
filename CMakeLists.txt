@@ -134,6 +134,15 @@ if(WIN32)
   if(RT_ENABLE_DXR)
     find_program(DXC_EXECUTABLE NAMES dxc)
     if(DXC_EXECUTABLE)
+      set(RAY_CONE_SHADER "${CMAKE_CURRENT_BINARY_DIR}/ray_cone_probe.dxil")
+      add_custom_command(OUTPUT "${RAY_CONE_SHADER}"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${RAY_CONE_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/ray_cone_probe.hlsl"
+        DEPENDS shaders/ray_cone_probe.hlsl VERBATIM)
+      add_custom_target(ray_cone_shader DEPENDS "${RAY_CONE_SHADER}")
+      add_executable(rt_ray_cone_gpu EXCLUDE_FROM_ALL tools/ray_cone_gpu.cpp)
+      target_link_libraries(rt_ray_cone_gpu PRIVATE rtcore d3d12 dxgi dxguid)
+      target_compile_definitions(rt_ray_cone_gpu PRIVATE RT_RAY_CONE_SHADER_PATH="${RAY_CONE_SHADER}")
+      add_dependencies(rt_ray_cone_gpu ray_cone_shader)
       set(DXR_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil")
       add_custom_command(OUTPUT "${DXR_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
