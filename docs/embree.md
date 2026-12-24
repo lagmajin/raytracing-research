@@ -319,6 +319,21 @@ OSPRay の CPU 実装は ISPC カーネルに加えてタイル単位の render 
 
 判断: scalar tailを既定にせず、閾値を実験フラグのままにする。今回のflush単位では低稼働packetのscalar復帰が常に有利とは限らず、packet幅自体の利得も小さくscene依存だった。Embree packetの有効レーン選択は低稼働時のfallback設計候補だが、同ライブラリ内部のnode traversal閾値をこのアプリの画素flushへそのまま移植できるとは示していない。
 
+## spp端数が一次packetと影packetへ与える影響
+
+一次レイは各pixel内のsppをpacket化するため、sppが幅の倍数でないと末尾laneが空く。影レイはpixel内の `PendingShadows` queueをflushし、flush末尾をpacketへ渡すかscalarへ戻す。拡散後の `bounce_rays` はこの実装では常に単レイ処理である。これら3種の経路を同じフルレンダーで確認するため、36灯scene、64²、深度6、同一camera/path Sobol列・grid light samplingを使い、spp 5/8/9を比較した。Core i5-13600KF / MSVC Release、6 seed、各方式7 resident回。時間比は同seedのscalar Embree plane / packet median（1超でpacketが速い）、区間は6 seed paired ratio meanのbootstrap 95%。
+
+| spp | primary fill 4 / 8 | primary4 ratio [95%] | primary8 ratio [95%] | shadow8 fill | shadow8 ratio [95%] | shadow8 tail<4 ratio [95%] | shadow8 tail<8 ratio [95%] |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 5 | 62.5% / 62.5% | 0.912 [0.860, 0.961] | 0.998 [0.955, 1.043] | 73.1% | 1.022 [0.952, 1.094] | 1.024 [1.001, 1.041] | 1.035 [0.882, 1.063] |
+| 8 | 100% / 100% | 1.014 [0.954, 1.148] | 1.014 [0.915, 1.148] | 79.8% | 1.023 [0.760, 1.039] | 1.061 [0.917, 1.118] | 1.057 [0.961, 1.182] |
+| 9 | 75.0% / 56.3% | 1.015 [0.957, 1.119] | 1.041 [0.863, 1.119] | 81.5% | 1.082 [1.070, 1.191] | 1.093 [1.038, 1.159] | 1.086 [1.048, 1.130] |
+
+一次 fillは実hit lane / 呼出回数×幅。9 sppではwidth4が4+4+1、width8が8+1なのでwidth4の算術上の稼働率が高いが、どちらもscalar plane比の時間差は区間が1を含む。5 sppのwidth4は中央値で約9%遅く、区間も1未満だった一方、width8は判別できず、lane率だけでは判断できない。一次packet画像はscalar planeと差が最大 `1.81e-4`（9 sppで1 pixelが1e-5超）、影packetは最大 `5.4e-6`以下で、変更画素数は0だった。
+
+spp9のshadow8はscalar比1.082、tail scalar復帰の閾値4/8も1.086〜1.093で全seed区間が1超。spp5/8ではtail fallbackの差を判別できない。fallbackは閾値4で約2.1〜2.6k rays、閾値8で約10.6〜11.8k raysをscalarへ移した。tail<8のpacket lane fillは100%になるがscalar fallback量が増えるため、packet lane率だけでは総費用を表せない。spp9の結果はこのscene・光源分布・seed範囲に限られ、thresholdを既定にする根拠にはしない。
+
+`bounce_rays` は全方式で同じ単発経路のまま。今回の比較はEmbree APIの一次/影packetの充填であり、自作BVHのray-coherent traversalやdiffuse ray batchは実装・測定していない。[全trial・lane/fallback count](measurements/embree/packet-spp-tail.json)、再現は `.venv/Scripts/python.exe tools/bench_embree_packet_spp_tail.py`。
 ## 行単位queueのtail fallback
 
 画素をまたいで影レイを集める `--shadow-row` では、flush時に幅未満で残るレイが少ない。row packet8とscalar fallback閾値4/8を比較した。Core i5-13600KF、MSVC Release、64²・8 spp・深度6、単一worker、primary packet8、36灯と224×224セル三角形床、6 seed・各方式11 resident回。全画像はrow packet8と完全一致。[行データ](measurements/embree/shadow-row-fallback.json)。
