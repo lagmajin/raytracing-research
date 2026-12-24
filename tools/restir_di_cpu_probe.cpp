@@ -1,0 +1,237 @@
+#include "rt.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace rt;
+
+struct Candidate {
+    int light=-1;
+    Vec point{}, integrand{};
+    double target=0, proposal=0, weight=0;
+};
+
+static double luminance(Vec v) { return .2126*v.x+.7152*v.y+.0722*v.z; }
+static Vec add(Vec a,Vec b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
+static Vec mul(Vec a,double b) { return a*b; }
+static Vec divv(Vec a,double b) { return a/b; }
+static Vec sub(Vec a,Vec b) { return a-b; }
+static double square(Vec a) { return dot(a,a); }
+
+static Candidate sampleCandidate(const Scene& scene,Vec p,Vec n,Vec reflectance,
+                                 Rng& rng,std::vector<double>& scratch,Stats& stats) {
+    double selectPdf=0;
+    const int id=scene.sampleLight(p,LightSampling::Uniform,rng.uniform(),selectPdf,scratch,stats,n);
+    if(id<0 || !(selectPdf>0)) return {};
+    const Primitive& light=scene.primitives[size_t(id)];
+    if(light.shape!=Shape::Quad) throw std::runtime_error("probe currently supports quad emitters only");
+    const Vec point=light.p+light.u*rng.uniform()+light.v*rng.uniform();
+    const Vec delta=point-p;
+    const double dist2=square(delta);
+    if(!(dist2>0)) return {};
+    const Vec wi=delta/std::sqrt(dist2);
+    const double cosReceiver=std::max(0.0,dot(n,wi));
+    const Vec lightNormal=unit(cross(light.u,light.v));
+    const double cosLight=std::max(0.0,dot(lightNormal,-wi));
+    const double area=light.area();
+    const double proposal=selectPdf/area;
+    if(!(cosReceiver>0 && cosLight>0 && proposal>0))
+        return {id,point,{},0,proposal,0};
+    const Vec emitted=scene.materials[size_t(light.material)].color;
+    const Vec integrand=reflectance*emitted*(cosReceiver*cosLight/(pi*dist2));
+    const double target=luminance(integrand);
+    return {id,point,integrand,target,proposal,target/proposal};
+}
+
+static bool visible(const Scene& scene,Vec p,Vec n,const Candidate& c,Stats& stats) {
+    if(c.light<0 || !(c.target>0)) return false;
+    const Vec delta=c.point-p;
+    const double distance=length(delta);
+    if(!(distance>2e-5)) return false;
+    const Vec wi=delta/distance;
+    const Vec origin=p+n*1e-6;
+    const Vec segment=c.point-origin;
+    const double segmentLength=length(segment);
+    Ray ray{origin,segment/segmentLength,1e-6,segmentLength-2e-5};
+    Hit hit;
+    ++stats.shadow;
+    return !scene.intersect(ray,hit,stats,false,true);
+}
+
+static Vec nee(const Scene& scene,Vec p,Vec n,Vec reflectance,Rng& rng,
+               std::vector<double>& scratch,Stats& stats) {
+    Candidate c=sampleCandidate(scene,p,n,reflectance,rng,scratch,stats);
+    if(!(c.target>0) || !visible(scene,p,n,c,stats)) return {};
+    return divv(c.integrand,c.proposal);
+}
+
+static Vec ris(const Scene& scene,Vec p,Vec n,Vec reflectance,unsigned candidates,
+               Rng& rng,std::vector<double>& scratch,Stats& stats) {
+    Candidate selected;
+    double weightSum=0;
+    for(unsigned i=0;i<candidates;++i) {
+        Candidate c=sampleCandidate(scene,p,n,reflectance,rng,scratch,stats);
+        weightSum+=c.weight;
+        if(c.weight>0 && rng.uniform()*weightSum<c.weight) selected=c;
+    }
+    if(!(weightSum>0) || !(selected.target>0) || !visible(scene,p,n,selected,stats)) return {};
+    return mul(divv(selected.integrand,selected.target),weightSum/double(candidates));
+}
+
+static Vec quadrature(const Scene& scene,Vec p,Vec n,Vec reflectance,unsigned side,Stats& stats) {
+    Vec sum{};
+    for(int id:scene.lights) {
+        const Primitive& light=scene.primitives[size_t(id)];
+        if(light.shape!=Shape::Quad) throw std::runtime_error("probe currently supports quad emitters only");
+        const double area=light.area();
+        for(unsigned y=0;y<side;++y) for(unsigned x=0;x<side;++x) {
+            Candidate c;
+            c.light=id;
+            c.point=light.p+light.u*((x+.5)/side)+light.v*((y+.5)/side);
+            const Vec delta=c.point-p;
+            const double dist2=square(delta);
+            if(!(dist2>0)) continue;
+            const Vec wi=delta/std::sqrt(dist2);
+            const double cs=std::max(0.0,dot(n,wi));
+            const double cl=std::max(0.0,dot(unit(cross(light.u,light.v)),-wi));
+            if(!(cs>0 && cl>0)) continue;
+            c.integrand=reflectance*scene.materials[size_t(light.material)].color*(cs*cl/(pi*dist2));
+            c.target=luminance(c.integrand);
+            if(visible(scene,p,n,c,stats)) sum=add(sum,mul(c.integrand,area/(double(side)*side)));
+        }
+    }
+    return sum;
+}
+
+static double relativeRmse(const std::vector<Vec>& mean,const std::vector<Vec>& ref) {
+    double error=0,energy=0;
+    for(size_t i=0;i<mean.size();++i) {
+        error+=square(sub(mean[i],ref[i]));
+        energy+=square(ref[i]);
+    }
+    return energy>0 ? std::sqrt(error/energy) : 0;
+}
+
+static double meanVariance(const std::vector<std::vector<Vec>>& samples) {
+    double total=0;
+    size_t values=0;
+    for(const auto& pixel:samples) {
+        Vec mean{};
+        for(Vec v:pixel) mean=add(mean,v);
+        mean=divv(mean,double(pixel.size()));
+        for(Vec v:pixel) total+=square(sub(v,mean));
+        values+=pixel.size()*3;
+    }
+    return values>0 ? total/double(values) : 0;
+}
+
+int main(int argc,char** argv) {
+    try {
+        if(argc<2 || argc>5) {
+            std::cerr<<"usage: rt_restir_di_cpu_probe scene.rt [seeds=128] [grid=128] [ris_candidates=8]\n";
+            return 2;
+        }
+        const unsigned seeds=argc>2 ? unsigned(std::stoul(argv[2])) : 128;
+        const unsigned grid=argc>3 ? unsigned(std::stoul(argv[3])) : 128;
+        const unsigned candidateCount=argc>4 ? unsigned(std::stoul(argv[4])) : 8;
+        if(!seeds || grid<8 || !candidateCount || candidateCount>4096)
+            throw std::runtime_error("seeds and candidate count must be positive; grid must be >= 8");
+        Scene scene;
+        scene.load(argv[1]);
+        scene.build();
+        if(scene.medium.enabled || scene.lights.empty())
+            throw std::runtime_error("probe requires a surface scene with area lights");
+        constexpr unsigned side=8;
+        const CameraFrame camera=makeCameraFrame(scene);
+        std::vector<Vec> points,normals,reflectances;
+        std::vector<Stats> stats;
+        for(unsigned y=0;y<side;++y) for(unsigned x=0;x<side;++x) {
+            const double sx=(x+.5)*scene.width/side;
+            const double sy=(y+.5)*scene.height/side;
+            Hit hit;
+            Stats st;
+            if(!scene.intersect(cameraRay(camera,sx,sy),hit,st) ||
+               scene.materials[size_t(scene.primitives[size_t(hit.primitive)].material)].kind!=Kind::Diffuse) continue;
+            const Material& material=scene.materials[size_t(scene.primitives[size_t(hit.primitive)].material)];
+            Vec n=dot(cameraRay(camera,sx,sy).d,hit.n)<0 ? hit.n : -hit.n;
+            points.push_back(hit.p); normals.push_back(n); reflectances.push_back(material.color);
+            stats.push_back({});
+        }
+        if(points.empty()) throw std::runtime_error("no diffuse receiver points found");
+        const size_t pixelCount=points.size();
+        std::vector<Vec> reference(pixelCount);
+        const auto quadStart=std::chrono::steady_clock::now();
+        for(size_t i=0;i<pixelCount;++i)
+            reference[i]=quadrature(scene,points[i],normals[i],reflectances[i],grid,stats[i]);
+        const double referenceMs=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-quadStart).count();
+
+        std::vector<std::vector<Vec>> baseline(pixelCount),risOne(pixelCount),risMany(pixelCount);
+        const auto estimatorStart=std::chrono::steady_clock::now();
+        for(size_t pixel=0;pixel<pixelCount;++pixel) {
+            baseline[pixel].reserve(seeds); risOne[pixel].reserve(seeds); risMany[pixel].reserve(seeds);
+            for(unsigned sample=0;sample<seeds;++sample) {
+                const uint64_t key=0x8f3f73b5cf1c9adeULL ^
+                    (uint64_t(pixel)*0x9e3779b97f4a7c15ULL) ^ uint64_t(sample+1);
+                Rng a(key),b(key),c(key);
+                Stats sa,sb,sc;
+                std::vector<double> scratchA,scratchB,scratchC;
+                baseline[pixel].push_back(nee(scene,points[pixel],normals[pixel],reflectances[pixel],a,scratchA,sa));
+                risOne[pixel].push_back(ris(scene,points[pixel],normals[pixel],reflectances[pixel],1,b,scratchB,sb));
+                risMany[pixel].push_back(ris(scene,points[pixel],normals[pixel],reflectances[pixel],candidateCount,c,scratchC,sc));
+                stats[pixel].shadow+=sa.shadow+sb.shadow+sc.shadow;
+            }
+        }
+        const double estimatorMs=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-estimatorStart).count();
+        auto means=[](const std::vector<std::vector<Vec>>& values) {
+            std::vector<Vec> out(values.size());
+            for(size_t i=0;i<values.size();++i) {
+                for(Vec v:values[i]) out[i]=add(out[i],v);
+                out[i]=divv(out[i],double(values[i].size()));
+            }
+            return out;
+        };
+        const auto baselineMean=means(baseline), oneMean=means(risOne), manyMean=means(risMany);
+        double oneMeanMax=0,oneSampleMax=0;
+        for(size_t i=0;i<pixelCount;++i) {
+            oneMeanMax=std::max(oneMeanMax,length(sub(baselineMean[i],oneMean[i])));
+            for(unsigned sample=0;sample<seeds;++sample)
+                oneSampleMax=std::max(oneSampleMax,length(sub(baseline[i][sample],risOne[i][sample])));
+        }
+        const double baselineVar=meanVariance(baseline), oneVar=meanVariance(risOne), manyVar=meanVariance(risMany);
+        const double totalShadows=double(pixelCount)*seeds*3;
+        std::cout<<std::setprecision(9)
+            <<"{\"probe\":\"cpu_restir_di_initial\",\"scene\":\""<<argv[1]<<"\","
+            <<"\"receiver_points\":"<<pixelCount<<",\"seeds\":"<<seeds
+            <<",\"reference_grid_per_light\":"<<grid<<",\"ris_candidates\":"<<candidateCount
+            <<",\"reference_quadrature_ms\":"<<referenceMs
+            <<",\"estimator_trials_cpu_ms\":"<<estimatorMs
+            <<",\"candidate_evaluations_nee\":"<<uint64_t(pixelCount)*seeds
+            <<",\"candidate_evaluations_ris_one\":"<<uint64_t(pixelCount)*seeds
+            <<",\"candidate_evaluations_ris_many\":"<<uint64_t(pixelCount)*seeds*candidateCount
+            <<",\"shadow_rays_per_method\":"<<uint64_t(pixelCount)*seeds
+            <<",\"nee_relative_rmse\":"<<relativeRmse(baselineMean,reference)
+            <<",\"ris_one_relative_rmse\":"<<relativeRmse(oneMean,reference)
+            <<",\"ris_many_relative_rmse\":"<<relativeRmse(manyMean,reference)
+            <<",\"ris_one_mean_max_delta_l2\":"<<oneMeanMax
+            <<",\"ris_one_sample_max_delta_l2\":"<<oneSampleMax
+            <<",\"nee_mean_variance\":"<<baselineVar
+            <<",\"ris_one_mean_variance\":"<<oneVar
+            <<",\"ris_many_mean_variance\":"<<manyVar
+            <<",\"variance_ratio_many_over_nee\":"<<(baselineVar>0 ? manyVar/baselineVar : 0)
+            <<",\"shadow_rays_total\":"<<uint64_t(totalShadows)
+            <<",\"initial_candidates_per_final_sample\":"<<candidateCount
+            <<",\"spatial_reuse\":false,\"temporal_reuse\":false,\"verification_scope\":\"fixed diffuse receivers; area-light first-bounce direct illumination; deterministic midpoint reference\"}\n";
+        return 0;
+    } catch(const std::exception& e) {
+        std::cerr<<"restir_di_probe: "<<e.what()<<"\n";
+        return 1;
+    }
+}

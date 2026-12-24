@@ -234,6 +234,8 @@ endif()
 
 add_executable(rt_history src/history.cpp)
 target_link_libraries(rt_history PRIVATE rtcore)
+add_executable(rt_restir_di_cpu_probe tools/restir_di_cpu_probe.cpp)
+target_link_libraries(rt_restir_di_cpu_probe PRIVATE rtcore)
 add_executable(rt_depth_snapshot_probe tools/depth_snapshot_probe.cpp)
 target_link_libraries(rt_depth_snapshot_probe PRIVATE rtcore)
 if(BUILD_TESTING)
