@@ -1,5 +1,7 @@
 RaytracingAccelerationStructure Scene : register(t0);
 RWStructuredBuffer<uint> Results : register(u0);
+Texture2D<float> Alpha : register(t1);
+SamplerState LinearClamp : register(s0);
 cbuffer ProbeMode : register(b0) { uint Affine; };
 
 [numthreads(8, 1, 1)]
@@ -11,7 +13,13 @@ void main(uint3 id : SV_DispatchThreadID)
         float2(0.0, -0.34), float2(0.0, 0.8)
     };
     RayDesc ray;
-    ray.Origin = float3(points[id.x], -1.0);
+    float2 rayXY;
+    if(Affine==2) {
+        float2 bary=(float2(id.x%16,id.x/16)+float2(.37,.61))/16;
+        if(bary.x+bary.y>1) bary=1-bary;
+        rayXY=float2(-1+2*bary.x+bary.y,-1+2*bary.y);
+    } else rayXY=points[id.x];
+    ray.Origin = float3(rayXY, -1.0);
     ray.Direction = float3(0.0, 0.0, 1.0);
     ray.TMin = 0.0;
     ray.TMax = 2.0;
@@ -22,9 +30,11 @@ void main(uint3 id : SV_DispatchThreadID)
         ++candidates;
         // The affine bake leaves threshold-crossing cells unknown. For this
         // probe alpha at vertices (0,1,2) is (0,1,0), hence alpha = bary.x.
-        if (Affine != 0 && query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
-            query.CandidateTriangleBarycentrics().x >= 0.35)
-            query.CommitNonOpaqueTriangleHit();
+        if (Affine != 0 && query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) {
+            float2 bary=query.CandidateTriangleBarycentrics();
+            float alpha=Affine==2 ? Alpha.SampleLevel(LinearClamp,bary,0) : bary.x;
+            if(alpha >= 0.35) query.CommitNonOpaqueTriangleHit();
+        }
     }
     Results[id.x] = (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 1u : 0u) | (candidates << 8);
 }

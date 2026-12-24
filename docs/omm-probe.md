@@ -33,10 +33,22 @@ CPU側ではレイ位置から三角形の重心座標を復元し、level 1の4
 
 RTX 4070 Ti で `states=4 packed=154 rays=8 hits=2 candidates=6 cpu_mask=independent verify=ok` を確認した。CPU の直接アルファ判定と一致した。2状態モードの候補数は0だった。候補数はこの8レイに限り、速度測定ではない。
 
+## 2×2 アルファテクスチャの保守的なベイク
+
+`--texture` は R32_FLOAT の実テクスチャを mip 0、線形補間、clamp で読む。UV は重心座標の (w1,w2)。各セルを覆う UV 矩形を取り、端点と texel center の折れ点で補間値を評価する。各区画の双線形関数は矩形の隅で極値を取るため、矩形全体の範囲は三角形内部も覆う。閾値0.35から1e-3の余裕を取り、判定できないセルを unknown に残す。余裕はこの検証用で、任意の機器での補間精度保証は未確認。
+
+同じ256本の内部レイについて CPU の補間判定と GPU の結果を照合した。通常の非 OMM ジオメトリでは候補256回、全セル unknown の OMM でも256回、ベイク後は128回。いずれもヒット186本で全結果一致。候補通知は128回減った。BLAS事前見積りは非 OMM が2560 bytes、OMM が3328 bytes、OMM 配列は640 bytes。走査時間の比較は未実施。
+
+~~~powershell
+build-agility/rt_omm_probe.exe --texture-no-omm
+build-agility/rt_omm_probe.exe --texture-baseline
+build-agility/rt_omm_probe.exe --texture
+~~~
+
 ## 範囲と次の検証
 
 これはAPI接続と透明セルの機能確認で、AnyHitとの速度比較ではない。対象GPU・ドライバー1構成、単一三角形、8レイに限る。既存シーンにはアルファカットアウト経路がないため、通常レンダーの統合はしていない。現状の成果は透明マイクロ三角形を traversal が無視することの機能確認であり、計算節約や性能向上の数値はない。
 
-次段階では、アルファテクスチャのフィルタとアドレスモードを含めた保守的な分類、複数 subdivision level の曲線順生成を実装する。同じカットアウトで通常の候補判定と OMM の結果一致、配列サイズ・構築費、レイトラバーサル時間を測る。現状の線形アルファの頂点極値判定は一般のテクスチャには適用できない。
+次段階では、複数 subdivision level の曲線順生成、wrap、ミップと一般画像への対応を検討する。現状は固定2×2画像、mip 0、level 1 に限定する。同じカットアウトで通常の候補判定と OMM の結果一致、配列サイズ・構築費、レイトラバーサル時間を測る。現状の線形アルファの頂点極値判定は一般のテクスチャには適用できない。
 
 D3D12の入力配置、bit順序、RayQueryフラグは [DirectX Raytracing Functional Spec: OMM](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromaps) を参照。個人ノートの一般化した説明: [OMM初期プローブ](https://github.com/lagmajin/rendering-notes/blob/main/shading/opacity-micromap-first-probe.md)。

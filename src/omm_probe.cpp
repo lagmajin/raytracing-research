@@ -90,6 +90,36 @@ static uint8_t bakeAffineLevel1(const std::array<float, 3>& a, float cutoff) {
     return packed;
 }
 
+// R32_FLOAT, bilinear filtering, clamp addressing, mip 0. The triangle's
+// texture coordinates are (w1,w2). Bound each cell by its UV rectangle.
+static constexpr std::array<float, 4> textureAlpha = {1.f, 0.f, .25f, .85f};
+static float sampleAlpha(float u, float v) {
+    const float x=std::clamp(2*u-.5f,0.f,1.f), y=std::clamp(2*v-.5f,0.f,1.f);
+    return (1-y)*((1-x)*textureAlpha[0]+x*textureAlpha[1])+
+           y*((1-x)*textureAlpha[2]+x*textureAlpha[3]);
+}
+static uint8_t bakeTextureLevel1(float cutoff) {
+    // Bilinear extrema on each rectangle between texel-center breakpoints
+    // occur at its corners. Including points outside the triangle is safe.
+    const std::array<std::array<float,4>,4> boxes = {{
+        {{0, .5f, 0, .5f}}, {{0, .5f, 0, .5f}},
+        {{.5f, 1, 0, .5f}}, {{0, .5f, .5f, 1}}
+    }};
+    uint8_t packed=0;
+    for(size_t i=0;i<boxes.size();++i) {
+        const auto& b=boxes[i];
+        float lo=1,hi=0;
+        for(float u : {b[0], b[1], std::clamp(.25f,b[0],b[1]), std::clamp(.75f,b[0],b[1])})
+            for(float v : {b[2], b[3], std::clamp(.25f,b[2],b[3]), std::clamp(.75f,b[2],b[3])}) {
+                float a=sampleAlpha(u,v); lo=std::min(lo,a); hi=std::max(hi,a);
+            }
+        // Leave a margin for sampler interpolation precision.
+        unsigned state=lo>=cutoff+1e-3f ? 1u : hi<cutoff-1e-3f ? 0u : 2u;
+        packed|=uint8_t(state<<(2*i));
+    }
+    return packed;
+}
+
 static ComPtr<IDxcBlob> loadShader() {
     ComPtr<IDxcUtils> utils;
     check(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils)), "Create DXC utils");
@@ -114,8 +144,11 @@ static ComPtr<IDxcBlob> loadShader() {
 
 int main(int argc, char** argv) {
     try {
+        const bool textureBaseline = argc == 2 && std::string(argv[1]) == "--texture-baseline";
+        const bool noOmm = argc == 2 && std::string(argv[1]) == "--texture-no-omm";
+        const bool texture = textureBaseline || noOmm || (argc == 2 && std::string(argv[1]) == "--texture");
         const bool affine = argc == 2 && std::string(argv[1]) == "--affine";
-        if (argc > 1 && !affine) throw std::runtime_error("Usage: rt_omm_probe [--affine]");
+        if (argc > 1 && !affine && !texture) throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm]");
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
         ComPtr<ID3D12Device5> device;
@@ -160,7 +193,7 @@ int main(int argc, char** argv) {
         auto shader = loadShader();
         D3D12_DESCRIPTOR_RANGE range{};
         range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        range.NumDescriptors = 1;
+        range.NumDescriptors = 2;
         range.BaseShaderRegister = 0;
         range.RegisterSpace = 0;
         range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
@@ -180,6 +213,14 @@ int main(int argc, char** argv) {
         rootDesc.NumParameters = 3;
         rootDesc.pParameters = parameters;
         rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+        D3D12_STATIC_SAMPLER_DESC sampler{};
+        sampler.Filter=D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        sampler.MaxLOD=D3D12_FLOAT32_MAX;
+        sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;
+        sampler.ShaderRegister=0;
+        sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+        rootDesc.NumStaticSamplers=1; rootDesc.pStaticSamplers=&sampler;
         ComPtr<ID3DBlob> rootBytes, rootErrors;
         check(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &rootBytes, &rootErrors),
               "Serialize probe root signature");
@@ -201,8 +242,9 @@ int main(int argc, char** argv) {
         // Level 1 has four microtriangles. OC1_2_STATE uses one bit per microtriangle.
         // At level 1 the curve visits the v0, center, v1, then v2 subtriangles.
         // Bits 0 and 2 are opaque; the center and v2 cells are transparent.
-        const uint8_t opaqueLevel1 = affine ? bakeAffineLevel1({0.f, 1.f, 0.f}, 0.35f) : 0x05;
-        const auto format = affine ? D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_4_STATE :
+        const uint8_t opaqueLevel1 = textureBaseline ? 0xaa : texture ? bakeTextureLevel1(.35f) :
+            affine ? bakeAffineLevel1({0.f, 1.f, 0.f}, 0.35f) : 0x05;
+        const auto format = (affine || texture) ? D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_4_STATE :
                                      D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
         D3D12_RAYTRACING_OPACITY_MICROMAP_DESC ommDesc{};
         ommDesc.ByteOffset = 0;
@@ -212,42 +254,77 @@ int main(int argc, char** argv) {
         histogram.Count = 1;
         histogram.SubdivisionLevel = 1;
         histogram.Format = format;
-        auto raw = buffer(device.Get(), 128, D3D12_HEAP_TYPE_UPLOAD,
-                          D3D12_RESOURCE_STATE_GENERIC_READ);
-        upload(raw.Get(), &opaqueLevel1, sizeof(opaqueLevel1));
-        auto descs = buffer(device.Get(), sizeof(ommDesc), D3D12_HEAP_TYPE_UPLOAD,
-                            D3D12_RESOURCE_STATE_GENERIC_READ);
-        upload(descs.Get(), &ommDesc, sizeof(ommDesc));
-
-        D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_DESC arrayDesc{};
-        arrayDesc.NumOmmHistogramEntries = 1;
-        arrayDesc.pOmmHistogram = &histogram;
-        arrayDesc.InputBuffer = raw->GetGPUVirtualAddress();
-        arrayDesc.PerOmmDescs.StartAddress = descs->GetGPUVirtualAddress();
-        arrayDesc.PerOmmDescs.StrideInBytes = sizeof(ommDesc);
-        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS arrayInputs{};
-        arrayInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_ARRAY;
-        arrayInputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
-        arrayInputs.NumDescs = 1;
-        arrayInputs.pOpacityMicromapArrayDesc = &arrayDesc;
-        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC arrayBuild{};
-        arrayBuild.Inputs = arrayInputs;
+        ComPtr<ID3D12Resource> raw,descs,ommArray,arrayScratch;
         D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO arraySizes{};
-        device->GetRaytracingAccelerationStructurePrebuildInfo(&arrayInputs, &arraySizes);
-        if (!arraySizes.ResultDataMaxSizeInBytes) throw std::runtime_error("Invalid OMM array prebuild size");
-        auto ommArray = buffer(device.Get(), arraySizes.ResultDataMaxSizeInBytes,
-            D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
-            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto arrayScratch = buffer(device.Get(), arraySizes.ScratchDataSizeInBytes,
-            D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        arrayBuild.DestAccelerationStructureData = ommArray->GetGPUVirtualAddress();
-        arrayBuild.ScratchAccelerationStructureData = arrayScratch->GetGPUVirtualAddress();
-        list->BuildRaytracingAccelerationStructure(&arrayBuild, 0, nullptr);
         D3D12_RESOURCE_BARRIER barrier{};
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-        barrier.UAV.pResource = ommArray.Get();
-        list->ResourceBarrier(1, &barrier);
+        if(!noOmm) {
+            raw = buffer(device.Get(), 128, D3D12_HEAP_TYPE_UPLOAD,
+                              D3D12_RESOURCE_STATE_GENERIC_READ);
+            upload(raw.Get(), &opaqueLevel1, sizeof(opaqueLevel1));
+            descs = buffer(device.Get(), sizeof(ommDesc), D3D12_HEAP_TYPE_UPLOAD,
+                                D3D12_RESOURCE_STATE_GENERIC_READ);
+            upload(descs.Get(), &ommDesc, sizeof(ommDesc));
+
+            D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_DESC arrayDesc{};
+            arrayDesc.NumOmmHistogramEntries = 1;
+            arrayDesc.pOmmHistogram = &histogram;
+            arrayDesc.InputBuffer = raw->GetGPUVirtualAddress();
+            arrayDesc.PerOmmDescs.StartAddress = descs->GetGPUVirtualAddress();
+            arrayDesc.PerOmmDescs.StrideInBytes = sizeof(ommDesc);
+            D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS arrayInputs{};
+            arrayInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_ARRAY;
+            arrayInputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+            arrayInputs.NumDescs = 1;
+            arrayInputs.pOpacityMicromapArrayDesc = &arrayDesc;
+            D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC arrayBuild{};
+            arrayBuild.Inputs = arrayInputs;
+            device->GetRaytracingAccelerationStructurePrebuildInfo(&arrayInputs, &arraySizes);
+            if (!arraySizes.ResultDataMaxSizeInBytes) throw std::runtime_error("Invalid OMM array prebuild size");
+            ommArray = buffer(device.Get(), arraySizes.ResultDataMaxSizeInBytes,
+                D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            arrayScratch = buffer(device.Get(), arraySizes.ScratchDataSizeInBytes,
+                D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            arrayBuild.DestAccelerationStructureData = ommArray->GetGPUVirtualAddress();
+            arrayBuild.ScratchAccelerationStructureData = arrayScratch->GetGPUVirtualAddress();
+            list->BuildRaytracingAccelerationStructure(&arrayBuild, 0, nullptr);
+            barrier.UAV.pResource = ommArray.Get();
+            list->ResourceBarrier(1, &barrier);
+        }
+
+        ComPtr<ID3D12Resource> alphaTexture, alphaUpload;
+        if(texture) {
+            D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT;
+            hp.CreationNodeMask=hp.VisibleNodeMask=1;
+            D3D12_RESOURCE_DESC td{}; td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+            td.Width=2; td.Height=2; td.DepthOrArraySize=1; td.MipLevels=1;
+            td.Format=DXGI_FORMAT_R32_FLOAT; td.SampleDesc.Count=1;
+            check(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,
+                D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&alphaTexture)), "Create alpha texture");
+            D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+            UINT rows=0; UINT64 rowBytes=0,totalBytes=0;
+            device->GetCopyableFootprints(&td,0,1,0,&footprint,&rows,&rowBytes,&totalBytes);
+            alphaUpload=buffer(device.Get(),totalBytes,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+            void* data=nullptr; D3D12_RANGE empty{0,0};
+            check(alphaUpload->Map(0,&empty,&data),"Map alpha upload");
+            for(unsigned y=0;y<2;++y)
+                memcpy(static_cast<char*>(data)+footprint.Offset+y*footprint.Footprint.RowPitch,
+                       textureAlpha.data()+2*y,2*sizeof(float));
+            alphaUpload->Unmap(0,nullptr);
+            D3D12_TEXTURE_COPY_LOCATION dst{},src{};
+            dst.pResource=alphaTexture.Get(); dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            src.pResource=alphaUpload.Get(); src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            src.PlacedFootprint=footprint;
+            list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
+            D3D12_RESOURCE_BARRIER transition{}; transition.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            transition.Transition.pResource=alphaTexture.Get();
+            transition.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            transition.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+            transition.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            list->ResourceBarrier(1,&transition);
+        }
 
         const std::array<float, 9> vertices = {-1.f,-1.f,0.f, 1.f,-1.f,0.f, 0.f,1.f,0.f};
         auto vertexBuffer = buffer(device.Get(), sizeof(vertices), D3D12_HEAP_TYPE_UPLOAD,
@@ -262,12 +339,15 @@ int main(int argc, char** argv) {
         triangles.Transform3x4 = 0;
         D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC linkage{};
         linkage.OpacityMicromapIndexFormat = DXGI_FORMAT_UNKNOWN;
-        linkage.OpacityMicromapArray = ommArray->GetGPUVirtualAddress();
+        linkage.OpacityMicromapArray = noOmm ? 0 : ommArray->GetGPUVirtualAddress();
         D3D12_RAYTRACING_GEOMETRY_DESC geometry{};
-        geometry.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_OMM_TRIANGLES;
+        geometry.Type = noOmm ? D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES : D3D12_RAYTRACING_GEOMETRY_TYPE_OMM_TRIANGLES;
         geometry.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
-        geometry.OmmTriangles.pTriangles = &triangles;
-        geometry.OmmTriangles.pOmmLinkage = &linkage;
+        if(noOmm) geometry.Triangles=triangles;
+        else {
+            geometry.OmmTriangles.pTriangles = &triangles;
+            geometry.OmmTriangles.pOmmLinkage = &linkage;
+        }
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS blasInputs{};
         blasInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
         blasInputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
@@ -320,9 +400,10 @@ int main(int argc, char** argv) {
         barrier.UAV.pResource = tlas.Get();
         list->ResourceBarrier(1, &barrier);
 
-        auto resultBuffer = buffer(device.Get(), sizeof(uint32_t) * 8, D3D12_HEAP_TYPE_DEFAULT,
+        const UINT rayCount=texture ? 256u : 8u;
+        auto resultBuffer = buffer(device.Get(), sizeof(uint32_t) * rayCount, D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto readback = buffer(device.Get(), sizeof(uint32_t) * 8, D3D12_HEAP_TYPE_READBACK,
+        auto readback = buffer(device.Get(), sizeof(uint32_t) * rayCount, D3D12_HEAP_TYPE_READBACK,
             D3D12_RESOURCE_STATE_COPY_DEST);
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -331,20 +412,22 @@ int main(int argc, char** argv) {
         auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
         device->CreateShaderResourceView(nullptr, &srv, cpu);
         cpu.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
-        uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-        uav.Format = DXGI_FORMAT_UNKNOWN;
-        uav.Buffer.NumElements = 8;
-        uav.Buffer.StructureByteStride = sizeof(uint32_t);
-        device->CreateUnorderedAccessView(resultBuffer.Get(), nullptr, &uav, cpu);
+        {
+            D3D12_SHADER_RESOURCE_VIEW_DESC alphaSrv{};
+            alphaSrv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            alphaSrv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+            alphaSrv.Format=DXGI_FORMAT_R32_FLOAT;
+            alphaSrv.Texture2D.MipLevels=1;
+            device->CreateShaderResourceView(alphaTexture.Get(),&alphaSrv,cpu);
+        }
         list->SetPipelineState(pso.Get());
         list->SetComputeRootSignature(root.Get());
         ID3D12DescriptorHeap* heaps[] = {heap.Get()};
         list->SetDescriptorHeaps(1, heaps);
         list->SetComputeRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
         list->SetComputeRootUnorderedAccessView(1, resultBuffer->GetGPUVirtualAddress());
-        list->SetComputeRoot32BitConstant(2, affine ? 1u : 0u, 0);
-        list->Dispatch(1, 1, 1);
+        list->SetComputeRoot32BitConstant(2, texture ? 2u : affine ? 1u : 0u, 0);
+        list->Dispatch(rayCount/8, 1, 1);
         barrier.UAV.pResource = resultBuffer.Get();
         list->ResourceBarrier(1, &barrier);
         D3D12_RESOURCE_BARRIER toCopy{};
@@ -371,38 +454,43 @@ int main(int argc, char** argv) {
         struct Point { float x, y; };
         const Point points[8] = {{-0.6f,-0.6f}, {0.6f,-0.6f}, {0.f,0.6f}, {-0.4f,-0.4f},
                                  {0.4f,-0.4f}, {0.f,0.4f}, {0.f,-0.34f}, {0.f,0.8f}};
-        uint32_t expected[8]{};
-        for (size_t i = 0; i < 8; ++i) {
-            if (affine) {
+        std::vector<uint32_t> expected(rayCount);
+        for (size_t i = 0; i < rayCount; ++i) {
+            if (texture) {
+                float w1=(float(i%16)+.37f)/16, w2=(float(i/16)+.61f)/16;
+                if(w1+w2>1) { w1=1-w1; w2=1-w2; }
+                expected[i]=sampleAlpha(w1,w2)>=.35f ? 1u : 0u;
+            } else if (affine) {
                 const float w2 = (points[i].y + 1.f) * 0.5f;
                 const float w1 = (points[i].x + 1.f - w2) * 0.5f;
                 expected[i] = w1 >= 0.35f ? 1u : 0u;
             } else expected[i] = expectedHit(points[i].x, points[i].y, opaqueLevel1);
         }
         void* mapped = nullptr;
-        D3D12_RANGE readRange{0, sizeof(expected)};
+        D3D12_RANGE readRange{0, sizeof(uint32_t)*rayCount};
         check(readback->Map(0, &readRange, &mapped), "Map ray results");
         const auto* actual = static_cast<const uint32_t*>(mapped);
         bool passed = true;
         unsigned candidateCount = 0;
-        for (size_t i = 0; i < 8; ++i) {
+        for (size_t i = 0; i < rayCount; ++i) {
             passed = passed && (actual[i] & 1u) == expected[i];
             candidateCount += actual[i] >> 8;
         }
-        passed = passed && (affine ? candidateCount > 0 : candidateCount == 0);
+        passed = passed && ((affine || texture) ? candidateCount > 0 : candidateCount == 0);
+        if(texture) passed=passed && ((textureBaseline || noOmm) ? candidateCount==rayCount : candidateCount<rayCount);
         if (!passed) {
             std::cerr << "ray_results=actual:";
-            for (size_t i = 0; i < 8; ++i) std::cerr << actual[i] << (i == 7 ? '\n' : ',');
+            for (size_t i = 0; i < rayCount; ++i) std::cerr << actual[i] << (i+1 == rayCount ? '\n' : ',');
             std::cerr << "expected:";
-            for (size_t i = 0; i < 8; ++i) std::cerr << expected[i] << (i == 7 ? '\n' : ',');
+            for (size_t i = 0; i < rayCount; ++i) std::cerr << expected[i] << (i+1 == rayCount ? '\n' : ',');
         }
         D3D12_RANGE written{0, 0};
         readback->Unmap(0, &written);
         if (!passed) throw std::runtime_error("OMM ray results differ from expected mask");
         std::cout << "omm_supported=1 array_bytes=" << arraySizes.ResultDataMaxSizeInBytes
                   << " blas_bytes=" << blasSizes.ResultDataMaxSizeInBytes
-                  << " subdivision=1 states=" << (affine ? 4 : 2)
-                  << " packed=" << unsigned(opaqueLevel1) << " rays=8 hits="
+                  << " subdivision=1 states=" << ((affine || texture) ? 4 : 2)
+                  << " packed=" << unsigned(opaqueLevel1) << " rays=" << rayCount << " hits="
                   << std::count(std::begin(expected), std::end(expected), 1u)
                   << " candidates=" << candidateCount
                   << " cpu_mask=independent verify=ok\n";
