@@ -16,6 +16,14 @@ struct Candidate {
     Vec point{}, integrand{};
     double target=0, proposal=0, lightPdf=0, bsdfPdf=0, weight=0;
 };
+struct Reservoir {
+    Candidate selected{};
+    double weightSum=0;
+    unsigned count=0;
+};
+struct ReuseWork {
+    uint64_t neighborEvaluations=0, supportEvaluations=0, reusedPixels=0;
+};
 
 static double luminance(Vec v) { return .2126*v.x+.7152*v.y+.0722*v.z; }
 static Vec add(Vec a,Vec b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
@@ -25,7 +33,8 @@ static Vec sub(Vec a,Vec b) { return a-b; }
 static double square(Vec a) { return dot(a,a); }
 
 static Candidate sampleCandidate(const Scene& scene,Vec p,Vec n,Vec reflectance,
-                                 Rng& rng,std::vector<double>& scratch,Stats& stats,bool withMis) {
+                                 Rng& rng,std::vector<double>& scratch,Stats& stats,bool withMis,
+                                 double targetFloor=0) {
     double selectPdf=0;
     const int id=scene.sampleLight(p,LightSampling::Uniform,rng.uniform(),selectPdf,scratch,stats,n);
     if(id<0 || !(selectPdf>0)) return {};
@@ -42,7 +51,7 @@ static Candidate sampleCandidate(const Scene& scene,Vec p,Vec n,Vec reflectance,
     const double area=light.area();
     const double proposal=selectPdf/area;
     if(!(cosReceiver>0 && cosLight>0 && proposal>0))
-        return {id,point,{},0,proposal,0};
+        return {id,point,{},targetFloor,proposal,0,0,proposal>0 ? targetFloor/proposal : 0};
     const Vec emitted=scene.materials[size_t(light.material)].color;
     Vec integrand=reflectance*emitted*(cosReceiver*cosLight/(pi*dist2));
     const double lightPdf=proposal*dist2/cosLight;
@@ -51,8 +60,86 @@ static Candidate sampleCandidate(const Scene& scene,Vec p,Vec n,Vec reflectance,
         const double light2=lightPdf*lightPdf,bsdf2=bsdfPdf*bsdfPdf;
         integrand=integrand*(light2/(light2+bsdf2));
     }
-    const double target=luminance(integrand);
+    const double target=std::max(luminance(integrand),targetFloor);
     return {id,point,integrand,target,proposal,lightPdf,bsdfPdf,target/proposal};
+}
+
+static Candidate evaluateCandidate(const Scene& scene,Vec p,Vec n,Vec reflectance,
+                                   int id,Vec point,bool withMis,double targetFloor=0) {
+    Candidate c;
+    if(id<0) return c;
+    const Primitive& light=scene.primitives[size_t(id)];
+    const Vec delta=point-p;
+    const double dist2=square(delta);
+    if(!(dist2>0)) return c;
+    const Vec wi=delta/std::sqrt(dist2);
+    const double cosReceiver=std::max(0.0,dot(n,wi));
+    const Vec lightNormal=unit(cross(light.u,light.v));
+    const double cosLight=std::max(0.0,dot(lightNormal,-wi));
+    const double proposal=1.0/(double(scene.lights.size())*light.area());
+    Vec integrand{};
+    double lightPdf=0,bsdfPdf=0;
+    if(cosReceiver>0 && cosLight>0 && proposal>0) {
+        const Vec emitted=scene.materials[size_t(light.material)].color;
+        integrand=reflectance*emitted*(cosReceiver*cosLight/(pi*dist2));
+        lightPdf=proposal*dist2/cosLight;
+        bsdfPdf=cosReceiver/pi;
+        if(withMis) {
+            const double light2=lightPdf*lightPdf,bsdf2=bsdfPdf*bsdfPdf;
+            integrand=integrand*(light2/(light2+bsdf2));
+        }
+    }
+    const double target=std::max(luminance(integrand),targetFloor);
+    return {id,point,integrand,target,proposal,lightPdf,bsdfPdf,target/proposal};
+}
+
+static Reservoir makeReservoir(const Scene& scene,Vec p,Vec n,Vec reflectance,
+                               unsigned count,Rng& rng,std::vector<double>& scratch,
+                               Stats& stats,bool withMis,double targetFloor=0) {
+    Reservoir r;
+    for(unsigned i=0;i<count;++i) {
+        Candidate c=sampleCandidate(scene,p,n,reflectance,rng,scratch,stats,withMis,targetFloor);
+        r.weightSum+=c.weight;
+        ++r.count;
+        if(c.weight>0 && rng.uniform()*r.weightSum<c.weight) r.selected=c;
+    }
+    return r;
+}
+
+static bool visible(const Scene& scene,Vec p,Vec n,const Candidate& c,Stats& stats);
+
+static Vec estimateReservoir(const Scene& scene,Vec p,Vec n,const Reservoir& r,
+                             Stats& stats) {
+    if(!(r.weightSum>0) || !r.count || !(r.selected.target>0) ||
+       !(square(r.selected.integrand)>0)) return {};
+    if(!visible(scene,p,n,r.selected,stats)) return {};
+    return mul(divv(r.selected.integrand,r.selected.target),r.weightSum/double(r.count));
+}
+
+static Vec spatialReuse(const Scene& scene,Vec p,Vec n,Vec reflectance,
+                        const Reservoir& local,const Reservoir& neighbor,
+                        Vec neighborP,Vec neighborN,Vec neighborReflectance,
+                        Rng& rng,Stats& stats,ReuseWork& work,bool withMis,double targetFloor) {
+    Candidate reused;
+    double incomingWeight=0;
+    if(neighbor.weightSum>0 && neighbor.selected.target>0) {
+        ++work.neighborEvaluations;
+        reused=evaluateCandidate(scene,p,n,reflectance,neighbor.selected.light,
+                                 neighbor.selected.point,withMis,targetFloor);
+        incomingWeight=reused.target*neighbor.weightSum/neighbor.selected.target;
+    }
+    const double weightSum=local.weightSum+incomingWeight;
+    if(!(weightSum>0)) return {};
+    Candidate selected=(rng.uniform()*weightSum<incomingWeight) ? reused : local.selected;
+    if(!(selected.target>0)) return {};
+    // Algorithm 6: count only source domains that can produce the selected sample.
+    unsigned normalization=local.count;
+    ++work.supportEvaluations;
+    const Candidate atNeighbor=evaluateCandidate(scene,neighborP,neighborN,neighborReflectance,
+        selected.light,selected.point,withMis,targetFloor);
+    if(atNeighbor.target>0) normalization+=neighbor.count;
+    Reservoir merged{selected,weightSum,normalization};
+    return estimateReservoir(scene,p,n,merged,stats);
 }
 
 static bool visible(const Scene& scene,Vec p,Vec n,const Candidate& c,Stats& stats) {
@@ -170,16 +257,18 @@ static double meanVariance(const std::vector<std::vector<Vec>>& samples) {
 
 int main(int argc,char** argv) {
     try {
-        if(argc<2 || argc>6) {
-            std::cerr<<"usage: rt_restir_di_cpu_probe scene.rt [seeds=128] [grid=128] [ris_candidates=8] [light-only|mis]\n";
+        if(argc<2 || argc>7) {
+            std::cerr<<"usage: rt_restir_di_cpu_probe scene.rt [seeds=128] [grid=128] [ris_candidates=8] [light-only|mis] [spatial_target_floor=0]\n";
             return 2;
         }
         const unsigned seeds=argc>2 ? unsigned(std::stoul(argv[2])) : 128;
         const unsigned grid=argc>3 ? unsigned(std::stoul(argv[3])) : 128;
         const unsigned candidateCount=argc>4 ? unsigned(std::stoul(argv[4])) : 8;
         const std::string mode=argc>5 ? argv[5] : "light-only";
+        const double spatialTargetFloor=argc>6 ? std::stod(argv[6]) : 0;
         const bool withMis=mode=="mis";
-        if(!seeds || grid<8 || !candidateCount || candidateCount>4096)
+        if(!seeds || grid<8 || !candidateCount || candidateCount>4096 ||
+           !(spatialTargetFloor>=0) || !std::isfinite(spatialTargetFloor))
             throw std::runtime_error("seeds and candidate count must be positive; grid must be >= 8");
         if(mode!="light-only" && mode!="mis") throw std::runtime_error("mode must be light-only or mis");
         Scene scene;
@@ -191,6 +280,7 @@ int main(int argc,char** argv) {
         const CameraFrame camera=makeCameraFrame(scene);
         std::vector<Vec> points,normals,reflectances;
         std::vector<Stats> stats;
+        std::vector<int> pixelAtGrid(side*side,-1);
         for(unsigned y=0;y<side;++y) for(unsigned x=0;x<side;++x) {
             const double sx=(x+.5)*scene.width/side;
             const double sy=(y+.5)*scene.height/side;
@@ -200,6 +290,7 @@ int main(int argc,char** argv) {
                scene.materials[size_t(scene.primitives[size_t(hit.primitive)].material)].kind!=Kind::Diffuse) continue;
             const Material& material=scene.materials[size_t(scene.primitives[size_t(hit.primitive)].material)];
             Vec n=dot(cameraRay(camera,sx,sy).d,hit.n)<0 ? hit.n : -hit.n;
+            pixelAtGrid[y*side+x]=static_cast<int>(points.size());
             points.push_back(hit.p); normals.push_back(n); reflectances.push_back(material.color);
             stats.push_back({});
         }
@@ -212,10 +303,14 @@ int main(int argc,char** argv) {
         const double referenceMs=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-quadStart).count();
 
-        std::vector<std::vector<Vec>> baseline(pixelCount),risOne(pixelCount),risMany(pixelCount);
+        std::vector<std::vector<Vec>> baseline(pixelCount),risOne(pixelCount),risMany(pixelCount),risSpatial(pixelCount);
+        std::vector<std::vector<Reservoir>> spatialReservoirs(pixelCount);
         const auto estimatorStart=std::chrono::steady_clock::now();
+        ReuseWork reuseWork;
+        uint64_t spatialShadowRays=0;
         for(size_t pixel=0;pixel<pixelCount;++pixel) {
             baseline[pixel].reserve(seeds); risOne[pixel].reserve(seeds); risMany[pixel].reserve(seeds);
+            risSpatial[pixel].reserve(seeds); spatialReservoirs[pixel].reserve(seeds);
             for(unsigned sample=0;sample<seeds;++sample) {
                 const uint64_t key=0x8f3f73b5cf1c9adeULL ^
                     (uint64_t(pixel)*0x9e3779b97f4a7c15ULL) ^ uint64_t(sample+1);
@@ -225,11 +320,43 @@ int main(int argc,char** argv) {
                 Vec base=nee(scene,points[pixel],normals[pixel],reflectances[pixel],a,scratchA,sa,withMis);
                 Vec one=ris(scene,points[pixel],normals[pixel],reflectances[pixel],1,b,scratchB,sb,withMis);
                 Vec many=ris(scene,points[pixel],normals[pixel],reflectances[pixel],candidateCount,c,scratchC,sc,withMis);
+                Rng spatialRng(key^0xd1b54a32d192ed03ULL);
+                std::vector<double> spatialScratch;
+                Stats spatialInitStats;
+                spatialReservoirs[pixel].push_back(makeReservoir(scene,points[pixel],normals[pixel],
+                    reflectances[pixel],candidateCount,spatialRng,spatialScratch,spatialInitStats,
+                    withMis,spatialTargetFloor));
                 base=add(base,bsdfDirect(scene,points[pixel],normals[pixel],reflectances[pixel],ba,sba,withMis));
                 one=add(one,bsdfDirect(scene,points[pixel],normals[pixel],reflectances[pixel],bb,sbb,withMis));
                 many=add(many,bsdfDirect(scene,points[pixel],normals[pixel],reflectances[pixel],bc,sbc,withMis));
                 baseline[pixel].push_back(base); risOne[pixel].push_back(one); risMany[pixel].push_back(many);
                 stats[pixel].shadow+=sa.shadow+sb.shadow+sc.shadow;
+            }
+        }
+        for(size_t pixel=0;pixel<pixelCount;++pixel) {
+            unsigned gx=0,gy=0;
+            for(unsigned i=0;i<side*side;++i) if(pixelAtGrid[i]==static_cast<int>(pixel)) { gx=i%side; gy=i/side; break; }
+            int neighbor=-1;
+            if(gx+1<side) neighbor=pixelAtGrid[gy*side+gx+1];
+            if(neighbor<0 && gx>0) neighbor=pixelAtGrid[gy*side+gx-1];
+            for(unsigned sample=0;sample<seeds;++sample) {
+                Stats spatialStats;
+                Rng choose(0x94d049bb133111ebULL ^ (uint64_t(pixel)*0x9e3779b97f4a7c15ULL) ^ uint64_t(sample+1));
+                Vec value;
+                if(neighbor>=0) value=spatialReuse(scene,points[pixel],normals[pixel],reflectances[pixel],
+                    spatialReservoirs[pixel][sample],spatialReservoirs[size_t(neighbor)][sample],
+                    points[size_t(neighbor)],normals[size_t(neighbor)],reflectances[size_t(neighbor)],
+                    choose,spatialStats,reuseWork,withMis,spatialTargetFloor);
+                else value=estimateReservoir(scene,points[pixel],normals[pixel],
+                    spatialReservoirs[pixel][sample],spatialStats);
+                if(withMis) {
+                    Rng bsdf(0x369dea0f31a53f85ULL ^ (uint64_t(pixel)*0x9e3779b97f4a7c15ULL) ^ uint64_t(sample+1));
+                    value=add(value,bsdfDirect(scene,points[pixel],normals[pixel],reflectances[pixel],
+                                              bsdf,spatialStats,true));
+                }
+                risSpatial[pixel].push_back(value);
+                spatialShadowRays+=spatialStats.shadow;
+                stats[pixel].shadow+=spatialStats.shadow;
             }
         }
         const double estimatorMs=std::chrono::duration<double,std::milli>(
@@ -242,15 +369,14 @@ int main(int argc,char** argv) {
             }
             return out;
         };
-        const auto baselineMean=means(baseline), oneMean=means(risOne), manyMean=means(risMany);
+        const auto baselineMean=means(baseline), oneMean=means(risOne), manyMean=means(risMany), spatialMean=means(risSpatial);
         double oneMeanMax=0,oneSampleMax=0;
         for(size_t i=0;i<pixelCount;++i) {
             oneMeanMax=std::max(oneMeanMax,length(sub(baselineMean[i],oneMean[i])));
             for(unsigned sample=0;sample<seeds;++sample)
                 oneSampleMax=std::max(oneSampleMax,length(sub(baseline[i][sample],risOne[i][sample])));
         }
-        const double baselineVar=meanVariance(baseline), oneVar=meanVariance(risOne), manyVar=meanVariance(risMany);
-        const double totalShadows=double(pixelCount)*seeds*3;
+        const double baselineVar=meanVariance(baseline), oneVar=meanVariance(risOne), manyVar=meanVariance(risMany), spatialVar=meanVariance(risSpatial);
         std::cout<<std::setprecision(9)
             <<"{\"probe\":\"cpu_restir_di_initial\",\"scene\":\""<<argv[1]<<"\","
             <<"\"mode\":\""<<mode<<"\","
@@ -266,18 +392,26 @@ int main(int argc,char** argv) {
             <<",\"nee_relative_rmse\":"<<relativeRmse(baselineMean,reference)
             <<",\"ris_one_relative_rmse\":"<<relativeRmse(oneMean,reference)
             <<",\"ris_many_relative_rmse\":"<<relativeRmse(manyMean,reference)
+            <<",\"ris_spatial_relative_rmse\":"<<relativeRmse(spatialMean,reference)
             <<",\"reference_mean_luminance\":"<<meanLuminance(reference)
             <<",\"nee_mean_luminance\":"<<meanLuminance(baselineMean)
             <<",\"ris_many_mean_luminance\":"<<meanLuminance(manyMean)
+            <<",\"ris_spatial_mean_luminance\":"<<meanLuminance(spatialMean)
             <<",\"ris_one_mean_max_delta_l2\":"<<oneMeanMax
             <<",\"ris_one_sample_max_delta_l2\":"<<oneSampleMax
             <<",\"nee_mean_variance\":"<<baselineVar
             <<",\"ris_one_mean_variance\":"<<oneVar
             <<",\"ris_many_mean_variance\":"<<manyVar
+            <<",\"ris_spatial_mean_variance\":"<<spatialVar
             <<",\"variance_ratio_many_over_nee\":"<<(baselineVar>0 ? manyVar/baselineVar : 0)
-            <<",\"shadow_rays_total\":"<<uint64_t(totalShadows)
+            <<",\"variance_ratio_spatial_over_nee\":"<<(baselineVar>0 ? spatialVar/baselineVar : 0)
+            <<",\"spatial_initial_candidates_per_output\":"<<candidateCount
+            <<",\"spatial_neighbor_evaluations\":"<<reuseWork.neighborEvaluations
+            <<",\"spatial_support_evaluations\":"<<reuseWork.supportEvaluations
+            <<",\"spatial_shadow_rays\":"<<spatialShadowRays
+            <<",\"spatial_target_floor\":"<<spatialTargetFloor
             <<",\"initial_candidates_per_final_sample\":"<<candidateCount
-            <<",\"spatial_reuse\":false,\"temporal_reuse\":false,\"verification_scope\":\"fixed diffuse receivers; area-light first-bounce direct illumination; deterministic midpoint reference\"}\n";
+            <<",\"spatial_reuse\":true,\"temporal_reuse\":false,\"verification_scope\":\"fixed diffuse receivers; one-pass one-neighbor spatial reservoir reuse; area-light first-bounce direct illumination; deterministic midpoint reference\"}\n";
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"restir_di_probe: "<<e.what()<<"\n";
