@@ -432,6 +432,8 @@ int main(int argc,char** argv) {
         const auto estimatorStart=std::chrono::steady_clock::now();
         ReuseWork reuseWork;
         uint64_t spatialShadowRays=0;
+        uint64_t neeShadowRays=0,risOneShadowRays=0,risManyShadowRays=0;
+        uint64_t neeBsdfRays=0,risOneBsdfRays=0,risManyBsdfRays=0,spatialBsdfRays=0;
         for(size_t pixel=0;pixel<pixelCount;++pixel) {
             baseline[pixel].reserve(seeds); risOne[pixel].reserve(seeds); risMany[pixel].reserve(seeds);
             risSpatial[pixel].reserve(seeds); spatialReservoirs[pixel].reserve(seeds);
@@ -454,6 +456,8 @@ int main(int argc,char** argv) {
                 one=add(one,bsdfDirect(scene,points[pixel],normals[pixel],reflectances[pixel],bb,sbb,withMis));
                 many=add(many,bsdfDirect(scene,points[pixel],normals[pixel],reflectances[pixel],bc,sbc,withMis));
                 baseline[pixel].push_back(base); risOne[pixel].push_back(one); risMany[pixel].push_back(many);
+                neeShadowRays+=sa.shadow; risOneShadowRays+=sb.shadow; risManyShadowRays+=sc.shadow;
+                neeBsdfRays+=sba.bounce; risOneBsdfRays+=sbb.bounce; risManyBsdfRays+=sbc.bounce;
                 stats[pixel].shadow+=sa.shadow+sb.shadow+sc.shadow;
             }
         }
@@ -480,6 +484,7 @@ int main(int argc,char** argv) {
                 }
                 risSpatial[pixel].push_back(value);
                 spatialShadowRays+=spatialStats.shadow;
+                spatialBsdfRays+=spatialStats.bounce;
                 stats[pixel].shadow+=spatialStats.shadow;
             }
         }
@@ -514,8 +519,14 @@ int main(int argc,char** argv) {
             <<",\"candidate_evaluations_nee\":"<<uint64_t(pixelCount)*seeds
             <<",\"candidate_evaluations_ris_one\":"<<uint64_t(pixelCount)*seeds
             <<",\"candidate_evaluations_ris_many\":"<<uint64_t(pixelCount)*seeds*candidateCount
-            <<",\"shadow_rays_per_method\":"<<uint64_t(pixelCount)*seeds
-            <<",\"bsdf_rays_per_method\":"<<(withMis ? uint64_t(pixelCount)*seeds : 0)
+            <<",\"nee_shadow_rays\":"<<neeShadowRays
+            <<",\"ris_one_shadow_rays\":"<<risOneShadowRays
+            <<",\"ris_many_shadow_rays\":"<<risManyShadowRays
+            <<",\"ris_spatial_shadow_rays\":"<<spatialShadowRays
+            <<",\"nee_bsdf_rays\":"<<neeBsdfRays
+            <<",\"ris_one_bsdf_rays\":"<<risOneBsdfRays
+            <<",\"ris_many_bsdf_rays\":"<<risManyBsdfRays
+            <<",\"ris_spatial_bsdf_rays\":"<<spatialBsdfRays
             <<",\"nee_relative_rmse\":"<<relativeRmse(baselineMean,reference)
             <<",\"ris_one_relative_rmse\":"<<relativeRmse(oneMean,reference)
             <<",\"ris_many_relative_rmse\":"<<relativeRmse(manyMean,reference)

@@ -26,24 +26,24 @@ RTX 4070 Ti搭載PC上のCPU実行で、`scenes/cornell.rt`、8×8の固定拡�
 | 128² | 0.0209602 | 0.0209602 | 0.00741743 | 0.25016 |
 | 256² | 0.0209409 | 0.0209409 | 0.00738943 | 0.25016 |
 
-grid refinementで参照に対する値は小さく変化したが、この粗い比較だけで積分誤差が消えたとはいえない。分散は64点それぞれの256 trialをRGB成分で平均した標本分散。各方式は出力ごとにshadow rayを1本なので、NEE/RIS M=1/RIS M=8はいずれも16,384本。ただしRIS M=8は初期候補を131,072個評価し、NEEの16,384個に対し8倍、追加7候補/出力である。候補生成・target評価の時間と多灯・遮蔽・動的履歴の性能は未評価。2回の計時は参照積分256²が0.628〜0.676 s、3方式の標本処理全体が17.45〜17.92 msだった。小差のCPU時刻から性能結論は出さない。
+grid refinementで参照に対する値は小さく変化したが、この粗い比較だけで積分誤差が消えたとはいえない。分散は64点それぞれの256 trialをRGB成分で平均した標本分散。候補評価はNEE/RIS M=1が16,384回、RIS M=8が131,072回。実際に可視性判定まで進んだ影rayはNEE 12,381本、RIS M=1 12,381本、RIS M=8 12,707本、空間RIS M=8 12,733本だった。target がゼロなら visibility query を行わないため、出力数と影ray数は一致しない。候補生成・target評価の時間と多灯・遮蔽・動的履歴の性能は未評価。2回の計時は参照積分256²が0.628〜0.676 s、3方式の標本処理全体が17.45〜17.92 msだった。小差のCPU時刻から性能結論は出さない。
 
 ## BSDFとのMISを含む予備比較
 
-`mis` モードは各固定受光点で、光源面サンプル＋power heuristicに加えて独立なcosine-BSDF方向サンプルを1本評価する。RIS候補のtargetにも光源側MIS重みを含め、BSDF側のMIS標本は変更しない。Cornell 64点×256 seedではNEE+BSDF MISとM=1 RIS+同じBSDF標本が各seedで最大L2差 `3.85e-16`。midpoint参照128²に対する相対RMSEは通常NEE 0.0208109、RIS M=8 0.00730295、RGB標本分散比は0.25251。両方式とも光源側可視性rayが16,384本、BSDF方向rayも16,384本。M=8は光源候補評価を16,384から131,072へ増やす。
+`mis` モードは各固定受光点で、光源面サンプル＋power heuristicに加えて独立なcosine-BSDF方向サンプルを1本評価する。RIS候補のtargetにも光源側MIS重みを含め、BSDF側のMIS標本は変更しない。Cornell 64点×256 seedではNEE+BSDF MISとM=1 RIS+同じBSDF標本が各seedで最大L2差 `3.85e-16`。midpoint参照128²に対する相対RMSEは通常NEE 0.0208109、RIS M=8 0.00730295、RGB標本分散比は0.25251。実測の光源側可視性rayはNEE/M=1/M=8で12,381/12,381/12,707本、BSDF方向rayは各16,384本。M=8は光源候補評価を16,384から131,072へ増やす。
 
-多灯条件として `many_lights.rt` の36面光源と50固定拡散点、128 seed、各光源32² midpoint参照でも同じM=1一致を確認。NEE+BSDF MISの相対RMSEは0.147919、RIS M=8は0.0721565、標本分散比は0.16370。可視性rayは各方式6,400本、BSDF rayも各6,400本。M=8は候補を6,400から51,200個へ増やす。32²参照グリッドから同seedの64²へ上げるとRMSEはNEE 0.159973204→0.159977540、RIS M=8 0.070215480→0.070210924で僅かに変化した。midpoint参照は厳密解ではない。
+多灯条件として `many_lights.rt` の36面光源と50固定拡散点、128 seed、各光源32² midpoint参照でも同じM=1一致を確認。NEE+BSDF MISの相対RMSEは0.147919、RIS M=8は0.0721565、標本分散比は0.16370。実測の光源側可視性rayはNEE/M=1/M=8で5,667/5,667/6,127本、BSDF rayは各6,400本。M=8は候補を6,400から51,200個へ増やす。32²参照グリッドから同seedの64²へ上げるとRMSEはNEE 0.159973204→0.159977540、RIS M=8 0.070215480→0.070210924で僅かに変化した。midpoint参照は厳密解ではない。
 
 ## 候補数と費用の監査
 
-候補数Mを1, 2, 4, 8, 16, 32, 64と変え、同じ受光点・seed数・参照格子で比較した。追加の高サンプル再測定ではCornellが64点×2048 seed、midpoint 128²、多灯が50点×1024 seed、36灯それぞれmidpoint 32²。M=1はNEEとseedごとに一致し、Mを増やすごとに候補評価数だけがM倍、最終可視性rayとBSDF rayは各方式で同じだった。
+候補数Mを1, 2, 4, 8, 16, 32, 64と変え、同じ受光点・seed数・参照格子で比較した。追加の高サンプル再測定ではCornellが64点×2048 seed、midpoint 128²、多灯が50点×1024 seed、36灯それぞれmidpoint 32²。M=1はNEEとseedごとに一致し、Mを増やすごとに候補評価数だけがM倍。実際の影rayはゼロtargetの候補を可視性判定前に捨てるため、Mに応じて少し増えた。
 
-| シーン | seed | M | NEE分散に対するRIS分散 | 相対RMSE NEE → RIS | RIS候補評価 / NEE |
-|---|---:|---:|---:|---:|---:|
-| Cornell | 2048 | 8 | 0.24141 | 0.006902 → 0.001921 | 8× |
-| Cornell | 2048 | 64 | 0.14493 | 0.006902 → 0.001310 | 64× |
-| 36灯 | 1024 | 8 | 0.17075 | 0.051167 → 0.023415 | 8× |
-| 36灯 | 1024 | 64 | 0.06693 | 0.051167 → 0.018902 | 64× |
+| シーン | seed | M | NEE分散に対するRIS分散 | 相対RMSE NEE → RIS | RIS候補評価 / NEE | 実測影ray NEE / RIS |
+|---|---:|---:|---:|---:|---:|---:|
+| Cornell | 2048 | 8 | 0.24141 | 0.006902 → 0.001921 | 8× | 99,082 / 101,664 |
+| Cornell | 2048 | 64 | 0.14493 | 0.006902 → 0.001310 | 64× | 99,082 / 102,398 |
+| 36灯 | 1024 | 8 | 0.17075 | 0.051167 → 0.023415 | 8× | 45,240 / 48,937 |
+| 36灯 | 1024 | 64 | 0.06693 | 0.051167 → 0.018902 | 64× | 45,240 / 49,152 |
 
 分散比は固定出力数あたりで、M=64ではCornellで約85.5%、36灯で約93.3%小さくなった。一方、候補生成・target評価は64倍である。影レイ数の削減だけを見て高速化とはいえず、等時間・等候補評価数の画質比較もまだしていない。中点参照には有限格子誤差があり、RMSEには有限seedの揺れも含む。単回のCPU計時は方式ごとに独立・交互計時しておらず性能結論には使わない。
 
@@ -308,3 +308,17 @@ build-agility/rt_restir_di_cpu_probe.exe scenes/many_lights.rt 128 32 8 mis
 ```
 
 参考資料は公開論文のみを見ており、外部実装コード・バイナリを取り込んでいない。ReSTIR の次は候補 PDF、target のゼロ支持、発光形状、可視性と既存 MIS の取り扱いを独立に監査し、seed と光源配置を増やして CPU 基準の安定性を確かめる。DXR 化はその後に判断する。Ray Cone は checker 限定の接続と画質比較が済んでおり、次段は汎用 UV / texture を追加する前に、checker の sampler/addressing と cone footprint の適用範囲を広げる価値があるか判断する。
+
+## 全候補の target がゼロになる場合
+
+`scenes/ris-zero-target.rt` は上向き法線の diffuse receiver と、法線の裏側に置いた唯一の area emitter だけを持つ。どの候補も受光側 cosine が0以下なので、全候補の integrand と luminance target は0になる。56受光点、128 seed、M=8、各光源64² midpoint参照で light-only と MIS を実行した。NEE、RIS M=1、RIS M=8、空間再利用は全て有限な0を返し、相対RMSE・平均輝度・標本分散も0。target=0 の候補は reservoir weight も0で選ばれず、可視性判定を呼ばないため、実測 shadow ray は各方式0本だった。MIS は各方式で cosine-BSDF ray を7,168本試行したが、発光面に寄与しない。
+
+診断用に空間再利用の target floor を `1e-6` にしても、integrand が0なので出力は0のまま。これは全支持ゼロという極端例の確認であり、極小だが正の寄与、PDF underflow、遮蔽の切替や履歴再利用で支持が変わるケースは別に検証が必要。
+
+```powershell
+build-agility/rt_restir_di_cpu_probe.exe scenes/ris-zero-target.rt 128 64 8 light-only
+build-agility/rt_restir_di_cpu_probe.exe scenes/ris-zero-target.rt 128 64 8 mis
+build-agility/rt_restir_di_cpu_probe.exe scenes/ris-zero-target.rt 128 64 8 light-only 1e-6
+```
+
+[結果と実測レイ数](measurements/restir-zero-target.json)。通常の Cornell / 36灯での候補数別実測は [M=8/64 のレイ数（light-only）](measurements/restir-shadow-counts.json)・[MIS](measurements/restir-shadow-counts-mis.json) に保存した。以前の出力欄 `shadow_rays_per_method` は出力件数を固定表示していたため削除し、実際に呼ばれた visibility query を方式別に集計するよう修正した。

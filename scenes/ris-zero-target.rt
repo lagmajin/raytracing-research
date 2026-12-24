@@ -1,0 +1,9 @@
+# A visible diffuse receiver with its only emitter behind the receiver normal.
+# Every light candidate has zero receiver cosine, so target support is empty.
+size 64 64
+camera 0 1 3  0 0 0  0 1 0  32
+material receiver diffuse 0.8 0.8 0.8
+material emitter light 10 10 10
+quad receiver -4 0 4  8 0 0  0 0 -8
+# Winding gives a downward-facing emitter below the receiver.
+quad emitter -1 -1 1  2 0 0  0 0 2

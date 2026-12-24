@@ -45,3 +45,4 @@
 
 
 - nuclear-transport-research の 9e8981b..7a91c3c は親 seed を変えた Exp174 の独立再現と実験ディレクトリ命名規則を追加した。内容は中性子輸送の parent-seed CI とカテゴリ命名で、本レイトレーサーの OMM / Ray Cone には直接適用できない。数値やコードは取り込まず、参照 SHA のみ更新した。
+- computational-finance-cg の a15c936..6cbbe82 は、アメリカンオプションの有限木で Snell 包絡線と全経路列挙を照合する理論例を追加した。最適停止の exact MDP で、現在の光輸送・ReSTIR estimator に直接対応しないためコードや数値は移植せず、参照 SHA のみ更新した。
