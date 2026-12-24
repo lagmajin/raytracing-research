@@ -29,16 +29,20 @@ kernel の準備費は FaceData の作成 0.042 / 0.194 ms、packet 化 0.021 / 
 
 ## BVH 葉で大きな三角形集合を測る
 
-Issue #22 の葉probeを床グリッド16²〜128²（512〜32,768三角形）へ拡張した。Windows x64、Core i7-13700KF、MSVC 19.51 Release、AVX2倍精度。各sceneで同じ24,576本のレイを使い、BVH traversal込みの既存core、FaceDataを使う葉スカラー、葉packet4を各プロセス内で順序をシャッフルして5回ずつ実行。15 paired processの中央値を取った。seedごとのpacket/scalar比は1未満がpacket側の短縮。
+Issue #22 の葉probeを床グリッド16²〜128²（512〜32,768三角形）へ拡張した。Windows x64、Core i7-13700KF、MSVC 19.51 Release、AVX2倍精度。各sceneで同じ24,576本のレイを使い、BVH traversal込みの既存core、FaceDataを使う葉スカラー、葉packet4を各process内で順序をシャッフルして5回ずつ実行。30 paired processを測った。seedごとのpacket/scalar比は1未満がpacket側の短縮。
 
 | grid | triangles | packet eligible / candidates | lane utilization | leaf storage | leaf build | scalar traversal ms | packet4 traversal ms | paired ratio median [range] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 16² | 512 | 128 / 512 | 100% | 110,592 B | 0.063 ms | 18.515 | 19.057 | 1.012 [0.916, 1.215] |
-| 32² | 2,048 | 512 / 2,048 | 100% | 442,368 B | 0.317 ms | 25.023 | 23.121 | 1.001 [0.845, 1.294] |
-| 64² | 8,192 | 2,048 / 8,192 | 100% | 1,769,472 B | 1.143 ms | 22.484 | 21.986 | 0.986 [0.870, 1.294] |
-| 128² | 32,768 | 8,192 / 32,768 | 100% | 7,077,888 B | 3.642 ms | 25.555 | 24.881 | 0.992 [0.895, 1.159] |
+| 16² | 512 | 128 / 512 | 100% | 110,592 B | 0.063 ms | 18.966 | 18.818 | 0.948 [0.752, 1.185] |
+| 32² | 2,048 | 512 / 2,048 | 100% | 442,368 B | 0.257 ms | 21.387 | 20.950 | 0.981 [0.791, 1.505] |
+| 64² | 8,192 | 2,048 / 8,192 | 100% | 1,769,472 B | 1.067 ms | 22.358 | 22.868 | 0.996 [0.849, 1.303] |
+| 128² | 32,768 | 8,192 / 32,768 | 100% | 7,077,888 B | 3.744 ms | 26.403 | 26.417 | 0.996 [0.615, 1.158] |
 
-葉は4三角形単位に分かれ、全三角形候補がpacket対象でlaneは満杯だった。それでも15 paired runの比率範囲は全sceneで1をまたぎ、中央値もほぼ1。葉packet化による明確な速度向上はこの条件では確認できない。128²では準備費が3.642 ms、葉配列だけで約6.75 MiBへ増える。上表の時間はレイ走査の反復であり、この構築費を償却した描画全体の速度向上ではない。全scene/roundのデータは [bvh-leaf-packet.json](measurements/bvh-leaf-packet.json)。
+葉は4三角形単位に分かれ、全三角形候補がpacket対象でlaneは満杯だった。それでも30 paired runの比率範囲は全sceneで1をまたぎ、中央値もほぼ1。葉packet化による安定した速度向上はこの条件では確認できない。128²では準備費が3.744 ms、葉配列だけで約6.75 MiBへ増える。上表の時間はレイ走査の反復であり、この構築費を償却した描画全体の速度向上ではない。全scene/roundのデータは [bvh-leaf-packet.json](measurements/bvh-leaf-packet.json)。
+
+### 逆数 determinant をBVH葉へ入れる
+
+同じBVH traversalとレイ列に、通常packetと逆数determinant packetを入れて比較した。逆数版はleaf hitとdistanceが全24,576 rayで4sceneすべてcoreと一致。逆数版/通常packet時間比の30組中央値は16²/32²/64²/128²で1.003/1.003/1.022/1.016。50,000 draw paired bootstrap 95%区間は[0.980,1.041] / [0.943,1.039] / [0.981,1.068] / [1.000,1.070]。いずれも明確なBVH traversal高速化を示さず、葉判定外の費用に埋もれる。生値と全roundは同じJSONに保存した。
 
 これは規則的な床と同じ固定レイ列に限る。実際の材質評価、変形更新、乱れた大規模mesh、複数worker、別CPUは未評価。packetのlane utilizationが100%でも、packet化を既定化する根拠にはならなかった。
 
