@@ -137,6 +137,15 @@ Core i7-13700KF / MSVC Release / AVX2 double。grid 16²〜128²、同じ24,576 
 | 128² | 32,768 | 30.687 / 31.816 / 30.798 | 1.024 [0.988, 1.061] | 1.000 [0.953, 1.037] | 4,259,860 / 4,259,860 / 4,259,860 | 1.556 / 1.664 / 1.477 |
 
 幅8のmedianは全gridで幅4より1.2〜2.9%遅く、幅16はgridにより1.0〜3.5%速い/遅い範囲だったが、全てのbootstrap区間が1を含む。したがって速度差は確認できない。幅を増やしても容量削減はなく、leaf参照表分だけ幅4 packet payloadより増える。block間でleaf groupが近接していても、この単一ray traversalではcache sharingの測定可能な利益は出なかった。別CPU、複数ray traversal、全renderは未評価。[全paired標本](measurements/bvh-leaf-aosoa.json)。
+### 294,912 triangleの地形でもAoSoA幅を確認する
+
+前節の規則gridより大きいworking setとして、384×384セル（294,912 triangles）の波状地形と既存の36灯sceneを合わせ、幅4/8/16を30 paired processで比較した。各processで24,576 rays、幅順と7 kernel mode順をshuffleし、3方式間でnode/leaf/candidate数を照合した。全ray・threshold1〜4でhit ID・距離・法線がcoreと一致した。
+
+| triangles | packet ms width4 / 8 / 16 | ratio median 8/4 [95%] | ratio median 16/4 [95%] | storage B 4 / 8 / 16 | build ms 4 / 8 / 16 |
+|---:|---:|---:|---:|---:|---:|
+| 294,912 | 158.386 / 148.806 / 163.020 | 1.030 [0.959, 1.085] | 1.059 [0.973, 1.108] | 48,856,252 / 48,856,252 / 48,857,276 | 18.798 / 18.618 / 18.402 |
+
+比はprocessごとのAoSoA幅/幅4比の中央値と、その平均に対するpaired bootstrap 95%区間。大きいsceneでも全区間が1を含み、速度差を確定できなかった。幅16のstorageは最後のblock paddingで1,024 B増えたが、48.9 MB中ではごく小さい。build中央値も幅間で0.4 ms以内だった。今回はsceneを使ったleaf traversal loopであり、シーン構築、画面render、ray種別ごとのqueue/fallbackは測っていない。[paired全標本](measurements/bvh-leaf-aosoa-large.json)。
 ## 共有 determinant の除算を一度にまとめる
 
 AVX2 packet kernel は各4面で barycentric `s` と `q` を同じ determinant で割っていた。`1/det` を1回計算し2つの分子へ掛ける候補を加え、通常除算版と同じ面順・同じレイ列で比べた。交点距離の除算は両方で維持している。
@@ -168,6 +177,7 @@ Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` �
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_det.py
 ./tools/build_bvh_leaf_aosoa.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_aosoa.py
+./.venv/Scripts/python.exe tools/bench_bvh_leaf_aosoa_large.py
 ./tools/build_bvh_leaf_soa.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_soa.py
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_soa_mixed.py
