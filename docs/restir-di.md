@@ -4,8 +4,10 @@ Issue #26 の二項目は別々に評価する。Ray Cone の一次研究は、�
 
 ## 現在の接続点と不足
 
-- `.rt` scene と `Material` に色はあるが画像テクスチャ、UV、mipmapはない。HLSLにもtexture samplingはない。したがってRay ConeはLOD関数だけ足しても見た目を検証できず、テクスチャ記述・UV割当・mip画像・CPU/Mitsuba参照とGPU読み込みが先に要る。
-- C++ `Ray` は原点・方向・区間だけで、幅・spreadや微分を伝播しない。HLSL経路にもcone値はない。最初の限定実装ではピンホール一次レイの画素角から幅を初期化し、理想鏡面・屈折での更新は別検証にする必要がある。
+- 調査開始時点では `.rt` scene と `Material` に汎用画像 texture、mesh UV、mipmap がなく、通常の `Material` / CPU `Ray` に Ray Cone を接続しても検証できなかった。
+- その後 DXR に `--checker fixed|cone` の限定経路を追加した。256²の合成 checker、world-axis projection、9段 mip に限り、Ray Cone の LOD を選べる。checker の固定 mip / cone と、CPU独立プローブの平面・鏡・球面反射・球面屈折は [docs/ray-cone-probe.md](ray-cone-probe.md) に記録した。
+- Ray Cone は一次画素角から初期化し、交差距離、球面曲率、屈折倍率、拡散/GGX の近似 spread を使う。等方 mip、world-axis 投影、理想化した形状に限定され、汎用画像と mesh UV、異方性、粗面の正確な微分伝播は未対応。
+- 同一目標画質の holdout 比較では低 spp の画質改善は出たが、GPU時間の短縮を確認できなかった。したがってこの経路は任意の研究用実装で、既定採用の根拠はない。
 - 直接光は `Scene::sampleLight` で面光源を選び、光源面上を一様標本化してshadow rayとBSDF MISを評価する。時間・空間reservoirはない。現在のlight treeや光源CDFは候補提案で、ReSTIRの標本・正規化・履歴ではない。
 
 ## CPUでの単画素RIS式の予備検査
@@ -305,4 +307,4 @@ build-agility/rt_restir_di_cpu_probe.exe scenes/cornell.rt 256 128 8 mis
 build-agility/rt_restir_di_cpu_probe.exe scenes/many_lights.rt 128 32 8 mis
 ```
 
-参考資料は公開論文のみを見ており、外部実装コード・バイナリを取り込んでいない。次は候補PDF、targetのゼロ支持、発光形状、可視性と既存MISの取り扱いを独立に監査する。その後、seedを増やし、別の光源配置・遮蔽場面で基準の安定性を確かめてからDXR化を判断する。Ray Cone側は、まず小さなchecker textureと明示UV/mipを追加できるかを別の設計として進める。
+参考資料は公開論文のみを見ており、外部実装コード・バイナリを取り込んでいない。ReSTIR の次は候補 PDF、target のゼロ支持、発光形状、可視性と既存 MIS の取り扱いを独立に監査し、seed と光源配置を増やして CPU 基準の安定性を確かめる。DXR 化はその後に判断する。Ray Cone は checker 限定の接続と画質比較が済んでおり、次段は汎用 UV / texture を追加する前に、checker の sampler/addressing と cone footprint の適用範囲を広げる価値があるか判断する。
