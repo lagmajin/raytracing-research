@@ -15,6 +15,7 @@ struct WavefrontRay { float4 originMin; float4 directionMax; };
 RWStructuredBuffer<WavefrontRay> wavefrontRays : register(u2);
 #ifdef RT_WAVEFRONT_COMPACT
 RWStructuredBuffer<uint> wavefrontQueue : register(u3);
+RWByteAddressBuffer wavefrontDispatchArgs : register(u4);
 #endif
 #endif
 #if defined(RT_CHECKER) || defined(RT_ALPHA_CUTOUT)
@@ -1134,6 +1135,16 @@ void temporalMain(uint3 id:SV_DispatchThreadID) {
 #endif
 
 #ifdef RT_WAVEFRONT_PRIMARY
+#ifdef RT_WAVEFRONT_BUILD_DISPATCH
+[numthreads(1,1,1)]
+void wavefrontBuildDispatch() {
+    uint count=counters[1];
+    wavefrontDispatchArgs.Store(0,max(1u,(count+63u)/64u));
+    wavefrontDispatchArgs.Store(4,1u);
+    wavefrontDispatchArgs.Store(8,1u);
+}
+#endif
+
 [numthreads(8,8,1)]
 void wavefrontGenerate(uint3 id : SV_DispatchThreadID) {
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;

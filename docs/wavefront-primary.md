@@ -74,10 +74,10 @@ RTX 4070 Ti / driver 621.47、Release、512²、1 sample、深度2、Cornell・m
 
 RTX 4070 Ti / driver 621.47、Release、512²、1 sample、max depth 3、Cornell・many_lights・specular × 3 seed、各mode31 resident標本。GPU timestampはray generation、primary intersection/append、secondary intersection/requeue、tertiary intersection/emissionの4 dispatchを含み、AS構築、PSO、readback、ファイル保存を除く。全9組でRGBとterminal hit mask、distance AOVが一致した（最大絶対差0、mask差0）。
 
-| scene | inline probe 10 ms | wavefront 4段 ms | inline / wavefront | queue1 / 262144 | queue2 / 262144 |
-|---|---:|---:|---:|---:|---:|
-| Cornell | 0.09626 | 0.15565 | 0.618 | 257944 | 195113 |
-| many lights | 0.07066 | 0.11162 | 0.633 | 203644 | 97377 |
-| specular | 0.09114 | 0.14643 | 0.622 | 232293 | 162838 |
+| scene | inline probe 10 ms | direct dispatch ms | indirect dispatch ms | direct / indirect | queue1 / 262144 | queue2 / 262144 |
+|---|---:|---:|---:|---:|---:|---:|
+| Cornell | 0.09626 | 0.15462 | 0.15155 | 1.020 | 257944 | 195113 |
+| many lights | 0.07066 | 0.11162 | 0.11162 | 1.000 | 203644 | 97377 |
+| specular | 0.09114 | 0.14746 | 0.14746 | 1.000 | 232293 | 162838 |
 
-9組のinline / wavefront時間比中央値は0.622、今回の深度3診断では4段wavefrontが約1.61倍の時間だった。many_lightsではqueue1が容量の77.7%、queue2は37.2%まで減るが、二度のqueue traffic、barrier、shade dispatchを含めるとinlineを上回らない。経路長が増えればwavefrontの分類機会は増えるものの、この散乱処理量ではqueue費用が勝った。長い経路、複雑な材質、indirect dispatch、GPU上での実atomic数計測はまだ未検証であり、path tracer全体へ外挿しない。[9組のresident標本と比較コード](measurements/wavefront-transport-2bounce.json) / [再現スクリプト](../tools/bench_wavefront_transport_2bounce.py)
+9組のinline / direct-wavefront比中央値は0.623。queue2 countからGPU上で `ceil(count/64)` groupを組み立てる `--wavefront-transport-2bounce-indirect` も加えた。これはcount→dispatch argsの1-group compute dispatch、UAV barrier、args bufferの状態遷移2回、ExecuteIndirectを追加し、queue consumerの余剰groupを省く。direct/indirect時間比の中央値は1.000で、indirectが短い組は4/9、directが短い組は2/9、残り3組は中央値同値だった。出力は全9組で直接dispatchと全成分一致（最大差0）。queue2が37.2%まで減るmany_lightsでも改善はなく、現状の小さなconsumerでは余剰laneを省く利益が引数生成と同期費用を回収しなかった。depth 3の全経路はこの測定で約1.61倍の時間で、間接dispatchも含めinlineを上回らない。より長い経路、複雑な材質、実atomic数の計測は未検証であり、path tracer全体へ外挿しない。[9組のresident標本と比較コード](measurements/wavefront-transport-2bounce.json) / [再現スクリプト](../tools/bench_wavefront_transport_2bounce.py)

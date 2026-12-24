@@ -29,7 +29,7 @@ def main() -> None:
             raise RuntimeError(f"Expected 64x64 source scene: {scene_name}")
         scene.write_text(source.replace("size 64 64", "size 512 512", 1))
         for seed in SEEDS:
-            order = ["inline", "wavefront"]
+            order = ["inline", "wavefront", "indirect"]
             random.Random(seed ^ sum(map(ord, scene_name))).shuffle(order)
             modes = {}
             aovs = {}
@@ -38,7 +38,8 @@ def main() -> None:
                 command = [str(BUILD), str(scene), str(output), "1", str(seed), "3",
                            "--resident", str(RUNS)]
                 command += (["--no-stats", "--probe", "10"] if mode == "inline"
-                            else ["--wavefront-transport-2bounce"])
+                            else ["--wavefront-transport-2bounce-indirect" if mode == "indirect"
+                                  else "--wavefront-transport-2bounce"])
                 subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
                 metadata = json.loads(Path(str(output) + ".json").read_text())
                 times = np.asarray(metadata["resident_ms"], dtype=np.float64)[:, 0]
@@ -78,9 +79,16 @@ def main() -> None:
                     f"mask={mismatches}/{len(ref)}")
             ratio = (modes["inline"]["gpu_dispatch_median_ms"] /
                      modes["wavefront"]["gpu_dispatch_median_ms"])
+            indirect_ratio = (modes["wavefront"]["gpu_dispatch_median_ms"] /
+                              modes["indirect"]["gpu_dispatch_median_ms"])
+            indirect_delta = aovs["wavefront"] - aovs["indirect"]
+            if float(np.max(np.abs(indirect_delta))) != 0.0:
+                raise RuntimeError(f"direct/indirect output mismatch: {scene_name}/{seed}")
             rows.append({
                 "scene": scene_name, "size": 512, "seed": seed, "runs_per_mode": RUNS,
                 "inline_over_wavefront": ratio,
+                "direct_over_indirect": indirect_ratio,
+                "direct_indirect_max_abs": float(np.max(np.abs(indirect_delta))),
                 "comparison": {
                     "rgb_max_abs": rgb_max,
                     "rgb_rms": float(np.sqrt(np.mean(rgb_delta * rgb_delta))),
@@ -101,7 +109,7 @@ def main() -> None:
             })
             RESULT.write_text(json.dumps({
                 "device": modes["inline"]["adapter"],
-                "measurement": "GPU timestamp around primary generation/intersection, two compact-queue shade/intersection stages; AS build, PSO, readback and file I/O excluded",
+                "measurement": "GPU timestamp around primary generation/intersection and two compact-queue shade/intersection stages; indirect mode also includes one count-to-dispatch-args compute dispatch and resource transitions. AS build, PSO, readback and file I/O excluded",
                 "path": "center camera ray -> first diffuse/mirror scatter -> second diffuse/mirror scatter -> terminal emitter test; no direct lighting, MIS, rough/glass or further bounce",
                 "queue_record_bytes": 44,
                 "queue_count_buffer": "counters[0] for first secondary queue; counters[1] for second secondary queue",
@@ -114,6 +122,7 @@ def main() -> None:
             print(scene_name, seed,
                   f"inline={modes['inline']['gpu_dispatch_median_ms']:.6f}ms",
                   f"wavefront={modes['wavefront']['gpu_dispatch_median_ms']:.6f}ms",
+                  f"indirect={modes['indirect']['gpu_dispatch_median_ms']:.6f}ms",
                   f"ratio={ratio:.3f}", f"rgbMax={rgb_max:.3g}",
                   f"mask={mismatches}", f"distanceMax={distance_max:.3g}",
                   f"queues={modes['wavefront']['queue_count_depth1']}/"
