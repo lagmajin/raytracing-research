@@ -96,6 +96,18 @@ PFM全成分とprimary/bounce/shadow ray、box/primitive testは全条件で一�
 他の9条件も概ね1近傍で、36灯128²では方向が安定しない。build msの差も小さく揺れが大きいため、キャッシュの一貫した利益は確認できなかった。
 オプションは研究用に残すが、通常描画では無効のままにする。外積・正規化を省く効果がLightInfo参照とキャッシュ読込を上回る条件は、さらに光源数とNEE密度を増やして探す。
 
+#### 同じ発光面積を36・144・576灯へ分割
+
+36灯sceneの各面光源を同じ材質・同じ総面積のまま2×2または4×4に分け、光源幾何キャッシュが大きいランダム参照集合で有利になるかを調べた。Core i7-13700KF、Clang 20.1.8 Release、単一worker、64²・4 spp・深さ5。各灯数で8 seeds、seedごと3 process pair、各process内7 resident draw。base/cacheの順を各pairで入れ替えた。PFMはpair内でバイト一致し、ray数とBVH検査数も一致した。[全標本](measurements/limits/light-geometry-scale.json)、再現は `python tools/bench_light_geometry_scale.py`。
+
+|灯数|base/cache比中央値 [seed+process bootstrap 95%]|cache追加byte|cache短縮pair|
+|---:|---:|---:|---:|
+|36|1.006 [0.937, 1.449]|1,152|14/24|
+|144|1.010 [0.795, 1.471]|4,608|15/24|
+|576|0.995 [0.770, 1.059]|18,432|11/24|
+
+区間はすべて1をまたぎ、光源を増やしても幾何キャッシュの安定した利得は確認できない。576灯の比中央値は0.995で、ほぼ差がない。発光面の細分化でキャッシュの作業集合を大きくした試験であり、各条件の一回あたりNEE量は同じなので、光源数が増えれば幾何計算回数も比例して増えるわけではない。通常経路は引き続きキャッシュなしとする。
+
 ## RTX 4070 Ti の常駐 DXR
 
 .venv/Scripts/python tools/bench_limits_dxr.py。inline、16 spp、深さ6、カメラ層化。
