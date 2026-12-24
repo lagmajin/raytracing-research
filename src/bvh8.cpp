@@ -62,7 +62,8 @@ unsigned mask8Avx(const Small8& n,const Ray& r,double t,double* e) { return mask
 }
 
 namespace rt {
-unsigned sphereMask(const Sphere4& s,const Ray& r,double limit,bool filter,double* t) {
+unsigned sphereMask(const Sphere4& s,const Ray& r,double limit,bool filter,double guardThreshold,
+                    double* t,unsigned* fallback) {
 #if defined(__x86_64__) || defined(_M_X64)
     auto splat=[](double d){return _mm256_set1_pd(d);};
     const auto x=_mm256_sub_pd(splat(r.o.x),load4(s.x));
@@ -78,6 +79,15 @@ unsigned sphereMask(const Sphere4& s,const Ray& r,double limit,bool filter,doubl
     const auto zero=_mm256_setzero_pd();
     const auto valid=_mm256_cmp_pd(disc,zero,_CMP_GE_OQ);
     unsigned bits=_mm256_movemask_pd(valid);
+    if(fallback) {
+        const auto sign=_mm256_set1_pd(-0.);
+        auto scale=_mm256_add_pd(_mm256_andnot_pd(sign,_mm256_mul_pd(b,b)),
+                                 _mm256_andnot_pd(sign,_mm256_mul_pd(a,c)));
+        auto nearZero=_mm256_andnot_pd(sign,disc);
+        auto sensitive=_mm256_cmp_pd(nearZero,_mm256_mul_pd(scale,_mm256_set1_pd(guardThreshold)),_CMP_LE_OQ);
+        *fallback=unsigned(_mm256_movemask_pd(sensitive));
+        bits|=*fallback;
+    }
     if(filter || !bits) return bits;
     const auto sign=splat(-0.);
     const auto root=_mm256_sqrt_pd(_mm256_max_pd(zero,disc));
@@ -91,7 +101,7 @@ unsigned sphereMask(const Sphere4& s,const Ray& r,double limit,bool filter,doubl
     return bits & _mm256_movemask_pd(_mm256_and_pd(_mm256_cmp_pd(pick,splat(r.lo),_CMP_GE_OQ),
         _mm256_cmp_pd(pick,splat(std::min(r.hi,limit)),_CMP_LE_OQ)));
 #else
-    (void)s; (void)r; (void)limit; (void)filter; (void)t;
+    (void)s; (void)r; (void)limit; (void)filter; (void)guardThreshold; (void)t; (void)fallback;
     return 0;
 #endif
 }

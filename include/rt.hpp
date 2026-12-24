@@ -54,7 +54,7 @@ struct alignas(32) Sphere4 {
     double x[4]{},y[4]{},z[4]{},r2[4]{};
 };
 // FP64 four lanes. Returns possible hits in filter mode, actual hits otherwise.
-unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double*);
+unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double,double*,unsigned*);
 struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
 #ifdef RT_WITH_EMBREE
 enum class EmitterPolicy { All, Split, Plane };
@@ -70,7 +70,7 @@ struct Stats {
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t certified=0;
-    uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0;
+    uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0,sphereFallbacks=0;
     uint64_t gridCells=0,gridJumps=0;
     uint64_t mediumSegments=0, mediumScatters=0;
     uint64_t boundedSkipped=0;
@@ -95,6 +95,7 @@ struct Stats {
         spherePackets+=b.spherePackets;
         sphereLanes+=b.sphereLanes;
         sphereCandidates+=b.sphereCandidates;
+        sphereFallbacks+=b.sphereFallbacks;
         gridCells+=b.gridCells;
         gridJumps+=b.gridJumps;
         mediumSegments+=b.mediumSegments;
@@ -202,6 +203,7 @@ struct Scene {
     std::vector<int> faceIndex;
     std::vector<FaceData> faceData;
     int sphereMode=0, minLanes=2;
+    double sphereGuardThreshold=1e-6;
     std::vector<int> packetByFirst;
     std::vector<Sphere4> sphereBlocks;
     void packSpheres();

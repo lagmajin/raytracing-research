@@ -17,7 +17,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full 2|3|4] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -30,7 +30,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2,rounds=0,repeats=0; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false;
+        int sphereMode=0,minLanes=2,rounds=0,repeats=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
 #ifdef RT_WITH_EMBREE
@@ -133,8 +133,14 @@ int main(int argc,char** argv) {
             else if(a=="--profile-pack") profilePack=true;
             else if(a=="--sphere4" && i+2<argc) {
                 std::string variant=argv[++i]; minLanes=std::stoi(argv[++i]);
-                sphereMode=variant=="full" ? 2 : variant=="filter" ? 1 : 0;
+                sphereMode=variant=="filter-guard" ? 4 : variant=="guard" ? 3 :
+                           variant=="full" ? 2 : variant=="filter" ? 1 : 0;
                 if(!sphereMode || minLanes<2 || minLanes>4) throw std::runtime_error("Invalid sphere4 configuration");
+            }
+            else if(a=="--sphere-guard-eps" && i+1<argc) {
+                sphereGuardThreshold=std::stod(argv[++i]);
+                if(!std::isfinite(sphereGuardThreshold) || sphereGuardThreshold<=0 || sphereGuardThreshold>1)
+                    throw std::runtime_error("sphere guard threshold must be in (0,1]");
             }
             else if(a=="--inline-leaves") inlineLeaves=true;
             else if(a=="--compact8") compact=true;
@@ -185,6 +191,7 @@ int main(int argc,char** argv) {
         scene.reciprocal=reciprocal;
         scene.cacheFaces=cacheFaces;
         scene.sphereMode=sphereMode; scene.minLanes=minLanes;
+        scene.sphereGuardThreshold=sphereGuardThreshold;
         scene.inlineLeaves=inlineLeaves; scene.compact=compact; scene.adaptive=adaptive;
         scene.eight=eight; scene.avx=avx; scene.nearFirst=nearFirst;
         scene.sahBins=sahBins; scene.sah=sah; scene.wide=wide; scene.simd=simd && Scene::hasSimd();
@@ -564,6 +571,8 @@ int main(int argc,char** argv) {
             <<", \"repack_ms\": "<<(packTimes.empty()?0:packTimes[10])
             <<", \"sphere_packets\": "<<stats.spherePackets<<", \"sphere_lanes\": "<<stats.sphereLanes
             <<", \"sphere_candidates\": "<<stats.sphereCandidates
+            <<", \"sphere_fallbacks\": "<<stats.sphereFallbacks
+            <<", \"sphere_guard_threshold\": "<<sphereGuardThreshold
             <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"adaptive\": "<<adaptive
             <<", \"reserved_bytes\": "<<reserved
             <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst

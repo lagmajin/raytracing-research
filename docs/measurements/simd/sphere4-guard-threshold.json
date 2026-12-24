@@ -1,0 +1,5456 @@
+[
+ {
+  "seed": 121,
+  "method": "guard3e-2",
+  "render_ms": 25.5967,
+  "sphere_fallbacks": 89902,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 121,
+  "method": "guard3all",
+  "render_ms": 26.2172,
+  "sphere_fallbacks": 294448,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 121,
+  "method": "guard3e-6",
+  "render_ms": 24.3372,
+  "sphere_fallbacks": 230,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 121,
+  "method": "guard3e-4",
+  "render_ms": 24.8864,
+  "sphere_fallbacks": 20101,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 121,
+  "method": "full3",
+  "render_ms": 26.0061,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 9.094947017729282e-13
+ },
+ {
+  "seed": 121,
+  "method": "base",
+  "render_ms": 25.676,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2000,
+  "method": "guard3e-6",
+  "render_ms": 24.1153,
+  "sphere_fallbacks": 248,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2000,
+  "method": "guard3e-2",
+  "render_ms": 25.4761,
+  "sphere_fallbacks": 89235,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2000,
+  "method": "full3",
+  "render_ms": 24.0216,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2000,
+  "method": "guard3all",
+  "render_ms": 25.8766,
+  "sphere_fallbacks": 294733,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2000,
+  "method": "base",
+  "render_ms": 25.8309,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2000,
+  "method": "guard3e-4",
+  "render_ms": 24.5504,
+  "sphere_fallbacks": 20100,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2001,
+  "method": "full3",
+  "render_ms": 24.1981,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2001,
+  "method": "guard3e-4",
+  "render_ms": 24.5328,
+  "sphere_fallbacks": 20154,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2001,
+  "method": "guard3all",
+  "render_ms": 26.5996,
+  "sphere_fallbacks": 294506,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2001,
+  "method": "guard3e-6",
+  "render_ms": 26.1318,
+  "sphere_fallbacks": 232,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2001,
+  "method": "base",
+  "render_ms": 28.1272,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2001,
+  "method": "guard3e-2",
+  "render_ms": 25.82,
+  "sphere_fallbacks": 89510,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2002,
+  "method": "full3",
+  "render_ms": 24.9034,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2002,
+  "method": "guard3e-2",
+  "render_ms": 25.624,
+  "sphere_fallbacks": 88876,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2002,
+  "method": "guard3e-4",
+  "render_ms": 25.0068,
+  "sphere_fallbacks": 20032,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2002,
+  "method": "guard3e-6",
+  "render_ms": 25.2368,
+  "sphere_fallbacks": 247,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2002,
+  "method": "base",
+  "render_ms": 25.432,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2002,
+  "method": "guard3all",
+  "render_ms": 26.3804,
+  "sphere_fallbacks": 293195,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2003,
+  "method": "guard3all",
+  "render_ms": 26.6397,
+  "sphere_fallbacks": 292792,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2003,
+  "method": "guard3e-6",
+  "render_ms": 24.6867,
+  "sphere_fallbacks": 255,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2003,
+  "method": "guard3e-4",
+  "render_ms": 24.6408,
+  "sphere_fallbacks": 20096,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2003,
+  "method": "full3",
+  "render_ms": 24.1183,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2003,
+  "method": "guard3e-2",
+  "render_ms": 25.6976,
+  "sphere_fallbacks": 89531,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2003,
+  "method": "base",
+  "render_ms": 25.3632,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2004,
+  "method": "guard3e-6",
+  "render_ms": 24.8203,
+  "sphere_fallbacks": 223,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.1641532182693481e-10
+ },
+ {
+  "seed": 2004,
+  "method": "guard3all",
+  "render_ms": 26.2631,
+  "sphere_fallbacks": 293674,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2004,
+  "method": "guard3e-4",
+  "render_ms": 24.8074,
+  "sphere_fallbacks": 20149,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2004,
+  "method": "full3",
+  "render_ms": 24.369,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.1641532182693481e-10
+ },
+ {
+  "seed": 2004,
+  "method": "base",
+  "render_ms": 25.8811,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2004,
+  "method": "guard3e-2",
+  "render_ms": 26.1164,
+  "sphere_fallbacks": 89303,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2005,
+  "method": "guard3e-6",
+  "render_ms": 24.4741,
+  "sphere_fallbacks": 242,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2005,
+  "method": "guard3all",
+  "render_ms": 25.9716,
+  "sphere_fallbacks": 293172,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2005,
+  "method": "full3",
+  "render_ms": 24.4153,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2005,
+  "method": "guard3e-2",
+  "render_ms": 25.8504,
+  "sphere_fallbacks": 88795,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2005,
+  "method": "base",
+  "render_ms": 25.9039,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2005,
+  "method": "guard3e-4",
+  "render_ms": 24.7018,
+  "sphere_fallbacks": 19870,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2006,
+  "method": "full3",
+  "render_ms": 24.001,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2006,
+  "method": "guard3all",
+  "render_ms": 26.001,
+  "sphere_fallbacks": 291899,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2006,
+  "method": "guard3e-6",
+  "render_ms": 24.2769,
+  "sphere_fallbacks": 246,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2006,
+  "method": "base",
+  "render_ms": 25.7574,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2006,
+  "method": "guard3e-4",
+  "render_ms": 25.3129,
+  "sphere_fallbacks": 20011,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2006,
+  "method": "guard3e-2",
+  "render_ms": 25.6497,
+  "sphere_fallbacks": 89067,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2007,
+  "method": "guard3e-2",
+  "render_ms": 26.1834,
+  "sphere_fallbacks": 89424,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2007,
+  "method": "guard3all",
+  "render_ms": 26.1203,
+  "sphere_fallbacks": 292600,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2007,
+  "method": "guard3e-6",
+  "render_ms": 24.0927,
+  "sphere_fallbacks": 231,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2007,
+  "method": "guard3e-4",
+  "render_ms": 24.6973,
+  "sphere_fallbacks": 20205,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2007,
+  "method": "base",
+  "render_ms": 25.2042,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2007,
+  "method": "full3",
+  "render_ms": 24.6146,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2008,
+  "method": "guard3all",
+  "render_ms": 26.1033,
+  "sphere_fallbacks": 292609,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2008,
+  "method": "guard3e-6",
+  "render_ms": 24.3517,
+  "sphere_fallbacks": 237,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2008,
+  "method": "base",
+  "render_ms": 26.2528,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2008,
+  "method": "guard3e-4",
+  "render_ms": 24.8291,
+  "sphere_fallbacks": 19980,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2008,
+  "method": "guard3e-2",
+  "render_ms": 25.6654,
+  "sphere_fallbacks": 89449,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2008,
+  "method": "full3",
+  "render_ms": 24.3065,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2009,
+  "method": "guard3all",
+  "render_ms": 25.78,
+  "sphere_fallbacks": 292847,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2009,
+  "method": "base",
+  "render_ms": 25.5424,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2009,
+  "method": "guard3e-4",
+  "render_ms": 25.2272,
+  "sphere_fallbacks": 20026,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2009,
+  "method": "full3",
+  "render_ms": 24.2461,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2009,
+  "method": "guard3e-2",
+  "render_ms": 25.561,
+  "sphere_fallbacks": 89413,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2009,
+  "method": "guard3e-6",
+  "render_ms": 24.491,
+  "sphere_fallbacks": 206,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2010,
+  "method": "guard3e-6",
+  "render_ms": 30.407,
+  "sphere_fallbacks": 225,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2010,
+  "method": "guard3all",
+  "render_ms": 26.7744,
+  "sphere_fallbacks": 292752,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2010,
+  "method": "base",
+  "render_ms": 27.7055,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2010,
+  "method": "guard3e-2",
+  "render_ms": 25.8291,
+  "sphere_fallbacks": 89470,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2010,
+  "method": "guard3e-4",
+  "render_ms": 24.7155,
+  "sphere_fallbacks": 20048,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2010,
+  "method": "full3",
+  "render_ms": 24.0162,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2011,
+  "method": "guard3e-6",
+  "render_ms": 24.3991,
+  "sphere_fallbacks": 224,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2011,
+  "method": "base",
+  "render_ms": 27.3972,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2011,
+  "method": "guard3e-4",
+  "render_ms": 25.7656,
+  "sphere_fallbacks": 20051,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2011,
+  "method": "full3",
+  "render_ms": 24.9862,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2011,
+  "method": "guard3all",
+  "render_ms": 26.2378,
+  "sphere_fallbacks": 293815,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2011,
+  "method": "guard3e-2",
+  "render_ms": 26.4341,
+  "sphere_fallbacks": 89424,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2012,
+  "method": "guard3e-2",
+  "render_ms": 26.0713,
+  "sphere_fallbacks": 89444,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2012,
+  "method": "full3",
+  "render_ms": 24.1452,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2012,
+  "method": "guard3all",
+  "render_ms": 26.1703,
+  "sphere_fallbacks": 293428,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2012,
+  "method": "guard3e-6",
+  "render_ms": 24.324,
+  "sphere_fallbacks": 202,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2012,
+  "method": "guard3e-4",
+  "render_ms": 25.6874,
+  "sphere_fallbacks": 20032,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2012,
+  "method": "base",
+  "render_ms": 26.2165,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2013,
+  "method": "guard3e-2",
+  "render_ms": 26.2746,
+  "sphere_fallbacks": 89717,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2013,
+  "method": "guard3e-6",
+  "render_ms": 24.6117,
+  "sphere_fallbacks": 233,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2013,
+  "method": "full3",
+  "render_ms": 24.442,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2013,
+  "method": "guard3all",
+  "render_ms": 26.4483,
+  "sphere_fallbacks": 293072,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2013,
+  "method": "base",
+  "render_ms": 26.2331,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2013,
+  "method": "guard3e-4",
+  "render_ms": 25.032,
+  "sphere_fallbacks": 20034,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2014,
+  "method": "guard3all",
+  "render_ms": 26.6638,
+  "sphere_fallbacks": 295077,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2014,
+  "method": "full3",
+  "render_ms": 24.0753,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2014,
+  "method": "base",
+  "render_ms": 25.8795,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2014,
+  "method": "guard3e-4",
+  "render_ms": 25.3527,
+  "sphere_fallbacks": 19876,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2014,
+  "method": "guard3e-2",
+  "render_ms": 26.1568,
+  "sphere_fallbacks": 89774,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2014,
+  "method": "guard3e-6",
+  "render_ms": 24.5135,
+  "sphere_fallbacks": 249,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2015,
+  "method": "full3",
+  "render_ms": 24.3374,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2015,
+  "method": "guard3e-6",
+  "render_ms": 24.5027,
+  "sphere_fallbacks": 215,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2015,
+  "method": "guard3e-4",
+  "render_ms": 24.5887,
+  "sphere_fallbacks": 20064,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2015,
+  "method": "guard3e-2",
+  "render_ms": 25.8287,
+  "sphere_fallbacks": 89695,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2015,
+  "method": "base",
+  "render_ms": 25.5695,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2015,
+  "method": "guard3all",
+  "render_ms": 26.6158,
+  "sphere_fallbacks": 292504,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2016,
+  "method": "full3",
+  "render_ms": 24.7138,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2016,
+  "method": "base",
+  "render_ms": 25.346,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2016,
+  "method": "guard3e-2",
+  "render_ms": 25.4111,
+  "sphere_fallbacks": 89231,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2016,
+  "method": "guard3e-6",
+  "render_ms": 24.0941,
+  "sphere_fallbacks": 226,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2016,
+  "method": "guard3e-4",
+  "render_ms": 24.788,
+  "sphere_fallbacks": 20011,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2016,
+  "method": "guard3all",
+  "render_ms": 25.9746,
+  "sphere_fallbacks": 292443,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2017,
+  "method": "guard3e-2",
+  "render_ms": 25.7225,
+  "sphere_fallbacks": 89642,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2017,
+  "method": "base",
+  "render_ms": 25.5146,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2017,
+  "method": "guard3all",
+  "render_ms": 26.1509,
+  "sphere_fallbacks": 294231,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2017,
+  "method": "guard3e-6",
+  "render_ms": 24.1729,
+  "sphere_fallbacks": 220,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2017,
+  "method": "guard3e-4",
+  "render_ms": 24.7786,
+  "sphere_fallbacks": 19977,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2017,
+  "method": "full3",
+  "render_ms": 24.542,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2018,
+  "method": "guard3e-4",
+  "render_ms": 26.4115,
+  "sphere_fallbacks": 20238,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2018,
+  "method": "guard3e-6",
+  "render_ms": 24.2356,
+  "sphere_fallbacks": 236,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2018,
+  "method": "guard3all",
+  "render_ms": 26.3444,
+  "sphere_fallbacks": 292193,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2018,
+  "method": "base",
+  "render_ms": 26.5169,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2018,
+  "method": "full3",
+  "render_ms": 23.9999,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2018,
+  "method": "guard3e-2",
+  "render_ms": 25.8191,
+  "sphere_fallbacks": 89326,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2019,
+  "method": "guard3e-2",
+  "render_ms": 25.3572,
+  "sphere_fallbacks": 89215,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2019,
+  "method": "guard3e-6",
+  "render_ms": 24.1579,
+  "sphere_fallbacks": 212,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2019,
+  "method": "base",
+  "render_ms": 25.1496,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2019,
+  "method": "guard3e-4",
+  "render_ms": 25.3776,
+  "sphere_fallbacks": 20045,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2019,
+  "method": "guard3all",
+  "render_ms": 25.878,
+  "sphere_fallbacks": 291652,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2019,
+  "method": "full3",
+  "render_ms": 24.0587,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2020,
+  "method": "base",
+  "render_ms": 26.0094,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2020,
+  "method": "guard3e-4",
+  "render_ms": 25.48,
+  "sphere_fallbacks": 20070,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2020,
+  "method": "guard3e-6",
+  "render_ms": 26.2462,
+  "sphere_fallbacks": 217,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2020,
+  "method": "full3",
+  "render_ms": 24.5152,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2020,
+  "method": "guard3all",
+  "render_ms": 26.3328,
+  "sphere_fallbacks": 295043,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2020,
+  "method": "guard3e-2",
+  "render_ms": 25.5832,
+  "sphere_fallbacks": 89912,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2021,
+  "method": "full3",
+  "render_ms": 24.0557,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 2.3283064365386963e-10
+ },
+ {
+  "seed": 2021,
+  "method": "guard3all",
+  "render_ms": 26.0289,
+  "sphere_fallbacks": 294737,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2021,
+  "method": "base",
+  "render_ms": 25.769,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2021,
+  "method": "guard3e-6",
+  "render_ms": 24.5007,
+  "sphere_fallbacks": 238,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 2.3283064365386963e-10
+ },
+ {
+  "seed": 2021,
+  "method": "guard3e-2",
+  "render_ms": 26.1696,
+  "sphere_fallbacks": 89765,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2021,
+  "method": "guard3e-4",
+  "render_ms": 25.0458,
+  "sphere_fallbacks": 20043,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2022,
+  "method": "base",
+  "render_ms": 25.8438,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2022,
+  "method": "full3",
+  "render_ms": 24.2915,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2022,
+  "method": "guard3all",
+  "render_ms": 27.7513,
+  "sphere_fallbacks": 293798,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2022,
+  "method": "guard3e-4",
+  "render_ms": 26.234,
+  "sphere_fallbacks": 19927,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2022,
+  "method": "guard3e-6",
+  "render_ms": 24.7445,
+  "sphere_fallbacks": 233,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2022,
+  "method": "guard3e-2",
+  "render_ms": 25.92,
+  "sphere_fallbacks": 89548,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2023,
+  "method": "base",
+  "render_ms": 25.6223,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2023,
+  "method": "guard3e-6",
+  "render_ms": 24.208,
+  "sphere_fallbacks": 222,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2023,
+  "method": "full3",
+  "render_ms": 24.1458,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2023,
+  "method": "guard3e-2",
+  "render_ms": 25.5373,
+  "sphere_fallbacks": 89198,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2023,
+  "method": "guard3all",
+  "render_ms": 25.8977,
+  "sphere_fallbacks": 294378,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2023,
+  "method": "guard3e-4",
+  "render_ms": 24.6253,
+  "sphere_fallbacks": 20032,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2024,
+  "method": "guard3all",
+  "render_ms": 29.3474,
+  "sphere_fallbacks": 293858,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2024,
+  "method": "guard3e-2",
+  "render_ms": 25.8013,
+  "sphere_fallbacks": 89619,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2024,
+  "method": "base",
+  "render_ms": 26.2602,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2024,
+  "method": "guard3e-6",
+  "render_ms": 25.951,
+  "sphere_fallbacks": 268,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2024,
+  "method": "full3",
+  "render_ms": 24.7116,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2024,
+  "method": "guard3e-4",
+  "render_ms": 25.0907,
+  "sphere_fallbacks": 19983,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2025,
+  "method": "full3",
+  "render_ms": 24.0666,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2025,
+  "method": "guard3e-6",
+  "render_ms": 24.2992,
+  "sphere_fallbacks": 253,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2025,
+  "method": "guard3all",
+  "render_ms": 26.2575,
+  "sphere_fallbacks": 291324,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2025,
+  "method": "guard3e-4",
+  "render_ms": 24.9785,
+  "sphere_fallbacks": 19968,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2025,
+  "method": "base",
+  "render_ms": 25.9283,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2025,
+  "method": "guard3e-2",
+  "render_ms": 26.2623,
+  "sphere_fallbacks": 89263,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2026,
+  "method": "guard3e-2",
+  "render_ms": 25.4351,
+  "sphere_fallbacks": 89883,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2026,
+  "method": "full3",
+  "render_ms": 24.2801,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2026,
+  "method": "guard3e-4",
+  "render_ms": 25.0776,
+  "sphere_fallbacks": 20186,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2026,
+  "method": "guard3all",
+  "render_ms": 26.2905,
+  "sphere_fallbacks": 294193,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2026,
+  "method": "guard3e-6",
+  "render_ms": 35.7738,
+  "sphere_fallbacks": 239,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2026,
+  "method": "base",
+  "render_ms": 45.9095,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2027,
+  "method": "guard3e-6",
+  "render_ms": 46.0239,
+  "sphere_fallbacks": 238,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2027,
+  "method": "full3",
+  "render_ms": 47.7287,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2027,
+  "method": "guard3e-2",
+  "render_ms": 65.0301,
+  "sphere_fallbacks": 89268,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2027,
+  "method": "guard3all",
+  "render_ms": 46.312,
+  "sphere_fallbacks": 293294,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2027,
+  "method": "guard3e-4",
+  "render_ms": 44.4608,
+  "sphere_fallbacks": 20024,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2027,
+  "method": "base",
+  "render_ms": 25.7355,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2028,
+  "method": "guard3e-4",
+  "render_ms": 24.4734,
+  "sphere_fallbacks": 19976,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2028,
+  "method": "guard3all",
+  "render_ms": 26.3518,
+  "sphere_fallbacks": 292000,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2028,
+  "method": "guard3e-2",
+  "render_ms": 25.9512,
+  "sphere_fallbacks": 89048,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2028,
+  "method": "base",
+  "render_ms": 25.9411,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2028,
+  "method": "full3",
+  "render_ms": 24.9204,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2028,
+  "method": "guard3e-6",
+  "render_ms": 27.7394,
+  "sphere_fallbacks": 211,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2029,
+  "method": "full3",
+  "render_ms": 24.3161,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2029,
+  "method": "guard3e-6",
+  "render_ms": 24.9983,
+  "sphere_fallbacks": 238,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2029,
+  "method": "base",
+  "render_ms": 25.9578,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2029,
+  "method": "guard3e-2",
+  "render_ms": 25.8794,
+  "sphere_fallbacks": 89664,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2029,
+  "method": "guard3e-4",
+  "render_ms": 24.8998,
+  "sphere_fallbacks": 20004,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2029,
+  "method": "guard3all",
+  "render_ms": 26.3015,
+  "sphere_fallbacks": 295375,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2030,
+  "method": "full3",
+  "render_ms": 24.4138,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2030,
+  "method": "base",
+  "render_ms": 25.8413,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2030,
+  "method": "guard3e-2",
+  "render_ms": 30.2754,
+  "sphere_fallbacks": 89125,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2030,
+  "method": "guard3all",
+  "render_ms": 26.3384,
+  "sphere_fallbacks": 293146,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2030,
+  "method": "guard3e-4",
+  "render_ms": 24.7732,
+  "sphere_fallbacks": 19904,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2030,
+  "method": "guard3e-6",
+  "render_ms": 24.6323,
+  "sphere_fallbacks": 250,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2031,
+  "method": "base",
+  "render_ms": 26.5008,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2031,
+  "method": "guard3e-4",
+  "render_ms": 25.0007,
+  "sphere_fallbacks": 20000,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2031,
+  "method": "guard3e-2",
+  "render_ms": 25.3547,
+  "sphere_fallbacks": 89083,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2031,
+  "method": "guard3e-6",
+  "render_ms": 24.2775,
+  "sphere_fallbacks": 202,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2031,
+  "method": "full3",
+  "render_ms": 24.9487,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2031,
+  "method": "guard3all",
+  "render_ms": 26.2855,
+  "sphere_fallbacks": 291800,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2032,
+  "method": "guard3e-6",
+  "render_ms": 24.3865,
+  "sphere_fallbacks": 233,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2032,
+  "method": "full3",
+  "render_ms": 24.0309,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2032,
+  "method": "guard3all",
+  "render_ms": 25.76,
+  "sphere_fallbacks": 290095,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2032,
+  "method": "guard3e-4",
+  "render_ms": 25.4285,
+  "sphere_fallbacks": 19913,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2032,
+  "method": "guard3e-2",
+  "render_ms": 25.3619,
+  "sphere_fallbacks": 88960,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2032,
+  "method": "base",
+  "render_ms": 25.335,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2033,
+  "method": "guard3e-6",
+  "render_ms": 23.9614,
+  "sphere_fallbacks": 250,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2033,
+  "method": "guard3all",
+  "render_ms": 26.137,
+  "sphere_fallbacks": 293496,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2033,
+  "method": "guard3e-2",
+  "render_ms": 25.4685,
+  "sphere_fallbacks": 89125,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2033,
+  "method": "base",
+  "render_ms": 25.2727,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2033,
+  "method": "full3",
+  "render_ms": 24.2332,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2033,
+  "method": "guard3e-4",
+  "render_ms": 24.8477,
+  "sphere_fallbacks": 19955,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2034,
+  "method": "full3",
+  "render_ms": 27.9255,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2034,
+  "method": "guard3all",
+  "render_ms": 31.8396,
+  "sphere_fallbacks": 292865,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2034,
+  "method": "guard3e-4",
+  "render_ms": 26.9372,
+  "sphere_fallbacks": 19877,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2034,
+  "method": "guard3e-2",
+  "render_ms": 39.1094,
+  "sphere_fallbacks": 88854,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2034,
+  "method": "guard3e-6",
+  "render_ms": 41.4857,
+  "sphere_fallbacks": 231,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2034,
+  "method": "base",
+  "render_ms": 32.6065,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2035,
+  "method": "guard3all",
+  "render_ms": 47.9422,
+  "sphere_fallbacks": 292569,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2035,
+  "method": "guard3e-2",
+  "render_ms": 40.7909,
+  "sphere_fallbacks": 89287,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2035,
+  "method": "guard3e-4",
+  "render_ms": 25.1899,
+  "sphere_fallbacks": 20119,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2035,
+  "method": "base",
+  "render_ms": 31.9399,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2035,
+  "method": "full3",
+  "render_ms": 24.1947,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 3.725290298461914e-09
+ },
+ {
+  "seed": 2035,
+  "method": "guard3e-6",
+  "render_ms": 24.7365,
+  "sphere_fallbacks": 223,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 3.725290298461914e-09
+ },
+ {
+  "seed": 2036,
+  "method": "full3",
+  "render_ms": 24.6541,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2036,
+  "method": "guard3e-6",
+  "render_ms": 24.1679,
+  "sphere_fallbacks": 241,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2036,
+  "method": "guard3all",
+  "render_ms": 26.0075,
+  "sphere_fallbacks": 292579,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2036,
+  "method": "guard3e-4",
+  "render_ms": 24.6951,
+  "sphere_fallbacks": 20146,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2036,
+  "method": "guard3e-2",
+  "render_ms": 25.4371,
+  "sphere_fallbacks": 89208,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2036,
+  "method": "base",
+  "render_ms": 25.9646,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2037,
+  "method": "guard3e-4",
+  "render_ms": 24.869,
+  "sphere_fallbacks": 20115,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2037,
+  "method": "guard3all",
+  "render_ms": 26.0866,
+  "sphere_fallbacks": 292714,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2037,
+  "method": "full3",
+  "render_ms": 25.1365,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2037,
+  "method": "base",
+  "render_ms": 30.6939,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2037,
+  "method": "guard3e-2",
+  "render_ms": 30.3657,
+  "sphere_fallbacks": 89053,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2037,
+  "method": "guard3e-6",
+  "render_ms": 36.3746,
+  "sphere_fallbacks": 238,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2038,
+  "method": "full3",
+  "render_ms": 26.8552,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.7763568394002505e-15
+ },
+ {
+  "seed": 2038,
+  "method": "guard3e-6",
+  "render_ms": 30.0505,
+  "sphere_fallbacks": 226,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.7763568394002505e-15
+ },
+ {
+  "seed": 2038,
+  "method": "guard3e-2",
+  "render_ms": 39.473,
+  "sphere_fallbacks": 89876,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2038,
+  "method": "guard3all",
+  "render_ms": 29.6928,
+  "sphere_fallbacks": 294772,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2038,
+  "method": "guard3e-4",
+  "render_ms": 24.919,
+  "sphere_fallbacks": 20099,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2038,
+  "method": "base",
+  "render_ms": 26.2224,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2039,
+  "method": "full3",
+  "render_ms": 27.8881,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2039,
+  "method": "base",
+  "render_ms": 25.4172,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2039,
+  "method": "guard3e-6",
+  "render_ms": 24.5249,
+  "sphere_fallbacks": 230,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2039,
+  "method": "guard3e-4",
+  "render_ms": 24.719,
+  "sphere_fallbacks": 20084,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2039,
+  "method": "guard3e-2",
+  "render_ms": 25.4238,
+  "sphere_fallbacks": 89018,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2039,
+  "method": "guard3all",
+  "render_ms": 25.857,
+  "sphere_fallbacks": 292106,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2040,
+  "method": "base",
+  "render_ms": 25.2709,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2040,
+  "method": "full3",
+  "render_ms": 24.6267,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2040,
+  "method": "guard3all",
+  "render_ms": 25.9429,
+  "sphere_fallbacks": 294889,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2040,
+  "method": "guard3e-6",
+  "render_ms": 24.296,
+  "sphere_fallbacks": 223,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2040,
+  "method": "guard3e-2",
+  "render_ms": 26.0994,
+  "sphere_fallbacks": 89821,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2040,
+  "method": "guard3e-4",
+  "render_ms": 24.6218,
+  "sphere_fallbacks": 19915,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2041,
+  "method": "guard3e-2",
+  "render_ms": 25.7201,
+  "sphere_fallbacks": 90232,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2041,
+  "method": "full3",
+  "render_ms": 24.4179,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2041,
+  "method": "guard3all",
+  "render_ms": 26.3924,
+  "sphere_fallbacks": 295563,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2041,
+  "method": "guard3e-6",
+  "render_ms": 24.1273,
+  "sphere_fallbacks": 240,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2041,
+  "method": "guard3e-4",
+  "render_ms": 25.0927,
+  "sphere_fallbacks": 19979,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2041,
+  "method": "base",
+  "render_ms": 26.2265,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2042,
+  "method": "guard3e-4",
+  "render_ms": 24.7316,
+  "sphere_fallbacks": 20126,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2042,
+  "method": "base",
+  "render_ms": 26.2361,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2042,
+  "method": "guard3all",
+  "render_ms": 27.6863,
+  "sphere_fallbacks": 295340,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2042,
+  "method": "full3",
+  "render_ms": 24.4826,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2042,
+  "method": "guard3e-2",
+  "render_ms": 25.7466,
+  "sphere_fallbacks": 89942,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2042,
+  "method": "guard3e-6",
+  "render_ms": 24.4675,
+  "sphere_fallbacks": 214,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2043,
+  "method": "base",
+  "render_ms": 25.7765,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2043,
+  "method": "guard3all",
+  "render_ms": 26.0656,
+  "sphere_fallbacks": 294198,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2043,
+  "method": "guard3e-6",
+  "render_ms": 24.4313,
+  "sphere_fallbacks": 236,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2043,
+  "method": "full3",
+  "render_ms": 24.2027,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2043,
+  "method": "guard3e-2",
+  "render_ms": 25.5075,
+  "sphere_fallbacks": 90112,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2043,
+  "method": "guard3e-4",
+  "render_ms": 25.1472,
+  "sphere_fallbacks": 20163,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2044,
+  "method": "guard3e-4",
+  "render_ms": 24.7928,
+  "sphere_fallbacks": 20031,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2044,
+  "method": "full3",
+  "render_ms": 24.2489,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2044,
+  "method": "guard3e-2",
+  "render_ms": 26.2097,
+  "sphere_fallbacks": 88819,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2044,
+  "method": "guard3all",
+  "render_ms": 27.189,
+  "sphere_fallbacks": 291562,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2044,
+  "method": "guard3e-6",
+  "render_ms": 24.2089,
+  "sphere_fallbacks": 215,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2044,
+  "method": "base",
+  "render_ms": 25.3929,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2045,
+  "method": "guard3all",
+  "render_ms": 27.3563,
+  "sphere_fallbacks": 294298,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2045,
+  "method": "guard3e-2",
+  "render_ms": 26.0077,
+  "sphere_fallbacks": 89586,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2045,
+  "method": "guard3e-6",
+  "render_ms": 25.1384,
+  "sphere_fallbacks": 201,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2045,
+  "method": "base",
+  "render_ms": 25.9541,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2045,
+  "method": "guard3e-4",
+  "render_ms": 24.5001,
+  "sphere_fallbacks": 20077,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2045,
+  "method": "full3",
+  "render_ms": 24.5825,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2046,
+  "method": "base",
+  "render_ms": 25.8101,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2046,
+  "method": "guard3all",
+  "render_ms": 26.0731,
+  "sphere_fallbacks": 294120,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2046,
+  "method": "full3",
+  "render_ms": 24.2666,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2046,
+  "method": "guard3e-6",
+  "render_ms": 24.724,
+  "sphere_fallbacks": 236,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2046,
+  "method": "guard3e-4",
+  "render_ms": 24.4332,
+  "sphere_fallbacks": 20006,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2046,
+  "method": "guard3e-2",
+  "render_ms": 25.7391,
+  "sphere_fallbacks": 89810,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2047,
+  "method": "guard3e-6",
+  "render_ms": 24.3385,
+  "sphere_fallbacks": 221,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2047,
+  "method": "guard3e-2",
+  "render_ms": 25.8216,
+  "sphere_fallbacks": 89216,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2047,
+  "method": "base",
+  "render_ms": 25.7741,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2047,
+  "method": "guard3e-4",
+  "render_ms": 24.741,
+  "sphere_fallbacks": 20114,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2047,
+  "method": "full3",
+  "render_ms": 24.0296,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2047,
+  "method": "guard3all",
+  "render_ms": 26.1338,
+  "sphere_fallbacks": 293392,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2048,
+  "method": "base",
+  "render_ms": 25.4262,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2048,
+  "method": "full3",
+  "render_ms": 24.2517,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.1368683772161603e-13
+ },
+ {
+  "seed": 2048,
+  "method": "guard3all",
+  "render_ms": 26.2627,
+  "sphere_fallbacks": 291535,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2048,
+  "method": "guard3e-2",
+  "render_ms": 25.8439,
+  "sphere_fallbacks": 88914,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2048,
+  "method": "guard3e-4",
+  "render_ms": 24.7796,
+  "sphere_fallbacks": 19918,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2048,
+  "method": "guard3e-6",
+  "render_ms": 24.4263,
+  "sphere_fallbacks": 239,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.1368683772161603e-13
+ },
+ {
+  "seed": 2049,
+  "method": "guard3e-4",
+  "render_ms": 24.3662,
+  "sphere_fallbacks": 19835,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2049,
+  "method": "full3",
+  "render_ms": 24.5611,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2049,
+  "method": "guard3all",
+  "render_ms": 26.0663,
+  "sphere_fallbacks": 290937,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2049,
+  "method": "base",
+  "render_ms": 28.0651,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2049,
+  "method": "guard3e-6",
+  "render_ms": 24.5278,
+  "sphere_fallbacks": 243,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2049,
+  "method": "guard3e-2",
+  "render_ms": 25.4575,
+  "sphere_fallbacks": 88838,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2050,
+  "method": "base",
+  "render_ms": 26.0268,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2050,
+  "method": "guard3all",
+  "render_ms": 26.414,
+  "sphere_fallbacks": 296373,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2050,
+  "method": "guard3e-4",
+  "render_ms": 24.5799,
+  "sphere_fallbacks": 20041,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2050,
+  "method": "full3",
+  "render_ms": 24.4573,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2050,
+  "method": "guard3e-6",
+  "render_ms": 24.8372,
+  "sphere_fallbacks": 246,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2050,
+  "method": "guard3e-2",
+  "render_ms": 26.7788,
+  "sphere_fallbacks": 89949,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2051,
+  "method": "guard3e-6",
+  "render_ms": 24.1428,
+  "sphere_fallbacks": 213,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2051,
+  "method": "base",
+  "render_ms": 25.5056,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2051,
+  "method": "guard3all",
+  "render_ms": 26.0533,
+  "sphere_fallbacks": 290087,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2051,
+  "method": "guard3e-2",
+  "render_ms": 25.6542,
+  "sphere_fallbacks": 88486,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2051,
+  "method": "guard3e-4",
+  "render_ms": 24.4739,
+  "sphere_fallbacks": 19984,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2051,
+  "method": "full3",
+  "render_ms": 24.8296,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2052,
+  "method": "full3",
+  "render_ms": 24.3591,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2052,
+  "method": "base",
+  "render_ms": 25.5777,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2052,
+  "method": "guard3e-2",
+  "render_ms": 25.177,
+  "sphere_fallbacks": 89029,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2052,
+  "method": "guard3e-4",
+  "render_ms": 24.8672,
+  "sphere_fallbacks": 20026,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2052,
+  "method": "guard3e-6",
+  "render_ms": 24.0483,
+  "sphere_fallbacks": 233,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2052,
+  "method": "guard3all",
+  "render_ms": 25.9265,
+  "sphere_fallbacks": 291404,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2053,
+  "method": "full3",
+  "render_ms": 24.3625,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2053,
+  "method": "guard3e-4",
+  "render_ms": 24.7219,
+  "sphere_fallbacks": 20099,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2053,
+  "method": "base",
+  "render_ms": 25.4998,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2053,
+  "method": "guard3all",
+  "render_ms": 26.0309,
+  "sphere_fallbacks": 292390,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2053,
+  "method": "guard3e-2",
+  "render_ms": 25.5448,
+  "sphere_fallbacks": 89528,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2053,
+  "method": "guard3e-6",
+  "render_ms": 24.1698,
+  "sphere_fallbacks": 213,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2054,
+  "method": "guard3e-4",
+  "render_ms": 24.7531,
+  "sphere_fallbacks": 20005,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2054,
+  "method": "guard3e-6",
+  "render_ms": 24.3938,
+  "sphere_fallbacks": 222,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.862645149230957e-09
+ },
+ {
+  "seed": 2054,
+  "method": "guard3all",
+  "render_ms": 26.2185,
+  "sphere_fallbacks": 294453,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2054,
+  "method": "base",
+  "render_ms": 25.5366,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2054,
+  "method": "guard3e-2",
+  "render_ms": 26.2407,
+  "sphere_fallbacks": 89608,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2054,
+  "method": "full3",
+  "render_ms": 24.0979,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.862645149230957e-09
+ },
+ {
+  "seed": 2055,
+  "method": "guard3e-2",
+  "render_ms": 25.7195,
+  "sphere_fallbacks": 90032,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2055,
+  "method": "base",
+  "render_ms": 26.0279,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2055,
+  "method": "guard3e-4",
+  "render_ms": 25.5426,
+  "sphere_fallbacks": 19937,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2055,
+  "method": "guard3all",
+  "render_ms": 26.4412,
+  "sphere_fallbacks": 295740,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2055,
+  "method": "guard3e-6",
+  "render_ms": 24.3971,
+  "sphere_fallbacks": 244,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2055,
+  "method": "full3",
+  "render_ms": 24.5825,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2056,
+  "method": "base",
+  "render_ms": 25.8353,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2056,
+  "method": "full3",
+  "render_ms": 24.1299,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2056,
+  "method": "guard3e-4",
+  "render_ms": 25.4626,
+  "sphere_fallbacks": 20024,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2056,
+  "method": "guard3e-6",
+  "render_ms": 24.2765,
+  "sphere_fallbacks": 246,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2056,
+  "method": "guard3all",
+  "render_ms": 26.075,
+  "sphere_fallbacks": 290947,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2056,
+  "method": "guard3e-2",
+  "render_ms": 25.252,
+  "sphere_fallbacks": 89471,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2057,
+  "method": "full3",
+  "render_ms": 24.0112,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 9.313225746154785e-10
+ },
+ {
+  "seed": 2057,
+  "method": "base",
+  "render_ms": 25.4417,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2057,
+  "method": "guard3e-2",
+  "render_ms": 25.4217,
+  "sphere_fallbacks": 89586,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2057,
+  "method": "guard3e-6",
+  "render_ms": 24.4014,
+  "sphere_fallbacks": 218,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 9.313225746154785e-10
+ },
+ {
+  "seed": 2057,
+  "method": "guard3e-4",
+  "render_ms": 25.3508,
+  "sphere_fallbacks": 20020,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2057,
+  "method": "guard3all",
+  "render_ms": 26.0797,
+  "sphere_fallbacks": 292833,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2058,
+  "method": "guard3e-4",
+  "render_ms": 24.8969,
+  "sphere_fallbacks": 20064,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2058,
+  "method": "guard3all",
+  "render_ms": 26.021,
+  "sphere_fallbacks": 295852,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2058,
+  "method": "guard3e-6",
+  "render_ms": 24.3496,
+  "sphere_fallbacks": 224,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 2.842170943040401e-14
+ },
+ {
+  "seed": 2058,
+  "method": "guard3e-2",
+  "render_ms": 27.7811,
+  "sphere_fallbacks": 89980,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2058,
+  "method": "base",
+  "render_ms": 25.4697,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2058,
+  "method": "full3",
+  "render_ms": 24.2606,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 2.842170943040401e-14
+ },
+ {
+  "seed": 2059,
+  "method": "guard3e-2",
+  "render_ms": 25.5325,
+  "sphere_fallbacks": 89437,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2059,
+  "method": "guard3e-6",
+  "render_ms": 24.4494,
+  "sphere_fallbacks": 207,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2059,
+  "method": "full3",
+  "render_ms": 23.8606,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2059,
+  "method": "guard3all",
+  "render_ms": 26.08,
+  "sphere_fallbacks": 292199,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2059,
+  "method": "base",
+  "render_ms": 25.4869,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2059,
+  "method": "guard3e-4",
+  "render_ms": 24.6437,
+  "sphere_fallbacks": 20009,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2060,
+  "method": "guard3e-4",
+  "render_ms": 24.4207,
+  "sphere_fallbacks": 19972,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2060,
+  "method": "full3",
+  "render_ms": 24.2477,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2060,
+  "method": "base",
+  "render_ms": 25.6144,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2060,
+  "method": "guard3all",
+  "render_ms": 26.3624,
+  "sphere_fallbacks": 292616,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2060,
+  "method": "guard3e-6",
+  "render_ms": 24.0379,
+  "sphere_fallbacks": 215,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2060,
+  "method": "guard3e-2",
+  "render_ms": 25.517,
+  "sphere_fallbacks": 89255,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2061,
+  "method": "guard3e-2",
+  "render_ms": 26.0765,
+  "sphere_fallbacks": 90079,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2061,
+  "method": "full3",
+  "render_ms": 24.3663,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2061,
+  "method": "base",
+  "render_ms": 25.9802,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2061,
+  "method": "guard3e-4",
+  "render_ms": 25.0017,
+  "sphere_fallbacks": 20116,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2061,
+  "method": "guard3all",
+  "render_ms": 26.2885,
+  "sphere_fallbacks": 296348,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2061,
+  "method": "guard3e-6",
+  "render_ms": 24.2766,
+  "sphere_fallbacks": 239,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2062,
+  "method": "full3",
+  "render_ms": 24.5177,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2062,
+  "method": "base",
+  "render_ms": 25.786,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2062,
+  "method": "guard3all",
+  "render_ms": 26.451,
+  "sphere_fallbacks": 294107,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2062,
+  "method": "guard3e-4",
+  "render_ms": 24.9299,
+  "sphere_fallbacks": 20171,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2062,
+  "method": "guard3e-2",
+  "render_ms": 25.4782,
+  "sphere_fallbacks": 90153,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2062,
+  "method": "guard3e-6",
+  "render_ms": 24.39,
+  "sphere_fallbacks": 227,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2063,
+  "method": "guard3e-2",
+  "render_ms": 26.3397,
+  "sphere_fallbacks": 89560,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2063,
+  "method": "guard3e-4",
+  "render_ms": 24.7872,
+  "sphere_fallbacks": 20116,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2063,
+  "method": "base",
+  "render_ms": 26.1579,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2063,
+  "method": "guard3e-6",
+  "render_ms": 24.5747,
+  "sphere_fallbacks": 239,
+  "exact_match_to_base": false,
+  "differing_components": 3,
+  "max_abs_diff": 2.9103830456733704e-11
+ },
+ {
+  "seed": 2063,
+  "method": "guard3all",
+  "render_ms": 26.8712,
+  "sphere_fallbacks": 292696,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2063,
+  "method": "full3",
+  "render_ms": 24.905,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 3,
+  "max_abs_diff": 2.9103830456733704e-11
+ },
+ {
+  "seed": 2064,
+  "method": "guard3e-4",
+  "render_ms": 25.2023,
+  "sphere_fallbacks": 19986,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2064,
+  "method": "guard3e-2",
+  "render_ms": 26.5383,
+  "sphere_fallbacks": 89852,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2064,
+  "method": "full3",
+  "render_ms": 24.2674,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2064,
+  "method": "base",
+  "render_ms": 25.6724,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2064,
+  "method": "guard3e-6",
+  "render_ms": 24.3022,
+  "sphere_fallbacks": 231,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2064,
+  "method": "guard3all",
+  "render_ms": 26.1752,
+  "sphere_fallbacks": 293416,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2065,
+  "method": "full3",
+  "render_ms": 24.7489,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 2.842170943040401e-14
+ },
+ {
+  "seed": 2065,
+  "method": "guard3e-4",
+  "render_ms": 24.7571,
+  "sphere_fallbacks": 20011,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2065,
+  "method": "base",
+  "render_ms": 25.4066,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2065,
+  "method": "guard3e-6",
+  "render_ms": 24.878,
+  "sphere_fallbacks": 220,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 2.842170943040401e-14
+ },
+ {
+  "seed": 2065,
+  "method": "guard3e-2",
+  "render_ms": 25.6403,
+  "sphere_fallbacks": 89285,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2065,
+  "method": "guard3all",
+  "render_ms": 28.1879,
+  "sphere_fallbacks": 293080,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2066,
+  "method": "guard3e-4",
+  "render_ms": 24.4668,
+  "sphere_fallbacks": 19958,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2066,
+  "method": "full3",
+  "render_ms": 23.8906,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2066,
+  "method": "guard3e-2",
+  "render_ms": 26.2319,
+  "sphere_fallbacks": 89014,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2066,
+  "method": "guard3e-6",
+  "render_ms": 24.3545,
+  "sphere_fallbacks": 215,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2066,
+  "method": "base",
+  "render_ms": 26.2808,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2066,
+  "method": "guard3all",
+  "render_ms": 25.8524,
+  "sphere_fallbacks": 292977,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2067,
+  "method": "guard3e-4",
+  "render_ms": 24.6185,
+  "sphere_fallbacks": 20004,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2067,
+  "method": "guard3all",
+  "render_ms": 25.9008,
+  "sphere_fallbacks": 294562,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2067,
+  "method": "guard3e-6",
+  "render_ms": 26.4379,
+  "sphere_fallbacks": 233,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2067,
+  "method": "full3",
+  "render_ms": 24.242,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2067,
+  "method": "guard3e-2",
+  "render_ms": 26.1189,
+  "sphere_fallbacks": 90195,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2067,
+  "method": "base",
+  "render_ms": 25.6816,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2068,
+  "method": "guard3e-6",
+  "render_ms": 24.3309,
+  "sphere_fallbacks": 242,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2068,
+  "method": "guard3e-2",
+  "render_ms": 26.0612,
+  "sphere_fallbacks": 89736,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2068,
+  "method": "full3",
+  "render_ms": 24.5147,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2068,
+  "method": "guard3e-4",
+  "render_ms": 24.7885,
+  "sphere_fallbacks": 19989,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2068,
+  "method": "base",
+  "render_ms": 25.567,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2068,
+  "method": "guard3all",
+  "render_ms": 26.1261,
+  "sphere_fallbacks": 293358,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2069,
+  "method": "guard3e-4",
+  "render_ms": 24.8232,
+  "sphere_fallbacks": 19991,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2069,
+  "method": "base",
+  "render_ms": 25.474,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2069,
+  "method": "full3",
+  "render_ms": 24.3292,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.8189894035458565e-12
+ },
+ {
+  "seed": 2069,
+  "method": "guard3e-2",
+  "render_ms": 25.3658,
+  "sphere_fallbacks": 89584,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2069,
+  "method": "guard3all",
+  "render_ms": 25.8658,
+  "sphere_fallbacks": 293777,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2069,
+  "method": "guard3e-6",
+  "render_ms": 24.1908,
+  "sphere_fallbacks": 232,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.8189894035458565e-12
+ },
+ {
+  "seed": 2070,
+  "method": "guard3e-6",
+  "render_ms": 24.2149,
+  "sphere_fallbacks": 235,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2070,
+  "method": "full3",
+  "render_ms": 24.4183,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2070,
+  "method": "guard3all",
+  "render_ms": 30.3662,
+  "sphere_fallbacks": 294263,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2070,
+  "method": "guard3e-2",
+  "render_ms": 30.1052,
+  "sphere_fallbacks": 89758,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2070,
+  "method": "base",
+  "render_ms": 26.6469,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2070,
+  "method": "guard3e-4",
+  "render_ms": 24.6986,
+  "sphere_fallbacks": 19962,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2071,
+  "method": "guard3e-4",
+  "render_ms": 24.8204,
+  "sphere_fallbacks": 20076,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2071,
+  "method": "guard3e-6",
+  "render_ms": 24.2825,
+  "sphere_fallbacks": 253,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2071,
+  "method": "guard3all",
+  "render_ms": 26.0645,
+  "sphere_fallbacks": 292067,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2071,
+  "method": "guard3e-2",
+  "render_ms": 26.4432,
+  "sphere_fallbacks": 89154,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2071,
+  "method": "full3",
+  "render_ms": 30.8395,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 9.313225746154785e-10
+ },
+ {
+  "seed": 2071,
+  "method": "base",
+  "render_ms": 25.2858,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2072,
+  "method": "base",
+  "render_ms": 25.3087,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2072,
+  "method": "guard3e-2",
+  "render_ms": 27.2285,
+  "sphere_fallbacks": 88977,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2072,
+  "method": "guard3all",
+  "render_ms": 26.0432,
+  "sphere_fallbacks": 290794,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2072,
+  "method": "guard3e-4",
+  "render_ms": 24.7523,
+  "sphere_fallbacks": 19945,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2072,
+  "method": "full3",
+  "render_ms": 24.447,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2072,
+  "method": "guard3e-6",
+  "render_ms": 24.0654,
+  "sphere_fallbacks": 230,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2073,
+  "method": "guard3all",
+  "render_ms": 28.4364,
+  "sphere_fallbacks": 294862,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2073,
+  "method": "guard3e-6",
+  "render_ms": 26.3186,
+  "sphere_fallbacks": 231,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.1641532182693481e-10
+ },
+ {
+  "seed": 2073,
+  "method": "guard3e-4",
+  "render_ms": 29.0755,
+  "sphere_fallbacks": 20113,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2073,
+  "method": "base",
+  "render_ms": 26.1405,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2073,
+  "method": "guard3e-2",
+  "render_ms": 27.9726,
+  "sphere_fallbacks": 90019,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2073,
+  "method": "full3",
+  "render_ms": 26.0752,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 1.1641532182693481e-10
+ },
+ {
+  "seed": 2074,
+  "method": "guard3e-4",
+  "render_ms": 26.0965,
+  "sphere_fallbacks": 20082,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2074,
+  "method": "base",
+  "render_ms": 26.4689,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2074,
+  "method": "guard3e-2",
+  "render_ms": 26.9269,
+  "sphere_fallbacks": 88832,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2074,
+  "method": "full3",
+  "render_ms": 25.9951,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2074,
+  "method": "guard3e-6",
+  "render_ms": 26.2915,
+  "sphere_fallbacks": 265,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2074,
+  "method": "guard3all",
+  "render_ms": 27.5583,
+  "sphere_fallbacks": 289532,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2075,
+  "method": "guard3all",
+  "render_ms": 26.54,
+  "sphere_fallbacks": 292650,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2075,
+  "method": "base",
+  "render_ms": 25.7738,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2075,
+  "method": "full3",
+  "render_ms": 24.3371,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2075,
+  "method": "guard3e-4",
+  "render_ms": 25.002,
+  "sphere_fallbacks": 20055,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2075,
+  "method": "guard3e-6",
+  "render_ms": 25.2242,
+  "sphere_fallbacks": 203,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2075,
+  "method": "guard3e-2",
+  "render_ms": 25.7595,
+  "sphere_fallbacks": 89430,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2076,
+  "method": "guard3e-4",
+  "render_ms": 25.005,
+  "sphere_fallbacks": 19905,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2076,
+  "method": "guard3all",
+  "render_ms": 26.3665,
+  "sphere_fallbacks": 294053,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2076,
+  "method": "guard3e-6",
+  "render_ms": 27.6494,
+  "sphere_fallbacks": 241,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2076,
+  "method": "base",
+  "render_ms": 27.7357,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2076,
+  "method": "guard3e-2",
+  "render_ms": 25.7466,
+  "sphere_fallbacks": 89636,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2076,
+  "method": "full3",
+  "render_ms": 24.4368,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2077,
+  "method": "guard3e-2",
+  "render_ms": 25.6282,
+  "sphere_fallbacks": 88789,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2077,
+  "method": "full3",
+  "render_ms": 24.3807,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2077,
+  "method": "guard3e-4",
+  "render_ms": 24.5238,
+  "sphere_fallbacks": 20021,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2077,
+  "method": "base",
+  "render_ms": 25.7596,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2077,
+  "method": "guard3all",
+  "render_ms": 25.8168,
+  "sphere_fallbacks": 291925,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2077,
+  "method": "guard3e-6",
+  "render_ms": 24.5348,
+  "sphere_fallbacks": 245,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2078,
+  "method": "guard3e-4",
+  "render_ms": 25.0922,
+  "sphere_fallbacks": 20099,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2078,
+  "method": "guard3e-6",
+  "render_ms": 24.4693,
+  "sphere_fallbacks": 235,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2078,
+  "method": "guard3e-2",
+  "render_ms": 25.7162,
+  "sphere_fallbacks": 89262,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2078,
+  "method": "guard3all",
+  "render_ms": 26.5791,
+  "sphere_fallbacks": 293765,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2078,
+  "method": "full3",
+  "render_ms": 24.4282,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2078,
+  "method": "base",
+  "render_ms": 26.4872,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2079,
+  "method": "guard3e-6",
+  "render_ms": 24.5962,
+  "sphere_fallbacks": 239,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2079,
+  "method": "guard3all",
+  "render_ms": 26.905,
+  "sphere_fallbacks": 293659,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2079,
+  "method": "base",
+  "render_ms": 25.7399,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2079,
+  "method": "guard3e-2",
+  "render_ms": 26.2893,
+  "sphere_fallbacks": 89477,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2079,
+  "method": "full3",
+  "render_ms": 24.3044,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 2,
+  "max_abs_diff": 5.820766091346741e-11
+ },
+ {
+  "seed": 2079,
+  "method": "guard3e-4",
+  "render_ms": 25.2024,
+  "sphere_fallbacks": 19910,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2080,
+  "method": "guard3all",
+  "render_ms": 25.961,
+  "sphere_fallbacks": 292737,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2080,
+  "method": "full3",
+  "render_ms": 24.6735,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2080,
+  "method": "guard3e-6",
+  "render_ms": 38.4482,
+  "sphere_fallbacks": 221,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2080,
+  "method": "guard3e-2",
+  "render_ms": 25.9395,
+  "sphere_fallbacks": 89059,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2080,
+  "method": "guard3e-4",
+  "render_ms": 24.767,
+  "sphere_fallbacks": 20022,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2080,
+  "method": "base",
+  "render_ms": 25.9464,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2081,
+  "method": "guard3e-6",
+  "render_ms": 24.4815,
+  "sphere_fallbacks": 245,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2081,
+  "method": "guard3all",
+  "render_ms": 26.1127,
+  "sphere_fallbacks": 294243,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2081,
+  "method": "guard3e-2",
+  "render_ms": 26.0411,
+  "sphere_fallbacks": 89304,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2081,
+  "method": "base",
+  "render_ms": 25.472,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2081,
+  "method": "full3",
+  "render_ms": 25.1827,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2081,
+  "method": "guard3e-4",
+  "render_ms": 24.6451,
+  "sphere_fallbacks": 19873,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2082,
+  "method": "guard3e-6",
+  "render_ms": 24.1679,
+  "sphere_fallbacks": 216,
+  "exact_match_to_base": false,
+  "differing_components": 3,
+  "max_abs_diff": 9.313225746154785e-10
+ },
+ {
+  "seed": 2082,
+  "method": "guard3e-4",
+  "render_ms": 24.4644,
+  "sphere_fallbacks": 19999,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2082,
+  "method": "full3",
+  "render_ms": 24.1741,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 3,
+  "max_abs_diff": 9.313225746154785e-10
+ },
+ {
+  "seed": 2082,
+  "method": "guard3e-2",
+  "render_ms": 25.7818,
+  "sphere_fallbacks": 89799,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2082,
+  "method": "base",
+  "render_ms": 25.3898,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2082,
+  "method": "guard3all",
+  "render_ms": 25.7833,
+  "sphere_fallbacks": 293721,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2083,
+  "method": "guard3e-6",
+  "render_ms": 24.4276,
+  "sphere_fallbacks": 240,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2083,
+  "method": "full3",
+  "render_ms": 24.4391,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2083,
+  "method": "guard3e-4",
+  "render_ms": 25.6851,
+  "sphere_fallbacks": 20047,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2083,
+  "method": "guard3all",
+  "render_ms": 26.2233,
+  "sphere_fallbacks": 293309,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2083,
+  "method": "guard3e-2",
+  "render_ms": 25.6765,
+  "sphere_fallbacks": 89479,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2083,
+  "method": "base",
+  "render_ms": 25.6171,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2084,
+  "method": "base",
+  "render_ms": 25.4069,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2084,
+  "method": "guard3all",
+  "render_ms": 25.9602,
+  "sphere_fallbacks": 291034,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2084,
+  "method": "full3",
+  "render_ms": 24.2225,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2084,
+  "method": "guard3e-2",
+  "render_ms": 25.4867,
+  "sphere_fallbacks": 88805,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2084,
+  "method": "guard3e-6",
+  "render_ms": 24.2971,
+  "sphere_fallbacks": 236,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2084,
+  "method": "guard3e-4",
+  "render_ms": 24.9951,
+  "sphere_fallbacks": 20003,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2085,
+  "method": "guard3e-4",
+  "render_ms": 24.9845,
+  "sphere_fallbacks": 20177,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2085,
+  "method": "guard3all",
+  "render_ms": 26.866,
+  "sphere_fallbacks": 295825,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2085,
+  "method": "guard3e-6",
+  "render_ms": 24.3444,
+  "sphere_fallbacks": 264,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2085,
+  "method": "guard3e-2",
+  "render_ms": 26.6779,
+  "sphere_fallbacks": 89825,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2085,
+  "method": "full3",
+  "render_ms": 25.1096,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2085,
+  "method": "base",
+  "render_ms": 29.3248,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2086,
+  "method": "base",
+  "render_ms": 25.9872,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2086,
+  "method": "guard3e-4",
+  "render_ms": 24.5835,
+  "sphere_fallbacks": 20091,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2086,
+  "method": "guard3e-2",
+  "render_ms": 25.3855,
+  "sphere_fallbacks": 89439,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2086,
+  "method": "full3",
+  "render_ms": 24.0293,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2086,
+  "method": "guard3e-6",
+  "render_ms": 24.2365,
+  "sphere_fallbacks": 262,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2086,
+  "method": "guard3all",
+  "render_ms": 25.98,
+  "sphere_fallbacks": 293131,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2087,
+  "method": "base",
+  "render_ms": 25.7678,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2087,
+  "method": "guard3e-4",
+  "render_ms": 24.643,
+  "sphere_fallbacks": 20117,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2087,
+  "method": "guard3e-6",
+  "render_ms": 24.7504,
+  "sphere_fallbacks": 226,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2087,
+  "method": "guard3e-2",
+  "render_ms": 25.8876,
+  "sphere_fallbacks": 89317,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2087,
+  "method": "guard3all",
+  "render_ms": 26.2686,
+  "sphere_fallbacks": 292398,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2087,
+  "method": "full3",
+  "render_ms": 24.3131,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2088,
+  "method": "guard3e-6",
+  "render_ms": 24.2976,
+  "sphere_fallbacks": 223,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2088,
+  "method": "base",
+  "render_ms": 25.4653,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2088,
+  "method": "guard3all",
+  "render_ms": 26.4596,
+  "sphere_fallbacks": 293541,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2088,
+  "method": "full3",
+  "render_ms": 24.6347,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2088,
+  "method": "guard3e-4",
+  "render_ms": 25.1266,
+  "sphere_fallbacks": 20152,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2088,
+  "method": "guard3e-2",
+  "render_ms": 25.5846,
+  "sphere_fallbacks": 89495,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2089,
+  "method": "guard3e-6",
+  "render_ms": 24.4828,
+  "sphere_fallbacks": 270,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 2.3283064365386963e-10
+ },
+ {
+  "seed": 2089,
+  "method": "guard3all",
+  "render_ms": 26.1356,
+  "sphere_fallbacks": 293054,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2089,
+  "method": "guard3e-2",
+  "render_ms": 26.0118,
+  "sphere_fallbacks": 89426,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2089,
+  "method": "full3",
+  "render_ms": 24.2338,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 2.3283064365386963e-10
+ },
+ {
+  "seed": 2089,
+  "method": "base",
+  "render_ms": 25.5276,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2089,
+  "method": "guard3e-4",
+  "render_ms": 25.2307,
+  "sphere_fallbacks": 20006,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2090,
+  "method": "guard3e-4",
+  "render_ms": 24.6475,
+  "sphere_fallbacks": 19993,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2090,
+  "method": "base",
+  "render_ms": 25.4867,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2090,
+  "method": "guard3all",
+  "render_ms": 26.3746,
+  "sphere_fallbacks": 291935,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2090,
+  "method": "guard3e-6",
+  "render_ms": 24.3374,
+  "sphere_fallbacks": 231,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 7.275957614183426e-12
+ },
+ {
+  "seed": 2090,
+  "method": "guard3e-2",
+  "render_ms": 26.4711,
+  "sphere_fallbacks": 89147,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2090,
+  "method": "full3",
+  "render_ms": 23.9047,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": false,
+  "differing_components": 1,
+  "max_abs_diff": 7.275957614183426e-12
+ },
+ {
+  "seed": 2091,
+  "method": "full3",
+  "render_ms": 24.9028,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2091,
+  "method": "guard3all",
+  "render_ms": 26.3641,
+  "sphere_fallbacks": 294918,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2091,
+  "method": "guard3e-2",
+  "render_ms": 25.9974,
+  "sphere_fallbacks": 89517,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2091,
+  "method": "base",
+  "render_ms": 25.8424,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2091,
+  "method": "guard3e-4",
+  "render_ms": 24.6317,
+  "sphere_fallbacks": 20061,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2091,
+  "method": "guard3e-6",
+  "render_ms": 26.0188,
+  "sphere_fallbacks": 228,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2092,
+  "method": "guard3e-6",
+  "render_ms": 24.1491,
+  "sphere_fallbacks": 245,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2092,
+  "method": "full3",
+  "render_ms": 23.9589,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2092,
+  "method": "base",
+  "render_ms": 25.3425,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2092,
+  "method": "guard3e-2",
+  "render_ms": 26.22,
+  "sphere_fallbacks": 89757,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2092,
+  "method": "guard3e-4",
+  "render_ms": 25.3642,
+  "sphere_fallbacks": 20037,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2092,
+  "method": "guard3all",
+  "render_ms": 26.2655,
+  "sphere_fallbacks": 293433,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2093,
+  "method": "full3",
+  "render_ms": 23.8645,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2093,
+  "method": "guard3all",
+  "render_ms": 25.7806,
+  "sphere_fallbacks": 292337,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2093,
+  "method": "base",
+  "render_ms": 25.596,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2093,
+  "method": "guard3e-6",
+  "render_ms": 24.6314,
+  "sphere_fallbacks": 250,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2093,
+  "method": "guard3e-2",
+  "render_ms": 25.9026,
+  "sphere_fallbacks": 89388,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2093,
+  "method": "guard3e-4",
+  "render_ms": 25.4241,
+  "sphere_fallbacks": 20062,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2094,
+  "method": "guard3e-2",
+  "render_ms": 25.8597,
+  "sphere_fallbacks": 89647,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2094,
+  "method": "guard3e-4",
+  "render_ms": 24.4705,
+  "sphere_fallbacks": 20033,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2094,
+  "method": "full3",
+  "render_ms": 24.6837,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2094,
+  "method": "guard3all",
+  "render_ms": 25.7917,
+  "sphere_fallbacks": 292439,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2094,
+  "method": "guard3e-6",
+  "render_ms": 24.2939,
+  "sphere_fallbacks": 218,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2094,
+  "method": "base",
+  "render_ms": 25.3466,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2095,
+  "method": "full3",
+  "render_ms": 24.1294,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2095,
+  "method": "guard3all",
+  "render_ms": 25.9279,
+  "sphere_fallbacks": 290685,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2095,
+  "method": "base",
+  "render_ms": 25.5612,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2095,
+  "method": "guard3e-4",
+  "render_ms": 24.9143,
+  "sphere_fallbacks": 19965,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2095,
+  "method": "guard3e-6",
+  "render_ms": 24.6336,
+  "sphere_fallbacks": 228,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2095,
+  "method": "guard3e-2",
+  "render_ms": 25.6773,
+  "sphere_fallbacks": 88978,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2096,
+  "method": "guard3e-2",
+  "render_ms": 25.4564,
+  "sphere_fallbacks": 89231,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2096,
+  "method": "guard3e-4",
+  "render_ms": 24.6712,
+  "sphere_fallbacks": 20122,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2096,
+  "method": "full3",
+  "render_ms": 23.9878,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2096,
+  "method": "guard3e-6",
+  "render_ms": 24.0426,
+  "sphere_fallbacks": 228,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2096,
+  "method": "guard3all",
+  "render_ms": 25.9576,
+  "sphere_fallbacks": 292243,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2096,
+  "method": "base",
+  "render_ms": 26.0033,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2097,
+  "method": "guard3e-6",
+  "render_ms": 24.3412,
+  "sphere_fallbacks": 218,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2097,
+  "method": "full3",
+  "render_ms": 24.3078,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2097,
+  "method": "guard3all",
+  "render_ms": 26.026,
+  "sphere_fallbacks": 294521,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2097,
+  "method": "guard3e-4",
+  "render_ms": 24.5814,
+  "sphere_fallbacks": 20061,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2097,
+  "method": "guard3e-2",
+  "render_ms": 25.5894,
+  "sphere_fallbacks": 89906,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2097,
+  "method": "base",
+  "render_ms": 25.767,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2098,
+  "method": "guard3all",
+  "render_ms": 26.1857,
+  "sphere_fallbacks": 292768,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2098,
+  "method": "guard3e-6",
+  "render_ms": 24.1201,
+  "sphere_fallbacks": 228,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2098,
+  "method": "guard3e-4",
+  "render_ms": 24.3798,
+  "sphere_fallbacks": 19951,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2098,
+  "method": "base",
+  "render_ms": 26.1063,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2098,
+  "method": "guard3e-2",
+  "render_ms": 26.3118,
+  "sphere_fallbacks": 89132,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2098,
+  "method": "full3",
+  "render_ms": 24.6354,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2099,
+  "method": "guard3e-6",
+  "render_ms": 24.1469,
+  "sphere_fallbacks": 233,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2099,
+  "method": "base",
+  "render_ms": 25.5015,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2099,
+  "method": "guard3e-2",
+  "render_ms": 25.8276,
+  "sphere_fallbacks": 89804,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2099,
+  "method": "guard3all",
+  "render_ms": 26.4847,
+  "sphere_fallbacks": 295413,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2099,
+  "method": "full3",
+  "render_ms": 24.447,
+  "sphere_fallbacks": 0,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ },
+ {
+  "seed": 2099,
+  "method": "guard3e-4",
+  "render_ms": 25.4844,
+  "sphere_fallbacks": 20151,
+  "exact_match_to_base": true,
+  "differing_components": 0,
+  "max_abs_diff": 0.0
+ }
+]

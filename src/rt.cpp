@@ -688,13 +688,17 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                         double distances[4];
                         ++stats.spherePackets;
                         stats.sphereLanes+=count;
+                        unsigned fallback=0;
                         unsigned hits=sphereMask(sphereBlocks[packetByFirst[first]],ray,h.t,
-                                                 sphereMode==1,distances)&((1u<<count)-1);
-                        if(sphereMode==2) stats.primitiveTests+=count;
+                                                 sphereMode==1 || sphereMode==4,sphereGuardThreshold,distances,
+                                                 sphereMode==3 || sphereMode==4 ? &fallback : nullptr)&((1u<<count)-1);
+                        fallback&=(1u<<count)-1;
+                        if(sphereMode>=2) stats.primitiveTests+=count;
                         for(int j=0;j<count && hits;j++,hits>>=1) if(hits&1) {
                             ++stats.sphereCandidates;
                             int id=order[first+j];
-                            if(sphereMode==1) {
+                            if(sphereMode==1 || sphereMode==4 || (fallback&(1u<<j))) {
+                                if(fallback&(1u<<j)) ++stats.sphereFallbacks;
                                 if(test(id) && any) return true;
                             } else if(distances[j]<=h.t) {
                                 const auto& pr=primitives[id];

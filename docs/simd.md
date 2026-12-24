@@ -17,6 +17,96 @@ full3 の有効レーンは順に90.7%、81.8%、対象なし。索引込み追�
 室内は SIMD 実行ゼロでも時間が揺れる。最良値選択には楽観バイアスがあり、既定化は保留。
 [全標本と処理量](measurements/simd/sphere4.json)。レイ束やキャッシュミス率は未評価。
 
+### Clang 20 / Core i5-13600KF での再実行
+
+Windows、1スレッド、Release、倍精度、Clang 20.1.8（x64、Visual Studio 18 の MSVC runtime）で
+`uv pip install --python .venv\Scripts\python.exe -r requirements.txt` の後に
+`.venv\Scripts\python.exe tools\bench_sphere4.py` を実行した。各設定は10 seed、各seedの方式順はシャッフル。
+画素差を記録するようベンチマークを変更し、差がある場合も残りの条件を測る。
+[全270標本](measurements/simd/sphere4-clang20.json)。
+
+|入力|base ms|full2 ms|full3 ms|full3 p95 ms|full3 / base|完全一致しない seed|
+|---|---:|---:|---:|---:|---:|---:|
+|900球|18.190|17.899|17.996|18.686|0.989|0/10|
+|756球・12層|24.925|23.814|24.077|24.409|0.966|1/10|
+|室内|12.906|12.947|12.939|13.963|1.003|0/10|
+
+12層のseed 121では、full2/3/4に同じ1成分の差があり、最大絶対差は `9.094947017729282e-13`。
+全探索、通常AVX2 BVH8、compact8、filter2は対照と完全一致した。したがって、この差は
+球の full 交差経路に局在するが、原因（交差距離の丸め、法線、経路後段の累積など）は未特定。
+完全一致を全入力の保証として記述しない。出力JSONには `exact_match`、不一致成分数、最大絶対差を保存する。
+
+球の full3 は900球で1.1%短縮、12層で3.4%短縮したが、室内では0.3%遅く、室内のp95も増えた。
+このCPUとコンパイラで以前の傾向はおおむね再現した一方、効果は形状密度に依存し、既定化の根拠にはならない。
+
+### 球交差の近接判別式ガード
+
+同じ12層・seed 121で、基準とSIMDは最初の当たり球 ID が同じでも距離が `3.14e-13` 異なった。
+判別式の大きさは `|b²|+|ac|` の約 `6.2e-7`。その数値差が後続の輝度に伝わってPFMの1成分差になった。
+同じ球ではない交差順の変更ではなく、近接接線での有限精度差だった。
+
+`--sphere4 guard 3 --sphere-guard-eps EPS` を追加した。AVX 判別式の絶対値が
+`EPS × (|b²|+|ac|)` 以下なら、そのレーンを候補に加えて既存の倍精度スカラー交差で再判定する。
+これによりAVX側だけ判別式が負になる境界もスカラーへ渡す。既定 EPS は `1e-6`。
+閾値は経験的な感度基準で、全入力の一致を証明する誤差限界ではない。
+
+Release、64²、4 spp、深度5、Core i5-13600KF、Clang 20.1.8。基準は SAH + AVX2 + near-auto、
+比較は compact8 + Sphere4 full3 / guard3。全行で同じ seed のPFM全成分を比較した。
+12層の301 seedと、格子・室内の各101 seedを使った。[12層の301 seed](measurements/simd/sphere4-guard-confirm.json)、
+[格子](measurements/simd/sphere4-guard-grid.json)、[室内](measurements/simd/sphere4-guard-room.json)。
+
+|入力|seed数|full3不一致|guard 1e-4不一致|guard再判定の中央値/描画|
+|---|---:|---:|---:|---:|
+|756球・12層|301|65|0|20,026|
+|900球格子|101|5|0|15,812|
+|室内|101|0|0|0|
+
+比較した閾値は `1e-6 / 1e-4 / 1e-2 / 1`。12層101 seedでは不一致が順に19 / 0 / 0 / 0。
+EPSを上げるとスカラー再判定は増え、1e-2では中央値約89,000、1では約293,000件/描画。
+1e-4はこれらのseedでは差を消したが、未試験の入力や別コンパイラに対する保証はない。
+[閾値掃引](measurements/simd/sphere4-guard-threshold.json)。
+
+常駐反復の対応seed比では、guard 1e-4 / full3 の時間比中央値 [5%,95%] は12層で
+0.992 [0.878, 1.141]（101 seed中57 seedで短縮）、格子で1.024 [0.844, 1.300]（42 seed）、
+室内で1.004 [0.789, 1.265]（48 seed）。5回または3回の内部反復中央値を使ったが範囲が広く、
+速度の優劣は確定できない。[常駐標本](measurements/simd/sphere4-guard-resident.json)。
+画素一致を優先する場合の実験選択肢にはなるが、精度保証や既定化の根拠にはまだ足りない。
+
+### 候補距離をすべてスカラーで再計算する対照
+
+`--sphere4 filter-guard 3 --sphere-guard-eps 1e-4` は、AVX判別式の候補全てを既存スカラー交差へ渡し、
+閾値内の候補も符号に関係なく加える。301 seedの12層シーンではPFM不一致0、guard単独も0。
+full3は65 seedで不一致だった。filter-guardの候補数中央値は121,078、guardは75,354、
+full3は65,240。guardの閾値該当数は20,026、filter-guardは20,037。
+filter-guardは候補121,078件を全てスカラー再計算し、guardの75,354件より多くの偽候補を含む。
+[三方式と処理量](measurements/simd/sphere4-filterguard.json)。
+
+同じ単発描画標本で、guard/full3時間比中央値は1.024 [5%,95%: 0.785,1.336]、
+filter-guard/full3は1.023 [0.784,1.336]。順位の証拠はなく、filter-guardは再計算を増やすだけだった。
+この入力群ではguardで一致が得られたため、filter-guardは正確性改善策として採用しない。
+
+### SIMD とスカラーの演算順序
+
+上の差の原因を調べるため、Clang 20 の `bvh8.cpp` 逆アセンブルを確認した。AVX2ビルドでは
+`sphereMask` の方向長さ計算にFMA命令が入り、スカラー交差と積和の丸め位置が異なっていた。
+Clang frontendを使うMSVC構成だけ `bvh8.cpp` のFMA contractionを無効にして再ビルドした。
+この構成では当該関数にFMA命令がないことも逆アセンブルで確認した。GCC、通常のMSVC、他のCPU/Clangでは未確認。
+
+同じRelease設定で再測定し、PFM全成分を同じseedのbaseと照合した。比較はcompact8 + Sphere4 full3。
+[12層301 seed](measurements/simd/sphere4-nofma.json)、[900球格子101 seed](measurements/simd/sphere4-nofma-grid.json)、
+[室内61 seed](measurements/simd/sphere4-nofma-room.json)。
+
+|入力|seed数|full3不一致|full3 ms中央値|full3/base 対応比中央値|短縮したseed|full3候補数中央値|
+|---|---:|---:|---:|---:|---:|---:|
+|756球・12層|301|0|24.376|0.962|284|65,240|
+|900球格子|101|0|18.048|0.973|93|16,202|
+|室内|61|0|12.992|0.993|35|0|
+
+同条件でのFMA有効ビルドは12層301 seed中65 seed、格子101 seed中5 seedでPFM差があった。
+FMA contractionを外した結果、3入力群で差が見つからず、対象シーンではfull3の時間も基準以下だった。
+室内では球パケット候補がなく差は小さい。これは試したコンパイラ、CPU、有限のseed集合に対する結果であり、
+全入力のビット一致や数学的な誤差保証ではない。ガードの既定値を増やす必要がないかを含め、別コンパイラでの再現は今後の課題。
+
 ## 面の不変量も保存すると相乗効果はあるか
 
 .venv/Scripts/python tools/bench_faces.py。同じ10 seed で compact を基準に再測定。
