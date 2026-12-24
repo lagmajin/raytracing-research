@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <numeric>
 #include <vector>
 
@@ -475,7 +476,7 @@ static void runRefillClass(const Scene& s,const Scene& bvh8,const std::vector<Ra
         (unsigned long long)refillCount,times[0],times[1],times[2],times[3],times[2]/times[1],times[2]/times[3],(unsigned long long)sink);
 }
 
-static void runVisibilityClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& rays) {
+static void runVisibilityClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& rays,const char* label="finite_any_hit") {
     std::vector<unsigned char> reference(rays.size()); std::vector<Hit> fixed(rays.size()),refill(rays.size());
     Stats stats; uint64_t fixedLanes=0,fixedSlots=0,refillLanes=0,refillSlots=0,refills=0;
     for(size_t i=0;i<rays.size();++i) {
@@ -517,8 +518,8 @@ static void runVisibilityClass(const Scene& s,const Scene& bvh8,const std::vecto
     }
     for(double& t:times) t/=11;
     const size_t blocked=std::accumulate(reference.begin(),reference.end(),size_t(0));
-    std::printf("{\"class\":\"finite_any_hit\",\"rays\":%zu,\"blocked\":%zu,\"fixed_fill\":%.9f,\"refill_fill\":%.9f,\"refills\":%llu,\"binary_ms\":%.6f,\"fixed_ms\":%.6f,\"refill_ms\":%.6f,\"bvh8_ms\":%.6f,\"ratio_refill_over_fixed\":%.9f,\"ratio_refill_over_bvh8\":%.9f,\"sink\":%llu}\n",
-        rays.size(),blocked,fixedSlots?double(fixedLanes)/fixedSlots:0,refillSlots?double(refillLanes)/refillSlots:0,
+    std::printf("{\"class\":\"%s\",\"rays\":%zu,\"blocked\":%zu,\"fixed_fill\":%.9f,\"refill_fill\":%.9f,\"refills\":%llu,\"binary_ms\":%.6f,\"fixed_ms\":%.6f,\"refill_ms\":%.6f,\"bvh8_ms\":%.6f,\"ratio_refill_over_fixed\":%.9f,\"ratio_refill_over_bvh8\":%.9f,\"sink\":%llu}\n",
+        label,rays.size(),blocked,fixedSlots?double(fixedLanes)/fixedSlots:0,refillSlots?double(refillLanes)/refillSlots:0,
         (unsigned long long)refills,times[0],times[1],times[2],times[3],times[2]/times[1],times[2]/times[3],(unsigned long long)sink);
 }
 
@@ -596,6 +597,16 @@ int main(int argc,char** argv) try {
     } else if(argc>2 && std::strcmp(argv[2],"refill")==0) {
         runRefillClass(s,bvh8,camera,"camera"); runRefillClass(s,bvh8,random,"random");
         runVisibilityClass(s,bvh8,visibility);
+    } else if(argc>2 && std::strcmp(argv[2],"shadow")==0) {
+        if(argc<4) throw std::runtime_error("shadow mode needs a binary captured ray file");
+        std::ifstream input(argv[3],std::ios::binary|std::ios::ate);
+        if(!input) throw std::runtime_error("cannot open captured shadow ray file");
+        const std::streamsize bytes=input.tellg();
+        if(bytes<=0 || bytes%std::streamsize(sizeof(Ray))!=0) throw std::runtime_error("invalid captured shadow ray file size");
+        input.seekg(0); std::vector<Ray> captured(size_t(bytes)/sizeof(Ray));
+        input.read(reinterpret_cast<char*>(captured.data()),bytes);
+        if(!input) throw std::runtime_error("failed reading captured shadow ray file");
+        runVisibilityClass(s,bvh8,captured,"captured_shadow");
     } else if(argc>2 && std::strcmp(argv[2],"inverse")==0) {
         runInverseClass(s,bvh8,bvh8Inv,camera,"camera"); runInverseClass(s,bvh8,bvh8Inv,random,"random");
     } else { runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random"); }

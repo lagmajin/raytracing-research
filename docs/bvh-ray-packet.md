@@ -84,6 +84,20 @@ paired-bootstrap 95%区間で、cameraの36灯以外は固定packetより速い�
 
 これは表面から実ライトへ飛ぶshadow rayのcaptureではなく、ランダム位置からの有限区間any-hit workloadである。CornellでのBVH8超えはこの限定ray分布だけの結果なので、実shadow streamとfull renderへの採用根拠にはしない。ray生成条件と全標本は同じ[測定JSON](measurements/bvh-ray-refill.json)に収録した。
 
+## path tracingからcaptureした実shadow stream
+
+人工rayではなく、既存のCPU `trace` が生成するsurface-to-area-light shadow rayをcaptureして比較した。captureはEmbree-enabled `rt_stream_sort` probeで固定seed 123、2 spp、depth 6、power light selectionを使い、計測対象はそのray列をbinary SAH scalar、fixed 4-ray packet、lane-refill 4-ray packet、既存AVX2 BVH8で再生するintersection loop。captureを一度だけ行い、同じstreamの30 process pairを交互順で測った。blocked判定はscalar binaryとBVH8に一致した。
+
+| scene | captured shadow rays | blocked | fixed fill | refill fill | refill/fixed時間比 [95%] |
+|---|---:|---:|---:|---:|---:|
+| Cornell | 19,999 | 8.1% | 97.2% | 100.0% | 1.091 [1.068, 1.104] |
+| 36灯 | 11,339 | 8.8% | 74.7% | 100.0% | 0.928 [0.908, 0.957] |
+| terrain | 11,377 | 8.7% | 58.1% | 100.0% | 0.762 [0.762, 0.780] |
+
+refillはlane fillの低い36灯で約7%、terrainで約24%固定packetより短く、既に97.2%埋まっていたCornellでは約9%遅い。実shadow streamでもfill不足の回収が効く場合はある。ただしrefill/BVH8時間比はCornell 1.673 [1.648,1.711]、36灯1.884 [1.841,1.957]、terrain1.607 [1.599,1.648]で、全てBVH8が速い。4-ray binary packetへ組み込む既定機能にする根拠はなく、既存BVH8を代替する案でもない。
+
+capture条件は2 spp・1 seedで、各sceneのray streamに対する30プロセス計測。shadingやfull-renderの時間比ではない。再現はEmbree 4.5.0が見つかる環境で`tools/stream_sort`をRelease buildし、`tools/bench_bvh_shadow_refill.py`を実行する。スクリプトはseed・spp・depthを固定してray列を一度captureしてから再生を測る。[全標本とcapture件数](measurements/bvh-ray-shadow-refill.json)。
+
 ## 再現
 
 Visual Studio x64 Developer Command PromptでRelease coreを用意してから:
@@ -94,6 +108,9 @@ cl /nologo /O2 /MD /EHsc /std:c++17 /arch:AVX2 /Iinclude /Itools tools/bvh_ray_p
 ./.venv/Scripts/python.exe tools/bench_bvh_ray_fallback.py
 ./.venv/Scripts/python.exe tools/bench_bvh_ray_inverse.py
 ./.venv/Scripts/python.exe tools/bench_bvh_ray_refill.py
+cmake -S tools/stream_sort -B out/stream_sort_build -DCMAKE_PREFIX_PATH=out/embree450 -DCMAKE_BUILD_TYPE=Release
+cmake --build out/stream_sort_build --config Release --target rt_stream_sort
+./.venv/Scripts/python.exe tools/bench_bvh_shadow_refill.py
 ```
 
 probeはterrain入力を `out/ray-packet-terrain-384.rt` に生成し、30 paired processの全出力を [measurement JSON](measurements/bvh-ray-packet.json) に保存する。counting partition、gather、scatterまで同じmeasurementに含む。

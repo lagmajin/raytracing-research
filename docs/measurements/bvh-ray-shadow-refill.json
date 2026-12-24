@@ -1,0 +1,1863 @@
+{
+  "captures": {
+    "cornell": {
+      "path": "out\\captured-shadow-cornell.rays",
+      "rays": 19999,
+      "spp": 2,
+      "seed": 123,
+      "light_sampling": "power",
+      "max_depth": 6
+    },
+    "many_lights": {
+      "path": "out\\captured-shadow-many_lights.rays",
+      "rays": 11339,
+      "spp": 2,
+      "seed": 123,
+      "light_sampling": "power",
+      "max_depth": 6
+    },
+    "terrain_384": {
+      "path": "out\\captured-shadow-terrain_384.rays",
+      "rays": 11377,
+      "spp": 2,
+      "seed": 123,
+      "light_sampling": "power",
+      "max_depth": 6
+    }
+  },
+  "process_pairs": 30,
+  "summary": [
+    {
+      "scene": "cornell",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 19999,
+      "blocked_fraction": 0.08055402770138508,
+      "fixed_lane_fill_median": 0.972163064,
+      "refill_lane_fill_median": 0.999969001,
+      "ratio_median": 1.091413874568143,
+      "ratio_range": [
+        0.9698945706254296,
+        1.1919858398822696
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.0683684343711577,
+        1.1044733491829686
+      ],
+      "refill_ms_median": 15.368091,
+      "comparison_ms_median": 13.978023
+    },
+    {
+      "scene": "cornell",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 19999,
+      "blocked_fraction": 0.08055402770138508,
+      "fixed_lane_fill_median": 0.972163064,
+      "refill_lane_fill_median": 0.999969001,
+      "ratio_median": 1.6725869674038234,
+      "ratio_range": [
+        1.517544036395422,
+        1.9104167309205777
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.6482975023120174,
+        1.7105124130042737
+      ],
+      "refill_ms_median": 15.368091,
+      "comparison_ms_median": 9.072972499999999
+    },
+    {
+      "scene": "many_lights",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 11339,
+      "blocked_fraction": 0.08766205132727754,
+      "fixed_lane_fill_median": 0.747281745,
+      "refill_lane_fill_median": 0.999872384,
+      "ratio_median": 0.9277439651854675,
+      "ratio_range": [
+        0.8176342857856171,
+        1.1728735057906319
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.9081755223931142,
+        0.9572282254994334
+      ],
+      "refill_ms_median": 13.5606315,
+      "comparison_ms_median": 14.781732
+    },
+    {
+      "scene": "many_lights",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 11339,
+      "blocked_fraction": 0.08766205132727754,
+      "fixed_lane_fill_median": 0.747281745,
+      "refill_lane_fill_median": 0.999872384,
+      "ratio_median": 1.884137375045852,
+      "ratio_range": [
+        1.6445864798499354,
+        2.2226065685183904
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.8413084934281478,
+        1.9572185894717438
+      ],
+      "refill_ms_median": 13.5606315,
+      "comparison_ms_median": 7.291335999999999
+    },
+    {
+      "scene": "terrain_384",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 11377,
+      "blocked_fraction": 0.08692977058978642,
+      "fixed_lane_fill_median": 0.581010743,
+      "refill_lane_fill_median": 0.999881034,
+      "ratio_median": 0.7619242859922305,
+      "ratio_range": [
+        0.7243844590145639,
+        0.822549171450317
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.7615430355357328,
+        0.779841443323975
+      ],
+      "refill_ms_median": 36.265368,
+      "comparison_ms_median": 47.188359000000005
+    },
+    {
+      "scene": "terrain_384",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 11377,
+      "blocked_fraction": 0.08692977058978642,
+      "fixed_lane_fill_median": 0.581010743,
+      "refill_lane_fill_median": 0.999881034,
+      "ratio_median": 1.6070695526858896,
+      "ratio_range": [
+        1.5170012605381766,
+        1.8272861779679272
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.5989581515266011,
+        1.6482700508668544
+      ],
+      "refill_ms_median": 36.265368,
+      "comparison_ms_median": 22.162291
+    }
+  ],
+  "rows": [
+    {
+      "scene": "cornell",
+      "trial": 0,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 17.764745,
+        "fixed_ms": 17.9432,
+        "refill_ms": 19.036255,
+        "bvh8_ms": 11.358255,
+        "ratio_refill_over_fixed": 1.060917481,
+        "ratio_refill_over_bvh8": 1.675984146,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 1,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 18.033782,
+        "fixed_ms": 17.669127,
+        "refill_ms": 18.151109,
+        "bvh8_ms": 11.960845,
+        "ratio_refill_over_fixed": 1.02727819,
+        "ratio_refill_over_bvh8": 1.517543986,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 2,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 19.335,
+        "fixed_ms": 19.858118,
+        "refill_ms": 21.049855,
+        "bvh8_ms": 12.410191,
+        "ratio_refill_over_fixed": 1.060012553,
+        "ratio_refill_over_bvh8": 1.696174918,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 3,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 18.452209,
+        "fixed_ms": 15.975318,
+        "refill_ms": 17.427582,
+        "bvh8_ms": 10.553827,
+        "ratio_refill_over_fixed": 1.090906711,
+        "ratio_refill_over_bvh8": 1.651304438,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 4,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 16.199127,
+        "fixed_ms": 13.350327,
+        "refill_ms": 14.712345,
+        "bvh8_ms": 8.455136,
+        "ratio_refill_over_fixed": 1.102021333,
+        "ratio_refill_over_bvh8": 1.740048276,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 5,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.338809,
+        "fixed_ms": 13.512882,
+        "refill_ms": 16.107164,
+        "bvh8_ms": 9.132336,
+        "ratio_refill_over_fixed": 1.191985829,
+        "ratio_refill_over_bvh8": 1.763750589,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 6,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.304255,
+        "fixed_ms": 14.440027,
+        "refill_ms": 14.774091,
+        "bvh8_ms": 8.644682,
+        "ratio_refill_over_fixed": 1.023134557,
+        "ratio_refill_over_bvh8": 1.709038137,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 7,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.313264,
+        "fixed_ms": 13.955155,
+        "refill_ms": 15.237927,
+        "bvh8_ms": 9.128936,
+        "ratio_refill_over_fixed": 1.091921069,
+        "ratio_refill_over_bvh8": 1.669189779,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 8,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.137182,
+        "fixed_ms": 13.631855,
+        "refill_ms": 14.927745,
+        "bvh8_ms": 9.683118,
+        "ratio_refill_over_fixed": 1.095063434,
+        "ratio_refill_over_bvh8": 1.541625866,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 9,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.3228,
+        "fixed_ms": 13.883673,
+        "refill_ms": 14.278191,
+        "bvh8_ms": 8.8952,
+        "ratio_refill_over_fixed": 1.028415981,
+        "ratio_refill_over_bvh8": 1.605156816,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 10,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.882682,
+        "fixed_ms": 14.6923,
+        "refill_ms": 14.249982,
+        "bvh8_ms": 9.344064,
+        "ratio_refill_over_fixed": 0.969894558,
+        "ratio_refill_over_bvh8": 1.525030476,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 11,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.814136,
+        "fixed_ms": 14.575782,
+        "refill_ms": 16.135945,
+        "bvh8_ms": 9.878873,
+        "ratio_refill_over_fixed": 1.107038076,
+        "ratio_refill_over_bvh8": 1.633379223,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 12,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.959409,
+        "fixed_ms": 14.925745,
+        "refill_ms": 15.304655,
+        "bvh8_ms": 9.540227,
+        "ratio_refill_over_fixed": 1.025386276,
+        "ratio_refill_over_bvh8": 1.604223265,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 13,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 14.993136,
+        "fixed_ms": 14.221045,
+        "refill_ms": 15.464255,
+        "bvh8_ms": 9.296755,
+        "ratio_refill_over_fixed": 1.087420372,
+        "ratio_refill_over_bvh8": 1.663403553,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 14,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 14.758273,
+        "fixed_ms": 13.722582,
+        "refill_ms": 14.442918,
+        "bvh8_ms": 8.840782,
+        "ratio_refill_over_fixed": 1.052492772,
+        "ratio_refill_over_bvh8": 1.633669791,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 15,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 14.805518,
+        "fixed_ms": 13.418509,
+        "refill_ms": 13.955391,
+        "bvh8_ms": 8.831109,
+        "ratio_refill_over_fixed": 1.040010542,
+        "ratio_refill_over_bvh8": 1.580253484,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 16,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.524855,
+        "fixed_ms": 14.6828,
+        "refill_ms": 16.352273,
+        "bvh8_ms": 8.854,
+        "ratio_refill_over_fixed": 1.113702613,
+        "ratio_refill_over_bvh8": 1.846879685,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 17,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.460636,
+        "fixed_ms": 13.813336,
+        "refill_ms": 15.480609,
+        "bvh8_ms": 9.024509,
+        "ratio_refill_over_fixed": 1.120700219,
+        "ratio_refill_over_bvh8": 1.715396254,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 18,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.194027,
+        "fixed_ms": 15.158718,
+        "refill_ms": 15.431527,
+        "bvh8_ms": 9.778173,
+        "ratio_refill_over_fixed": 1.017996844,
+        "ratio_refill_over_bvh8": 1.578160634,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 19,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.076555,
+        "fixed_ms": 13.359218,
+        "refill_ms": 15.574709,
+        "bvh8_ms": 9.121436,
+        "ratio_refill_over_fixed": 1.165839863,
+        "ratio_refill_over_bvh8": 1.707484268,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 20,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.636982,
+        "fixed_ms": 13.403018,
+        "refill_ms": 14.993818,
+        "bvh8_ms": 9.001091,
+        "ratio_refill_over_fixed": 1.118689685,
+        "ratio_refill_over_bvh8": 1.665777886,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 21,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.2929,
+        "fixed_ms": 14.151018,
+        "refill_ms": 15.4349,
+        "bvh8_ms": 8.681827,
+        "ratio_refill_over_fixed": 1.090727169,
+        "ratio_refill_over_bvh8": 1.777840023,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 22,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.153127,
+        "fixed_ms": 12.475764,
+        "refill_ms": 13.945136,
+        "bvh8_ms": 8.403491,
+        "ratio_refill_over_fixed": 1.117778179,
+        "ratio_refill_over_bvh8": 1.659445642,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 23,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 12.183173,
+        "fixed_ms": 9.385882,
+        "refill_ms": 11.021464,
+        "bvh8_ms": 6.448718,
+        "ratio_refill_over_fixed": 1.174259793,
+        "ratio_refill_over_bvh8": 1.709093703,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 24,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 17.418236,
+        "fixed_ms": 13.164091,
+        "refill_ms": 14.034545,
+        "bvh8_ms": 8.2964,
+        "ratio_refill_over_fixed": 1.066123407,
+        "ratio_refill_over_bvh8": 1.691642816,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 25,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 14.526782,
+        "fixed_ms": 14.068564,
+        "refill_ms": 16.043055,
+        "bvh8_ms": 8.397673,
+        "ratio_refill_over_fixed": 1.140347726,
+        "ratio_refill_over_bvh8": 1.910416739,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 26,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.233855,
+        "fixed_ms": 14.000891,
+        "refill_ms": 14.700318,
+        "bvh8_ms": 8.303891,
+        "ratio_refill_over_fixed": 1.049955912,
+        "ratio_refill_over_bvh8": 1.770292787,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 27,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 14.639182,
+        "fixed_ms": 12.6254,
+        "refill_ms": 13.851518,
+        "bvh8_ms": 7.915527,
+        "ratio_refill_over_fixed": 1.097115195,
+        "ratio_refill_over_bvh8": 1.749917309,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 28,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 15.639473,
+        "fixed_ms": 13.952064,
+        "refill_ms": 15.838682,
+        "bvh8_ms": 9.269345,
+        "ratio_refill_over_fixed": 1.135221443,
+        "ratio_refill_over_bvh8": 1.708716316,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "cornell",
+      "trial": 29,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 19999,
+        "blocked": 1611,
+        "fixed_fill": 0.972163064,
+        "refill_fill": 0.999969001,
+        "refills": 19995,
+        "binary_ms": 16.375445,
+        "fixed_ms": 14.399764,
+        "refill_ms": 16.212091,
+        "bvh8_ms": 9.723936,
+        "ratio_refill_over_fixed": 1.125858126,
+        "ratio_refill_over_bvh8": 1.667235398,
+        "sink": 38852440
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 0,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 12.889882,
+        "fixed_ms": 14.422727,
+        "refill_ms": 12.489,
+        "bvh8_ms": 6.5345,
+        "ratio_refill_over_fixed": 0.865924992,
+        "ratio_refill_over_bvh8": 1.91124034,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 1,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.5311,
+        "fixed_ms": 14.413918,
+        "refill_ms": 13.946755,
+        "bvh8_ms": 6.998455,
+        "ratio_refill_over_fixed": 0.967589407,
+        "ratio_refill_over_bvh8": 1.992833483,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 2,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 12.833764,
+        "fixed_ms": 14.367727,
+        "refill_ms": 13.340945,
+        "bvh8_ms": 7.720727,
+        "ratio_refill_over_fixed": 0.928535544,
+        "ratio_refill_over_bvh8": 1.72793896,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 3,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 12.8986,
+        "fixed_ms": 14.726909,
+        "refill_ms": 14.317627,
+        "bvh8_ms": 6.441818,
+        "ratio_refill_over_fixed": 0.972208573,
+        "ratio_refill_over_bvh8": 2.222606548,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 4,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 12.758691,
+        "fixed_ms": 13.566255,
+        "refill_ms": 14.293809,
+        "bvh8_ms": 7.477445,
+        "ratio_refill_over_fixed": 1.053629728,
+        "ratio_refill_over_bvh8": 1.911589884,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 5,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.1329,
+        "fixed_ms": 14.466982,
+        "refill_ms": 13.137591,
+        "bvh8_ms": 7.086691,
+        "ratio_refill_over_fixed": 0.908108621,
+        "ratio_refill_over_bvh8": 1.853839977,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 6,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.529882,
+        "fixed_ms": 14.199527,
+        "refill_ms": 13.418436,
+        "bvh8_ms": 8.159155,
+        "ratio_refill_over_fixed": 0.944991767,
+        "ratio_refill_over_bvh8": 1.644586616,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 7,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.222582,
+        "fixed_ms": 15.275091,
+        "refill_ms": 13.883118,
+        "bvh8_ms": 6.256573,
+        "ratio_refill_over_fixed": 0.908873032,
+        "ratio_refill_over_bvh8": 2.218965364,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 8,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.539173,
+        "fixed_ms": 14.706591,
+        "refill_ms": 12.9687,
+        "bvh8_ms": 7.280027,
+        "ratio_refill_over_fixed": 0.881829112,
+        "ratio_refill_over_bvh8": 1.781408162,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 9,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 14.367391,
+        "fixed_ms": 16.045536,
+        "refill_ms": 16.252955,
+        "bvh8_ms": 8.948209,
+        "ratio_refill_over_fixed": 1.012926846,
+        "ratio_refill_over_bvh8": 1.816336027,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 10,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 14.370818,
+        "fixed_ms": 14.959109,
+        "refill_ms": 13.866382,
+        "bvh8_ms": 8.192909,
+        "ratio_refill_over_fixed": 0.926952383,
+        "ratio_refill_over_bvh8": 1.692485742,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 11,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.302009,
+        "fixed_ms": 15.726618,
+        "refill_ms": 15.826564,
+        "bvh8_ms": 7.326655,
+        "ratio_refill_over_fixed": 1.006355178,
+        "ratio_refill_over_bvh8": 2.160135098,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 12,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 17.4014,
+        "fixed_ms": 21.726945,
+        "refill_ms": 20.289745,
+        "bvh8_ms": 9.990473,
+        "ratio_refill_over_fixed": 0.933851723,
+        "ratio_refill_over_bvh8": 2.030909448,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 13,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 23.815518,
+        "fixed_ms": 25.351373,
+        "refill_ms": 21.5313,
+        "bvh8_ms": 12.691918,
+        "ratio_refill_over_fixed": 0.849314956,
+        "ratio_refill_over_bvh8": 1.696457517,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 14,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 15.162845,
+        "fixed_ms": 15.365445,
+        "refill_ms": 14.964,
+        "bvh8_ms": 7.965209,
+        "ratio_refill_over_fixed": 0.973873491,
+        "ratio_refill_over_bvh8": 1.87867008,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 15,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.831709,
+        "fixed_ms": 15.618518,
+        "refill_ms": 14.939436,
+        "bvh8_ms": 7.046473,
+        "ratio_refill_over_fixed": 0.956520727,
+        "ratio_refill_over_bvh8": 2.120129736,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 16,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 15.588409,
+        "fixed_ms": 16.770936,
+        "refill_ms": 15.669527,
+        "bvh8_ms": 8.685145,
+        "ratio_refill_over_fixed": 0.934326321,
+        "ratio_refill_over_bvh8": 1.804175573,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 17,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 12.015909,
+        "fixed_ms": 12.341691,
+        "refill_ms": 11.467664,
+        "bvh8_ms": 6.042845,
+        "ratio_refill_over_fixed": 0.929180914,
+        "ratio_refill_over_bvh8": 1.897725785,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 18,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.041982,
+        "fixed_ms": 14.232509,
+        "refill_ms": 12.451336,
+        "bvh8_ms": 6.618445,
+        "ratio_refill_over_fixed": 0.874851812,
+        "ratio_refill_over_bvh8": 1.8813083,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 19,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.540618,
+        "fixed_ms": 15.036609,
+        "refill_ms": 13.277718,
+        "bvh8_ms": 7.302645,
+        "ratio_refill_over_fixed": 0.883026093,
+        "ratio_refill_over_bvh8": 1.818206603,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 20,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.623291,
+        "fixed_ms": 15.443082,
+        "refill_ms": 13.603518,
+        "bvh8_ms": 7.2092,
+        "ratio_refill_over_fixed": 0.880881054,
+        "ratio_refill_over_bvh8": 1.886966402,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 21,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.852709,
+        "fixed_ms": 15.642636,
+        "refill_ms": 13.096055,
+        "bvh8_ms": 6.900764,
+        "ratio_refill_over_fixed": 0.837202518,
+        "ratio_refill_over_bvh8": 1.89776889,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 22,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.205355,
+        "fixed_ms": 14.3845,
+        "refill_ms": 13.1749,
+        "bvh8_ms": 7.862027,
+        "ratio_refill_over_fixed": 0.915909486,
+        "ratio_refill_over_bvh8": 1.675763711,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 23,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.437209,
+        "fixed_ms": 14.665073,
+        "refill_ms": 13.517745,
+        "bvh8_ms": 7.777927,
+        "ratio_refill_over_fixed": 0.921764638,
+        "ratio_refill_over_bvh8": 1.737962439,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 24,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 12.976664,
+        "fixed_ms": 14.836555,
+        "refill_ms": 14.4996,
+        "bvh8_ms": 7.109064,
+        "ratio_refill_over_fixed": 0.977288895,
+        "ratio_refill_over_bvh8": 2.039593502,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 25,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 13.025409,
+        "fixed_ms": 14.936864,
+        "refill_ms": 12.895382,
+        "bvh8_ms": 6.652755,
+        "ratio_refill_over_fixed": 0.863325939,
+        "ratio_refill_over_bvh8": 1.938352261,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 26,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 14.167482,
+        "fixed_ms": 14.395445,
+        "refill_ms": 13.411545,
+        "bvh8_ms": 7.826,
+        "ratio_refill_over_fixed": 0.931651993,
+        "ratio_refill_over_bvh8": 1.713716516,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 27,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 14.472064,
+        "fixed_ms": 13.882509,
+        "refill_ms": 16.282427,
+        "bvh8_ms": 7.528918,
+        "ratio_refill_over_fixed": 1.172873518,
+        "ratio_refill_over_bvh8": 2.162651643,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 28,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 14.201755,
+        "fixed_ms": 16.0218,
+        "refill_ms": 13.099973,
+        "bvh8_ms": 7.169591,
+        "ratio_refill_over_fixed": 0.817634269,
+        "ratio_refill_over_bvh8": 1.827157629,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "many_lights",
+      "trial": 29,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11339,
+        "blocked": 994,
+        "fixed_fill": 0.747281745,
+        "refill_fill": 0.999872384,
+        "refills": 11335,
+        "binary_ms": 12.660945,
+        "fixed_ms": 14.2511,
+        "refill_ms": 12.9165,
+        "bvh8_ms": 6.509209,
+        "ratio_refill_over_fixed": 0.906351089,
+        "ratio_refill_over_bvh8": 1.984342463,
+        "sink": 31232575
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 0,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 55.506055,
+        "fixed_ms": 65.673827,
+        "refill_ms": 49.351118,
+        "bvh8_ms": 30.773455,
+        "ratio_refill_over_fixed": 0.751457928,
+        "ratio_refill_over_bvh8": 1.603691198,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 1,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 52.230282,
+        "fixed_ms": 64.186664,
+        "refill_ms": 47.348573,
+        "bvh8_ms": 29.895673,
+        "ratio_refill_over_fixed": 0.737669946,
+        "ratio_refill_over_bvh8": 1.58379352,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 2,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 43.500455,
+        "fixed_ms": 48.172073,
+        "refill_ms": 37.718782,
+        "bvh8_ms": 22.988427,
+        "ratio_refill_over_fixed": 0.783001015,
+        "ratio_refill_over_bvh8": 1.64077261,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 3,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 42.058527,
+        "fixed_ms": 46.919373,
+        "refill_ms": 35.633673,
+        "bvh8_ms": 22.735355,
+        "ratio_refill_over_fixed": 0.759466094,
+        "ratio_refill_over_bvh8": 1.567324259,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 4,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 40.8178,
+        "fixed_ms": 45.809391,
+        "refill_ms": 35.358218,
+        "bvh8_ms": 21.931636,
+        "ratio_refill_over_fixed": 0.771855235,
+        "ratio_refill_over_bvh8": 1.612201552,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 5,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 44.2335,
+        "fixed_ms": 48.4417,
+        "refill_ms": 37.864155,
+        "bvh8_ms": 23.878427,
+        "ratio_refill_over_fixed": 0.781643802,
+        "ratio_refill_over_bvh8": 1.585705546,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 6,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 39.635791,
+        "fixed_ms": 47.533782,
+        "refill_ms": 39.098873,
+        "bvh8_ms": 22.135064,
+        "ratio_refill_over_fixed": 0.822549169,
+        "ratio_refill_over_bvh8": 1.766377245,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 7,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 42.212255,
+        "fixed_ms": 47.140518,
+        "refill_ms": 35.415118,
+        "bvh8_ms": 22.1794,
+        "ratio_refill_over_fixed": 0.751267053,
+        "ratio_refill_over_bvh8": 1.596757269,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 8,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 40.871782,
+        "fixed_ms": 45.348091,
+        "refill_ms": 36.381855,
+        "bvh8_ms": 21.087136,
+        "ratio_refill_over_fixed": 0.802279739,
+        "ratio_refill_over_bvh8": 1.725310346,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 9,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 42.493391,
+        "fixed_ms": 47.847545,
+        "refill_ms": 34.660018,
+        "bvh8_ms": 22.241273,
+        "ratio_refill_over_fixed": 0.724384456,
+        "ratio_refill_over_bvh8": 1.558364874,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 10,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 43.037509,
+        "fixed_ms": 47.023118,
+        "refill_ms": 35.823618,
+        "bvh8_ms": 20.819,
+        "ratio_refill_over_fixed": 0.761829916,
+        "ratio_refill_over_bvh8": 1.720717526,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 11,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 42.963345,
+        "fixed_ms": 47.327718,
+        "refill_ms": 35.718064,
+        "bvh8_ms": 21.750355,
+        "ratio_refill_over_fixed": 0.754696508,
+        "ratio_refill_over_bvh8": 1.642183053,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 12,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 42.239918,
+        "fixed_ms": 45.918164,
+        "refill_ms": 36.994891,
+        "bvh8_ms": 23.497409,
+        "ratio_refill_over_fixed": 0.805670087,
+        "ratio_refill_over_bvh8": 1.57442426,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 13,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 40.2587,
+        "fixed_ms": 46.751164,
+        "refill_ms": 37.990027,
+        "bvh8_ms": 20.790409,
+        "ratio_refill_over_fixed": 0.812600678,
+        "ratio_refill_over_bvh8": 1.827286183,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 14,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 37.841255,
+        "fixed_ms": 41.838527,
+        "refill_ms": 31.864882,
+        "bvh8_ms": 20.893473,
+        "ratio_refill_over_fixed": 0.761615762,
+        "ratio_refill_over_bvh8": 1.525111801,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 15,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 37.1299,
+        "fixed_ms": 39.475555,
+        "refill_ms": 31.478818,
+        "bvh8_ms": 19.998655,
+        "ratio_refill_over_fixed": 0.79742561,
+        "ratio_refill_over_bvh8": 1.5740468,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 16,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 36.685027,
+        "fixed_ms": 38.877518,
+        "refill_ms": 31.359673,
+        "bvh8_ms": 20.323509,
+        "ratio_refill_over_fixed": 0.806627434,
+        "ratio_refill_over_bvh8": 1.543024513,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 17,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 34.4934,
+        "fixed_ms": 38.290718,
+        "refill_ms": 28.851736,
+        "bvh8_ms": 18.391445,
+        "ratio_refill_over_fixed": 0.753491648,
+        "ratio_refill_over_bvh8": 1.568758499,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 18,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 40.929709,
+        "fixed_ms": 47.1683,
+        "refill_ms": 35.364118,
+        "bvh8_ms": 21.167582,
+        "ratio_refill_over_fixed": 0.749743327,
+        "ratio_refill_over_bvh8": 1.670673508,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 19,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 43.697291,
+        "fixed_ms": 49.331636,
+        "refill_ms": 37.591627,
+        "bvh8_ms": 22.831018,
+        "ratio_refill_over_fixed": 0.762018657,
+        "ratio_refill_over_bvh8": 1.646515586,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 20,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 43.969618,
+        "fixed_ms": 47.4389,
+        "refill_ms": 36.909164,
+        "bvh8_ms": 22.579664,
+        "ratio_refill_over_fixed": 0.778035824,
+        "ratio_refill_over_bvh8": 1.634619728,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 21,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 43.5916,
+        "fixed_ms": 48.6277,
+        "refill_ms": 36.302227,
+        "bvh8_ms": 23.930255,
+        "ratio_refill_over_fixed": 0.746533915,
+        "ratio_refill_over_bvh8": 1.517001301,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 22,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 41.781273,
+        "fixed_ms": 47.595755,
+        "refill_ms": 37.679409,
+        "bvh8_ms": 23.340955,
+        "ratio_refill_over_fixed": 0.791654832,
+        "ratio_refill_over_bvh8": 1.614304549,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 23,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 42.076109,
+        "fixed_ms": 47.682509,
+        "refill_ms": 37.108,
+        "bvh8_ms": 23.7027,
+        "ratio_refill_over_fixed": 0.778230859,
+        "ratio_refill_over_bvh8": 1.565560042,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 24,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 44.400291,
+        "fixed_ms": 45.1828,
+        "refill_ms": 36.704045,
+        "bvh8_ms": 22.822591,
+        "ratio_refill_over_fixed": 0.812345526,
+        "ratio_refill_over_bvh8": 1.608233071,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 25,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 41.874409,
+        "fixed_ms": 47.208418,
+        "refill_ms": 35.563082,
+        "bvh8_ms": 22.145182,
+        "ratio_refill_over_fixed": 0.753320768,
+        "ratio_refill_over_bvh8": 1.605906066,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 26,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 43.411436,
+        "fixed_ms": 49.314264,
+        "refill_ms": 36.228509,
+        "bvh8_ms": 21.651836,
+        "ratio_refill_over_fixed": 0.734645647,
+        "ratio_refill_over_bvh8": 1.67323032,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 27,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 43.598745,
+        "fixed_ms": 49.320818,
+        "refill_ms": 38.226927,
+        "bvh8_ms": 22.716836,
+        "ratio_refill_over_fixed": 0.775066771,
+        "ratio_refill_over_bvh8": 1.682757522,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 28,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 40.070955,
+        "fixed_ms": 44.212418,
+        "refill_ms": 33.169818,
+        "bvh8_ms": 20.834564,
+        "ratio_refill_over_fixed": 0.750237593,
+        "ratio_refill_over_bvh8": 1.592057255,
+        "sink": 79634830
+      }
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 29,
+      "result": {
+        "class": "captured_shadow",
+        "rays": 11377,
+        "blocked": 989,
+        "fixed_fill": 0.581010743,
+        "refill_fill": 0.999881034,
+        "refills": 11373,
+        "binary_ms": 42.273345,
+        "fixed_ms": 46.387709,
+        "refill_ms": 34.571736,
+        "bvh8_ms": 21.032018,
+        "ratio_refill_over_fixed": 0.745277942,
+        "ratio_refill_over_bvh8": 1.643766949,
+        "sink": 79634830
+      }
+    }
+  ]
+}

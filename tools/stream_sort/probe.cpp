@@ -65,11 +65,14 @@ struct Method {
 struct Timing { double prep,trace,scatter,total; };
 
 int main(int argc,char** argv) try {
-    if(argc!=7 && argc!=8)
-        throw std::runtime_error("usage: rt_stream_sort scene output seed spp rounds grid|power [bucket]");
-    bool focus=argc==8 && std::string(argv[7])=="bucket-focus";
-    bool bucketMode=argc==8 && (std::string(argv[7])=="bucket" || focus);
-    if(argc==8 && !bucketMode) throw std::runtime_error("unknown mode");
+    if(argc!=7 && argc!=8 && argc!=9)
+        throw std::runtime_error("usage: rt_stream_sort scene output seed spp rounds grid|power [bucket|bucket-focus|plain [ray-dump-path]]");
+    bool focus=argc>=8 && std::string(argv[7])=="bucket-focus";
+    bool bucketMode=argc>=8 && (std::string(argv[7])=="bucket" || focus);
+    bool plainMode=argc>=8 && std::string(argv[7])=="plain";
+    bool dumpMode=argc>=8 && std::string(argv[7])=="dump";
+    if(argc>=8 && !bucketMode && !plainMode && !dumpMode) throw std::runtime_error("unknown mode");
+    const char* dumpPath=argc==9 ? argv[8] : nullptr;
     uint32_t seed=uint32_t(std::stoul(argv[3]));
     int spp=std::stoi(argv[4]),rounds=std::stoi(argv[5]);
     bool grid=std::string(argv[6])=="grid";
@@ -83,6 +86,16 @@ int main(int argc,char** argv) try {
     if(grid) cpu.buildEmitterGrid(1,false);
     auto rays=capture(cpu,seed,spp,grid);
     if(rays.empty()) throw std::runtime_error("empty shadow stream");
+    if(dumpPath) {
+        std::ofstream dump(dumpPath,std::ios::binary);
+        dump.exceptions(std::ios::failbit|std::ios::badbit);
+        dump.write(reinterpret_cast<const char*>(rays.data()),std::streamsize(rays.size()*sizeof(Ray)));
+    }
+    if(dumpMode) {
+        if(!dumpPath) throw std::runtime_error("dump mode requires ray-dump-path");
+        std::cout<<"captured_shadow_rays "<<rays.size()<<'\n';
+        return 0;
+    }
     Scene emb=cpu; emb.buildEmbree(false,false,EmitterPolicy::Plane);
     Box box; for(const auto& p:cpu.primitives) box.add(p.bounds());
     Vec dirLo{-1,-1,-1},dirHi{1,1,1};
