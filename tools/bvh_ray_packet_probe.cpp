@@ -51,7 +51,7 @@ static unsigned boxMask4(const Ray* rays,const Box* boxes,const double* limits,u
             curLo=_mm256_max_pd(curLo,_mm256_blendv_pd(curLo,nearv,nonparallel));
             curHi=_mm256_min_pd(curHi,_mm256_blendv_pd(curHi,farv,nonparallel));
             _mm256_store_pd(lo,curLo); _mm256_store_pd(hi,curHi);
-            alignas(32) int bad[4];
+            alignas(32) int64_t bad[4];
             _mm256_store_si256(reinterpret_cast<__m256i*>(bad),_mm256_castpd_si256(
                 _mm256_and_pd(parallel,outside)));
             for(int lane=0;lane<4;++lane) if(bad[lane]) active&=~(1u<<lane);
@@ -70,7 +70,7 @@ static unsigned boxMask4(const Ray* rays,const Box* boxes,const double* limits,u
         expanded=_mm256_blendv_pd(next,b0v,infinity);
         farv=_mm256_min_pd(farv,_mm256_blendv_pd(farv,expanded,nonparallel));
         _mm256_store_pd(lo,nearv); _mm256_store_pd(hi,farv);
-        alignas(32) int outsideBits[4]; _mm256_store_si256(reinterpret_cast<__m256i*>(outsideBits),
+        alignas(32) int64_t outsideBits[4]; _mm256_store_si256(reinterpret_cast<__m256i*>(outsideBits),
                                                            _mm256_castpd_si256(_mm256_and_pd(parallel,outside)));
         for(int lane=0;lane<4;++lane) if(outsideBits[lane]) active&=~(1u<<lane);
     }
@@ -123,7 +123,7 @@ static void runAxisReplay(const Scene& s) {
     // Deterministic ray/node pairs replay the same fixed workload for each kernel.
     std::vector<Ray> rays;
     for(int i=0;i<16384;++i) { Rng rng(0xA51C2025u+unsigned(i)); Vec o{-2+4*rng.uniform(),.1+2*rng.uniform(),-2+4*rng.uniform()}; rays.push_back({o,unit(Vec{rng.uniform()*2-1,-rng.uniform(),rng.uniform()*2-1})}); }
-    for(size_t i=0;i<rays.size();++i) for(int j=0;j<32;++j) {
+    for(int j=0;j<32;++j) for(size_t i=0;i<rays.size();++i) {
         const auto& node=s.nodes[(i*97+size_t(j)*7919)%s.nodes.size()];
         pairs.push_back({i,node.box,INFINITY});
     }
@@ -144,22 +144,49 @@ static void runAxisReplay(const Scene& s) {
     };
     for(const Ray& r:edgeRays) if(root.hit(r,INFINITY)!=axisNormalizedHit(r,normalizeAxis(r),root,INFINITY))
         throw std::runtime_error("axis-normalized parallel, grazing, or subnormal mismatch");
-    volatile uint64_t sink=0; double divMs=0,normMs=0;
+    struct Pair4 { Ray rays[4]; Box boxes[4]; double limits[4]; Vec inverses[4]; size_t rayIndex[4]; unsigned expected; };
+    std::vector<Pair4> packets(pairs.size()/4);
+    for(size_t i=0;i<packets.size();++i) {
+        Pair4& packet=packets[i]; packet.expected=0;
+        for(int lane=0;lane<4;++lane) {
+            const Pair& p=pairs[i*4+size_t(lane)];
+            packet.rayIndex[lane]=p.rayIndex;
+            packet.rays[lane]=rays[p.rayIndex]; packet.boxes[lane]=p.box; packet.limits[lane]=p.limit;
+            packet.inverses[lane]={1/packet.rays[lane].d.x,1/packet.rays[lane].d.y,1/packet.rays[lane].d.z};
+            if(p.box.hit(packet.rays[lane],p.limit)) packet.expected|=1u<<lane;
+        }
+        const unsigned divide=boxMask4(packet.rays,packet.boxes,packet.limits,15);
+        const unsigned inverse=boxMask4(packet.rays,packet.boxes,packet.limits,15,packet.inverses);
+        if(divide!=packet.expected || inverse!=packet.expected)
+            throw std::runtime_error("fixed-pair AVX2 divide/reciprocal box mask mismatch");
+    }
+    volatile uint64_t sink=0; double divMs=0,normMs=0,packetDivMs=0,packetInvMs=0;
     std::vector<AxisRay> replayNormalized(rays.size());
-    int order[2]={0,1};
+    std::vector<Vec> replayInverse(rays.size());
+    int order[4]={0,1,2,3};
     for(int rep=0;rep<13;++rep) {
-        std::swap(order[0],order[1]);
+        std::rotate(order,order+1,order+4);
         for(int mode:order) { auto start=Clock::now(); for(int inner=0;inner<4;++inner) {
             if(mode==0) for(const auto& p:pairs) sink+=p.box.hit(rays[p.rayIndex],p.limit);
-            else {
+            else if(mode==1) {
                 for(size_t i=0;i<rays.size();++i) replayNormalized[i]=normalizeAxis(rays[i]);
                 for(const auto& p:pairs) sink+=axisNormalizedHit(rays[p.rayIndex],replayNormalized[p.rayIndex],p.box,p.limit);
+            } else if(mode==2) for(const Pair4& packet:packets)
+                sink+=boxMask4(packet.rays,packet.boxes,packet.limits,15);
+            else {
+                for(size_t i=0;i<rays.size();++i)
+                    replayInverse[i]={1/rays[i].d.x,1/rays[i].d.y,1/rays[i].d.z};
+                for(const Pair4& packet:packets) {
+                    Vec inverse[4];
+                    for(int lane=0;lane<4;++lane) inverse[lane]=replayInverse[packet.rayIndex[lane]];
+                    sink+=boxMask4(packet.rays,packet.boxes,packet.limits,15,inverse);
+                }
             }
         }
-            double* total=mode==0?&divMs:&normMs;
+            double* total=mode==0?&divMs:mode==1?&normMs:mode==2?&packetDivMs:&packetInvMs;
             *total+=std::chrono::duration<double,std::milli>(Clock::now()-start).count(); }
     }
-    std::printf("{\"class\":\"axis_normalized_fixed_box_replay\",\"rays\":%zu,\"pairs\":%zu,\"hits\":%zu,\"divide_ms\":%.6f,\"axis_normalized_ms\":%.6f,\"ratio\":%.6f,\"sink\":%llu}\n",rays.size(),pairs.size(),hits,divMs/13,normMs/13,normMs/divMs,(unsigned long long)sink);
+    std::printf("{\"class\":\"axis_normalized_fixed_box_replay\",\"rays\":%zu,\"pairs\":%zu,\"hits\":%zu,\"divide_ms\":%.6f,\"axis_normalized_ms\":%.6f,\"packet_divide_ms\":%.6f,\"packet_inverse_ms\":%.6f,\"ratio\":%.6f,\"sink\":%llu}\n",rays.size(),pairs.size(),hits,divMs/13,normMs/13,packetDivMs/13,packetInvMs/13,normMs/divMs,(unsigned long long)sink);
 }
 
 static bool same(const Hit&,const Hit&);

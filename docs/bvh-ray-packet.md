@@ -121,11 +121,13 @@ Friederichs et al. の方法（[Computer Graphics Forum, 2025](https://diglib.eg
 
 `axis-replay` はCornell sceneのbinary BVH node boundsから決定的に 16,384 rays × 32 boxes = 524,288 pairsを作る。既存 `Box::hit` と正規化方式に同じpair列を渡し、各pairのhit bool一致を測定前に検査する。Clang 22.1.3 Release `-O2 -mavx2` でprobeをビルドし、CPUはCore i7-13700KF。30 processを起動し、各process内で順序を交互にした13回の計測中央値を比較した。個々のpairはray全体からBVH nodeを決定的strideで選んだもので、実 traversal順ではない。
 
-|方式 | 中央値 ms / 524,288 tests | 正規化 / divide |
+|方式 | 中央値 ms / 524,288 tests | scalar divide比 |
 |---|---:|---:|
-|既存3軸 `Box::hit` | 42.53 | 1.000 |
-|Axis-normalized（ray変換費込み、32 boxへ再利用）|49.97|1.171|
+|既存3軸 `Box::hit` |46.49|1.000|
+|Axis-normalized（ray変換費込み、32 boxへ再利用）|60.19|1.289|
+|AVX2 4-ray/box divide mask（pair grouping済み）|19.22|0.412|
+|AVX2 reciprocal mask（逆数作成・gather込み）|19.75|0.425|
 
-hit数は両方式で163,097。正規化方式の計測にはrayごとの変換を含め、各replayで作った正規化rayをそのrayの32 box判定へ再利用した。今回の固定pairでは正規化方式が中央値で17.1%遅く、process比の範囲は1.076–1.278だった。さらにroot boxで軸平行、接線上、ゼロ方向、subnormal方向の6 fixtureを既存 `Box::hit` と照合した。論文が示すような「除算を6回から4回へ減らす」だけでは速度向上を予測できない。支配軸選択、ray変換、追加の区間clip、分岐と浮動小数点の特性が費用に加わる。32 box再利用を既に含むため、単一ray-boxだけの低償却ではない。
+scalar・axis-normalized・AVX2 divide・AVX2 reciprocalで hit mask は全 pair 一致し、hit数は163,097。正規化方式の計測にはrayごとの変換を含め、各replayで作った正規化rayをそのrayの32 box判定へ再利用した。正規化/3軸時間比中央値は1.289（process範囲1.246–1.333）で、この条件では28.9%遅い。AVX2 divide/scalar比中央値は0.412。reciprocal/divide packet比は1.033で、rayごとの逆数作成とpacket laneへのgatherも含めると約3.3%遅い。6 fixture（軸平行、接線上、ゼロ方向、subnormal方向）もroot boxで既存 `Box::hit` と一致した。論文が示すような「除算を6回から4回へ減らす」だけでは速度向上を予測できない。支配軸選択、ray変換、追加の区間clip、分岐と浮動小数点の特性が費用に加わる。AVX2 packet側はray/box pair groupingを測定前に用意しているため、groupingやデータ詰替え費は含まない。全方式ともisolated box kernelで、BVH traversal時間ではない。
 
-このprobeはisolated scalar box kernelであり、AVX2 ray packet/BVH8 traversalと同一dispatch内の比較ではない。境界の正しさはこの固定pairで照合したが、任意のparallel/subnormal/nonfinite入力やGPU実測の結論ではない。現時点では既定BVH経路へ採用せず、packet kernelに加える場合も別途同一pair上で比較する。全process標本と再現script: [axis-normalized-box-replay.json](measurements/axis-normalized-box-replay.json)、`python tools/bench_axis_normalized_box.py`。
+このprobeはisolated box kernelであり、BVH8 traversal比較ではない。境界の正しさは固定pairと少数edge fixtureで確認したが、全てのparallel/subnormal/nonfinite入力やGPU実測の結論ではない。正規化方式はこのCPU条件では採用せず、packet方式もpair groupingを含むend-to-end費用は未測定。全process標本と再現script: [axis-normalized-box-replay.json](measurements/axis-normalized-box-replay.json)、`python tools/bench_axis_normalized_box.py`。

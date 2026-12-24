@@ -21,7 +21,11 @@ result = {
     "hits": rows[0]["hits"],
     "divide_ms_median": statistics.median(r["divide_ms"] for r in rows),
     "axis_normalized_ms_median": statistics.median(r["axis_normalized_ms"] for r in rows),
+    "packet_divide_ms_median": statistics.median(r["packet_divide_ms"] for r in rows),
+    "packet_inverse_ms_median": statistics.median(r["packet_inverse_ms"] for r in rows),
     "ratio_median": statistics.median(r["ratio"] for r in rows),
+    "packet_divide_over_scalar_median": statistics.median(r["packet_divide_ms"] / r["divide_ms"] for r in rows),
+    "packet_inverse_over_packet_divide_median": statistics.median(r["packet_inverse_ms"] / r["packet_divide_ms"] for r in rows),
     "ratio_range": [min(r["ratio"] for r in rows), max(r["ratio"] for r in rows)],
     "samples": rows,
 }
