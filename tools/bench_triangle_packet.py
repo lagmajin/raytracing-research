@@ -22,7 +22,7 @@ for side in (16, 32):
     scene = root/f"grid-{side}.rt"
     scene.write_text("\n".join(lines)+"\n", encoding="utf-8")
     rounds = []
-    for trial in range(15):
+    for trial in range(30):
         raw = subprocess.check_output(
             ["out/triangle_packet_probe.exe", str(scene), str(trial)], text=True
         )
@@ -61,3 +61,33 @@ for side in (16, 32):
           "face/pack ms", round(result["face_build_ms"],4), round(result["pack_ms"],4))
 Path("docs/measurements/triangle-packet.json").write_text(
     json.dumps(results, indent=2)+"\n", encoding="utf-8")
+
+# Exercise aspect-ratio and world-scale extremes separately from the timing grid.
+conditions = []
+for scale in (1e-3, 1.0, 1e3, 1e6):
+    for aspect in (1e-2, 1e-4, 1e-6):
+        area = scale * scale * aspect
+        if area <= 1e-12:  # Match Scene::load's degenerate-triangle guard.
+            continue
+        scene = root / f"condition-scale-{scale:g}-aspect-{aspect:g}.rt"
+        scene.write_text(
+            "size 64 64\ncamera 0 1 4.3 0 1 0 0 1 0 32\n"
+            "material white diffuse 0.73 0.73 0.73\n"
+            f"triangle white 0 0 0 {scale:.17g} 0 0 "
+            f"{scale:.17g} 0 {scale*aspect:.17g}\n",
+            encoding="utf-8")
+        probe = json.loads(subprocess.check_output(
+            ["out/triangle_packet_probe.exe", str(scene), "0"], text=True))
+        conditions.append(dict(scale=scale, aspect=aspect,
+                               cross_length=area,
+                               recipdet_cases=probe["recipdet_cases"],
+                               recipdet_exact=probe["recipdet_exact"],
+                               recipdet_id_mismatches=probe["recipdet_id_mismatches"],
+                               recipdet_max_t_abs=probe["recipdet_max_t_abs"]))
+Path("docs/measurements/triangle-packet-conditioning.json").write_text(
+    json.dumps(conditions, indent=2)+"\n", encoding="utf-8")
+if any(row["recipdet_exact"] != row["recipdet_cases"] or
+       row["recipdet_id_mismatches"] != 0 or row["recipdet_max_t_abs"] != 0
+       for row in conditions):
+    raise RuntimeError("reciprocal determinant differs in conditioned triangle probe")
+print("conditioning", len(conditions), "scale/aspect cases, all exact")
