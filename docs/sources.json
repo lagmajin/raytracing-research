@@ -23,7 +23,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "04f19d45a3f2f1ee5db27ad59447bab5ff94d699",
+      "commit": "fe8609b3e75f4933c1798edc49dc691b8d6170a9",
       "topics": [
         "experiments/montecarlo/10-mis-budget-allocation/note.md",
         "experiments/rendering/42-ggx-emitter-cap-variance/note.md",
@@ -97,7 +97,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "7639c78c4a87eb1d073e2a3797f6e40c77deee73",
+      "commit": "f5052058792aea2def0f0eaff6cf7fc484bd5570",
       "topics": [
         "experiments/antithetic_box.jl",
         "experiments/path_tracer_mlmc.jl",

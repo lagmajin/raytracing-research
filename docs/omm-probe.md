@@ -27,10 +27,16 @@ omm_supported=1 array_bytes=640 blas_bytes=3328 subdivision=1 states=2 pattern=v
 
 CPU側ではレイ位置から三角形の重心座標を復元し、level 1の4領域（頂点0、中央、頂点1、頂点2）を独立分類して `0x05` の該当bitを読む。中央と頂点境界にはレイを置かない。8本のRayQuery結果はこのCPU計算と一致した。`array_bytes` と `blas_bytes` は GetRaytracingAccelerationStructurePrebuildInfo の事前見積りで、実割当てや圧縮後の使用量ではない。
 
+## 線形アルファの4状態ベイク
+
+`rt_omm_probe.exe --affine` は頂点アルファ `(0, 1, 0)` と閾値 `0.35` から OC1 4-state を生成する。重心座標上で線形なアルファの最小・最大値は各セルの頂点で得られる。閾値をまたぐセルを unknown とし、RayQuery の候補で頂点1の重みを閾値と比較して確定する。unknown の透明・不透明ヒントはセルの平均値で選ぶ。
+
+RTX 4070 Ti で `states=4 packed=154 rays=8 hits=2 candidates=6 cpu_mask=independent verify=ok` を確認した。CPU の直接アルファ判定と一致した。2状態モードの候補数は0だった。候補数はこの8レイに限り、速度測定ではない。
+
 ## 範囲と次の検証
 
 これはAPI接続と透明セルの機能確認で、AnyHitとの速度比較ではない。対象GPU・ドライバー1構成、単一三角形、8レイに限る。既存シーンにはアルファカットアウト経路がないため、通常レンダーの統合はしていない。現状の成果は透明マイクロ三角形を traversal が無視することの機能確認であり、計算節約や性能向上の数値はない。
 
-次段階では、実在のアルファテクスチャから正しいOC1曲線順データを生成する処理を用意し、同じカットアウトで AnyHit と OMM の結果一致、配列サイズ・構築費、レイトラバーサル時間を測る。4-state unknown と AnyHit の解決も未実装。
+次段階では、アルファテクスチャのフィルタとアドレスモードを含めた保守的な分類、複数 subdivision level の曲線順生成を実装する。同じカットアウトで通常の候補判定と OMM の結果一致、配列サイズ・構築費、レイトラバーサル時間を測る。現状の線形アルファの頂点極値判定は一般のテクスチャには適用できない。
 
 D3D12の入力配置、bit順序、RayQueryフラグは [DirectX Raytracing Functional Spec: OMM](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromaps) を参照。個人ノートの一般化した説明: [OMM初期プローブ](https://github.com/lagmajin/rendering-notes/blob/main/shading/opacity-micromap-first-probe.md)。

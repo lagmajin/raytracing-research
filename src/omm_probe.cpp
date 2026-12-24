@@ -6,6 +6,7 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -66,6 +67,29 @@ static uint32_t expectedHit(float x, float y, uint8_t opacityBits) {
     return (opacityBits >> cell) & 1u;
 }
 
+// OC1 level 1 order is v0, center, v1, v2. Alpha is affine in
+// barycentric space, so its extrema on each cell occur at its vertices.
+static uint8_t bakeAffineLevel1(const std::array<float, 3>& a, float cutoff) {
+    const float m01 = (a[0] + a[1]) * 0.5f;
+    const float m12 = (a[1] + a[2]) * 0.5f;
+    const float m20 = (a[2] + a[0]) * 0.5f;
+    const std::array<std::array<float, 3>, 4> cells = {{
+        {{a[0], m01, m20}}, {{m01, m12, m20}},
+        {{m01, a[1], m12}}, {{m20, m12, a[2]}}
+    }};
+    uint8_t packed = 0;
+    for (size_t i = 0; i < cells.size(); ++i) {
+        const auto& c = cells[i];
+        const auto bounds = std::minmax_element(c.begin(), c.end());
+        const float mean = (c[0] + c[1] + c[2]) / 3.f;
+        // 0 transparent, 1 opaque, 2 unknown-transparent, 3 unknown-opaque.
+        const unsigned state = *bounds.first >= cutoff ? 1u :
+            *bounds.second < cutoff ? 0u : mean >= cutoff ? 3u : 2u;
+        packed |= static_cast<uint8_t>(state << (2 * i));
+    }
+    return packed;
+}
+
 static ComPtr<IDxcBlob> loadShader() {
     ComPtr<IDxcUtils> utils;
     check(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils)), "Create DXC utils");
@@ -88,8 +112,10 @@ static ComPtr<IDxcBlob> loadShader() {
     return result;
 }
 
-int main() {
+int main(int argc, char** argv) {
     try {
+        const bool affine = argc == 2 && std::string(argv[1]) == "--affine";
+        if (argc > 1 && !affine) throw std::runtime_error("Usage: rt_omm_probe [--affine]");
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
         ComPtr<ID3D12Device5> device;
@@ -138,7 +164,7 @@ int main() {
         range.BaseShaderRegister = 0;
         range.RegisterSpace = 0;
         range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-        D3D12_ROOT_PARAMETER parameters[2]{};
+        D3D12_ROOT_PARAMETER parameters[3]{};
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         parameters[0].DescriptorTable.NumDescriptorRanges = 1;
         parameters[0].DescriptorTable.pDescriptorRanges = &range;
@@ -146,8 +172,12 @@ int main() {
         parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
         parameters[1].Descriptor.ShaderRegister = 0;
         parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        parameters[2].Constants.ShaderRegister = 0;
+        parameters[2].Constants.Num32BitValues = 1;
+        parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
         D3D12_ROOT_SIGNATURE_DESC rootDesc{};
-        rootDesc.NumParameters = 2;
+        rootDesc.NumParameters = 3;
         rootDesc.pParameters = parameters;
         rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
         ComPtr<ID3DBlob> rootBytes, rootErrors;
@@ -171,15 +201,17 @@ int main() {
         // Level 1 has four microtriangles. OC1_2_STATE uses one bit per microtriangle.
         // At level 1 the curve visits the v0, center, v1, then v2 subtriangles.
         // Bits 0 and 2 are opaque; the center and v2 cells are transparent.
-        constexpr uint8_t opaqueLevel1 = 0x05;
+        const uint8_t opaqueLevel1 = affine ? bakeAffineLevel1({0.f, 1.f, 0.f}, 0.35f) : 0x05;
+        const auto format = affine ? D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_4_STATE :
+                                     D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
         D3D12_RAYTRACING_OPACITY_MICROMAP_DESC ommDesc{};
         ommDesc.ByteOffset = 0;
         ommDesc.SubdivisionLevel = 1;
-        ommDesc.Format = D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
+        ommDesc.Format = format;
         D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY histogram{};
         histogram.Count = 1;
         histogram.SubdivisionLevel = 1;
-        histogram.Format = D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
+        histogram.Format = format;
         auto raw = buffer(device.Get(), 128, D3D12_HEAP_TYPE_UPLOAD,
                           D3D12_RESOURCE_STATE_GENERIC_READ);
         upload(raw.Get(), &opaqueLevel1, sizeof(opaqueLevel1));
@@ -311,6 +343,7 @@ int main() {
         list->SetDescriptorHeaps(1, heaps);
         list->SetComputeRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
         list->SetComputeRootUnorderedAccessView(1, resultBuffer->GetGPUVirtualAddress());
+        list->SetComputeRoot32BitConstant(2, affine ? 1u : 0u, 0);
         list->Dispatch(1, 1, 1);
         barrier.UAV.pResource = resultBuffer.Get();
         list->ResourceBarrier(1, &barrier);
@@ -339,12 +372,24 @@ int main() {
         const Point points[8] = {{-0.6f,-0.6f}, {0.6f,-0.6f}, {0.f,0.6f}, {-0.4f,-0.4f},
                                  {0.4f,-0.4f}, {0.f,0.4f}, {0.f,-0.34f}, {0.f,0.8f}};
         uint32_t expected[8]{};
-        for (size_t i = 0; i < 8; ++i) expected[i] = expectedHit(points[i].x, points[i].y, opaqueLevel1);
+        for (size_t i = 0; i < 8; ++i) {
+            if (affine) {
+                const float w2 = (points[i].y + 1.f) * 0.5f;
+                const float w1 = (points[i].x + 1.f - w2) * 0.5f;
+                expected[i] = w1 >= 0.35f ? 1u : 0u;
+            } else expected[i] = expectedHit(points[i].x, points[i].y, opaqueLevel1);
+        }
         void* mapped = nullptr;
         D3D12_RANGE readRange{0, sizeof(expected)};
         check(readback->Map(0, &readRange, &mapped), "Map ray results");
         const auto* actual = static_cast<const uint32_t*>(mapped);
-        bool passed = memcmp(mapped, expected, sizeof(expected)) == 0;
+        bool passed = true;
+        unsigned candidateCount = 0;
+        for (size_t i = 0; i < 8; ++i) {
+            passed = passed && (actual[i] & 1u) == expected[i];
+            candidateCount += actual[i] >> 8;
+        }
+        passed = passed && (affine ? candidateCount > 0 : candidateCount == 0);
         if (!passed) {
             std::cerr << "ray_results=actual:";
             for (size_t i = 0; i < 8; ++i) std::cerr << actual[i] << (i == 7 ? '\n' : ',');
@@ -356,7 +401,11 @@ int main() {
         if (!passed) throw std::runtime_error("OMM ray results differ from expected mask");
         std::cout << "omm_supported=1 array_bytes=" << arraySizes.ResultDataMaxSizeInBytes
                   << " blas_bytes=" << blasSizes.ResultDataMaxSizeInBytes
-                  << " subdivision=1 states=2 pattern=vertex0_vertex1_opaque rays=8 hits=4 misses=4 cpu_mask=independent verify=ok\n";
+                  << " subdivision=1 states=" << (affine ? 4 : 2)
+                  << " packed=" << unsigned(opaqueLevel1) << " rays=8 hits="
+                  << std::count(std::begin(expected), std::end(expected), 1u)
+                  << " candidates=" << candidateCount
+                  << " cpu_mask=independent verify=ok\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "OMM probe failed: " << e.what() << "\n";
