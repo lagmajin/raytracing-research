@@ -176,6 +176,8 @@ GPU は resident_ms と baseline_ms が [描画 ms, 同期込み ms]、copy_wait
 
 [CPUレンダラーのworkerスケーリングと動的タイル比較](docs/workers.md)。
 
+[Mitsuba 3 と DXR の収束動画プローブ](docs/convergence-video.md)。
+
 [Intel Embree 4 と独自 BVH8 の比較・導入手順](docs/embree.md)
 
 36灯と10万三角形の床で、CPU 1〜24スレッドとDXRの標本数を比較した。[起動を除いた計測とMitsuba比較](docs/embree.md#常駐cpuワーカー23)を参照。リポジトリ直下で python tools/view_embree.py を実行すると、保存済みの測定から out/embree/report.html を生成できる。
