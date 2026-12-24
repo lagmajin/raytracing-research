@@ -5,55 +5,128 @@
       "name": "lagmajin/provable-skips",
       "branch": "master",
       "commit": "972f333991da81f6a4d1f617b535dee4d3ce1da7",
-      "topics": ["rendering/275-mis-bound", "rendering/276-mis-budget", "rendering/277-mis-budget-greedy", "rendering/278-mis-unbiased", "rendering/279-mis-adaptive", "hmartix/03-hss-solve", "sampling/141-mcmc-autocorr", "montecarlo/370-error-distribution", "montecarlo/371-eta-clt", "montecarlo/372-eta-shape", "quadrature/113-multidim", "quadrature/114-adaptive-simpson"]
+      "topics": [
+        "rendering/275-mis-bound",
+        "rendering/276-mis-budget",
+        "rendering/277-mis-budget-greedy",
+        "rendering/278-mis-unbiased",
+        "rendering/279-mis-adaptive",
+        "hmartix/03-hss-solve",
+        "sampling/141-mcmc-autocorr",
+        "montecarlo/370-error-distribution",
+        "montecarlo/371-eta-clt",
+        "montecarlo/372-eta-shape",
+        "quadrature/113-multidim",
+        "quadrature/114-adaptive-simpson"
+      ]
     },
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
       "commit": "2fcee77b16a2500f228a36e7cf5c3c6f33a56428",
-      "topics": ["rendering/37-auto-reduction-verification", "rendering/19-cost-mixture", "rendering/25-lowrank-cv", "rendering/33-extra-components", "experiments/rendering/36-light-hierarchy", "sampling/07-reservoir", "linear-algebra/11-hutchinson"]
+      "topics": [
+        "rendering/37-auto-reduction-verification",
+        "rendering/19-cost-mixture",
+        "rendering/25-lowrank-cv",
+        "rendering/33-extra-components",
+        "experiments/rendering/36-light-hierarchy",
+        "sampling/07-reservoir",
+        "linear-algebra/11-hutchinson"
+      ]
     },
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
       "commit": "70012ebe66984081834556be9510d3122d65a07c",
-      "topics": ["docs/synthesis.md", "experiments/expB_adaptive_sampling.mjs", "experiments/expF_lightfield_4d.mjs", "experiments/expR_poisson3d.mjs", "experiments/expN_low_rank.mjs", "experiments/expK_visibility.mjs", "src/wavelets.mjs", "gpu/haar_gpu.cu", "Haar", "visibility", "experiments/expAE_denoise.mjs"]
+      "topics": [
+        "docs/synthesis.md",
+        "experiments/expB_adaptive_sampling.mjs",
+        "experiments/expF_lightfield_4d.mjs",
+        "experiments/expR_poisson3d.mjs",
+        "experiments/expN_low_rank.mjs",
+        "experiments/expK_visibility.mjs",
+        "src/wavelets.mjs",
+        "gpu/haar_gpu.cu",
+        "Haar",
+        "visibility",
+        "experiments/expAE_denoise.mjs"
+      ]
     },
     {
       "name": "lagmajin/OzakiFluids",
       "branch": "main",
       "commit": "2b2e6b717e60f8ea74ad86370786c6c26c0af387",
-      "topics": ["MRT.md", "STAGES.md", "ozaki.cu", "FAIR.md", "precision_fair.cu", "strictfair_check.jl"]
+      "topics": [
+        "MRT.md",
+        "STAGES.md",
+        "ozaki.cu",
+        "FAIR.md",
+        "precision_fair.cu",
+        "strictfair_check.jl"
+      ]
     },
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
       "commit": "d73dacc7ec164a424144b6eef1c10c933cce0170",
-      "topics": ["experiments/002-adjoint-weight-window", "experiments/004-adjoint-driven-direction-bias", "experiments/030-positivity-preserving-residual", "experiments/032-positivity-mg-amortization", "experiments/033-mixture-support-control", "experiments/035-zero-start-jacobi-positivity-high-accuracy", "experiments/036-zero-start-jacobi", "experiments/037-zero-start-64-scaling", "experiments/038-zero-start-3d", "experiments/039-residual-variance-predictor", "experiments/040-visit-frequency-approximation", "experiments/041-second-moment-equation", "experiments/123-lognormal-h1m"]
+      "topics": [
+        "experiments/002-adjoint-weight-window",
+        "experiments/004-adjoint-driven-direction-bias",
+        "experiments/030-positivity-preserving-residual",
+        "experiments/032-positivity-mg-amortization",
+        "experiments/033-mixture-support-control",
+        "experiments/035-zero-start-jacobi-positivity-high-accuracy",
+        "experiments/036-zero-start-jacobi",
+        "experiments/037-zero-start-64-scaling",
+        "experiments/038-zero-start-3d",
+        "experiments/039-residual-variance-predictor",
+        "experiments/040-visit-frequency-approximation",
+        "experiments/041-second-moment-equation",
+        "experiments/123-lognormal-h1m"
+      ]
     },
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "8e93a2664d8f77a5d4d46f8d7ad0dade7acc88c3",
-      "topics": ["experiments/antithetic_box.jl", "experiments/path_tracer_mlmc.jl", "experiments/mimc_box.jl", "experiments/mimc_adaptive.jl", "experiments/symmetry_pairs.jl", "experiments/history_step_budget.jl"]
+      "commit": "e2487462a0f8f6f51cb79610d5e336948a2fde15",
+      "topics": [
+        "experiments/antithetic_box.jl",
+        "experiments/path_tracer_mlmc.jl",
+        "experiments/mimc_box.jl",
+        "experiments/mimc_adaptive.jl",
+        "experiments/symmetry_pairs.jl",
+        "experiments/history_step_budget.jl"
+      ]
     },
     {
       "name": "AcademySoftwareFoundation/openvdb",
       "branch": "v14.0.0",
       "commit": "ecae2bda85744412b0cd47e1b8e1e4e76beb7b88",
-      "topics": ["nanovdb/nanovdb/tools/GridBuilder.h", "nanovdb/nanovdb/tools/CreateNanoGrid.h", "nanovdb/nanovdb/math/SampleFromVoxels.h"]
+      "topics": [
+        "nanovdb/nanovdb/tools/GridBuilder.h",
+        "nanovdb/nanovdb/tools/CreateNanoGrid.h",
+        "nanovdb/nanovdb/math/SampleFromVoxels.h"
+      ]
     },
     {
       "name": "RenderKit/oidn",
       "branch": "v2.5.1",
       "commit": "6602ee2ca38a1a2a02135beed8f6e68eed630180",
-      "topics": ["CPU RT filter", "color/albedo/normal", "Windows x64 release"]
+      "topics": [
+        "CPU RT filter",
+        "color/albedo/normal",
+        "Windows x64 release"
+      ]
     },
     {
       "name": "OpenPathGuidingLibrary/openpgl",
       "branch": "v0.7.1",
       "commit": "5c50cd7a331647a69e28cc8a19ff204039cbe78d",
-      "topics": ["CPU surface guiding", "VMM", "KD-tree"]
+      "topics": [
+        "CPU surface guiding",
+        "VMM",
+        "KD-tree"
+      ]
     }
   ]
 }

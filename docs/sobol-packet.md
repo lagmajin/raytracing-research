@@ -65,7 +65,10 @@ Windows x64、MSVC /O2 /arch:AVX2、1024 画素 × 28 次元、7 回交替。
 |256|73.753|21.349|18.492|20.150|
 
 実装の効果は標本数と実行負荷に依存する。これは生成カーネルの測定であり、
-画像全体の高速化率は未測定。[全試行](measurements/sobol-tuned.json)。
+旧版 (37e6962) と同じ条件の renderer を別ビルドし、Cornell / rough / many_lights、
+1 / 8 / 64 spp、1 / 4 worker を5組交互に測った。PFM は全18条件で byte 一致。
+中央値比 (新 / 旧) の範囲は 0.959〜1.138 で、scene / worker によって改善と悪化が
+混在した。レンダラー全体の安定した高速化は確認できない。[全試行](measurements/sobol-tuned.json)。
 
 ~~~powershell
 cl /nologo /O2 /arch:AVX2 /std:c++17 /EHsc /Iinclude tools/sobol_packet_tuned_probe.cpp src/sobol_packet.cpp /Fo:out/ /Fe:out/sobol_packet_tuned_probe.exe
