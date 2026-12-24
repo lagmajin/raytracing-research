@@ -18,3 +18,16 @@
 ./tools/build_openpgl_cornell.ps1
 ./.venv/Scripts/python.exe tools/bench_openpgl_cornell_points.py
 ```
+
+## 独立パイロットによる方式選択
+
+保存した8評価 seed を選択用1/2/4 seed と残りに分け、全組合せで
+パイロットの分散×時間が小さい方式を選び、残りで同じ指標を評価した。
+時間の反復は独立標本として数えない。[集計](measurements/guiding-gate.json)。
+
+開けた点では全組合せで誘導を選び、保持側の比は約0.072〜0.079。
+隅の学習 seed 71001 では選択後の平均比が1.024〜1.038となり、
+方式選択だけで悪化を防げなかった。球近傍では約0.761〜0.770。
+パイロットは両方式の追跡費用が必要で、さらに誘導場の学習費が発生する。
+保存標本の再分割であり、組合せ同士は独立ではない。実行時の採用は保留。
+再現: `python tools/analyze_guiding_gate.py`。
