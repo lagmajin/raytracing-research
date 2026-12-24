@@ -153,6 +153,20 @@ if(WIN32)
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       set(NOSTATS_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.nostats")
       set(RIS_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.ris")
+      set(WAVEFRONT_GENERATE_SHADER "${CMAKE_CURRENT_BINARY_DIR}/wavefront_primary_generate.dxil")
+      set(WAVEFRONT_INTERSECT_SHADER "${CMAKE_CURRENT_BINARY_DIR}/wavefront_primary_intersect.dxil")
+      foreach(entry wavefrontGenerate wavefrontIntersect)
+        if(entry STREQUAL "wavefrontGenerate")
+          set(output "${WAVEFRONT_GENERATE_SHADER}")
+        else()
+          set(output "${WAVEFRONT_INTERSECT_SHADER}")
+        endif()
+        add_custom_command(OUTPUT "${output}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E ${entry} -O3 -D RT_NO_STATS=1 -D RT_WAVEFRONT_PRIMARY=1
+            -Fo "${output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h
+            include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      endforeach()
       add_custom_command(OUTPUT "${RIS_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_RIS=1 -Fo "${RIS_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
@@ -213,7 +227,7 @@ if(WIN32)
       add_custom_command(OUTPUT "${MIRROR_FILTER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${MIRROR_FILTER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mirror_filter.hlsl"
         DEPENDS shaders/mirror_filter.hlsl VERBATIM)
-      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" ${formula_variants})
+      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" "${WAVEFRONT_GENERATE_SHADER}" "${WAVEFRONT_INTERSECT_SHADER}" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
@@ -221,7 +235,7 @@ if(WIN32)
       add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}")
       add_executable(rt_dxr src/dxr.cpp)
       target_link_libraries(rt_dxr PRIVATE rtcore d3d12 dxgi dxguid)
-      target_compile_definitions(rt_dxr PRIVATE RT_FILTER_PATH="${MIRROR_FILTER}" RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}")
+      target_compile_definitions(rt_dxr PRIVATE RT_FILTER_PATH="${MIRROR_FILTER}" RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}" RT_WAVEFRONT_GENERATE_SHADER_PATH="${WAVEFRONT_GENERATE_SHADER}" RT_WAVEFRONT_INTERSECT_SHADER_PATH="${WAVEFRONT_INTERSECT_SHADER}")
       add_dependencies(rt_dxr dxr_shader dxr_volume)
       if(RT_AGILITY_SDK_DIR)
         set(RT_DXC_PREVIEW_EXECUTABLE "" CACHE FILEPATH "Agility 1.722-compatible DXC 1.10.2605.37-preview")
@@ -240,7 +254,8 @@ if(WIN32)
           target_include_directories(rt_dxr_agility BEFORE PRIVATE "${RT_AGILITY_INCLUDE}")
           target_link_libraries(rt_dxr_agility PRIVATE rtcore d3d12 dxgi dxguid)
           target_compile_definitions(rt_dxr_agility PRIVATE RT_AGILITY_PREVIEW=1 RT_FILTER_PATH="${MIRROR_FILTER}" RT_SER_SHADER_PATH="${SER_SHADER}"
-            RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}" RT_CLUSTER_SHADER_PATH="${CLUSTER_SHADER}")
+            RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}" RT_CLUSTER_SHADER_PATH="${CLUSTER_SHADER}"
+            RT_WAVEFRONT_GENERATE_SHADER_PATH="${WAVEFRONT_GENERATE_SHADER}" RT_WAVEFRONT_INTERSECT_SHADER_PATH="${WAVEFRONT_INTERSECT_SHADER}")
           add_dependencies(rt_dxr_agility dxr_shader dxr_cluster_shader dxr_ser_shader dxr_volume)
           if(RT_OMM_DXC_DIR AND EXISTS "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe")
             set(OMM_RENDER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_omm.dxil")

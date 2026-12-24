@@ -10,6 +10,10 @@ StructuredBuffer<Material> materials : register(t1);
 StructuredBuffer<Quad> quads : register(t2);
 StructuredBuffer<Sphere> spheres : register(t3);
 StructuredBuffer<uint> lights : register(t4);
+#ifdef RT_WAVEFRONT_PRIMARY
+struct WavefrontRay { float4 originMin; float4 directionMax; };
+RWStructuredBuffer<WavefrontRay> wavefrontRays : register(u2);
+#endif
 #if defined(RT_CHECKER) || defined(RT_ALPHA_CUTOUT)
 Texture2D<float> checkerTexture : register(t6);
 SamplerState checkerSampler : register(s0);
@@ -1083,5 +1087,37 @@ void temporalMain(uint3 id:SV_DispatchThreadID) {
         if(moving) InterlockedAdd(counters[4],1);
         mergeSpatial(pixel,local,old,0x3c6ef372u);
     } else InterlockedAdd(counters[1],1);
+}
+#endif
+
+#ifdef RT_WAVEFRONT_PRIMARY
+[numthreads(8,8,1)]
+void wavefrontGenerate(uint3 id : SV_DispatchThreadID) {
+    if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+    float x=(2*(float(id.x)+.5)/float(dimensions.x)-1)*lens.x;
+    float y=(1-2*(float(id.y)+.5)/float(dimensions.y))*lens.x/lens.y;
+    float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
+    uint pixel=id.y*dimensions.x+id.x;
+    WavefrontRay ray;
+    ray.originMin=float4(eye.xyz,1e-6);
+    ray.directionMax=float4(d,1e30);
+    wavefrontRays[pixel]=ray;
+}
+
+[numthreads(8,8,1)]
+void wavefrontIntersect(uint3 id : SV_DispatchThreadID) {
+    if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+    uint pixel=id.y*dimensions.x+id.x;
+    WavefrontRay ray=wavefrontRays[pixel];
+    float3 direction=ray.directionMax.xyz;
+    Hit h=intersect(ray.originMin.xyz,direction,ray.originMin.w,ray.directionMax.w,false);
+    float3 normal=0;
+    float roughness=0;
+    if(h.found) {
+        Material m=materials[h.material];
+        normal=dot(h.n,direction)<0 ? h.n : -h.n;
+        roughness=(m.kind==1 || m.kind==2) ? 0 : m.kind==4 ? sqrt(saturate(m.alpha)) : 1;
+    }
+    outputImage[pixel]=float4(normal,roughness);
 }
 #endif
