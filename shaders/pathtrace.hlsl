@@ -75,7 +75,7 @@ float sphereHit(float3 o, float3 d, Sphere s, float lo, float hi) {
     float t=t0>=lo ? t0 : t1;
     return t>=lo && t<=hi ? t : -1;
 }
-struct Hit { float t; float3 n; uint material; uint quadIndex; bool found;
+struct Hit { float t; float3 n; uint material; uint quadIndex; uint primitive; uint instance; bool found;
 #ifdef RT_CHECKER
     float curvature;
 #endif
@@ -103,6 +103,7 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     h.found=q.CommittedStatus()!=COMMITTED_NOTHING;
     if(!h.found || shadow) return h;
     h.t=q.CommittedRayT();
+    h.instance=q.CommittedInstanceIndex();
     uint i=q.CommittedPrimitiveIndex();
     if(q.CommittedInstanceID()==0) {
 #ifdef RT_CLUSTERED
@@ -112,9 +113,11 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
 #endif
         Quad quad=quads[qi];
         h.n=normalize(cross(quad.u,quad.v)); h.material=quad.material; h.quadIndex=qi;
+        h.primitive=qi;
     } else {
         Sphere s=spheres[i];
         h.n=(q.CommittedObjectRayOrigin()+q.CommittedObjectRayDirection()*h.t-s.p)/s.radius; h.material=s.material; h.quadIndex=0xffffffffu;
+        h.primitive=0x80000000u|i;
 #ifdef RT_CHECKER
         h.curvature=1/max(s.radius,1e-6);
 #endif
@@ -370,10 +373,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_RIS_SPATIAL
         if(depth==1 && m.kind==0) {
             SpatialRecord rec=(SpatialRecord)0;
-            rec.pointValid=float4(p,1);
+            rec.pointValid=float4(p,float(h.instance+1));
             rec.normalTarget=float4(n,0);
             rec.albedoSum=float4(m.color,0);
-            rec.ids=uint4(0,temporal.w,h.material,0);
+            rec.ids=uint4(0,temporal.w,h.material,h.primitive);
             spatialRecords[pixelIndex]=rec;
         }
 #endif
@@ -1036,6 +1039,11 @@ void temporalMain(uint3 id:SV_DispatchThreadID) {
         InterlockedAdd(counters[1],1);
         return;
     }
+    if(intensity.z>0 && local.ids.w==(0x80000000u|uint(intensity.z-1))) {
+        InterlockedAdd(counters[1],1);
+        InterlockedAdd(counters[2],1);
+        return;
+    }
     float3 previousEye=eye.xyz+right.xyz*intensity.x;
     float3 v=local.pointValid.xyz-previousEye;
     float z=dot(v,forward.xyz);
@@ -1049,7 +1057,9 @@ void temporalMain(uint3 id:SV_DispatchThreadID) {
     if(valid) {
         uint2 xy=min(uint2(uv*float2(dimensions.xy)),dimensions.xy-1);
         old=historyRecords[xy.y*dimensions.x+xy.x];
-        valid=compatible(local,old);
+        bool samePrimitive=local.ids.w==old.ids.w && local.pointValid.w==old.pointValid.w;
+        if(!samePrimitive && old.pointValid.w>0) InterlockedAdd(counters[3],1);
+        valid=compatible(local,old) && samePrimitive;
     }
     // Count accepted and rejected diffuse receivers for diagnostics.
     if(valid) {

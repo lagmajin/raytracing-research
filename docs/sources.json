@@ -75,7 +75,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "c67bbca58bc044ebb45e90c548d19bd56deaf2f6",
+      "commit": "19f9dfdd5edc5b038258229fb3edc5783fb38a43",
       "topics": [
         "experiments/153-window-efficiency-harness/README.md",
         "experiments/154-total-cost-h40k/README.md",
@@ -97,7 +97,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "3abd7679e8e57fca8a6bb94c214b63cad68e6da5",
+      "commit": "7337fb83e1e2cebbcdfb5599d6363e98b92dbaa9",
       "topics": [
         "experiments/antithetic_box.jl",
         "experiments/path_tracer_mlmc.jl",

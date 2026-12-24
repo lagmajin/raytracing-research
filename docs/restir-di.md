@@ -167,6 +167,33 @@ build-agility/rt_dxr.exe scenes/many_lights.rt out/dynamic.pfm 1 123 4 --no-stat
 
 [比較生データ](measurements/restir-early-rejection.json)
 
+## DXR 時間合流での移動球
+
+`--previous-sphere-shift DX` は前フレームの最初の拡散球を世界 X 方向へ DX 移す。前フレーム専用の球データと BLAS/TLAS を作り、履歴生成時だけ切り替える。現在の球上の受光点は移動対応がないため履歴を棄却する。静止面も再投影先の primitive ID、材質、法線、距離を照合し、選択した光源の可視性は現在のシーンで調べ直す。一般の変形や物体モーションベクトルには未対応。
+
+RTX 4070 Ti、64²、1 spp、M=8、カメラ移動0.18、24 seed。独立2048 spp参照2枚に対する MSE と常駐7回の GPU 時間を比較した。移動球上の棄却数と primitive 不一致は中央値。
+
+| 場面 / 方式 | MSE | GPU ms | 移動球棄却 | primitive 不一致 |
+|---|---:|---:|---:|---:|
+| Cornell 局所 | 0.329350 | 0.033792 | 0 | 0 |
+| Cornell 静的履歴 | 0.329187 | 0.057344 | 0 | 102.5 |
+| Cornell +0.7 | 0.329198 | 0.057344 | 356 | 224 |
+| Cornell −0.7 | 0.329197 | 0.057344 | 356 | 172 |
+| 36灯 局所 | 0.938839 | 0.036864 | 0 | 0 |
+| 36灯 静的履歴 | 0.933281 | 0.060416 | 0 | 138 |
+| 36灯 +0.7 | 0.933319 | 0.060416 | 12 | 143 |
+| 36灯 −0.7 | 0.933317 | 0.060416 | 12 | 144 |
+
+前フレーム AS の結果領域は Cornell 3328 bytes、36灯4992 bytes。GPU 構築区間は Cornell 約0.070〜0.073 ms、36灯約0.086〜0.087 ms。primitive 不一致にはインスタンス不一致も含む。scratch、入力転送、CPU 準備は容量・時間に含めていない。dispatch 時間は AS 構築を除く。有限 seed の差から不偏性や等時間優位は断定できない。移動0は静的履歴と画像一致を検査した。
+
+```powershell
+build-agility/rt_dxr.exe scenes/cornell.rt out/moving.pfm 1 123 4 --no-stats --static-no-stats --temporal-ris 8 0.18 --previous-sphere-shift 0.7
+.venv/Scripts/python.exe tools/bench_moving_ris_gpu.py --scene scenes/cornell.rt --seeds 24 --resident 7 --output docs/measurements/restir-moving-cornell.json
+.venv/Scripts/python.exe tools/bench_moving_ris_gpu.py --scene scenes/many_lights.rt --seeds 24 --resident 7 --output docs/measurements/restir-moving-many.json
+```
+
+[Cornell 生データ](measurements/restir-moving-cornell.json)・[36灯生データ](measurements/restir-moving-many.json)
+
 ## 二フレームの時間再利用
 
 `--temporal [camera_shift]` は前カメラを右方向へ指定距離だけ移し、8×8の履歴点を生成する。現在の受光点を前カメラへ投影し、画面内、再投影位置での交差位置と primitive の一致、近傍履歴点の primitive 一致・法線内積 > 0.9・位置距離 < 0.6 を検査する。再投影位置の検査には追加の交差レイを使う。履歴代表を現在点で再評価し、空間合流と同じ支持領域の正規化を適用する。可視性は現在点から再追跡する。履歴不一致では局所RISへ戻す。
