@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
+#include <cmath>
 #include <random>
 #include <vector>
 
@@ -87,10 +88,20 @@ int main(int argc,char** argv) {
         rays.push_back({o,d});
     }
     uint64_t checksum=0;
+    size_t fastExact=0,fastIdMismatch=0,fastCases=0;
+    double fastMaxTAbs=0;
+    auto recordFast=[&](const ProbeHit& a,const ProbeHit& b) {
+        ++fastCases;
+        if(same(a,b)) ++fastExact;
+        else if(a.id!=b.id) ++fastIdMismatch;
+        else if(a.id>=0) fastMaxTAbs=std::max(fastMaxTAbs,std::abs(a.t-b.t));
+    };
     for(const Ray& r:rays) {
         ProbeHit a=scalarUncached(r,scene.primitives,faces);
         ProbeHit c=scalar(r,scene.primitives,faces);
         ProbeHit b=triangle_packet::packet(r,packets,faces,scene.primitives);
+        ProbeHit fast=triangle_packet::packet_recipdet(r,packets,faces,scene.primitives);
+        recordFast(a,fast);
         if(!same(a,c) || !same(a,b)) {
             std::fprintf(stderr,"mismatch id %d/%d/%d t %.17g/%.17g/%.17g\n",
                          a.id,c.id,b.id,a.t,c.t,b.t); return 3;
@@ -103,6 +114,7 @@ int main(int argc,char** argv) {
     for(const Ray& r:rays) {
         auto a=scalarUncached(r,scene.primitives,tailFaces);
         auto b=triangle_packet::packet(r,tailPackets,tailFaces,scene.primitives);
+        recordFast(a,triangle_packet::packet_recipdet(r,tailPackets,tailFaces,scene.primitives));
         if(!same(a,b)) return 4;
     }
     for(size_t i=0;i<std::min<size_t>(faces.size(),16);++i) {
@@ -113,40 +125,42 @@ int main(int argc,char** argv) {
             Ray r{target+n*2,-n};
             auto a=scalarUncached(r,scene.primitives,faces);
             auto b=triangle_packet::packet(r,packets,faces,scene.primitives);
+            recordFast(a,triangle_packet::packet_recipdet(r,packets,faces,scene.primitives));
             if(!same(a,b)) return 5;
         }
         Ray parallel{p.p+n*2,unit(p.u)};
         auto a=scalarUncached(parallel,scene.primitives,faces);
         auto b=triangle_packet::packet(parallel,packets,faces,scene.primitives);
+        recordFast(a,triangle_packet::packet_recipdet(parallel,packets,faces,scene.primitives));
         if(!same(a,b)) return 6;
     }
     using Clock=std::chrono::steady_clock;
-    std::printf("{\"triangles\":%zu,\"rays\":%zu,\"correct\":true,\"tail_triangles\":%zu,\"edge_cases\":%zu,\"scalar_face_bytes\":%zu,\"packet_bytes\":%zu,\"face_build_ms\":%.6f,\"pack_ms\":%.6f,\"checksum\":%llu,\"rounds\":[",
-        faces.size(),rays.size(),faces.empty()?0:faces.size()-1,
-        std::min<size_t>(faces.size(),16)*8,
-        faces.size()*sizeof(FaceData),
-        packets.size()*sizeof(Packet),
+    std::printf("{\"triangles\":%zu,\"rays\":%zu,\"correct\":true,\"recipdet_cases\":%zu,\"recipdet_exact\":%zu,\"recipdet_id_mismatches\":%zu,\"recipdet_max_t_abs\":%.17g,\"tail_triangles\":%zu,\"edge_cases\":%zu,\"scalar_face_bytes\":%zu,\"packet_bytes\":%zu,\"face_build_ms\":%.6f,\"pack_ms\":%.6f,\"checksum\":%llu,\"rounds\":[",
+        faces.size(),rays.size(),fastCases,fastExact,fastIdMismatch,fastMaxTAbs,
+        faces.empty()?0:faces.size()-1,std::min<size_t>(faces.size(),16)*8,
+        faces.size()*sizeof(FaceData),packets.size()*sizeof(Packet),
         faceBuildMs,
         packMs,
         (unsigned long long)checksum);
     volatile uint64_t sink=0;
     for(int round=0;round<7;++round) {
-        double ms[3]{};
-        int order[3]={0,1,2};
+        double ms[4]{};
+        int order[4]={0,1,2,3};
         std::mt19937 orderRng(801u+round+unsigned(std::strtoul(argv[2],nullptr,10)));
-        std::shuffle(order,order+3,orderRng);
+        std::shuffle(order,order+4,orderRng);
         for(int method:order) {
             auto start=Clock::now();
             for(const Ray& r:rays) {
-                ProbeHit h=method==2 ? triangle_packet::packet(r,packets,faces,scene.primitives)
+                ProbeHit h=method==3 ? triangle_packet::packet_recipdet(r,packets,faces,scene.primitives)
+                       : method==2 ? triangle_packet::packet(r,packets,faces,scene.primitives)
                        : method==1 ? scalar(r,scene.primitives,faces)
                                    : scalarUncached(r,scene.primitives,faces);
                 sink+=uint64_t(h.id+1);
             }
             ms[method]=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
         }
-        std::printf("%s{\"scalar_uncached_ms\":%.6f,\"scalar_cached_ms\":%.6f,\"packet4_ms\":%.6f}",
-                    round?",":"",ms[0],ms[1],ms[2]);
+        std::printf("%s{\"scalar_uncached_ms\":%.6f,\"scalar_cached_ms\":%.6f,\"packet4_ms\":%.6f,\"packet4_recipdet_ms\":%.6f}",
+                    round?",":"",ms[0],ms[1],ms[2],ms[3]);
     }
     std::printf("],\"sink\":%llu}\n",(unsigned long long)sink);
 }

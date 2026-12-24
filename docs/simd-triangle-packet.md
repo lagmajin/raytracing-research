@@ -42,6 +42,19 @@ Issue #22 の葉probeを床グリッド16²〜128²（512〜32,768三角形）�
 
 これは規則的な床と同じ固定レイ列に限る。実際の材質評価、変形更新、乱れた大規模mesh、複数worker、別CPUは未評価。packetのlane utilizationが100%でも、packet化を既定化する根拠にはならなかった。
 
+## 共有 determinant の除算を一度にまとめる
+
+AVX2 packet kernel は各4面で barycentric `s` と `q` を同じ determinant で割っていた。`1/det` を1回計算し2つの分子へ掛ける候補を加え、通常除算版と同じ面順・同じレイ列で比べた。交点距離の除算は両方で維持している。
+
+| grid | triangles | normal packet ms | reciprocal-det ms | paired ratio median [50,000-draw bootstrap 95%] | paired min–max |
+|---:|---:|---:|---:|---:|---:|
+| 16² | 512 | 12.607 | 12.317 | 0.968 [0.946, 0.984] | 0.891–1.059 |
+| 32² | 2,048 | 55.970 | 51.078 | 0.963 [0.914, 0.970] | 0.761–1.000 |
+
+比は各方式の7回内部round中央値を同一process内で割り、その15 processの中央値。1未満が逆数版の短縮。これはこのkernel走査時間の約3〜4%で、構築やBVH全体の高速化率ではない。15組の再標本化区間は1未満だが、512面では単一process比が1を超える回もあった。
+
+完全走査レイ、1面除去tail、頂点/辺/面上/平行レイを含む24,704件で元のスカラー面交差と hit ID・距離・法線が全件完全一致した。ID不一致0、最大距離差0。determinantは同じdouble演算順で作り、FMAや精度は変更していない。区間・他の面配置・全renderの画質は未確認。[全試行](measurements/triangle-packet.json)。
+
 ## 再現
 
 Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` を用意して実行する。
@@ -51,4 +64,5 @@ Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` �
 ./.venv/Scripts/python.exe tools/bench_triangle_packet.py
 ./tools/build_bvh_leaf_packet.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet.py
+./.venv/Scripts/python.exe tools/bench_triangle_packet.py
 ```

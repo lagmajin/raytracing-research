@@ -13,4 +13,6 @@ struct Face { int id; rt::FaceData d; };
 struct Hit { int id=-1; double t=INFINITY; rt::Vec n{}; };
 Hit packet(const rt::Ray&,const std::vector<Packet>&,const std::vector<Face>&,
            const std::vector<rt::Primitive>&);
+Hit packet_recipdet(const rt::Ray&,const std::vector<Packet>&,const std::vector<Face>&,
+                    const std::vector<rt::Primitive>&);
 }

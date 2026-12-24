@@ -12,8 +12,9 @@ static V dot(V x,V y,V z,double a,double b,double c) {
                                       _mm256_mul_pd(y,splat(b))),
                                       _mm256_mul_pd(z,splat(c)));
 }
-Hit packet(const Ray& ray,const std::vector<Packet>& packets,
-           const std::vector<Face>& faces,const std::vector<Primitive>& triangles) {
+template<bool ReciprocalDet>
+static Hit packetImpl(const Ray& ray,const std::vector<Packet>& packets,
+                      const std::vector<Face>& faces,const std::vector<Primitive>& triangles) {
     Hit hit;
     const V zero=splat(0), one=splat(1);
     for(size_t bi=0;bi<packets.size();++bi) {
@@ -29,8 +30,17 @@ Hit packet(const Ray& ray,const std::vector<Packet>& packets,
         V wu=dot(wx,wy,wz,0,0,0);
         wu=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(wx,load(p.ux)),_mm256_mul_pd(wy,load(p.uy))),_mm256_mul_pd(wz,load(p.uz)));
         V wv=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(wx,load(p.vx)),_mm256_mul_pd(wy,load(p.vy))),_mm256_mul_pd(wz,load(p.vz)));
-        V s=_mm256_div_pd(_mm256_sub_pd(_mm256_mul_pd(wu,load(p.vv)),_mm256_mul_pd(wv,load(p.uv))),load(p.det));
-        V q=_mm256_div_pd(_mm256_sub_pd(_mm256_mul_pd(wv,load(p.uu)),_mm256_mul_pd(wu,load(p.uv))),load(p.det));
+        V sn=_mm256_sub_pd(_mm256_mul_pd(wu,load(p.vv)),_mm256_mul_pd(wv,load(p.uv)));
+        V qn=_mm256_sub_pd(_mm256_mul_pd(wv,load(p.uu)),_mm256_mul_pd(wu,load(p.uv)));
+        V s,q;
+        if constexpr(ReciprocalDet) {
+            V invdet=_mm256_div_pd(one,load(p.det));
+            s=_mm256_mul_pd(sn,invdet);
+            q=_mm256_mul_pd(qn,invdet);
+        } else {
+            s=_mm256_div_pd(sn,load(p.det));
+            q=_mm256_div_pd(qn,load(p.det));
+        }
         V sum=_mm256_add_pd(s,q);
         unsigned mask=unsigned(_mm256_movemask_pd(_mm256_and_pd(
             _mm256_and_pd(_mm256_cmp_pd(denom,zero,_CMP_NEQ_OQ),
@@ -52,5 +62,13 @@ Hit packet(const Ray& ray,const std::vector<Packet>& packets,
         if(triangles[faces[i].id].intersectFace(ray,t,n,&faces[i].d)) hit={faces[i].id,t,n};
     }
     return hit;
+}
+Hit packet(const Ray& ray,const std::vector<Packet>& packets,
+           const std::vector<Face>& faces,const std::vector<Primitive>& triangles) {
+    return packetImpl<false>(ray,packets,faces,triangles);
+}
+Hit packet_recipdet(const Ray& ray,const std::vector<Packet>& packets,
+                    const std::vector<Face>& faces,const std::vector<Primitive>& triangles) {
+    return packetImpl<true>(ray,packets,faces,triangles);
 }
 }
