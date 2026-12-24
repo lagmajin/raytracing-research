@@ -678,7 +678,7 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
             }
             while(size) {
                 auto w=todo[--size];
-                if((nearFirst || adaptive) && w.t>h.t) continue;
+                if((nearFirst || adaptive || nearestOnly) && w.t>h.t) continue;
                 if(w.id<0) {
                     int ref=~w.id;
                     int first=inlineLeaves ? ref>>2 : nodes[ref].begin;
@@ -730,6 +730,11 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
                         todo[pos]=todo[pos-1]; --pos;
                     }
                     todo[pos]={n.child[j],entry[j]};
+                }
+                if(nearestOnly && !any && size>start+1) {
+                    int nearest=start;
+                    for(int k=start+1;k<size;k++) if(todo[k].t<todo[nearest].t) nearest=k;
+                    std::swap(todo[nearest],todo[size-1]);
                 }
             }
             return h.primitive>=0;

@@ -34,7 +34,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -48,7 +48,7 @@ int main(int argc,char** argv) {
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
         int sphereMode=0,minLanes=2,rounds=0,repeats=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false,cacheCameraFrame=false;
-        bool inlineLeaves=false,compact=false,adaptive=false;
+        bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
@@ -141,6 +141,7 @@ int main(int argc,char** argv) {
 #endif
             else if(a=="--reciprocal") reciprocal=true;
             else if(a=="--near-auto") adaptive=true;
+            else if(a=="--near-min") nearestOnly=true;
             else if(a=="--clear-segments") clearSegments=true;
             else if(a=="--audit-clear") clearSegments=auditClear=true;
             else if(a=="--grid-scale" && i+1<argc) gridFactor=std::stoi(argv[++i]);
@@ -216,7 +217,7 @@ int main(int argc,char** argv) {
         if(!emissionPath.empty()) throw std::runtime_error("emission AOV unavailable for replay");
 #endif
         if(wide && opt.quantized) throw std::runtime_error("wide requires unquantized nodes");
-        if((nearFirst && adaptive) || ((nearFirst || adaptive || inlineLeaves || compact) && !eight) || (eight && (wide || opt.quantized)))
+        if((int(nearFirst)+int(adaptive)+int(nearestOnly)>1) || ((nearFirst || adaptive || nearestOnly || inlineLeaves || compact) && !eight) || (eight && (wide || opt.quantized)))
             throw std::runtime_error("Choose one ordering with BVH8; packing requires BVH8 without wide4 or quantization");
         scene.fold=fold;
         if(sphereMode && !avx) throw std::runtime_error("--sphere4 requires --avx2");
@@ -226,7 +227,7 @@ int main(int argc,char** argv) {
         scene.cacheLightGeometry=cacheLightGeometry;
         scene.sphereMode=sphereMode; scene.minLanes=minLanes;
         scene.sphereGuardThreshold=sphereGuardThreshold;
-        scene.inlineLeaves=inlineLeaves; scene.compact=compact; scene.adaptive=adaptive;
+        scene.inlineLeaves=inlineLeaves; scene.compact=compact; scene.adaptive=adaptive; scene.nearestOnly=nearestOnly;
         scene.eight=eight; scene.avx=avx; scene.nearFirst=nearFirst;
         scene.sahBins=sahBins; scene.sah=sah; scene.wide=wide; scene.simd=simd && Scene::hasSimd();
         if((int(flat)+int(autoGrid)+int(viewGrid)>1) || ((flat || autoGrid || viewGrid) && grid.empty())) throw std::runtime_error("choose one walk with --density-grid");
@@ -640,7 +641,7 @@ int main(int argc,char** argv) {
             <<", \"sphere_candidates\": "<<stats.sphereCandidates
             <<", \"sphere_fallbacks\": "<<stats.sphereFallbacks
             <<", \"sphere_guard_threshold\": "<<sphereGuardThreshold
-            <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"adaptive\": "<<adaptive
+            <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"adaptive\": "<<adaptive<<", \"nearest_only\": "<<nearestOnly
             <<", \"reserved_bytes\": "<<reserved
             <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
             <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd

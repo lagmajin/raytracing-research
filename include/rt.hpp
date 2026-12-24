@@ -210,7 +210,7 @@ struct Scene {
     std::vector<int> packetByFirst;
     std::vector<Sphere4> sphereBlocks;
     void packSpheres();
-    bool inlineLeaves=false,compact=false,adaptive=false;
+    bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false;
     std::vector<Small8> compactNodes;
     static bool hasAvx2();
     std::vector<Node8> packed;
