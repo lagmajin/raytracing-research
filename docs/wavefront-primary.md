@@ -67,3 +67,17 @@ RTX 4070 Ti / driver 621.47、Release、512²、1 sample、深度2、Cornell・m
 `--wavefront-transport-grouped` は `WaveActiveCountBits` と `WavePrefixCountBits` でwave内の生存レイを数え、各active waveが1回だけatomic reservationを行う。従来版は生存レイごとに1回予約する。512²全画素が対象なら、NVIDIAの32-lane waveを前提とする理論上の最大予約数は262144回から16384回へ16分の1になる（実際のactive wave数をGPU counterで採取した値ではない）。9条件で結果はatomic版と全成分一致したが、grouped / atomic のresident中央値比は9組中央値1.000で、時間短縮は確認できない。原子更新数を減らしただけでは、queue書込、secondary交差、barrier、shade dispatchが残るため全体時間に現れない可能性がある。
 
 この単一bounce・小規模なshade処理では、RNG stateを含むtransport状態もwave集約も追加段の費用を回収しない。より長い経路、重い材質処理、indirect dispatch、複数material queueは未評価なので、一般的なwavefront path tracingの性能結論ではない。[全resident標本と比較コード](measurements/wavefront-transport.json) / [再現スクリプト](../tools/bench_wavefront_transport.py)
+
+## 二つの compact queue で depth 3 の終端 emitter まで進む
+
+`--wavefront-transport-2bounce` は一次hitから二次rayをqueue1へ詰め、次のstageで交差する。そこで diffuse/mirror に当たったrayは throughput と更新済みRNG stateを含めてqueue2へ詰め直し、4段目で三次rayを交差して終端emitterの寄与を加算する。各queueのrecordは44 B、二つのworst-case領域で512²時に22 MiBを確保する。queue2のcountはwavefront shaderがcounter[1]へ記録する。inline `--probe 10` も同じ2回までの散乱を追い、各rayを開始したoffset pointから次hit位置を再構成する。直接照明、MIS、glass/rough散乱、4回目以降のbounceは含まない。
+
+RTX 4070 Ti / driver 621.47、Release、512²、1 sample、max depth 3、Cornell・many_lights・specular × 3 seed、各mode31 resident標本。GPU timestampはray generation、primary intersection/append、secondary intersection/requeue、tertiary intersection/emissionの4 dispatchを含み、AS構築、PSO、readback、ファイル保存を除く。全9組でRGBとterminal hit mask、distance AOVが一致した（最大絶対差0、mask差0）。
+
+| scene | inline probe 10 ms | wavefront 4段 ms | inline / wavefront | queue1 / 262144 | queue2 / 262144 |
+|---|---:|---:|---:|---:|---:|
+| Cornell | 0.09626 | 0.15565 | 0.618 | 257944 | 195113 |
+| many lights | 0.07066 | 0.11162 | 0.633 | 203644 | 97377 |
+| specular | 0.09114 | 0.14643 | 0.622 | 232293 | 162838 |
+
+9組のinline / wavefront時間比中央値は0.622、今回の深度3診断では4段wavefrontが約1.61倍の時間だった。many_lightsではqueue1が容量の77.7%、queue2は37.2%まで減るが、二度のqueue traffic、barrier、shade dispatchを含めるとinlineを上回らない。経路長が増えればwavefrontの分類機会は増えるものの、この散乱処理量ではqueue費用が勝った。長い経路、複雑な材質、indirect dispatch、GPU上での実atomic数計測はまだ未検証であり、path tracer全体へ外挿しない。[9組のresident標本と比較コード](measurements/wavefront-transport-2bounce.json) / [再現スクリプト](../tools/bench_wavefront_transport_2bounce.py)

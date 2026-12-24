@@ -720,7 +720,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     // to the pixel; the clipped area uses the same half-planes.
     uint cvIndex=0, covered=0;
     uint pixelSpp=dimensions.z;
-#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9
+#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9 || RT_PROBE == 10
     pixelSpp=1;
 #endif
 #if RT_LANES <= 1
@@ -769,7 +769,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         else if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
         else { jitter.x=random(rng); jitter.y=random(rng); }
-#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9
+#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9 || RT_PROBE == 10
         jitter=.5;
 #endif
 #if RT_LANES <= 1
@@ -790,7 +790,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         float sampleAux=0;
 #if RT_PROBE == 2
         float3 sampleColor=abs(d);
-#elif RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9
+#elif RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9 || RT_PROBE == 10
         Hit probeHit=intersect(eye.xyz,d,1e-6,1e30,false);
         float3 sampleColor=0;
         if(probeHit.found) {
@@ -802,9 +802,9 @@ void main(uint3 id : SV_DispatchThreadID) {
                 sampleColor=normal;
                 sampleAux=roughness;
             } else {
-                sampleColor=RT_PROBE==9 ? 0 : float3(dot(hitPoint-eye.xyz,forward.xyz),roughness,float(probeMaterial.kind));
+                sampleColor=(RT_PROBE==9 || RT_PROBE==10) ? 0 : float3(dot(hitPoint-eye.xyz,forward.xyz),roughness,float(probeMaterial.kind));
                 sampleAux=1e6;
-                if(RT_PROBE!=9 && probeMaterial.kind==1) {
+                if(RT_PROBE!=9 && RT_PROBE!=10 && probeMaterial.kind==1) {
                     float3 reflected=reflect(d,normal);
                     Hit reflectedHit=intersect(offsetPoint(hitPoint,normal,reflected),reflected,1e-6,1e30,false);
                     if(reflectedHit.found && (RT_PROBE!=8 || reflectedHit.t>2e-5)) sampleAux=reflectedHit.t;
@@ -814,20 +814,39 @@ void main(uint3 id : SV_DispatchThreadID) {
                     float3 scattered=cosineSample(normal,su,sv);
                     Hit scatteredHit=intersect(offsetPoint(hitPoint,normal,scattered),scattered,1e-6,1e30,false);
                     if(scatteredHit.found && scatteredHit.t>2e-5) sampleAux=scatteredHit.t;
-                } else if(RT_PROBE==9 && (probeMaterial.kind==0 || probeMaterial.kind==1)) {
+                } else if((RT_PROBE==9 || RT_PROBE==10) && (probeMaterial.kind==0 || probeMaterial.kind==1)) {
+                    uint bounceRng=hash(pixel ^ hash(control.x));
                     float3 scattered;
                     if(probeMaterial.kind==1) scattered=reflect(d,normal);
                     else {
-                        uint bounceRng=hash(pixel ^ hash(control.x));
                         float su=random(bounceRng),sv=random(bounceRng);
                         scattered=cosineSample(normal,su,sv);
                     }
-                    Hit scatteredHit=intersect(offsetPoint(hitPoint,probeHit.n,scattered),scattered,1e-6,1e30,false);
+                    float3 scatteredOrigin=offsetPoint(hitPoint,probeHit.n,scattered);
+                    Hit scatteredHit=intersect(scatteredOrigin,scattered,1e-6,1e30,false);
                     if(scatteredHit.found && scatteredHit.t>2e-5) {
                         sampleAux=scatteredHit.t;
                         Material nextMaterial=materials[scatteredHit.material];
-                        if(nextMaterial.kind==3 && dot(scatteredHit.n,-scattered)>0)
+                        if(nextMaterial.kind==3 && dot(scatteredHit.n,-scattered)>0) {
                             sampleColor=probeMaterial.color*nextMaterial.color;
+                        } else if(RT_PROBE==10 && (nextMaterial.kind==0 || nextMaterial.kind==1)) {
+                            float3 nextNormal=dot(scatteredHit.n,scattered)<0 ? scatteredHit.n : -scatteredHit.n;
+                            float3 nextDirection;
+                            if(nextMaterial.kind==1) nextDirection=reflect(scattered,nextNormal);
+                            else {
+                                float su=random(bounceRng),sv=random(bounceRng);
+                                nextDirection=cosineSample(nextNormal,su,sv);
+                            }
+                            float3 nextOrigin=offsetPoint(scatteredOrigin+scattered*scatteredHit.t,
+                                                          scatteredHit.n,nextDirection);
+                            Hit terminalHit=intersect(nextOrigin,nextDirection,1e-6,1e30,false);
+                            sampleAux=terminalHit.found && terminalHit.t>2e-5 ? terminalHit.t : 1e6;
+                            if(terminalHit.found && terminalHit.t>2e-5) {
+                                Material terminalMaterial=materials[terminalHit.material];
+                                if(terminalMaterial.kind==3 && dot(terminalHit.n,-nextDirection)>0)
+                                    sampleColor=probeMaterial.color*nextMaterial.color*terminalMaterial.color;
+                            }
+                        }
                     }
                 }
             }
@@ -965,7 +984,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(!adaptive)
 #endif
     storeHistory(pixel,sum/float(pixelSpp));
-#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9
+#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9 || RT_PROBE == 10
     outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),probeAux/float(pixelSpp));
 #elif RT_PROBE == 7
     outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),1);
@@ -1123,7 +1142,7 @@ void wavefrontGenerate(uint3 id : SV_DispatchThreadID) {
     float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
     uint pixel=id.y*dimensions.x+id.x;
 #ifdef RT_WAVEFRONT_COMPACT
-    if(pixel==0) counters[0]=0;
+    if(pixel==0) { counters[0]=0; counters[1]=0; }
 #endif
     WavefrontRay ray;
     ray.originMin=float4(eye.xyz,1e-6);
@@ -1260,10 +1279,17 @@ void wavefrontBounceIntersect(uint3 id : SV_DispatchThreadID) {
 [numthreads(64,1,1)]
 void wavefrontBounceShade(uint3 id : SV_DispatchThreadID) {
     uint queueIndex=id.x;
-    if(queueIndex>=counters[0]) return;
+    uint queueCount=counters[0];
+#ifdef RT_WAVEFRONT_QUEUE_SECOND
+    queueCount=counters[1];
+#endif
+    if(queueIndex>=queueCount) return;
     uint base=queueIndex*7;
 #ifdef RT_WAVEFRONT_TRANSPORT
     base=queueIndex*11;
+#endif
+#ifdef RT_WAVEFRONT_QUEUE_SECOND
+    base=dimensions.x*dimensions.y*11+queueIndex*11;
 #endif
     uint pixel=wavefrontQueue[base];
     float3 origin=float3(asfloat(wavefrontQueue[base+1]),asfloat(wavefrontQueue[base+2]),
@@ -1275,11 +1301,46 @@ void wavefrontBounceShade(uint3 id : SV_DispatchThreadID) {
     float3 contribution=0;
     if(h.found && h.t>2e-5) {
         Material m=materials[h.material];
+#ifdef RT_WAVEFRONT_DEPTH3
+        if(m.kind==0 || m.kind==1) {
+            float3 normal=dot(h.n,-direction)>0 ? h.n : -h.n;
+            float3 scattered;
+            uint rng=wavefrontQueue[base+10];
+            if(m.kind==1) scattered=reflect(direction,normal);
+            else {
+                float su=random(rng),sv=random(rng);
+                scattered=cosineSample(normal,su,sv);
+            }
+            float3 nextRayOrigin=offsetPoint(origin+direction*h.t,h.n,scattered);
+            uint nextIndex;
+            InterlockedAdd(counters[1],1,nextIndex);
+            uint nextBase=dimensions.x*dimensions.y*11+nextIndex*11;
+            wavefrontQueue[nextBase]=pixel;
+            wavefrontQueue[nextBase+1]=asuint(nextRayOrigin.x);
+            wavefrontQueue[nextBase+2]=asuint(nextRayOrigin.y);
+            wavefrontQueue[nextBase+3]=asuint(nextRayOrigin.z);
+            wavefrontQueue[nextBase+4]=asuint(scattered.x);
+            wavefrontQueue[nextBase+5]=asuint(scattered.y);
+            wavefrontQueue[nextBase+6]=asuint(scattered.z);
+            wavefrontQueue[nextBase+7]=asuint(asfloat(wavefrontQueue[base+7])*m.color.x);
+            wavefrontQueue[nextBase+8]=asuint(asfloat(wavefrontQueue[base+8])*m.color.y);
+            wavefrontQueue[nextBase+9]=asuint(asfloat(wavefrontQueue[base+9])*m.color.z);
+            wavefrontQueue[nextBase+10]=rng;
+        } else if(m.kind==3 && dot(h.n,-direction)>0) {
+            contribution=float3(asfloat(wavefrontQueue[base+7]),asfloat(wavefrontQueue[base+8]),
+                                asfloat(wavefrontQueue[base+9]))*m.color;
+        }
+#else
         if(m.kind==3 && dot(h.n,-direction)>0)
             contribution=float3(asfloat(wavefrontQueue[base+7]),asfloat(wavefrontQueue[base+8]),
                                 asfloat(wavefrontQueue[base+9]))*m.color;
+#endif
     }
+#ifdef RT_WAVEFRONT_QUEUE_SECOND
+    outputImage[pixel]=float4(outputImage[pixel].xyz+contribution,h.found && h.t>2e-5 ? h.t : 1e6);
+#else
     outputImage[pixel]=float4(contribution,h.found && h.t>2e-5 ? h.t : 1e6);
+#endif
 #else
     float4 result=outputImage[pixel];
     result.w=h.found && h.t>2e-5 ? h.t : 1e6;
