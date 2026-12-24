@@ -17,11 +17,11 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
-        int workers=1,edgePilot=0;
+        int workers=1,edgePilot=0,tile=0;
         int sahBins=16; bool skipCustom=false;
         int gridFactor=1; bool gridFit=false;
         std::string budgetPath;
@@ -106,6 +106,10 @@ int main(int argc,char** argv) {
 #ifdef RT_REPLAY
                 if(workers!=1) throw std::runtime_error("capture replay requires one worker");
 #endif
+            }
+            else if(a=="--tile" && i+1<argc) {
+                tile=std::stoi(argv[++i]);
+                if(tile!=16 && tile!=32) throw std::runtime_error("expected 16 or 32 tile size");
             }
             else if(a=="--resident" && i+1<argc) {
                 repeats=std::stoi(argv[++i]);
@@ -305,7 +309,12 @@ int main(int argc,char** argv) {
         std::ostringstream timings;
         struct alignas(64) Result { Stats counters; double bound=0; };
         std::vector<Result> results(workers);
-        std::atomic<int> nextRow{0};
+        std::atomic<int> nextTask{0};
+        const int tileWidth=tile?tile:scene.width;
+        const int tileHeight=tile?tile:1;
+        const int tileColumns=(scene.width+tileWidth-1)/tileWidth;
+        const int tileRows=(scene.height+tileHeight-1)/tileHeight;
+        const int tileCount=tileColumns*tileRows;
         std::vector<Vec> preview(edgePilot ? pixels.size() : 0);
         std::vector<unsigned char> varied(edgePilot==21 ? pixels.size() : 0);
         bool pilot=false;
@@ -337,9 +346,15 @@ int main(int argc,char** argv) {
             Hit primaryHits[8];
             Rng saved[8]={Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0)};
 #endif
-            int serialRow=0;
-            auto advance=[&](){return workers==1 ? serialRow++ : nextRow.fetch_add(1,std::memory_order_relaxed);};
-            for(int y=advance();y<scene.height;y=advance()) for(int x=0;x<scene.width;++x) {
+            int serialTask=0;
+            auto advance=[&](){return workers==1 ? serialTask++ : nextTask.fetch_add(1,std::memory_order_relaxed);};
+            for(int task=advance();task<tileCount;task=advance()) {
+              const int x0=(task%tileColumns)*tileWidth;
+              const int x1=std::min(scene.width,x0+tileWidth);
+              const int y0=(task/tileColumns)*tileHeight;
+              const int y1=std::min(scene.height,y0+tileHeight);
+              for(int y=y0;y<y1;++y) {
+               for(int x=x0;x<x1;++x) {
                 size_t index=size_t(y)*scene.width+x;
 #ifdef RT_WITH_EMBREE
                 if(shadowRow) pending.sink=&rowLight[x];
@@ -424,25 +439,27 @@ int main(int argc,char** argv) {
                 }
                 pixels[index]=sum/double(pixelSpp);
                 if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
-#ifdef RT_WITH_EMBREE
-                if(shadowRow && x==scene.width-1) {
-                    pending.flush(scene,stats);
-                    size_t row=index-x;
-                    for(int i=0;i<scene.width;i++) {
-                        int count=budget.empty()?spp:budget[row+i];
-                        pixels[row+i]=pixels[row+i]+rowLight[i]/double(count);
-                        rowLight[i]={};
-                    }
-                }
-#endif
                 maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
+               }
+#ifdef RT_WITH_EMBREE
+               if(shadowRow && !pilot) {
+                   pending.flush(scene,stats);
+                   size_t row=size_t(y)*scene.width;
+                   for(int i=x0;i<x1;i++) {
+                       int count=budget.empty()?spp:budget[row+i];
+                       pixels[row+i]=pixels[row+i]+rowLight[i]/double(count);
+                       rowLight[i]={};
+                   }
+               }
+#endif
+              }
             }
             results[worker]={stats,maxPixelBound};
         };
         FrameWorkers pool(workers,[&](int id){ renderRows(id,opt); });
         double workerSetup=ms(poolStart,clock::now());
         auto runPass=[&]() {
-            nextRow.store(0,std::memory_order_relaxed);
+            nextTask.store(0,std::memory_order_relaxed);
             pool.draw();
             for(const auto& result:results) {
                 stats.accumulate(result.counters);
@@ -555,7 +572,7 @@ int main(int argc,char** argv) {
             <<", \"shadow_row\": "<<shadowRow<<", \"primary_width\": "<<primaryPacket<<", \"shadow_width\": "<<shadowPacket
             <<", \"primary_packets\": "<<stats.cameraPackets<<", \"shadow_packets\": "<<stats.shadowPackets
 #endif
-            <<", \"workers\": "<<workers<<", \"worker_setup_ms\": "<<workerSetup
+            <<", \"workers\": "<<workers<<", \"tile\": "<<tile<<", \"worker_setup_ms\": "<<workerSetup
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
 #endif
