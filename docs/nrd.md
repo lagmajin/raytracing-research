@@ -65,7 +65,7 @@ NRD の公式ガイドでは、Diffuse / specular の分離、normal・roughness
 
 ## 同一 D3D12 device / queue での RELAX 配線プローブ
 
-`tools/nrd_probe.cpp` は NRD v4.18.0 の統合層を使い、アプリ側で作った D3D12 device と direct queue を NRI wrapper に渡し、同じ command list に `RELAX_DIFFUSE_SPECULAR` のdispatchを記録する小さな任意実行体である。幅・高さ64の合成テクスチャをGPU上でクリアして入力にし、NRIがnative resourceを包んでNRDを呼べることを確認する。CMakeターゲットは初期状態で無効で、外部SDKを指定した場合だけ作られる。
+`tools/nrd_probe.cpp` はNRD v4.18.0の統合層を使い、アプリ側で作ったD3D12 device / direct queueとcommand listをNRI wrapperへ渡す任意実行体である。合成64×64入力に加え、`rt_dxr --probe 7` のAOV rawを受け付ける。後者ではビルド時に外部SDKの `Shaders/NRD.hlsli` をincludeして、diffuse/specular radianceとsecondary hit distance、normal/roughnessをNRD frontend形式へpackしてからRELAXへ渡す。SDKコードはリポジトリへ複製しない。CMakeターゲットは初期状態で無効で、外部SDKとDXCを指定した場合だけ作られる。
 
 ```powershell
 cmake -S . -B build-agility `
@@ -76,14 +76,22 @@ cmake -S . -B build-agility `
   -DRT_NRD_LIBRARY="$PWD/out/nrd-v4.18.0/_Bin/Release/NRD.lib" `
   -DRT_NRI_LIBRARY="$PWD/out/nrd-v4.18.0/_Bin/Release/NRI.lib" `
   -DRT_NRI_RUNTIME="$PWD/out/nrd-v4.18.0/_Bin/Release/NRI.dll" `
-  -DRT_SHADERMAKE_LIBRARY="$PWD/out/nrd-build/_deps/shadermake-build/Release/ShaderMakeBlob.lib"
+  -DRT_SHADERMAKE_LIBRARY="$PWD/out/nrd-build/_deps/shadermake-build/Release/ShaderMakeBlob.lib" `
+  -DRT_NRD_DXC_EXECUTABLE="$PWD/build-agility/deps/dxc/build/native/bin/x64/dxc.exe"
 cmake --build build-agility --target rt_nrd_probe -j 8
 ./build-agility/rt_nrd_probe.exe
 ```
 
-RTX 4070 Tiで実行し、`nrd_probe=ok denoiser=RELAX_DIFFUSE_SPECULAR size=64x64 synthetic=1 same_device=1 same_queue=1 quality_claim=0` を確認した。ここで測ったのはdevice/queue wrapper、typed resource、NRD API、dispatch記録とGPU完了待ちまでである。入力は一様クリア値で、normal/roughnessもNRD frontendのpack関数で生成していない。出力を参照画像や未処理入力と比較していないため、AOV規約適合、画質、収束、性能、既存レンダラーへの統合を示す結果ではない。SDKのソース・バイナリはローカル `out/` に置き、リポジトリには加えない。
+RTX 4070 Tiで合成入力を実行し、`output_finite=32768 output_nonzero=12288` を確認した（2出力×64²×RGBAの全half値が有限、非ゼロは12288値）。続いて `rt_dxr --probe 7` が書く4面float32 rawを読み込み、NRD pack shaderとRELAXを同じdevice/queueで実行。こちらは `output_finite=32768 output_nonzero=18460` だった。出力テクスチャをGPUからreadbackし、値が有限で、全ゼロでないことまで確認している。
 
-この結果で「同じD3D12 device / queueを保ったままNRI経由でRELAX dispatchへ進める」ことは確認できた。次は `--probe 7` のraw面をNRD frontendの符号化規約でtyped textureへ変換し、静止系列を入力にする。既存probe 7は一次材質分類による診断近似なので、そこで得た画質をNRDの正式なローブ分離比較とはみなさない。
+```powershell
+build-agility/rt_dxr.exe scenes/specular.rt out/nrd/probe7-relax.pfm 4 42000 5 --camera-strata --no-stats --resident 9 --probe 7
+build-agility/rt_nrd_probe.exe --aov out/nrd/probe7-relax.pfm.aov.raw 64
+```
+
+これは1フレームの配線・format・有限値確認であり、画質や速度の比較ではない。probe 7の材質分類は混合BRDFの厳密なローブ分離ではなく、motionは0、CommonSettingsの投影行列も比較用に整合させていない。履歴はRESTARTで捨てているため、時間収束・再投影・残像は評価していない。`output_nonzero` はdispatch結果の生存確認に限り、出力が参照へ近いことを意味しない。SDKソース・バイナリはローカル `out/` に置き、リポジトリには加えない。
+
+実信号をtyped textureへ変換してRELAXへ渡す経路はできた。次はmotion / matricesを揃えた複数フレームで履歴を使い、Mitsuba参照を含む同条件評価へ進む。既存probe 7の診断分類を使った段階の結果は、NRDの正式なローブ分離比較とはみなさない。
 
 ## 比較の進め方
 

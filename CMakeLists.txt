@@ -45,8 +45,9 @@ if(WIN32)
   set(RT_NRI_LIBRARY "" CACHE FILEPATH "External NRI import library")
   set(RT_NRI_RUNTIME "" CACHE FILEPATH "External NRI runtime DLL")
   set(RT_SHADERMAKE_LIBRARY "" CACHE FILEPATH "External ShaderMakeBlob static library required by the NRD archive")
+  set(RT_NRD_DXC_EXECUTABLE "" CACHE FILEPATH "External DXC executable used to compile the NRD frontend pack shader")
   if(RT_ENABLE_NRD_PROBE)
-    foreach(required RT_NRD_ROOT RT_NRI_ROOT RT_NRD_LIBRARY RT_NRI_LIBRARY RT_NRI_RUNTIME RT_SHADERMAKE_LIBRARY)
+    foreach(required RT_NRD_ROOT RT_NRI_ROOT RT_NRD_LIBRARY RT_NRI_LIBRARY RT_NRI_RUNTIME RT_SHADERMAKE_LIBRARY RT_NRD_DXC_EXECUTABLE)
       if("${${required}}" STREQUAL "")
         message(FATAL_ERROR "Set ${required} for the optional NRD integration probe")
       endif()
@@ -56,6 +57,17 @@ if(WIN32)
       "${RT_NRD_ROOT}/Include" "${RT_NRD_ROOT}/Integration"
       "${RT_NRI_ROOT}/Include")
     target_link_libraries(rt_nrd_probe PRIVATE d3d12 dxgi dxguid "${RT_NRD_LIBRARY}" "${RT_NRI_LIBRARY}" "${RT_SHADERMAKE_LIBRARY}")
+    set(RT_NRD_PACK_SHADER "${CMAKE_CURRENT_BINARY_DIR}/nrd_pack.dxil")
+    add_custom_command(OUTPUT "${RT_NRD_PACK_SHADER}"
+      COMMAND "${RT_NRD_DXC_EXECUTABLE}" -T cs_6_6 -E main
+        -I "${RT_NRD_ROOT}/Shaders" -Fo "${RT_NRD_PACK_SHADER}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nrd_pack.hlsl"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nrd_pack.hlsl"
+        "${RT_NRD_ROOT}/Shaders/NRD.hlsli" "${RT_NRD_ROOT}/Shaders/NRDConfig.hlsli"
+      VERBATIM)
+    add_custom_target(rt_nrd_pack_shader DEPENDS "${RT_NRD_PACK_SHADER}")
+    add_dependencies(rt_nrd_probe rt_nrd_pack_shader)
+    target_compile_definitions(rt_nrd_probe PRIVATE RT_NRD_PACK_SHADER_PATH="${RT_NRD_PACK_SHADER}")
     add_custom_command(TARGET rt_nrd_probe POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RT_NRI_RUNTIME}" "$<TARGET_FILE_DIR:rt_nrd_probe>/NRI.dll"
       VERBATIM)

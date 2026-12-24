@@ -519,7 +519,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     PathGuide diffuseGuide, specularGuide;
     diffuseGuide.diffuseHitDistance=1e6; specularGuide.specularHitDistance=1e6;
     bool haveDiffuseGuide=false, haveSpecularGuide=false;
-    PathGuide firstGuide; bool haveGuide=false;
+    PathGuide firstGuide=(PathGuide)0; firstGuide.kind=0xffffffffu; bool haveGuide=false;
 #endif
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
     uint shadowRng=hash(rng^0xa0761d64u);
