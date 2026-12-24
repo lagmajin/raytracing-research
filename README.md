@@ -124,6 +124,8 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 
 [視野別の走査、CLAS 自動整列、分散 PTLAS と GGX 白色炉](docs/adaptive-followup.md)
 
+[DXR 1.2 Opacity Micromap の初期 API プローブ](docs/omm-probe.md)
+
 [GGX の一般粗さ、多重散乱補償、ランク4積分近似と適応精度](docs/rough.md)
 
 [GGX の可視法線、補償との混合、粗さによる選択の3実験](docs/proposals.md)

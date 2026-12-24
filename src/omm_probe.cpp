@@ -1,0 +1,345 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <d3d12.h>
+#include <dxcapi.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+
+extern "C" {
+__declspec(dllexport) extern const UINT D3D12SDKVersion = D3D12_PREVIEW_SDK_VERSION;
+__declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\";
+}
+
+static void check(HRESULT hr, const char* what) {
+    if (FAILED(hr)) throw std::runtime_error(what);
+}
+
+static ComPtr<ID3D12Resource> buffer(ID3D12Device* device, uint64_t bytes,
+                                     D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES state,
+                                     D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE) {
+    D3D12_HEAP_PROPERTIES hp{};
+    hp.Type = heap;
+    hp.CreationNodeMask = hp.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = bytes;
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    desc.Flags = flags;
+    ComPtr<ID3D12Resource> out;
+    check(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &desc, state,
+        nullptr, IID_PPV_ARGS(&out)), "CreateCommittedResource");
+    return out;
+}
+
+static void upload(ID3D12Resource* resource, const void* data, size_t size) {
+    void* mapped = nullptr;
+    D3D12_RANGE range{0, 0};
+    check(resource->Map(0, &range, &mapped), "Map upload buffer");
+    memcpy(mapped, data, size);
+    resource->Unmap(0, nullptr);
+}
+
+static ComPtr<IDxcBlob> loadShader() {
+    ComPtr<IDxcUtils> utils;
+    check(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils)), "Create DXC utils");
+    ComPtr<IDxcBlobEncoding> binary;
+    const std::wstring shaderPath = [] {
+        std::string path = RT_OMM_SHADER_PATH;
+        return std::wstring(path.begin(), path.end());
+    }();
+    std::ifstream file(shaderPath, std::ios::binary | std::ios::ate);
+    if (!file) throw std::runtime_error("Cannot open compiled OMM shader");
+    const auto size = file.tellg();
+    if (size <= 0) throw std::runtime_error("Compiled OMM shader is empty");
+    std::vector<char> bytes(static_cast<size_t>(size));
+    file.seekg(0);
+    file.read(bytes.data(), size);
+    if (!file) throw std::runtime_error("Cannot read compiled OMM shader");
+    check(utils->CreateBlob(bytes.data(), static_cast<UINT32>(bytes.size()), DXC_CP_ACP, &binary), "Create OMM shader blob");
+    ComPtr<IDxcBlob> result;
+    check(binary.As(&result), "Query OMM shader blob");
+    return result;
+}
+
+int main() {
+    try {
+        ComPtr<IDXGIFactory6> factory;
+        check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
+        ComPtr<ID3D12Device5> device;
+        D3D12_FEATURE_DATA_D3D12_OPTIONS5 options{};
+        for (UINT i = 0;; ++i) {
+            ComPtr<IDXGIAdapter1> adapter;
+            HRESULT hr = factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                                                              IID_PPV_ARGS(&adapter));
+            if (hr == DXGI_ERROR_NOT_FOUND) break;
+            check(hr, "EnumAdapterByGpuPreference");
+            DXGI_ADAPTER_DESC1 desc{};
+            adapter->GetDesc1(&desc);
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+            ComPtr<ID3D12Device> base;
+            hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_1, IID_PPV_ARGS(&base));
+            if (FAILED(hr)) continue;
+            check(base.As(&device), "Query ID3D12Device5");
+            check(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options, sizeof(options)),
+                  "Check raytracing tier");
+            break;
+        }
+        if (!device) throw std::runtime_error("No hardware D3D12 device");
+        if (options.RaytracingTier < D3D12_RAYTRACING_TIER_1_2) {
+            std::cout << "omm_supported=0 reason=DXR_tier_below_1.2\n";
+            return 0;
+        }
+
+        ComPtr<ID3D12Device8> device8;
+        check(device.As(&device8), "Query ID3D12Device8");
+        ComPtr<ID3D12GraphicsCommandList4> list;
+        // Device creation details below use a direct queue and allocator.
+        ComPtr<ID3D12CommandQueue> queue;
+        D3D12_COMMAND_QUEUE_DESC queueDesc{};
+        queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        check(device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue)), "CreateCommandQueue");
+        ComPtr<ID3D12CommandAllocator> allocator;
+        check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)),
+              "CreateCommandAllocator");
+        check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
+                                        IID_PPV_ARGS(&list)), "CreateCommandList");
+
+        auto shader = loadShader();
+        D3D12_DESCRIPTOR_RANGE range{};
+        range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        range.NumDescriptors = 1;
+        range.BaseShaderRegister = 0;
+        range.RegisterSpace = 0;
+        range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        D3D12_ROOT_PARAMETER parameters[2]{};
+        parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        parameters[0].DescriptorTable.NumDescriptorRanges = 1;
+        parameters[0].DescriptorTable.pDescriptorRanges = &range;
+        parameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+        parameters[1].Descriptor.ShaderRegister = 0;
+        parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        D3D12_ROOT_SIGNATURE_DESC rootDesc{};
+        rootDesc.NumParameters = 2;
+        rootDesc.pParameters = parameters;
+        rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+        ComPtr<ID3DBlob> rootBytes, rootErrors;
+        check(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &rootBytes, &rootErrors),
+              "Serialize probe root signature");
+        ComPtr<ID3D12RootSignature> root;
+        check(device->CreateRootSignature(0, rootBytes->GetBufferPointer(), rootBytes->GetBufferSize(),
+                                          IID_PPV_ARGS(&root)), "Create probe root signature");
+        D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc{};
+        psoDesc.pRootSignature = root.Get();
+        psoDesc.CS = {shader->GetBufferPointer(), shader->GetBufferSize()};
+        ComPtr<ID3D12PipelineState> pso;
+        check(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&pso)), "Create probe PSO");
+        D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
+        heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        heapDesc.NumDescriptors = 2;
+        heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        ComPtr<ID3D12DescriptorHeap> heap;
+        check(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&heap)), "Create probe descriptor heap");
+
+        // Level 1 has four microtriangles. OC1_2_STATE uses one bit per microtriangle.
+        // The encoding order is the standard OC1 curve order; the initial probe uses
+        // a deliberately uniform map to validate array construction and BLAS linkage.
+        constexpr uint8_t opaqueLevel1 = 0x05;
+        D3D12_RAYTRACING_OPACITY_MICROMAP_DESC ommDesc{};
+        ommDesc.ByteOffset = 0;
+        ommDesc.SubdivisionLevel = 1;
+        ommDesc.Format = D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
+        D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY histogram{};
+        histogram.Count = 1;
+        histogram.SubdivisionLevel = 1;
+        histogram.Format = D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
+        auto raw = buffer(device.Get(), 128, D3D12_HEAP_TYPE_UPLOAD,
+                          D3D12_RESOURCE_STATE_GENERIC_READ);
+        upload(raw.Get(), &opaqueLevel1, sizeof(opaqueLevel1));
+        auto descs = buffer(device.Get(), sizeof(ommDesc), D3D12_HEAP_TYPE_UPLOAD,
+                            D3D12_RESOURCE_STATE_GENERIC_READ);
+        upload(descs.Get(), &ommDesc, sizeof(ommDesc));
+
+        D3D12_RAYTRACING_OPACITY_MICROMAP_ARRAY_DESC arrayDesc{};
+        arrayDesc.NumOmmHistogramEntries = 1;
+        arrayDesc.pOmmHistogram = &histogram;
+        arrayDesc.InputBuffer = raw->GetGPUVirtualAddress();
+        arrayDesc.PerOmmDescs.StartAddress = descs->GetGPUVirtualAddress();
+        arrayDesc.PerOmmDescs.StrideInBytes = sizeof(ommDesc);
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS arrayInputs{};
+        arrayInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_ARRAY;
+        arrayInputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+        arrayInputs.NumDescs = 1;
+        arrayInputs.pOpacityMicromapArrayDesc = &arrayDesc;
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC arrayBuild{};
+        arrayBuild.Inputs = arrayInputs;
+        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO arraySizes{};
+        device->GetRaytracingAccelerationStructurePrebuildInfo(&arrayInputs, &arraySizes);
+        if (!arraySizes.ResultDataMaxSizeInBytes) throw std::runtime_error("Invalid OMM array prebuild size");
+        auto ommArray = buffer(device.Get(), arraySizes.ResultDataMaxSizeInBytes,
+            D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto arrayScratch = buffer(device.Get(), arraySizes.ScratchDataSizeInBytes,
+            D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        arrayBuild.DestAccelerationStructureData = ommArray->GetGPUVirtualAddress();
+        arrayBuild.ScratchAccelerationStructureData = arrayScratch->GetGPUVirtualAddress();
+        list->BuildRaytracingAccelerationStructure(&arrayBuild, 0, nullptr);
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        barrier.UAV.pResource = ommArray.Get();
+        list->ResourceBarrier(1, &barrier);
+
+        const std::array<float, 9> vertices = {-1.f,-1.f,0.f, 1.f,-1.f,0.f, 0.f,1.f,0.f};
+        auto vertexBuffer = buffer(device.Get(), sizeof(vertices), D3D12_HEAP_TYPE_UPLOAD,
+                                   D3D12_RESOURCE_STATE_GENERIC_READ);
+        upload(vertexBuffer.Get(), vertices.data(), sizeof(vertices));
+        D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC triangles{};
+        triangles.VertexBuffer.StartAddress = vertexBuffer->GetGPUVirtualAddress();
+        triangles.VertexBuffer.StrideInBytes = sizeof(float) * 3;
+        triangles.VertexCount = 3;
+        triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
+        triangles.IndexFormat = DXGI_FORMAT_UNKNOWN;
+        triangles.Transform3x4 = 0;
+        D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC linkage{};
+        linkage.OpacityMicromapIndexFormat = DXGI_FORMAT_UNKNOWN;
+        linkage.OpacityMicromapArray = ommArray->GetGPUVirtualAddress();
+        D3D12_RAYTRACING_GEOMETRY_DESC geometry{};
+        geometry.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_OMM_TRIANGLES;
+        geometry.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
+        geometry.OmmTriangles.pTriangles = &triangles;
+        geometry.OmmTriangles.pOmmLinkage = &linkage;
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS blasInputs{};
+        blasInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+        blasInputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+        blasInputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+        blasInputs.NumDescs = 1;
+        blasInputs.pGeometryDescs = &geometry;
+        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO blasSizes{};
+        device->GetRaytracingAccelerationStructurePrebuildInfo(&blasInputs, &blasSizes);
+        if (!blasSizes.ResultDataMaxSizeInBytes) throw std::runtime_error("Invalid BLAS prebuild size");
+        auto blas = buffer(device.Get(), blasSizes.ResultDataMaxSizeInBytes,
+            D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto blasScratch = buffer(device.Get(), blasSizes.ScratchDataSizeInBytes,
+            D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC blasBuild{};
+        blasBuild.Inputs = blasInputs;
+        blasBuild.DestAccelerationStructureData = blas->GetGPUVirtualAddress();
+        blasBuild.ScratchAccelerationStructureData = blasScratch->GetGPUVirtualAddress();
+        list->BuildRaytracingAccelerationStructure(&blasBuild, 0, nullptr);
+        barrier.UAV.pResource = blas.Get();
+        list->ResourceBarrier(1, &barrier);
+
+        auto tlasInput = buffer(device.Get(), sizeof(D3D12_RAYTRACING_INSTANCE_DESC),
+                                D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        D3D12_RAYTRACING_INSTANCE_DESC instance{};
+        instance.Transform[0][0] = instance.Transform[1][1] = instance.Transform[2][2] = 1.f;
+        instance.InstanceMask = 0xff;
+        instance.AccelerationStructure = blas->GetGPUVirtualAddress();
+        upload(tlasInput.Get(), &instance, sizeof(instance));
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS tlasInputs{};
+        tlasInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+        tlasInputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+        tlasInputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+        tlasInputs.NumDescs = 1;
+        tlasInputs.InstanceDescs = tlasInput->GetGPUVirtualAddress();
+        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO tlasSizes{};
+        device->GetRaytracingAccelerationStructurePrebuildInfo(&tlasInputs, &tlasSizes);
+        auto tlas = buffer(device.Get(), tlasSizes.ResultDataMaxSizeInBytes,
+            D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,
+            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto tlasScratch = buffer(device.Get(), tlasSizes.ScratchDataSizeInBytes,
+            D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC tlasBuild{};
+        tlasBuild.Inputs = tlasInputs;
+        tlasBuild.DestAccelerationStructureData = tlas->GetGPUVirtualAddress();
+        tlasBuild.ScratchAccelerationStructureData = tlasScratch->GetGPUVirtualAddress();
+        list->BuildRaytracingAccelerationStructure(&tlasBuild, 0, nullptr);
+        barrier.UAV.pResource = tlas.Get();
+        list->ResourceBarrier(1, &barrier);
+
+        auto resultBuffer = buffer(device.Get(), sizeof(uint32_t) * 8, D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto readback = buffer(device.Get(), sizeof(uint32_t) * 8, D3D12_HEAP_TYPE_READBACK,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.ViewDimension = D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE;
+        srv.RaytracingAccelerationStructure.Location = tlas->GetGPUVirtualAddress();
+        auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
+        device->CreateShaderResourceView(nullptr, &srv, cpu);
+        cpu.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
+        uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+        uav.Format = DXGI_FORMAT_UNKNOWN;
+        uav.Buffer.NumElements = 8;
+        uav.Buffer.StructureByteStride = sizeof(uint32_t);
+        device->CreateUnorderedAccessView(resultBuffer.Get(), nullptr, &uav, cpu);
+        list->SetPipelineState(pso.Get());
+        list->SetComputeRootSignature(root.Get());
+        ID3D12DescriptorHeap* heaps[] = {heap.Get()};
+        list->SetDescriptorHeaps(1, heaps);
+        list->SetComputeRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
+        list->SetComputeRootUnorderedAccessView(1, resultBuffer->GetGPUVirtualAddress());
+        list->Dispatch(1, 1, 1);
+        barrier.UAV.pResource = resultBuffer.Get();
+        list->ResourceBarrier(1, &barrier);
+        D3D12_RESOURCE_BARRIER toCopy{};
+        toCopy.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        toCopy.Transition.pResource = resultBuffer.Get();
+        toCopy.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        toCopy.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        toCopy.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        list->ResourceBarrier(1, &toCopy);
+        list->CopyResource(readback.Get(), resultBuffer.Get());
+        check(list->Close(), "Close command list");
+        ID3D12CommandList* lists[] = {list.Get()};
+        queue->ExecuteCommandLists(1, lists);
+        ComPtr<ID3D12Fence> fence;
+        check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "CreateFence");
+        check(queue->Signal(fence.Get(), 1), "Signal fence");
+        HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!event) throw std::runtime_error("CreateEvent");
+        if (fence->GetCompletedValue() < 1) {
+            check(fence->SetEventOnCompletion(1, event), "SetEventOnCompletion");
+            WaitForSingleObject(event, INFINITE);
+        }
+        CloseHandle(event);
+        const uint32_t expected[8] = {1, 1, 0, 1, 1, 0, 0, 0};
+        void* mapped = nullptr;
+        D3D12_RANGE readRange{0, sizeof(expected)};
+        check(readback->Map(0, &readRange, &mapped), "Map ray results");
+        const auto* actual = static_cast<const uint32_t*>(mapped);
+        bool passed = memcmp(mapped, expected, sizeof(expected)) == 0;
+        if (!passed) {
+            std::cerr << "ray_hits=";
+            for (size_t i = 0; i < 8; ++i) std::cerr << actual[i] << (i == 7 ? '\n' : ',');
+        }
+        D3D12_RANGE written{0, 0};
+        readback->Unmap(0, &written);
+        if (!passed) throw std::runtime_error("OMM ray results differ from expected mask");
+        std::cout << "omm_supported=1 array_bytes=" << arraySizes.ResultDataMaxSizeInBytes
+                  << " blas_bytes=" << blasSizes.ResultDataMaxSizeInBytes
+                  << " subdivision=1 states=2 pattern=alternating rays=8 hits=4 misses=4 verify=ok\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "OMM probe failed: " << e.what() << "\n";
+        return 1;
+    }
+}
