@@ -143,6 +143,19 @@ if(WIN32)
       add_custom_command(OUTPUT "${RIS_SHADER}.nostats"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_RIS=1 -D RT_NO_STATS=1 -Fo "${RIS_SHADER}.nostats" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      set(SPATIAL_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.spatial")
+      foreach(entry main spatialMain)
+        if(entry STREQUAL "main")
+          set(suffix nostats)
+        else()
+          set(suffix merge)
+        endif()
+        add_custom_command(OUTPUT "${SPATIAL_SHADER}.${suffix}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E ${entry} -O3 -D RT_RIS=1 -D RT_RIS_SPATIAL=1 -D RT_NO_STATS=1
+            -Fo "${SPATIAL_SHADER}.${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        list(APPEND formula_variants "${SPATIAL_SHADER}.${suffix}")
+      endforeach()
       add_custom_command(OUTPUT "${NOSTATS_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -Fo "${NOSTATS_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)

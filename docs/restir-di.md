@@ -88,6 +88,32 @@ cmake --build build-agility --target rt_dxr -j 8
 
 生データは [Cornell](measurements/restir-gpu-cornell.json)、[36灯](measurements/restir-gpu-many.json)。
 
+## DXR の一回の空間合流
+
+`--spatial-ris M` は 1 spp、通常 inline surface、静的統計無効モードで動く。第1パスは通常の RIS 描画を行い、一次拡散面の位置、法線、材質、代表光源点、重み和、選択target、可視性込みの局所寄与を記録する。第2パスは右隣、使えなければ左隣を検査する。同一材質、法線内積 > 0.9、位置距離 < 0.5 を条件とする。合流時に現在点でtargetを再評価し、選択結果を元の点で評価して支持候補数を正規化に使う。局所代表を選んだ場合は既存の影判定を使い、隣接代表を選んだ場合は現在点から影を追跡する。一次面以外の経路は局所RISのままとする。
+
+記録は96 bytes/画素、64×64で393,216 bytes。第1パスにも局所影レイがあるため、この実装は影レイ数を常に1本に抑える設計ではない。履歴再利用、動的光源、複数近傍、粗面での空間合流は未実装。幅1画素で近傍がない場面は局所RISと画像の全バイトが一致した。
+
+RTX 4070 Ti、64×64、1 spp、深度4、24 seed、M=8、2048 sppの独立参照2枚。GPU時間は常駐7回の中央値をseed間で集計した。MSEは参照との誤差積。2パス合計と合流単独のtimestampを記録した。
+
+| シーン | 方式 | GPU ms | 合流 ms | MSE |
+|---|---|---:|---:|---:|
+| Cornell | NEE | 0.02355 | 0 | 0.32656 |
+| Cornell | 局所RIS | 0.03379 | 0 | 0.32391 |
+| Cornell | 空間RIS | 0.04506 | 0.00512 | 0.32377 |
+| 36灯 | NEE | 0.02560 | 0 | 1.00470 |
+| 36灯 | 局所RIS | 0.03686 | 0 | 0.89212 |
+| 36灯 | 空間RIS | 0.04813 | 0.00512 | 0.88596 |
+
+空間RISの固定sppでのMSE改善は局所RISに対して小さく、追加パスの費用がある。画素間相関と参照ノイズがあり、この結果から不偏性や等時間優位を断定しない。生データにはseedごとの値、同期・読戻し込み時間、分散補正した平均差の二乗推定も含む。有限標本では後者は負にもなる。
+
+```powershell
+build-agility/rt_dxr.exe scenes/cornell.rt out/spatial.pfm 1 123 4 --no-stats --static-no-stats --spatial-ris 8
+.venv/Scripts/python.exe tools/bench_spatial_ris_gpu.py --scene scenes/cornell.rt --seeds 24
+```
+
+[Cornell 生データ](measurements/restir-spatial-cornell.json)・[36灯生データ](measurements/restir-spatial-many.json)。
+
 ## 二フレームの時間再利用
 
 `--temporal [camera_shift]` は前カメラを右方向へ指定距離だけ移し、8×8の履歴点を生成する。現在の受光点を前カメラへ投影し、画面内、再投影位置での交差位置と primitive の一致、近傍履歴点の primitive 一致・法線内積 > 0.9・位置距離 < 0.6 を検査する。再投影位置の検査には追加の交差レイを使う。履歴代表を現在点で再評価し、空間合流と同じ支持領域の正規化を適用する。可視性は現在点から再追跡する。履歴不一致では局所RISへ戻す。

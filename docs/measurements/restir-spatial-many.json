@@ -1,0 +1,753 @@
+{
+  "scene": "scenes/many_lights.rt",
+  "seeds": 24,
+  "candidates": 8,
+  "reference_spp": 2048,
+  "resident": 7,
+  "reference_noise_mse": 0.00027196355356243207,
+  "summary": {
+    "nee": {
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1399,
+      "merge_ms": 0.0,
+      "mse_cross": 1.0046956649411627,
+      "mean_bias_squared_estimate": -0.0025047566522572473
+    },
+    "local": {
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1608,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8921217646171345,
+      "mean_bias_squared_estimate": -0.0023692312784166433
+    },
+    "spatial": {
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.17835,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.8859591248461544,
+      "mean_bias_squared_estimate": -0.0024146555202372373
+    }
+  },
+  "rows": [
+    {
+      "seed": 201,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1609,
+      "merge_ms": 0.0,
+      "mse_cross": 1.3444013004547972,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 201,
+      "mode": "local",
+      "gpu_ms": 0.03584,
+      "wall_ms": 0.1289,
+      "merge_ms": 0.0,
+      "mse_cross": 1.2474641390615482,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 201,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.1944,
+      "merge_ms": 0.00512,
+      "mse_cross": 1.2408585854539254,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 202,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.1874,
+      "merge_ms": 0.006144,
+      "mse_cross": 0.8531954955819353,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 202,
+      "mode": "local",
+      "gpu_ms": 0.03584,
+      "wall_ms": 0.1864,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8594314223098535,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 202,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1508,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9688227962992392,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 203,
+      "mode": "nee",
+      "gpu_ms": 0.026624,
+      "wall_ms": 0.11,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9159344672308861,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 203,
+      "mode": "local",
+      "gpu_ms": 0.03584,
+      "wall_ms": 0.1612,
+      "merge_ms": 0.0,
+      "mse_cross": 0.7909375020167224,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 203,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.18,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.785447739182278,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 204,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.1421,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.8767075781734124,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 204,
+      "mode": "local",
+      "gpu_ms": 0.03584,
+      "wall_ms": 0.1627,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8828214161179976,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 204,
+      "mode": "nee",
+      "gpu_ms": 0.026624,
+      "wall_ms": 0.1367,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9959626308964343,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 205,
+      "mode": "nee",
+      "gpu_ms": 0.026624,
+      "wall_ms": 0.1405,
+      "merge_ms": 0.0,
+      "mse_cross": 1.0816695757159416,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 205,
+      "mode": "local",
+      "gpu_ms": 0.037888,
+      "wall_ms": 0.1808,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9737467120764198,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 205,
+      "mode": "spatial",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.1767,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.9680635985719551,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 206,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.2172,
+      "merge_ms": 0.006144,
+      "mse_cross": 0.7767217963418767,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 206,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1836,
+      "merge_ms": 0.0,
+      "mse_cross": 0.7829434358291333,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 206,
+      "mode": "nee",
+      "gpu_ms": 0.024576,
+      "wall_ms": 0.3831,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8729283211137916,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 207,
+      "mode": "nee",
+      "gpu_ms": 0.026624,
+      "wall_ms": 0.1573,
+      "merge_ms": 0.0,
+      "mse_cross": 1.0959602406142646,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 207,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1598,
+      "merge_ms": 0.0,
+      "mse_cross": 1.006897244622129,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 207,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.1664,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.9997339680024763,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 208,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.18,
+      "merge_ms": 0.006144,
+      "mse_cross": 1.0516913123905207,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 208,
+      "mode": "local",
+      "gpu_ms": 0.03584,
+      "wall_ms": 0.1719,
+      "merge_ms": 0.0,
+      "mse_cross": 1.0582484127650593,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 208,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1422,
+      "merge_ms": 0.0,
+      "mse_cross": 1.1589003710664192,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 209,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1354,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9834987458364234,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 209,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1604,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8794878812388651,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 209,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.2766,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.8729401311058206,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 210,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.1641,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.9904318556153217,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 210,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1448,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9962398549558465,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 210,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1555,
+      "merge_ms": 0.0,
+      "mse_cross": 1.104917848999005,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 211,
+      "mode": "nee",
+      "gpu_ms": 0.026624,
+      "wall_ms": 0.1385,
+      "merge_ms": 0.0,
+      "mse_cross": 1.1481614417896477,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 211,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1505,
+      "merge_ms": 0.0,
+      "mse_cross": 1.0334184884750515,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 211,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.1668,
+      "merge_ms": 0.00512,
+      "mse_cross": 1.0280700382851031,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 212,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.1501,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.8824133518783052,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 212,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1378,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8874031298644581,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 212,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1332,
+      "merge_ms": 0.0,
+      "mse_cross": 1.0214438915757158,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 213,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.139,
+      "merge_ms": 0.0,
+      "mse_cross": 1.0032867486272927,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 213,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.2963,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8884512246624711,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 213,
+      "mode": "spatial",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.1409,
+      "merge_ms": 0.006144,
+      "mse_cross": 0.8819317172971823,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 214,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.1882,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.7867385162772408,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 214,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1239,
+      "merge_ms": 0.0,
+      "mse_cross": 0.792841975939543,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 214,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1397,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9255134982313041,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 215,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1759,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9461748854697382,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 215,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1652,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8373406987312291,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 215,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.1749,
+      "merge_ms": 0.006144,
+      "mse_cross": 0.8319202519931238,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 216,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.1579,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.859745443905166,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 216,
+      "mode": "local",
+      "gpu_ms": 0.03584,
+      "wall_ms": 0.1654,
+      "merge_ms": 0.0,
+      "mse_cross": 0.865467143668809,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 216,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1411,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9927084501791786,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 217,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1349,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8434897284535761,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 217,
+      "mode": "local",
+      "gpu_ms": 0.03584,
+      "wall_ms": 0.1723,
+      "merge_ms": 0.0,
+      "mse_cross": 0.726880487394879,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 217,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.212,
+      "merge_ms": 0.006144,
+      "mse_cross": 0.7199254204736033,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 218,
+      "mode": "spatial",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.1644,
+      "merge_ms": 0.006144,
+      "mse_cross": 0.9398192994601207,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 218,
+      "mode": "local",
+      "gpu_ms": 0.037888,
+      "wall_ms": 0.1113,
+      "merge_ms": 0.0,
+      "mse_cross": 0.946894593561974,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 218,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.144,
+      "merge_ms": 0.0,
+      "mse_cross": 1.0689376492910407,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 219,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1473,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9558175812803299,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 219,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1594,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8268888534762832,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 219,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.1835,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.8212070562002949,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 220,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.1702,
+      "merge_ms": 0.006144,
+      "mse_cross": 0.7389047078342119,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 220,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1679,
+      "merge_ms": 0.0,
+      "mse_cross": 0.7452899360198924,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 220,
+      "mode": "nee",
+      "gpu_ms": 0.026624,
+      "wall_ms": 0.1296,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8507412216972883,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 221,
+      "mode": "nee",
+      "gpu_ms": 0.026624,
+      "wall_ms": 0.1306,
+      "merge_ms": 0.0,
+      "mse_cross": 1.1300782065404518,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 221,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1353,
+      "merge_ms": 0.0,
+      "mse_cross": 1.008858410263985,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 221,
+      "mode": "spatial",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.1993,
+      "merge_ms": 0.00512,
+      "mse_cross": 1.0021723819650368,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 222,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.1341,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.7870208257230403,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 222,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1186,
+      "merge_ms": 0.0,
+      "mse_cross": 0.7934580994159893,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 222,
+      "mode": "nee",
+      "gpu_ms": 0.026624,
+      "wall_ms": 0.1121,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8997494795383187,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 223,
+      "mode": "nee",
+      "gpu_ms": 0.0256,
+      "wall_ms": 0.1401,
+      "merge_ms": 0.0,
+      "mse_cross": 0.9834318345760344,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 223,
+      "mode": "local",
+      "gpu_ms": 0.03584,
+      "wall_ms": 0.1539,
+      "merge_ms": 0.0,
+      "mse_cross": 0.8595562164985866,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 223,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.2227,
+      "merge_ms": 0.006144,
+      "mse_cross": 0.8533339232088704,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 224,
+      "mode": "spatial",
+      "gpu_ms": 0.047104,
+      "wall_ms": 0.1902,
+      "merge_ms": 0.00512,
+      "mse_cross": 0.714024001386884,
+      "record_bytes": 393216,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 224,
+      "mode": "local",
+      "gpu_ms": 0.036864,
+      "wall_ms": 0.1658,
+      "merge_ms": 0.0,
+      "mse_cross": 0.7199550718445047,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    },
+    {
+      "seed": 224,
+      "mode": "nee",
+      "gpu_ms": 0.024576,
+      "wall_ms": 0.1195,
+      "merge_ms": 0.0,
+      "mse_cross": 0.820165043110789,
+      "record_bytes": 0,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti"
+    }
+  ]
+}

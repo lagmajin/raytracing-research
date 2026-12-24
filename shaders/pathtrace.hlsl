@@ -12,6 +12,17 @@ StructuredBuffer<Sphere> spheres : register(t3);
 StructuredBuffer<uint> lights : register(t4);
 RWStructuredBuffer<float4> outputImage : register(u0);
 RWStructuredBuffer<uint> counters : register(u1);
+#ifdef RT_RIS_SPATIAL
+struct SpatialRecord {
+    float4 pointValid;
+    float4 normalTarget;
+    float4 albedoSum;
+    float4 samplePoint;
+    uint4 ids;
+    float4 direct;
+};
+RWStructuredBuffer<SpatialRecord> spatialRecords : register(u2);
+#endif
 cbuffer Params : register(b0) {
     float4 eye;
     float4 forward;
@@ -238,7 +249,7 @@ bool clearSegment(float3 a,float3 b,float distance) {
            lights[k+129*l.y+h.x]+lights[k+129*h.y+l.x];
 }
 
-float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp
+float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex
 #if RT_PROBE == 7
              ,out PathGuide guide
 #endif
@@ -309,6 +320,16 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         // GGX, separable Smith and unit Fresnel, cosine proposal.
         bool terminal=(control.z & 67108864u) && m.kind==0 && depth+1==dimensions.w;
         bool rough=m.kind==4;
+#ifdef RT_RIS_SPATIAL
+        if(depth==1 && m.kind==0) {
+            SpatialRecord rec=(SpatialRecord)0;
+            rec.pointValid=float4(p,1);
+            rec.normalTarget=float4(n,0);
+            rec.albedoSum=float4(m.color,0);
+            rec.ids=uint4(0,temporal.w,h.material,0);
+            spatialRecords[pixelIndex]=rec;
+        }
+#endif
         float mixWeight=rough ? m.ior : 0; // GGX uses the glass IOR slot.
         if(mixWeight<0) mixWeight=lightingMix(p,d,n,m.alpha);
         if(rough) m.kind=0;
@@ -325,7 +346,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             // The target is the luminance of the unoccluded MIS contribution
             // including the proposal correction. Visibility is evaluated once.
             float risScale=1;
-            if(temporal.w>1) {
+#ifdef RT_RIS_SPATIAL
+            float recordSum=0,recordWeight=0;
+#endif
+            if(temporal.w>1
+#ifdef RT_RIS_SPATIAL
+                || temporal.w==1
+#endif
+              ) {
                 uint risRng=hash(rng^0x6a09e667u);
                 float sum=0,selectedWeight=0;
                 uint selectedQi=qi;
@@ -359,7 +387,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         }
                     }
                     sum+=weight;
-                    if(weight>0 && random(risRng)*sum<weight) {
+                    float selectU=weight>0 ? random(risRng) : 0;
+                    if(weight>0 && (selectedWeight==0 || selectU*sum<weight)) {
                         selectedWeight=weight; selectedQi=cq;
                         selectedProbability=cp; selectedPoint=cpnt;
                     }
@@ -368,7 +397,18 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 q=quads[qi]; lp=selectedPoint; v=lp-p;
                 if(selectedWeight>0) risScale=sum/(float(temporal.w)*selectedWeight);
                 else { v=0; risScale=0; }
+#ifdef RT_RIS_SPATIAL
+                recordSum=sum; recordWeight=selectedWeight;
+#endif
             }
+#ifdef RT_RIS_SPATIAL
+            if(depth==1 && !rough && recordWeight>0) {
+                spatialRecords[pixelIndex].normalTarget.w=recordWeight;
+                spatialRecords[pixelIndex].albedoSum.w=recordSum;
+                spatialRecords[pixelIndex].samplePoint=float4(lp,0);
+                spatialRecords[pixelIndex].ids.x=qi;
+            }
+#endif
 #endif
             float d2=dot(v,v);
             if(d2>0) {
@@ -443,6 +483,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
                                     #ifdef RT_RIS
                                     result+=c*risScale;
+                                    #ifdef RT_RIS_SPATIAL
+                                    if(depth==1 && !rough) spatialRecords[pixelIndex].direct=float4(c*risScale,0);
+                                    #endif
                                     #else
                                     result+=c;
                                     #endif
@@ -540,6 +583,9 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
 #endif
     uint pixel=id.y*dimensions.x+id.x;
+#ifdef RT_RIS_SPATIAL
+    spatialRecords[pixel]=(SpatialRecord)0;
+#endif
 #if RT_PROBE == 1
     // Output-store / FP32 calibration, not a radiance image.
     float4 a=float4(id.xy,1,2)*.0001;
@@ -698,7 +744,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #else
 #if RT_PROBE == 7
         PathGuide sampleGuide;
-        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,sampleGuide);
+        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel,sampleGuide);
         if(sampleGuide.kind==1 || sampleGuide.kind==2 || sampleGuide.kind==4) {
             specularSum+=sampleColor;
             if(!haveSpecularGuide) { specularGuide=sampleGuide; haveSpecularGuide=true; }
@@ -707,7 +753,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             if(!haveDiffuseGuide) { diffuseGuide=sampleGuide; haveDiffuseGuide=true; }
         }
 #else
-        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp);
+        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel);
 #endif
 #endif
         sum+=sampleColor;
@@ -851,3 +897,72 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
     }
 }
+
+#ifdef RT_RIS_SPATIAL
+// Re-evaluate a stored area-light sample at a receiver. The target is the
+// luminance of the same proposal-corrected MIS contribution as the first pass.
+float3 spatialContribution(SpatialRecord receiver,uint qi,float3 lp,out float target) {
+    target=0;
+    if(!receiver.pointValid.w) return 0;
+    Quad q=quads[qi];
+    float3 v=lp-receiver.pointValid.xyz;
+    float d2=dot(v,v);
+    if(d2<=0) return 0;
+    float3 wi=v*rsqrt(d2);
+    float cs=max(0.,dot(receiver.normalTarget.xyz,wi));
+    float projected=max(0.,dot(cross(q.u,q.v),-wi));
+    if(cs<=0 || projected<=0) return 0;
+    float pl=(1./control.w)*d2/projected, pb=cs/PI;
+    float3 c=receiver.albedoSum.xyz*materials[q.material].color*(cs/(PI*pl)*powerWeight(pl,pb));
+    target=dot(c,float3(.2126,.7152,.0722));
+    if(!isfinite(target) || target<=0) { target=0; return 0; }
+    return c;
+}
+bool compatible(SpatialRecord a,SpatialRecord b) {
+    return b.pointValid.w>0 && a.ids.z==b.ids.z &&
+        dot(a.normalTarget.xyz,b.normalTarget.xyz)>.9 &&
+        length(a.pointValid.xyz-b.pointValid.xyz)<.5;
+}
+[numthreads(8,8,1)]
+void spatialMain(uint3 id:SV_DispatchThreadID) {
+    if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+    uint pixel=id.y*dimensions.x+id.x;
+    SpatialRecord local=spatialRecords[pixel];
+    if(!local.pointValid.w) return;
+    SpatialRecord other=(SpatialRecord)0;
+    if(id.x+1<dimensions.x) other=spatialRecords[pixel+1];
+    if(!compatible(local,other) && id.x>0) other=spatialRecords[pixel-1];
+    if(!compatible(local,other)) return;
+    float otherTarget=0, incoming=0;
+    float3 otherAtLocal=0;
+    if(other.normalTarget.w>0) {
+        otherAtLocal=spatialContribution(local,other.ids.x,other.samplePoint.xyz,otherTarget);
+        incoming=other.albedoSum.w*otherTarget/other.normalTarget.w;
+    }
+    float total=local.albedoSum.w+incoming;
+    if(total<=0 || !isfinite(total)) return;
+    uint rng=hash(pixel^hash(control.x^0xbb67ae85u));
+    bool takeOther=incoming>0 && (local.albedoSum.w<=0 || random(rng)*total<incoming);
+    uint qi=takeOther ? other.ids.x : local.ids.x;
+    float3 lp=takeOther ? other.samplePoint.xyz : local.samplePoint.xyz;
+    float target=takeOther ? otherTarget : local.normalTarget.w;
+    if(target<=0) return;
+    float ignored;
+    spatialContribution(other,qi,lp,ignored);
+    uint count=local.ids.y+(ignored>0 ? other.ids.y : 0);
+    float3 replacement;
+    if(!takeOther) {
+        // The local first pass already traced this exact shadow segment.
+        replacement=local.direct.xyz*(total*float(local.ids.y)/(float(count)*local.albedoSum.w));
+    } else {
+        float3 c=spatialContribution(local,qi,lp,ignored);
+        float3 p=local.pointValid.xyz,n=local.normalTarget.xyz;
+        float3 wi=normalize(lp-p),so=offsetPoint(p,n,wi),sd=lp-so;
+        float dist=length(sd);
+        if(dist<=2e-5 || intersect(so,sd/dist,1e-6,dist-2e-5,true).found) c=0;
+        replacement=c*(total/(float(count)*target));
+    }
+    float4 old=outputImage[pixel];
+    outputImage[pixel]=float4(old.xyz-local.direct.xyz+replacement,old.w);
+}
+#endif
