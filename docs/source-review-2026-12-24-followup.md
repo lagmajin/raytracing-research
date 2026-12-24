@@ -42,3 +42,6 @@
 - `computational-finance-cg` の `df59867..4127750` は gambler's ruin の吸収確率と継続時間の厳密例を追加した。有限状態の確率過程の説明としては有用だが、現在のパストレーサーに対応する遷移モデルや計算節約はない。直接移植は行わない。両参照の SHA を更新した。コードは取り込んでいない。
 - `nuclear-transport-research` の `e917823..9e8981b` は、親 seed ごとの平均・分散係数・最大重みのばらつきを測る Exp173 を追加した。5親・1 seed base の exploratory result で、pooling による微差を親seedの spread と合わせて扱う必要性を示す。DXR の seed 間分散と光輸送の root history は別問題なので数値や実装を移植しない。
 - `computational-finance-cg` の `4127750..a15c936` は、共有標本の design effect と hedge ratio / basis risk を厳密例・pilot/crossfit で扱った。時間履歴の相関に関する一般式を参照し、推定誤差を独立画素数として数えない既存方針を補強する。現在の GPU 履歴混合へ数値を移植せず、コードも取り込まない。両参照の SHA を更新した。
+
+
+- nuclear-transport-research の 9e8981b..7a91c3c は親 seed を変えた Exp174 の独立再現と実験ディレクトリ命名規則を追加した。内容は中性子輸送の parent-seed CI とカテゴリ命名で、本レイトレーサーの OMM / Ray Cone には直接適用できない。数値やコードは取り込まず、参照 SHA のみ更新した。

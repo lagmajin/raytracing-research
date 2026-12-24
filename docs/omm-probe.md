@@ -183,3 +183,7 @@ build-agility/rt_omm_probe.exe --texture-anyhit
 | 5 | 0.017616 | 0.009424 | 0.009269 | [0.008103, 0.011513] | 0.114768 | 3 |
 
 回収試算は同じ試行の GPU 構築中央値差を、GPU走査の中央値差で割って切り上げた値。level 1 は候補削減がないのに走査差が出ているため、階層・実装経路差を含むこのマイクロベンチ固有の結果として扱う。level 3/5 の傾向もこの固定画像とレイ集合だけで、alpha 分布、UV、hit率、動的更新を変えた一般化は未検証。7試行は初期の比較であり、level 1/5 には高い外れ値もある。各試行の生データ: [level 1](measurements/omm-anyhit-level-1.json)・[level 3](measurements/omm-anyhit-level-3.json)・[level 5](measurements/omm-anyhit-level-5.json)。
+
+### Checker pattern の clamp UV 比較
+
+同じ checker pattern を clamp UV で level 1/3/5 と比較すると、OMM候補は32,768 / 14,336 / 3,328（50% / 78.125% / 94.92%減）だった。AnyHit/OMM の GPU中央値は 0.017616/0.008944、0.017632/0.008736、0.017600/0.008080 ms。構築費差を走査差で割る GPU-only 回収試算はいずれも2 dispatch。repeat UV の level 5 は9,216候補（85.94%減）だったため、この入力・レイ集合ではアドレス方式が候補割合を変えた。level 1/3/5 は clamp UV、256三角形共有、65,536 ray/dispatch、64反復、各7 interleaved trials。再現値: [level 1](measurements/omm-checker-clamp-level-1.json)・[level 3](measurements/omm-checker-clamp-level-3.json)・[level 5](measurements/omm-checker-clamp-level-5.json)。
