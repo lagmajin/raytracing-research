@@ -1,0 +1,1010 @@
+[
+  {
+    "scene": "cornell",
+    "method": "color",
+    "spp": 4,
+    "conservative_raw_spp": 16,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0005291943691224385,
+          0.0016969465323554232
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.005601681403331028,
+          -0.004721619154570615
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006697449102011494,
+          -0.005850981274767158
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0067967073352652565,
+          -0.005951727163009303
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006803534881017007,
+          -0.0059585134544221955
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006806610572812212,
+          -0.0059619147110165464
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "method": "color",
+    "spp": 16,
+    "conservative_raw_spp": 64,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0062719473712199904,
+          0.007084622085011972
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0002816317246331863,
+          0.0004982677488941285
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0008087239445412831,
+          -0.0006178420412561676
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.000908269973999705,
+          -0.0007181341452969965
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009148867815298787,
+          -0.0007251311749314651
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009183121597102179,
+          -0.0007281827451406833
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "method": "color",
+    "spp": 64,
+    "conservative_raw_spp": 256,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.007007289698520933,
+          0.00783649988285128
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.001066690638071237,
+          0.0011857746628540621
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          2.490703159949823e-05,
+          5.038647150210351e-05
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -7.48149416751803e-05,
+          -5.061015609027244e-05
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -8.147375184162965e-05,
+          -5.763193027332606e-05
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -8.481938792052123e-05,
+          -6.080447754380632e-05
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "method": "guided",
+    "spp": 4,
+    "conservative_raw_spp": 16,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0005494218414206229,
+          0.0017183752519930621
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0055908894429208865,
+          -0.004701280964571401
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006684855076542186,
+          -0.0058306430847679435
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006784113309795948,
+          -0.005931388973010088
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0067909408555476974,
+          -0.005938175264422981
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006794016547342903,
+          -0.005941576521017332
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "method": "guided",
+    "spp": 16,
+    "conservative_raw_spp": 64,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.006281260029532527,
+          0.007095505255648612
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0002903878551794325,
+          0.0005091627482329025
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0007959541031669671,
+          -0.0006099577535612492
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.000895500132625389,
+          -0.0007102498576020779
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009021169401555629,
+          -0.0007172468872365467
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.000905542318335902,
+          -0.0007202984574457648
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "cornell",
+    "method": "guided",
+    "spp": 64,
+    "conservative_raw_spp": 256,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0070101278574667535,
+          0.007839384727520512
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0010694055099236038,
+          0.001188522951384736
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          2.814930294223204e-05,
+          5.3308682037474985e-05
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -7.154944871428153e-05,
+          -4.783384140399067e-05
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -7.81868834138841e-05,
+          -5.4704075642311455e-05
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -8.145068600091603e-05,
+          -5.790007366502612e-05
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "method": "color",
+    "spp": 4,
+    "conservative_raw_spp": 16,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.003130333784038367,
+          0.008447729580153333
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.03019144463923741,
+          -0.026142937338090127
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.033701098807332706,
+          -0.02968712894214849
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.034133807396244636,
+          -0.030141970764194538
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.03416613653590474,
+          -0.030179367180839148
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.03418211981627397,
+          -0.03019390380938415
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "method": "color",
+    "spp": 16,
+    "conservative_raw_spp": 64,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.03357701515506683,
+          0.03723207450290731
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0008823483092128448,
+          0.001965653293334576
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.002649357502772441,
+          -0.0015833973127409881
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0030922679617225706,
+          -0.0020309434639261535
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.003125439123805178,
+          -0.002068339880570762
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0031414224041744158,
+          -0.0020828765091157678
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "method": "color",
+    "spp": 64,
+    "conservative_raw_spp": 256,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0358635687144318,
+          0.039412451419540986
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0035674262257909058,
+          0.0038096910259590474
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.00010872417152571294,
+          0.0002004050199348428
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.00032308463051585596,
+          -0.00025962880646130315
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.00035668354970920155,
+          -0.00029732443539757267
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0003726539900910858,
+          -0.000312178966196014
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "method": "guided",
+    "spp": 4,
+    "conservative_raw_spp": 16,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0032487628303714752,
+          0.00856394419445533
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.030079558925121604,
+          -0.026032711660055666
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0335892130932169,
+          -0.02957690326411403
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.03402192168212883,
+          -0.030031745086160078
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.03405425082178893,
+          -0.030069141502804687
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.03407023410215816,
+          -0.03008367813134969
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "method": "guided",
+    "spp": 16,
+    "conservative_raw_spp": 64,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.033625484865159705,
+          0.03728548239617721
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0009286027986431544,
+          0.002016782892815685
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0026013090855495514,
+          -0.0015321517020738203
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.003044584872835683,
+          -0.00197945176852863
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0030769140124957805,
+          -0.0020168481851732386
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.003092897292865018,
+          -0.0020313848137182445
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "many_lights",
+    "method": "guided",
+    "spp": 64,
+    "conservative_raw_spp": 256,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.03587970056027484,
+          0.0394292004431523
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0035834392676761823,
+          0.0038261977481762618
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0001247828701305938,
+          0.00021693337193667768
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0003075264719910418,
+          -0.00024265250912693467
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0003409879958018588,
+          -0.00028063790793655507
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.00035695244416173724,
+          -0.0002951781464273408
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "method": "color",
+    "spp": 4,
+    "conservative_raw_spp": 16,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.007589523543068202,
+          0.010151205586147748
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0041900655662244265,
+          -0.0029522205344237233
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0064876148746282735,
+          -0.005693710242990946
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006826108523961973,
+          -0.006052334524689274
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006871701585313413,
+          -0.006106293453084125
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006896209882745391,
+          -0.006130136857294658
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "method": "color",
+    "spp": 16,
+    "conservative_raw_spp": 64,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.01324297470213683,
+          0.015813209401394423
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0016475429282090436,
+          0.002598709643290975
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0005626953978810165,
+          -0.0003112251961525987
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009107501734219527,
+          -0.0006577265821504809
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009605670587413755,
+          -0.0007088773170653752
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009845366346898606,
+          -0.0007327207212759064
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "method": "color",
+    "spp": 64,
+    "conservative_raw_spp": 512,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.014022223482487379,
+          0.016589902226742018
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0024557097875745693,
+          0.0033796787967275955
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0003083358524492402,
+          0.00037181042600414215
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 0.6700439453125,
+        "difference_interval": [
+          -2.333286718491387e-05,
+          1.273305581949398e-05
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -7.155658734647546e-05,
+          -4.162138585836132e-05
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -9.552616329496061e-05,
+          -6.489617894894295e-05
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "method": "guided",
+    "spp": 4,
+    "conservative_raw_spp": 16,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.007576267684966153,
+          0.010137949728045699
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.00420030381044093,
+          -0.0029665884913206734
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006492805920296218,
+          -0.005718427406487936
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006831299569629917,
+          -0.006074466707214616
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006876892630981357,
+          -0.006129864477575932
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.006901400928413335,
+          -0.006153139270666514
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "method": "guided",
+    "spp": 16,
+    "conservative_raw_spp": 64,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.013245562487630164,
+          0.01580995753440551
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.001644291061220131,
+          0.002598377602543186
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0005678481797517498,
+          -0.00030814710183428687
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009167079249474616,
+          -0.0006546484878321689
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009665248102668845,
+          -0.0007057992227470633
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -0.0009904943862153695,
+          -0.0007296426269575944
+        ]
+      }
+    ]
+  },
+  {
+    "scene": "rough",
+    "method": "guided",
+    "spp": 64,
+    "conservative_raw_spp": 512,
+    "comparisons": [
+      {
+        "raw_spp": 4,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.014026824905084199,
+          0.016594228293393777
+        ]
+      },
+      {
+        "raw_spp": 16,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.002460311210171388,
+          0.003384004863379352
+        ]
+      },
+      {
+        "raw_spp": 64,
+        "bootstrap_fraction_raw_no_worse": 0.0,
+        "difference_interval": [
+          0.0003128259066143461,
+          0.0003752381453260357
+        ]
+      },
+      {
+        "raw_spp": 256,
+        "bootstrap_fraction_raw_no_worse": 0.5069122314453125,
+        "difference_interval": [
+          -1.7796666674376027e-05,
+          1.6383835340402965e-05
+        ]
+      },
+      {
+        "raw_spp": 512,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -6.638782354949956e-05,
+          -3.8454145142723e-05
+        ]
+      },
+      {
+        "raw_spp": 1024,
+        "bootstrap_fraction_raw_no_worse": 1.0,
+        "difference_interval": [
+          -9.035739949798474e-05,
+          -6.169904859684795e-05
+        ]
+      }
+    ]
+  }
+]
