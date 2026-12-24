@@ -10,18 +10,23 @@ static Vec faceNormal(const Face& f) { return f.d.normal; }
 static Vec faceNormal(const CompactFace& f) { return f.normal; }
 static V load(const double* p) { return _mm256_load_pd(p); }
 static V splat(double x) { return _mm256_set1_pd(x); }
+static V determinant(const Packet& p) { return load(p.det); }
+static V determinant(const PacketNoDet& p) {
+    V uu=load(p.uu), uv=load(p.uv), vv=load(p.vv);
+    return _mm256_sub_pd(_mm256_mul_pd(uu,vv),_mm256_mul_pd(uv,uv));
+}
 static V dot(V x,V y,V z,double a,double b,double c) {
     return _mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(x,splat(a)),
                                       _mm256_mul_pd(y,splat(b))),
                                       _mm256_mul_pd(z,splat(c)));
 }
-template<bool ReciprocalDet,class FaceT>
-static Hit packetImpl(const Ray& ray,const std::vector<Packet>& packets,
+template<bool ReciprocalDet,class PacketT,class FaceT>
+static Hit packetImpl(const Ray& ray,const std::vector<PacketT>& packets,
                       const std::vector<FaceT>& faces,const std::vector<Primitive>& triangles) {
     Hit hit;
     const V zero=splat(0), one=splat(1);
     for(size_t bi=0;bi<packets.size();++bi) {
-        const Packet& p=packets[bi];
+        const PacketT& p=packets[bi];
         V denom=dot(load(p.nx),load(p.ny),load(p.nz),ray.d.x,ray.d.y,ray.d.z);
         V num=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(_mm256_sub_pd(load(p.px),splat(ray.o.x)),load(p.nx)),
                                           _mm256_mul_pd(_mm256_sub_pd(load(p.py),splat(ray.o.y)),load(p.ny))),
@@ -37,12 +42,13 @@ static Hit packetImpl(const Ray& ray,const std::vector<Packet>& packets,
         V qn=_mm256_sub_pd(_mm256_mul_pd(wv,load(p.uu)),_mm256_mul_pd(wu,load(p.uv)));
         V s,q;
         if constexpr(ReciprocalDet) {
-            V invdet=_mm256_div_pd(one,load(p.det));
+            V invdet=_mm256_div_pd(one,determinant(p));
             s=_mm256_mul_pd(sn,invdet);
             q=_mm256_mul_pd(qn,invdet);
         } else {
-            s=_mm256_div_pd(sn,load(p.det));
-            q=_mm256_div_pd(qn,load(p.det));
+            V det=determinant(p);
+            s=_mm256_div_pd(sn,det);
+            q=_mm256_div_pd(qn,det);
         }
         V sum=_mm256_add_pd(s,q);
         unsigned mask=unsigned(_mm256_movemask_pd(_mm256_and_pd(
@@ -85,6 +91,14 @@ Hit packet_compact(const Ray& ray,const std::vector<Packet>& packets,
 }
 Hit packet_compact_recipdet(const Ray& ray,const std::vector<Packet>& packets,
                             const std::vector<CompactFace>& faces,const std::vector<Primitive>& triangles) {
+    return packetImpl<true>(ray,packets,faces,triangles);
+}
+Hit packet_compact_nodet(const Ray& ray,const std::vector<PacketNoDet>& packets,
+                         const std::vector<CompactFace>& faces,const std::vector<Primitive>& triangles) {
+    return packetImpl<false>(ray,packets,faces,triangles);
+}
+Hit packet_compact_nodet_recipdet(const Ray& ray,const std::vector<PacketNoDet>& packets,
+                                  const std::vector<CompactFace>& faces,const std::vector<Primitive>& triangles) {
     return packetImpl<true>(ray,packets,faces,triangles);
 }
 }

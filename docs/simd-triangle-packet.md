@@ -76,6 +76,21 @@ Core i7-13700KF / MSVC 19.51 Release / AVX2 double。gridごとに同じ24,576 r
 
 metadata削減で葉専用storageは全条件で25.9%減った。packet時間は512〜8,192面では区間が1をまたぐ。32,768面では中央値4.9%短く、bootstrap区間も1未満だったが、個別paired比の範囲は0.689〜1.147と広い。これは単一scene規則格子のleaf traversal loopであり、描画全体の速度効果ではない。build時間も短くなったが、旧版は葉用FaceDataを再計算し、compact版は構築済みscene配列からnormalを参照するため、これは配置だけの差ではない。変形meshの再構築、別CPU、複数workerは未評価。[paired全データ](measurements/bvh-leaf-packet-layout.json)。
 
+### determinantを保存せず葉走査で再計算する
+
+compact packetの各laneが持つ `uu, uv, vv` から `det = uu*vv - uv*uv` をAVX2で再計算し、4-laneあたり32 Bのdet配列を省く版も比較した。Packet本体は512→480 B/4面。leaf専用storageは160→152 B/triangleとなり、既存compact版より5.0%減る。32,768面では5,242,880→4,980,736 B、256 KiBの削減。
+
+Core i7-13700KF / MSVC 19.51 Release / AVX2 double、同じ24,576 rays、各grid 30 paired processで実行順を交互化した。比は再計算/保存。区間はpaired ratio平均の50,000回bootstrap 95%。全24,576 rayでhit ID・距離・法線が一致し、threshold1〜4も一致した。
+
+| grid | triangles | saved / recomputed storage | packet ms saved / recomputed | ratio median [bootstrap 95%] | ratio range |
+|---:|---:|---:|---:|---:|---:|
+| 16² | 512 | 81,920 / 77,824 B | 15.987 / 16.045 | 1.008 [0.948, 1.023] | 0.642–1.132 |
+| 32² | 2,048 | 327,680 / 311,296 B | 17.130 / 17.335 | 1.006 [0.970, 1.039] | 0.711–1.272 |
+| 64² | 8,192 | 1,310,720 / 1,245,184 B | 18.684 / 18.806 | 1.004 [0.987, 1.055] | 0.844–1.350 |
+| 128² | 32,768 | 5,242,880 / 4,980,736 B | 21.397 / 21.255 | 0.989 [0.944, 1.012] | 0.605–1.112 |
+
+全4サイズでbootstrap区間が1を含み、実行時間の改善は確認できなかった。最も大きいgridでも再計算版の中央値は約1.1%短いだけで、paired比の揺れは大きい。これは32 Bを節約する代わりにlaneごとにベクトル乗算2回と減算を増やす交換であり、このCPU・規則grid・leaf traversal loopでは追加演算を回収できる速度差を示さない。別CPU、変形後の再構築、全描画は未評価。[paired全データ](measurements/bvh-leaf-packet-det.json)。
+
 ## 共有 determinant の除算を一度にまとめる
 
 AVX2 packet kernel は各4面で barycentric `s` と `q` を同じ determinant で割っていた。`1/det` を1回計算し2つの分子へ掛ける候補を加え、通常除算版と同じ面順・同じレイ列で比べた。交点距離の除算は両方で維持している。
@@ -104,5 +119,6 @@ Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` �
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet.py
 ./tools/build_bvh_leaf_packet_layout.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_layout.py
+./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_det.py
 ./.venv/Scripts/python.exe tools/bench_triangle_packet.py
 ```
