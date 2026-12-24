@@ -1,0 +1,2918 @@
+[
+ {
+  "scene": "cornell",
+  "size": 64,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     1.53088,
+     1.6169,
+     1.28512,
+     1.28307,
+     1.28205,
+     1.28307,
+     1.28102
+    ],
+    "submit_wall_ms": [
+     1.7089,
+     1.823,
+     1.4432,
+     1.4318,
+     1.427,
+     1.4228,
+     1.4399
+    ],
+    "process_ms": 755.957200017292,
+    "pso_ms": 215.4483,
+    "as_ms": 0.316416,
+    "counters": {
+     "bounce_rays": 427492,
+     "shadow_rays": 319730,
+     "zero_skipped": 107763,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     1.28614,
+     1.29126,
+     1.28819,
+     1.6087,
+     1.296,
+     1.28512,
+     1.28717
+    ],
+    "submit_wall_ms": [
+     1.5671,
+     1.835,
+     1.7909,
+     2.2758,
+     1.691,
+     1.5791,
+     1.5615
+    ],
+    "process_ms": 1068.6329000163823,
+    "pso_ms": 488.139,
+    "as_ms": 0.263168,
+    "counters": {
+     "bounce_rays": 427492,
+     "shadow_rays": 319730,
+     "zero_skipped": 107763,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     1.28614,
+     1.28512,
+     1.28205,
+     1.28512,
+     1.28205,
+     1.28307,
+     1.28307
+    ],
+    "submit_wall_ms": [
+     1.6146,
+     1.5407,
+     1.5064,
+     1.4515,
+     1.4535,
+     1.4471,
+     1.4733
+    ],
+    "process_ms": 942.4601999926381,
+    "pso_ms": 348.9793,
+    "as_ms": 0.258048,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "cornell",
+  "size": 64,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     1.27693,
+     1.27795,
+     1.27898,
+     1.27898,
+     1.27693,
+     1.52474,
+     1.6087
+    ],
+    "submit_wall_ms": [
+     1.3917,
+     1.4031,
+     1.4121,
+     1.4044,
+     1.3786,
+     1.6576,
+     1.7667
+    ],
+    "process_ms": 864.0172999876086,
+    "pso_ms": 271.2496,
+    "as_ms": 0.311296,
+    "counters": {
+     "bounce_rays": 428370,
+     "shadow_rays": 320437,
+     "zero_skipped": 107933,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     1.2759,
+     1.2759,
+     1.53293,
+     1.61382,
+     1.27386,
+     1.27795,
+     1.28102
+    ],
+    "submit_wall_ms": [
+     1.4586,
+     1.4416,
+     1.6957,
+     2.2072,
+     1.4948,
+     1.5096,
+     1.4886
+    ],
+    "process_ms": 827.7768999978434,
+    "pso_ms": 290.9126,
+    "as_ms": 0.24576,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     1.28102,
+     1.28,
+     1.61178,
+     1.48992,
+     1.2841,
+     1.28307,
+     1.28205
+    ],
+    "submit_wall_ms": [
+     1.5111,
+     1.7118,
+     1.9471,
+     1.8311,
+     1.7696,
+     1.5728,
+     1.7324
+    ],
+    "process_ms": 917.1738000004552,
+    "pso_ms": 347.0132,
+    "as_ms": 0.277504,
+    "counters": {
+     "bounce_rays": 428370,
+     "shadow_rays": 320437,
+     "zero_skipped": 107933,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "cornell",
+  "size": 64,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     1.54317,
+     1.28848,
+     1.62406,
+     1.28,
+     1.28307,
+     1.28,
+     1.2841
+    ],
+    "submit_wall_ms": [
+     1.8032,
+     1.6987,
+     1.9527,
+     1.6032,
+     1.5414,
+     1.5338,
+     1.5819
+    ],
+    "process_ms": 1172.2540000046138,
+    "pso_ms": 528.5543,
+    "as_ms": 0.364544,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     1.61485,
+     1.28234,
+     1.28819,
+     1.28512,
+     1.28717,
+     1.28205,
+     1.28307
+    ],
+    "submit_wall_ms": [
+     2.666,
+     2.0469,
+     1.8781,
+     1.9795,
+     1.8432,
+     1.8369,
+     1.917
+    ],
+    "process_ms": 1250.3475999983493,
+    "pso_ms": 364.67,
+    "as_ms": 0.462848,
+    "counters": {
+     "bounce_rays": 428808,
+     "shadow_rays": 320356,
+     "zero_skipped": 108452,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     1.28,
+     1.28205,
+     1.28102,
+     1.28,
+     1.28102,
+     1.28205,
+     1.28205
+    ],
+    "submit_wall_ms": [
+     1.4692,
+     1.411,
+     1.4764,
+     1.4854,
+     1.4147,
+     1.4378,
+     1.3993
+    ],
+    "process_ms": 960.3964000125416,
+    "pso_ms": 266.301,
+    "as_ms": 0.380928,
+    "counters": {
+     "bounce_rays": 428808,
+     "shadow_rays": 320356,
+     "zero_skipped": 108452,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "cornell",
+  "size": 256,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     7.48646,
+     7.47213,
+     7.45882,
+     8.49808,
+     7.44653,
+     7.52333,
+     7.40147
+    ],
+    "submit_wall_ms": [
+     7.88,
+     7.7895,
+     7.8567,
+     8.9914,
+     7.8146,
+     7.8812,
+     7.7005
+    ],
+    "process_ms": 714.1021999996156,
+    "pso_ms": 207.4694,
+    "as_ms": 0.26624,
+    "counters": {
+     "bounce_rays": 6841374,
+     "shadow_rays": 5116928,
+     "zero_skipped": 1724448,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     7.4967,
+     6.8393,
+     6.8393,
+     6.88435,
+     8.01587,
+     6.85158,
+     6.92634
+    ],
+    "submit_wall_ms": [
+     7.7389,
+     7.0653,
+     7.2058,
+     7.1002,
+     8.2936,
+     7.1536,
+     7.2493
+    ],
+    "process_ms": 588.4579000121448,
+    "pso_ms": 167.1095,
+    "as_ms": 0.27648,
+    "counters": {
+     "bounce_rays": 6841374,
+     "shadow_rays": 5116928,
+     "zero_skipped": 1724448,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     6.79322,
+     6.8649,
+     8.43366,
+     6.90074,
+     6.8393,
+     6.88026,
+     7.74042
+    ],
+    "submit_wall_ms": [
+     7.0224,
+     7.1291,
+     8.6823,
+     7.2058,
+     7.0826,
+     7.0907,
+     7.9276
+    ],
+    "process_ms": 571.3616000139154,
+    "pso_ms": 158.2061,
+    "as_ms": 0.236544,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "cornell",
+  "size": 256,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     7.54995,
+     6.87002,
+     7.94112,
+     6.81984,
+     7.86432,
+     6.80038,
+     6.8608
+    ],
+    "submit_wall_ms": [
+     7.8904,
+     7.2287,
+     8.2313,
+     7.1904,
+     8.1734,
+     7.1172,
+     7.2291
+    ],
+    "process_ms": 585.0197999970987,
+    "pso_ms": 162.6357,
+    "as_ms": 0.214016,
+    "counters": {
+     "bounce_rays": 6841802,
+     "shadow_rays": 5117546,
+     "zero_skipped": 1724257,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     7.41274,
+     6.83315,
+     7.97389,
+     6.86182,
+     8.39066,
+     6.81267,
+     7.8336
+    ],
+    "submit_wall_ms": [
+     7.6439,
+     7.0554,
+     8.2681,
+     7.1012,
+     8.6013,
+     7.0675,
+     8.1094
+    ],
+    "process_ms": 626.160699990578,
+    "pso_ms": 167.0095,
+    "as_ms": 0.28672,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     6.88909,
+     6.89869,
+     6.89357,
+     6.90688,
+     8.33126,
+     6.89971,
+     6.85056
+    ],
+    "submit_wall_ms": [
+     7.2225,
+     7.1957,
+     7.1341,
+     7.1072,
+     8.5358,
+     7.1121,
+     7.0279
+    ],
+    "process_ms": 527.5661000050604,
+    "pso_ms": 146.8341,
+    "as_ms": 0.217088,
+    "counters": {
+     "bounce_rays": 6841802,
+     "shadow_rays": 5117546,
+     "zero_skipped": 1724257,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "cornell",
+  "size": 256,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     6.84442,
+     6.85773,
+     7.73325,
+     6.86592,
+     6.85568,
+     6.84749,
+     7.45165
+    ],
+    "submit_wall_ms": [
+     7.0309,
+     7.1643,
+     8.0194,
+     7.1141,
+     7.1109,
+     7.2358,
+     7.6828
+    ],
+    "process_ms": 671.759100019699,
+    "pso_ms": 154.6721,
+    "as_ms": 0.253952,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     6.82394,
+     6.82189,
+     7.6503,
+     7.3431,
+     6.90381,
+     6.90586,
+     6.88742
+    ],
+    "submit_wall_ms": [
+     7.0854,
+     7.0212,
+     7.8463,
+     7.5745,
+     7.1184,
+     7.1332,
+     7.1352
+    ],
+    "process_ms": 532.9563000123017,
+    "pso_ms": 151.7776,
+    "as_ms": 0.239616,
+    "counters": {
+     "bounce_rays": 6846143,
+     "shadow_rays": 5120903,
+     "zero_skipped": 1725240,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     7.04102,
+     6.87002,
+     6.8663,
+     7.96365,
+     6.8311,
+     7.45267,
+     6.89869
+    ],
+    "submit_wall_ms": [
+     7.4079,
+     7.2575,
+     7.2697,
+     8.3232,
+     7.1185,
+     7.6719,
+     7.1452
+    ],
+    "process_ms": 543.8316999934614,
+    "pso_ms": 152.711,
+    "as_ms": 0.254976,
+    "counters": {
+     "bounce_rays": 6846143,
+     "shadow_rays": 5120903,
+     "zero_skipped": 1725240,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "cornell",
+  "size": 512,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     27.1872,
+     26.5288,
+     26.5667,
+     26.0076,
+     25.6399,
+     26.37,
+     27.3132
+    ],
+    "submit_wall_ms": [
+     27.9781,
+     27.1929,
+     27.1905,
+     26.7501,
+     26.2416,
+     27.3088,
+     28.1026
+    ],
+    "process_ms": 970.5710000125691,
+    "pso_ms": 228.6796,
+    "as_ms": 0.252928,
+    "counters": {
+     "bounce_rays": 27373734,
+     "shadow_rays": 20471742,
+     "zero_skipped": 6901995,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     26.2502,
+     26.4202,
+     25.5416,
+     26.2984,
+     26.2912,
+     26.4602,
+     25.5232
+    ],
+    "submit_wall_ms": [
+     26.8122,
+     27.0784,
+     26.0836,
+     27.0292,
+     26.9264,
+     27.0528,
+     26.0402
+    ],
+    "process_ms": 852.148500009207,
+    "pso_ms": 161.0165,
+    "as_ms": 0.229376,
+    "counters": {
+     "bounce_rays": 27373734,
+     "shadow_rays": 20471742,
+     "zero_skipped": 6901995,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     25.8286,
+     26.2953,
+     26.3455,
+     26.4561,
+     26.2185,
+     26.3322,
+     25.5621
+    ],
+    "submit_wall_ms": [
+     26.7803,
+     26.8093,
+     26.8653,
+     27.0691,
+     27.0325,
+     27.0554,
+     26.2682
+    ],
+    "process_ms": 779.5477000181563,
+    "pso_ms": 170.415,
+    "as_ms": 0.254976,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "cornell",
+  "size": 512,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     26.4684,
+     26.7837,
+     26.2257,
+     26.3807,
+     26.6076,
+     25.5263,
+     26.9609
+    ],
+    "submit_wall_ms": [
+     27.0157,
+     27.3314,
+     27.1169,
+     26.9709,
+     27.3897,
+     26.1933,
+     27.5775
+    ],
+    "process_ms": 827.4754999729339,
+    "pso_ms": 167.7889,
+    "as_ms": 0.24064,
+    "counters": {
+     "bounce_rays": 27374349,
+     "shadow_rays": 20475172,
+     "zero_skipped": 6899180,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     25.5898,
+     26.4888,
+     25.5539,
+     25.5386,
+     25.6215,
+     25.5171,
+     25.5386
+    ],
+    "submit_wall_ms": [
+     26.6286,
+     27.4618,
+     26.1732,
+     26.2477,
+     26.5158,
+     26.1323,
+     26.34
+    ],
+    "process_ms": 794.1508999792859,
+    "pso_ms": 157.6289,
+    "as_ms": 0.241664,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     25.5734,
+     25.6102,
+     25.5549,
+     25.6031,
+     25.5785,
+     25.5242,
+     25.5734
+    ],
+    "submit_wall_ms": [
+     26.1629,
+     26.2979,
+     26.1052,
+     26.2614,
+     26.3751,
+     26.2958,
+     26.3555
+    ],
+    "process_ms": 752.802300004987,
+    "pso_ms": 151.9516,
+    "as_ms": 0.272384,
+    "counters": {
+     "bounce_rays": 27374349,
+     "shadow_rays": 20475172,
+     "zero_skipped": 6899180,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "cornell",
+  "size": 512,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     25.5744,
+     25.5017,
+     25.5754,
+     25.5693,
+     25.5368,
+     25.5478,
+     25.5468
+    ],
+    "submit_wall_ms": [
+     26.2965,
+     26.2386,
+     26.3546,
+     26.2031,
+     26.2372,
+     26.2034,
+     26.4377
+    ],
+    "process_ms": 781.4655999827664,
+    "pso_ms": 145.6909,
+    "as_ms": 0.219136,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     25.5713,
+     25.5672,
+     25.5662,
+     25.557,
+     25.5478,
+     25.5928,
+     25.5611
+    ],
+    "submit_wall_ms": [
+     26.2467,
+     26.1623,
+     26.217,
+     26.1292,
+     26.1409,
+     26.4326,
+     26.4867
+    ],
+    "process_ms": 754.5152000093367,
+    "pso_ms": 151.963,
+    "as_ms": 0.218112,
+    "counters": {
+     "bounce_rays": 27377853,
+     "shadow_rays": 20474776,
+     "zero_skipped": 6903079,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     25.5918,
+     25.557,
+     25.5519,
+     25.5314,
+     25.5191,
+     25.6031,
+     25.5478
+    ],
+    "submit_wall_ms": [
+     26.2907,
+     26.1808,
+     26.1173,
+     26.2781,
+     26.4722,
+     26.5791,
+     26.2539
+    ],
+    "process_ms": 873.4319999930449,
+    "pso_ms": 215.8601,
+    "as_ms": 0.256,
+    "counters": {
+     "bounce_rays": 27377853,
+     "shadow_rays": 20474776,
+     "zero_skipped": 6903079,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 64,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     1.1479,
+     1.14893,
+     1.14586,
+     1.152,
+     1.14995,
+     1.14995,
+     1.14586
+    ],
+    "submit_wall_ms": [
+     1.2302,
+     1.2453,
+     1.2453,
+     1.2885,
+     1.2643,
+     1.236,
+     1.2468
+    ],
+    "process_ms": 505.4540999990422,
+    "pso_ms": 148.9561,
+    "as_ms": 0.27648,
+    "counters": {
+     "bounce_rays": 211289,
+     "shadow_rays": 181240,
+     "zero_skipped": 30049,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     1.14893,
+     1.14688,
+     1.14893,
+     1.1479,
+     1.1479,
+     1.14893,
+     1.14688
+    ],
+    "submit_wall_ms": [
+     1.2293,
+     1.2262,
+     1.2606,
+     1.2935,
+     1.2585,
+     1.2519,
+     1.2493
+    ],
+    "process_ms": 567.3987999907695,
+    "pso_ms": 143.8721,
+    "as_ms": 0.30208,
+    "counters": {
+     "bounce_rays": 211289,
+     "shadow_rays": 181240,
+     "zero_skipped": 30049,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     1.14688,
+     1.14893,
+     1.1479,
+     1.14995,
+     1.14483,
+     1.14586,
+     1.14688
+    ],
+    "submit_wall_ms": [
+     1.2754,
+     1.2529,
+     1.253,
+     1.2477,
+     1.2643,
+     1.2587,
+     1.2438
+    ],
+    "process_ms": 472.83760001300834,
+    "pso_ms": 149.4474,
+    "as_ms": 0.320512,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 64,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     1.24006,
+     1.25088,
+     1.24314,
+     1.23904,
+     1.23699,
+     1.24006,
+     1.24109
+    ],
+    "submit_wall_ms": [
+     1.8626,
+     1.3651,
+     1.334,
+     1.3471,
+     1.3218,
+     1.3522,
+     1.4395
+    ],
+    "process_ms": 479.350700014038,
+    "pso_ms": 153.3326,
+    "as_ms": 0.293888,
+    "counters": {
+     "bounce_rays": 211684,
+     "shadow_rays": 181834,
+     "zero_skipped": 29850,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     1.24109,
+     1.23904,
+     1.23699,
+     1.23699,
+     1.23802,
+     1.23802,
+     1.24006
+    ],
+    "submit_wall_ms": [
+     1.3801,
+     1.3607,
+     1.3887,
+     1.3764,
+     1.3747,
+     1.3809,
+     1.3888
+    ],
+    "process_ms": 493.0350000213366,
+    "pso_ms": 148.2034,
+    "as_ms": 0.3072,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     1.24006,
+     1.23904,
+     1.24416,
+     1.23802,
+     1.23802,
+     1.23699,
+     1.23699
+    ],
+    "submit_wall_ms": [
+     1.3276,
+     1.3577,
+     1.4183,
+     1.3676,
+     1.4039,
+     1.3717,
+     1.3234
+    ],
+    "process_ms": 456.66749999509193,
+    "pso_ms": 144.4841,
+    "as_ms": 0.297984,
+    "counters": {
+     "bounce_rays": 211684,
+     "shadow_rays": 181834,
+     "zero_skipped": 29850,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 64,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     1.26259,
+     1.26054,
+     1.26054,
+     1.26259,
+     1.25952,
+     1.25747,
+     1.25952
+    ],
+    "submit_wall_ms": [
+     1.3809,
+     1.4117,
+     1.4086,
+     1.4115,
+     1.3791,
+     1.3538,
+     1.3543
+    ],
+    "process_ms": 479.49110000627115,
+    "pso_ms": 152.2499,
+    "as_ms": 0.308224,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     1.26157,
+     1.26157,
+     1.26054,
+     1.26464,
+     1.26259,
+     1.26669,
+     1.26054
+    ],
+    "submit_wall_ms": [
+     1.3787,
+     1.3539,
+     1.3651,
+     1.3617,
+     1.3414,
+     1.3493,
+     1.3801
+    ],
+    "process_ms": 444.9677999946289,
+    "pso_ms": 144.337,
+    "as_ms": 0.297984,
+    "counters": {
+     "bounce_rays": 211869,
+     "shadow_rays": 181895,
+     "zero_skipped": 29974,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     1.26054,
+     1.26157,
+     1.26054,
+     1.26054,
+     1.25747,
+     1.26054,
+     1.2585
+    ],
+    "submit_wall_ms": [
+     1.3406,
+     1.4814,
+     1.4894,
+     1.4079,
+     1.3421,
+     1.3383,
+     1.3459
+    ],
+    "process_ms": 459.4504999986384,
+    "pso_ms": 153.2119,
+    "as_ms": 0.321536,
+    "counters": {
+     "bounce_rays": 211869,
+     "shadow_rays": 181895,
+     "zero_skipped": 29974,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 256,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     5.1497,
+     5.14253,
+     5.1497,
+     5.15584,
+     5.12,
+     5.19475,
+     5.16301
+    ],
+    "submit_wall_ms": [
+     5.3566,
+     5.6223,
+     5.4907,
+     5.4731,
+     5.4265,
+     5.6032,
+     5.5417
+    ],
+    "process_ms": 521.6407999978401,
+    "pso_ms": 149.0066,
+    "as_ms": 0.361472,
+    "counters": {
+     "bounce_rays": 3384320,
+     "shadow_rays": 2905898,
+     "zero_skipped": 478423,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     5.14253,
+     5.18656,
+     5.17018,
+     5.1241,
+     5.14458,
+     5.1497,
+     5.1497
+    ],
+    "submit_wall_ms": [
+     5.5389,
+     5.4528,
+     5.4697,
+     5.5461,
+     5.58,
+     5.5004,
+     5.5199
+    ],
+    "process_ms": 506.6147999896202,
+    "pso_ms": 150.1892,
+    "as_ms": 0.295936,
+    "counters": {
+     "bounce_rays": 3384320,
+     "shadow_rays": 2905898,
+     "zero_skipped": 478423,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     5.18144,
+     5.14867,
+     5.1671,
+     5.18246,
+     5.17222,
+     5.16813,
+     5.15379
+    ],
+    "submit_wall_ms": [
+     5.3748,
+     5.3717,
+     5.4112,
+     5.4742,
+     5.4478,
+     5.4363,
+     5.5386
+    ],
+    "process_ms": 506.76109999767505,
+    "pso_ms": 148.7324,
+    "as_ms": 0.299008,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 256,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     5.15277,
+     5.20397,
+     5.1968,
+     5.19373,
+     5.22445,
+     5.18861,
+     5.17734
+    ],
+    "submit_wall_ms": [
+     5.3626,
+     5.5229,
+     5.5356,
+     5.5516,
+     5.6418,
+     5.6067,
+     5.5371
+    ],
+    "process_ms": 506.2869999965187,
+    "pso_ms": 147.7976,
+    "as_ms": 0.297984,
+    "counters": {
+     "bounce_rays": 3385205,
+     "shadow_rays": 2906245,
+     "zero_skipped": 478960,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     5.17632,
+     5.21011,
+     5.11898,
+     5.18451,
+     5.16915,
+     5.15174,
+     5.22957
+    ],
+    "submit_wall_ms": [
+     5.4926,
+     5.463,
+     5.3946,
+     5.5209,
+     5.4629,
+     5.4421,
+     5.5206
+    ],
+    "process_ms": 523.6836000112817,
+    "pso_ms": 154.9872,
+    "as_ms": 0.299008,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     5.16301,
+     5.14355,
+     5.15789,
+     5.15277,
+     5.10874,
+     5.17222,
+     5.18042
+    ],
+    "submit_wall_ms": [
+     5.3748,
+     5.3519,
+     5.3622,
+     5.3248,
+     5.3058,
+     5.3602,
+     5.5007
+    ],
+    "process_ms": 525.1588000101037,
+    "pso_ms": 144.8223,
+    "as_ms": 0.336896,
+    "counters": {
+     "bounce_rays": 3385205,
+     "shadow_rays": 2906245,
+     "zero_skipped": 478960,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 256,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     5.14253,
+     5.15174,
+     5.15174,
+     5.13616,
+     5.1712,
+     5.16813,
+     5.16403
+    ],
+    "submit_wall_ms": [
+     5.3182,
+     5.3264,
+     5.5167,
+     5.7821,
+     5.6063,
+     5.595,
+     5.3593
+    ],
+    "process_ms": 550.8574999985285,
+    "pso_ms": 167.3771,
+    "as_ms": 0.31232,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     5.13946,
+     5.14253,
+     5.15686,
+     5.17325,
+     5.13126,
+     5.16506,
+     5.16608
+    ],
+    "submit_wall_ms": [
+     5.3193,
+     5.3617,
+     5.3134,
+     5.3709,
+     5.451,
+     5.6762,
+     5.8154
+    ],
+    "process_ms": 526.4321999857202,
+    "pso_ms": 162.8287,
+    "as_ms": 0.30208,
+    "counters": {
+     "bounce_rays": 3384496,
+     "shadow_rays": 2904548,
+     "zero_skipped": 479948,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     5.17222,
+     5.17632,
+     5.11386,
+     5.12717,
+     5.22547,
+     5.18861,
+     5.15072
+    ],
+    "submit_wall_ms": [
+     5.3912,
+     5.4098,
+     5.3042,
+     5.3501,
+     5.4262,
+     5.4178,
+     5.3451
+    ],
+    "process_ms": 521.9380000198726,
+    "pso_ms": 144.3747,
+    "as_ms": 0.306176,
+    "counters": {
+     "bounce_rays": 3384496,
+     "shadow_rays": 2904548,
+     "zero_skipped": 479948,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 512,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     19.4499,
+     19.4683,
+     19.4079,
+     19.3976,
+     19.4068,
+     19.4458,
+     19.4068
+    ],
+    "submit_wall_ms": [
+     19.9883,
+     20.0531,
+     19.9232,
+     19.8799,
+     20.1117,
+     20.0303,
+     19.955
+    ],
+    "process_ms": 672.9848000104539,
+    "pso_ms": 144.8748,
+    "as_ms": 0.334848,
+    "counters": {
+     "bounce_rays": 13536516,
+     "shadow_rays": 11619386,
+     "zero_skipped": 1917131,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     17.7531,
+     17.7384,
+     17.7633,
+     17.7193,
+     17.7111,
+     17.7401,
+     17.7121
+    ],
+    "submit_wall_ms": [
+     18.5533,
+     18.8283,
+     18.3279,
+     18.2221,
+     18.126,
+     18.1606,
+     18.1641
+    ],
+    "process_ms": 676.2751000060234,
+    "pso_ms": 169.5974,
+    "as_ms": 0.293888,
+    "counters": {
+     "bounce_rays": 13536516,
+     "shadow_rays": 11619386,
+     "zero_skipped": 1917131,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     17.7275,
+     17.7213,
+     17.7439,
+     17.6968,
+     17.7316,
+     17.7469,
+     17.7613
+    ],
+    "submit_wall_ms": [
+     18.7027,
+     18.5346,
+     18.3543,
+     18.4792,
+     18.3833,
+     18.2766,
+     18.513
+    ],
+    "process_ms": 698.8409000041429,
+    "pso_ms": 163.1698,
+    "as_ms": 0.33792,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 512,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     17.7295,
+     17.7592,
+     17.7039,
+     17.7234,
+     17.7613,
+     17.7613,
+     17.7357
+    ],
+    "submit_wall_ms": [
+     18.1281,
+     18.1623,
+     18.2557,
+     18.241,
+     18.4822,
+     18.6398,
+     18.643
+    ],
+    "process_ms": 707.0706999802496,
+    "pso_ms": 179.6559,
+    "as_ms": 0.282624,
+    "counters": {
+     "bounce_rays": 13531270,
+     "shadow_rays": 11618171,
+     "zero_skipped": 1913100,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     17.748,
+     17.7326,
+     17.7592,
+     17.7295,
+     17.7664,
+     17.7306,
+     17.7404
+    ],
+    "submit_wall_ms": [
+     18.2811,
+     18.2104,
+     18.3714,
+     18.2013,
+     18.4869,
+     18.2738,
+     18.186
+    ],
+    "process_ms": 660.2758999797516,
+    "pso_ms": 159.5953,
+    "as_ms": 0.2816,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     17.7306,
+     17.7388,
+     17.7039,
+     17.7449,
+     17.7715,
+     17.7254,
+     17.7111
+    ],
+    "submit_wall_ms": [
+     18.1334,
+     18.2088,
+     18.2165,
+     18.3493,
+     18.2911,
+     18.3122,
+     18.1808
+    ],
+    "process_ms": 653.2136000168975,
+    "pso_ms": 139.7503,
+    "as_ms": 0.277504,
+    "counters": {
+     "bounce_rays": 13531270,
+     "shadow_rays": 11618171,
+     "zero_skipped": 1913100,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "many_lights",
+  "size": 512,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     17.7244,
+     17.749,
+     17.7347,
+     17.75,
+     17.7316,
+     17.7418,
+     17.7111
+    ],
+    "submit_wall_ms": [
+     18.1361,
+     18.1813,
+     18.1428,
+     18.1632,
+     18.1457,
+     18.3194,
+     18.3008
+    ],
+    "process_ms": 658.8096999912523,
+    "pso_ms": 151.1585,
+    "as_ms": 0.275456,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     17.7562,
+     17.7265,
+     17.7367,
+     17.7285,
+     17.7316,
+     17.7746,
+     17.7613
+    ],
+    "submit_wall_ms": [
+     18.3345,
+     18.3018,
+     18.262,
+     18.1993,
+     18.218,
+     18.2718,
+     18.1814
+    ],
+    "process_ms": 700.0826000003144,
+    "pso_ms": 160.4816,
+    "as_ms": 0.279552,
+    "counters": {
+     "bounce_rays": 13535608,
+     "shadow_rays": 11620512,
+     "zero_skipped": 1915098,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     17.749,
+     17.7546,
+     17.7664,
+     17.7572,
+     17.7213,
+     17.7725,
+     17.7408
+    ],
+    "submit_wall_ms": [
+     18.2969,
+     18.2317,
+     18.2561,
+     18.2793,
+     18.2119,
+     18.2093,
+     18.2698
+    ],
+    "process_ms": 709.5930999785196,
+    "pso_ms": 179.4219,
+    "as_ms": 0.280576,
+    "counters": {
+     "bounce_rays": 13535608,
+     "shadow_rays": 11620512,
+     "zero_skipped": 1915098,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 64,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     1.22266,
+     1.22368,
+     1.22368,
+     1.2288,
+     1.2288,
+     1.2247,
+     1.22266
+    ],
+    "submit_wall_ms": [
+     1.3226,
+     1.3263,
+     1.4048,
+     1.3789,
+     1.3271,
+     1.3018,
+     1.2974
+    ],
+    "process_ms": 464.67529999790713,
+    "pso_ms": 144.5423,
+    "as_ms": 0.239616,
+    "counters": {
+     "bounce_rays": 462985,
+     "shadow_rays": 286701,
+     "zero_skipped": 65097,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     1.22675,
+     1.22573,
+     1.22675,
+     1.22573,
+     1.2288,
+     1.22368,
+     1.2288
+    ],
+    "submit_wall_ms": [
+     1.3364,
+     1.3337,
+     1.3425,
+     1.3149,
+     1.3294,
+     1.324,
+     1.347
+    ],
+    "process_ms": 456.0164000140503,
+    "pso_ms": 155.0543,
+    "as_ms": 0.242688,
+    "counters": {
+     "bounce_rays": 462985,
+     "shadow_rays": 286701,
+     "zero_skipped": 65097,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     1.2247,
+     1.2247,
+     1.23187,
+     1.23187,
+     1.22778,
+     1.2329,
+     1.22368
+    ],
+    "submit_wall_ms": [
+     1.4649,
+     1.5002,
+     1.5682,
+     1.6248,
+     1.5028,
+     1.472,
+     1.4573
+    ],
+    "process_ms": 500.0218999921344,
+    "pso_ms": 152.5384,
+    "as_ms": 0.41984,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 64,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     1.34451,
+     1.34451,
+     1.34144,
+     1.34451,
+     1.34451,
+     1.34349,
+     1.34554
+    ],
+    "submit_wall_ms": [
+     1.4759,
+     1.4926,
+     1.4266,
+     1.4268,
+     1.4269,
+     1.4274,
+     1.4364
+    ],
+    "process_ms": 480.6294000009075,
+    "pso_ms": 154.8431,
+    "as_ms": 0.259072,
+    "counters": {
+     "bounce_rays": 463887,
+     "shadow_rays": 287645,
+     "zero_skipped": 64981,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     1.34042,
+     1.34349,
+     1.34349,
+     1.34451,
+     1.34554,
+     1.34246,
+     1.34451
+    ],
+    "submit_wall_ms": [
+     1.4763,
+     1.5014,
+     1.5045,
+     1.5687,
+     1.5259,
+     1.4928,
+     1.4911
+    ],
+    "process_ms": 520.7189999928232,
+    "pso_ms": 172.4658,
+    "as_ms": 0.249856,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     1.34451,
+     1.34554,
+     1.34758,
+     1.34554,
+     1.34246,
+     1.34656,
+     1.34451
+    ],
+    "submit_wall_ms": [
+     1.4695,
+     1.4398,
+     1.4324,
+     1.4297,
+     1.4257,
+     1.4636,
+     1.4485
+    ],
+    "process_ms": 537.116599996807,
+    "pso_ms": 166.3218,
+    "as_ms": 0.247808,
+    "counters": {
+     "bounce_rays": 463887,
+     "shadow_rays": 287645,
+     "zero_skipped": 64981,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 64,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     1.3527,
+     1.35066,
+     1.34861,
+     1.35066,
+     1.84115,
+     1.35782,
+     1.35475
+    ],
+    "submit_wall_ms": [
+     1.5007,
+     1.4992,
+     1.4717,
+     1.4725,
+     1.9608,
+     1.4993,
+     1.4783
+    ],
+    "process_ms": 491.6125000163447,
+    "pso_ms": 155.3844,
+    "as_ms": 0.251904,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     1.35168,
+     1.34861,
+     1.3527,
+     1.35066,
+     1.35066,
+     1.35373,
+     1.35373
+    ],
+    "submit_wall_ms": [
+     1.5155,
+     1.5352,
+     1.4699,
+     1.4422,
+     1.4568,
+     1.4917,
+     1.4691
+    ],
+    "process_ms": 508.80599999800324,
+    "pso_ms": 154.2455,
+    "as_ms": 0.237568,
+    "counters": {
+     "bounce_rays": 464989,
+     "shadow_rays": 287710,
+     "zero_skipped": 65510,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     1.34656,
+     1.34963,
+     1.35066,
+     1.35885,
+     1.35373,
+     1.3527,
+     1.34758
+    ],
+    "submit_wall_ms": [
+     1.4494,
+     1.4938,
+     1.479,
+     1.4834,
+     1.4939,
+     1.5664,
+     1.5068
+    ],
+    "process_ms": 527.3457000148483,
+    "pso_ms": 160.1752,
+    "as_ms": 0.258048,
+    "counters": {
+     "bounce_rays": 464989,
+     "shadow_rays": 287710,
+     "zero_skipped": 65510,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 256,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     7.8377,
+     7.79878,
+     7.75168,
+     7.80493,
+     7.7865,
+     7.79878,
+     7.79469
+    ],
+    "submit_wall_ms": [
+     8.1915,
+     8.1247,
+     8.2293,
+     8.3712,
+     8.3711,
+     8.4405,
+     8.1801
+    ],
+    "process_ms": 662.5555000209715,
+    "pso_ms": 165.7061,
+    "as_ms": 0.24064,
+    "counters": {
+     "bounce_rays": 7416217,
+     "shadow_rays": 4592122,
+     "zero_skipped": 1041484,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     7.15674,
+     7.2448,
+     7.10595,
+     7.17414,
+     7.20077,
+     7.09837,
+     7.10144
+    ],
+    "submit_wall_ms": [
+     7.4961,
+     7.6875,
+     7.4957,
+     7.5099,
+     7.6091,
+     7.5098,
+     7.4527
+    ],
+    "process_ms": 577.6248000038322,
+    "pso_ms": 158.1436,
+    "as_ms": 0.243712,
+    "counters": {
+     "bounce_rays": 7416217,
+     "shadow_rays": 4592122,
+     "zero_skipped": 1041484,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     7.0912,
+     7.15981,
+     7.06048,
+     7.09632,
+     7.12909,
+     7.17414,
+     7.08506
+    ],
+    "submit_wall_ms": [
+     7.3932,
+     7.5362,
+     7.337,
+     7.4428,
+     7.458,
+     7.4781,
+     7.3909
+    ],
+    "process_ms": 585.3915000043344,
+    "pso_ms": 157.6184,
+    "as_ms": 0.224256,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 256,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     7.16902,
+     7.1127,
+     7.12602,
+     7.17926,
+     7.08813,
+     7.11168,
+     7.20896
+    ],
+    "submit_wall_ms": [
+     7.4078,
+     7.3483,
+     7.374,
+     7.4716,
+     7.3403,
+     7.5342,
+     7.6506
+    ],
+    "process_ms": 578.1134999997448,
+    "pso_ms": 165.4709,
+    "as_ms": 0.234496,
+    "counters": {
+     "bounce_rays": 7417923,
+     "shadow_rays": 4593932,
+     "zero_skipped": 1041344,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     7.13114,
+     7.13923,
+     7.11373,
+     7.1168,
+     7.18643,
+     7.1383,
+     7.08915
+    ],
+    "submit_wall_ms": [
+     7.4769,
+     7.5441,
+     7.3479,
+     7.3461,
+     7.4963,
+     7.3505,
+     7.3482
+    ],
+    "process_ms": 589.682099991478,
+    "pso_ms": 179.5029,
+    "as_ms": 0.260096,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     7.09018,
+     7.16902,
+     7.0912,
+     7.12294,
+     7.09632,
+     7.09939,
+     7.24275
+    ],
+    "submit_wall_ms": [
+     7.3455,
+     7.5395,
+     7.3534,
+     7.3459,
+     7.3681,
+     7.5882,
+     7.5193
+    ],
+    "process_ms": 570.8750999765471,
+    "pso_ms": 174.6119,
+    "as_ms": 0.234496,
+    "counters": {
+     "bounce_rays": 7417923,
+     "shadow_rays": 4593932,
+     "zero_skipped": 1041344,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 256,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     7.17926,
+     7.23661,
+     7.22739,
+     7.15674,
+     7.09018,
+     7.17824,
+     7.16186
+    ],
+    "submit_wall_ms": [
+     7.4653,
+     7.5018,
+     7.4519,
+     7.3882,
+     7.3545,
+     7.4763,
+     7.3703
+    ],
+    "process_ms": 573.319100018125,
+    "pso_ms": 172.2896,
+    "as_ms": 0.254976,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     7.87354,
+     7.74554,
+     7.8377,
+     7.81312,
+     7.8039,
+     7.89402,
+     7.86125
+    ],
+    "submit_wall_ms": [
+     8.3535,
+     8.2829,
+     8.5812,
+     8.4362,
+     8.1961,
+     8.3135,
+     8.2663
+    ],
+    "process_ms": 688.5456999880262,
+    "pso_ms": 196.3438,
+    "as_ms": 0.257024,
+    "counters": {
+     "bounce_rays": 7419594,
+     "shadow_rays": 4596366,
+     "zero_skipped": 1042724,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     7.16083,
+     7.18006,
+     7.10246,
+     7.16698,
+     7.12499,
+     7.15878,
+     7.08608
+    ],
+    "submit_wall_ms": [
+     7.3759,
+     7.4113,
+     7.3496,
+     7.4338,
+     7.3746,
+     7.462,
+     7.3514
+    ],
+    "process_ms": 577.1175000118092,
+    "pso_ms": 156.477,
+    "as_ms": 0.32256,
+    "counters": {
+     "bounce_rays": 7419594,
+     "shadow_rays": 4596366,
+     "zero_skipped": 1042724,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 512,
+  "spp": 32,
+  "seed": 107,
+  "order": [
+   "stats",
+   "wave",
+   "off"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "stats": {
+    "gpu_ms": [
+     27.7299,
+     26.7674,
+     26.7889,
+     26.7807,
+     26.7633,
+     26.7858,
+     26.7612
+    ],
+    "submit_wall_ms": [
+     28.3807,
+     27.485,
+     27.6794,
+     27.3699,
+     27.364,
+     27.4134,
+     27.3663
+    ],
+    "process_ms": 825.1426999922842,
+    "pso_ms": 172.3995,
+    "as_ms": 0.228352,
+    "counters": {
+     "bounce_rays": 29674151,
+     "shadow_rays": 18378424,
+     "zero_skipped": 4170208,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     26.7971,
+     26.8175,
+     26.7715,
+     26.7715,
+     26.795,
+     26.7592,
+     26.7561
+    ],
+    "submit_wall_ms": [
+     27.4568,
+     27.4459,
+     27.2755,
+     27.4275,
+     27.3381,
+     27.3364,
+     27.6725
+    ],
+    "process_ms": 803.0220000073314,
+    "pso_ms": 177.8316,
+    "as_ms": 0.22016,
+    "counters": {
+     "bounce_rays": 29674151,
+     "shadow_rays": 18378424,
+     "zero_skipped": 4170208,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     26.7592,
+     26.838,
+     26.7837,
+     26.8104,
+     27.8948,
+     26.8052,
+     26.9527
+    ],
+    "submit_wall_ms": [
+     27.7821,
+     28.0197,
+     27.8088,
+     27.5351,
+     28.443,
+     27.6834,
+     27.5557
+    ],
+    "process_ms": 835.7561000157148,
+    "pso_ms": 184.0402,
+    "as_ms": 0.229376,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 512,
+  "spp": 32,
+  "seed": 239,
+  "order": [
+   "wave",
+   "off",
+   "stats"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "wave": {
+    "gpu_ms": [
+     26.9588,
+     26.9404,
+     27.0121,
+     26.8954,
+     26.9005,
+     26.9681,
+     27.948
+    ],
+    "submit_wall_ms": [
+     27.6147,
+     27.9164,
+     28.2501,
+     27.947,
+     27.8272,
+     27.5535,
+     28.548
+    ],
+    "process_ms": 857.9283999861218,
+    "pso_ms": 186.6374,
+    "as_ms": 0.252928,
+    "counters": {
+     "bounce_rays": 29679589,
+     "shadow_rays": 18382941,
+     "zero_skipped": 4170043,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "off": {
+    "gpu_ms": [
+     26.8851,
+     26.9223,
+     26.8841,
+     26.9476,
+     26.9455,
+     26.9179,
+     26.8657
+    ],
+    "submit_wall_ms": [
+     27.5971,
+     27.5901,
+     27.7288,
+     27.6507,
+     27.5856,
+     27.5614,
+     27.854
+    ],
+    "process_ms": 1002.823900023941,
+    "pso_ms": 231.5036,
+    "as_ms": 0.228352,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     26.9896,
+     26.9716,
+     26.9271,
+     26.9261,
+     26.9435,
+     26.878,
+     26.9384
+    ],
+    "submit_wall_ms": [
+     27.651,
+     27.5426,
+     27.5831,
+     27.4906,
+     27.5684,
+     27.502,
+     27.5298
+    ],
+    "process_ms": 802.7045999770053,
+    "pso_ms": 158.3116,
+    "as_ms": 0.244736,
+    "counters": {
+     "bounce_rays": 29679589,
+     "shadow_rays": 18382941,
+     "zero_skipped": 4170043,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ },
+ {
+  "scene": "specular",
+  "size": 512,
+  "spp": 32,
+  "seed": 419,
+  "order": [
+   "off",
+   "stats",
+   "wave"
+  ],
+  "max_image_delta": {
+   "stats": 0.0,
+   "wave": 0.0,
+   "off": 0.0
+  },
+  "modes": {
+   "off": {
+    "gpu_ms": [
+     26.9906,
+     26.9036,
+     26.9722,
+     26.9138,
+     26.9455,
+     26.8902,
+     26.9066
+    ],
+    "submit_wall_ms": [
+     27.8783,
+     27.9114,
+     28.1129,
+     27.9411,
+     27.5898,
+     27.459,
+     27.6746
+    ],
+    "process_ms": 865.7058000098914,
+    "pso_ms": 184.3914,
+    "as_ms": 0.339968,
+    "counters": {
+     "bounce_rays": 0,
+     "shadow_rays": 0,
+     "zero_skipped": 0,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "stats": {
+    "gpu_ms": [
+     26.9425,
+     26.9271,
+     26.9496,
+     26.9281,
+     28.0965,
+     26.9251,
+     26.9609
+    ],
+    "submit_wall_ms": [
+     27.4983,
+     28.0546,
+     27.95,
+     27.7091,
+     28.8457,
+     27.8635,
+     27.7919
+    ],
+    "process_ms": 886.5136999811511,
+    "pso_ms": 191.7881,
+    "as_ms": 0.310272,
+    "counters": {
+     "bounce_rays": 29682586,
+     "shadow_rays": 18381049,
+     "zero_skipped": 4172622,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   },
+   "wave": {
+    "gpu_ms": [
+     27.4135,
+     26.9332,
+     27.0336,
+     26.9363,
+     26.9548,
+     26.8657,
+     26.8775
+    ],
+    "submit_wall_ms": [
+     28.1865,
+     27.7283,
+     27.7061,
+     27.9242,
+     28.0318,
+     27.9286,
+     28.1548
+    ],
+    "process_ms": 894.9103000049945,
+    "pso_ms": 183.1329,
+    "as_ms": 0.256,
+    "counters": {
+     "bounce_rays": 29682586,
+     "shadow_rays": 18381049,
+     "zero_skipped": 4172622,
+     "bounded_skipped": 0,
+     "max_pixel_omitted_bound": 0
+    }
+   }
+  }
+ }
+]
