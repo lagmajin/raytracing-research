@@ -126,6 +126,6 @@ Friederichs et al. の方法（[Computer Graphics Forum, 2025](https://diglib.eg
 |既存3軸 `Box::hit` | 42.53 | 1.000 |
 |Axis-normalized（ray変換費込み、32 boxへ再利用）|49.97|1.171|
 
-hit数は両方式で163,097。正規化方式の計測にはrayごとの変換を含め、各replayで作った正規化rayをそのrayの32 box判定へ再利用した。今回の固定pairでは正規化方式が中央値で17.1%遅く、process比の範囲は1.076–1.278だった。論文が示すような「除算を6回から4回へ減らす」だけでは速度向上を予測できない。支配軸選択、ray変換、追加の区間clip、分岐と浮動小数点の特性が費用に加わる。32 box再利用を既に含むため、単一ray-boxだけの低償却ではない。
+hit数は両方式で163,097。正規化方式の計測にはrayごとの変換を含め、各replayで作った正規化rayをそのrayの32 box判定へ再利用した。今回の固定pairでは正規化方式が中央値で17.1%遅く、process比の範囲は1.076–1.278だった。さらにroot boxで軸平行、接線上、ゼロ方向、subnormal方向の6 fixtureを既存 `Box::hit` と照合した。論文が示すような「除算を6回から4回へ減らす」だけでは速度向上を予測できない。支配軸選択、ray変換、追加の区間clip、分岐と浮動小数点の特性が費用に加わる。32 box再利用を既に含むため、単一ray-boxだけの低償却ではない。
 
 このprobeはisolated scalar box kernelであり、AVX2 ray packet/BVH8 traversalと同一dispatch内の比較ではない。境界の正しさはこの固定pairで照合したが、任意のparallel/subnormal/nonfinite入力やGPU実測の結論ではない。現時点では既定BVH経路へ採用せず、packet kernelに加える場合も別途同一pair上で比較する。全process標本と再現script: [axis-normalized-box-replay.json](measurements/axis-normalized-box-replay.json)、`python tools/bench_axis_normalized_box.py`。

@@ -132,6 +132,18 @@ static void runAxisReplay(const Scene& s) {
     size_t hits=0; for(const auto& p:pairs) hits+=p.box.hit(rays[p.rayIndex],p.limit);
     for(const auto& p:pairs) if(p.box.hit(rays[p.rayIndex],p.limit)!=axisNormalizedHit(rays[p.rayIndex],normalized[p.rayIndex],p.box,p.limit))
         throw std::runtime_error("axis-normalized ray-box mismatch");
+    const Box& root=s.nodes[0].box;
+    const Vec center=(root.lo+root.hi)*.5;
+    const std::vector<Ray> edgeRays={
+        {center,{0,1,0},0,INFINITY},
+        {{root.hi.x+1,center.y,center.z},{0,1,0},0,INFINITY},
+        {{root.lo.x-1,root.hi.y,center.z},{1,0,0},0,INFINITY},
+        {{center.x,center.y,center.z},{0,0,0},0,INFINITY},
+        {{root.hi.x+1,center.y,center.z},{0,0,0},0,INFINITY},
+        {{root.lo.x-1,center.y,center.z},{std::numeric_limits<double>::denorm_min(),0,0},0,INFINITY}
+    };
+    for(const Ray& r:edgeRays) if(root.hit(r,INFINITY)!=axisNormalizedHit(r,normalizeAxis(r),root,INFINITY))
+        throw std::runtime_error("axis-normalized parallel, grazing, or subnormal mismatch");
     volatile uint64_t sink=0; double divMs=0,normMs=0;
     std::vector<AxisRay> replayNormalized(rays.size());
     int order[2]={0,1};
