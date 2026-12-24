@@ -13,6 +13,9 @@ StructuredBuffer<uint> lights : register(t4);
 #ifdef RT_WAVEFRONT_PRIMARY
 struct WavefrontRay { float4 originMin; float4 directionMax; };
 RWStructuredBuffer<WavefrontRay> wavefrontRays : register(u2);
+#ifdef RT_WAVEFRONT_COMPACT
+RWStructuredBuffer<uint> wavefrontQueue : register(u3);
+#endif
 #endif
 #if defined(RT_CHECKER) || defined(RT_ALPHA_CUTOUT)
 Texture2D<float> checkerTexture : register(t6);
@@ -1098,6 +1101,9 @@ void wavefrontGenerate(uint3 id : SV_DispatchThreadID) {
     float y=(1-2*(float(id.y)+.5)/float(dimensions.y))*lens.x/lens.y;
     float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
     uint pixel=id.y*dimensions.x+id.x;
+#ifdef RT_WAVEFRONT_COMPACT
+    if(pixel==0) counters[0]=0;
+#endif
     WavefrontRay ray;
     ray.originMin=float4(eye.xyz,1e-6);
     ray.directionMax=float4(d,1e30);
@@ -1119,5 +1125,12 @@ void wavefrontIntersect(uint3 id : SV_DispatchThreadID) {
         roughness=(m.kind==1 || m.kind==2) ? 0 : m.kind==4 ? sqrt(saturate(m.alpha)) : 1;
     }
     outputImage[pixel]=float4(normal,roughness);
+#ifdef RT_WAVEFRONT_COMPACT
+    if(h.found) {
+        uint queueIndex;
+        InterlockedAdd(counters[0],1,queueIndex);
+        wavefrontQueue[queueIndex]=pixel;
+    }
+#endif
 }
 #endif

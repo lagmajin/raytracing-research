@@ -247,8 +247,9 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(!f) throw std::runtime_error("Cannot read shader");
     return bytes;
 }
-static std::vector<char> readWavefrontShader(bool intersectStage) {
-    const char* path=intersectStage ? RT_WAVEFRONT_INTERSECT_SHADER_PATH : RT_WAVEFRONT_GENERATE_SHADER_PATH;
+static std::vector<char> readWavefrontShader(bool intersectStage,bool compact=false) {
+    const char* path=compact ? (intersectStage ? RT_WAVEFRONT_COMPACT_INTERSECT_SHADER_PATH : RT_WAVEFRONT_COMPACT_GENERATE_SHADER_PATH)
+                             : (intersectStage ? RT_WAVEFRONT_INTERSECT_SHADER_PATH : RT_WAVEFRONT_GENERATE_SHADER_PATH);
     std::ifstream f(path,std::ios::binary|std::ios::ate);
     if(!f) throw std::runtime_error("Cannot open wavefront shader");
     auto size=f.tellg(); if(size<=0) throw std::runtime_error("Empty wavefront shader");
@@ -412,7 +413,7 @@ int main(int argc,char** argv) {
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
-        bool raygen=false,ser=false,wavefrontPrimary=false;
+        bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false;
         bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
@@ -532,6 +533,7 @@ int main(int argc,char** argv) {
             }
             else if(arg=="--wave-stats") wave=true;
             else if(arg=="--wavefront-primary") { wavefrontPrimary=true; collect=false; staticNoStats=true; }
+            else if(arg=="--wavefront-compact") { wavefrontPrimary=wavefrontCompact=true; collect=false; staticNoStats=true; }
             else if(arg=="--ser") ser=raygen=true;
             else if(arg=="--raygen") raygen=true;
             else if(arg=="--density-grid" && i+1<argc) grid=argv[++i];
@@ -1091,7 +1093,8 @@ int main(int argc,char** argv) {
         checkerSampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
         if(alphaCutout || ommAlpha) checkerSampler.AddressU=checkerSampler.AddressV=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         checkerSampler.MaxLOD=D3D12_FLOAT32_MAX; checkerSampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;
-        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=textureBinding ? 12 : temporalRis ? 11 : spatialRis ? 10 : med.enabled ? 9 : wavefrontPrimary ? 10 : 8; rs.pParameters=root;
+        if(wavefrontCompact) { root[10].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[10].Descriptor.ShaderRegister=3; }
+        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=textureBinding ? 12 : temporalRis ? 11 : wavefrontCompact ? 11 : spatialRis ? 10 : med.enabled ? 9 : wavefrontPrimary ? 10 : 8; rs.pParameters=root;
         if(textureBinding) { rs.NumStaticSamplers=1; rs.pStaticSamplers=&checkerSampler; }
         ComPtr<ID3DBlob> signature,error;
         HRESULT hr=D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&signature,&error);
@@ -1151,7 +1154,7 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
-        auto shader=wavefrontPrimary ? readWavefrontShader(false) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0,ommDemo,alphaCutout,ommAlpha); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0,ommDemo,alphaCutout,ommAlpha); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         size_t wavefrontTraceShaderBytes=0;
@@ -1163,7 +1166,7 @@ int main(int argc,char** argv) {
         D3D12_DISPATCH_RAYS_DESC rays{};
         if(wavefrontPrimary) {
             check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"Create wavefront ray-generation PSO");
-            auto traceShader=readWavefrontShader(true);
+            auto traceShader=readWavefrontShader(true,wavefrontCompact);
             wavefrontTraceShaderBytes=traceShader.size();
             ps.CS={traceShader.data(),traceShader.size()};
             check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&wavefrontTracePipeline)),"Create wavefront intersection PSO");
@@ -1203,6 +1206,7 @@ int main(int argc,char** argv) {
         double psoMs=std::chrono::duration<double,std::milli>(Timer::now()-psoStart).count();
         uint64_t bytes=uint64_t(scene.width)*scene.height*16;
         const uint64_t wavefrontRayBytes=uint64_t(scene.width)*scene.height*32;
+        const uint64_t wavefrontQueueBytes=wavefrontCompact ? uint64_t(scene.width)*scene.height*4 : 0;
         const unsigned frames=temporal ? 6 : 1;
         const unsigned capacity=(policy=="adaptive" || policy=="partial") ? 3 : policy=="full" ? 4 : 0;
         const bool capture=mode==18;
@@ -1215,6 +1219,9 @@ int main(int argc,char** argv) {
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> wavefrontRays;
         if(wavefrontPrimary) wavefrontRays=d.buffer(wavefrontRayBytes,D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        ComPtr<ID3D12Resource> wavefrontQueue;
+        if(wavefrontCompact) wavefrontQueue=d.buffer(wavefrontQueueBytes,D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> spatialRecords;
         const uint64_t spatialBytes=spatialRis ? uint64_t(scene.width)*scene.height*96 : 0;
@@ -1283,6 +1290,7 @@ int main(int argc,char** argv) {
         d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
         if(wavefrontPrimary) d.list->SetComputeRootUnorderedAccessView(9,wavefrontRays->GetGPUVirtualAddress());
+        if(wavefrontCompact) d.list->SetComputeRootUnorderedAccessView(10,wavefrontQueue->GetGPUVirtualAddress());
         if(spatialRis) d.list->SetComputeRootUnorderedAccessView(9,spatialRecords->GetGPUVirtualAddress());
         if(temporalRis) d.list->SetComputeRootUnorderedAccessView(10,
             (risHistory ? risHistory : spatialRecords)->GetGPUVirtualAddress());
@@ -1378,10 +1386,12 @@ int main(int argc,char** argv) {
             if(wavefrontPrimary) {
                 d.list->SetPipelineState(pipeline.Get());
                 d.list->SetComputeRootUnorderedAccessView(9,wavefrontRays->GetGPUVirtualAddress());
+                if(wavefrontCompact) d.list->SetComputeRootUnorderedAccessView(10,wavefrontQueue->GetGPUVirtualAddress());
                 d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
-                d.uavBarrier(wavefrontRays.Get());
+                d.uavBarrier();
                 d.list->SetPipelineState(wavefrontTracePipeline.Get());
                 d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                if(wavefrontCompact) d.uavBarrier(counter.Get());
             } else if(raygen) d.list->DispatchRays(&rays);
             else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
             if(spatialRis) dispatchSpatial();
@@ -1584,7 +1594,7 @@ int main(int argc,char** argv) {
              <<", \"static_no_stats\": "<<(staticNoStats?"true":"false")<<", \"ablate_no_shadow_traversal\": "<<(noShadowTraversal?"true":"false")<<", \"sample_lanes\": "<<sampleLanes<<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
              <<", \"wavefront_primary\": "<<(wavefrontPrimary?"true":"false")<<", \"wavefront_ray_bytes\": "<<(wavefrontPrimary?wavefrontRayBytes:0)
              <<", \"wavefront_generate_shader_bytes\": "<<(wavefrontPrimary?shader.size():0)<<", \"wavefront_intersect_shader_bytes\": "<<wavefrontTraceShaderBytes
-             <<", \"wavefront_stages\": "<<(wavefrontPrimary?2:0)<<", \"wavefront_queue_capacity_rays\": "<<(wavefrontPrimary?uint64_t(scene.width)*scene.height:0)<<", \"wavefront_queue_compacted\": false"
+             <<", \"wavefront_stages\": "<<(wavefrontPrimary?2:0)<<", \"wavefront_queue_capacity_rays\": "<<(wavefrontPrimary?uint64_t(scene.width)*scene.height:0)<<", \"wavefront_queue_compacted\": "<<(wavefrontCompact?"true":"false")<<", \"wavefront_queue_bytes\": "<<wavefrontQueueBytes<<", \"wavefront_queue_count\": "<<(wavefrontCompact?counts[0]:0)
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs

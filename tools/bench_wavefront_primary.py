@@ -31,7 +31,7 @@ def main() -> None:
             raise RuntimeError(f"Expected 64x64 source scene: {scene_name}")
         scene.write_text(source.replace("size 64 64", "size 512 512", 1))
         for seed in SEEDS:
-            order = ["inline", "staged"]
+            order = ["inline", "staged", "staged_compact"]
             random.Random(seed ^ sum(map(ord, scene_name))).shuffle(order)
             images = {}
             measurements = {}
@@ -41,6 +41,8 @@ def main() -> None:
                            "--resident", str(RUNS)]
                 if mode == "inline":
                     command += ["--no-stats", "--probe", "5"]
+                elif mode == "staged_compact":
+                    command += ["--wavefront-compact"]
                 else:
                     command += ["--wavefront-primary"]
                 subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
@@ -60,16 +62,20 @@ def main() -> None:
                     "gpu_dispatch_median_ms": float(np.median(times)),
                     "pso_ms": metadata["pso_ms"],
                     "ray_buffer_bytes": metadata["wavefront_ray_bytes"],
+                    "queue_bytes": metadata["wavefront_queue_bytes"],
+                    "queue_count": metadata["wavefront_queue_count"],
+                    "queue_capacity": metadata["wavefront_queue_capacity_rays"],
                     "shader_bytes": metadata["shader_bytes"],
                 }
-            if images["inline"].shape != images["staged"].shape:
+            if len({image.shape for image in images.values()}) != 1:
                 raise RuntimeError(f"Image dimensions differ: {scene_name}/{seed}")
-            delta = images["inline"] - images["staged"]
-            max_abs = float(np.max(np.abs(delta)))
-            rms = float(np.sqrt(np.mean(delta * delta)))
-            exact = bool(np.array_equal(images["inline"], images["staged"]))
-            if not exact:
-                raise RuntimeError(f"Inline/staged AOV mismatch: {scene_name}/{seed}, max={max_abs}")
+            exact = {mode: bool(np.array_equal(images["inline"], image))
+                     for mode, image in images.items()}
+            if not all(exact.values()):
+                raise RuntimeError(f"Inline/staged AOV mismatch: {scene_name}/{seed}: {exact}")
+            deltas = {mode: images["inline"] - image for mode, image in images.items()}
+            max_abs = {mode: float(np.max(np.abs(delta))) for mode, delta in deltas.items()}
+            rms = {mode: float(np.sqrt(np.mean(delta * delta))) for mode, delta in deltas.items()}
             ratio = (measurements["inline"]["gpu_dispatch_median_ms"] /
                      measurements["staged"]["gpu_dispatch_median_ms"])
             rows.append({"scene": scene_name, "size": 512, "seed": seed,
@@ -79,7 +85,7 @@ def main() -> None:
             RESULT.write_text(json.dumps({
                 "device": measurements["inline"]["adapter"],
                 "measurement": "GPU timestamp around dispatchRender only; AS build, PSO, readback, and file output excluded",
-                "staged_path": "generate camera rays -> UAV barrier -> intersect and write primary normal/roughness",
+                "staged_path": "generate camera rays -> UAV barrier -> intersect and write primary normal/roughness; compact mode appends hit pixel IDs",
                 "queue_capacity_rays": 512 * 512,
                 "ray_record_bytes": 32,
                 "runs_per_mode": RUNS,
@@ -88,6 +94,7 @@ def main() -> None:
             print(scene_name, seed,
                   f"inline={measurements['inline']['gpu_dispatch_median_ms']:.6f}ms",
                   f"staged={measurements['staged']['gpu_dispatch_median_ms']:.6f}ms",
+                  f"compact={measurements['staged_compact']['gpu_dispatch_median_ms']:.6f}ms",
                   f"ratio={ratio:.4f}", "exact", flush=True)
 
 
