@@ -1151,4 +1151,54 @@ void wavefrontShade(uint3 id : SV_DispatchThreadID) {
                               asfloat(wavefrontQueue[base+3]),asfloat(wavefrontQueue[base+4]));
 }
 #endif
+
+#ifdef RT_WAVEFRONT_BOUNCE
+[numthreads(8,8,1)]
+void wavefrontBounceIntersect(uint3 id : SV_DispatchThreadID) {
+    if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+    uint pixel=id.y*dimensions.x+id.x;
+    WavefrontRay ray=wavefrontRays[pixel];
+    float3 direction=ray.directionMax.xyz;
+    Hit h=intersect(ray.originMin.xyz,direction,ray.originMin.w,ray.directionMax.w,false);
+    float4 result=0;
+    if(h.found) {
+        Material m=materials[h.material];
+        float3 hitPosition=ray.originMin.xyz+direction*h.t;
+        float3 normal=dot(h.n,direction)<0 ? h.n : -h.n;
+        float roughness=(m.kind==1 || m.kind==2) ? 0 : m.kind==4 ? sqrt(saturate(m.alpha)) : 1;
+        result=float4(dot(hitPosition-eye.xyz,forward.xyz),roughness,float(m.kind),1e6);
+        if(m.kind==1) {
+            float3 reflected=reflect(direction,normal);
+            float3 origin=offsetPoint(hitPosition,normal,reflected);
+            uint queueIndex;
+            InterlockedAdd(counters[0],1,queueIndex);
+            uint base=queueIndex*7;
+            wavefrontQueue[base]=pixel;
+            wavefrontQueue[base+1]=asuint(origin.x);
+            wavefrontQueue[base+2]=asuint(origin.y);
+            wavefrontQueue[base+3]=asuint(origin.z);
+            wavefrontQueue[base+4]=asuint(reflected.x);
+            wavefrontQueue[base+5]=asuint(reflected.y);
+            wavefrontQueue[base+6]=asuint(reflected.z);
+        }
+    }
+    outputImage[pixel]=result;
+}
+
+[numthreads(64,1,1)]
+void wavefrontBounceShade(uint3 id : SV_DispatchThreadID) {
+    uint queueIndex=id.x;
+    if(queueIndex>=counters[0]) return;
+    uint base=queueIndex*7;
+    uint pixel=wavefrontQueue[base];
+    float3 origin=float3(asfloat(wavefrontQueue[base+1]),asfloat(wavefrontQueue[base+2]),
+                         asfloat(wavefrontQueue[base+3]));
+    float3 direction=float3(asfloat(wavefrontQueue[base+4]),asfloat(wavefrontQueue[base+5]),
+                            asfloat(wavefrontQueue[base+6]));
+    Hit h=intersect(origin,direction,1e-6,1e30,false);
+    float4 result=outputImage[pixel];
+    result.w=h.found ? h.t : 1e6;
+    outputImage[pixel]=result;
+}
+#endif
 #endif
