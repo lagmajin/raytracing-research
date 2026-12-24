@@ -318,3 +318,16 @@ OSPRay の CPU 実装は ISPC カーネルに加えてタイル単位の render 
 4/8-wide packetは24構成すべてscalar planeとPFM全成分一致した。幅4のscalar tailは36灯でpacket単独より中央値6.9%速い一方、gridでは2.5%遅く、他2シーンはほぼ同等。幅8のtail閾値は場面ごとに方向が異なり、seed比の幅も広い。packet8は4シーンでscalar基準より中央値3.5〜7.2%速いが、6 seedの範囲だけでは汎用的な利得と断定できない。レイが一部スカラーへ移るためslot計数にはfallback ray数を加算し、中央値のfallback ray数は幅4 tailで4.7k〜6.1k、幅8の閾値4で2.6k〜3.1k、閾値8で10.6k〜14.3kだった。
 
 判断: scalar tailを既定にせず、閾値を実験フラグのままにする。今回のflush単位では低稼働packetのscalar復帰が常に有利とは限らず、packet幅自体の利得も小さくscene依存だった。Embree packetの有効レーン選択は低稼働時のfallback設計候補だが、同ライブラリ内部のnode traversal閾値をこのアプリの画素flushへそのまま移植できるとは示していない。
+
+## 行単位queueのtail fallback
+
+画素をまたいで影レイを集める `--shadow-row` では、flush時に幅未満で残るレイが少ない。row packet8とscalar fallback閾値4/8を比較した。Core i5-13600KF、MSVC Release、64²・8 spp・深度6、単一worker、primary packet8、36灯と224×224セル三角形床、6 seed・各方式11 resident回。全画像はrow packet8と完全一致。[行データ](measurements/embree/shadow-row-fallback.json)。
+
+| scene | fallback閾値 | 基準 / fallback時間比中央値 [seed p05–p95] | fallback勝ちseed | fallback ray中央値 |
+|---|---:|---:|---:|---:|
+| 36灯 | 4 | 1.004 [0.819, 1.228] | 4/6 | 36 |
+| 36灯 | 8 | 0.987 [0.804, 1.238] | 3/6 | 176 |
+| 三角形床 | 4 | 1.009 [0.799, 1.177] | 3/6 | 41 |
+| 三角形床 | 8 | 0.995 [0.791, 1.196] | 3/6 | 206 |
+
+fallback raysは影レイ全体の約0.08〜0.44%。速度比の幅が広く1をまたぐため、この条件では性能差を確認できない。画素単位queueと比べrow queueはscalar復帰対象をさらに減らすが、残った少数tailのscalar化が速いとは示していない。row fallbackも実験フラグに留める。

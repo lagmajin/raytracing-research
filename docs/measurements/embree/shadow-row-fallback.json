@@ -1,0 +1,932 @@
+{
+  "scenes": {
+    "many_lights": {
+      "scene": "many_lights",
+      "seeds": [
+        12101,
+        12203,
+        12301,
+        12409,
+        12511,
+        12613
+      ],
+      "resident_rounds": 11,
+      "settings": "64x64, 8 spp, depth 6, single worker; primary packet8 and shadow row packet8",
+      "summary": [
+        {
+          "label": "row8",
+          "row8_over_method_ratio_median": 1.0,
+          "ratio_seed_p05_p95": [
+            1.0,
+            1.0
+          ],
+          "wins_vs_row8": 0,
+          "median_fallback_calls": 0.0,
+          "median_fallback_rays": 0.0
+        },
+        {
+          "label": "row8_lt4",
+          "row8_over_method_ratio_median": 1.0043696557671393,
+          "ratio_seed_p05_p95": [
+            0.8185458328678376,
+            1.2282438716722328
+          ],
+          "wins_vs_row8": 4,
+          "median_fallback_calls": 20.0,
+          "median_fallback_rays": 36.5
+        },
+        {
+          "label": "row8_lt8",
+          "row8_over_method_ratio_median": 0.9872603424466915,
+          "ratio_seed_p05_p95": [
+            0.8036095959868477,
+            1.2378092637786384
+          ],
+          "wins_vs_row8": 3,
+          "median_fallback_calls": 45.0,
+          "median_fallback_rays": 176.5
+        }
+      ],
+      "rows": [
+        {
+          "label": "row8_lt4",
+          "seed": 12101,
+          "spp": 8,
+          "ms": [
+            21.5776,
+            21.5788,
+            21.557,
+            21.5321,
+            21.5595,
+            21.5347,
+            21.5684,
+            21.5361,
+            21.7531,
+            21.4597,
+            21.4048
+          ],
+          "shadow_rays": 46692,
+          "shadow_packets": 5844,
+          "shadow_scalar_fallback_calls": 14,
+          "shadow_scalar_fallback_rays": 30,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12101,
+          "spp": 8,
+          "ms": [
+            21.6881,
+            21.6421,
+            21.9305,
+            21.7088,
+            21.8456,
+            28.5687,
+            28.141,
+            28.2683,
+            28.6039,
+            27.7469,
+            22.2794
+          ],
+          "shadow_rays": 46692,
+          "shadow_packets": 5811,
+          "shadow_scalar_fallback_calls": 47,
+          "shadow_scalar_fallback_rays": 204,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12101,
+          "spp": 8,
+          "ms": [
+            21.6577,
+            21.6024,
+            21.6334,
+            21.6519,
+            21.7981,
+            21.5447,
+            21.4904,
+            21.5199,
+            21.5424,
+            21.5176,
+            22.0998
+          ],
+          "shadow_rays": 46692,
+          "shadow_packets": 5858,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12203,
+          "spp": 8,
+          "ms": [
+            21.5293,
+            21.4691,
+            21.5084,
+            21.9033,
+            21.7147,
+            21.4955,
+            21.4802,
+            22.8286,
+            21.5235,
+            21.451,
+            21.5752
+          ],
+          "shadow_rays": 46392,
+          "shadow_packets": 5779,
+          "shadow_scalar_fallback_calls": 41,
+          "shadow_scalar_fallback_rays": 160,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12203,
+          "spp": 8,
+          "ms": [
+            21.7616,
+            21.4573,
+            28.1309,
+            29.7687,
+            29.5195,
+            30.115,
+            28.4398,
+            26.2734,
+            21.717,
+            30.2054,
+            32.7922
+          ],
+          "shadow_rays": 46392,
+          "shadow_packets": 5800,
+          "shadow_scalar_fallback_calls": 20,
+          "shadow_scalar_fallback_rays": 34,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12203,
+          "spp": 8,
+          "ms": [
+            22.1734,
+            21.7215,
+            21.9301,
+            22.7131,
+            22.5817,
+            22.4569,
+            21.777,
+            21.6817,
+            21.6853,
+            22.2745,
+            21.8786
+          ],
+          "shadow_rays": 46392,
+          "shadow_packets": 5820,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12301,
+          "spp": 8,
+          "ms": [
+            21.9467,
+            21.6748,
+            21.458,
+            21.3943,
+            21.5637,
+            21.4313,
+            21.4211,
+            21.4087,
+            21.6653,
+            21.5277,
+            21.3951
+          ],
+          "shadow_rays": 46308,
+          "shadow_packets": 5792,
+          "shadow_scalar_fallback_calls": 20,
+          "shadow_scalar_fallback_rays": 39,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12301,
+          "spp": 8,
+          "ms": [
+            21.8219,
+            21.8101,
+            21.6667,
+            21.8011,
+            21.6531,
+            21.7225,
+            21.6591,
+            21.6991,
+            21.7302,
+            21.6646,
+            21.8457
+          ],
+          "shadow_rays": 46308,
+          "shadow_packets": 5812,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12301,
+          "spp": 8,
+          "ms": [
+            31.3046,
+            22.2453,
+            25.5221,
+            29.9044,
+            29.5089,
+            28.7747,
+            28.4979,
+            29.0301,
+            28.6016,
+            30.438,
+            30.3896
+          ],
+          "shadow_rays": 46308,
+          "shadow_packets": 5765,
+          "shadow_scalar_fallback_calls": 47,
+          "shadow_scalar_fallback_rays": 188,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12409,
+          "spp": 8,
+          "ms": [
+            21.4787,
+            21.8428,
+            21.7329,
+            21.4862,
+            21.4768,
+            21.7796,
+            21.4451,
+            21.4461,
+            21.4652,
+            21.4932,
+            21.4619
+          ],
+          "shadow_rays": 46509,
+          "shadow_packets": 5793,
+          "shadow_scalar_fallback_calls": 43,
+          "shadow_scalar_fallback_rays": 165,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12409,
+          "spp": 8,
+          "ms": [
+            22.5475,
+            21.5679,
+            21.5138,
+            21.3774,
+            21.4453,
+            21.3796,
+            21.4057,
+            21.4374,
+            21.389,
+            21.3755,
+            22.2531
+          ],
+          "shadow_rays": 46509,
+          "shadow_packets": 5816,
+          "shadow_scalar_fallback_calls": 20,
+          "shadow_scalar_fallback_rays": 44,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12409,
+          "spp": 8,
+          "ms": [
+            21.6246,
+            21.5012,
+            21.5221,
+            21.5854,
+            21.5706,
+            21.5796,
+            21.527,
+            26.7471,
+            21.5642,
+            40.2298,
+            34.234
+          ],
+          "shadow_rays": 46509,
+          "shadow_packets": 5836,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12511,
+          "spp": 8,
+          "ms": [
+            32.0548,
+            29.4258,
+            28.3352,
+            28.5094,
+            25.5144,
+            22.5197,
+            22.2908,
+            21.607,
+            21.5521,
+            21.632,
+            21.4564
+          ],
+          "shadow_rays": 46673,
+          "shadow_packets": 5835,
+          "shadow_scalar_fallback_calls": 22,
+          "shadow_scalar_fallback_rays": 51,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12511,
+          "spp": 8,
+          "ms": [
+            21.5772,
+            21.6119,
+            21.6401,
+            21.7317,
+            21.6384,
+            21.7657,
+            21.6408,
+            21.5869,
+            21.5768,
+            21.6293,
+            25.7027
+          ],
+          "shadow_rays": 46673,
+          "shadow_packets": 5857,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12511,
+          "spp": 8,
+          "ms": [
+            22.3117,
+            22.6848,
+            21.6347,
+            22.5901,
+            21.7117,
+            22.5831,
+            22.5491,
+            23.7822,
+            21.7866,
+            22.2863,
+            22.2037
+          ],
+          "shadow_rays": 46673,
+          "shadow_packets": 5814,
+          "shadow_scalar_fallback_calls": 43,
+          "shadow_scalar_fallback_rays": 161,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8",
+          "seed": 12613,
+          "spp": 8,
+          "ms": [
+            21.6192,
+            24.3699,
+            30.7475,
+            32.2327,
+            29.8997,
+            29.5253,
+            28.2446,
+            22.6113,
+            21.3916,
+            26.8795,
+            29.4195
+          ],
+          "shadow_rays": 46468,
+          "shadow_packets": 5833,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12613,
+          "spp": 8,
+          "ms": [
+            21.7014,
+            21.6902,
+            21.6535,
+            21.7232,
+            22.0158,
+            21.8046,
+            21.8948,
+            22.0446,
+            21.723,
+            21.669,
+            21.6535
+          ],
+          "shadow_rays": 46468,
+          "shadow_packets": 5814,
+          "shadow_scalar_fallback_calls": 19,
+          "shadow_scalar_fallback_rays": 34,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12613,
+          "spp": 8,
+          "ms": [
+            21.4243,
+            21.3333,
+            22.0873,
+            22.4743,
+            21.3731,
+            21.3216,
+            21.5479,
+            22.2277,
+            21.2996,
+            22.9828,
+            22.0172
+          ],
+          "shadow_rays": 46468,
+          "shadow_packets": 5785,
+          "shadow_scalar_fallback_calls": 48,
+          "shadow_scalar_fallback_rays": 188,
+          "max_abs_difference_vs_row8": 0.0
+        }
+      ]
+    },
+    "terrain224": {
+      "scene": "terrain224",
+      "seeds": [
+        12101,
+        12203,
+        12301,
+        12409,
+        12511,
+        12613
+      ],
+      "resident_rounds": 11,
+      "settings": "64x64, 8 spp, depth 6, single worker; primary packet8 and shadow row packet8",
+      "summary": [
+        {
+          "label": "row8",
+          "row8_over_method_ratio_median": 1.0,
+          "ratio_seed_p05_p95": [
+            1.0,
+            1.0
+          ],
+          "wins_vs_row8": 0,
+          "median_fallback_calls": 0.0,
+          "median_fallback_rays": 0.0
+        },
+        {
+          "label": "row8_lt4",
+          "row8_over_method_ratio_median": 1.0085679300894264,
+          "ratio_seed_p05_p95": [
+            0.7986293431963261,
+            1.177189293734303
+          ],
+          "wins_vs_row8": 3,
+          "median_fallback_calls": 19.0,
+          "median_fallback_rays": 41.0
+        },
+        {
+          "label": "row8_lt8",
+          "row8_over_method_ratio_median": 0.9950786269441914,
+          "ratio_seed_p05_p95": [
+            0.7906164169689478,
+            1.1958578903445538
+          ],
+          "wins_vs_row8": 3,
+          "median_fallback_calls": 49.5,
+          "median_fallback_rays": 205.5
+        }
+      ],
+      "rows": [
+        {
+          "label": "row8_lt4",
+          "seed": 12101,
+          "spp": 8,
+          "ms": [
+            31.1024,
+            32.0101,
+            30.8741,
+            30.7527,
+            30.6183,
+            30.5703,
+            31.8595,
+            32.8654,
+            30.3416,
+            31.7185,
+            36.2122
+          ],
+          "shadow_rays": 46576,
+          "shadow_packets": 5829,
+          "shadow_scalar_fallback_calls": 17,
+          "shadow_scalar_fallback_rays": 38,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12101,
+          "spp": 8,
+          "ms": [
+            41.0204,
+            41.2199,
+            33.248,
+            32.0001,
+            42.433,
+            40.3234,
+            41.1052,
+            41.7764,
+            41.9388,
+            41.5148,
+            41.214
+          ],
+          "shadow_rays": 46576,
+          "shadow_packets": 5797,
+          "shadow_scalar_fallback_calls": 49,
+          "shadow_scalar_fallback_rays": 200,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12101,
+          "spp": 8,
+          "ms": [
+            36.6029,
+            31.1387,
+            31.4618,
+            32.184,
+            31.5955,
+            31.81,
+            31.8803,
+            31.7152,
+            31.0783,
+            31.9397,
+            32.2019
+          ],
+          "shadow_rays": 46576,
+          "shadow_packets": 5846,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12203,
+          "spp": 8,
+          "ms": [
+            29.8556,
+            30.231,
+            29.9259,
+            30.1546,
+            30.8582,
+            29.9427,
+            29.7445,
+            29.9653,
+            30.5728,
+            30.6021,
+            31.2033
+          ],
+          "shadow_rays": 46534,
+          "shadow_packets": 5789,
+          "shadow_scalar_fallback_calls": 52,
+          "shadow_scalar_fallback_rays": 222,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12203,
+          "spp": 8,
+          "ms": [
+            30.0413,
+            29.981,
+            30.3213,
+            34.9718,
+            39.5226,
+            39.4373,
+            33.8008,
+            31.98,
+            53.177,
+            38.1409,
+            38.8483
+          ],
+          "shadow_rays": 46534,
+          "shadow_packets": 5824,
+          "shadow_scalar_fallback_calls": 17,
+          "shadow_scalar_fallback_rays": 34,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12203,
+          "spp": 8,
+          "ms": [
+            30.1736,
+            30.9449,
+            30.2911,
+            29.6499,
+            31.5349,
+            30.3553,
+            29.594,
+            31.3095,
+            30.3312,
+            30.0385,
+            30.5584
+          ],
+          "shadow_rays": 46534,
+          "shadow_packets": 5841,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12301,
+          "spp": 8,
+          "ms": [
+            37.965,
+            38.5892,
+            35.7148,
+            30.88,
+            29.569,
+            29.3339,
+            30.9013,
+            29.607,
+            29.696,
+            30.7224,
+            30.216
+          ],
+          "shadow_rays": 46326,
+          "shadow_packets": 5792,
+          "shadow_scalar_fallback_calls": 21,
+          "shadow_scalar_fallback_rays": 44,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12301,
+          "spp": 8,
+          "ms": [
+            30.3087,
+            30.2414,
+            30.5499,
+            30.6633,
+            32.8223,
+            30.3206,
+            29.833,
+            30.5068,
+            45.4261,
+            46.7377,
+            40.3709
+          ],
+          "shadow_rays": 46326,
+          "shadow_packets": 5813,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12301,
+          "spp": 8,
+          "ms": [
+            29.5738,
+            29.9553,
+            30.2336,
+            30.9775,
+            29.8945,
+            29.4792,
+            29.334,
+            30.097,
+            29.2266,
+            29.3636,
+            29.4579
+          ],
+          "shadow_rays": 46326,
+          "shadow_packets": 5767,
+          "shadow_scalar_fallback_calls": 46,
+          "shadow_scalar_fallback_rays": 190,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12409,
+          "spp": 8,
+          "ms": [
+            31.5956,
+            30.9459,
+            38.3845,
+            36.2224,
+            36.1121,
+            36.3298,
+            36.29,
+            36.5037,
+            35.6346,
+            30.6062,
+            30.1283
+          ],
+          "shadow_rays": 46443,
+          "shadow_packets": 5779,
+          "shadow_scalar_fallback_calls": 51,
+          "shadow_scalar_fallback_rays": 211,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12409,
+          "spp": 8,
+          "ms": [
+            30.0534,
+            29.7667,
+            29.6203,
+            29.9872,
+            29.2556,
+            29.6606,
+            29.8408,
+            29.6308,
+            29.3724,
+            29.4142,
+            29.3145
+          ],
+          "shadow_rays": 46443,
+          "shadow_packets": 5809,
+          "shadow_scalar_fallback_calls": 21,
+          "shadow_scalar_fallback_rays": 45,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12409,
+          "spp": 8,
+          "ms": [
+            34.7734,
+            31.8687,
+            29.8876,
+            29.7825,
+            29.6206,
+            30.5866,
+            30.9693,
+            32.1461,
+            30.9584,
+            29.5183,
+            29.751
+          ],
+          "shadow_rays": 46443,
+          "shadow_packets": 5830,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12511,
+          "spp": 8,
+          "ms": [
+            48.5499,
+            44.3908,
+            39.6116,
+            32.6533,
+            35.7127,
+            39.7068,
+            39.5143,
+            39.2072,
+            37.6975,
+            37.53,
+            39.1319
+          ],
+          "shadow_rays": 46750,
+          "shadow_packets": 5847,
+          "shadow_scalar_fallback_calls": 22,
+          "shadow_scalar_fallback_rays": 46,
+          "max_abs_difference_vs_row8": null
+        },
+        {
+          "label": "row8",
+          "seed": 12511,
+          "spp": 8,
+          "ms": [
+            31.1486,
+            29.9733,
+            29.8217,
+            35.3594,
+            32.9444,
+            29.8605,
+            30.0285,
+            30.4145,
+            30.2298,
+            30.6485,
+            30.5916
+          ],
+          "shadow_rays": 46750,
+          "shadow_packets": 5869,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12511,
+          "spp": 8,
+          "ms": [
+            30.6779,
+            30.315,
+            31.6046,
+            29.9889,
+            30.3166,
+            30.6745,
+            35.872,
+            34.5069,
+            31.9506,
+            31.7913,
+            30.8996
+          ],
+          "shadow_rays": 46750,
+          "shadow_packets": 5821,
+          "shadow_scalar_fallback_calls": 48,
+          "shadow_scalar_fallback_rays": 182,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8",
+          "seed": 12613,
+          "spp": 8,
+          "ms": [
+            31.8585,
+            39.3578,
+            38.8613,
+            41.2021,
+            37.2844,
+            32.2261,
+            41.206,
+            39.6781,
+            37.8568,
+            37.2315,
+            37.0425
+          ],
+          "shadow_rays": 46407,
+          "shadow_packets": 5822,
+          "shadow_scalar_fallback_calls": 0,
+          "shadow_scalar_fallback_rays": 0,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt4",
+          "seed": 12613,
+          "spp": 8,
+          "ms": [
+            31.73,
+            30.8909,
+            31.7551,
+            30.6795,
+            30.4951,
+            31.6278,
+            30.6001,
+            30.7907,
+            31.7779,
+            31.5464,
+            30.1544
+          ],
+          "shadow_rays": 46407,
+          "shadow_packets": 5809,
+          "shadow_scalar_fallback_calls": 13,
+          "shadow_scalar_fallback_rays": 26,
+          "max_abs_difference_vs_row8": 0.0
+        },
+        {
+          "label": "row8_lt8",
+          "seed": 12613,
+          "spp": 8,
+          "ms": [
+            30.8589,
+            30.282,
+            31.6573,
+            30.2592,
+            31.187,
+            31.6346,
+            30.0945,
+            30.0612,
+            30.2515,
+            30.2602,
+            31.2979
+          ],
+          "shadow_rays": 46407,
+          "shadow_packets": 5772,
+          "shadow_scalar_fallback_calls": 50,
+          "shadow_scalar_fallback_rays": 231,
+          "max_abs_difference_vs_row8": 0.0
+        }
+      ]
+    }
+  }
+}
