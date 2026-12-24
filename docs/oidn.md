@@ -74,3 +74,34 @@ cmake --build build --config Release --target oidn_guides
 
 参照のみは `--refs-only`、場面限定は `--scene cornell` 等。参照と画像は `out/oidn` に保存する。
 `oidn_guides` の場所が `build/oidn_guides.exe` と異なる場合は環境変数 `OIDN_GUIDES_EXE` を指定する。
+
+## 直接発光を保持する実験
+
+同じカメラ標本で第一交差の直接発光を再計算し、beauty から引いて残差を
+OIDN に入力し、出力に発光を戻した。表は 4 seed の補正 MSE 中央値。
+発光分離は表面のみ対応。間接光や反射内の発光は残差に含む。
+
+|場面|spp|raw|残差のみ OIDN|残差＋ガイド OIDN|
+|---|---:|---:|---:|---:|
+|Cornell|4|.008054|.006614|.006584|
+|Cornell|16|.001208|.000847|.000830|
+|Cornell|64|.0001227|.0000852|.0000826|
+|36灯|4|.039642|.033062|.032968|
+|36灯|16|.003944|.002828|.002779|
+|36灯|64|.0004643|.0003079|.0002901|
+|GGX|4|.014992|.006781|.006774|
+|GGX|16|.002728|.000914|.000905|
+|GGX|64|.0004192|.0001043|.0000991|
+
+同じ spp では改善したが、発光再計算とガイド生成の時間も必要。
+実装は独立プロセスであり、発光の再トレースを含む。製品実装での統合時には
+既存の交差結果から同時に出力できる可能性がある。画質は非線形処理のため
+不偏性を保証しない。[測定値](measurements/oidn-color/) に各 seed の時間と誤差を記録。
+
+```powershell
+cmake --build build --config Release --target oidn_emission
+./.venv/Scripts/python.exe tools/bench_oidn_emission.py
+```
+
+実行ファイルが `build` 以外にある場合は `OIDN_EMISSION_EXE` と
+`OIDN_GUIDES_EXE` を指定する。先に通常の OIDN ベンチを実行する。
