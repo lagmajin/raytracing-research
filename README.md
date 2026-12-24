@@ -117,6 +117,8 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [OpenPGL の CPU 誘導](docs/openpgl-cpu.md)・[学習標本の交差再利用](docs/guiding-reuse.md)
 [Cornell の誘導点比較](docs/openpgl-cornell-points.md)・[BVH8 の部分順序](docs/near-min.md)
 [RTX 3060 の DXR 1.1 検証](docs/dxr-3060.md)
+[RTX 3060 の HLSL 簡約](docs/dxr-reductions-3060.md)・[Haar 保存量](docs/haar-codec.md)
+[Cornell の空間と履歴の予算](docs/history-step-budget-cornell.md)
 
 [走査の自動選択、空間クラスタと PTLAS の更新率比較](docs/spatial-sweep.md)
 
