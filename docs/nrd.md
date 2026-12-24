@@ -2,9 +2,17 @@
 
 ## 版と調査範囲
 
-2026-12-24時点で NRD v4.18.0、commit `8f12a22fc90e6a3c7f5da4c9c3103633c842963a` を確認した。NVIDIA RTX SDK License が付属するため、ソースとビルド成果物をこのリポジトリへコピーしない。公式の[README](https://github.com/NVIDIA-RTX/NRD/tree/v4.18.0)は D3D12 / Vulkan / D3D11 と NRI 経由または低レベルRHIの統合を説明する。
+2026-12-24時点で NRD v4.18.0、commit `8f12a22fc90e6a3c7f5da4c9c3103633c842963a` を確認した。付属の NVIDIA RTX SDK License はSDKの再配布、変更、派生物を制限するため、ソースとビルド成果物をこのリポジトリへコピーしない。公式の[README](https://github.com/NVIDIA-RTX/NRD/tree/v4.18.0)は D3D12 / Vulkan / D3D11 と NRI 経由または低レベルRHIの統合を説明する。
 
-ローカルで `NRD_STATIC_LIBRARY=ON`, `NRD_NRI=ON`, DXIL 埋め込みを有効にして CMake 構成・Release ビルドを行った。NRD、NRI、ShaderMake、依存物を取得し、DXIL / SPIR-V / DXBC の各159タスクが成功、`NRD.lib` (15,238,456 bytes) が生成された。これはコンパイル確認であり、アプリ統合、dispatch、画質、GPU時間の実測ではない。
+NRD CMake が固定する直接依存の MathLib v11、NRI v191、ShaderMake commit `3f01623a76b092ac127d2debd79a672f55d77665` のLICENSEも確認し、いずれも permissive なMIT許諾だった。今回の変更はビルド用スクリプトと調査文書だけで、これらのコード・バイナリは追跡していない。将来バイナリを配布する場合は、NRIが取得する推移依存も含め個別に再確認する。
+
+`tools/build_nrd.ps1` はタグとcommitを検証して取得し、`NRD_STATIC_LIBRARY=ON`, `NRD_NRI=ON`, DXIL 埋め込みでCMake構成・Releaseビルドを行う。NRD、NRI、ShaderMake、依存物を取得し、DXIL / SPIR-V / DXBC の各159タスクが成功、`NRD.lib` (15,238,456 bytes) が生成された。これはコンパイル確認であり、アプリ統合、dispatch、画質、GPU時間の実測ではない。
+
+再現コマンド:
+
+```powershell
+pwsh -NoProfile -File tools/build_nrd.ps1
+```
 
 ## 既存実験から接続できる信号
 
