@@ -105,3 +105,14 @@ cmake --build build --config Release --target oidn_emission
 
 実行ファイルが `build` 以外にある場合は `OIDN_EMISSION_EXE` と
 `OIDN_GUIDES_EXE` を指定する。先に通常の OIDN ベンチを実行する。
+
+## 対応 seed による差の分析
+
+`tools/analyze_oidn_pairs.py` は同じ seed の補正 MSE の差を集計する。
+4 seed の経験分布から復元抽出した全256通りで平均差の区間を求める。
+少数 seed と共通参照に依存する記述的な区間であり、厳密な信頼保証ではない。
+[集計](measurements/oidn-color/paired-analysis.json)では残差 OIDN は全9条件で
+4/4 seed 改善し、平均補正 MSE は16.5〜75.0%低下した。
+ガイドの追加改善は平均0.1〜5.8%で、常駐 OIDN は色のみ約5.5〜8.8 ms、
+ガイドあり約14.9〜17.8 ms。ガイド生成費用は別途必要。
+独立 seed と総時間での評価が必要なため、既定設定には採用しない。
