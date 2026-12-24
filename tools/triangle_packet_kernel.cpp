@@ -60,6 +60,10 @@ static Hit packetImpl(const Ray& ray,const std::vector<PacketT>& packets,
                 _mm256_and_pd(_mm256_and_pd(_mm256_cmp_pd(q,zero,_CMP_GE_OQ),
                                             _mm256_cmp_pd(q,one,_CMP_LE_OQ)),
                               _mm256_cmp_pd(sum,one,_CMP_LE_OQ))))));
+        const size_t firstFace=bi*4;
+        const size_t available=firstFace<faces.size()?faces.size()-firstFace:0;
+        const unsigned validLanes=available>=4?0x0fu:((1u<<unsigned(available))-1u);
+        mask&=validLanes;
         alignas(32) double ts[4]; _mm256_store_pd(ts,d);
         for(unsigned lane=0;lane<4;++lane) if(mask&(1u<<lane)) {
             const FaceT& f=faces[bi*4+lane];
