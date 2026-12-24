@@ -79,6 +79,77 @@ static unsigned boxMask4(const Ray* rays,const Box* boxes,const double* limits,u
     return hits;
 }
 
+struct AxisRay { Vec o,d; double lo,hi; int axis; bool valid; };
+static AxisRay normalizeAxis(const Ray& r) {
+    int axis=0;
+    if(std::abs(r.d.y)>std::abs(r.d.x)) axis=1;
+    if(std::abs(r.d.z)>std::abs(r.d[axis])) axis=2;
+    const double dominant=r.d[axis];
+    if(!std::isfinite(dominant) || std::abs(dominant)<std::numeric_limits<double>::min())
+        return {{},{},r.lo,r.hi,axis,false};
+    AxisRay n; n.axis=axis; n.valid=true;
+    n.o={}; n.d={r.d.x/dominant,r.d.y/dominant,r.d.z/dominant};
+    if(axis==0) n.d.x=1; else if(axis==1) n.d.y=1; else n.d.z=1;
+    n.o={std::fma(-r.o[axis],n.d.x,r.o.x),std::fma(-r.o[axis],n.d.y,r.o.y),std::fma(-r.o[axis],n.d.z,r.o.z)};
+    if(axis==0) n.o.x=0; else if(axis==1) n.o.y=0; else n.o.z=0;
+    const double a=std::fma(r.lo,dominant,r.o[axis]), b=std::fma(r.hi,dominant,r.o[axis]);
+    n.lo=std::min(a,b); n.hi=std::max(a,b);
+    n.valid=std::isfinite(n.lo) && !std::isnan(n.hi) && n.hi>=n.lo &&
+        std::isfinite(n.o.x) && std::isfinite(n.o.y) && std::isfinite(n.o.z) &&
+        std::isfinite(n.d.x) && std::isfinite(n.d.y) && std::isfinite(n.d.z);
+    return n;
+}
+static bool axisNormalizedHit(const Ray& r,const AxisRay& n,const Box& b,double limit) {
+    if(!n.valid) return b.hit(r,limit);
+    double near=n.lo,far=n.hi;
+    const double mappedLimit=std::fma(limit,r.d[n.axis],r.o[n.axis]);
+    if(r.d[n.axis]>0) far=std::min(far,mappedLimit); else near=std::max(near,mappedLimit);
+    // Mapping t to normalized dominant-axis coordinate is monotone; clip that slab directly.
+    near=std::max(near,b.lo[n.axis]); far=std::min(far,std::nextafter(b.hi[n.axis],INFINITY));
+    if(near>far) return false;
+    for(int k=0;k<3;++k) if(k!=n.axis) {
+        if(n.d[k]==0) { if(n.o[k]<b.lo[k] || n.o[k]>b.hi[k]) return false; continue; }
+        double a=(b.lo[k]-n.o[k])/n.d[k], z=(b.hi[k]-n.o[k])/n.d[k];
+        if(a>z) std::swap(a,z);
+        z=std::nextafter(z,INFINITY); near=std::max(near,a); far=std::min(far,z);
+        if(near>far) return false;
+    }
+    return near<=far;
+}
+
+static void runAxisReplay(const Scene& s) {
+    struct Pair { size_t rayIndex; Box box; double limit; };
+    std::vector<Pair> pairs; pairs.reserve(1u<<20);
+    // Deterministic ray/node pairs replay the same fixed workload for each kernel.
+    std::vector<Ray> rays;
+    for(int i=0;i<16384;++i) { Rng rng(0xA51C2025u+unsigned(i)); Vec o{-2+4*rng.uniform(),.1+2*rng.uniform(),-2+4*rng.uniform()}; rays.push_back({o,unit(Vec{rng.uniform()*2-1,-rng.uniform(),rng.uniform()*2-1})}); }
+    for(size_t i=0;i<rays.size();++i) for(int j=0;j<32;++j) {
+        const auto& node=s.nodes[(i*97+size_t(j)*7919)%s.nodes.size()];
+        pairs.push_back({i,node.box,INFINITY});
+    }
+    std::vector<AxisRay> normalized; normalized.reserve(rays.size());
+    for(const Ray& r:rays) normalized.push_back(normalizeAxis(r));
+    size_t hits=0; for(const auto& p:pairs) hits+=p.box.hit(rays[p.rayIndex],p.limit);
+    for(const auto& p:pairs) if(p.box.hit(rays[p.rayIndex],p.limit)!=axisNormalizedHit(rays[p.rayIndex],normalized[p.rayIndex],p.box,p.limit))
+        throw std::runtime_error("axis-normalized ray-box mismatch");
+    volatile uint64_t sink=0; double divMs=0,normMs=0;
+    std::vector<AxisRay> replayNormalized(rays.size());
+    int order[2]={0,1};
+    for(int rep=0;rep<13;++rep) {
+        std::swap(order[0],order[1]);
+        for(int mode:order) { auto start=Clock::now(); for(int inner=0;inner<4;++inner) {
+            if(mode==0) for(const auto& p:pairs) sink+=p.box.hit(rays[p.rayIndex],p.limit);
+            else {
+                for(size_t i=0;i<rays.size();++i) replayNormalized[i]=normalizeAxis(rays[i]);
+                for(const auto& p:pairs) sink+=axisNormalizedHit(rays[p.rayIndex],replayNormalized[p.rayIndex],p.box,p.limit);
+            }
+        }
+            double* total=mode==0?&divMs:&normMs;
+            *total+=std::chrono::duration<double,std::milli>(Clock::now()-start).count(); }
+    }
+    std::printf("{\"class\":\"axis_normalized_fixed_box_replay\",\"rays\":%zu,\"pairs\":%zu,\"hits\":%zu,\"divide_ms\":%.6f,\"axis_normalized_ms\":%.6f,\"ratio\":%.6f,\"sink\":%llu}\n",rays.size(),pairs.size(),hits,divMs/13,normMs/13,normMs/divMs,(unsigned long long)sink);
+}
+
 static bool same(const Hit&,const Hit&);
 static double millis(Clock::time_point,Clock::time_point);
 static void intersectBatch4(const Scene&,const Ray*,Hit*,size_t,uint64_t&,uint64_t&,
@@ -609,5 +680,6 @@ int main(int argc,char** argv) try {
         runVisibilityClass(s,bvh8,captured,"captured_shadow");
     } else if(argc>2 && std::strcmp(argv[2],"inverse")==0) {
         runInverseClass(s,bvh8,bvh8Inv,camera,"camera"); runInverseClass(s,bvh8,bvh8Inv,random,"random");
-    } else { runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random"); }
+    } else if(argc>2 && std::strcmp(argv[2],"axis-replay")==0) { runAxisReplay(s); }
+    else { runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random"); }
 } catch(const std::exception& e) { std::fprintf(stderr,"%s\n",e.what()); return 1; }

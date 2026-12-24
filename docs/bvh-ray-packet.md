@@ -114,3 +114,18 @@ cmake --build out/stream_sort_build --config Release --target rt_stream_sort
 ```
 
 probeはterrain入力を `out/ray-packet-terrain-384.rt` に生成し、30 paired processの全出力を [measurement JSON](measurements/bvh-ray-packet.json) に保存する。counting partition、gather、scatterまで同じmeasurementに含む。
+
+## Axis-Normalized Ray-Box Intersection（固定box replay）
+
+Friederichs et al. の方法（[Computer Graphics Forum, 2025](https://diglib.eg.org/items/b419b5a1-74b0-467d-8302-ea6878cb6f9d)）を probe に追加した。各rayで最も大きい絶対方向成分を選び、その成分を1、原点座標を0に正規化する。支配軸のslabはそのままパラメータ区間になり、残り2軸だけを割り算する。ray変換はrayごとに一度だけ行い、そのrayに対応する複数box判定で再利用する。
+
+`axis-replay` はCornell sceneのbinary BVH node boundsから決定的に 16,384 rays × 32 boxes = 524,288 pairsを作る。既存 `Box::hit` と正規化方式に同じpair列を渡し、各pairのhit bool一致を測定前に検査する。Clang 22.1.3 Release `-O2 -mavx2` でprobeをビルドし、CPUはCore i7-13700KF。30 processを起動し、各process内で順序を交互にした13回の計測中央値を比較した。個々のpairはray全体からBVH nodeを決定的strideで選んだもので、実 traversal順ではない。
+
+|方式 | 中央値 ms / 524,288 tests | 正規化 / divide |
+|---|---:|---:|
+|既存3軸 `Box::hit` | 42.53 | 1.000 |
+|Axis-normalized（ray変換費込み、32 boxへ再利用）|49.97|1.171|
+
+hit数は両方式で163,097。正規化方式の計測にはrayごとの変換を含め、各replayで作った正規化rayをそのrayの32 box判定へ再利用した。今回の固定pairでは正規化方式が中央値で17.1%遅く、process比の範囲は1.076–1.278だった。論文が示すような「除算を6回から4回へ減らす」だけでは速度向上を予測できない。支配軸選択、ray変換、追加の区間clip、分岐と浮動小数点の特性が費用に加わる。32 box再利用を既に含むため、単一ray-boxだけの低償却ではない。
+
+このprobeはisolated scalar box kernelであり、AVX2 ray packet/BVH8 traversalと同一dispatch内の比較ではない。境界の正しさはこの固定pairで照合したが、任意のparallel/subnormal/nonfinite入力やGPU実測の結論ではない。現時点では既定BVH経路へ採用せず、packet kernelに加える場合も別途同一pair上で比較する。全process標本と再現script: [axis-normalized-box-replay.json](measurements/axis-normalized-box-replay.json)、`python tools/bench_axis_normalized_box.py`。
