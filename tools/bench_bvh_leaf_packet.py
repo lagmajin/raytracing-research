@@ -8,7 +8,7 @@ root = Path("out")
 room = Path("scenes/cornell.rt").read_text(encoding="utf-8")
 room_lines = [line for line in room.splitlines() if not line.startswith("quad white -1 0 1")]
 rows = []
-for side in (16, 32):
+for side in (16, 32, 64, 128):
     lines = list(room_lines)
     step = 2.0 / side
     for i in range(side):
@@ -19,7 +19,7 @@ for side in (16, 32):
     scene = root / f"leaf-grid-{side}.rt"
     scene.write_text("\n".join(lines) + "\n", encoding="utf-8")
     trials = []
-    for seed in range(9):
+    for seed in range(15):
         order = list("012")
         random.Random(9841 + side * 11 + seed).shuffle(order)
         trials.append(json.loads(subprocess.check_output(

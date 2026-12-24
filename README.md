@@ -152,6 +152,7 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 - [BVH8・AVX2・近距離優先と経路重みの簡約](docs/bvh8.md)
 - [BVH8の重複削除・適応走査と式DAGからのHLSL生成](docs/compact-dag.md)
 - [球の葉の4並列化と稼働率](docs/simd.md)
+- [BVH 葉での三角形 AVX2 packet 比較](docs/simd-triangle-packet.md)
 - [固定光路の再生で測るCPU・DXRの改善余地](docs/limits.md)
 
 ## 常駐ベンチと単発描画を試す

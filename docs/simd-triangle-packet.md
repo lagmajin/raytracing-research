@@ -27,6 +27,21 @@ kernel の準備費は FaceData の作成 0.048 / 0.176 ms、packet 化 0.021 / 
 
 全三角形を走査する条件では AVX2 kernel の面判定は FaceData スカラーの約 39% の時間だった。これは kernel の候補であり、レンダラー全体の高速化率ではない。現行 BVH は交差前に多くの面を棄却するため、この probe の全走査負荷は実際の葉候補数と一致しない。次の判断には BVH 葉の候補数・利用レーン率・packet 作成費を含めた独立比較が要る。
 
+## BVH 葉で大きな三角形集合を測る
+
+Issue #22 の葉probeを床グリッド16²〜128²（512〜32,768三角形）へ拡張した。Windows x64、Core i7-13700KF、MSVC 19.51 Release、AVX2倍精度。各sceneで同じ24,576本のレイを使い、BVH traversal込みの既存core、FaceDataを使う葉スカラー、葉packet4を各プロセス内で順序をシャッフルして5回ずつ実行。15 paired processの中央値を取った。seedごとのpacket/scalar比は1未満がpacket側の短縮。
+
+| grid | triangles | packet eligible / candidates | lane utilization | leaf storage | leaf build | scalar traversal ms | packet4 traversal ms | paired ratio median [range] |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 16² | 512 | 128 / 512 | 100% | 110,592 B | 0.063 ms | 18.515 | 19.057 | 1.012 [0.916, 1.215] |
+| 32² | 2,048 | 512 / 2,048 | 100% | 442,368 B | 0.317 ms | 25.023 | 23.121 | 1.001 [0.845, 1.294] |
+| 64² | 8,192 | 2,048 / 8,192 | 100% | 1,769,472 B | 1.143 ms | 22.484 | 21.986 | 0.986 [0.870, 1.294] |
+| 128² | 32,768 | 8,192 / 32,768 | 100% | 7,077,888 B | 3.642 ms | 25.555 | 24.881 | 0.992 [0.895, 1.159] |
+
+葉は4三角形単位に分かれ、全三角形候補がpacket対象でlaneは満杯だった。それでも15 paired runの比率範囲は全sceneで1をまたぎ、中央値もほぼ1。葉packet化による明確な速度向上はこの条件では確認できない。128²では準備費が3.642 ms、葉配列だけで約6.75 MiBへ増える。上表の時間はレイ走査の反復であり、この構築費を償却した描画全体の速度向上ではない。全scene/roundのデータは [bvh-leaf-packet.json](measurements/bvh-leaf-packet.json)。
+
+これは規則的な床と同じ固定レイ列に限る。実際の材質評価、変形更新、乱れた大規模mesh、複数worker、別CPUは未評価。packetのlane utilizationが100%でも、packet化を既定化する根拠にはならなかった。
+
 ## 再現
 
 Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` を用意して実行する。
@@ -34,4 +49,6 @@ Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` �
 ```powershell
 ./tools/build_triangle_packet.ps1
 ./.venv/Scripts/python.exe tools/bench_triangle_packet.py
+./tools/build_bvh_leaf_packet.ps1
+./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet.py
 ```
