@@ -80,6 +80,10 @@ paired-bootstrap 95%区間で、cameraの36灯以外は固定packetより速い�
 
 それでもrefill/BVH8時間比は全条件で1.33〜1.85、全区間が1より上だった。binary tree内の空きlane再利用は固定packetより良い条件があるが、現行AVX2 BVH8の代替にはならない。全rayのhit ID・距離・normalを照合し、軸平行・near-grazing・端数1〜36 rayも検査した。intersection loop測定で、shading、sort、multi-threading、full renderは含まない。[全標本](measurements/bvh-ray-refill.json)・[再現スクリプト](../tools/bench_bvh_ray_refill.py)。terrain入力は既存packetベンチで生成してから実行する。
 
+同じprobeでfinite any-hitも測った。seeded random originと下向き方向に最大距離 `0.05 + 3.95u` を与えた8192本の有限区間で、遮蔽率はCornell 29.8%、36灯52.6%、terrain52.6%。fixed lane fillは56.8/63.5/57.9%で、refillはいずれも約100%だった。refill/fixed時間比は0.746 [0.741,0.755]、0.740 [0.733,0.744]、0.717 [0.713,0.733]。refill/BVH8はCornell 0.949 [0.943,0.961]で約5%短い一方、36灯1.186 [1.183,1.199]、terrain1.134 [1.136,1.184]で遅かった。遮蔽が見つかるとstackを捨てて次rayへ進むany-hit semanticsを使い、遮蔽boolをscalar binaryとBVH8に照合した。
+
+これは表面から実ライトへ飛ぶshadow rayのcaptureではなく、ランダム位置からの有限区間any-hit workloadである。CornellでのBVH8超えはこの限定ray分布だけの結果なので、実shadow streamとfull renderへの採用根拠にはしない。ray生成条件と全標本は同じ[測定JSON](measurements/bvh-ray-refill.json)に収録した。
+
 ## 再現
 
 Visual Studio x64 Developer Command PromptでRelease coreを用意してから:

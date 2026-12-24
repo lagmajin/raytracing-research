@@ -81,7 +81,7 @@ static unsigned boxMask4(const Ray* rays,const Box* boxes,const double* limits,u
 static bool same(const Hit&,const Hit&);
 static double millis(Clock::time_point,Clock::time_point);
 static void intersectBatch4(const Scene&,const Ray*,Hit*,size_t,uint64_t&,uint64_t&,
-                            Stats*,unsigned,uint64_t*,uint64_t*,bool);
+                            Stats*,unsigned,uint64_t*,uint64_t*,bool,bool);
 
 static void runInverseClass(const Scene& s,const Scene& bvh8,const Scene& bvh8Inv,
                             const std::vector<Ray>& rays,const char* label) {
@@ -94,7 +94,7 @@ static void runInverseClass(const Scene& s,const Scene& bvh8,const Scene& bvh8In
     }
     for(bool useInverse:{false,true}) {
         uint64_t lanes=0,slots=0; Stats ls[4]{};
-        intersectBatch4(s,rays.data(),packet.data(),rays.size(),lanes,slots,ls,0,nullptr,nullptr,useInverse);
+        intersectBatch4(s,rays.data(),packet.data(),rays.size(),lanes,slots,ls,0,nullptr,nullptr,useInverse,false);
         for(size_t i=0;i<rays.size();++i) if(!same(reference[i],packet[i]))
             throw std::runtime_error(useInverse?"reciprocal packet mismatch":"divide packet mismatch");
     }
@@ -110,7 +110,7 @@ static void runInverseClass(const Scene& s,const Scene& bvh8,const Scene& bvh8In
                     for(const Ray& ray:rays) { Hit h; Stats st; scene.intersect(ray,h,st,false,false); sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests; }
                 } else {
                     uint64_t lanes=0,slots=0; Stats ls[4]{};
-                    intersectBatch4(s,rays.data(),packet.data(),rays.size(),lanes,slots,ls,0,nullptr,nullptr,mode==2);
+                    intersectBatch4(s,rays.data(),packet.data(),rays.size(),lanes,slots,ls,0,nullptr,nullptr,mode==2,false);
                     for(const Hit& h:packet) sink+=uint64_t(h.primitive+1);
                     for(const Stats& st:ls) sink+=st.boxTests+st.primitiveTests;
                 }
@@ -125,7 +125,7 @@ static void runInverseClass(const Scene& s,const Scene& bvh8,const Scene& bvh8In
 
 static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t count,uint64_t& nodeLanes,uint64_t& nodeSlots,
                             Stats* laneStats=nullptr,unsigned scalarBelow=0,
-                            uint64_t* fallbackCalls=nullptr,uint64_t* fallbackRays=nullptr,bool reciprocal=false) {
+                            uint64_t* fallbackCalls=nullptr,uint64_t* fallbackRays=nullptr,bool reciprocal=false,bool any=false) {
     for(size_t first=0;first<count;first+=4) {
         const size_t n=std::min<size_t>(4,count-first);
         alignas(32) Ray lanes[4]{};
@@ -168,7 +168,8 @@ static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t coun
                     const int face=s.faceIndex.empty()?-1:s.faceIndex[size_t(primitive)];
                     const bool found=face>=0 ? s.primitives[size_t(primitive)].intersectFace(ray,t,normal,&s.faceData[size_t(face)])
                                               : s.primitives[size_t(primitive)].intersect(ray,t,normal);
-                    if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t; }
+                    if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t;
+                        if(any) { top[lane]=0; break; } }
                 }
             }
         };
@@ -206,7 +207,8 @@ static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t coun
                     const int face=s.faceIndex.empty()?-1:s.faceIndex[size_t(primitive)];
                     const bool found=face>=0 ? s.primitives[size_t(primitive)].intersectFace(ray,t,normal,&s.faceData[size_t(face)])
                                               : s.primitives[size_t(primitive)].intersect(ray,t,normal);
-                    if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t; }
+                    if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t;
+                        if(any) { top[lane]=0; break; } }
                 }
             }
             active=0;
@@ -216,7 +218,8 @@ static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t coun
 }
 
 static void intersectRefill4(const Scene& s,const Ray* rays,Hit* hits,size_t count,
-                             uint64_t& nodeLanes,uint64_t& nodeSlots,uint64_t& refills,Stats* laneStats=nullptr) {
+                             uint64_t& nodeLanes,uint64_t& nodeSlots,uint64_t& refills,
+                             Stats* laneStats=nullptr,bool any=false) {
     alignas(32) Ray lanes[4]{}; alignas(32) Box boxes[4]{}; double limits[4]{};
     Hit currentHits[4]{}; size_t rayIds[4]{}; int stack[4][128]{}; int top[4]{};
     size_t next=0; unsigned active=0;
@@ -255,7 +258,8 @@ static void intersectRefill4(const Scene& s,const Ray* rays,Hit* hits,size_t cou
                 const int face=s.faceIndex.empty()?-1:s.faceIndex[size_t(primitive)];
                 const bool found=face>=0 ? s.primitives[size_t(primitive)].intersectFace(ray,t,normal,&s.faceData[size_t(face)])
                                           : s.primitives[size_t(primitive)].intersect(ray,t,normal);
-                if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t; }
+                if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t;
+                    if(any) { top[lane]=0; break; } }
             }
         }
     }
@@ -471,6 +475,53 @@ static void runRefillClass(const Scene& s,const Scene& bvh8,const std::vector<Ra
         (unsigned long long)refillCount,times[0],times[1],times[2],times[3],times[2]/times[1],times[2]/times[3],(unsigned long long)sink);
 }
 
+static void runVisibilityClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& rays) {
+    std::vector<unsigned char> reference(rays.size()); std::vector<Hit> fixed(rays.size()),refill(rays.size());
+    Stats stats; uint64_t fixedLanes=0,fixedSlots=0,refillLanes=0,refillSlots=0,refills=0;
+    for(size_t i=0;i<rays.size();++i) {
+        Hit h,w; Stats hs,ws;
+        reference[i]=s.intersect(rays[i],h,hs,false,true)?1:0;
+        if((bvh8.intersect(rays[i],w,ws,false,true)?1:0)!=reference[i])
+            throw std::runtime_error("visibility BVH8 occlusion mismatch");
+    }
+    Stats fixedStats[4]{},refillStats[4]{};
+    intersectBatch4(s,rays.data(),fixed.data(),rays.size(),fixedLanes,fixedSlots,fixedStats,0,nullptr,nullptr,false,true);
+    intersectRefill4(s,rays.data(),refill.data(),rays.size(),refillLanes,refillSlots,refills,refillStats,true);
+    for(size_t i=0;i<rays.size();++i)
+        if((fixed[i].primitive>=0)!=bool(reference[i]) || (refill[i].primitive>=0)!=bool(reference[i]))
+            throw std::runtime_error("visibility packet occlusion mismatch");
+    volatile uint64_t sink=0; double times[4]{}; int order[4]={0,1,2,3};
+    for(int rep=0;rep<11;++rep) {
+        for(int i=0;i<4;++i) order[i]=(i+rep)%4;
+        if(rep&1) std::reverse(order,order+4);
+        for(int mode:order) {
+            auto start=Clock::now();
+            for(int inner=0;inner<5;++inner) {
+                if(mode==0 || mode==3) {
+                    const Scene& scene=mode==0?s:bvh8;
+                    for(const Ray& ray:rays) { Hit h; Stats st; const bool hit=scene.intersect(ray,h,st,false,true); sink+=unsigned(hit)+st.boxTests+st.primitiveTests; }
+                } else if(mode==1) {
+                    uint64_t lanes=0,slots=0; Stats ls[4]{};
+                    intersectBatch4(s,rays.data(),fixed.data(),rays.size(),lanes,slots,ls,0,nullptr,nullptr,false,true);
+                    for(const Hit& h:fixed) sink+=unsigned(h.primitive>=0);
+                    for(const Stats& st:ls) sink+=st.boxTests+st.primitiveTests;
+                } else {
+                    uint64_t lanes=0,slots=0,count=0; Stats ls[4]{};
+                    intersectRefill4(s,rays.data(),refill.data(),rays.size(),lanes,slots,count,ls,true);
+                    for(const Hit& h:refill) sink+=unsigned(h.primitive>=0);
+                    for(const Stats& st:ls) sink+=st.boxTests+st.primitiveTests;
+                }
+            }
+            times[mode]+=millis(start,Clock::now());
+        }
+    }
+    for(double& t:times) t/=11;
+    const size_t blocked=std::accumulate(reference.begin(),reference.end(),size_t(0));
+    std::printf("{\"class\":\"finite_any_hit\",\"rays\":%zu,\"blocked\":%zu,\"fixed_fill\":%.9f,\"refill_fill\":%.9f,\"refills\":%llu,\"binary_ms\":%.6f,\"fixed_ms\":%.6f,\"refill_ms\":%.6f,\"bvh8_ms\":%.6f,\"ratio_refill_over_fixed\":%.9f,\"ratio_refill_over_bvh8\":%.9f,\"sink\":%llu}\n",
+        rays.size(),blocked,fixedSlots?double(fixedLanes)/fixedSlots:0,refillSlots?double(refillLanes)/refillSlots:0,
+        (unsigned long long)refills,times[0],times[1],times[2],times[3],times[2]/times[1],times[2]/times[3],(unsigned long long)sink);
+}
+
 int main(int argc,char** argv) try {
     if(argc<2) return 2;
     if(!Scene::hasAvx2()) return 0;
@@ -479,7 +530,7 @@ int main(int argc,char** argv) try {
     bvh8.eight=true; bvh8.avx=true; bvh8.build();
     Scene bvh8Inv; bvh8Inv.load(argv[1]); bvh8Inv.sah=true; bvh8Inv.cacheFaces=true;
     bvh8Inv.eight=true; bvh8Inv.avx=true; bvh8Inv.reciprocal=true; bvh8Inv.build();
-    std::vector<Ray> camera,random;
+    std::vector<Ray> camera,random,visibility;
     const CameraFrame frame=makeCameraFrame(s);
     for(int y=0;y<s.height;++y) for(int x=0;x<s.width;++x) for(int q=0;q<4;++q) {
         Rng rng(uint64_t(y*s.width+x)*1315423911u+uint64_t(q)*2654435761u);
@@ -490,6 +541,8 @@ int main(int argc,char** argv) try {
         Vec origin{-2+4*rng.uniform(),.1+2*rng.uniform(),-2+4*rng.uniform()};
         Vec direction=unit(Vec{rng.uniform()*2-1,-rng.uniform(),rng.uniform()*2-1});
         random.push_back({origin,direction});
+        Rng shadowRng(0x49ab31u+unsigned(i)); Ray shadow{origin,direction}; shadow.hi=.05+3.95*shadowRng.uniform();
+        visibility.push_back(shadow);
     }
     std::vector<Ray> edge;
     const Box& root=s.nodes[0].box;
@@ -542,6 +595,7 @@ int main(int argc,char** argv) try {
         runFallbackClass(s,bvh8,camera,"camera"); runFallbackClass(s,bvh8,random,"random");
     } else if(argc>2 && std::strcmp(argv[2],"refill")==0) {
         runRefillClass(s,bvh8,camera,"camera"); runRefillClass(s,bvh8,random,"random");
+        runVisibilityClass(s,bvh8,visibility);
     } else if(argc>2 && std::strcmp(argv[2],"inverse")==0) {
         runInverseClass(s,bvh8,bvh8Inv,camera,"camera"); runInverseClass(s,bvh8,bvh8Inv,random,"random");
     } else { runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random"); }

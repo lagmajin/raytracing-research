@@ -14,14 +14,14 @@ for scene_name, scene in scenes.items():
     for trial in range(30):
         result = subprocess.check_output(["out/bvh_ray_packet_probe.exe", str(scene), "refill"], text=True)
         classes = [json.loads(line) for line in result.splitlines() if line.strip()]
-        if [row["class"] for row in classes] != ["camera", "random"]:
+        if [row["class"] for row in classes] != ["camera", "random", "finite_any_hit"]:
             raise RuntimeError(f"unexpected output for {scene_name}/{trial}: {result}")
         rows.append({"scene": scene_name, "trial": trial, "classes": classes})
         print(scene_name, trial + 1, "of", 30, flush=True)
 
 summary = []
 for scene_name in scenes:
-    for kind in ("camera", "random"):
+    for kind in ("camera", "random", "finite_any_hit"):
         group = [next(x for x in row["classes"] if x["class"] == kind)
                  for row in rows if row["scene"] == scene_name]
         for method, denominator in (("refill_ms", "fixed_ms"), ("refill_ms", "bvh8_ms")):
@@ -33,6 +33,8 @@ for scene_name in scenes:
                             "process_pairs": len(group), "rays": group[0]["rays"],
                             "fixed_lane_fill_median": statistics.median(x["fixed_fill"] for x in group),
                             "refill_lane_fill_median": statistics.median(x["refill_fill"] for x in group),
+                            "blocked_fraction": (group[0]["blocked"] / group[0]["rays"]
+                                                 if kind == "finite_any_hit" else None),
                             "refills_per_process": statistics.median(x["refills"] for x in group),
                             "ratio_median": statistics.median(ratios),
                             "ratio_range": [min(ratios), max(ratios)],
