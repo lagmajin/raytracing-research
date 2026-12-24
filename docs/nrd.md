@@ -6,7 +6,7 @@
 
 NRD CMake が固定する直接依存の MathLib v11、NRI v191、ShaderMake commit `3f01623a76b092ac127d2debd79a672f55d77665` のLICENSEも確認し、いずれも permissive なMIT許諾だった。今回の変更はビルド用スクリプトと調査文書だけで、これらのコード・バイナリは追跡していない。将来バイナリを配布する場合は、NRIが取得する推移依存も含め個別に再確認する。
 
-`tools/build_nrd.ps1` はタグとcommitを検証して取得し、`NRD_STATIC_LIBRARY=ON`, `NRD_NRI=ON`, DXIL 埋め込みでCMake構成・Releaseビルドを行う。NRD、NRI、ShaderMake、依存物を取得し、DXIL / SPIR-V / DXBC の各159タスクが成功、`NRD.lib` (15,238,456 bytes) が生成された。これはコンパイル確認であり、アプリ統合、dispatch、画質、GPU時間の実測ではない。
+`tools/build_nrd.ps1` はタグとcommitを検証して取得し、`NRD_STATIC_LIBRARY=ON`, `NRD_NRI=ON`, DXIL 埋め込みでCMake構成・Releaseビルドを行う。NRD、NRI、ShaderMake、依存物を取得し、DXIL / SPIR-V / DXBC の各159タスクが成功、`NRD.lib` (15,238,456 bytes) と NRI v191 の `NRI.lib` / `NRI.dll` が生成された。これはコンパイル確認であり、アプリ統合、dispatch、画質、GPU時間の実測ではない。
 
 再現コマンド:
 
