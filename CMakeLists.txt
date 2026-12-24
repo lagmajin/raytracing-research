@@ -113,15 +113,19 @@ if(WIN32)
       target_link_libraries(rt_omm_probe PRIVATE d3d12 dxgi dxguid)
       rt_deploy_agility(rt_omm_probe)
       set(OMM_SHADER "${CMAKE_CURRENT_BINARY_DIR}/omm_probe.dxil")
+      set(OMM_ANYHIT_SHADER "${CMAKE_CURRENT_BINARY_DIR}/omm_probe.anyhit.dxil")
       add_custom_command(OUTPUT "${OMM_SHADER}"
         COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -Fo "${OMM_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/omm_probe.hlsl"
         DEPENDS shaders/omm_probe.hlsl VERBATIM)
       add_custom_command(OUTPUT "${OMM_SHADER}.noomm"
         COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_PROBE_NO_OMM=1 -Fo "${OMM_SHADER}.noomm" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/omm_probe.hlsl"
         DEPENDS shaders/omm_probe.hlsl VERBATIM)
-      add_custom_target(omm_probe_shader DEPENDS "${OMM_SHADER}" "${OMM_SHADER}.noomm")
+      add_custom_command(OUTPUT "${OMM_ANYHIT_SHADER}"
+        COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T lib_6_9 -HV 2021 -O3 -D RT_PROBE_ANYHIT_PIPELINE=1 -Fo "${OMM_ANYHIT_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/omm_probe.hlsl"
+        DEPENDS shaders/omm_probe.hlsl VERBATIM)
+      add_custom_target(omm_probe_shader DEPENDS "${OMM_SHADER}" "${OMM_SHADER}.noomm" "${OMM_ANYHIT_SHADER}")
       add_dependencies(rt_omm_probe omm_probe_shader)
-      target_compile_definitions(rt_omm_probe PRIVATE RT_OMM_SHADER_PATH="${OMM_SHADER}")
+      target_compile_definitions(rt_omm_probe PRIVATE RT_OMM_SHADER_PATH="${OMM_SHADER}" RT_OMM_ANYHIT_SHADER_PATH="${OMM_ANYHIT_SHADER}")
       target_link_libraries(rt_omm_probe PRIVATE "${RT_OMM_DXC_DIR}/lib/x64/dxcompiler.lib")
       add_custom_command(TARGET rt_omm_probe POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RT_OMM_DXC_DIR}/bin/x64/dxcompiler.dll" "$<TARGET_FILE_DIR:rt_omm_probe>/dxcompiler.dll"

@@ -194,13 +194,13 @@ static std::vector<uint8_t> bakeTexture(unsigned level,float cutoff,bool wrap) {
     return bytes;
 }
 
-static ComPtr<IDxcBlob> loadShader(bool noOmm) {
+static ComPtr<IDxcBlob> loadShader(bool noOmm, bool anyHit) {
     ComPtr<IDxcUtils> utils;
     check(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils)), "Create DXC utils");
     ComPtr<IDxcBlobEncoding> binary;
-    const std::wstring shaderPath = [noOmm] {
-        std::string path = RT_OMM_SHADER_PATH;
-        if(noOmm) path+=".noomm";
+    const std::wstring shaderPath = [noOmm, anyHit] {
+        std::string path = anyHit ? RT_OMM_ANYHIT_SHADER_PATH : RT_OMM_SHADER_PATH;
+        if(noOmm && !anyHit) path+=".noomm";
         return std::wstring(path.begin(), path.end());
     }();
     std::ifstream file(shaderPath, std::ios::binary | std::ios::ate);
@@ -226,7 +226,8 @@ int main(int argc, char** argv) {
         unsigned tiles=1;
         bool wrap=false;
         const bool textureBaseline=mode=="--texture-baseline";
-        const bool noOmm=mode=="--texture-no-omm";
+        const bool textureAnyHit=mode=="--texture-anyhit";
+        const bool noOmm=mode=="--texture-no-omm" || textureAnyHit;
         const bool texture=textureBaseline || noOmm || mode=="--texture";
         const bool affine=mode=="--affine";
         for(int i=2;i<argc;++i) {
@@ -247,7 +248,7 @@ int main(int argc, char** argv) {
             } else throw std::runtime_error("Invalid OMM probe option");
         }
         if(argc>1 && !affine && !texture)
-            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm] [--level 0..5] [--tiles 1..16] [--dense] [--bench]");
+            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm|--texture-anyhit] [--level 0..5] [--tiles 1..16] [--dense] [--bench]");
         if(dense && tiles>4) throw std::runtime_error("Dense mode supports up to 4x4 tiles");
         if(dense && bench) throw std::runtime_error("Dense validation and benchmarking are separate");
         ComPtr<IDXGIFactory6> factory;
@@ -291,7 +292,7 @@ int main(int argc, char** argv) {
         check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
                                         IID_PPV_ARGS(&list)), "CreateCommandList");
 
-        auto shader = loadShader(noOmm);
+        auto shader = loadShader(noOmm, textureAnyHit);
         D3D12_DESCRIPTOR_RANGE range{};
         range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
         range.NumDescriptors = 2;
@@ -328,11 +329,55 @@ int main(int argc, char** argv) {
         ComPtr<ID3D12RootSignature> root;
         check(device->CreateRootSignature(0, rootBytes->GetBufferPointer(), rootBytes->GetBufferSize(),
                                           IID_PPV_ARGS(&root)), "Create probe root signature");
-        D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc{};
-        psoDesc.pRootSignature = root.Get();
-        psoDesc.CS = {shader->GetBufferPointer(), shader->GetBufferSize()};
         ComPtr<ID3D12PipelineState> pso;
-        check(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&pso)), "Create probe PSO");
+        ComPtr<ID3D12StateObject> anyHitState;
+        ComPtr<ID3D12Resource> raygenRecord, missRecord, hitRecord;
+        D3D12_DISPATCH_RAYS_DESC anyHitDispatch{};
+        if(textureAnyHit) {
+            D3D12_DXIL_LIBRARY_DESC library{};
+            library.DXILLibrary={shader->GetBufferPointer(),shader->GetBufferSize()};
+            D3D12_HIT_GROUP_DESC hit{};
+            hit.HitGroupExport=L"HitGroup";
+            hit.Type=D3D12_HIT_GROUP_TYPE_TRIANGLES;
+            hit.AnyHitShaderImport=L"AnyHit";
+            hit.ClosestHitShaderImport=L"ClosestHit";
+            D3D12_GLOBAL_ROOT_SIGNATURE globalRoot{root.Get()};
+            D3D12_RAYTRACING_SHADER_CONFIG shaderConfig{sizeof(uint32_t)*2,sizeof(float)*2};
+            D3D12_RAYTRACING_PIPELINE_CONFIG pipelineConfig{1};
+            D3D12_STATE_SUBOBJECT subobjects[]={
+                {D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY,&library},
+                {D3D12_STATE_SUBOBJECT_TYPE_HIT_GROUP,&hit},
+                {D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_ROOT_SIGNATURE,&globalRoot},
+                {D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_SHADER_CONFIG,&shaderConfig},
+                {D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG,&pipelineConfig}};
+            D3D12_STATE_OBJECT_DESC stateDesc{D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE,
+                UINT(std::size(subobjects)),subobjects};
+            check(device->CreateStateObject(&stateDesc,IID_PPV_ARGS(&anyHitState)),"Create AnyHit RTPSO");
+            ComPtr<ID3D12StateObjectProperties> properties;
+            check(anyHitState.As(&properties),"AnyHit state properties");
+            const void* raygenId=properties->GetShaderIdentifier(L"RayGen");
+            const void* missId=properties->GetShaderIdentifier(L"Miss");
+            const void* hitId=properties->GetShaderIdentifier(L"HitGroup");
+            if(!raygenId || !missId || !hitId) throw std::runtime_error("AnyHit shader identifier missing");
+            constexpr UINT recordBytes=D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES;
+            raygenRecord=buffer(device.Get(),D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT,
+                D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+            missRecord=buffer(device.Get(),D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT,
+                D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+            hitRecord=buffer(device.Get(),D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT,
+                D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+            upload(raygenRecord.Get(),raygenId,recordBytes);
+            upload(missRecord.Get(),missId,recordBytes);
+            upload(hitRecord.Get(),hitId,recordBytes);
+            anyHitDispatch.RayGenerationShaderRecord={raygenRecord->GetGPUVirtualAddress(),recordBytes};
+            anyHitDispatch.MissShaderTable={missRecord->GetGPUVirtualAddress(),recordBytes,recordBytes};
+            anyHitDispatch.HitGroupTable={hitRecord->GetGPUVirtualAddress(),recordBytes,recordBytes};
+        } else {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc{};
+            psoDesc.pRootSignature = root.Get();
+            psoDesc.CS = {shader->GetBufferPointer(), shader->GetBufferSize()};
+            check(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&pso)), "Create probe PSO");
+        }
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
         heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heapDesc.NumDescriptors = 2;
@@ -573,7 +618,8 @@ int main(int argc, char** argv) {
             alphaSrv.Texture2D.MipLevels=1;
             device->CreateShaderResourceView(alphaTexture.Get(),&alphaSrv,cpu);
         }
-        list->SetPipelineState(pso.Get());
+        if(textureAnyHit) list->SetPipelineState1(anyHitState.Get());
+        else list->SetPipelineState(pso.Get());
         list->SetComputeRootSignature(root.Get());
         ID3D12DescriptorHeap* heaps[] = {heap.Get()};
         list->SetDescriptorHeaps(1, heaps);
@@ -581,23 +627,30 @@ int main(int argc, char** argv) {
         list->SetComputeRootUnorderedAccessView(1, resultBuffer->GetGPUVirtualAddress());
         const UINT constants[]={texture ? 2u : affine ? 1u : 0u,dense ? 1u : 0u,tiles,wrap ? 1u : 0u};
         list->SetComputeRoot32BitConstants(2,4,constants,0);
+        anyHitDispatch.Width=workCount;
+        anyHitDispatch.Height=1;
+        anyHitDispatch.Depth=1;
+        auto dispatch=[&]() {
+            if(textureAnyHit) list->DispatchRays(&anyHitDispatch);
+            else list->Dispatch(workCount/8,1,1);
+        };
         ComPtr<ID3D12QueryHeap> timing;
         ComPtr<ID3D12Resource> timestamps;
         if(bench) {
             D3D12_QUERY_HEAP_DESC q{}; q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; q.Count=2;
             check(device->CreateQueryHeap(&q,IID_PPV_ARGS(&timing)),"Create timestamp heap");
             timestamps=buffer(device.Get(),16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-            list->Dispatch(workCount/8,1,1);
+            dispatch();
             barrier.UAV.pResource=resultBuffer.Get();
             list->ResourceBarrier(1,&barrier);
             list->EndQuery(timing.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
             for(unsigned i=0;i<64;++i) {
-                list->Dispatch(workCount/8,1,1);
+                dispatch();
                 list->ResourceBarrier(1,&barrier);
             }
             list->EndQuery(timing.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
             list->ResolveQueryData(timing.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,timestamps.Get(),0);
-        } else list->Dispatch(workCount/8,1,1);
+        } else dispatch();
         barrier.UAV.pResource = resultBuffer.Get();
         list->ResourceBarrier(1, &barrier);
         D3D12_RESOURCE_BARRIER toCopy{};

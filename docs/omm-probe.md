@@ -114,9 +114,9 @@ RTX 4070 Ti、65536レイ/dispatch、64反復、9試行の中央値。
 
 ## 範囲と次の検証
 
-これは既存レンダラーから独立した API・ベイク・走査プローブで、AnyHitとの速度比較ではない。RTX 4070 Ti と driver 621.47 の1構成で、単一三角形から256三角形共有まで、固定レイ配置のマスク照合と GPU timestamp を記録した。既存シーンにはアルファカットアウト経路がないため、通常レンダーには統合していない。測定した共有マップ条件では traversal 時間が短縮したが、AnyHit の実費、CPU ベイク・転送、実シーンでの速度向上は未確認。
+これは既存レンダラーから独立した API・ベイク・走査プローブで、RTX 4070 Ti と driver 621.47 の1構成で、単一三角形から256三角形共有まで固定レイ配置のマスク照合と GPU timestamp を記録した。通常レンダーには統合していない。AnyHit との比較は合成 cutout・固定 ray 配置で実施したが、CPU ベイク・転送、実シーンでの速度向上は未確認。
 
-現状は level 0〜5、mip 0、固定サイズの合成アルファ画像と限られた UV 変換に限定する。次は通常の AnyHit と同じカットアウトで比較し、ベイク・転送を含む総費用、異なる画像・UV・材質での共有条件、ミップ選択と更新を検証する。GPU補間の閾値近傍には機器依存の差があり、5e-3 の余裕は今回の構成で照合した値である。
+現状は level 0〜5、mip 0、固定サイズの合成アルファ画像と限られた UV 変換に限定する。次はベイク・転送を含む総費用、異なる画像・UV・材質での共有条件、ミップ選択と更新を検証する。GPU補間の閾値近傍には機器依存の差があり、5e-3 の余裕は今回の構成で照合した値である。
 
 D3D12の入力配置、bit順序、RayQueryフラグは [DirectX Raytracing Functional Spec: OMM](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromaps) を参照。個人ノートの一般化した説明: [OMM初期プローブ](https://github.com/lagmajin/rendering-notes/blob/main/shading/opacity-micromap-first-probe.md)。
 
@@ -134,3 +134,27 @@ GPU 非 OMM のヒットマスクと level 0〜5 の各マスクを16,384レイ�
 ```
 
 [マスク検証](measurements/omm-wrap-validation.json)・[GPU 計測](measurements/omm-wrap-tiles-5.json)
+
+## 実際の AnyHit shader との比較
+
+`--texture-anyhit` は非 OMM 三角形を DXR の raytracing pipeline に置き、AnyHit shader で同じ R32_FLOAT texture、linear sampler、cutoff 0.35 を使う。透明交差は `IgnoreHit()` し、opaque intersection は ClosestHit で記録する。`--texture-no-omm` の inline RayQuery と `--texture-baseline` の全 unknown OMM は別の比較方式として残した。
+
+まず単一三角形の256 rayで AnyHit、非 OMM RayQuery、unknown OMM、baked OMM を CPU の独立 alpha mask と照合した。全方式で186 hit、不一致0。AnyHit は全256交差で shader 候補を処理し、baked level 1 OMM は128候補だった。wrap UV の AnyHit も CPU mask と一致した。
+
+RTX 4070 Ti、driver 621.47、wrap UV、level 5、256三角形、同一アルファ画像を共有、65,536 ray/dispatch、64反復、方式を乱した15試行の中央値。各方式の候補と hit mask は CPU 判定に照合済み。
+
+| 方式 | 候補/dispatch | GPU ms | GPU 構築 ms (OMM+BLAS) |
+|---|---:|---:|---:|
+| 非 OMM RayQuery | 65,536 | 0.010080 | 0.099312 |
+| 全 unknown OMM | 65,536 | 0.010640 | 0.115232 |
+| 実際の AnyHit shader | 65,536 | 0.017504 | 0.095200 |
+| ベイク OMM | 8,192 | 0.009440 | 0.115088 |
+
+ベイク OMM はこの条件の AnyHit より1 dispatchあたり0.008064 ms短く、候補数を87.5%減らした。15回の paired GPU time 差（AnyHit − OMM）の平均は0.008768 ms、bootstrap 95%区間 [0.008054, 0.009572]。GPU 構築費の中央値差0.019888 msを中央値の走査差で割った回収試算は3 dispatch。CPU ベイク・入力転送・PSO作成、実シーンの hit 分布は含まない。反復の多い同一 cutout での GPU 計測であり、一般の scene でこの短縮率になるとは限らない。
+
+```powershell
+build-agility/rt_omm_probe.exe --texture-anyhit
+.venv/Scripts/python.exe tools/bench_omm.py --wrap --tiles 16 --level 5 --trials 15 --output docs/measurements/omm-anyhit-compare.json
+```
+
+[比較計測と試行ごとの値](measurements/omm-anyhit-compare.json)。
