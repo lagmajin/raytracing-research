@@ -1,0 +1,276 @@
+{
+  "scene": "scenes/many_lights.rt",
+  "seeds": 12,
+  "resident": 15,
+  "identical_images": true,
+  "summary": {
+    "outside": {
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.16565000000000002
+    },
+    "reset": {
+      "gpu_ms": 0.04352,
+      "wall_ms": 0.15725
+    }
+  },
+  "paired": {
+    "gpu_ms": {
+      "mean_reset_minus_outside_ms": -0.005973333333333335,
+      "ci95_mean_ms": [
+        -0.006314666666666667,
+        -0.005632000000000001
+      ],
+      "median_reset_minus_outside_ms": -0.006144000000000004
+    },
+    "wall_ms": {
+      "mean_reset_minus_outside_ms": -0.0019749999999999976,
+      "ci95_mean_ms": [
+        -0.02000020833333333,
+        0.017042499999999933
+      ],
+      "median_reset_minus_outside_ms": -0.007800000000000001
+    }
+  },
+  "rows": [
+    {
+      "seed": 731,
+      "mode": "outside",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.1806,
+      "history_accepted": 0,
+      "history_rejected": 3181,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 731,
+      "mode": "reset",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1608,
+      "history_accepted": 0,
+      "history_rejected": 3181,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 732,
+      "mode": "reset",
+      "gpu_ms": 0.045056,
+      "wall_ms": 0.1328,
+      "history_accepted": 0,
+      "history_rejected": 3178,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 732,
+      "mode": "outside",
+      "gpu_ms": 0.0512,
+      "wall_ms": 0.136,
+      "history_accepted": 0,
+      "history_rejected": 3178,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 733,
+      "mode": "outside",
+      "gpu_ms": 0.048128,
+      "wall_ms": 0.1597,
+      "history_accepted": 0,
+      "history_rejected": 3184,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 733,
+      "mode": "reset",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1446,
+      "history_accepted": 0,
+      "history_rejected": 3184,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 734,
+      "mode": "reset",
+      "gpu_ms": 0.041984,
+      "wall_ms": 0.1453,
+      "history_accepted": 0,
+      "history_rejected": 3184,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 734,
+      "mode": "outside",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.1411,
+      "history_accepted": 0,
+      "history_rejected": 3184,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 735,
+      "mode": "outside",
+      "gpu_ms": 0.050176,
+      "wall_ms": 0.146,
+      "history_accepted": 0,
+      "history_rejected": 3177,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 735,
+      "mode": "reset",
+      "gpu_ms": 0.044032,
+      "wall_ms": 0.1801,
+      "history_accepted": 0,
+      "history_rejected": 3177,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 736,
+      "mode": "reset",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1553,
+      "history_accepted": 0,
+      "history_rejected": 3182,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 736,
+      "mode": "outside",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.172,
+      "history_accepted": 0,
+      "history_rejected": 3182,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 737,
+      "mode": "outside",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.1856,
+      "history_accepted": 0,
+      "history_rejected": 3188,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 737,
+      "mode": "reset",
+      "gpu_ms": 0.044032,
+      "wall_ms": 0.1917,
+      "history_accepted": 0,
+      "history_rejected": 3188,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 738,
+      "mode": "reset",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1592,
+      "history_accepted": 0,
+      "history_rejected": 3179,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 738,
+      "mode": "outside",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.1716,
+      "history_accepted": 0,
+      "history_rejected": 3179,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 739,
+      "mode": "outside",
+      "gpu_ms": 0.050176,
+      "wall_ms": 0.1781,
+      "history_accepted": 0,
+      "history_rejected": 3190,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 739,
+      "mode": "reset",
+      "gpu_ms": 0.044032,
+      "wall_ms": 0.1267,
+      "history_accepted": 0,
+      "history_rejected": 3190,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 740,
+      "mode": "reset",
+      "gpu_ms": 0.045056,
+      "wall_ms": 0.1784,
+      "history_accepted": 0,
+      "history_rejected": 3185,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 740,
+      "mode": "outside",
+      "gpu_ms": 0.0512,
+      "wall_ms": 0.1335,
+      "history_accepted": 0,
+      "history_rejected": 3185,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 741,
+      "mode": "outside",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.138,
+      "history_accepted": 0,
+      "history_rejected": 3187,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    },
+    {
+      "seed": 741,
+      "mode": "reset",
+      "gpu_ms": 0.044032,
+      "wall_ms": 0.1952,
+      "history_accepted": 0,
+      "history_rejected": 3187,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 742,
+      "mode": "reset",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.142,
+      "history_accepted": 0,
+      "history_rejected": 3177,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": true
+    },
+    {
+      "seed": 742,
+      "mode": "outside",
+      "gpu_ms": 0.049152,
+      "wall_ms": 0.1936,
+      "history_accepted": 0,
+      "history_rejected": 3177,
+      "history_record_bytes": 393216,
+      "previous_light_geometry_changed": false
+    }
+  ]
+}

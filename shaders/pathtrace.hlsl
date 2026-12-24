@@ -1034,7 +1034,7 @@ void temporalMain(uint3 id:SV_DispatchThreadID) {
     uint pixel=id.y*dimensions.x+id.x;
     SpatialRecord local=spatialRecords[pixel];
     if(!local.pointValid.w) return;
-    // A previously switched-off emitter has different target support.
+    // A switched-off emitter or changed light geometry invalidates the previous reservoir support.
     if(intensity.y<0) {
         InterlockedAdd(counters[1],1);
         return;

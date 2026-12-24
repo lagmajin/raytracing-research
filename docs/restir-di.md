@@ -167,6 +167,19 @@ build-agility/rt_dxr.exe scenes/many_lights.rt out/dynamic.pfm 1 123 4 --no-stat
 
 [比較生データ](measurements/restir-early-rejection.json)
 
+### 前フレーム光源形状が変わったときの履歴無効化
+
+`--previous-light-geometry-changed` は、呼び出し側が前フレームから光源形状が変わったと判定した場合に全 temporal reservoir を棄却する。変更光源だけの標本を捨てても、reservoir の候補選択確率と重み和には他候補を含むため、保存された正規化量をそのまま現シーンへ持ち込めない。現実装は旧光源形状の再構築やサンプル写像を行わず、前フレーム履歴生成 dispatch を省いて局所 RIS へ戻す。これは保守的な明示リセットで、移動光源履歴の再利用には当たらない。
+
+RTX 4070 Ti、36灯、64²、深度4、M=8、カメラ shift=0.18、seed 731〜742、各15 resident draw。基準は前カメラを画面外へ置いた同一 temporal shader で、履歴採用は両方式とも0。全12 seedで PFM ファイルがバイト単位で一致した。履歴棄却は平均約3182画素。基準の履歴生成 dispatch を省くため、GPU 中央値は0.049152 msから0.043520 ms。seedごとの paired mean 差（reset − 基準）は −0.005973 ms、bootstrap 95%区間 [−0.006315, −0.005632]。wall 中央値は0.16565 msから0.15725 msだが、paired mean 差の95%区間 [−0.02000, +0.01704] は0を含む。両方式とも履歴用 393,216 bytes を確保しており、VRAM は減らしていない。これは reset branch と履歴なし基準の比較で、実際に移動した光源での画質評価ではない。
+
+```powershell
+build-agility/rt_dxr.exe scenes/many_lights.rt out/light-geometry-reset.pfm 1 123 4 --no-stats --static-no-stats --temporal-ris 8 0.18 --previous-light-geometry-changed
+.venv/Scripts/python.exe tools/bench_light_geometry_reset.py --seeds 12 --resident 15 --output docs/measurements/restir-light-geometry-reset.json
+```
+
+[比較生データ](measurements/restir-light-geometry-reset.json)。次は前フレーム AS 上の実移動光源を作り、移動量・画面位置・遮蔽変化ごとの reset と旧履歴再利用を比較する。移動光源の履歴を再利用する場合は、旧形状の proposal PDF と target、sample mapping、可視性を使った補正が別途必要。
+
 ## DXR 時間合流での移動球
 
 `--previous-sphere-shift DX` は前フレームの最初の拡散球を世界 X 方向へ DX 移す。前フレーム専用の球データと BLAS/TLAS を作り、履歴生成時だけ切り替える。現在の球上の受光点は移動対応がないため履歴を棄却する。静止面も再投影先の primitive ID、材質、法線、距離を照合し、選択した光源の可視性は現在のシーンで調べ直す。一般の変形や物体モーションベクトルには未対応。
