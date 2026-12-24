@@ -106,7 +106,22 @@ Core i7-13700KF / MSVC 19.51 Release / AVX2 double、同じ24,576 rays、各grid
 | 64² | 8,192 | 22.862 / 24.992 | 1.067 [1.055, 1.146] | 1,310,720 / 1,081,376 | 0.798 / 0.398 |
 | 128² | 32,768 | 28.871 / 30.779 | 1.083 [1.018, 1.134] | 5,242,880 / 4,325,408 | 3.056 / 1.571 |
 
-SoAはstorageを17.5%減らし、packing/build時間も短くしたが、leaf traversalは全4サイズで6.7〜11.2%遅く、bootstrap区間は1より上だった。prefixからprimitive indexを戻す処理とunaligned loadが含まれるため、配列配置だけの費用ではない。それでもこのCPUではSoAの容量・build利点をquery速度で回収できなかった。データは規則床だけで、不規則meshやmixed sceneのpaired時間、描画全体は未評価。[paired全データ](measurements/bvh-leaf-packet-soa.json)。
+SoAはstorageを17.5%減らしpacking/build時間も短くしたが、規則gridのleaf traversalは6.7〜11.2%遅く、bootstrap区間は1より上だった。prefixからprimitive indexを戻す処理とunaligned loadが含まれるため、配列配置だけの費用ではない。不規則meshとmixed sceneのpaired時間は次節で測る。全renderは未評価。[規則gridの全データ](measurements/bvh-leaf-packet-soa.json)。
+
+### 不規則・mixed sceneでglobal SoAを確認
+
+320個の不規則triangleだけのsceneと、同じ320 triangleに160 sphere・160 quadを加えたsceneをそれぞれ3 generation seedで作成した。各seedでcompact leaf packetとglobal SoAを30 paired process、同じ24,576 rays、同じ方式順で比較した。両方式とも全ray・threshold1〜4でcore hit ID、距離、法線に完全一致。
+
+| scene | seed | packet ms compact / SoA | ratio median [bootstrap 95%] | ratio range | storage B compact / SoA | build ms compact / SoA |
+|---|---:|---:|---:|---:|---:|---:|
+| irregular | 11 | 21.226 / 25.056 | 1.174 [1.155, 1.243] | 0.996–1.627 | 62,976 / 42,272 | 0.041 / 0.011 |
+| irregular | 23 | 22.058 / 24.303 | 1.122 [1.078, 1.154] | 0.776–1.366 | 64,512 / 42,272 | 0.039 / 0.012 |
+| irregular | 37 | 21.526 / 24.331 | 1.146 [1.116, 1.197] | 0.970–1.516 | 65,024 / 42,272 | 0.037 / 0.009 |
+| mixed | 11 | 30.520 / 30.620 | 1.025 [0.991, 1.057] | 0.864–1.297 | 101,376 / 43,552 | 0.057 / 0.013 |
+| mixed | 23 | 30.586 / 31.058 | 1.016 [0.994, 1.061] | 0.837–1.209 | 103,936 / 43,552 | 0.060 / 0.014 |
+| mixed | 37 | 30.076 / 30.482 | 1.021 [0.992, 1.061] | 0.812–1.230 | 100,352 / 43,552 | 0.059 / 0.014 |
+
+不規則sceneではSoA traversalが12〜17%遅く、3 seedすべてのbootstrap区間が1を上回った。mixed sceneではSoAの中央値は1.6〜2.5%遅いが区間は1を含み、速度差を確定できない。一方、storageは不規則sceneで32.9〜35.0%、mixedで56.6〜58.1%減った。build時間は全seedでSoAが短いが、BVH構築は含まない。このCPUではSoAの容量/build利点とleaf query時間の交換がscene構成に依存し、不規則triangleではqueryが一貫して遅く、mixedでは差を判別できなかった。[paired全データ](measurements/bvh-leaf-packet-soa-mixed.json)。
 
 ## 共有 determinant の除算を一度にまとめる
 
@@ -139,5 +154,6 @@ Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` �
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_det.py
 ./tools/build_bvh_leaf_soa.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_soa.py
+./.venv/Scripts/python.exe tools/bench_bvh_leaf_soa_mixed.py
 ./.venv/Scripts/python.exe tools/bench_triangle_packet.py
 ```
