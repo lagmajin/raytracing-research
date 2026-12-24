@@ -83,7 +83,7 @@ if(WIN32)
       add_custom_command(OUTPUT "${SPECIAL_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_FAST_SURFACE=1 -Fo "${SPECIAL_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
-      foreach(mask 1 2 4 8 15)
+      foreach(mask 1 2 4 8 15 32)
         set(variant "${DXR_SHADER}.${mask}")
         add_custom_command(OUTPUT "${variant}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_FORMULA=${mask} -Fo "${variant}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

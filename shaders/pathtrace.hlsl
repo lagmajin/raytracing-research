@@ -107,7 +107,14 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
 #endif
 float powerWeight(float a,float b) {
     if(a==0) return 0;
+#if RT_FORMULA & 32
+    if(a>=b) {
+        float r=b/a; return 1/(1+r*r);
+    }
+    float r=a/b; return r*r/(1+r*r);
+#else
     float r=b/a; return 1/(1+r*r);
+#endif
 }
 #include "light_tree.hlsli"
 float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
