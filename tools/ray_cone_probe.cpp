@@ -56,8 +56,63 @@ struct Surface {
     Ray ray;
     double distance=0;
     double naiveDistance=0;
+    Vec wallDe,wallDf;
 };
 static double major(double a,double b,double c);
+static double vectorMajor(Vec a,Vec b) {
+    return major(dot(a,a),dot(a,b),dot(b,b));
+}
+// Snell refraction with a normal facing the incident ray.
+static bool refract(Vec d,Vec n,double eta,Vec& transmitted) {
+    double c=-dot(n,d), k=1-eta*eta*(1-c*c);
+    if(k<=0) return false;
+    transmitted=d*eta+n*(eta*c-std::sqrt(k));
+    return true;
+}
+static Vec refractDerivative(Vec d,Vec n,double eta,Vec dd,Vec dn) {
+    double c=-dot(n,d), root=std::sqrt(1-eta*eta*(1-c*c));
+    double dc=-dot(dn,d)-dot(n,dd);
+    return dd*eta+n*((eta-eta*eta*c/root)*dc)+dn*(eta*c-root);
+}
+static bool glassHit(Ray ray,Surface& out) {
+    // Two interfaces of a unit glass sphere, followed by a wall at z=-8.
+    Vec d=ray.d;
+    double b=dot(ray.o,d), disc=b*b-dot(ray.o,ray.o)+1;
+    if(disc<=0) return false;
+    double t=-b-std::sqrt(disc);
+    if(t<=0) return false;
+    Vec p=ray.o+d*t, n=unit(p), inside;
+    constexpr double eta=1./1.5;
+    if(!refract(d,n,eta,inside)) return false;
+    double t2=-2*dot(p,inside);
+    if(t2<=1e-8) return false;
+    Vec p2=p+inside*t2, n2=unit(p2), exiting;
+    if(!refract(inside,-n2,1/eta,exiting) || exiting.z>=-1e-8) return false;
+    double t3=(-8-p2.z)/exiting.z;
+    if(t3<=0 || t3>1e4) return false;
+    Vec wall=p2+exiting*t3;
+    Vec e=unit(cross(d,std::abs(d.z)<.9?Vec{0,0,1}:Vec{0,1,0})), f=cross(d,e);
+    auto propagate=[&](Vec dd,Vec& dp2,Vec& dexit) {
+        Vec dp=(dd-d*(dot(n,dd)/dot(n,d)))*t;
+        Vec di=refractDerivative(d,n,eta,dd,dp);
+        Vec q=dp+di*t2;
+        dp2=q-inside*(dot(n2,q)/dot(n2,inside));
+        dexit=refractDerivative(inside,-n2,1/eta,di,-dp2);
+    };
+    Vec pe,pf,re,rf;
+    propagate(e,pe,re);
+    propagate(f,pf,rf);
+    double effectiveDistance=vectorMajor(pe,pf)+t3*vectorMajor(re,rf);
+    out={wall,{.5,0,0},{0,.5,0},{p2,exiting},effectiveDistance,t+t2+t3};
+    // Preserve position/direction correlation until the wall intersection.
+    auto wallDerivative=[&](Vec dp,Vec dr) {
+        Vec q=dp+dr*t3;
+        return q-exiting*(q.z/exiting.z);
+    };
+    out.wallDe=wallDerivative(pe,re);
+    out.wallDf=wallDerivative(pf,rf);
+    return true;
+}
 static bool sphereHit(Ray ray,Surface& out) {
     // Unit sphere at the origin, reflected ray to the textured z=8 plane.
     double b=dot(ray.o,ray.d), c=dot(ray.o,ray.o)-1;
@@ -91,7 +146,8 @@ static bool sphereHit(Ray ray,Surface& out) {
     out={wall,{.5,0,0},{0,.5,0},{p,r},effectiveDistance,t+t2};
     return true;
 }
-static bool surfaceHit(Ray ray,bool mirror,Surface& out,bool sphere=false) {
+static bool surfaceHit(Ray ray,bool mirror,Surface& out,bool sphere=false,bool glass=false) {
+    if(glass) return glassHit(ray,out);
     if(sphere) return sphereHit(ray,out);
     Vec p; double t;
     if(!floorHit(ray,p,t)) return false;
@@ -125,10 +181,16 @@ static double coneLod(const Surface& h,bool mirror,double angularRadius) {
     double footprint=diameter*256*major(dot(gu,gu),dot(gu,gv),dot(gv,gv));
     return std::log2(std::max(footprint,1e-12));
 }
-static double differentialLod(const CameraFrame& camera,double x,double y,const Surface& hit,bool mirror,bool sphere) {
+static double correlatedLod(const Surface& h,double angularRadius) {
+    double ue=dot(h.gu,h.wallDe), uf=dot(h.gu,h.wallDf);
+    double ve=dot(h.gv,h.wallDe), vf=dot(h.gv,h.wallDf);
+    double footprint=2*angularRadius*256*major(ue*ue+uf*uf,ue*ve+uf*vf,ve*ve+vf*vf);
+    return std::log2(std::max(footprint,1e-12));
+}
+static double differentialLod(const CameraFrame& camera,double x,double y,const Surface& hit,bool mirror,bool sphere,bool glass) {
     Surface px,py;
-    if(!surfaceHit(cameraRay(camera,x+1,y),mirror,px,sphere) ||
-       !surfaceHit(cameraRay(camera,x,y+1),mirror,py,sphere)) return 8;
+    if(!surfaceHit(cameraRay(camera,x+1,y),mirror,px,sphere,glass) ||
+       !surfaceHit(cameraRay(camera,x,y+1),mirror,py,sphere,glass)) return 8;
     UV a{dot(hit.gu,px.p-hit.p),dot(hit.gv,px.p-hit.p)};
     UV b{dot(hit.gu,py.p-hit.p),dot(hit.gv,py.p-hit.p)};
     double u=a.u*256,v=a.v*256,s=b.u*256,w=b.v*256;
@@ -143,45 +205,47 @@ int main(int argc,char** argv) {
         std::string mode=argc>4?argv[4]:"floor";
         double phase=argc>5?std::stod(argv[5]):0;
         if(!std::isfinite(phase)) throw std::runtime_error("phase must be finite");
-        if(mode!="floor" && mode!="mirror" && mode!="sphere") throw std::runtime_error("mode must be floor, mirror or sphere");
-        bool sphere=mode=="sphere", mirror=mode!="floor";
+        if(mode!="floor" && mode!="mirror" && mode!="sphere" && mode!="glass") throw std::runtime_error("mode must be floor, mirror, sphere or glass");
+        bool sphere=mode=="sphere", glass=mode=="glass", curved=sphere||glass, mirror=mode!="floor";
         if(!(angle>0 && angle<90)) throw std::runtime_error("view angle must be between 0 and 90 degrees");
         double radians=angle*pi/180;
         Scene s; s.width=256; s.height=144;
         s.eye={0, std::sqrt(40.)*std::sin(radians), std::sqrt(40.)*std::cos(radians)};
         s.target={0,0,0}; s.up={0,1,0}; s.fov=65;
         CameraFrame camera=makeCameraFrame(s);
-        Mips m=checker(sphere?32:2);
+        Mips m=checker(curved?32:2);
         size_t size=size_t(s.width)*s.height;
-        std::vector<Vec> fixed(size),cone(size),diff(size),reference(size),naive(size);
+        std::vector<Vec> fixed(size),cone(size),diff(size),reference(size),naive(size),correlated(size);
         double ef=0,ec=0,ed=0,energy=0;
         double inf=0,inc=0,ind=0,inn=0,inEnergy=0,en=0;
+        double corrError=0,interiorCorr=0;
         uint64_t interior=0;
         uint64_t hits=0;
         auto gray=[](double v) { return Vec{v,v,v}; };
         for(int y=0;y<s.height;++y) for(int x=0;x<s.width;++x) {
             size_t i=size_t(y)*s.width+x;
             Surface hit;
-            double f=0,c=0,d=0,n=0,ref=0;
+            double f=0,c=0,d=0,n=0,k=0,ref=0;
             bool centerHit=false;
             int coverage=0;
             Ray ray=cameraRay(camera,x+.5+phase,y+.5);
-            if(surfaceHit(ray,mirror,hit,sphere)) {
+            if(surfaceHit(ray,mirror,hit,sphere,glass)) {
                 centerHit=true;
                 ++hits;
                 UV uv=surfaceUv(hit);
                 f=bilinear(m[0],uv);
                 c=trilinear(m,uv,coneLod(hit,mirror,camera.scale/s.width));
-                if(sphere) {
+                if(curved) {
                     Surface flat=hit;
                     flat.distance=hit.naiveDistance;
                     n=trilinear(m,uv,coneLod(flat,true,camera.scale/s.width));
                 }
-                d=trilinear(m,uv,differentialLod(camera,x+.5+phase,y+.5,hit,mirror,sphere));
+                if(glass) k=trilinear(m,uv,correlatedLod(hit,camera.scale/s.width));
+                d=trilinear(m,uv,differentialLod(camera,x+.5+phase,y+.5,hit,mirror,sphere,glass));
             }
             for(int sy=0;sy<ss;++sy) for(int sx=0;sx<ss;++sx) {
                 Surface q;
-                if(surfaceHit(cameraRay(camera,x+(sx+.5)/ss+phase,y+(sy+.5)/ss),mirror,q,sphere)) {
+                if(surfaceHit(cameraRay(camera,x+(sx+.5)/ss+phase,y+(sy+.5)/ss),mirror,q,sphere,glass)) {
                     ++coverage;
                     ref+=bilinear(m[0],surfaceUv(q));
                 }
@@ -189,12 +253,15 @@ int main(int argc,char** argv) {
             ref/=double(ss)*ss;
             fixed[i]=gray(f); cone[i]=gray(c); diff[i]=gray(d); reference[i]=gray(ref);
             naive[i]=gray(n);
+            correlated[i]=gray(k);
             ef+=(f-ref)*(f-ref); ec+=(c-ref)*(c-ref); ed+=(d-ref)*(d-ref); energy+=ref*ref;
             en+=(n-ref)*(n-ref);
+            corrError+=(k-ref)*(k-ref);
             if(centerHit && coverage==ss*ss) {
                 ++interior;
                 inf+=(f-ref)*(f-ref); inc+=(c-ref)*(c-ref); ind+=(d-ref)*(d-ref);
                 inn+=(n-ref)*(n-ref);
+                interiorCorr+=(k-ref)*(k-ref);
                 inEnergy+=ref*ref;
             }
         }
@@ -202,15 +269,18 @@ int main(int argc,char** argv) {
         writePfm(prefix+"-cone.pfm",s.width,s.height,cone);
         writePfm(prefix+"-differential.pfm",s.width,s.height,diff);
         writePfm(prefix+"-reference.pfm",s.width,s.height,reference);
-        if(sphere) writePfm(prefix+"-naive.pfm",s.width,s.height,naive);
+        if(curved) writePfm(prefix+"-naive.pfm",s.width,s.height,naive);
+        if(glass) writePfm(prefix+"-correlated.pfm",s.width,s.height,correlated);
         std::cout<<std::setprecision(9)<<"mode="<<mode<<" view_angle="<<angle<<" phase="<<phase<<" pixels="<<size<<" center_hits="<<hits<<" reference_spp="<<ss*ss
           <<" fixed_relative_rmse="<<std::sqrt(ef/energy)<<" cone_relative_rmse="<<std::sqrt(ec/energy)
           <<" differential_relative_rmse="<<std::sqrt(ed/energy)
           <<" interior_pixels="<<interior<<" interior_fixed="<<std::sqrt(inf/inEnergy)
           <<" interior_cone="<<std::sqrt(inc/inEnergy)
           <<" interior_differential="<<std::sqrt(ind/inEnergy);
-        if(sphere) std::cout<<" naive_relative_rmse="<<std::sqrt(en/energy)
+        if(curved) std::cout<<" naive_relative_rmse="<<std::sqrt(en/energy)
                             <<" interior_naive="<<std::sqrt(inn/inEnergy);
+        if(glass) std::cout<<" correlated_relative_rmse="<<std::sqrt(corrError/energy)
+                           <<" interior_correlated="<<std::sqrt(interiorCorr/inEnergy);
         std::cout<<"\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
 }
