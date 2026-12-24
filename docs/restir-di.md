@@ -322,3 +322,17 @@ build-agility/rt_restir_di_cpu_probe.exe scenes/ris-zero-target.rt 128 64 8 ligh
 ```
 
 [結果と実測レイ数](measurements/restir-zero-target.json)。通常の Cornell / 36灯での候補数別実測は [M=8/64 のレイ数（light-only）](measurements/restir-shadow-counts.json)・[MIS](measurements/restir-shadow-counts-mis.json) に保存した。以前の出力欄 `shadow_rays_per_method` は出力件数を固定表示していたため削除し、実際に呼ばれた visibility query を方式別に集計するよう修正した。
+
+## 極小だが正の target と target floor
+
+`scenes/ris-tiny-positive.rt` は Cornell の形状を保ち、唯一の光源 radiance を 12 から `1.2e-120` に縮小した。64受光点、2048 seed、M=8、MIS、64² midpoint参照で比較する。floor=0 では通常強度の Cornell と relative RMSE / variance ratio / support count が同一で、全て有限だった。target の絶対値が約1e-122でも、この double precision probe では RIS の比 `f/target` が安定していた。
+
+空間再利用の floor を `1e-124`（参照平均輝度の約0.87%）にすると、support evaluation は101,856から131,072へ増え、空間RIS RMSEは0.003539から0.004998、分散比は0.2763から0.3237になった。floor `1e-110` は参照平均輝度の約8.7e11倍で、全131,072候補を支持ありと数え、RMSE 0.007632、分散比1.0266となった。有限seedのこの場面では局所NEEより分散が大きい。正のfloorで支持を広げても、有限標本で得とは限らない。
+
+```powershell
+build-agility/rt_restir_di_cpu_probe.exe scenes/ris-tiny-positive.rt 2048 64 8 mis 0
+build-agility/rt_restir_di_cpu_probe.exe scenes/ris-tiny-positive.rt 2048 64 8 mis 1e-124
+build-agility/rt_restir_di_cpu_probe.exe scenes/ris-tiny-positive.rt 2048 64 8 mis 1e-110
+```
+
+[通常強度と3 floor 条件の生データ](measurements/restir-tiny-positive-floor.json)。この結果は double precision CPU probe と固定 Cornell 構成に限られ、GPUの単精度、別の輝度域、極小正値の下限保証にはならない。
