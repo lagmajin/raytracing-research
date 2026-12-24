@@ -123,6 +123,20 @@ SoAはstorageを17.5%減らしpacking/build時間も短くしたが、規則grid
 
 不規則sceneではSoA traversalが12〜17%遅く、3 seedすべてのbootstrap区間が1を上回った。mixed sceneではSoAの中央値は1.6〜2.5%遅いが区間は1を含み、速度差を確定できない。一方、storageは不規則sceneで32.9〜35.0%、mixedで56.6〜58.1%減った。build時間は全seedでSoAが短いが、BVH構築は含まない。このCPUではSoAの容量/build利点とleaf query時間の交換がscene構成に依存し、不規則triangleではqueryが一貫して遅く、mixedでは差を判別できなかった。[paired全データ](measurements/bvh-leaf-packet-soa-mixed.json)。
 
+### per-leaf AoSoA4/8/16 blockを比較する
+
+4 triangleごとのAVX2 kernelを保ったまま、triangle-containing leafの4-lane groupを幅4/8/16のaligned blockへ配置した。幅8/16では隣接するleaf groupがblock内に並ぶが、各leafは従来どおり自身の4 laneだけを読む。scene-wide SoAと異なり、leafからblock/offsetを引く`uint32_t`表を追加する。各blockはlane幅に比例して大きくなる一方、合計格納量はtriangle数×512 Bとleaf参照表で決まり、幅を増やしてもpaddingは増えない。
+
+Core i7-13700KF / MSVC Release / AVX2 double。grid 16²〜128²、同じ24,576 rays、各grid 30 paired process。幅の起動順と7 kernel mode順をseedごとにshuffleした。全rayでhit ID・距離・法線、threshold1〜4がcoreと一致。比はAoSoA幅/幅4、1超が遅い。区間はpaired ratio平均の50,000回bootstrap 95%。storageはpayloadとleaf参照表のcapacityを含む。
+
+| grid | triangles | packet ms width4 / 8 / 16 | ratio median 8/4 [95%] | ratio median 16/4 [95%] | storage B 4 / 8 / 16 | build ms 4 / 8 / 16 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 16² | 512 | 20.613 / 21.241 / 21.064 | 1.020 [1.005, 1.077] | 1.003 [0.998, 1.070] | 66,580 / 66,580 / 66,580 | 0.023 / 0.024 / 0.024 |
+| 32² | 2,048 | 22.838 / 23.179 / 22.874 | 1.029 [0.985, 1.066] | 0.992 [0.965, 1.011] | 266,260 / 266,260 / 266,260 | 0.095 / 0.089 / 0.083 |
+| 64² | 8,192 | 25.869 / 25.486 / 24.972 | 1.012 [0.981, 1.074] | 0.965 [0.945, 1.004] | 1,064,980 / 1,064,980 / 1,064,980 | 0.330 / 0.334 / 0.335 |
+| 128² | 32,768 | 30.687 / 31.816 / 30.798 | 1.024 [0.988, 1.061] | 1.000 [0.953, 1.037] | 4,259,860 / 4,259,860 / 4,259,860 | 1.556 / 1.664 / 1.477 |
+
+幅8のmedianは全gridで幅4より1.2〜2.9%遅く、幅16はgridにより1.0〜3.5%速い/遅い範囲だったが、全てのbootstrap区間が1を含む。したがって速度差は確認できない。幅を増やしても容量削減はなく、leaf参照表分だけ幅4 packet payloadより増える。block間でleaf groupが近接していても、この単一ray traversalではcache sharingの測定可能な利益は出なかった。別CPU、複数ray traversal、全renderは未評価。[全paired標本](measurements/bvh-leaf-aosoa.json)。
 ## 共有 determinant の除算を一度にまとめる
 
 AVX2 packet kernel は各4面で barycentric `s` と `q` を同じ determinant で割っていた。`1/det` を1回計算し2つの分子へ掛ける候補を加え、通常除算版と同じ面順・同じレイ列で比べた。交点距離の除算は両方で維持している。
@@ -152,6 +166,8 @@ Visual Studio x64 開発者 PowerShell で Release の `build-x64/rtcore.lib` �
 ./tools/build_bvh_leaf_packet_layout.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_layout.py
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_packet_det.py
+./tools/build_bvh_leaf_aosoa.ps1
+./.venv/Scripts/python.exe tools/bench_bvh_leaf_aosoa.py
 ./tools/build_bvh_leaf_soa.ps1
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_soa.py
 ./.venv/Scripts/python.exe tools/bench_bvh_leaf_soa_mixed.py

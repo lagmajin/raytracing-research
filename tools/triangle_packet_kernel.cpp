@@ -157,4 +157,71 @@ Hit packet_global_soa(const Ray& ray,const GlobalSoA& s,size_t base,size_t valid
     return reciprocalDet?globalSoAImpl<true>(ray,s,base,validLanes):
                          globalSoAImpl<false>(ray,s,base,validLanes);
 }
+template<size_t Width,bool ReciprocalDet>
+static Hit leafAoSoAImpl(const Ray& ray,const std::vector<LeafAoSoABlock<Width>>& blocks,
+                         size_t block,size_t offset,size_t validLanes) {
+    Hit hit;
+    if(block>=blocks.size() || offset%4 || offset+4>Width) return hit;
+    const auto& p=blocks[block];
+    auto loadField=[&](GlobalSoA::Field field) { return load(p.field[field]+offset); };
+    const V zero=splat(0), one=splat(1);
+    V px=loadField(GlobalSoA::PX), py=loadField(GlobalSoA::PY), pz=loadField(GlobalSoA::PZ);
+    V ux=loadField(GlobalSoA::UX), uy=loadField(GlobalSoA::UY), uz=loadField(GlobalSoA::UZ);
+    V vx=loadField(GlobalSoA::VX), vy=loadField(GlobalSoA::VY), vz=loadField(GlobalSoA::VZ);
+    V nx=loadField(GlobalSoA::NX), ny=loadField(GlobalSoA::NY), nz=loadField(GlobalSoA::NZ);
+    V uu=loadField(GlobalSoA::UU), uv=loadField(GlobalSoA::UV), vv=loadField(GlobalSoA::VV);
+    V denom=dot(nx,ny,nz,ray.d.x,ray.d.y,ray.d.z);
+    V num=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(_mm256_sub_pd(px,splat(ray.o.x)),nx),
+                                      _mm256_mul_pd(_mm256_sub_pd(py,splat(ray.o.y)),ny)),
+                                      _mm256_mul_pd(_mm256_sub_pd(pz,splat(ray.o.z)),nz));
+    V d=_mm256_div_pd(num,denom);
+    V wx=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.x),_mm256_mul_pd(splat(ray.d.x),d)),px);
+    V wy=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.y),_mm256_mul_pd(splat(ray.d.y),d)),py);
+    V wz=_mm256_sub_pd(_mm256_add_pd(splat(ray.o.z),_mm256_mul_pd(splat(ray.d.z),d)),pz);
+    V wu=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(wx,ux),_mm256_mul_pd(wy,uy)),_mm256_mul_pd(wz,uz));
+    V wv=_mm256_add_pd(_mm256_add_pd(_mm256_mul_pd(wx,vx),_mm256_mul_pd(wy,vy)),_mm256_mul_pd(wz,vz));
+    V sn=_mm256_sub_pd(_mm256_mul_pd(wu,vv),_mm256_mul_pd(wv,uv));
+    V qn=_mm256_sub_pd(_mm256_mul_pd(wv,uu),_mm256_mul_pd(wu,uv));
+    V baryS,baryQ,det=loadField(GlobalSoA::DET);
+    if constexpr(ReciprocalDet) {
+        V invdet=_mm256_div_pd(one,det);
+        baryS=_mm256_mul_pd(sn,invdet); baryQ=_mm256_mul_pd(qn,invdet);
+    } else {
+        baryS=_mm256_div_pd(sn,det); baryQ=_mm256_div_pd(qn,det);
+    }
+    V sum=_mm256_add_pd(baryS,baryQ);
+    unsigned mask=unsigned(_mm256_movemask_pd(_mm256_and_pd(
+        _mm256_and_pd(_mm256_cmp_pd(denom,zero,_CMP_NEQ_OQ),
+            _mm256_and_pd(_mm256_cmp_pd(d,splat(ray.lo),_CMP_GE_OQ),
+                          _mm256_cmp_pd(d,splat(std::min(ray.hi,hit.t)),_CMP_LE_OQ))),
+        _mm256_and_pd(_mm256_and_pd(_mm256_cmp_pd(baryS,zero,_CMP_GE_OQ),
+                                    _mm256_cmp_pd(baryS,one,_CMP_LE_OQ)),
+            _mm256_and_pd(_mm256_and_pd(_mm256_cmp_pd(baryQ,zero,_CMP_GE_OQ),
+                                        _mm256_cmp_pd(baryQ,one,_CMP_LE_OQ)),
+                          _mm256_cmp_pd(sum,one,_CMP_LE_OQ))))));
+    const unsigned validMask=validLanes>=4?0x0fu:((1u<<unsigned(validLanes))-1u);
+    mask&=validMask;
+    alignas(32) double ts[4]; _mm256_store_pd(ts,d);
+    for(unsigned lane=0;lane<4;++lane) if(mask&(1u<<lane))
+        if(ts[lane]<=hit.t) hit={int(lane),ts[lane],{}};
+    return hit;
+}
+template<size_t Width>
+static Hit leafAoSoA(const Ray& ray,const std::vector<LeafAoSoABlock<Width>>& blocks,
+                     size_t block,size_t offset,size_t validLanes,bool reciprocalDet) {
+    return reciprocalDet?leafAoSoAImpl<Width,true>(ray,blocks,block,offset,validLanes):
+                         leafAoSoAImpl<Width,false>(ray,blocks,block,offset,validLanes);
+}
+Hit packet_leaf_aosoa4(const Ray& ray,const std::vector<LeafAoSoA4>& blocks,size_t block,
+                       size_t offset,size_t validLanes,bool reciprocalDet) {
+    return leafAoSoA(ray,blocks,block,offset,validLanes,reciprocalDet);
+}
+Hit packet_leaf_aosoa8(const Ray& ray,const std::vector<LeafAoSoA8>& blocks,size_t block,
+                       size_t offset,size_t validLanes,bool reciprocalDet) {
+    return leafAoSoA(ray,blocks,block,offset,validLanes,reciprocalDet);
+}
+Hit packet_leaf_aosoa16(const Ray& ray,const std::vector<LeafAoSoA16>& blocks,size_t block,
+                        size_t offset,size_t validLanes,bool reciprocalDet) {
+    return leafAoSoA(ray,blocks,block,offset,validLanes,reciprocalDet);
+}
 }
