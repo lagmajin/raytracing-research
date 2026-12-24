@@ -42,6 +42,12 @@
       "branch": "v14.0.0",
       "commit": "ecae2bda85744412b0cd47e1b8e1e4e76beb7b88",
       "topics": ["nanovdb/nanovdb/tools/GridBuilder.h", "nanovdb/nanovdb/tools/CreateNanoGrid.h", "nanovdb/nanovdb/math/SampleFromVoxels.h"]
+    },
+    {
+      "name": "RenderKit/oidn",
+      "branch": "v2.5.1",
+      "commit": "6602ee2ca38a1a2a02135beed8f6e68eed630180",
+      "topics": ["CPU RT filter", "color/albedo/normal", "Windows x64 release"]
     }
   ]
 }
