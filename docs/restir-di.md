@@ -337,6 +337,12 @@ build-agility/rt_restir_di_cpu_probe.exe scenes/ris-tiny-positive.rt 2048 64 8 m
 
 [通常強度と3 floor 条件の生データ](measurements/restir-tiny-positive-floor.json)。この結果は double precision CPU probe と固定 Cornell 構成に限られ、GPUの単精度、別の輝度域、極小正値の下限保証にはならない。
 
+空間再利用で「現在点で正target」と「近傍点で正target」を別々に数える診断カウンタも追加した。前者は近傍から持ち込んだ代表を現在点で再評価したときの正target数、後者は最終代表を近傍点で再評価したときの正target数で、後者が正の場合だけ近傍reservoirの個数を正規化へ加える。床値を使うと、寄与がゼロでも target=max(luminance, floor) が正になるため、このカウンタは物理的な寄与の有無ではなく target 支持を表す。
+
+固定 seed の CPU double probe では、Cornell 2048受光点×64 seed×M=8で、近傍再評価99,648件中91,985件が現在点で正target、最終代表の近傍評価101,856件中92,266件が近傍点で正targetだった。36灯・1024×32×M=8では、それぞれ45,389/48,988件、46,622/49,007件。tiny-positiveでfloor=1e-124または1e-110にすると各131,072件全てが正targetとなり、floor=0ではCornellと同じ支持数だった。全候補target=0のシーンでは各カウンタ0で、空間再利用の候補評価自体が発生しなかった。これらは一つのseed列でのCPU診断数で、時間短縮や誤差改善を示す値ではない。
+
+[空間再利用の支持カウンタ](measurements/restir-support-counts.json)
+
 ## DXR FP32 での radiance scale
 
 CPU double probe の tiny-light (`1.2e-120`) は、DXR の `GMaterial.color` が float へ詰め替えられる段階で0となり、M=8のGPU画像は全成分0だった。これは target floor の検証ではなく、CPU double の正の寄与がGPUの材料値へ保持される保証がないことを示す。

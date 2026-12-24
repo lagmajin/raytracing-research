@@ -1,0 +1,91 @@
+{
+  "probe": "rt_restir_di_cpu_probe",
+  "precision": "CPU double",
+  "scope": "fixed seed runs; counters report positive target evaluations, not nonzero integrands or speedup",
+  "cases": {
+    "cornell_floor0": {
+      "scene": "scenes/cornell.rt",
+      "receiver_points": 2048,
+      "seeds": 64,
+      "ris_candidates": 8,
+      "mode": "mis",
+      "target_floor": 0,
+      "counters": {
+        "spatial_neighbor_evaluations": 99648,
+        "spatial_current_support_positive": 91985,
+        "spatial_support_evaluations": 101856,
+        "spatial_neighbor_support_positive": 92266
+      }
+    },
+    "many_lights_floor0": {
+      "scene": "scenes/many_lights.rt",
+      "receiver_points": 1024,
+      "seeds": 32,
+      "ris_candidates": 8,
+      "mode": "mis",
+      "target_floor": 0,
+      "counters": {
+        "spatial_neighbor_evaluations": 48988,
+        "spatial_current_support_positive": 45389,
+        "spatial_support_evaluations": 49007,
+        "spatial_neighbor_support_positive": 46622
+      }
+    },
+    "tiny_floor0": {
+      "scene": "scenes/ris-tiny-positive.rt",
+      "receiver_points": 2048,
+      "seeds": 64,
+      "ris_candidates": 8,
+      "mode": "mis",
+      "target_floor": 0,
+      "counters": {
+        "spatial_neighbor_evaluations": 99648,
+        "spatial_current_support_positive": 91985,
+        "spatial_support_evaluations": 101856,
+        "spatial_neighbor_support_positive": 92266
+      }
+    },
+    "tiny_floor_1e-124": {
+      "scene": "scenes/ris-tiny-positive.rt",
+      "receiver_points": 2048,
+      "seeds": 64,
+      "ris_candidates": 8,
+      "mode": "mis",
+      "target_floor": 1e-124,
+      "counters": {
+        "spatial_neighbor_evaluations": 131072,
+        "spatial_current_support_positive": 131072,
+        "spatial_support_evaluations": 131072,
+        "spatial_neighbor_support_positive": 131072
+      }
+    },
+    "tiny_floor_1e-110": {
+      "scene": "scenes/ris-tiny-positive.rt",
+      "receiver_points": 2048,
+      "seeds": 64,
+      "ris_candidates": 8,
+      "mode": "mis",
+      "target_floor": 1e-110,
+      "counters": {
+        "spatial_neighbor_evaluations": 131072,
+        "spatial_current_support_positive": 131072,
+        "spatial_support_evaluations": 131072,
+        "spatial_neighbor_support_positive": 131072
+      }
+    },
+    "zero_target_floor0": {
+      "scene": "scenes/ris-zero-target.rt",
+      "receiver_points": 128,
+      "seeds": 64,
+      "ris_candidates": 8,
+      "mode": "light-only",
+      "target_floor": 0,
+      "counters": {
+        "spatial_neighbor_evaluations": 0,
+        "spatial_current_support_positive": 0,
+        "spatial_support_evaluations": 0,
+        "spatial_neighbor_support_positive": 0
+      }
+    }
+  }
+}

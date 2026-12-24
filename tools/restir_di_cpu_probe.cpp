@@ -24,6 +24,7 @@ struct Reservoir {
 };
 struct ReuseWork {
     uint64_t neighborEvaluations=0, supportEvaluations=0, reusedPixels=0;
+    uint64_t currentSupportPositive=0, neighborSupportPositive=0;
 };
 
 static double luminance(Vec v) { return .2126*v.x+.7152*v.y+.0722*v.z; }
@@ -127,6 +128,7 @@ static Vec spatialReuse(const Scene& scene,Vec p,Vec n,Vec reflectance,
         ++work.neighborEvaluations;
         reused=evaluateCandidate(scene,p,n,reflectance,neighbor.selected.light,
                                  neighbor.selected.point,withMis,targetFloor);
+        if(reused.target>0) ++work.currentSupportPositive;
         incomingWeight=reused.target*neighbor.weightSum/neighbor.selected.target;
     }
     const double weightSum=local.weightSum+incomingWeight;
@@ -138,7 +140,10 @@ static Vec spatialReuse(const Scene& scene,Vec p,Vec n,Vec reflectance,
     ++work.supportEvaluations;
     const Candidate atNeighbor=evaluateCandidate(scene,neighborP,neighborN,neighborReflectance,
         selected.light,selected.point,withMis,targetFloor);
-    if(atNeighbor.target>0) normalization+=neighbor.count;
+    if(atNeighbor.target>0) {
+        normalization+=neighbor.count;
+        ++work.neighborSupportPositive;
+    }
     Reservoir merged{selected,weightSum,normalization};
     return estimateReservoir(scene,p,n,merged,stats);
 }
@@ -546,6 +551,8 @@ int main(int argc,char** argv) {
             <<",\"spatial_initial_candidates_per_output\":"<<candidateCount
             <<",\"spatial_neighbor_evaluations\":"<<reuseWork.neighborEvaluations
             <<",\"spatial_support_evaluations\":"<<reuseWork.supportEvaluations
+            <<",\"spatial_current_support_positive\":"<<reuseWork.currentSupportPositive
+            <<",\"spatial_neighbor_support_positive\":"<<reuseWork.neighborSupportPositive
             <<",\"spatial_shadow_rays\":"<<spatialShadowRays
             <<",\"spatial_target_floor\":"<<spatialTargetFloor
             <<",\"initial_candidates_per_final_sample\":"<<candidateCount
@@ -565,6 +572,8 @@ int main(int argc,char** argv) {
             <<",\"history_initial_candidates\":"<<temporalResult.previousCandidates
             <<",\"history_target_evaluations\":"<<temporalResult.work.neighborEvaluations
             <<",\"history_support_evaluations\":"<<temporalResult.work.supportEvaluations
+            <<",\"history_current_support_positive\":"<<temporalResult.work.currentSupportPositive
+            <<",\"history_neighbor_support_positive\":"<<temporalResult.work.neighborSupportPositive
             <<",\"temporal_shadow_rays\":"<<temporalResult.shadowRays;
         std::cout<<",\"verification_scope\":\"diffuse receivers; one-pass reservoir reuse; fixed area lights; current visibility; deterministic midpoint reference\"}\n";
         return 0;
