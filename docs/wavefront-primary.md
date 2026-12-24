@@ -37,7 +37,7 @@ Windows x64、RTX 4070 Ti、NVIDIA driver 621.47、Release、512²、1 ray/pixel
 
 RTX 4070 Ti、driver 621.47、512²、1 sample、深度2、3 scene × 3 seed、各31 resident timestamp標本。inline `--no-stats --probe 8` とwavefront `--wavefront-bounce` を比較し、GPU時間はray generation、primary intersection/classification、secondary queueの交差とscatterを含む。二次rayの `t <= 2e-5` は両経路で自己交差としてhit距離に数えない。9組の速度比中央値は0.641（wavefront側が約1.56倍の時間）。queue比率はCornell 98.4%、many lights 77.7%、specular 88.6%。worst-case queueは7 MiB。連続な一次AOV成分の最大絶対差は1.91e-6、RMS最大1.31e-7。secondary hit/miss分類は全 2,359,296 sample中21件（8.90e-6）異なり、双方hitの二次距離の最大差は5.70e-4。接線付近では交点計算の有限精度差が離散的なhit/miss差へ現れるため、分類率と共通hit距離を分けて記録した。測定対象は二次hit距離probeで、radianceや画質のpath-tracing比較ではない。[全resident標本](measurements/wavefront-bounce.json)
 
-この測定は wavefront path tracing 全体を否定しない。ガラス・rough散乱、radiance throughput、次bounce以降のqueue state、影レイ、材質別分類は未実装・未測定。次はthroughputと乱数状態をqueueへ持ち、二次散乱の寄与まで含む画素誤差と全dispatch費用を比較する。
+この測定は wavefront path tracing 全体を否定しない。ガラス・rough散乱、radiance throughput、次bounce以降のqueue state、影レイ、材質別分類は未実装・未測定。次は複数bounce・材質別queue・間接dispatchを含め、分岐削減がqueueと同期費用を回収する条件を調べる。
 
 再現:
 
@@ -49,3 +49,17 @@ python tools\bench_wavefront_bounce.py
 
 [全9組の resident 標本、PSO値、ray buffer容量](measurements/wavefront-primary.json)
 [鏡面二次レイの全9組の resident 標本](measurements/wavefront-bounce.json)
+
+## throughput と RNG state を queue に載せた一 bounce emission probe
+
+`--wavefront-transport` は mirror または diffuse の一次hitから二次rayを生成し、二次hitが light 材質なら `primaryMaterial.color * light.color` を画素へ返す。inline `--probe 9` も同じ決定的sample・交差・寄与を計算する。これは「終端 emitter へ到達した経路の寄与」だけを見る二 bounce 診断で、直接照明、MIS、ガラス/rough散乱、追加bounce、unbiasedな全path transportは含まない。queueは pixel ID、origin/direction、throughput、次の継続用 RNG state を11個の32-bit word（44 B）で保持する。現状1 bounceのため保存したRNG stateは次段では消費しない。
+
+RTX 4070 Ti / driver 621.47、Release、512²、1 sample、深度2、Cornell・many_lights・specular × 3 seed、各mode31 resident timestamp標本。GPU timestampはprimary generate/intersect、queue append、secondary intersect/scatterを含み、AS構築、PSO、readback、ファイル保存を除く。inlineは `--no-stats --probe 9`、stagedは `--wavefront-transport`。全9組でRGBとsecondary hit/miss maskが一致し、RGB最大絶対差とRMS、共通hit距離差は0だった。
+
+| scene | inline ms | wavefront transport ms | inline / wavefront | queue / 262144 |
+|---|---:|---:|---:|---:|
+| Cornell | 0.06861 | 0.10138 | 0.677 | 257944 |
+| many lights | 0.05632 | 0.08909 | 0.632 | 203644 |
+| specular | 0.06861 | 0.11469 | 0.598 | 232293 |
+
+9組の速度比中央値は0.615で、この workloadではwavefrontが約1.63倍の時間だった。44 B recordのworst-case queueは512²で11 MiB。many_lightsでは約22.3%のpixelがqueueに入らないが、append・barrier・全pixel上限でlaunchするshade dispatchを含めると時間短縮にならなかった。RNG stateを含むtransport状態を分割しても、この単一bounce・小規模なshade処理では追加段の費用を回収しない。より長い経路、重い材質処理、indirect dispatch、複数material queueは未評価なので、一般的なwavefront path tracingの性能結論ではない。[全resident標本と比較コード](measurements/wavefront-transport.json) / [再現スクリプト](../tools/bench_wavefront_transport.py)

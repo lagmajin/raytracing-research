@@ -720,7 +720,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     // to the pixel; the clipped area uses the same half-planes.
     uint cvIndex=0, covered=0;
     uint pixelSpp=dimensions.z;
-#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8
+#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9
     pixelSpp=1;
 #endif
 #if RT_LANES <= 1
@@ -769,7 +769,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         else if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
         else { jitter.x=random(rng); jitter.y=random(rng); }
-#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8
+#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9
         jitter=.5;
 #endif
 #if RT_LANES <= 1
@@ -790,7 +790,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         float sampleAux=0;
 #if RT_PROBE == 2
         float3 sampleColor=abs(d);
-#elif RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8
+#elif RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9
         Hit probeHit=intersect(eye.xyz,d,1e-6,1e30,false);
         float3 sampleColor=0;
         if(probeHit.found) {
@@ -802,9 +802,9 @@ void main(uint3 id : SV_DispatchThreadID) {
                 sampleColor=normal;
                 sampleAux=roughness;
             } else {
-                sampleColor=float3(dot(hitPoint-eye.xyz,forward.xyz),roughness,float(probeMaterial.kind));
+                sampleColor=RT_PROBE==9 ? 0 : float3(dot(hitPoint-eye.xyz,forward.xyz),roughness,float(probeMaterial.kind));
                 sampleAux=1e6;
-                if(probeMaterial.kind==1) {
+                if(RT_PROBE!=9 && probeMaterial.kind==1) {
                     float3 reflected=reflect(d,normal);
                     Hit reflectedHit=intersect(offsetPoint(hitPoint,normal,reflected),reflected,1e-6,1e30,false);
                     if(reflectedHit.found && (RT_PROBE!=8 || reflectedHit.t>2e-5)) sampleAux=reflectedHit.t;
@@ -814,6 +814,21 @@ void main(uint3 id : SV_DispatchThreadID) {
                     float3 scattered=cosineSample(normal,su,sv);
                     Hit scatteredHit=intersect(offsetPoint(hitPoint,normal,scattered),scattered,1e-6,1e30,false);
                     if(scatteredHit.found && scatteredHit.t>2e-5) sampleAux=scatteredHit.t;
+                } else if(RT_PROBE==9 && (probeMaterial.kind==0 || probeMaterial.kind==1)) {
+                    float3 scattered;
+                    if(probeMaterial.kind==1) scattered=reflect(d,normal);
+                    else {
+                        uint bounceRng=hash(pixel ^ hash(control.x));
+                        float su=random(bounceRng),sv=random(bounceRng);
+                        scattered=cosineSample(normal,su,sv);
+                    }
+                    Hit scatteredHit=intersect(offsetPoint(hitPoint,probeHit.n,scattered),scattered,1e-6,1e30,false);
+                    if(scatteredHit.found && scatteredHit.t>2e-5) {
+                        sampleAux=scatteredHit.t;
+                        Material nextMaterial=materials[scatteredHit.material];
+                        if(nextMaterial.kind==3 && dot(scatteredHit.n,-scattered)>0)
+                            sampleColor=probeMaterial.color*nextMaterial.color;
+                    }
                 }
             }
         }
@@ -950,7 +965,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(!adaptive)
 #endif
     storeHistory(pixel,sum/float(pixelSpp));
-#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8
+#if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9
     outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),probeAux/float(pixelSpp));
 #elif RT_PROBE == 7
     outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),1);
@@ -1172,19 +1187,26 @@ void wavefrontBounceIntersect(uint3 id : SV_DispatchThreadID) {
         float3 hitPosition=ray.originMin.xyz+direction*h.t;
         float3 normal=dot(h.n,direction)<0 ? h.n : -h.n;
         float roughness=(m.kind==1 || m.kind==2) ? 0 : m.kind==4 ? sqrt(saturate(m.alpha)) : 1;
+#ifdef RT_WAVEFRONT_TRANSPORT
+        result=float4(0,0,0,1e6);
+#else
         result=float4(dot(hitPosition-eye.xyz,forward.xyz),roughness,float(m.kind),1e6);
+#endif
         if(m.kind==1 || m.kind==0) {
+            uint bounceRng=hash(pixel ^ hash(control.x));
             float3 scattered;
             if(m.kind==1) scattered=reflect(direction,normal);
             else {
-                uint bounceRng=hash(pixel ^ hash(control.x));
                 float su=random(bounceRng),sv=random(bounceRng);
                 scattered=cosineSample(normal,su,sv);
             }
-            float3 origin=offsetPoint(hitPosition,normal,scattered);
+            float3 origin=offsetPoint(hitPosition,h.n,scattered);
             uint queueIndex;
             InterlockedAdd(counters[0],1,queueIndex);
             uint base=queueIndex*7;
+#ifdef RT_WAVEFRONT_TRANSPORT
+            base=queueIndex*11;
+#endif
             wavefrontQueue[base]=pixel;
             wavefrontQueue[base+1]=asuint(origin.x);
             wavefrontQueue[base+2]=asuint(origin.y);
@@ -1192,6 +1214,12 @@ void wavefrontBounceIntersect(uint3 id : SV_DispatchThreadID) {
             wavefrontQueue[base+4]=asuint(scattered.x);
             wavefrontQueue[base+5]=asuint(scattered.y);
             wavefrontQueue[base+6]=asuint(scattered.z);
+#ifdef RT_WAVEFRONT_TRANSPORT
+            wavefrontQueue[base+7]=asuint(m.color.x);
+            wavefrontQueue[base+8]=asuint(m.color.y);
+            wavefrontQueue[base+9]=asuint(m.color.z);
+            wavefrontQueue[base+10]=bounceRng;
+#endif
         }
     }
     outputImage[pixel]=result;
@@ -1202,15 +1230,29 @@ void wavefrontBounceShade(uint3 id : SV_DispatchThreadID) {
     uint queueIndex=id.x;
     if(queueIndex>=counters[0]) return;
     uint base=queueIndex*7;
+#ifdef RT_WAVEFRONT_TRANSPORT
+    base=queueIndex*11;
+#endif
     uint pixel=wavefrontQueue[base];
     float3 origin=float3(asfloat(wavefrontQueue[base+1]),asfloat(wavefrontQueue[base+2]),
                          asfloat(wavefrontQueue[base+3]));
     float3 direction=float3(asfloat(wavefrontQueue[base+4]),asfloat(wavefrontQueue[base+5]),
                             asfloat(wavefrontQueue[base+6]));
     Hit h=intersect(origin,direction,1e-6,1e30,false);
+#ifdef RT_WAVEFRONT_TRANSPORT
+    float3 contribution=0;
+    if(h.found && h.t>2e-5) {
+        Material m=materials[h.material];
+        if(m.kind==3 && dot(h.n,-direction)>0)
+            contribution=float3(asfloat(wavefrontQueue[base+7]),asfloat(wavefrontQueue[base+8]),
+                                asfloat(wavefrontQueue[base+9]))*m.color;
+    }
+    outputImage[pixel]=float4(contribution,h.found && h.t>2e-5 ? h.t : 1e6);
+#else
     float4 result=outputImage[pixel];
     result.w=h.found && h.t>2e-5 ? h.t : 1e6;
     outputImage[pixel]=result;
+#endif
 }
 #endif
 #endif
