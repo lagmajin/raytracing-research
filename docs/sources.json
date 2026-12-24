@@ -23,8 +23,13 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "d454ec4c928c223f36cb74b4742e2a872d0e8370",
+      "commit": "87d27b4c8b22135749338f115b9003058feb6293",
       "topics": [
+        "experiments/montecarlo/10-mis-budget-allocation/note.md",
+        "experiments/rendering/42-ggx-emitter-cap-variance/note.md",
+        "experiments/rendering/43-ggx-moving-cap/note.md",
+        "experiments/rendering/44-ggx-grazing-cap/note.md",
+        "experiments/rendering/45-ggx-disk-visibility/note.md",
         "rendering/37-auto-reduction-verification",
         "rendering/19-cost-mixture",
         "rendering/25-lowrank-cv",
@@ -68,8 +73,9 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "321cb4ae93dd5b414877820b2e84ac6147ed3b61",
+      "commit": "1ff8d25c3d449d2a20e9cccd9275418e87d1c02a",
       "topics": [
+        "experiments/153-window-efficiency-harness/README.md",
         "experiments/002-adjoint-weight-window",
         "experiments/004-adjoint-driven-direction-bias",
         "experiments/030-positivity-preserving-residual",
