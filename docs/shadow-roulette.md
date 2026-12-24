@@ -72,3 +72,30 @@ GPU と多数光源での効果は未測定。$X$ が小さくない候補を低
 - **線形補間による試算**。32,64,128 spp の隣接点を使い、基準時間 1.707 ms での MSE は予算 .007389、確率 .006954。基準 MSE .00529525 までの時間は予算 1.937 ms、確率 2.162 ms。時間の変動と粗い標本間隔に依存し、同一条件での実測ではない。
 
 [参照生成](direct-budget.md) 後に python tools/bench_dxr_shadow.py で再測定できる。[全測定値](measurements/dxr-shadow.json)。単一画像の rt_dxr に --direct-budget 0.01 または --shadow-roulette 0.1 を指定する。
+
+## DXR 1.1 の同一時間追試（8参照・holdout 12 seeds）
+
+前節の 9 seeds 比較を別の参照画像集合で追試した。RTX 4070 Ti、driver 621.47、Cornell 64×64、深さ 8、統計あり・履歴なし、τ=.1。基準とrouletteの両方を64 sppで描き、resident dispatchを各seedで11回測定した。pilot seeds 601/603/607/613/617で基準64 sppの時間中央値に最も近いroulette sppを、32/40/48/56/64/72/80から選んだところ64 sppだった。holdout seeds 701/709/719/727/733/739/743/751/757/761/769/773で順をシャッフルして再評価した。
+
+|方式|spp|holdout GPU ms中央値|補正 MSE 平均|影レイ中央値|
+|---|---:|---:|---:|---:|
+|ゼロ寄与省略|64|2.1612|.00478649|768,038|
+|確率発射 τ=.1|64|2.0982|.00480448|445,523|
+
+同じseedごとのGPU時間比（roulette / zero）の中央値は **.9717**、seedを再標本化した95%区間は **.9674–.9750**。時間は約2.8%短く、影レイ数の中央値は42.0%減った。一方、同じseedごとの補正MSE差（roulette−zero）の平均は **+0.0000180**、seed bootstrap 95%区間は **+0.0000152–+0.0000208**で、roulette側の推定誤差がわずかに高かった。これはcross-reference推定の数値であり、知覚画質の差とは断定しない。時間とMSEの両方を照合すると、この条件では短い時間で同等の画質だったとは言えない。
+
+MSEは独立したMitsuba 4096 spp参照8枚（seed 19, 9019, 19019, 29019, 39019, 49019, 59019, 69019）との全ペア差積平均。reference noise floor推定は1.059e-5。全holdout seedでバウンス数は一致した。seedごとの時間比とMSE差、11 dispatchの生時間、ray数は[measurement JSON](measurements/dxr-shadow-equal-time-cornell.json)に保存。
+
+再現には先に[direct-budgetの参照2枚](direct-budget.md#再現)を作り、追加6枚を用意する。
+
+```powershell
+$refSeeds = @(19019, 29019, 39019, 49019, 59019, 69019)
+for ($i = 0; $i -lt $refSeeds.Count; ++$i) {
+    $number = $i + 3
+    $path = "out/dxr-shadow-equal-time/cornell_ref$number.pfm"
+    ./.venv/Scripts/python.exe tools/reference.py render scenes/cornell.rt $path --spp 4096 --depth 8 --seed $refSeeds[$i]
+}
+python tools/bench_dxr_shadow_equal_time.py
+```
+
+これは同じ時間帯に揃えるpilot/holdout手順を含むDXR GPU dispatch測定で、AS build、PSO、readback、submit wall timeは時間指標に含めない。出力差と異なるMSE集計のため、前節の9-seed値とは直接混ぜずに扱う。
