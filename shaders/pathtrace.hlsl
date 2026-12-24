@@ -516,6 +516,9 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 sum=0; float probeAux=0; uint4 counts=0; float omitted=0;
 #if RT_PROBE == 7
     float3 diffuseSum=0, specularSum=0;
+    PathGuide diffuseGuide, specularGuide;
+    diffuseGuide.diffuseHitDistance=1e6; specularGuide.specularHitDistance=1e6;
+    bool haveDiffuseGuide=false, haveSpecularGuide=false;
     PathGuide firstGuide; bool haveGuide=false;
 #endif
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
@@ -628,9 +631,14 @@ void main(uint3 id : SV_DispatchThreadID) {
 #if RT_PROBE == 7
         PathGuide sampleGuide;
         float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,sampleGuide);
-        if(sampleGuide.kind==1 || sampleGuide.kind==2 || sampleGuide.kind==4) specularSum+=sampleColor;
-        else diffuseSum+=sampleColor;
-        if(!haveGuide) { firstGuide=sampleGuide; haveGuide=true; }
+        if(sampleGuide.kind==1 || sampleGuide.kind==2 || sampleGuide.kind==4) {
+            specularSum+=sampleColor;
+            if(!haveSpecularGuide) { specularGuide=sampleGuide; haveSpecularGuide=true; }
+        } else if(sampleGuide.kind!=0xffffffffu) {
+            diffuseSum+=sampleColor;
+            if(!haveDiffuseGuide) { diffuseGuide=sampleGuide; haveDiffuseGuide=true; }
+        }
+        if(sampleGuide.kind!=0xffffffffu && !haveGuide) { firstGuide=sampleGuide; haveGuide=true; }
 #else
         float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp);
 #endif
@@ -748,8 +756,8 @@ void main(uint3 id : SV_DispatchThreadID) {
     outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),probeAux/float(pixelSpp));
 #elif RT_PROBE == 7
     outputImage[temporal.x*stride+pixel]=float4(sum/float(pixelSpp),1);
-    outputImage[stride+pixel]=float4(diffuseSum/float(pixelSpp),firstGuide.diffuseHitDistance);
-    outputImage[2*stride+pixel]=float4(specularSum/float(pixelSpp),firstGuide.specularHitDistance);
+    outputImage[stride+pixel]=float4(diffuseSum/float(pixelSpp),haveDiffuseGuide ? diffuseGuide.diffuseHitDistance : 1e6);
+    outputImage[2*stride+pixel]=float4(specularSum/float(pixelSpp),haveSpecularGuide ? specularGuide.specularHitDistance : 1e6);
     outputImage[3*stride+pixel]=float4(firstGuide.normal,firstGuide.roughness);
     outputImage[4*stride+pixel]=float4(firstGuide.viewZ,0,0,firstGuide.kind==0xffffffffu ? -1 : float(firstGuide.kind));
 #else
