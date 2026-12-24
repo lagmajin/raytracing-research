@@ -114,6 +114,7 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 [NanoVDB と既存密度格子の CPU 比較](docs/nanovdb.md)
 [OIDN の CPU ノイズ除去](docs/oidn.md)
 [描画中の直接発光 AOV](docs/emission-aov.md)
+[OpenPGL の CPU 誘導](docs/openpgl-cpu.md)・[学習標本の交差再利用](docs/guiding-reuse.md)
 
 [走査の自動選択、空間クラスタと PTLAS の更新率比較](docs/spatial-sweep.md)
 
