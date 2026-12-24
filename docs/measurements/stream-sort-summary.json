@@ -1,0 +1,2543 @@
+{
+  "grid": {
+    "rays": 257972,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 86125,
+        "slots": 86125,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0002,
+          5.877800000000001,
+          0.0001,
+          5.87815
+        ],
+        "p95_total_ms": 6.8739,
+        "paired_speedup": 0.6333233503289621
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0930751010171,
+        "median_ms": [
+          0.0001,
+          5.03625,
+          0.0001,
+          5.0365
+        ],
+        "p95_total_ms": 5.3477,
+        "paired_speedup": 0.7309065583395529
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0930751010171,
+        "median_ms": [
+          0.0002,
+          7.43735,
+          0.0001,
+          7.4376999999999995
+        ],
+        "p95_total_ms": 7.7531,
+        "paired_speedup": 0.4972154216126826
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0868924791826,
+        "median_ms": [
+          0.0002,
+          3.6783,
+          0.0001,
+          3.67855
+        ],
+        "p95_total_ms": 4.2182,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0868924791826,
+        "median_ms": [
+          0.0001,
+          5.8629,
+          5e-05,
+          5.8631
+        ],
+        "p95_total_ms": 8.6474,
+        "paired_speedup": 0.6355366576516104
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.349115880967,
+        "median_ms": [
+          3.34325,
+          3.5524,
+          0.31820000000000004,
+          7.2859
+        ],
+        "p95_total_ms": 9.0079,
+        "paired_speedup": 0.5126776545538246
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.349115880967,
+        "median_ms": [
+          3.1984500000000002,
+          3.97985,
+          0.27680000000000005,
+          7.72915
+        ],
+        "p95_total_ms": 8.4865,
+        "paired_speedup": 0.48170604354538055
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.664585475898,
+        "median_ms": [
+          4.666650000000001,
+          3.41905,
+          0.29574999999999996,
+          8.53665
+        ],
+        "p95_total_ms": 9.7717,
+        "paired_speedup": 0.44973528284154785
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.664585475898,
+        "median_ms": [
+          4.378349999999999,
+          3.78285,
+          0.2353,
+          8.454
+        ],
+        "p95_total_ms": 10.0448,
+        "paired_speedup": 0.4400367591417374
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.225757223899,
+        "median_ms": [
+          3.4932499999999997,
+          3.69355,
+          0.2691,
+          7.499549999999999
+        ],
+        "p95_total_ms": 10.8199,
+        "paired_speedup": 0.5054949087426354
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.225757223899,
+        "median_ms": [
+          3.4217,
+          4.65485,
+          0.32084999999999997,
+          8.52595
+        ],
+        "p95_total_ms": 11.0396,
+        "paired_speedup": 0.4294142210885461
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.330524499884,
+        "median_ms": [
+          4.4155999999999995,
+          3.2014,
+          0.2238,
+          7.8271999999999995
+        ],
+        "p95_total_ms": 9.202,
+        "paired_speedup": 0.478377851974835
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.330524499884,
+        "median_ms": [
+          4.6008,
+          4.0126,
+          0.32975,
+          8.8711
+        ],
+        "p95_total_ms": 10.0057,
+        "paired_speedup": 0.4292307639595405
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.10167202999,
+        "median_ms": [
+          3.33355,
+          4.0668500000000005,
+          0.26995,
+          7.53575
+        ],
+        "p95_total_ms": 8.3611,
+        "paired_speedup": 0.4931088649360724
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.10167202999,
+        "median_ms": [
+          3.34605,
+          6.62965,
+          0.4451,
+          10.5297
+        ],
+        "p95_total_ms": 11.786,
+        "paired_speedup": 0.36106139035036744
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0421955346183,
+        "median_ms": [
+          4.36475,
+          4.1757,
+          0.2662,
+          8.977
+        ],
+        "p95_total_ms": 11.5741,
+        "paired_speedup": 0.42168472840628357
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.0421955346183,
+        "median_ms": [
+          4.65135,
+          6.6182,
+          0.399,
+          11.84195
+        ],
+        "p95_total_ms": 13.5549,
+        "paired_speedup": 0.3214272556036485
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.34552632452,
+        "median_ms": [
+          3.8786,
+          3.63825,
+          0.30784999999999996,
+          7.7697
+        ],
+        "p95_total_ms": 8.8797,
+        "paired_speedup": 0.4767681397509643
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.34552632452,
+        "median_ms": [
+          3.8459000000000003,
+          4.1578,
+          0.25035,
+          8.2578
+        ],
+        "p95_total_ms": 8.9375,
+        "paired_speedup": 0.4478767916786911
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.648946687456,
+        "median_ms": [
+          5.00845,
+          3.38855,
+          0.3129,
+          8.6624
+        ],
+        "p95_total_ms": 8.9944,
+        "paired_speedup": 0.4282241156289752
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 86125,
+        "slots": 86128,
+        "direction_pair_agreement": 0.648946687456,
+        "median_ms": [
+          4.9394,
+          3.93935,
+          0.32335,
+          9.295300000000001
+        ],
+        "p95_total_ms": 10.1486,
+        "paired_speedup": 0.40854478604995315
+      }
+    ]
+  },
+  "layers": {
+    "rays": 184407,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0001,
+          6.5313,
+          0.0001,
+          6.5315
+        ],
+        "p95_total_ms": 8.8452,
+        "paired_speedup": 0.8521623041452424
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.156271678807,
+        "median_ms": [
+          0.0001,
+          6.67365,
+          0.0,
+          6.6737
+        ],
+        "p95_total_ms": 6.7173,
+        "paired_speedup": 0.8460017668281392
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.156271678807,
+        "median_ms": [
+          0.0001,
+          8.0486,
+          5e-05,
+          8.04875
+        ],
+        "p95_total_ms": 9.8603,
+        "paired_speedup": 0.6905976889344235
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.147916047272,
+        "median_ms": [
+          0.0001,
+          5.619949999999999,
+          0.0001,
+          5.6203
+        ],
+        "p95_total_ms": 5.8059,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.147916047272,
+        "median_ms": [
+          0.0001,
+          7.0855999999999995,
+          5e-05,
+          7.085649999999999
+        ],
+        "p95_total_ms": 7.2626,
+        "paired_speedup": 0.786257346057166
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.408753902185,
+        "median_ms": [
+          2.3133999999999997,
+          5.5672999999999995,
+          0.18935000000000002,
+          8.040849999999999
+        ],
+        "p95_total_ms": 9.9867,
+        "paired_speedup": 0.7042081105235929
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.408753902185,
+        "median_ms": [
+          2.3733,
+          6.236000000000001,
+          0.2173,
+          8.811900000000001
+        ],
+        "p95_total_ms": 9.6088,
+        "paired_speedup": 0.6470596125032949
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.693093132154,
+        "median_ms": [
+          3.27385,
+          5.4988,
+          0.20485,
+          9.0372
+        ],
+        "p95_total_ms": 9.9538,
+        "paired_speedup": 0.6256000262247017
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.693093132154,
+        "median_ms": [
+          3.10465,
+          6.16165,
+          0.2139,
+          9.44645
+        ],
+        "p95_total_ms": 11.621,
+        "paired_speedup": 0.5995152900965481
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.227432362123,
+        "median_ms": [
+          2.1898,
+          5.27985,
+          0.19585,
+          7.61195
+        ],
+        "p95_total_ms": 10.2252,
+        "paired_speedup": 0.73689172388145
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.227432362123,
+        "median_ms": [
+          2.5176,
+          6.1523,
+          0.23220000000000002,
+          8.883849999999999
+        ],
+        "p95_total_ms": 11.0245,
+        "paired_speedup": 0.6344946246273131
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.279981789802,
+        "median_ms": [
+          2.81245,
+          4.83765,
+          0.1516,
+          8.00655
+        ],
+        "p95_total_ms": 8.5864,
+        "paired_speedup": 0.713268954230585
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.279981789802,
+        "median_ms": [
+          2.9012000000000002,
+          5.4749,
+          0.1537,
+          8.561
+        ],
+        "p95_total_ms": 9.2261,
+        "paired_speedup": 0.6542630637517884
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.134504608295,
+        "median_ms": [
+          2.1997,
+          5.9141,
+          0.20224999999999999,
+          8.366
+        ],
+        "p95_total_ms": 8.9398,
+        "paired_speedup": 0.6705061650293977
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.134504608295,
+        "median_ms": [
+          2.3242000000000003,
+          7.83985,
+          0.32389999999999997,
+          10.449850000000001
+        ],
+        "p95_total_ms": 10.9485,
+        "paired_speedup": 0.5406095491380395
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.0543379292404,
+        "median_ms": [
+          3.0535,
+          5.96095,
+          0.20515,
+          9.3707
+        ],
+        "p95_total_ms": 10.8193,
+        "paired_speedup": 0.600802498500778
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.0543379292404,
+        "median_ms": [
+          3.20845,
+          8.3187,
+          0.3025,
+          11.88855
+        ],
+        "p95_total_ms": 14.053,
+        "paired_speedup": 0.4689946777705113
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.402789133343,
+        "median_ms": [
+          2.7285500000000003,
+          5.5756,
+          0.24555,
+          8.8431
+        ],
+        "p95_total_ms": 11.7959,
+        "paired_speedup": 0.6207640472325922
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.402789133343,
+        "median_ms": [
+          2.68525,
+          6.5867,
+          0.3612,
+          9.63045
+        ],
+        "p95_total_ms": 11.4212,
+        "paired_speedup": 0.5861800242983355
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.677767764234,
+        "median_ms": [
+          3.45745,
+          5.50345,
+          0.17055,
+          9.1677
+        ],
+        "p95_total_ms": 10.2093,
+        "paired_speedup": 0.6083106074583813
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 61504,
+        "slots": 61504,
+        "direction_pair_agreement": 0.677767764234,
+        "median_ms": [
+          3.43225,
+          6.07365,
+          0.189,
+          9.667349999999999
+        ],
+        "p95_total_ms": 10.5685,
+        "paired_speedup": 0.5725393131955897
+      }
+    ]
+  },
+  "room": {
+    "rays": 239891,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80146,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0001,
+          5.0539000000000005,
+          0.0001,
+          5.05415
+        ],
+        "p95_total_ms": 7.462,
+        "paired_speedup": 0.612523556144079
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80148,
+        "direction_pair_agreement": 0.0862107688596,
+        "median_ms": [
+          0.0001,
+          4.13195,
+          0.0001,
+          4.132099999999999
+        ],
+        "p95_total_ms": 4.3214,
+        "paired_speedup": 0.76986143190315
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80148,
+        "direction_pair_agreement": 0.0862107688596,
+        "median_ms": [
+          0.0001,
+          6.361,
+          0.00015000000000000001,
+          6.36125
+        ],
+        "p95_total_ms": 6.9615,
+        "paired_speedup": 0.4982506261553555
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0838166877596,
+        "median_ms": [
+          0.00015000000000000001,
+          3.2658,
+          0.0001,
+          3.266
+        ],
+        "p95_total_ms": 4.2294,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0838166877596,
+        "median_ms": [
+          0.00015000000000000001,
+          5.09765,
+          0.00015000000000000001,
+          5.0983
+        ],
+        "p95_total_ms": 7.0383,
+        "paired_speedup": 0.6206129503554969
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.336165130746,
+        "median_ms": [
+          3.1740000000000004,
+          3.17465,
+          0.3671,
+          6.6152
+        ],
+        "p95_total_ms": 8.4901,
+        "paired_speedup": 0.49898397545424705
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.336165130746,
+        "median_ms": [
+          3.2550499999999998,
+          3.5686,
+          0.22210000000000002,
+          7.3019
+        ],
+        "p95_total_ms": 9.2901,
+        "paired_speedup": 0.4807579764465944
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.659831375555,
+        "median_ms": [
+          3.96475,
+          2.9173999999999998,
+          0.22399999999999998,
+          7.13705
+        ],
+        "p95_total_ms": 9.405,
+        "paired_speedup": 0.4443056815392865
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.659831375555,
+        "median_ms": [
+          4.01705,
+          3.13925,
+          0.23685,
+          7.4055
+        ],
+        "p95_total_ms": 10.6293,
+        "paired_speedup": 0.43426710444954986
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.215942674819,
+        "median_ms": [
+          3.1174,
+          3.2013999999999996,
+          0.45275,
+          6.9860500000000005
+        ],
+        "p95_total_ms": 11.5744,
+        "paired_speedup": 0.4802835388614548
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.215942674819,
+        "median_ms": [
+          3.2702,
+          3.79,
+          0.38305,
+          7.545
+        ],
+        "p95_total_ms": 9.8082,
+        "paired_speedup": 0.4375301208597203
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.320354360885,
+        "median_ms": [
+          4.06555,
+          2.7123999999999997,
+          0.27595000000000003,
+          7.133100000000001
+        ],
+        "p95_total_ms": 9.8178,
+        "paired_speedup": 0.4549710396436464
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.320354360885,
+        "median_ms": [
+          4.250299999999999,
+          3.2312000000000003,
+          0.19465,
+          7.8835
+        ],
+        "p95_total_ms": 9.801,
+        "paired_speedup": 0.42361449274947094
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0842266626263,
+        "median_ms": [
+          3.1812,
+          3.3396999999999997,
+          0.2364,
+          6.9426000000000005
+        ],
+        "p95_total_ms": 8.1193,
+        "paired_speedup": 0.4753556319055724
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0842266626263,
+        "median_ms": [
+          3.42015,
+          6.0979,
+          0.562,
+          10.08175
+        ],
+        "p95_total_ms": 11.3065,
+        "paired_speedup": 0.3396674105047616
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0386731074312,
+        "median_ms": [
+          4.2135,
+          3.2742,
+          0.33715,
+          7.9209
+        ],
+        "p95_total_ms": 9.5103,
+        "paired_speedup": 0.4214046075693449
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0386731074312,
+        "median_ms": [
+          4.620150000000001,
+          6.06085,
+          0.42055,
+          11.305499999999999
+        ],
+        "p95_total_ms": 13.6729,
+        "paired_speedup": 0.30270249741871713
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.331220477353,
+        "median_ms": [
+          3.60985,
+          3.10215,
+          0.27190000000000003,
+          7.03585
+        ],
+        "p95_total_ms": 9.3897,
+        "paired_speedup": 0.4683414716619436
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.331220477353,
+        "median_ms": [
+          3.65965,
+          3.5052000000000003,
+          0.25215,
+          7.47205
+        ],
+        "p95_total_ms": 10.1648,
+        "paired_speedup": 0.42701383868537823
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.641995686351,
+        "median_ms": [
+          4.6982,
+          2.95345,
+          0.2391,
+          7.9678
+        ],
+        "p95_total_ms": 10.586,
+        "paired_speedup": 0.4121049573646036
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.641995686351,
+        "median_ms": [
+          4.7809,
+          3.3964499999999997,
+          0.27975,
+          8.5405
+        ],
+        "p95_total_ms": 10.9837,
+        "paired_speedup": 0.3878280841313621
+      }
+    ]
+  },
+  "many_lights": {
+    "rays": 139369,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 46314,
+        "slots": 46314,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0001,
+          3.26905,
+          5e-05,
+          3.2691
+        ],
+        "p95_total_ms": 4.2658,
+        "paired_speedup": 0.5320718215832803
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 46314,
+        "slots": 46316,
+        "direction_pair_agreement": 0.0418460032532,
+        "median_ms": [
+          5e-05,
+          2.3643,
+          0.0001,
+          2.3644
+        ],
+        "p95_total_ms": 2.4324,
+        "paired_speedup": 0.745089229279402
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 46314,
+        "slots": 46316,
+        "direction_pair_agreement": 0.0418460032532,
+        "median_ms": [
+          0.0001,
+          3.88415,
+          0.0001,
+          3.8842499999999998
+        ],
+        "p95_total_ms": 4.0528,
+        "paired_speedup": 0.45188197890944537
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0437094754246,
+        "median_ms": [
+          0.0001,
+          1.74675,
+          0.0001,
+          1.74685
+        ],
+        "p95_total_ms": 1.8221,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0437094754246,
+        "median_ms": [
+          0.0001,
+          3.0429500000000003,
+          0.0001,
+          3.04315
+        ],
+        "p95_total_ms": 3.223,
+        "paired_speedup": 0.5672738721242852
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.306034190249,
+        "median_ms": [
+          1.5723,
+          1.7494,
+          0.0877,
+          3.4176
+        ],
+        "p95_total_ms": 4.0058,
+        "paired_speedup": 0.5041283258204251
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.306034190249,
+        "median_ms": [
+          1.6592,
+          2.07675,
+          0.08545,
+          3.8542500000000004
+        ],
+        "p95_total_ms": 4.1591,
+        "paired_speedup": 0.45562633149706855
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.652316879816,
+        "median_ms": [
+          2.29985,
+          1.83255,
+          0.10239999999999999,
+          4.25965
+        ],
+        "p95_total_ms": 4.6391,
+        "paired_speedup": 0.4048676416289706
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.652316879816,
+        "median_ms": [
+          2.2426500000000003,
+          2.0189500000000002,
+          0.0912,
+          4.39085
+        ],
+        "p95_total_ms": 4.6186,
+        "paired_speedup": 0.40023849615830864
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0749569691473,
+        "median_ms": [
+          1.56135,
+          1.7101000000000002,
+          0.0924,
+          3.4000500000000002
+        ],
+        "p95_total_ms": 3.8906,
+        "paired_speedup": 0.5092225457654076
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0749569691473,
+        "median_ms": [
+          1.46705,
+          2.6495,
+          0.09485,
+          4.2425
+        ],
+        "p95_total_ms": 4.5831,
+        "paired_speedup": 0.41075111663684694
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0956919792958,
+        "median_ms": [
+          2.0961,
+          1.57945,
+          0.0907,
+          3.7727
+        ],
+        "p95_total_ms": 3.9443,
+        "paired_speedup": 0.4718698825615304
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.0956919792958,
+        "median_ms": [
+          2.01135,
+          2.333,
+          0.08305,
+          4.42015
+        ],
+        "p95_total_ms": 4.7392,
+        "paired_speedup": 0.3896642527621068
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.131319674508,
+        "median_ms": [
+          1.5992,
+          1.7880500000000001,
+          0.08825,
+          3.49865
+        ],
+        "p95_total_ms": 3.9598,
+        "paired_speedup": 0.5007281709744915
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.131319674508,
+        "median_ms": [
+          1.5713,
+          3.0292,
+          0.10819999999999999,
+          4.857749999999999
+        ],
+        "p95_total_ms": 5.6105,
+        "paired_speedup": 0.3621169580727229
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.071255390424,
+        "median_ms": [
+          2.2150499999999997,
+          1.7715999999999998,
+          0.0791,
+          4.0707
+        ],
+        "p95_total_ms": 4.2997,
+        "paired_speedup": 0.4270154535389959
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.071255390424,
+        "median_ms": [
+          2.2775499999999997,
+          3.14215,
+          0.1116,
+          5.55015
+        ],
+        "p95_total_ms": 6.3417,
+        "paired_speedup": 0.31337369606150645
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.296366900483,
+        "median_ms": [
+          1.9076,
+          1.77745,
+          0.07535,
+          3.7965999999999998
+        ],
+        "p95_total_ms": 4.2236,
+        "paired_speedup": 0.4609011664431776
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.296366900483,
+        "median_ms": [
+          1.92705,
+          2.1543,
+          0.07944999999999999,
+          4.189
+        ],
+        "p95_total_ms": 4.5358,
+        "paired_speedup": 0.4187330417741675
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.639817882327,
+        "median_ms": [
+          2.55535,
+          1.7904,
+          0.0973,
+          4.483750000000001
+        ],
+        "p95_total_ms": 5.2201,
+        "paired_speedup": 0.3871927230984879
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 46314,
+        "slots": 46320,
+        "direction_pair_agreement": 0.639817882327,
+        "median_ms": [
+          2.5448500000000003,
+          2.06515,
+          0.09675,
+          4.779
+        ],
+        "p95_total_ms": 4.9902,
+        "paired_speedup": 0.36995577271078534
+      }
+    ]
+  },
+  "rough": {
+    "rays": 239891,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80146,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0001,
+          4.993,
+          0.0001,
+          4.993399999999999
+        ],
+        "p95_total_ms": 5.6312,
+        "paired_speedup": 0.6167257098971604
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80148,
+        "direction_pair_agreement": 0.0862107688596,
+        "median_ms": [
+          0.0001,
+          4.0931,
+          0.0001,
+          4.09375
+        ],
+        "p95_total_ms": 4.579,
+        "paired_speedup": 0.7463059737935147
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80148,
+        "direction_pair_agreement": 0.0862107688596,
+        "median_ms": [
+          0.0001,
+          6.25395,
+          0.00015000000000000001,
+          6.2542
+        ],
+        "p95_total_ms": 6.3056,
+        "paired_speedup": 0.4940867437098456
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0838166877596,
+        "median_ms": [
+          0.0001,
+          3.0786,
+          0.0002,
+          3.07895
+        ],
+        "p95_total_ms": 3.2865,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0838166877596,
+        "median_ms": [
+          0.0001,
+          4.9578500000000005,
+          0.0002,
+          4.958
+        ],
+        "p95_total_ms": 5.1475,
+        "paired_speedup": 0.625367306542165
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.336165130746,
+        "median_ms": [
+          2.8389,
+          2.95535,
+          0.19855,
+          6.0131
+        ],
+        "p95_total_ms": 6.6048,
+        "paired_speedup": 0.5167074689530518
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.336165130746,
+        "median_ms": [
+          2.9261999999999997,
+          3.2902,
+          0.25775,
+          6.50395
+        ],
+        "p95_total_ms": 7.1639,
+        "paired_speedup": 0.4721660746287427
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.659831375555,
+        "median_ms": [
+          3.91305,
+          2.88845,
+          0.2262,
+          7.0765
+        ],
+        "p95_total_ms": 9.5496,
+        "paired_speedup": 0.4360981583196466
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.659831375555,
+        "median_ms": [
+          3.9497999999999998,
+          3.17105,
+          0.20365,
+          7.22015
+        ],
+        "p95_total_ms": 9.0948,
+        "paired_speedup": 0.42750374415317627
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.215942674819,
+        "median_ms": [
+          3.0025500000000003,
+          2.9047,
+          0.21495,
+          6.0865
+        ],
+        "p95_total_ms": 7.2652,
+        "paired_speedup": 0.5009995684135935
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.215942674819,
+        "median_ms": [
+          2.8854,
+          3.7072000000000003,
+          0.22744999999999999,
+          6.831950000000001
+        ],
+        "p95_total_ms": 8.0217,
+        "paired_speedup": 0.4558666641468946
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.320354360885,
+        "median_ms": [
+          3.86505,
+          2.6959999999999997,
+          0.19035,
+          6.753
+        ],
+        "p95_total_ms": 7.8606,
+        "paired_speedup": 0.4550087786889535
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.320354360885,
+        "median_ms": [
+          3.83535,
+          3.2264,
+          0.16654999999999998,
+          7.2559000000000005
+        ],
+        "p95_total_ms": 8.9331,
+        "paired_speedup": 0.4201144311942163
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0842266626263,
+        "median_ms": [
+          2.88665,
+          3.30105,
+          0.24214999999999998,
+          6.4513
+        ],
+        "p95_total_ms": 8.5513,
+        "paired_speedup": 0.47855924336404754
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0842266626263,
+        "median_ms": [
+          2.9604999999999997,
+          5.6086,
+          0.28645,
+          9.010449999999999
+        ],
+        "p95_total_ms": 10.8345,
+        "paired_speedup": 0.34587867322949106
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0386731074312,
+        "median_ms": [
+          3.9976,
+          3.1863,
+          0.18295,
+          7.5261
+        ],
+        "p95_total_ms": 8.1328,
+        "paired_speedup": 0.4028773133998571
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.0386731074312,
+        "median_ms": [
+          4.0322,
+          5.6348,
+          0.22105,
+          9.87095
+        ],
+        "p95_total_ms": 10.2092,
+        "paired_speedup": 0.30878053993656307
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.331220477353,
+        "median_ms": [
+          3.4505,
+          2.96905,
+          0.1661,
+          6.6574
+        ],
+        "p95_total_ms": 7.0513,
+        "paired_speedup": 0.46782210495478077
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.331220477353,
+        "median_ms": [
+          3.42995,
+          3.42195,
+          0.2022,
+          7.062
+        ],
+        "p95_total_ms": 7.5141,
+        "paired_speedup": 0.43413973099556036
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.641995686351,
+        "median_ms": [
+          4.69485,
+          2.93865,
+          0.21765,
+          7.81985
+        ],
+        "p95_total_ms": 9.9139,
+        "paired_speedup": 0.3918798137125792
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 80146,
+        "slots": 80152,
+        "direction_pair_agreement": 0.641995686351,
+        "median_ms": [
+          4.5413499999999996,
+          3.23165,
+          0.22975,
+          7.9984
+        ],
+        "p95_total_ms": 9.1622,
+        "paired_speedup": 0.3831937102408779
+      }
+    ]
+  },
+  "specular": {
+    "rays": 215315,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 72062,
+        "slots": 72062,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.00019999999999999998,
+          4.8102,
+          0.00025,
+          4.8106
+        ],
+        "p95_total_ms": 7.516,
+        "paired_speedup": 0.6053872007556073
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0896929439084,
+        "median_ms": [
+          0.00015000000000000001,
+          4.1995000000000005,
+          0.00015000000000000001,
+          4.20005
+        ],
+        "p95_total_ms": 5.4669,
+        "paired_speedup": 0.7571465344072313
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0896929439084,
+        "median_ms": [
+          0.00025,
+          5.58965,
+          0.0005,
+          5.590199999999999
+        ],
+        "p95_total_ms": 7.009,
+        "paired_speedup": 0.528448064404109
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0884299257368,
+        "median_ms": [
+          0.00015000000000000001,
+          2.94985,
+          0.0001,
+          2.95
+        ],
+        "p95_total_ms": 4.1414,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0884299257368,
+        "median_ms": [
+          0.00025,
+          4.69325,
+          0.00025,
+          4.694100000000001
+        ],
+        "p95_total_ms": 6.5224,
+        "paired_speedup": 0.6310394315020885
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.344850145315,
+        "median_ms": [
+          3.4819,
+          3.7422500000000003,
+          0.65675,
+          7.922000000000001
+        ],
+        "p95_total_ms": 10.8659,
+        "paired_speedup": 0.43181342457953265
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.344850145315,
+        "median_ms": [
+          3.6976500000000003,
+          3.04185,
+          0.60475,
+          7.45445
+        ],
+        "p95_total_ms": 11.4966,
+        "paired_speedup": 0.4403036982871251
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.657314708716,
+        "median_ms": [
+          4.39345,
+          3.37295,
+          0.4157,
+          8.2854
+        ],
+        "p95_total_ms": 12.1183,
+        "paired_speedup": 0.39976619803319335
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.657314708716,
+        "median_ms": [
+          4.4609,
+          3.72455,
+          0.52405,
+          8.7201
+        ],
+        "p95_total_ms": 11.6088,
+        "paired_speedup": 0.3616583619973743
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.225917981373,
+        "median_ms": [
+          3.2106000000000003,
+          2.71655,
+          0.6313,
+          6.5055
+        ],
+        "p95_total_ms": 9.7468,
+        "paired_speedup": 0.4732919282529856
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.225917981373,
+        "median_ms": [
+          3.3664,
+          4.47065,
+          0.67875,
+          8.051449999999999
+        ],
+        "p95_total_ms": 11.7658,
+        "paired_speedup": 0.3962095807086857
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.329577219075,
+        "median_ms": [
+          4.4433,
+          2.7173,
+          0.39859999999999995,
+          7.915100000000001
+        ],
+        "p95_total_ms": 11.7053,
+        "paired_speedup": 0.41011414647515176
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.329577219075,
+        "median_ms": [
+          4.0666,
+          3.21415,
+          0.46165,
+          7.73125
+        ],
+        "p95_total_ms": 10.435,
+        "paired_speedup": 0.3942750581991208
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0895599319617,
+        "median_ms": [
+          3.1645,
+          2.9044,
+          0.2934,
+          6.40465
+        ],
+        "p95_total_ms": 9.8447,
+        "paired_speedup": 0.4590834540377111
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0895599319617,
+        "median_ms": [
+          3.68895,
+          6.905749999999999,
+          0.6853,
+          11.175049999999999
+        ],
+        "p95_total_ms": 13.5619,
+        "paired_speedup": 0.32061514171783434
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0408110669241,
+        "median_ms": [
+          4.8947,
+          2.94525,
+          0.44545,
+          8.6067
+        ],
+        "p95_total_ms": 9.6003,
+        "paired_speedup": 0.4034612827895887
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.0408110669241,
+        "median_ms": [
+          4.53945,
+          5.04915,
+          0.67595,
+          10.589649999999999
+        ],
+        "p95_total_ms": 14.5291,
+        "paired_speedup": 0.28002443604134075
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.338308004013,
+        "median_ms": [
+          3.7125500000000002,
+          2.9616,
+          0.53765,
+          7.037100000000001
+        ],
+        "p95_total_ms": 10.518,
+        "paired_speedup": 0.4127883983915448
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.338308004013,
+        "median_ms": [
+          3.9663999999999997,
+          4.439450000000001,
+          0.50875,
+          9.017050000000001
+        ],
+        "p95_total_ms": 10.1282,
+        "paired_speedup": 0.41414166294954935
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.64430575986,
+        "median_ms": [
+          4.4105,
+          3.8022,
+          0.43184999999999996,
+          8.868
+        ],
+        "p95_total_ms": 13.1258,
+        "paired_speedup": 0.3591971335054197
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 72062,
+        "slots": 72064,
+        "direction_pair_agreement": 0.64430575986,
+        "median_ms": [
+          4.605700000000001,
+          2.9932499999999997,
+          0.46904999999999997,
+          7.93915
+        ],
+        "p95_total_ms": 12.2958,
+        "paired_speedup": 0.3656314810162929
+      }
+    ]
+  },
+  "triangles": {
+    "rays": 54265,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 18097,
+        "slots": 18097,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          5e-05,
+          0.74225,
+          0.0001,
+          0.7423
+        ],
+        "p95_total_ms": 1.1229,
+        "paired_speedup": 0.385342614167619
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 18097,
+        "slots": 18100,
+        "direction_pair_agreement": 0.160035366932,
+        "median_ms": [
+          5e-05,
+          0.3954,
+          5e-05,
+          0.3956
+        ],
+        "p95_total_ms": 0.6298,
+        "paired_speedup": 0.6976355002414975
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 18097,
+        "slots": 18100,
+        "direction_pair_agreement": 0.160035366932,
+        "median_ms": [
+          5e-05,
+          1.01875,
+          0.0,
+          1.01885
+        ],
+        "p95_total_ms": 1.1614,
+        "paired_speedup": 0.3603865953915856
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.173203233548,
+        "median_ms": [
+          0.0,
+          0.2599,
+          0.0,
+          0.26005
+        ],
+        "p95_total_ms": 0.4351,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.173203233548,
+        "median_ms": [
+          0.0,
+          0.454,
+          5e-05,
+          0.45405
+        ],
+        "p95_total_ms": 0.7489,
+        "paired_speedup": 0.5793001843521064
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.524962106859,
+        "median_ms": [
+          0.60415,
+          0.2518,
+          0.02355,
+          0.8706499999999999
+        ],
+        "p95_total_ms": 1.2803,
+        "paired_speedup": 0.2962769309967925
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.524962106859,
+        "median_ms": [
+          0.61015,
+          0.32320000000000004,
+          0.02015,
+          0.9629
+        ],
+        "p95_total_ms": 1.3923,
+        "paired_speedup": 0.27425281253836736
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.797098016926,
+        "median_ms": [
+          0.88855,
+          0.25634999999999997,
+          0.02305,
+          1.1676
+        ],
+        "p95_total_ms": 1.614,
+        "paired_speedup": 0.2342461145244246
+      },
+      {
+        "key": "direction",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.797098016926,
+        "median_ms": [
+          0.8503499999999999,
+          0.29715,
+          0.02265,
+          1.1692
+        ],
+        "p95_total_ms": 1.7298,
+        "paired_speedup": 0.22386353169718742
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.210449033725,
+        "median_ms": [
+          0.5707500000000001,
+          0.2459,
+          0.0208,
+          0.82755
+        ],
+        "p95_total_ms": 1.1877,
+        "paired_speedup": 0.322071087218457
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.210449033725,
+        "median_ms": [
+          0.59005,
+          0.40095000000000003,
+          0.01985,
+          0.99435
+        ],
+        "p95_total_ms": 1.5555,
+        "paired_speedup": 0.2710043190450353
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.222369584439,
+        "median_ms": [
+          0.8815999999999999,
+          0.35845,
+          0.03325,
+          1.2384499999999998
+        ],
+        "p95_total_ms": 1.7205,
+        "paired_speedup": 0.25082469139889296
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.222369584439,
+        "median_ms": [
+          0.71035,
+          0.3871,
+          0.02105,
+          1.1103
+        ],
+        "p95_total_ms": 1.677,
+        "paired_speedup": 0.23155044151069934
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.295740179361,
+        "median_ms": [
+          0.70285,
+          0.2612,
+          0.022600000000000002,
+          0.9894000000000001
+        ],
+        "p95_total_ms": 1.3134,
+        "paired_speedup": 0.2930584118567351
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.295740179361,
+        "median_ms": [
+          0.61475,
+          0.44994999999999996,
+          0.02085,
+          1.0794000000000001
+        ],
+        "p95_total_ms": 1.7921,
+        "paired_speedup": 0.23707633742654383
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.178381962865,
+        "median_ms": [
+          0.9010499999999999,
+          0.30925,
+          0.029650000000000003,
+          1.3222
+        ],
+        "p95_total_ms": 1.6363,
+        "paired_speedup": 0.22389295778177443
+      },
+      {
+        "key": "endpoint",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.178381962865,
+        "median_ms": [
+          0.9157,
+          0.50685,
+          0.02745,
+          1.42895
+        ],
+        "p95_total_ms": 2.0351,
+        "paired_speedup": 0.18584178393436507
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 256,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.509173297966,
+        "median_ms": [
+          0.7442,
+          0.24855,
+          0.0207,
+          1.0118999999999998
+        ],
+        "p95_total_ms": 1.5421,
+        "paired_speedup": 0.25993381743681543
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 256,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.509173297966,
+        "median_ms": [
+          0.73585,
+          0.3564,
+          0.02075,
+          1.10365
+        ],
+        "p95_total_ms": 1.757,
+        "paired_speedup": 0.23325488102018005
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.757847038019,
+        "median_ms": [
+          0.9501999999999999,
+          0.2696,
+          0.02315,
+          1.2598500000000001
+        ],
+        "p95_total_ms": 1.7731,
+        "paired_speedup": 0.20948251902049378
+      },
+      {
+        "key": "direction_origin",
+        "width": 8,
+        "coherent": 1,
+        "window": 4096,
+        "valid_lanes": 18097,
+        "slots": 18104,
+        "direction_pair_agreement": 0.757847038019,
+        "median_ms": [
+          1.02975,
+          0.3241,
+          0.028200000000000003,
+          1.3733499999999998
+        ],
+        "p95_total_ms": 1.964,
+        "paired_speedup": 0.20266532027415196
+      }
+    ]
+  }
+}
