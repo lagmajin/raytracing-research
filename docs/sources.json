@@ -48,6 +48,12 @@
       "branch": "v2.5.1",
       "commit": "6602ee2ca38a1a2a02135beed8f6e68eed630180",
       "topics": ["CPU RT filter", "color/albedo/normal", "Windows x64 release"]
+    },
+    {
+      "name": "OpenPathGuidingLibrary/openpgl",
+      "branch": "v0.7.1",
+      "commit": "5c50cd7a331647a69e28cc8a19ff204039cbe78d",
+      "topics": ["CPU surface guiding", "VMM", "KD-tree"]
     }
   ]
 }
