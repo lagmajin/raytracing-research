@@ -63,6 +63,7 @@ def main() -> None:
                     "pso_ms": metadata["pso_ms"],
                     "ray_buffer_bytes": metadata["wavefront_ray_bytes"],
                     "queue_bytes": metadata["wavefront_queue_bytes"],
+                    "queue_record_bytes": metadata["wavefront_queue_record_bytes"],
                     "queue_count": metadata["wavefront_queue_count"],
                     "queue_capacity": metadata["wavefront_queue_capacity_rays"],
                     "shader_bytes": metadata["shader_bytes"],
@@ -85,9 +86,10 @@ def main() -> None:
             RESULT.write_text(json.dumps({
                 "device": measurements["inline"]["adapter"],
                 "measurement": "GPU timestamp around dispatchRender only; AS build, PSO, readback, and file output excluded",
-                "staged_path": "generate camera rays -> UAV barrier -> intersect and write primary normal/roughness; compact mode appends hit pixel IDs",
+                "staged_path": "generate -> intersect -> output AOV; compact adds hit queue records and queue-count-guarded AOV scatter",
                 "queue_capacity_rays": 512 * 512,
                 "ray_record_bytes": 32,
+                "queue_record_bytes": 20,
                 "runs_per_mode": RUNS,
                 "rows": rows,
             }, indent=2) + "\n")

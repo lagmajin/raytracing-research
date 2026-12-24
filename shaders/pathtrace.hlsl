@@ -1124,13 +1124,31 @@ void wavefrontIntersect(uint3 id : SV_DispatchThreadID) {
         normal=dot(h.n,direction)<0 ? h.n : -h.n;
         roughness=(m.kind==1 || m.kind==2) ? 0 : m.kind==4 ? sqrt(saturate(m.alpha)) : 1;
     }
-    outputImage[pixel]=float4(normal,roughness);
 #ifdef RT_WAVEFRONT_COMPACT
     if(h.found) {
         uint queueIndex;
         InterlockedAdd(counters[0],1,queueIndex);
-        wavefrontQueue[queueIndex]=pixel;
-    }
+        uint base=queueIndex*5;
+        wavefrontQueue[base]=pixel;
+        wavefrontQueue[base+1]=asuint(normal.x);
+        wavefrontQueue[base+2]=asuint(normal.y);
+        wavefrontQueue[base+3]=asuint(normal.z);
+        wavefrontQueue[base+4]=asuint(roughness);
+    } else outputImage[pixel]=0;
+#else
+    outputImage[pixel]=float4(normal,roughness);
 #endif
 }
+
+#ifdef RT_WAVEFRONT_COMPACT
+[numthreads(64,1,1)]
+void wavefrontShade(uint3 id : SV_DispatchThreadID) {
+    uint queueIndex=id.x;
+    if(queueIndex>=counters[0]) return;
+    uint base=queueIndex*5;
+    uint pixel=wavefrontQueue[base];
+    outputImage[pixel]=float4(asfloat(wavefrontQueue[base+1]),asfloat(wavefrontQueue[base+2]),
+                              asfloat(wavefrontQueue[base+3]),asfloat(wavefrontQueue[base+4]));
+}
+#endif
 #endif
