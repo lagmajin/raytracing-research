@@ -331,3 +331,14 @@ OSPRay の CPU 実装は ISPC カーネルに加えてタイル単位の render 
 | 三角形床 | 8 | 0.995 [0.791, 1.196] | 3/6 | 206 |
 
 fallback raysは影レイ全体の約0.08〜0.44%。速度比の幅が広く1をまたぐため、この条件では性能差を確認できない。画素単位queueと比べrow queueはscalar復帰対象をさらに減らすが、残った少数tailのscalar化が速いとは示していない。row fallbackも実験フラグに留める。
+
+## 影packetに渡すEmbree coherence hint
+
+Embreeのpacket APIに渡す `RTC_RAY_QUERY_FLAG_COHERENT` と `INCOHERENT` を、幅8影packetのpixel queue / row queueで比較した。Core i5-13600KF、MSVC Release、64²・8 spp・深度6・単一worker、primary packet8、36灯と224×224セル三角形床、6 seed・各方式11 resident回。比はpixel-incoherentの時間 / 各方式時間（1超で方式側が速い）。[測定JSON](measurements/embree/shadow-coherence.json)には全trialと画像差を記録した。再現は `.venv/Scripts/python.exe tools/bench_embree_shadow_coherence.py`。
+
+| scene | pixel coherent | row incoherent | row coherent |
+|---|---:|---:|---:|
+| 36灯 | 0.942 [0.691, 1.200] | 1.025 [0.820, 1.301] | 0.935 [0.673, 1.191] |
+| 三角形床 | 0.892 [0.796, 1.129] | 1.010 [0.788, 1.515] | 0.869 [0.727, 1.385] |
+
+角括弧内はseed比の5–95%範囲。全packet方式は基準と画素単位で一致した。coherent hintは両sceneで中央値が遅い方向、row queueでも改善しなかった。ただし範囲は1をまたぎ、ここでは一貫した回帰と断定しない。隣接pixelへ光源レイを集めても方向は光源選択に左右されるため、画面上の近接だけを理由にcoherentを付ける根拠は得られなかった。既定のincoherentのままとする。

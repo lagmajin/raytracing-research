@@ -302,6 +302,7 @@ struct PathSobolCache {
 // scattering. The owner must flush the remaining rays before closing a pixel or row.
 struct PendingShadows {
     unsigned width=0,count=0,scalarBelow=0;
+    bool coherent=false;
     Ray rays[8];
     Vec weights[8],sum{};
     Vec* sink=nullptr;

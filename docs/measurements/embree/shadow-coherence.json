@@ -1,0 +1,1126 @@
+{
+  "scenes": {
+    "many_lights": {
+      "scene": "many_lights",
+      "seeds": [
+        12101,
+        12203,
+        12301,
+        12409,
+        12511,
+        12613
+      ],
+      "resident_rounds": 11,
+      "settings": "64x64, 8 spp, depth 6, single worker, primary packet8 and shadow packet8",
+      "summary": [
+        {
+          "label": "pixel_incoherent",
+          "pixel_incoherent_over_method_ratio_median": 1.0,
+          "ratio_seed_p05_p95": [
+            1.0,
+            1.0
+          ],
+          "wins_vs_pixel_incoherent": 0,
+          "median_shadow_packets": 7273.5
+        },
+        {
+          "label": "pixel_coherent",
+          "pixel_incoherent_over_method_ratio_median": 0.941874705527467,
+          "ratio_seed_p05_p95": [
+            0.6906768799042803,
+            1.1997721573326607
+          ],
+          "wins_vs_pixel_incoherent": 1,
+          "median_shadow_packets": 7273.5
+        },
+        {
+          "label": "row_incoherent",
+          "pixel_incoherent_over_method_ratio_median": 1.0246041318624028,
+          "ratio_seed_p05_p95": [
+            0.8197453287230568,
+            1.3007579731032373
+          ],
+          "wins_vs_pixel_incoherent": 5,
+          "median_shadow_packets": 5834.5
+        },
+        {
+          "label": "row_coherent",
+          "pixel_incoherent_over_method_ratio_median": 0.9348186231317865,
+          "ratio_seed_p05_p95": [
+            0.6732309672435273,
+            1.1912902174353692
+          ],
+          "wins_vs_pixel_incoherent": 1,
+          "median_shadow_packets": 5834.5
+        }
+      ],
+      "rows": [
+        {
+          "label": "pixel_incoherent",
+          "seed": 12101,
+          "ms": [
+            21.6489,
+            22.3716,
+            22.9429,
+            23.6684,
+            26.5839,
+            23.0895,
+            23.1628,
+            22.2528,
+            22.1348,
+            22.3441,
+            22.5708
+          ],
+          "shadow_rays": 46692,
+          "shadow_packets": 7304,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12101,
+          "ms": [
+            24.3783,
+            24.848,
+            24.5871,
+            22.9308,
+            23.3289,
+            23.0148,
+            22.9047,
+            22.9333,
+            59.2438,
+            32.0366,
+            33.8071
+          ],
+          "shadow_rays": 46692,
+          "shadow_packets": 5858,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12101,
+          "ms": [
+            29.811,
+            29.196,
+            31.2965,
+            40.5791,
+            31.572,
+            32.6354,
+            31.769,
+            27.0387,
+            22.6791,
+            22.7584,
+            22.1348
+          ],
+          "shadow_rays": 46692,
+          "shadow_packets": 5858,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12101,
+          "ms": [
+            23.05,
+            22.9904,
+            23.0377,
+            23.2027,
+            23.1095,
+            23.4147,
+            23.2576,
+            23.1153,
+            23.1162,
+            22.9722,
+            23.0223
+          ],
+          "shadow_rays": 46692,
+          "shadow_packets": 7304,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12203,
+          "ms": [
+            22.5192,
+            22.2805,
+            23.1489,
+            22.8073,
+            21.9786,
+            21.6986,
+            21.988,
+            23.5168,
+            26.6607,
+            21.8527,
+            21.479
+          ],
+          "shadow_rays": 46392,
+          "shadow_packets": 7268,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12203,
+          "ms": [
+            30.7915,
+            31.0634,
+            31.6231,
+            31.2809,
+            30.1844,
+            24.7975,
+            23.4854,
+            43.307,
+            30.1811,
+            32.2995,
+            31.2716
+          ],
+          "shadow_rays": 46392,
+          "shadow_packets": 7268,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12203,
+          "ms": [
+            29.1305,
+            24.4831,
+            23.9035,
+            22.9155,
+            22.8294,
+            22.8769,
+            22.7931,
+            24.8591,
+            24.4204,
+            23.6077,
+            23.0382
+          ],
+          "shadow_rays": 46392,
+          "shadow_packets": 5820,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12203,
+          "ms": [
+            21.3422,
+            21.3422,
+            21.3601,
+            21.3297,
+            21.3578,
+            21.32,
+            21.5237,
+            21.441,
+            21.3229,
+            22.0494,
+            21.2596
+          ],
+          "shadow_rays": 46392,
+          "shadow_packets": 5820,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12301,
+          "ms": [
+            21.5034,
+            21.5779,
+            21.3977,
+            21.4071,
+            21.371,
+            21.4238,
+            21.4047,
+            21.5785,
+            21.3962,
+            21.3702,
+            21.4934
+          ],
+          "shadow_rays": 46308,
+          "shadow_packets": 5812,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12301,
+          "ms": [
+            32.0792,
+            31.4267,
+            30.2832,
+            29.2559,
+            25.2399,
+            23.648,
+            35.295,
+            35.7042,
+            34.9946,
+            34.6638,
+            32.2733
+          ],
+          "shadow_rays": 46308,
+          "shadow_packets": 5812,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12301,
+          "ms": [
+            23.6241,
+            23.977,
+            23.609,
+            23.4936,
+            24.1455,
+            23.3055,
+            23.7113,
+            23.2074,
+            23.8297,
+            23.4368,
+            22.9653
+          ],
+          "shadow_rays": 46308,
+          "shadow_packets": 7261,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12301,
+          "ms": [
+            22.1649,
+            21.5431,
+            21.6004,
+            21.5405,
+            21.6075,
+            21.5608,
+            21.5697,
+            21.6228,
+            21.5635,
+            21.5693,
+            21.6059
+          ],
+          "shadow_rays": 46308,
+          "shadow_packets": 7261,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12409,
+          "ms": [
+            22.2528,
+            25.6023,
+            22.4179,
+            22.8152,
+            22.6378,
+            22.606,
+            21.8212,
+            21.5548,
+            21.5517,
+            21.9392,
+            22.5469
+          ],
+          "shadow_rays": 46509,
+          "shadow_packets": 7302,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12409,
+          "ms": [
+            25.3913,
+            40.2459,
+            34.3037,
+            33.111,
+            30.9474,
+            35.1271,
+            29.8321,
+            40.043,
+            34.0824,
+            33.1745,
+            24.676
+          ],
+          "shadow_rays": 46509,
+          "shadow_packets": 5836,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12409,
+          "ms": [
+            21.673,
+            21.4824,
+            21.4898,
+            21.4856,
+            21.5907,
+            21.5223,
+            21.4982,
+            21.5572,
+            21.5671,
+            21.4956,
+            21.8109
+          ],
+          "shadow_rays": 46509,
+          "shadow_packets": 5836,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12409,
+          "ms": [
+            23.0106,
+            22.9305,
+            23.4252,
+            23.2822,
+            23.4879,
+            23.1082,
+            23.3766,
+            23.3791,
+            23.0791,
+            23.0911,
+            23.1027
+          ],
+          "shadow_rays": 46509,
+          "shadow_packets": 7302,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12511,
+          "ms": [
+            22.0399,
+            21.5206,
+            21.8137,
+            21.4918,
+            21.5175,
+            21.5146,
+            21.7445,
+            23.3613,
+            29.1403,
+            28.2398,
+            28.1579
+          ],
+          "shadow_rays": 46673,
+          "shadow_packets": 5857,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12511,
+          "ms": [
+            30.6451,
+            31.3591,
+            32.2364,
+            31.953,
+            34.0841,
+            34.5528,
+            35.1684,
+            33.4316,
+            36.646,
+            30.8243,
+            28.9643
+          ],
+          "shadow_rays": 46673,
+          "shadow_packets": 7275,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12511,
+          "ms": [
+            23.0342,
+            22.9401,
+            22.9797,
+            22.9178,
+            22.9266,
+            22.9456,
+            22.8946,
+            22.9894,
+            22.9259,
+            22.9738,
+            22.906
+          ],
+          "shadow_rays": 46673,
+          "shadow_packets": 5857,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12511,
+          "ms": [
+            22.182,
+            21.8457,
+            21.782,
+            23.5946,
+            23.0048,
+            21.9296,
+            23.9313,
+            22.6396,
+            21.7067,
+            21.9793,
+            21.9736
+          ],
+          "shadow_rays": 46673,
+          "shadow_packets": 7275,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12613,
+          "ms": [
+            21.3596,
+            21.3734,
+            21.4384,
+            21.3443,
+            21.3582,
+            21.4321,
+            21.4186,
+            21.3639,
+            21.5125,
+            23.5255,
+            28.5946
+          ],
+          "shadow_rays": 46468,
+          "shadow_packets": 5833,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12613,
+          "ms": [
+            53.1405,
+            31.9668,
+            29.6938,
+            29.905,
+            29.3835,
+            30.0084,
+            30.0662,
+            28.6089,
+            25.3626,
+            22.6068,
+            22.1609
+          ],
+          "shadow_rays": 46468,
+          "shadow_packets": 7272,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12613,
+          "ms": [
+            23.0892,
+            23.0754,
+            23.0847,
+            23.1271,
+            23.6368,
+            23.9908,
+            23.7198,
+            23.2919,
+            23.5393,
+            23.3051,
+            23.455
+          ],
+          "shadow_rays": 46468,
+          "shadow_packets": 7272,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12613,
+          "ms": [
+            23.3991,
+            24.2052,
+            24.0483,
+            23.0013,
+            23.1488,
+            24.1188,
+            23.2851,
+            23.3544,
+            22.9165,
+            24.2442,
+            24.119
+          ],
+          "shadow_rays": 46468,
+          "shadow_packets": 5833,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        }
+      ]
+    },
+    "terrain224": {
+      "scene": "terrain224",
+      "seeds": [
+        12101,
+        12203,
+        12301,
+        12409,
+        12511,
+        12613
+      ],
+      "resident_rounds": 11,
+      "settings": "64x64, 8 spp, depth 6, single worker, primary packet8 and shadow packet8",
+      "summary": [
+        {
+          "label": "pixel_incoherent",
+          "pixel_incoherent_over_method_ratio_median": 1.0,
+          "ratio_seed_p05_p95": [
+            1.0,
+            1.0
+          ],
+          "wins_vs_pixel_incoherent": 0,
+          "median_shadow_packets": 7315.0
+        },
+        {
+          "label": "pixel_coherent",
+          "pixel_incoherent_over_method_ratio_median": 0.8922148331883564,
+          "ratio_seed_p05_p95": [
+            0.7960422136418059,
+            1.1285975433864086
+          ],
+          "wins_vs_pixel_incoherent": 1,
+          "median_shadow_packets": 7315.0
+        },
+        {
+          "label": "row_incoherent",
+          "pixel_incoherent_over_method_ratio_median": 1.0102537663776578,
+          "ratio_seed_p05_p95": [
+            0.7883024038393776,
+            1.5145462337844429
+          ],
+          "wins_vs_pixel_incoherent": 4,
+          "median_shadow_packets": 5835.5
+        },
+        {
+          "label": "row_coherent",
+          "pixel_incoherent_over_method_ratio_median": 0.8689468355172184,
+          "ratio_seed_p05_p95": [
+            0.7265277411466475,
+            1.3851346494136254
+          ],
+          "wins_vs_pixel_incoherent": 1,
+          "median_shadow_packets": 5835.5
+        }
+      ],
+      "rows": [
+        {
+          "label": "pixel_incoherent",
+          "seed": 12101,
+          "ms": [
+            38.1614,
+            31.9353,
+            31.7952,
+            31.7232,
+            31.2589,
+            31.3653,
+            31.5372,
+            31.4705,
+            36.3699,
+            33.2715,
+            33.6003
+          ],
+          "shadow_rays": 46576,
+          "shadow_packets": 7321,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12101,
+          "ms": [
+            41.0241,
+            41.521,
+            38.4797,
+            39.9752,
+            43.2605,
+            41.9994,
+            42.9459,
+            42.7388,
+            42.7956,
+            43.0724,
+            45.6341
+          ],
+          "shadow_rays": 46576,
+          "shadow_packets": 5846,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12101,
+          "ms": [
+            31.0919,
+            30.5533,
+            31.091,
+            31.4636,
+            30.497,
+            30.5132,
+            31.3295,
+            30.5652,
+            30.3943,
+            34.192,
+            32.1688
+          ],
+          "shadow_rays": 46576,
+          "shadow_packets": 5846,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12101,
+          "ms": [
+            41.0962,
+            37.4325,
+            36.3041,
+            35.6982,
+            33.8618,
+            35.6411,
+            35.3272,
+            34.276,
+            33.9152,
+            35.8219,
+            34.2284
+          ],
+          "shadow_rays": 46576,
+          "shadow_packets": 7321,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12203,
+          "ms": [
+            29.6953,
+            30.1967,
+            30.2174,
+            29.6381,
+            29.7839,
+            30.0501,
+            30.0099,
+            29.757,
+            30.039,
+            29.7914,
+            30.1832
+          ],
+          "shadow_rays": 46534,
+          "shadow_packets": 7320,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12203,
+          "ms": [
+            33.0837,
+            32.9509,
+            32.9912,
+            33.3498,
+            33.2949,
+            33.4906,
+            33.974,
+            33.1521,
+            33.7913,
+            33.2157,
+            33.451
+          ],
+          "shadow_rays": 46534,
+          "shadow_packets": 7320,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12203,
+          "ms": [
+            33.1904,
+            33.6581,
+            33.3932,
+            33.6604,
+            33.5736,
+            35.3704,
+            34.8942,
+            34.87,
+            39.0985,
+            35.7974,
+            34.8989
+          ],
+          "shadow_rays": 46534,
+          "shadow_packets": 5841,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12203,
+          "ms": [
+            45.0538,
+            37.6344,
+            38.3188,
+            32.9293,
+            34.4748,
+            39.2275,
+            36.1139,
+            36.4589,
+            37.0532,
+            36.5382,
+            36.3131
+          ],
+          "shadow_rays": 46534,
+          "shadow_packets": 5841,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12301,
+          "ms": [
+            29.4819,
+            30.0742,
+            29.7037,
+            30.261,
+            30.377,
+            29.6457,
+            30.6677,
+            30.1072,
+            29.8024,
+            30.6696,
+            30.7073
+          ],
+          "shadow_rays": 46326,
+          "shadow_packets": 5813,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12301,
+          "ms": [
+            41.8358,
+            41.804,
+            41.6013,
+            42.416,
+            41.8855,
+            42.1194,
+            42.0406,
+            34.5068,
+            33.2102,
+            32.7062,
+            32.742
+          ],
+          "shadow_rays": 46326,
+          "shadow_packets": 5813,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12301,
+          "ms": [
+            33.5593,
+            33.6311,
+            33.3385,
+            34.1214,
+            33.9465,
+            33.5965,
+            33.289,
+            34.0779,
+            34.0281,
+            33.7643,
+            34.2674
+          ],
+          "shadow_rays": 46326,
+          "shadow_packets": 7281,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12301,
+          "ms": [
+            30.0701,
+            30.8751,
+            29.8883,
+            29.8958,
+            30.1291,
+            30.3068,
+            30.7597,
+            30.1909,
+            30.3086,
+            29.9409,
+            30.1194
+          ],
+          "shadow_rays": 46326,
+          "shadow_packets": 7281,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12409,
+          "ms": [
+            50.0361,
+            38.0594,
+            38.1793,
+            38.2457,
+            34.2766,
+            29.8654,
+            57.5618,
+            58.315,
+            60.0298,
+            55.3245,
+            58.8668
+          ],
+          "shadow_rays": 46443,
+          "shadow_packets": 7337,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12409,
+          "ms": [
+            32.9264,
+            32.2462,
+            32.5383,
+            32.5536,
+            33.5579,
+            33.015,
+            32.2579,
+            32.209,
+            32.4875,
+            32.1748,
+            32.2385
+          ],
+          "shadow_rays": 46443,
+          "shadow_packets": 5830,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12409,
+          "ms": [
+            30.7283,
+            29.6538,
+            29.8098,
+            29.9539,
+            29.9604,
+            29.9075,
+            29.7839,
+            31.5324,
+            29.5805,
+            29.5374,
+            29.2064
+          ],
+          "shadow_rays": 46443,
+          "shadow_packets": 5830,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12409,
+          "ms": [
+            36.5856,
+            42.7826,
+            33.1308,
+            34.2583,
+            45.1971,
+            41.7279,
+            41.3184,
+            41.5461,
+            42.533,
+            35.9233,
+            67.8309
+          ],
+          "shadow_rays": 46443,
+          "shadow_packets": 7337,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12511,
+          "ms": [
+            29.5706,
+            30.0453,
+            30.2147,
+            30.2129,
+            30.159,
+            29.8844,
+            30.6681,
+            30.2473,
+            29.7793,
+            29.4993,
+            29.3855
+          ],
+          "shadow_rays": 46750,
+          "shadow_packets": 5869,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12511,
+          "ms": [
+            43.4778,
+            43.0761,
+            42.4712,
+            46.9404,
+            39.9801,
+            39.8029,
+            38.9869,
+            34.3412,
+            34.4308,
+            32.9795,
+            42.2496
+          ],
+          "shadow_rays": 46750,
+          "shadow_packets": 7310,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12511,
+          "ms": [
+            32.9593,
+            32.8665,
+            33.4199,
+            32.573,
+            33.0785,
+            33.3023,
+            34.0877,
+            33.1278,
+            33.5042,
+            33.8815,
+            64.562
+          ],
+          "shadow_rays": 46750,
+          "shadow_packets": 5869,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12511,
+          "ms": [
+            30.2389,
+            31.9009,
+            31.4856,
+            30.5994,
+            30.704,
+            30.6396,
+            30.6688,
+            31.1044,
+            30.4167,
+            30.6261,
+            30.1871
+          ],
+          "shadow_rays": 46750,
+          "shadow_packets": 7310,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_incoherent",
+          "seed": 12613,
+          "ms": [
+            31.7261,
+            42.8453,
+            39.385,
+            40.615,
+            40.9529,
+            36.8477,
+            34.774,
+            46.2559,
+            38.6846,
+            39.3011,
+            39.7823
+          ],
+          "shadow_rays": 46407,
+          "shadow_packets": 5822,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": null
+        },
+        {
+          "label": "pixel_incoherent",
+          "seed": 12613,
+          "ms": [
+            30.8133,
+            30.9118,
+            30.9662,
+            30.3927,
+            30.6512,
+            30.6137,
+            30.5218,
+            31.0565,
+            30.5114,
+            30.2824,
+            30.4613
+          ],
+          "shadow_rays": 46407,
+          "shadow_packets": 7296,
+          "shadow_coherent": 0,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "pixel_coherent",
+          "seed": 12613,
+          "ms": [
+            43.6329,
+            56.4255,
+            50.8592,
+            38.4784,
+            35.2331,
+            34.3817,
+            34.4817,
+            34.2587,
+            34.4396,
+            34.5896,
+            33.5624
+          ],
+          "shadow_rays": 46407,
+          "shadow_packets": 7296,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        },
+        {
+          "label": "row_coherent",
+          "seed": 12613,
+          "ms": [
+            37.0128,
+            33.2955,
+            33.0733,
+            33.6453,
+            33.465,
+            33.1789,
+            34.8965,
+            69.6802,
+            42.491,
+            43.9169,
+            36.5042
+          ],
+          "shadow_rays": 46407,
+          "shadow_packets": 5822,
+          "shadow_coherent": 1,
+          "max_abs_difference_vs_pixel_incoherent": 0.0
+        }
+      ]
+    }
+  }
+}

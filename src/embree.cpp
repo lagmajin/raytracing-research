@@ -271,7 +271,7 @@ void PendingShadows::flush(const Scene& s,Stats& st) {
             result[i].primitive=hit?0:-1;
         }
     } else {
-        s.queryBatch(rays,result,count,width,false,true,st);
+        s.queryBatch(rays,result,count,width,coherent,true,st);
         ++st.shadowPackets;
     }
     for(unsigned j=0;j<count;j++) if(result[j].primitive<0) {
