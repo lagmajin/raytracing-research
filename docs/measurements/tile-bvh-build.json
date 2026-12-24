@@ -1,0 +1,632 @@
+[
+  {
+    "scene": "grid",
+    "trial": 0,
+    "tile": 0,
+    "build_ms": 0.3302,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 0,
+    "tile": 1,
+    "build_ms": 0.3849,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 1,
+    "tile": 1,
+    "build_ms": 0.3668,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 1,
+    "tile": 0,
+    "build_ms": 0.3484,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 2,
+    "tile": 1,
+    "build_ms": 0.3206,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 2,
+    "tile": 0,
+    "build_ms": 0.3556,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 3,
+    "tile": 1,
+    "build_ms": 0.447,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 3,
+    "tile": 0,
+    "build_ms": 0.3689,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 4,
+    "tile": 1,
+    "build_ms": 0.385,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 4,
+    "tile": 0,
+    "build_ms": 0.3839,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 5,
+    "tile": 0,
+    "build_ms": 0.37,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 5,
+    "tile": 1,
+    "build_ms": 0.3681,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 6,
+    "tile": 1,
+    "build_ms": 0.3628,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 6,
+    "tile": 0,
+    "build_ms": 0.5969,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 7,
+    "tile": 0,
+    "build_ms": 0.3583,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 7,
+    "tile": 1,
+    "build_ms": 0.361,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 8,
+    "tile": 1,
+    "build_ms": 0.7188,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 8,
+    "tile": 0,
+    "build_ms": 0.3419,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 9,
+    "tile": 0,
+    "build_ms": 0.34,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 9,
+    "tile": 1,
+    "build_ms": 0.3271,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 10,
+    "tile": 1,
+    "build_ms": 0.3974,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 10,
+    "tile": 0,
+    "build_ms": 0.3531,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 11,
+    "tile": 0,
+    "build_ms": 0.3403,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 11,
+    "tile": 1,
+    "build_ms": 0.3236,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 12,
+    "tile": 0,
+    "build_ms": 0.3321,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 12,
+    "tile": 1,
+    "build_ms": 0.387,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 13,
+    "tile": 0,
+    "build_ms": 0.355,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 13,
+    "tile": 1,
+    "build_ms": 0.3963,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 14,
+    "tile": 1,
+    "build_ms": 0.3419,
+    "bytes": 23040
+  },
+  {
+    "scene": "grid",
+    "trial": 14,
+    "tile": 0,
+    "build_ms": 0.5281,
+    "bytes": 23040
+  },
+  {
+    "scene": "layers",
+    "trial": 0,
+    "tile": 0,
+    "build_ms": 0.3325,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 0,
+    "tile": 1,
+    "build_ms": 0.3155,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 1,
+    "tile": 1,
+    "build_ms": 0.3542,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 1,
+    "tile": 0,
+    "build_ms": 0.3208,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 2,
+    "tile": 1,
+    "build_ms": 0.3315,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 2,
+    "tile": 0,
+    "build_ms": 0.3199,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 3,
+    "tile": 1,
+    "build_ms": 0.3042,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 3,
+    "tile": 0,
+    "build_ms": 0.304,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 4,
+    "tile": 1,
+    "build_ms": 0.5424,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 4,
+    "tile": 0,
+    "build_ms": 0.3713,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 5,
+    "tile": 0,
+    "build_ms": 0.3015,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 5,
+    "tile": 1,
+    "build_ms": 0.3161,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 6,
+    "tile": 1,
+    "build_ms": 0.4996,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 6,
+    "tile": 0,
+    "build_ms": 0.4412,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 7,
+    "tile": 0,
+    "build_ms": 0.3125,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 7,
+    "tile": 1,
+    "build_ms": 0.3252,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 8,
+    "tile": 1,
+    "build_ms": 0.3391,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 8,
+    "tile": 0,
+    "build_ms": 0.4229,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 9,
+    "tile": 0,
+    "build_ms": 0.3087,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 9,
+    "tile": 1,
+    "build_ms": 0.4324,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 10,
+    "tile": 1,
+    "build_ms": 0.3125,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 10,
+    "tile": 0,
+    "build_ms": 0.3278,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 11,
+    "tile": 0,
+    "build_ms": 0.5209,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 11,
+    "tile": 1,
+    "build_ms": 0.507,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 12,
+    "tile": 0,
+    "build_ms": 0.6229,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 12,
+    "tile": 1,
+    "build_ms": 0.4128,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 13,
+    "tile": 0,
+    "build_ms": 0.4723,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 13,
+    "tile": 1,
+    "build_ms": 0.4284,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 14,
+    "tile": 1,
+    "build_ms": 0.4719,
+    "bytes": 15360
+  },
+  {
+    "scene": "layers",
+    "trial": 14,
+    "tile": 0,
+    "build_ms": 0.5708,
+    "bytes": 15360
+  },
+  {
+    "scene": "large",
+    "trial": 0,
+    "tile": 0,
+    "build_ms": 37.5168,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 0,
+    "tile": 1,
+    "build_ms": 43.2013,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 1,
+    "tile": 1,
+    "build_ms": 34.1962,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 1,
+    "tile": 0,
+    "build_ms": 32.7613,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 2,
+    "tile": 1,
+    "build_ms": 41.5259,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 2,
+    "tile": 0,
+    "build_ms": 34.1292,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 3,
+    "tile": 1,
+    "build_ms": 41.3324,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 3,
+    "tile": 0,
+    "build_ms": 34.2568,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 4,
+    "tile": 1,
+    "build_ms": 44.0919,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 4,
+    "tile": 0,
+    "build_ms": 32.9256,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 5,
+    "tile": 0,
+    "build_ms": 36.2282,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 5,
+    "tile": 1,
+    "build_ms": 47.6134,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 6,
+    "tile": 1,
+    "build_ms": 42.6069,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 6,
+    "tile": 0,
+    "build_ms": 45.8544,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 7,
+    "tile": 0,
+    "build_ms": 37.894,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 7,
+    "tile": 1,
+    "build_ms": 62.9923,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 8,
+    "tile": 1,
+    "build_ms": 48.8276,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 8,
+    "tile": 0,
+    "build_ms": 49.3671,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 9,
+    "tile": 0,
+    "build_ms": 38.6237,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 9,
+    "tile": 1,
+    "build_ms": 34.8553,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 10,
+    "tile": 1,
+    "build_ms": 35.6689,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 10,
+    "tile": 0,
+    "build_ms": 31.4767,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 11,
+    "tile": 0,
+    "build_ms": 35.3062,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 11,
+    "tile": 1,
+    "build_ms": 32.1683,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 12,
+    "tile": 0,
+    "build_ms": 33.7139,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 12,
+    "tile": 1,
+    "build_ms": 33.5327,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 13,
+    "tile": 0,
+    "build_ms": 53.9442,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 13,
+    "tile": 1,
+    "build_ms": 44.8552,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 14,
+    "tile": 1,
+    "build_ms": 46.2143,
+    "bytes": 1552128
+  },
+  {
+    "scene": "large",
+    "trial": 14,
+    "tile": 0,
+    "build_ms": 32.5058,
+    "bytes": 1552128
+  }
+]
