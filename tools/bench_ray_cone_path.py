@@ -163,6 +163,20 @@ def main():
                     if motion_scene:
                         summary[f"{mode}_{spp}"]["temporal_mse_cross"] = float(
                             np.mean([r["temporal_mse_cross"] for r in group]))
+                if motion_scene:
+                    by_seed = {mode: {r["seed"]: r["temporal_mse_cross"] for r in rows
+                                      if r["spp"] == spp and r["mode"] == mode}
+                               for mode in ("fixed", "cone")}
+                    paired = np.array([by_seed["fixed"][seed] - by_seed["cone"][seed]
+                                       for seed in sorted(by_seed["fixed"])])
+                    rng = np.random.default_rng(6201 + spp)
+                    draws = rng.integers(0, len(paired), size=(20000, len(paired)))
+                    ci = np.quantile(paired[draws].mean(axis=1), [.025, .975])
+                    summary[f"temporal_delta_{spp}"] = dict(
+                        definition="fixed temporal MSE - cone temporal MSE; positive favors cone",
+                        mean=float(paired.mean()), median=float(np.median(paired)),
+                        paired_bootstrap_95=ci.tolist(), cone_better_seeds=int(np.count_nonzero(paired > 0)),
+                        seeds=len(paired))
             results.append(dict(scene=scene, reference_noise_mse=float(np.mean((ra-rb)**2)/4),
                                 reference_energy=float(np.mean(ra*rb)),
                                 cone_bias_mse_cross=float(np.mean((ca-ra)*(cb-rb))),

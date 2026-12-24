@@ -117,6 +117,25 @@ RTX 4070 Ti、64²、深度4、3 seed、常駐5回。独立した固定 mip の1
 
 カメラと注視点を X に0.03移動し、画面上の画像差から独立参照の画像差を引いた時間誤差 MSE は、床1 sppで固定1.190080、cone 0.369847、64 sppで0.018566、0.039483。再投影は行わず、遮蔽変化も含む。鏡・ガラス1 sppでは0.258379、0.211107。GPU 時間差は小さく、壁時間には大きな外れ値がある。mip の論理容量は349,524 bytes。帯域カウンタと同一画質の時間は未測定。
 
+### カメラ移動量を増やしたときの時間誤差
+
+既存条件からseedと移動量を変え、カメラと注視点をXへ0.10 scene unit平行移動した。RTX 4070 Ti、64²、depth 4、1024 sppの独立固定mip参照2枚、seed 401–406、resident 7回。時間誤差MSEは、移動画像差から同じ視点間の独立参照差を引いた残差の二乗平均。差はseedを対応させた `fixed − cone` で正ならconeの誤差が小さい。95%区間は6 seedのpaired bootstrap 20,000回。
+
+| scene | spp | fixed temporal MSE | cone temporal MSE | fixed−cone [95%区間] | cone優位seed |
+|---|---:|---:|---:|---:|---:|
+| grazing checker floor | 1 | 1.411966 | 0.690652 | 0.721314 [0.664258, 0.781318] | 6/6 |
+| grazing checker floor | 16 | 0.088709 | 0.066089 | 0.022620 [0.020159, 0.025313] | 6/6 |
+| grazing checker floor | 64 | 0.022253 | 0.037200 | −0.014947 [−0.015418, −0.014509] | 0/6 |
+| mirror/glass | 1 | 0.322655 | 0.291185 | 0.031470 [0.022249, 0.039931] | 6/6 |
+| mirror/glass | 16 | 0.018491 | 0.017244 | 0.001247 [0.001104, 0.001397] | 6/6 |
+| mirror/glass | 64 | 0.005386 | 0.005444 | −0.000059 [−0.000117, −0.000015] | 0/6 |
+
+GPU timestamp中央値はfloor 1/16 sppで固定とconeが0.022528/0.022528 ms、0.251392/0.251392 ms、64 sppで0.975872/0.980480 ms。mirror/glassは0.025600/0.025600、0.292864/0.292864、1.145855/1.148415 ms。したがってこのカメラ移動でも低sppの時間誤差はconeが小さい一方、64 sppでは固定mipの方が小さく、GPU時間はほぼ同じ。0.03移動の前測定とはseed/reference条件が異なるため、倍率間の差を移動距離だけに帰属させない。静的ジオメトリを平行移動するカメラに限り、動物体・視点回転・履歴再投影は未検証。[全seedと再現データ](measurements/ray-cone-motion-010.json)。
+
+~~~powershell
+.venv/Scripts/python.exe tools/bench_ray_cone_path.py --motion 0.10 --reference-spp 1024 --seeds 6 --seed-start 401 --reference-seed 930001 --resident 7 --output docs/measurements/ray-cone-motion-010.json
+~~~
+
 ```powershell
 cmake --build build-agility --target rt_dxr -j 8
 .venv/Scripts/python.exe tools/bench_ray_cone_path.py --motion 0.03 --output docs/measurements/ray-cone-path.json
