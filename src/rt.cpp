@@ -1186,7 +1186,8 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(!opt.pathSobol || depth>4 || (depth-1)*7+slot>=opt.sobolSlots) return independent;
         auto dim=7*(depth-1)+slot;
         auto bits=opt.digitShift ? camera2d::pathShift(opt.sampleId,dim,opt.scramble)
-                                 : camera2d::pathSobol(opt.sampleId,dim,opt.scramble);
+                  : opt.sobolCache ? opt.sobolCache->get(opt.sampleId,dim,opt.scramble)
+                  : camera2d::pathSobol(opt.sampleId,dim,opt.scramble);
         return (bits+.5)/8388608.;
     };
     auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr) {

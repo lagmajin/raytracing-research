@@ -63,6 +63,7 @@ struct RayStream {
 };
 #endif
 struct Stats {
+    uint64_t sobolPackets=0,sobolUsedLanes=0;
 #ifdef RT_WITH_EMBREE
     RayStream* stream=nullptr;
     std::vector<int>* leafVisits=nullptr;
@@ -80,6 +81,8 @@ struct Stats {
     double omittedBound=0;
     uint64_t lightWeightEvaluations=0;
     void accumulate(const Stats& b) {
+        sobolPackets+=b.sobolPackets;
+        sobolUsedLanes+=b.sobolUsedLanes;
 #ifdef RT_WITH_EMBREE
         cameraPackets+=b.cameraPackets;
         shadowPackets+=b.shadowPackets;
@@ -268,6 +271,30 @@ struct DirectionProbe {
     int bin=-1;
     Vec direct;
 };
+// One pixel's current eight-sample block. Dimensions are filled on demand.
+void pathSobolPacket8(uint32_t first,unsigned dim,uint32_t key,uint32_t* out);
+struct PathSobolCache {
+    uint32_t values[28][8];
+    uint32_t valid=0,block=~uint32_t(0),key=0;
+    bool profile=false;
+    uint8_t used[28];
+    uint64_t packets=0,usedLanes=0;
+    uint32_t get(uint32_t sample,unsigned dim,uint32_t scramble) {
+        uint32_t b=sample&~7u;
+        if(b!=block || scramble!=key) { block=b; key=scramble; valid=0; }
+        uint32_t bit=1u<<dim;
+        if(!(valid&bit)) {
+            pathSobolPacket8(b,dim,scramble,values[dim]);
+            valid|=bit;
+            if(profile) { ++packets; used[dim]=0; }
+        }
+        if(profile && !(used[dim]&(1u<<(sample&7u)))) {
+            used[dim]|=uint8_t(1u<<(sample&7u));
+            ++usedLanes;
+        }
+        return values[dim][sample&7u];
+    }
+};
 #ifdef RT_WITH_EMBREE
 // Direct-light visibility affects only the added radiance, not subsequent
 // scattering. The owner must flush the remaining rays before closing a pixel or row.
@@ -289,6 +316,8 @@ struct Options {
     int prefixDepth=0, prefixCount=0;
     bool terminalNee=false; int sobolSlots=28;
     bool strataShadow=false, digitShift=false, pathSobol=false; uint32_t sampleId=0, scramble=0;
+    bool pathSobolPacket=false;
+    PathSobolCache* sobolCache=nullptr;
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;

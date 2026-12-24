@@ -35,10 +35,12 @@ int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
         std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]\n";
         return 2;
     }
     try {
         int workers=1,edgePilot=0,tile=0;
+        bool sobolProfile=false;
         int sahBins=16; bool skipCustom=false;
         int gridFactor=1; bool gridFit=false;
         std::string budgetPath,emissionPath;
@@ -72,6 +74,8 @@ int main(int argc,char** argv) {
             else if(a=="--shadow-packet" && i+1<argc) shadowPacket=std::stoi(argv[++i]);
 #endif
             else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
+            else if(a=="--path-sobol-packet") { opt.pathSobol=true; opt.sobolSlots=28; opt.pathSobolPacket=true; }
+            else if(a=="--sobol-packet-profile") sobolProfile=true;
             else if(a=="--strata-shadow") opt.strataShadow=true;
             else if(a=="--digit-shift") opt.digitShift=true;
             else if(a=="--prefix-depth" && i+1<argc) opt.prefixDepth=std::stoi(argv[++i]);
@@ -252,6 +256,13 @@ int main(int argc,char** argv) {
             if(camera!=6 || spp>256 || scene.medium.enabled)
                 throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
         }
+        if(opt.pathSobolPacket && (!opt.pathSobol || opt.digitShift))
+            throw std::runtime_error("--path-sobol-packet requires path Sobol without digit shift");
+        if(sobolProfile && !opt.pathSobolPacket)
+            throw std::runtime_error("--sobol-packet-profile requires --path-sobol-packet");
+        // AVX2 code is isolated in its own translation unit. Unsupported
+        // machines keep the scalar sampler.
+        opt.pathSobolPacket=opt.pathSobolPacket && Scene::hasAvx2();
 #ifdef RT_WITH_EMBREE
         if(skipCustom && (backend=="off" || opt.quantized || eight || wide || cacheFaces || cacheLightGeometry || sah || fold || sphereMode))
             throw std::runtime_error("--embree-only requires Embree without custom BVH options");
@@ -388,6 +399,9 @@ int main(int argc,char** argv) {
         auto renderRows=[&](int worker,Options opt) {
             Stats stats;
             double maxPixelBound=0;
+            PathSobolCache sobolCache;
+            sobolCache.profile=sobolProfile;
+            opt.sobolCache=opt.pathSobolPacket ? &sobolCache : nullptr;
 #ifdef RT_WITH_EMBREE
             std::vector<Vec> rowLight(shadowRow ? scene.width : 0);
             PendingShadows pending;
@@ -416,6 +430,10 @@ int main(int argc,char** argv) {
                     continue;
                 }
                 // An independent deterministic stream per pixel keeps comparisons aligned.
+                if(opt.sobolCache) {
+                    sobolCache.valid=0;
+                    sobolCache.block=~uint32_t(0);
+                }
                 Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
                 std::optional<Rng> shadowRng;
                 if(opt.shadowRoulette>0)
@@ -511,6 +529,8 @@ int main(int argc,char** argv) {
 #endif
               }
             }
+            stats.sobolPackets=sobolCache.packets;
+            stats.sobolUsedLanes=sobolCache.usedLanes;
             results[worker]={stats,maxPixelBound};
         };
         FrameWorkers pool(workers,[&](int id){ renderRows(id,opt); });
@@ -680,7 +700,8 @@ int main(int argc,char** argv) {
             <<", \"sah_bins\": "<<(sah?sahBins:0)<<", \"custom_build_ms\": "<<(skipCustom?0:customMs)
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")
-            <<", \"strata_shadow\": "<<opt.strataShadow<<", \"digit_shift\": "<<opt.digitShift<<", \"prefix_depth\": "<<opt.prefixDepth<<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
+            <<", \"sobol_packet\": "<<opt.pathSobolPacket<<", \"strata_shadow\": "<<opt.strataShadow<<", \"digit_shift\": "<<opt.digitShift<<", \"prefix_depth\": "<<opt.prefixDepth<<", \"terminal_nee\": "<<opt.terminalNee<<", \"sobol_slots\": "<<(opt.pathSobol ? opt.sobolSlots : 0)
+            <<", \"sobol_packets\": "<<stats.sobolPackets<<", \"sobol_used_lanes\": "<<stats.sobolUsedLanes
             <<", \"certified\": "<<stats.certified<<", \"clear_bytes\": "<<scene.segments.prefix.size()*4
             <<", \"cv_partial\": "<<controls.partial<<", \"cv_bvh\": "<<guardBvh<<", \"cv_boxes\": "<<controls.probeStats.boxTests
             <<", \"cv_prims\": "<<controls.probeStats.primitiveTests
