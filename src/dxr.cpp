@@ -381,7 +381,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -1148,7 +1148,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Formula comparison requires ordinary inline surface and odd resident count");
         if(probeBase && (probe<2 || probeBase<2 || probeBase>4 || measures%2==0))
             throw std::runtime_error("Use primary probes 2..4 and odd resident count for paired diagnostics");
-        if(probe && (probe<1 || probe>7 || formula || !measures || requestFast || collect ||
+        if(probe && (probe<1 || probe>8 || formula || !measures || requestFast || collect ||
                      mode || temporal || scene.medium.enabled || raygen || clustered || baselineMask ||
                      pairedResident || !trajectory.empty() || spp>1024))
             throw std::runtime_error("Probe requires resident inline surface, --no-stats and spp <=1024");
@@ -1560,7 +1560,7 @@ int main(int argc,char** argv) {
             writePfm(temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]),
                      scene.width,scene.height,pixels);
         }
-        if(wavefrontPrimary || probe==5 || probe==6 || probe==7) {
+        if(wavefrontPrimary || probe==5 || probe==6 || probe==7 || probe==8) {
             std::ofstream aov(std::string(argv[2])+".aov.raw",std::ios::binary);
             aov.exceptions(std::ios::failbit|std::ios::badbit);
             if(probe==7) aov.write(reinterpret_cast<const char*>(data+pixels.size()*4),std::streamsize(pixels.size()*64));
@@ -1579,7 +1579,7 @@ int main(int argc,char** argv) {
              <<"\", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
-             <<", \"probe_effective_spp\": "<<((wavefrontPrimary || probe==5 || probe==6)?1:spp)
+             <<", \"probe_effective_spp\": "<<((wavefrontPrimary || probe==5 || probe==6 || probe==8)?1:spp)
              <<", \"span\": "<<span<<", \"ggx_fits\": ["<<fits.str()<<"]"<<", \"sorted\": "<<(morton?"true":"false")
              <<", \"morton_ms\": "<<sortingMs
              <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<med.emptyBricks
