@@ -10,21 +10,26 @@ using Clock=std::chrono::steady_clock;
 double ms(Clock::time_point t) {
     return std::chrono::duration<double,std::milli>(Clock::now()-t).count();
 }
-template<class F> double columns(F read, std::vector<double>& out) {
+// Synthetic depth buffer in whole cells. Zero denotes an empty segment.
+int endCell(int x,int y,int cap) {
+    return cap==32 ? 32 : (x*17+y*13)%(cap+1);
+}
+template<class F> double columns(F read, std::vector<double>& out,int cap) {
     auto t=Clock::now();
     for(int y=0;y<32;++y) for(int x=0;x<32;++x) {
         double sum=0;
-        for(int z=0;z<=32;++z) {
+        int stop=endCell(x,y,cap);
+        for(int z=0;stop && z<=stop;++z) {
             double rho=0;
             for(int j=0;j<4;++j) rho+=read(x+(j&1),y+(j>>1),z);
-            sum+=rho*((z==0||z==32)?.125:.25);
+            sum+=rho*((z==0||z==stop)?.125:.25);
         }
         out[32*y+x]=std::exp(-.73*2.2*sum/32);
     }
     return ms(t);
 }
 // Integrate nodal columns first. Only for complete parallel z paths.
-template<class F> double sharedColumns(F read, std::vector<double>& out) {
+template<class F> double fullColumns(F read, std::vector<double>& out) {
     auto t=Clock::now();
     double integral[33*33]={};
     for(int z=0;z<=32;++z) for(int y=0;y<=32;++y) for(int x=0;x<=32;++x)
@@ -35,9 +40,38 @@ template<class F> double sharedColumns(F read, std::vector<double>& out) {
     }
     return ms(t);
 }
+// Bucket rays by endpoint and emit before advancing the rolling prefix.
+template<class F> double sharedColumns(F read, std::vector<double>& out,int cap) {
+    if(cap==32) return fullColumns(read,out);
+    auto t=Clock::now();
+    double integral[33*33]={};
+    int head[33],next[1024];
+    std::fill_n(head,33,-1);
+    for(int i=0;i<1024;++i) {
+        int k=endCell(i%32,i/32,cap);
+        next[i]=head[k];
+        head[k]=i;
+    }
+    double prev[33*33]={};
+    for(int z=0;z<=cap;++z) {
+        for(int i=0;i<33*33;++i) {
+            double r=read(i%33,i/33,z);
+            if(z) integral[i]+=.5*(prev[i]+r);
+            prev[i]=r;
+        }
+        for(int i=head[z];i>=0;i=next[i]) {
+            const auto* v=integral+33*(i/32)+i%32;
+            out[i]=std::exp(-.73*2.2*(v[0]+v[1]+v[33]+v[34])/128);
+        }
+    }
+    return ms(t);
+}
 int main(int argc,char** argv) {
     const bool shared=argc==4 && std::string(argv[3])=="--share";
-    if(argc!=3 && !shared) return 2;
+    int cap=32;
+    if(argc==4 && std::string(argv[3])=="--depth") cap=31;
+    if(argc==4 && std::string(argv[3])=="--short") cap=1;
+    if(argc!=3 && !shared && cap==32) return 2;
     std::vector<float> src(33*33*33),dst(src.size());
     if(!std::ifstream(argv[1],std::ios::binary).read((char*)src.data(),src.size()*4)) return 3;
     std::vector<double> a(1024),b(1024);
@@ -55,14 +89,14 @@ int main(int argc,char** argv) {
         auto acc=h.grid<float>()->getAccessor();
         auto sparse=[&](int x,int y,int z){return acc.getValue(nanovdb::Coord(x,y,z));};
         double flat=0,nano=0;
-        if(trial%2) {flat=columns(dense,a);nano=columns(sparse,b);}
-        else {nano=columns(sparse,b);flat=columns(dense,a);}
+        if(trial%2) {flat=columns(dense,a,cap);nano=columns(sparse,b,cap);}
+        else {nano=columns(sparse,b,cap);flat=columns(dense,a,cap);}
         if(a!=b) return 4;
-        if(shared) {
+        if(shared || cap!=32) {
             std::vector<double> c(1024),d(1024);
             double f=0,g=0;
-            if(trial%2) {g=sharedColumns(sparse,d);f=sharedColumns(dense,c);}
-            else {f=sharedColumns(dense,c);g=sharedColumns(sparse,d);}
+            if(trial%2) {g=sharedColumns(sparse,d,cap);f=sharedColumns(dense,c,cap);}
+            else {f=sharedColumns(dense,c,cap);g=sharedColumns(sparse,d,cap);}
             double err=0;
             for(size_t i=0;i<a.size();++i) err=std::max(err,std::abs(a[i]-c[i]));
             if(c!=d || err>1e-12) return 7;
@@ -75,7 +109,7 @@ int main(int argc,char** argv) {
             dst[x+33*(y+33*z)]=sparse(x,y,z);
         double unpack=ms(t);
         if(src!=dst) return 5;
-        if(!shared && trial>=0) std::cout<<h.bufferSize()<<" "<<build<<" "<<pack<<" "<<flat<<" "<<nano<<" "<<unpack<<"\n";
+        if(!shared && cap==32 && trial>=0) std::cout<<h.bufferSize()<<" "<<build<<" "<<pack<<" "<<flat<<" "<<nano<<" "<<unpack<<"\n";
     }
     return std::ofstream(argv[2],std::ios::binary).write((char*)dst.data(),dst.size()*4)?0:6;
 }
