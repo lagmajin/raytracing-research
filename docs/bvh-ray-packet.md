@@ -63,6 +63,23 @@ Core i5-13600KF / MSVC Release / AVX2、3 scene×camera/random、各30 process p
 
 公平な計測ではinverse packetは全6条件で遅く、比は1.028〜1.460（約2.8〜46.0%増、各95%区間も1より上）。laneごとに6つのt値と保守幅を計算する費用が、AVX2除算を除いた効果を上回った。既存BVH8のinverse/divideは全条件で区間が1を含み、今回の計測では差を判別できない。inverse packet / inverse BVH8は各条件で中央値約1.8〜2.4と遅い。全rayのhit ID・距離・normalは両packet kernelとBVH8の除算/逆数kernel間で一致した。追加の軸平行・端数1〜36・境界接触と1e-14のnear-grazing rayも照合した。乗算へ置き換えるときは、bound差の減算・逆数・乗算の丸めを包む幅が要り、単純な演算数比較では性能を予測できない。[全標本](measurements/bvh-ray-inverse.json)・[再現スクリプト](../tools/bench_bvh_ray_inverse.py)。terrain入力は既存のpacketベンチで生成してから同スクリプトを実行する。
 
+## traversal終了laneへstreamの次rayを補充する
+
+固定した4 rayずつを処理する方式では、1 rayのstackが空になっても同じ4本の最後のrayが終わるまでそのlaneは空く。stackが空いたlaneへ入力streamの次rayを入れ、処理を続けるrefill方式を測った。レイを事前sortせず、refillとhitの出力まで含む。同じAVX2 binary SAH BVH、Core i5-13600KF / MSVC Release、3 scene×camera/random、各30 process pair。
+
+| scene | ray class | fixed lane fill | refill lane fill | refill/fixed時間比 [95%] |
+|---|---|---:|---:|---:|
+| Cornell | camera | 100.0% | 100.0% | 0.961 [0.950, 0.993] |
+| Cornell | random | 58.7% | 100.0% | 0.861 [0.846, 0.874] |
+| 36灯 | camera | 97.8% | 100.0% | 1.013 [0.997, 1.032] |
+| 36灯 | random | 81.6% | 100.0% | 0.949 [0.930, 0.973] |
+| terrain | camera | 86.6% | 100.0% | 0.925 [0.918, 0.943] |
+| terrain | random | 68.3% | 100.0% | 0.804 [0.797, 0.819] |
+
+paired-bootstrap 95%区間で、cameraの36灯以外は固定packetより速い。特にlane fillの低かったrandom streamで約5〜20%短縮し、空いたlaneを使う効果が見えた。refillはray順を処理途中でずらすため、cameraのCornellとterrainでも短縮したが、36灯cameraでは差を判別できない。lane fillだけから時間を予測できない。
+
+それでもrefill/BVH8時間比は全条件で1.33〜1.85、全区間が1より上だった。binary tree内の空きlane再利用は固定packetより良い条件があるが、現行AVX2 BVH8の代替にはならない。全rayのhit ID・距離・normalを照合し、軸平行・near-grazing・端数1〜36 rayも検査した。intersection loop測定で、shading、sort、multi-threading、full renderは含まない。[全標本](measurements/bvh-ray-refill.json)・[再現スクリプト](../tools/bench_bvh_ray_refill.py)。terrain入力は既存packetベンチで生成してから実行する。
+
 ## 再現
 
 Visual Studio x64 Developer Command PromptでRelease coreを用意してから:
@@ -72,6 +89,7 @@ cl /nologo /O2 /MD /EHsc /std:c++17 /arch:AVX2 /Iinclude /Itools tools/bvh_ray_p
 ./.venv/Scripts/python.exe tools/bench_bvh_ray_packet.py
 ./.venv/Scripts/python.exe tools/bench_bvh_ray_fallback.py
 ./.venv/Scripts/python.exe tools/bench_bvh_ray_inverse.py
+./.venv/Scripts/python.exe tools/bench_bvh_ray_refill.py
 ```
 
 probeはterrain入力を `out/ray-packet-terrain-384.rt` に生成し、30 paired processの全出力を [measurement JSON](measurements/bvh-ray-packet.json) に保存する。counting partition、gather、scatterまで同じmeasurementに含む。

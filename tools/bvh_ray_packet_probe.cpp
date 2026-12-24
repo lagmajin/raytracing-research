@@ -215,6 +215,52 @@ static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t coun
     }
 }
 
+static void intersectRefill4(const Scene& s,const Ray* rays,Hit* hits,size_t count,
+                             uint64_t& nodeLanes,uint64_t& nodeSlots,uint64_t& refills,Stats* laneStats=nullptr) {
+    alignas(32) Ray lanes[4]{}; alignas(32) Box boxes[4]{}; double limits[4]{};
+    Hit currentHits[4]{}; size_t rayIds[4]{}; int stack[4][128]{}; int top[4]{};
+    size_t next=0; unsigned active=0;
+    for(size_t lane=0;lane<4 && next<count;++lane) {
+        rayIds[lane]=next++; lanes[lane]=rays[rayIds[lane]]; currentHits[lane].t=lanes[lane].hi;
+        currentHits[lane].primitive=-1; stack[lane][top[lane]++]=0; active|=1u<<lane;
+    }
+    while(active) {
+        for(size_t lane=0;lane<4;++lane) if((active&(1u<<lane)) && top[lane]==0) {
+            hits[rayIds[lane]]=currentHits[lane];
+            if(next<count) {
+                rayIds[lane]=next++; lanes[lane]=rays[rayIds[lane]]; currentHits[lane]=Hit{};
+                currentHits[lane].t=lanes[lane].hi; currentHits[lane].primitive=-1;
+                stack[lane][top[lane]++]=0; ++refills;
+            } else active&=~(1u<<lane);
+        }
+        if(!active) break;
+        unsigned current=0; int nodeIds[4]{-1,-1,-1,-1};
+        for(size_t lane=0;lane<4;++lane) if(active&(1u<<lane)) {
+            nodeIds[lane]=stack[lane][--top[lane]]; boxes[lane]=s.nodes[size_t(nodeIds[lane])].box;
+            limits[lane]=currentHits[lane].t; current|=1u<<lane;
+        }
+        for(size_t lane=0;lane<4;++lane) if(!(current&(1u<<lane))) { boxes[lane]=boxes[0]; limits[lane]=0; }
+        nodeLanes+=unsigned((current&1u)!=0)+unsigned((current&2u)!=0)+unsigned((current&4u)!=0)+unsigned((current&8u)!=0);
+        nodeSlots+=4;
+        if(laneStats) for(size_t lane=0;lane<4;++lane) if(current&(1u<<lane)) ++laneStats[lane].boxTests;
+        const unsigned hitMask=boxMask4(lanes,boxes,limits,current);
+        for(size_t lane=0;lane<4;++lane) if(hitMask&(1u<<lane)) {
+            const Node& node=s.nodes[size_t(nodeIds[lane])]; Hit& h=currentHits[lane]; const Ray& ray=lanes[lane];
+            if(node.left>=0) {
+                if(top[lane]+2>128) throw std::runtime_error("refill packet stack overflow");
+                stack[lane][top[lane]++]=node.right; stack[lane][top[lane]++]=node.left;
+            } else for(int i=node.begin;i<node.end;++i) {
+                if(laneStats) ++laneStats[lane].primitiveTests;
+                const int primitive=s.order[size_t(i)]; double t=h.t; Vec normal{};
+                const int face=s.faceIndex.empty()?-1:s.faceIndex[size_t(primitive)];
+                const bool found=face>=0 ? s.primitives[size_t(primitive)].intersectFace(ray,t,normal,&s.faceData[size_t(face)])
+                                          : s.primitives[size_t(primitive)].intersect(ray,t,normal);
+                if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t; }
+            }
+        }
+    }
+}
+
 static bool same(const Hit& a,const Hit& b) {
     return a.primitive==b.primitive && (a.primitive<0 ||
         (a.t==b.t && a.n.x==b.n.x && a.n.y==b.n.y && a.n.z==b.n.z));
@@ -382,6 +428,49 @@ static void runFallbackClass(const Scene& s,const Scene& bvh8,const std::vector<
         (unsigned long long)sink);
 }
 
+static void runRefillClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& rays,const char* label) {
+    std::vector<Hit> reference(rays.size()),wide(rays.size()),fixed(rays.size()),refill(rays.size()); Stats stats;
+    for(size_t i=0;i<rays.size();++i) {
+        s.intersect(rays[i],reference[i],stats,false,false); Stats ws; bvh8.intersect(rays[i],wide[i],ws,false,false);
+        if(!same(reference[i],wide[i])) throw std::runtime_error("refill BVH8 reference mismatch");
+    }
+    uint64_t fixedLanes=0,fixedSlots=0,refillLanes=0,refillSlots=0,refillCount=0; Stats laneStats[4]{};
+    intersectBatch4(s,rays.data(),fixed.data(),rays.size(),fixedLanes,fixedSlots,laneStats);
+    intersectRefill4(s,rays.data(),refill.data(),rays.size(),refillLanes,refillSlots,refillCount,laneStats);
+    for(size_t i=0;i<rays.size();++i)
+        if(!same(reference[i],fixed[i]) || !same(reference[i],refill[i]))
+            throw std::runtime_error("refill packet correctness mismatch");
+    volatile uint64_t sink=0; double times[4]{}; int order[4]={0,1,2,3};
+    for(int rep=0;rep<11;++rep) {
+        for(int i=0;i<4;++i) order[i]=(i+rep)%4;
+        if(rep&1) std::reverse(order,order+4);
+        for(int mode:order) {
+            auto start=Clock::now();
+            for(int inner=0;inner<5;++inner) {
+                if(mode==0 || mode==3) {
+                    const Scene& scene=mode==0?s:bvh8;
+                    for(const Ray& ray:rays) { Hit h; Stats st; scene.intersect(ray,h,st,false,false); sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests; }
+                } else if(mode==1) {
+                    uint64_t lanes=0,slots=0; Stats ls[4]{};
+                    intersectBatch4(s,rays.data(),fixed.data(),rays.size(),lanes,slots,ls);
+                    for(const Hit& h:fixed) sink+=uint64_t(h.primitive+1);
+                    for(const Stats& st:ls) sink+=st.boxTests+st.primitiveTests;
+                } else {
+                    uint64_t lanes=0,slots=0,refills=0; Stats ls[4]{};
+                    intersectRefill4(s,rays.data(),refill.data(),rays.size(),lanes,slots,refills,ls);
+                    for(const Hit& h:refill) sink+=uint64_t(h.primitive+1);
+                    for(const Stats& st:ls) sink+=st.boxTests+st.primitiveTests;
+                }
+            }
+            times[mode]+=millis(start,Clock::now());
+        }
+    }
+    for(double& t:times) t/=11;
+    std::printf("{\"class\":\"%s\",\"rays\":%zu,\"fixed_fill\":%.9f,\"refill_fill\":%.9f,\"refills\":%llu,\"binary_ms\":%.6f,\"fixed_ms\":%.6f,\"refill_ms\":%.6f,\"bvh8_ms\":%.6f,\"ratio_refill_over_fixed\":%.9f,\"ratio_refill_over_bvh8\":%.9f,\"sink\":%llu}\n",
+        label,rays.size(),fixedSlots?double(fixedLanes)/fixedSlots:0,refillSlots?double(refillLanes)/refillSlots:0,
+        (unsigned long long)refillCount,times[0],times[1],times[2],times[3],times[2]/times[1],times[2]/times[3],(unsigned long long)sink);
+}
+
 int main(int argc,char** argv) try {
     if(argc<2) return 2;
     if(!Scene::hasAvx2()) return 0;
@@ -428,7 +517,7 @@ int main(int argc,char** argv) try {
         edge.push_back({origin,direction,0,std::numeric_limits<double>::infinity()});
     }
     for(size_t n=1;n<=edge.size();++n) {
-        std::vector<Hit> reference(n),candidate(n); Stats stats;
+        std::vector<Hit> reference(n),candidate(n),refilled(n); Stats stats;
         for(size_t i=0;i<n;++i) s.intersect(edge[i],reference[i],stats,false,false);
         for(size_t i=0;i<n;++i) {
             Hit wide,wideInverse; Stats wideStats,wideInverseStats;
@@ -444,9 +533,15 @@ int main(int argc,char** argv) try {
         intersectBatch4(s,edge.data(),candidate.data(),n,lanes,slots,laneStats,0,nullptr,nullptr,true);
         for(size_t i=0;i<n;++i) if(!same(reference[i],candidate[i]))
             throw std::runtime_error("reciprocal axis-parallel or partial-packet edge mismatch");
+        uint64_t refillLanes=0,refillSlots=0,refills=0;
+        intersectRefill4(s,edge.data(),refilled.data(),n,refillLanes,refillSlots,refills);
+        for(size_t i=0;i<n;++i) if(!same(reference[i],refilled[i]))
+            throw std::runtime_error("refill axis-parallel or partial-packet edge mismatch");
     }
     if(argc>2 && std::strcmp(argv[2],"fallback")==0) {
         runFallbackClass(s,bvh8,camera,"camera"); runFallbackClass(s,bvh8,random,"random");
+    } else if(argc>2 && std::strcmp(argv[2],"refill")==0) {
+        runRefillClass(s,bvh8,camera,"camera"); runRefillClass(s,bvh8,random,"random");
     } else if(argc>2 && std::strcmp(argv[2],"inverse")==0) {
         runInverseClass(s,bvh8,bvh8Inv,camera,"camera"); runInverseClass(s,bvh8,bvh8Inv,random,"random");
     } else { runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random"); }

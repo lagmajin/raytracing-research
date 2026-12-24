@@ -1,0 +1,3324 @@
+{
+  "scenes": {
+    "cornell": "scenes\\cornell.rt",
+    "many_lights": "scenes\\many_lights.rt",
+    "terrain_384": "out\\ray-packet-terrain-384.rt"
+  },
+  "process_pairs": 30,
+  "summary": [
+    {
+      "scene": "cornell",
+      "class": "camera",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 16384,
+      "fixed_lane_fill_median": 1.0,
+      "refill_lane_fill_median": 1.0,
+      "refills_per_process": 16380.0,
+      "ratio_median": 0.9606886133547128,
+      "ratio_range": [
+        0.860162550697556,
+        1.0903984919023288
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.9498271390124936,
+        0.9930373414641175
+      ],
+      "refill_ms_median": 10.801186000000001,
+      "comparison_ms_median": 11.176104500000001
+    },
+    {
+      "scene": "cornell",
+      "class": "camera",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 16384,
+      "fixed_lane_fill_median": 1.0,
+      "refill_lane_fill_median": 1.0,
+      "refills_per_process": 16380.0,
+      "ratio_median": 1.4480445147024086,
+      "ratio_range": [
+        1.270966763308402,
+        1.617964459288701
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.426495768112542,
+        1.4922052477550705
+      ],
+      "refill_ms_median": 10.801186000000001,
+      "comparison_ms_median": 7.505677
+    },
+    {
+      "scene": "cornell",
+      "class": "random",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 8192,
+      "fixed_lane_fill_median": 0.587241824,
+      "refill_lane_fill_median": 1.0,
+      "refills_per_process": 8188.0,
+      "ratio_median": 0.8608973447093398,
+      "ratio_range": [
+        0.7751093402333734,
+        0.9345997844755487
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.8457693329242264,
+        0.8737460103005594
+      ],
+      "refill_ms_median": 4.3568225,
+      "comparison_ms_median": 5.1056
+    },
+    {
+      "scene": "cornell",
+      "class": "random",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 8192,
+      "fixed_lane_fill_median": 0.587241824,
+      "refill_lane_fill_median": 1.0,
+      "refills_per_process": 8188.0,
+      "ratio_median": 1.3315407243169868,
+      "ratio_range": [
+        1.1313593210322466,
+        1.5156813190072478
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.2773651145156104,
+        1.3449815443777315
+      ],
+      "refill_ms_median": 4.3568225,
+      "comparison_ms_median": 3.3861410000000003
+    },
+    {
+      "scene": "many_lights",
+      "class": "camera",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 16384,
+      "fixed_lane_fill_median": 0.977761565,
+      "refill_lane_fill_median": 1.0,
+      "refills_per_process": 16380.0,
+      "ratio_median": 1.0133352029375078,
+      "ratio_range": [
+        0.9200989708181285,
+        1.1083217637899527
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.996722828655543,
+        1.0316685855678212
+      ],
+      "refill_ms_median": 16.761159,
+      "comparison_ms_median": 16.6422815
+    },
+    {
+      "scene": "many_lights",
+      "class": "camera",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 16384,
+      "fixed_lane_fill_median": 0.977761565,
+      "refill_lane_fill_median": 1.0,
+      "refills_per_process": 16380.0,
+      "ratio_median": 1.5668843968519939,
+      "ratio_range": [
+        1.4145468668345618,
+        1.7858006782123175
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.5472690080862816,
+        1.617635179089692
+      ],
+      "refill_ms_median": 16.761159,
+      "comparison_ms_median": 10.900282
+    },
+    {
+      "scene": "many_lights",
+      "class": "random",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 8192,
+      "fixed_lane_fill_median": 0.815808249,
+      "refill_lane_fill_median": 0.999812633,
+      "refills_per_process": 8188.0,
+      "ratio_median": 0.9492520240137765,
+      "ratio_range": [
+        0.8491273988090698,
+        1.0963579790434754
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.9296248787295468,
+        0.9725108889323586
+      ],
+      "refill_ms_median": 14.2465455,
+      "comparison_ms_median": 15.002104500000002
+    },
+    {
+      "scene": "many_lights",
+      "class": "random",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 8192,
+      "fixed_lane_fill_median": 0.815808249,
+      "refill_lane_fill_median": 0.999812633,
+      "refills_per_process": 8188.0,
+      "ratio_median": 1.8458092667531183,
+      "ratio_range": [
+        1.316015962468175,
+        2.1745971590501405
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.7814887344594224,
+        1.8940940492643865
+      ],
+      "refill_ms_median": 14.2465455,
+      "comparison_ms_median": 7.7250185
+    },
+    {
+      "scene": "terrain_384",
+      "class": "camera",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 16384,
+      "fixed_lane_fill_median": 0.865801788,
+      "refill_lane_fill_median": 0.999952271,
+      "refills_per_process": 16380.0,
+      "ratio_median": 0.9252963879143994,
+      "ratio_range": [
+        0.8538801332262367,
+        0.9916225165637501
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.9179967901685283,
+        0.942666604702716
+      ],
+      "refill_ms_median": 58.6922365,
+      "comparison_ms_median": 64.371859
+    },
+    {
+      "scene": "terrain_384",
+      "class": "camera",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 16384,
+      "fixed_lane_fill_median": 0.865801788,
+      "refill_lane_fill_median": 0.999952271,
+      "refills_per_process": 16380.0,
+      "ratio_median": 1.642975170854555,
+      "ratio_range": [
+        1.3841875985950263,
+        1.8002427164945662
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.566733471413649,
+        1.657671715678438
+      ],
+      "refill_ms_median": 58.6922365,
+      "comparison_ms_median": 35.1068545
+    },
+    {
+      "scene": "terrain_384",
+      "class": "random",
+      "comparison": "refill_over_fixed",
+      "process_pairs": 30,
+      "rays": 8192,
+      "fixed_lane_fill_median": 0.683495513,
+      "refill_lane_fill_median": 0.999808511,
+      "refills_per_process": 8188.0,
+      "ratio_median": 0.8042192670550509,
+      "ratio_range": [
+        0.7388740654418124,
+        0.8684129283262789
+      ],
+      "ratio_bootstrap_mean_95": [
+        0.7970738517625305,
+        0.8188491248626799
+      ],
+      "refill_ms_median": 47.710941,
+      "comparison_ms_median": 60.041191
+    },
+    {
+      "scene": "terrain_384",
+      "class": "random",
+      "comparison": "refill_over_bvh8",
+      "process_pairs": 30,
+      "rays": 8192,
+      "fixed_lane_fill_median": 0.683495513,
+      "refill_lane_fill_median": 0.999808511,
+      "refills_per_process": 8188.0,
+      "ratio_median": 1.406436393218862,
+      "ratio_range": [
+        1.2855855957415219,
+        1.6101751300062208
+      ],
+      "ratio_bootstrap_mean_95": [
+        1.382813409276167,
+        1.4456784779691587
+      ],
+      "refill_ms_median": 47.710941,
+      "comparison_ms_median": 33.014022499999996
+    }
+  ],
+  "rows": [
+    {
+      "scene": "cornell",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 11.0678,
+          "fixed_ms": 9.061955,
+          "refill_ms": 8.1439,
+          "bvh8_ms": 5.770345,
+          "ratio_refill_over_fixed": 0.898691332,
+          "ratio_refill_over_bvh8": 1.411336646,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 3.962227,
+          "fixed_ms": 4.341264,
+          "refill_ms": 3.758155,
+          "bvh8_ms": 2.833891,
+          "ratio_refill_over_fixed": 0.865682175,
+          "ratio_refill_over_bvh8": 1.326146512,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 10.984373,
+          "fixed_ms": 8.591155,
+          "refill_ms": 7.902936,
+          "bvh8_ms": 5.795936,
+          "ratio_refill_over_fixed": 0.919892236,
+          "ratio_refill_over_bvh8": 1.363530561,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 3.929555,
+          "fixed_ms": 4.527745,
+          "refill_ms": 3.948882,
+          "bvh8_ms": 2.844964,
+          "ratio_refill_over_fixed": 0.872151904,
+          "ratio_refill_over_bvh8": 1.38802541,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 10.547936,
+          "fixed_ms": 9.4186,
+          "refill_ms": 8.101527,
+          "bvh8_ms": 5.036273,
+          "ratio_refill_over_fixed": 0.86016258,
+          "ratio_refill_over_bvh8": 1.608635535,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 3.670755,
+          "fixed_ms": 4.023936,
+          "refill_ms": 3.549818,
+          "bvh8_ms": 2.662009,
+          "ratio_refill_over_fixed": 0.882175527,
+          "ratio_refill_over_bvh8": 1.333510916,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 10.051309,
+          "fixed_ms": 8.355427,
+          "refill_ms": 9.110745,
+          "bvh8_ms": 5.818655,
+          "ratio_refill_over_fixed": 1.090398511,
+          "ratio_refill_over_bvh8": 1.565782155,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 3.710145,
+          "fixed_ms": 4.294536,
+          "refill_ms": 3.863409,
+          "bvh8_ms": 2.803618,
+          "ratio_refill_over_fixed": 0.899610287,
+          "ratio_refill_over_bvh8": 1.378008288,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 10.7775,
+          "fixed_ms": 8.954618,
+          "refill_ms": 8.882445,
+          "bvh8_ms": 5.759827,
+          "ratio_refill_over_fixed": 0.991940167,
+          "ratio_refill_over_bvh8": 1.542137469,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 3.773955,
+          "fixed_ms": 4.295682,
+          "refill_ms": 3.641373,
+          "bvh8_ms": 2.8476,
+          "ratio_refill_over_fixed": 0.847682133,
+          "ratio_refill_over_bvh8": 1.278751485,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 11.143709,
+          "fixed_ms": 9.441627,
+          "refill_ms": 9.555727,
+          "bvh8_ms": 6.369073,
+          "ratio_refill_over_fixed": 1.012084781,
+          "ratio_refill_over_bvh8": 1.500332573,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.006191,
+          "fixed_ms": 4.986227,
+          "refill_ms": 4.384664,
+          "bvh8_ms": 3.475436,
+          "ratio_refill_over_fixed": 0.87935495,
+          "ratio_refill_over_bvh8": 1.261615284,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.330327,
+          "fixed_ms": 10.198091,
+          "refill_ms": 10.308727,
+          "bvh8_ms": 7.224491,
+          "ratio_refill_over_fixed": 1.010848733,
+          "ratio_refill_over_bvh8": 1.426914007,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.231455,
+          "fixed_ms": 5.071118,
+          "refill_ms": 4.358345,
+          "bvh8_ms": 3.231009,
+          "ratio_refill_over_fixed": 0.859444663,
+          "ratio_refill_over_bvh8": 1.348911542,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.334336,
+          "fixed_ms": 10.232,
+          "refill_ms": 10.647255,
+          "bvh8_ms": 6.782327,
+          "ratio_refill_over_fixed": 1.040583908,
+          "ratio_refill_over_bvh8": 1.569852665,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.341182,
+          "fixed_ms": 4.861373,
+          "refill_ms": 4.317518,
+          "bvh8_ms": 3.597245,
+          "ratio_refill_over_fixed": 0.888127371,
+          "ratio_refill_over_bvh8": 1.200228963,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 17.4611,
+          "fixed_ms": 14.437027,
+          "refill_ms": 15.239373,
+          "bvh8_ms": 9.684664,
+          "ratio_refill_over_fixed": 1.055575531,
+          "ratio_refill_over_bvh8": 1.573557255,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.518636,
+          "fixed_ms": 5.779564,
+          "refill_ms": 4.593509,
+          "bvh8_ms": 3.428564,
+          "ratio_refill_over_fixed": 0.794784759,
+          "ratio_refill_over_bvh8": 1.33977653,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.636464,
+          "fixed_ms": 11.693045,
+          "refill_ms": 10.912091,
+          "bvh8_ms": 7.772309,
+          "ratio_refill_over_fixed": 0.933212049,
+          "ratio_refill_over_bvh8": 1.403970272,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.379964,
+          "fixed_ms": 5.268473,
+          "refill_ms": 4.342664,
+          "bvh8_ms": 3.712809,
+          "ratio_refill_over_fixed": 0.824273724,
+          "ratio_refill_over_bvh8": 1.169643666,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 13.150536,
+          "fixed_ms": 10.888082,
+          "refill_ms": 11.012955,
+          "bvh8_ms": 6.806673,
+          "ratio_refill_over_fixed": 1.011468754,
+          "ratio_refill_over_bvh8": 1.617964457,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.531091,
+          "fixed_ms": 5.373536,
+          "refill_ms": 4.6089,
+          "bvh8_ms": 3.453564,
+          "ratio_refill_over_fixed": 0.857703324,
+          "ratio_refill_over_bvh8": 1.334534552,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.641764,
+          "fixed_ms": 11.442964,
+          "refill_ms": 10.872709,
+          "bvh8_ms": 7.545736,
+          "ratio_refill_over_fixed": 0.950165485,
+          "ratio_refill_over_bvh8": 1.440907629,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.028918,
+          "fixed_ms": 4.859409,
+          "refill_ms": 4.437464,
+          "bvh8_ms": 3.520645,
+          "ratio_refill_over_fixed": 0.91316939,
+          "ratio_refill_over_bvh8": 1.26041196,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 16.323264,
+          "fixed_ms": 14.191073,
+          "refill_ms": 12.547245,
+          "bvh8_ms": 9.444473,
+          "ratio_refill_over_fixed": 0.884164693,
+          "ratio_refill_over_bvh8": 1.328527893,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.600227,
+          "fixed_ms": 6.756036,
+          "refill_ms": 5.382573,
+          "bvh8_ms": 3.881509,
+          "ratio_refill_over_fixed": 0.796705707,
+          "ratio_refill_over_bvh8": 1.386721659,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.6171,
+          "fixed_ms": 11.554745,
+          "refill_ms": 10.828255,
+          "bvh8_ms": 7.395627,
+          "ratio_refill_over_fixed": 0.937126187,
+          "ratio_refill_over_bvh8": 1.464142817,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.220273,
+          "fixed_ms": 5.121545,
+          "refill_ms": 4.181127,
+          "bvh8_ms": 3.071273,
+          "ratio_refill_over_fixed": 0.816379999,
+          "ratio_refill_over_bvh8": 1.361366327,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.532755,
+          "fixed_ms": 11.124682,
+          "refill_ms": 11.110964,
+          "bvh8_ms": 8.019045,
+          "ratio_refill_over_fixed": 0.99876687,
+          "ratio_refill_over_bvh8": 1.385571849,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.295518,
+          "fixed_ms": 5.089655,
+          "refill_ms": 4.423,
+          "bvh8_ms": 3.260982,
+          "ratio_refill_over_fixed": 0.869017722,
+          "ratio_refill_over_bvh8": 1.356339976,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.783673,
+          "fixed_ms": 11.236427,
+          "refill_ms": 11.779691,
+          "bvh8_ms": 7.623073,
+          "ratio_refill_over_fixed": 1.048348432,
+          "ratio_refill_over_bvh8": 1.545268074,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.231355,
+          "fixed_ms": 5.213518,
+          "refill_ms": 4.426864,
+          "bvh8_ms": 3.276482,
+          "ratio_refill_over_fixed": 0.849112534,
+          "ratio_refill_over_bvh8": 1.351102763,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.587391,
+          "fixed_ms": 11.365482,
+          "refill_ms": 11.147982,
+          "bvh8_ms": 7.929255,
+          "ratio_refill_over_fixed": 0.980863108,
+          "ratio_refill_over_bvh8": 1.405930627,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.2814,
+          "fixed_ms": 5.754273,
+          "refill_ms": 4.811618,
+          "bvh8_ms": 3.9326,
+          "ratio_refill_over_fixed": 0.83618181,
+          "ratio_refill_over_bvh8": 1.223520872,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 13.053936,
+          "fixed_ms": 13.390291,
+          "refill_ms": 12.839327,
+          "bvh8_ms": 8.302018,
+          "ratio_refill_over_fixed": 0.958853498,
+          "ratio_refill_over_bvh8": 1.546530854,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.486845,
+          "fixed_ms": 4.823082,
+          "refill_ms": 4.123609,
+          "bvh8_ms": 3.644827,
+          "ratio_refill_over_fixed": 0.854973904,
+          "ratio_refill_over_bvh8": 1.131359261,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.456882,
+          "fixed_ms": 11.044645,
+          "refill_ms": 10.928582,
+          "bvh8_ms": 7.378009,
+          "ratio_refill_over_fixed": 0.989491411,
+          "ratio_refill_over_bvh8": 1.481237239,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.483782,
+          "fixed_ms": 5.303491,
+          "refill_ms": 4.293973,
+          "bvh8_ms": 3.702436,
+          "ratio_refill_over_fixed": 0.809650248,
+          "ratio_refill_over_bvh8": 1.159769488,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 13.140727,
+          "fixed_ms": 11.051327,
+          "refill_ms": 10.275882,
+          "bvh8_ms": 7.947355,
+          "ratio_refill_over_fixed": 0.929832369,
+          "ratio_refill_over_bvh8": 1.292994009,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.0432,
+          "fixed_ms": 4.772291,
+          "refill_ms": 4.335918,
+          "bvh8_ms": 3.052191,
+          "ratio_refill_over_fixed": 0.908561164,
+          "ratio_refill_over_bvh8": 1.420592064,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 14.231273,
+          "fixed_ms": 11.677364,
+          "refill_ms": 10.3479,
+          "bvh8_ms": 8.141755,
+          "ratio_refill_over_fixed": 0.886150361,
+          "ratio_refill_over_bvh8": 1.270966834,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 5.448018,
+          "fixed_ms": 7.645173,
+          "refill_ms": 5.925845,
+          "bvh8_ms": 4.832,
+          "ratio_refill_over_fixed": 0.775109427,
+          "ratio_refill_over_bvh8": 1.226375301,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 14.871782,
+          "fixed_ms": 12.265864,
+          "refill_ms": 12.955973,
+          "bvh8_ms": 8.6464,
+          "ratio_refill_over_fixed": 1.056262576,
+          "ratio_refill_over_bvh8": 1.498423937,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.273009,
+          "fixed_ms": 5.201045,
+          "refill_ms": 4.3553,
+          "bvh8_ms": 3.767436,
+          "ratio_refill_over_fixed": 0.837389336,
+          "ratio_refill_over_bvh8": 1.156038106,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.294573,
+          "fixed_ms": 11.227527,
+          "refill_ms": 10.063527,
+          "bvh8_ms": 6.918264,
+          "ratio_refill_over_fixed": 0.896326237,
+          "ratio_refill_over_bvh8": 1.454631943,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.300245,
+          "fixed_ms": 5.248955,
+          "refill_ms": 4.328791,
+          "bvh8_ms": 3.505355,
+          "ratio_refill_over_fixed": 0.824695827,
+          "ratio_refill_over_bvh8": 1.234908154,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.838645,
+          "fixed_ms": 11.373718,
+          "refill_ms": 10.823845,
+          "bvh8_ms": 7.862855,
+          "ratio_refill_over_fixed": 0.951654092,
+          "ratio_refill_over_bvh8": 1.376579637,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.211555,
+          "fixed_ms": 5.271073,
+          "refill_ms": 4.6055,
+          "bvh8_ms": 3.648373,
+          "ratio_refill_over_fixed": 0.873731067,
+          "ratio_refill_over_bvh8": 1.26234361,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.4988,
+          "fixed_ms": 10.981327,
+          "refill_ms": 10.064036,
+          "bvh8_ms": 7.442545,
+          "ratio_refill_over_fixed": 0.91646812,
+          "ratio_refill_over_bvh8": 1.35223042,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.265473,
+          "fixed_ms": 5.387736,
+          "refill_ms": 4.534182,
+          "bvh8_ms": 3.217182,
+          "ratio_refill_over_fixed": 0.841574552,
+          "ratio_refill_over_bvh8": 1.409364492,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.553036,
+          "fixed_ms": 11.0127,
+          "refill_ms": 10.564745,
+          "bvh8_ms": 7.465618,
+          "ratio_refill_over_fixed": 0.959323822,
+          "ratio_refill_over_bvh8": 1.41511998,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.052282,
+          "fixed_ms": 4.932155,
+          "refill_ms": 4.609591,
+          "bvh8_ms": 3.108764,
+          "ratio_refill_over_fixed": 0.934599852,
+          "ratio_refill_over_bvh8": 1.48277304,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.420909,
+          "fixed_ms": 11.637718,
+          "refill_ms": 11.789164,
+          "bvh8_ms": 7.712082,
+          "ratio_refill_over_fixed": 1.013013329,
+          "ratio_refill_over_bvh8": 1.52866164,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.050673,
+          "fixed_ms": 4.573627,
+          "refill_ms": 4.102136,
+          "bvh8_ms": 3.085309,
+          "ratio_refill_over_fixed": 0.896910946,
+          "ratio_refill_over_bvh8": 1.329570634,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.846927,
+          "fixed_ms": 11.636218,
+          "refill_ms": 10.778527,
+          "bvh8_ms": 7.688409,
+          "ratio_refill_over_fixed": 0.926291266,
+          "ratio_refill_over_bvh8": 1.401919064,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.0976,
+          "fixed_ms": 4.648836,
+          "refill_ms": 4.241455,
+          "bvh8_ms": 3.2543,
+          "ratio_refill_over_fixed": 0.912369078,
+          "ratio_refill_over_bvh8": 1.30333852,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 12.0911,
+          "fixed_ms": 10.6051,
+          "refill_ms": 10.202673,
+          "bvh8_ms": 7.078027,
+          "ratio_refill_over_fixed": 0.96205342,
+          "ratio_refill_over_bvh8": 1.441457109,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 4.229082,
+          "fixed_ms": 5.135273,
+          "refill_ms": 4.686836,
+          "bvh8_ms": 3.343718,
+          "ratio_refill_over_fixed": 0.912675258,
+          "ratio_refill_over_bvh8": 1.401684026,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 1.0,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 14.190509,
+          "fixed_ms": 13.098655,
+          "refill_ms": 14.040509,
+          "bvh8_ms": 8.968545,
+          "ratio_refill_over_fixed": 1.071904679,
+          "ratio_refill_over_bvh8": 1.565528007,
+          "sink": 45837880
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.587241824,
+          "refill_fill": 1.0,
+          "refills": 8188,
+          "binary_ms": 5.318473,
+          "fixed_ms": 6.755609,
+          "refill_ms": 5.8257,
+          "bvh8_ms": 3.843618,
+          "ratio_refill_over_fixed": 0.862350074,
+          "ratio_refill_over_bvh8": 1.515681247,
+          "sink": 11139040
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.345364,
+          "fixed_ms": 16.293582,
+          "refill_ms": 17.593409,
+          "bvh8_ms": 10.556591,
+          "ratio_refill_over_fixed": 1.079775416,
+          "ratio_refill_over_bvh8": 1.666580551,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.963036,
+          "fixed_ms": 13.9921,
+          "refill_ms": 14.017873,
+          "bvh8_ms": 7.5827,
+          "ratio_refill_over_fixed": 1.001841948,
+          "ratio_refill_over_bvh8": 1.848665083,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 17.673655,
+          "fixed_ms": 16.885718,
+          "refill_ms": 16.516082,
+          "bvh8_ms": 10.041,
+          "ratio_refill_over_fixed": 0.978109527,
+          "ratio_refill_over_bvh8": 1.644864238,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 15.905291,
+          "fixed_ms": 16.158309,
+          "refill_ms": 17.715291,
+          "bvh8_ms": 9.838645,
+          "ratio_refill_over_fixed": 1.096357967,
+          "ratio_refill_over_bvh8": 1.800582305,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 20.864027,
+          "fixed_ms": 18.331455,
+          "refill_ms": 18.564618,
+          "bvh8_ms": 11.564991,
+          "ratio_refill_over_fixed": 1.01271932,
+          "ratio_refill_over_bvh8": 1.605242782,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.586136,
+          "fixed_ms": 13.580773,
+          "refill_ms": 14.5141,
+          "bvh8_ms": 7.886836,
+          "ratio_refill_over_fixed": 1.068724166,
+          "ratio_refill_over_bvh8": 1.840294299,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.847664,
+          "fixed_ms": 16.345418,
+          "refill_ms": 16.121555,
+          "bvh8_ms": 10.278845,
+          "ratio_refill_over_fixed": 0.986304196,
+          "ratio_refill_over_bvh8": 1.568420755,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.6771,
+          "fixed_ms": 14.451391,
+          "refill_ms": 13.399127,
+          "bvh8_ms": 6.743755,
+          "ratio_refill_over_fixed": 0.927185996,
+          "ratio_refill_over_bvh8": 1.986894271,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 19.462509,
+          "fixed_ms": 17.865064,
+          "refill_ms": 16.437627,
+          "bvh8_ms": 11.137164,
+          "ratio_refill_over_fixed": 0.920099005,
+          "ratio_refill_over_bvh8": 1.475925811,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.500755,
+          "fixed_ms": 14.581427,
+          "refill_ms": 14.323455,
+          "bvh8_ms": 7.8006,
+          "ratio_refill_over_fixed": 0.982308129,
+          "ratio_refill_over_bvh8": 1.83619908,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 19.183682,
+          "fixed_ms": 14.536182,
+          "refill_ms": 15.491545,
+          "bvh8_ms": 10.7487,
+          "ratio_refill_over_fixed": 1.065723149,
+          "ratio_refill_over_bvh8": 1.441248286,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.475464,
+          "fixed_ms": 13.523209,
+          "refill_ms": 13.500545,
+          "bvh8_ms": 6.823455,
+          "ratio_refill_over_fixed": 0.998324093,
+          "ratio_refill_over_bvh8": 1.978549921,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.960409,
+          "fixed_ms": 18.6512,
+          "refill_ms": 19.322682,
+          "bvh8_ms": 11.468391,
+          "ratio_refill_over_fixed": 1.036002071,
+          "ratio_refill_over_bvh8": 1.684864247,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 16.559309,
+          "fixed_ms": 19.872482,
+          "refill_ms": 17.993173,
+          "bvh8_ms": 10.5747,
+          "ratio_refill_over_fixed": 0.905431586,
+          "ratio_refill_over_bvh8": 1.701530325,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 20.973736,
+          "fixed_ms": 14.792318,
+          "refill_ms": 16.100364,
+          "bvh8_ms": 10.233518,
+          "ratio_refill_over_fixed": 1.088427347,
+          "ratio_refill_over_bvh8": 1.573297018,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.132009,
+          "fixed_ms": 14.0077,
+          "refill_ms": 13.355845,
+          "bvh8_ms": 7.770264,
+          "ratio_refill_over_fixed": 0.953464556,
+          "ratio_refill_over_bvh8": 1.718840709,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 19.420945,
+          "fixed_ms": 16.171164,
+          "refill_ms": 16.305245,
+          "bvh8_ms": 10.595364,
+          "ratio_refill_over_fixed": 1.008291414,
+          "ratio_refill_over_bvh8": 1.538903809,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.880609,
+          "fixed_ms": 17.385927,
+          "refill_ms": 17.229318,
+          "bvh8_ms": 9.941436,
+          "ratio_refill_over_fixed": 0.990992192,
+          "ratio_refill_over_bvh8": 1.733081373,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 20.149182,
+          "fixed_ms": 17.404009,
+          "refill_ms": 17.191927,
+          "bvh8_ms": 11.607982,
+          "ratio_refill_over_fixed": 0.987814197,
+          "ratio_refill_over_bvh8": 1.481043608,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.646891,
+          "fixed_ms": 14.009791,
+          "refill_ms": 13.083991,
+          "bvh8_ms": 7.6031,
+          "ratio_refill_over_fixed": 0.933917643,
+          "ratio_refill_over_bvh8": 1.720875815,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.858473,
+          "fixed_ms": 17.757991,
+          "refill_ms": 17.392382,
+          "bvh8_ms": 11.110873,
+          "ratio_refill_over_fixed": 0.979411573,
+          "ratio_refill_over_bvh8": 1.565347947,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.2758,
+          "fixed_ms": 14.608718,
+          "refill_ms": 13.268045,
+          "bvh8_ms": 7.327745,
+          "ratio_refill_over_fixed": 0.908227901,
+          "ratio_refill_over_bvh8": 1.810658618,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 23.419173,
+          "fixed_ms": 20.771936,
+          "refill_ms": 19.331573,
+          "bvh8_ms": 13.201182,
+          "ratio_refill_over_fixed": 0.930658191,
+          "ratio_refill_over_bvh8": 1.464381977,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.457318,
+          "fixed_ms": 15.069382,
+          "refill_ms": 15.275427,
+          "bvh8_ms": 8.312282,
+          "ratio_refill_over_fixed": 1.013673119,
+          "ratio_refill_over_bvh8": 1.837693621,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 19.454927,
+          "fixed_ms": 16.440927,
+          "refill_ms": 17.226982,
+          "bvh8_ms": 11.259382,
+          "ratio_refill_over_fixed": 1.04781084,
+          "ratio_refill_over_bvh8": 1.530011336,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.907073,
+          "fixed_ms": 14.325109,
+          "refill_ms": 13.801191,
+          "bvh8_ms": 10.4871,
+          "ratio_refill_over_fixed": 0.963426583,
+          "ratio_refill_over_bvh8": 1.316015954,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 20.8029,
+          "fixed_ms": 20.248627,
+          "refill_ms": 19.3139,
+          "bvh8_ms": 13.430018,
+          "ratio_refill_over_fixed": 0.953837499,
+          "ratio_refill_over_bvh8": 1.438114211,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.568736,
+          "fixed_ms": 14.7166,
+          "refill_ms": 15.023991,
+          "bvh8_ms": 7.679773,
+          "ratio_refill_over_fixed": 1.020887359,
+          "ratio_refill_over_bvh8": 1.956306709,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.757627,
+          "fixed_ms": 15.758173,
+          "refill_ms": 16.172364,
+          "bvh8_ms": 9.680045,
+          "ratio_refill_over_fixed": 1.026284197,
+          "ratio_refill_over_bvh8": 1.670690878,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.9441,
+          "fixed_ms": 15.929927,
+          "refill_ms": 13.844627,
+          "bvh8_ms": 7.203491,
+          "ratio_refill_over_fixed": 0.869095448,
+          "ratio_refill_over_bvh8": 1.921933053,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.674645,
+          "fixed_ms": 16.843636,
+          "refill_ms": 16.954718,
+          "bvh8_ms": 10.487336,
+          "ratio_refill_over_fixed": 1.006594883,
+          "ratio_refill_over_bvh8": 1.616684885,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 14.812118,
+          "fixed_ms": 15.030518,
+          "refill_ms": 14.908055,
+          "bvh8_ms": 8.646391,
+          "ratio_refill_over_fixed": 0.991852334,
+          "ratio_refill_over_bvh8": 1.72419391,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.313536,
+          "fixed_ms": 17.287909,
+          "refill_ms": 16.7581,
+          "bvh8_ms": 9.384082,
+          "ratio_refill_over_fixed": 0.969353779,
+          "ratio_refill_over_bvh8": 1.785800713,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 16.4679,
+          "fixed_ms": 17.050727,
+          "refill_ms": 15.848991,
+          "bvh8_ms": 10.491127,
+          "ratio_refill_over_fixed": 0.929519935,
+          "ratio_refill_over_bvh8": 1.510704283,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 19.537473,
+          "fixed_ms": 17.115736,
+          "refill_ms": 16.398682,
+          "bvh8_ms": 11.196173,
+          "ratio_refill_over_fixed": 0.958105539,
+          "ratio_refill_over_bvh8": 1.464668527,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 16.783682,
+          "fixed_ms": 21.929445,
+          "refill_ms": 18.933245,
+          "bvh8_ms": 9.585691,
+          "ratio_refill_over_fixed": 0.863370918,
+          "ratio_refill_over_bvh8": 1.9751571,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 20.879727,
+          "fixed_ms": 17.351509,
+          "refill_ms": 17.593582,
+          "bvh8_ms": 11.051864,
+          "ratio_refill_over_fixed": 1.013951105,
+          "ratio_refill_over_bvh8": 1.591910867,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.806627,
+          "fixed_ms": 16.687291,
+          "refill_ms": 14.169636,
+          "bvh8_ms": 7.468636,
+          "ratio_refill_over_fixed": 0.849127425,
+          "ratio_refill_over_bvh8": 1.897218672,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.678145,
+          "fixed_ms": 17.719627,
+          "refill_ms": 16.7365,
+          "bvh8_ms": 9.880327,
+          "ratio_refill_over_fixed": 0.94451761,
+          "ratio_refill_over_bvh8": 1.693921622,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 26.678164,
+          "fixed_ms": 27.972218,
+          "refill_ms": 24.093982,
+          "bvh8_ms": 11.079745,
+          "ratio_refill_over_fixed": 0.861353993,
+          "ratio_refill_over_bvh8": 2.174597053,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 22.498436,
+          "fixed_ms": 17.657309,
+          "refill_ms": 17.993673,
+          "bvh8_ms": 11.504818,
+          "ratio_refill_over_fixed": 1.019049541,
+          "ratio_refill_over_bvh8": 1.564011916,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.319755,
+          "fixed_ms": 15.807418,
+          "refill_ms": 14.951845,
+          "bvh8_ms": 7.449682,
+          "ratio_refill_over_fixed": 0.945875239,
+          "ratio_refill_over_bvh8": 2.00704484,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 21.188891,
+          "fixed_ms": 17.998191,
+          "refill_ms": 19.363655,
+          "bvh8_ms": 12.384673,
+          "ratio_refill_over_fixed": 1.075866716,
+          "ratio_refill_over_bvh8": 1.563517662,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 18.837082,
+          "fixed_ms": 22.6797,
+          "refill_ms": 21.605336,
+          "bvh8_ms": 11.088327,
+          "ratio_refill_over_fixed": 0.952628843,
+          "ratio_refill_over_bvh8": 1.948475711,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 19.655445,
+          "fixed_ms": 15.913364,
+          "refill_ms": 16.284173,
+          "bvh8_ms": 11.511936,
+          "ratio_refill_over_fixed": 1.023301742,
+          "ratio_refill_over_bvh8": 1.414546798,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.810418,
+          "fixed_ms": 14.3394,
+          "refill_ms": 12.684045,
+          "bvh8_ms": 7.0033,
+          "ratio_refill_over_fixed": 0.884559009,
+          "ratio_refill_over_bvh8": 1.811152664,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 17.652718,
+          "fixed_ms": 16.271491,
+          "refill_ms": 16.069655,
+          "bvh8_ms": 9.555591,
+          "ratio_refill_over_fixed": 0.987595706,
+          "ratio_refill_over_bvh8": 1.681701812,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.418618,
+          "fixed_ms": 14.695745,
+          "refill_ms": 13.217764,
+          "bvh8_ms": 6.683673,
+          "ratio_refill_over_fixed": 0.899427911,
+          "ratio_refill_over_bvh8": 1.977619817,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 17.525736,
+          "fixed_ms": 14.7941,
+          "refill_ms": 15.043245,
+          "bvh8_ms": 9.705055,
+          "ratio_refill_over_fixed": 1.016840866,
+          "ratio_refill_over_bvh8": 1.55004234,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.414482,
+          "fixed_ms": 14.008573,
+          "refill_ms": 13.366164,
+          "bvh8_ms": 7.0891,
+          "ratio_refill_over_fixed": 0.954141717,
+          "ratio_refill_over_bvh8": 1.885452827,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.115436,
+          "fixed_ms": 15.824073,
+          "refill_ms": 15.569136,
+          "bvh8_ms": 8.954182,
+          "ratio_refill_over_fixed": 0.983889333,
+          "ratio_refill_over_bvh8": 1.738755889,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.044736,
+          "fixed_ms": 15.236073,
+          "refill_ms": 15.440745,
+          "bvh8_ms": 8.369391,
+          "ratio_refill_over_fixed": 1.013433431,
+          "ratio_refill_over_bvh8": 1.844906711,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.652591,
+          "fixed_ms": 15.468055,
+          "refill_ms": 17.143582,
+          "bvh8_ms": 9.889036,
+          "ratio_refill_over_fixed": 1.108321785,
+          "ratio_refill_over_bvh8": 1.73359478,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.253109,
+          "fixed_ms": 15.566236,
+          "refill_ms": 14.620636,
+          "bvh8_ms": 7.917118,
+          "ratio_refill_over_fixed": 0.939253139,
+          "ratio_refill_over_bvh8": 1.8467119,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 19.492555,
+          "fixed_ms": 16.137955,
+          "refill_ms": 17.659673,
+          "bvh8_ms": 11.491727,
+          "ratio_refill_over_fixed": 1.094294365,
+          "ratio_refill_over_bvh8": 1.536729189,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 13.105736,
+          "fixed_ms": 14.973691,
+          "refill_ms": 13.583682,
+          "bvh8_ms": 7.149536,
+          "ratio_refill_over_fixed": 0.907169909,
+          "ratio_refill_over_bvh8": 1.899938839,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 19.964836,
+          "fixed_ms": 15.988645,
+          "refill_ms": 16.764218,
+          "bvh8_ms": 11.306391,
+          "ratio_refill_over_fixed": 1.048507719,
+          "ratio_refill_over_bvh8": 1.482720553,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 12.690409,
+          "fixed_ms": 13.013782,
+          "refill_ms": 12.767382,
+          "bvh8_ms": 7.1871,
+          "ratio_refill_over_fixed": 0.981066226,
+          "ratio_refill_over_bvh8": 1.776430246,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.977761565,
+          "refill_fill": 1.0,
+          "refills": 16380,
+          "binary_ms": 18.101409,
+          "fixed_ms": 15.234818,
+          "refill_ms": 16.308645,
+          "bvh8_ms": 9.608727,
+          "ratio_refill_over_fixed": 1.070485073,
+          "ratio_refill_over_bvh8": 1.697274258,
+          "sink": 74926280
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.815808249,
+          "refill_fill": 0.999812633,
+          "refills": 8188,
+          "binary_ms": 14.018009,
+          "fixed_ms": 15.182,
+          "refill_ms": 13.8955,
+          "bvh8_ms": 7.115791,
+          "ratio_refill_over_fixed": 0.915261494,
+          "ratio_refill_over_bvh8": 1.952769576,
+          "sink": 42150185
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 65.574855,
+          "fixed_ms": 60.700836,
+          "refill_ms": 59.212318,
+          "bvh8_ms": 35.159809,
+          "ratio_refill_over_fixed": 0.975477798,
+          "ratio_refill_over_bvh8": 1.684091004,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 58.604309,
+          "fixed_ms": 57.180027,
+          "refill_ms": 46.012936,
+          "bvh8_ms": 32.091273,
+          "ratio_refill_over_fixed": 0.804702945,
+          "ratio_refill_over_bvh8": 1.433814631,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 64.261591,
+          "fixed_ms": 56.9493,
+          "refill_ms": 56.101564,
+          "bvh8_ms": 33.342573,
+          "ratio_refill_over_fixed": 0.985114192,
+          "ratio_refill_over_bvh8": 1.682580528,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 57.448027,
+          "fixed_ms": 57.636209,
+          "refill_ms": 47.629982,
+          "bvh8_ms": 31.717918,
+          "ratio_refill_over_fixed": 0.826389913,
+          "ratio_refill_over_bvh8": 1.501674276,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 66.6184,
+          "fixed_ms": 64.387918,
+          "refill_ms": 54.979564,
+          "bvh8_ms": 34.265855,
+          "ratio_refill_over_fixed": 0.853880125,
+          "ratio_refill_over_bvh8": 1.604500001,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 56.727145,
+          "fixed_ms": 57.979627,
+          "refill_ms": 44.620618,
+          "bvh8_ms": 31.827245,
+          "ratio_refill_over_fixed": 0.769591325,
+          "ratio_refill_over_bvh8": 1.401962927,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 66.4428,
+          "fixed_ms": 62.2745,
+          "refill_ms": 61.279227,
+          "bvh8_ms": 34.054145,
+          "ratio_refill_over_fixed": 0.984017973,
+          "ratio_refill_over_bvh8": 1.799464543,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 56.2004,
+          "fixed_ms": 59.228664,
+          "refill_ms": 47.412609,
+          "bvh8_ms": 32.236709,
+          "ratio_refill_over_fixed": 0.800501078,
+          "ratio_refill_over_bvh8": 1.470764555,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 70.638145,
+          "fixed_ms": 60.851818,
+          "refill_ms": 57.723509,
+          "bvh8_ms": 34.9313,
+          "ratio_refill_over_fixed": 0.948591362,
+          "ratio_refill_over_bvh8": 1.652486712,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 53.290673,
+          "fixed_ms": 58.254873,
+          "refill_ms": 45.560473,
+          "bvh8_ms": 31.646491,
+          "ratio_refill_over_fixed": 0.782088615,
+          "ratio_refill_over_bvh8": 1.439669025,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 64.213273,
+          "fixed_ms": 64.484918,
+          "refill_ms": 58.1806,
+          "bvh8_ms": 34.100036,
+          "ratio_refill_over_fixed": 0.902235773,
+          "ratio_refill_over_bvh8": 1.706174134,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 54.912573,
+          "fixed_ms": 55.716982,
+          "refill_ms": 44.802773,
+          "bvh8_ms": 30.765118,
+          "ratio_refill_over_fixed": 0.804113419,
+          "ratio_refill_over_bvh8": 1.456284759,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 71.030918,
+          "fixed_ms": 64.099964,
+          "refill_ms": 58.421227,
+          "bvh8_ms": 35.765245,
+          "ratio_refill_over_fixed": 0.911408119,
+          "ratio_refill_over_bvh8": 1.633463619,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 55.428245,
+          "fixed_ms": 59.927709,
+          "refill_ms": 47.7919,
+          "bvh8_ms": 32.4668,
+          "ratio_refill_over_fixed": 0.797492524,
+          "ratio_refill_over_bvh8": 1.472023729,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 68.945591,
+          "fixed_ms": 64.3558,
+          "refill_ms": 58.928645,
+          "bvh8_ms": 34.746391,
+          "ratio_refill_over_fixed": 0.915669535,
+          "ratio_refill_over_bvh8": 1.695964499,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 53.114009,
+          "fixed_ms": 54.367809,
+          "refill_ms": 45.710309,
+          "bvh8_ms": 30.060282,
+          "ratio_refill_over_fixed": 0.84076055,
+          "ratio_refill_over_bvh8": 1.520621442,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 64.013845,
+          "fixed_ms": 63.500655,
+          "refill_ms": 57.116045,
+          "bvh8_ms": 32.294745,
+          "ratio_refill_over_fixed": 0.899456011,
+          "ratio_refill_over_bvh8": 1.768586333,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 55.141445,
+          "fixed_ms": 60.703845,
+          "refill_ms": 48.825627,
+          "bvh8_ms": 31.063082,
+          "ratio_refill_over_fixed": 0.804325112,
+          "ratio_refill_over_bvh8": 1.571821739,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 78.123991,
+          "fixed_ms": 73.443664,
+          "refill_ms": 69.051491,
+          "bvh8_ms": 40.718327,
+          "ratio_refill_over_fixed": 0.94019671,
+          "ratio_refill_over_bvh8": 1.695833192,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 63.572973,
+          "fixed_ms": 66.972291,
+          "refill_ms": 54.997045,
+          "bvh8_ms": 37.529564,
+          "ratio_refill_over_fixed": 0.821191043,
+          "ratio_refill_over_bvh8": 1.465432585,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 76.080082,
+          "fixed_ms": 67.582964,
+          "refill_ms": 66.298236,
+          "bvh8_ms": 39.508618,
+          "ratio_refill_over_fixed": 0.980990368,
+          "ratio_refill_over_bvh8": 1.678070239,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 64.233864,
+          "fixed_ms": 67.683473,
+          "refill_ms": 53.0159,
+          "bvh8_ms": 38.903773,
+          "ratio_refill_over_fixed": 0.783291664,
+          "ratio_refill_over_bvh8": 1.362744441,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 70.177182,
+          "fixed_ms": 64.717082,
+          "refill_ms": 61.377773,
+          "bvh8_ms": 35.261945,
+          "ratio_refill_over_fixed": 0.948401427,
+          "ratio_refill_over_bvh8": 1.740623551,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 56.851436,
+          "fixed_ms": 60.154673,
+          "refill_ms": 47.351891,
+          "bvh8_ms": 33.561245,
+          "ratio_refill_over_fixed": 0.787168956,
+          "ratio_refill_over_bvh8": 1.410909824,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 66.634764,
+          "fixed_ms": 65.513927,
+          "refill_ms": 58.244009,
+          "bvh8_ms": 33.348873,
+          "ratio_refill_over_fixed": 0.889032478,
+          "ratio_refill_over_bvh8": 1.746506083,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 54.180518,
+          "fixed_ms": 58.396318,
+          "refill_ms": 47.991327,
+          "bvh8_ms": 32.102055,
+          "ratio_refill_over_fixed": 0.821821114,
+          "ratio_refill_over_bvh8": 1.49496124,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 66.441455,
+          "fixed_ms": 66.123291,
+          "refill_ms": 60.566745,
+          "bvh8_ms": 35.2831,
+          "ratio_refill_over_fixed": 0.915966895,
+          "ratio_refill_over_bvh8": 1.716593651,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 65.547145,
+          "fixed_ms": 67.621882,
+          "refill_ms": 58.318991,
+          "bvh8_ms": 36.219036,
+          "ratio_refill_over_fixed": 0.862427802,
+          "ratio_refill_over_bvh8": 1.610175111,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 68.715109,
+          "fixed_ms": 66.175191,
+          "refill_ms": 58.809882,
+          "bvh8_ms": 35.261873,
+          "ratio_refill_over_fixed": 0.888699844,
+          "ratio_refill_over_bvh8": 1.6678037,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 60.807436,
+          "fixed_ms": 61.7353,
+          "refill_ms": 49.499345,
+          "bvh8_ms": 33.935918,
+          "ratio_refill_over_fixed": 0.801799707,
+          "ratio_refill_over_bvh8": 1.458612235,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 67.936909,
+          "fixed_ms": 66.591955,
+          "refill_ms": 66.034082,
+          "bvh8_ms": 36.680655,
+          "ratio_refill_over_fixed": 0.991622521,
+          "ratio_refill_over_bvh8": 1.800242734,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 60.633418,
+          "fixed_ms": 60.490209,
+          "refill_ms": 52.283009,
+          "bvh8_ms": 34.359173,
+          "ratio_refill_over_fixed": 0.864321844,
+          "ratio_refill_over_bvh8": 1.521660882,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 60.409555,
+          "fixed_ms": 56.878645,
+          "refill_ms": 54.673491,
+          "bvh8_ms": 32.686045,
+          "ratio_refill_over_fixed": 0.961230537,
+          "ratio_refill_over_bvh8": 1.672686009,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 53.387682,
+          "fixed_ms": 52.760536,
+          "refill_ms": 44.498945,
+          "bvh8_ms": 32.078918,
+          "ratio_refill_over_fixed": 0.84341344,
+          "ratio_refill_over_bvh8": 1.387171014,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 58.909782,
+          "fixed_ms": 54.353645,
+          "refill_ms": 51.185945,
+          "bvh8_ms": 31.412273,
+          "ratio_refill_over_fixed": 0.94172056,
+          "ratio_refill_over_bvh8": 1.629488764,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 53.064227,
+          "fixed_ms": 53.037955,
+          "refill_ms": 43.230782,
+          "bvh8_ms": 31.484864,
+          "ratio_refill_over_fixed": 0.815091423,
+          "ratio_refill_over_bvh8": 1.373065557,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 62.276618,
+          "fixed_ms": 55.811391,
+          "refill_ms": 52.774636,
+          "bvh8_ms": 35.0539,
+          "ratio_refill_over_fixed": 0.945588983,
+          "ratio_refill_over_bvh8": 1.50552824,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 58.729709,
+          "fixed_ms": 54.584745,
+          "refill_ms": 46.756491,
+          "bvh8_ms": 36.3698,
+          "ratio_refill_over_fixed": 0.856585306,
+          "ratio_refill_over_bvh8": 1.285585593,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 60.338409,
+          "fixed_ms": 56.121055,
+          "refill_ms": 53.164645,
+          "bvh8_ms": 33.088464,
+          "ratio_refill_over_fixed": 0.947320856,
+          "ratio_refill_over_bvh8": 1.606742641,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 59.352755,
+          "fixed_ms": 62.810027,
+          "refill_ms": 46.4087,
+          "bvh8_ms": 34.600091,
+          "ratio_refill_over_fixed": 0.738874062,
+          "ratio_refill_over_bvh8": 1.341288383,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 63.018564,
+          "fixed_ms": 64.3326,
+          "refill_ms": 58.574591,
+          "bvh8_ms": 36.525391,
+          "ratio_refill_over_fixed": 0.910496248,
+          "ratio_refill_over_bvh8": 1.603667735,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 63.304636,
+          "fixed_ms": 64.037864,
+          "refill_ms": 55.611309,
+          "bvh8_ms": 36.486073,
+          "ratio_refill_over_fixed": 0.868412935,
+          "ratio_refill_over_bvh8": 1.524179089,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 60.607836,
+          "fixed_ms": 52.512118,
+          "refill_ms": 51.017891,
+          "bvh8_ms": 32.859655,
+          "ratio_refill_over_fixed": 0.971545096,
+          "ratio_refill_over_bvh8": 1.552599734,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 49.386491,
+          "fixed_ms": 48.633564,
+          "refill_ms": 38.947064,
+          "bvh8_ms": 28.324136,
+          "ratio_refill_over_fixed": 0.800826851,
+          "ratio_refill_over_bvh8": 1.375048585,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 54.570209,
+          "fixed_ms": 49.323527,
+          "refill_ms": 46.579545,
+          "bvh8_ms": 29.197327,
+          "ratio_refill_over_fixed": 0.944367689,
+          "ratio_refill_over_bvh8": 1.595335937,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 46.497882,
+          "fixed_ms": 45.5139,
+          "refill_ms": 37.330918,
+          "bvh8_ms": 27.822764,
+          "ratio_refill_over_fixed": 0.820209171,
+          "ratio_refill_over_bvh8": 1.341740119,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 55.018309,
+          "fixed_ms": 50.247582,
+          "refill_ms": 46.962691,
+          "bvh8_ms": 29.3826,
+          "ratio_refill_over_fixed": 0.934625891,
+          "ratio_refill_over_bvh8": 1.598316381,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 56.567918,
+          "fixed_ms": 53.665236,
+          "refill_ms": 43.434473,
+          "bvh8_ms": 31.7514,
+          "ratio_refill_over_fixed": 0.809359572,
+          "ratio_refill_over_bvh8": 1.36795457,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 97.4792,
+          "fixed_ms": 116.504855,
+          "refill_ms": 105.929964,
+          "bvh8_ms": 76.010527,
+          "ratio_refill_over_fixed": 0.909232187,
+          "ratio_refill_over_bvh8": 1.393622271,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 78.884609,
+          "fixed_ms": 103.771909,
+          "refill_ms": 80.467027,
+          "bvh8_ms": 61.676891,
+          "ratio_refill_over_fixed": 0.775422058,
+          "ratio_refill_over_bvh8": 1.304654403,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 98.285782,
+          "fixed_ms": 116.842245,
+          "refill_ms": 106.028009,
+          "bvh8_ms": 76.302518,
+          "ratio_refill_over_fixed": 0.907445836,
+          "ratio_refill_over_bvh8": 1.389574179,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 80.642718,
+          "fixed_ms": 105.847564,
+          "refill_ms": 82.537991,
+          "bvh8_ms": 63.397609,
+          "ratio_refill_over_fixed": 0.779781679,
+          "ratio_refill_over_bvh8": 1.301910152,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 101.445418,
+          "fixed_ms": 121.223555,
+          "refill_ms": 109.169709,
+          "bvh8_ms": 78.038745,
+          "ratio_refill_over_fixed": 0.900565154,
+          "ratio_refill_over_bvh8": 1.398916762,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 79.879582,
+          "fixed_ms": 105.6511,
+          "refill_ms": 83.211491,
+          "bvh8_ms": 62.724436,
+          "ratio_refill_over_fixed": 0.787606479,
+          "ratio_refill_over_bvh8": 1.326619986,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 99.7839,
+          "fixed_ms": 119.714355,
+          "refill_ms": 107.866882,
+          "bvh8_ms": 77.0548,
+          "ratio_refill_over_fixed": 0.901035488,
+          "ratio_refill_over_bvh8": 1.399872322,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 85.3228,
+          "fixed_ms": 112.385545,
+          "refill_ms": 87.048655,
+          "bvh8_ms": 67.246491,
+          "ratio_refill_over_fixed": 0.774553829,
+          "ratio_refill_over_bvh8": 1.29447133,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 99.123973,
+          "fixed_ms": 117.460191,
+          "refill_ms": 106.665745,
+          "bvh8_ms": 76.521582,
+          "ratio_refill_over_fixed": 0.908101244,
+          "ratio_refill_over_bvh8": 1.393930221,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 83.7225,
+          "fixed_ms": 109.502291,
+          "refill_ms": 89.267191,
+          "bvh8_ms": 68.369055,
+          "ratio_refill_over_fixed": 0.815208432,
+          "ratio_refill_over_bvh8": 1.305666599,
+          "sink": 360526888700
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "fixed_fill": 0.865801788,
+          "refill_fill": 0.999952271,
+          "refills": 16380,
+          "binary_ms": 110.702791,
+          "fixed_ms": 129.7267,
+          "refill_ms": 115.930682,
+          "bvh8_ms": 83.753591,
+          "ratio_refill_over_fixed": 0.89365321,
+          "ratio_refill_over_bvh8": 1.384187598,
+          "sink": 694457689145
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "fixed_fill": 0.683495513,
+          "refill_fill": 0.999808511,
+          "refills": 8188,
+          "binary_ms": 95.261409,
+          "fixed_ms": 120.404855,
+          "refill_ms": 93.795882,
+          "bvh8_ms": 72.296655,
+          "ratio_refill_over_fixed": 0.779004154,
+          "ratio_refill_over_bvh8": 1.297375133,
+          "sink": 360526888700
+        }
+      ]
+    }
+  ]
+}
