@@ -735,7 +735,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Previous light scale requires temporal RIS and a valid area-light index");
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         ComPtr<ID3D12Resource> previousMatBuf;
-        if(changePreviousLight && previousLightScale!=1) {
+        if(changePreviousLight && previousLightScale>0 && previousLightScale!=1) {
             auto previousMats=mats;
             auto& light=previousMats[quads[lights[previousLightIndex]].material];
             for(float& channel:light.color) {
@@ -1108,7 +1108,7 @@ int main(int argc,char** argv) {
         // Time a batch for tiny test scenes. Frame zero always overwrites history.
         unsigned repeats=temporal && scene.width==64 && scene.height==64 && depth==8 ? 32 : 1;
         auto dispatchRender=[&](const Params& cmd) {
-            if(temporalRis) {
+            if(temporalRis && !(changePreviousLight && previousLightScale==0)) {
                 Params previous=cmd;
                 for(unsigned i=0;i<3;++i) previous.eye[i]+=cmd.right[i]*risCameraShift;
                 previous.control[0]^=0x9e3779b9u;

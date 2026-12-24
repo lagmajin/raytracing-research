@@ -138,7 +138,7 @@ build-agility/rt_dxr.exe scenes/cornell.rt out/temporal.pfm 1 123 4 --no-stats -
 
 `--previous-light-scale S --previous-light-index I` は前フレームの面光源 I の材質色を S 倍する。同じ材質を共有する光源も変わる。現在フレームは元の強度を使う。前フレームの候補選択には変更後の材質を使い、保存した target と重み和を合流に渡す。正の有限倍率では光源の支持が保存される。S=0 では支持が変わるため、全履歴を棄却して局所 RIS へ戻す。光源の位置・面積・形状は固定。変形、光源の追加削除、複数フレーム蓄積は未対応。
 
-RTX 4070 Ti、36灯、64²、深度4、M=8、カメラ移動0.18、光源指数6、24 seed。独立2048 spp参照2枚。GPU時間は履歴生成と合流込み、常駐7回の中央値。
+RTX 4070 Ti、36灯、64²、深度4、M=8、カメラ移動0.18、光源指数6、24 seed。独立2048 spp参照2枚。GPU時間は履歴生成と合流込み、常駐7回の中央値。下表は早期棄却を追加する前の測定。
 
 | 方式 / 前光源倍率 | MSE | GPU ms | 履歴採用平均 |
 |---|---:|---:|---:|
@@ -148,7 +148,7 @@ RTX 4070 Ti、36灯、64²、深度4、M=8、カメラ移動0.18、光源指数6
 | 10 | 0.890914 | 0.060416 | 2896.6 |
 | 0 | 0.892698 | 0.056320 | 0 |
 
-倍率0は履歴を画面外にした同一シェーダーと画像全バイト一致。倍率1は従来の静的経路と一致した。有限 seed のバイアス二乗推定は負にもなり、不偏性の証明には使えない。この場面では履歴生成費を回収できなかった。倍率0でも履歴生成を実行しており、棄却時の費用削減は今後の課題。
+倍率0は履歴を画面外にした同一シェーダーと画像全バイト一致。倍率1は従来の静的経路と一致した。有限 seed のバイアス二乗推定は負にもなり、不偏性の証明には使えない。この場面では履歴生成費を回収できなかった。
 
 ```powershell
 build-agility/rt_dxr.exe scenes/many_lights.rt out/dynamic.pfm 1 123 4 --no-stats --static-no-stats --temporal-ris 8 0.18 --previous-light-scale 0.1 --previous-light-index 6
@@ -156,6 +156,16 @@ build-agility/rt_dxr.exe scenes/many_lights.rt out/dynamic.pfm 1 123 4 --no-stat
 ```
 
 [生データ](measurements/restir-dynamic-lights.json)
+
+### 支持が変わる場合の早期棄却
+
+倍率0では履歴が全て棄却されるため、現在は履歴生成 dispatch と前フレーム材質の転送を省く。合流側の棄却カウントは維持する。親コミット `65d5dd4` の実行ファイルと比較し、36灯、12 seed、常駐15回で画像は全バイト一致した。GPU 中央値は0.055296→0.043008 ms（22.2%短縮）、同期込みは0.19165→0.1664 ms（13.2%短縮）。履歴が有効な場合の処理は変更していない。
+
+```powershell
+.venv/Scripts/python.exe tools/bench_ris_rejection.py --baseline <parent-build>/rt_dxr.exe --seeds 12 --resident 15 --output docs/measurements/restir-early-rejection.json
+```
+
+[比較生データ](measurements/restir-early-rejection.json)
 
 ## 二フレームの時間再利用
 

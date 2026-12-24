@@ -1,0 +1,186 @@
+{
+  "scene": "scenes/many_lights.rt",
+  "seeds": 12,
+  "resident": 15,
+  "identical_images": true,
+  "summary": {
+    "baseline": {
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.19165
+    },
+    "optimized": {
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1664
+    }
+  },
+  "rows": [
+    {
+      "seed": 701,
+      "mode": "baseline",
+      "gpu_ms": 0.226304,
+      "wall_ms": 0.3562,
+      "accepted": 0
+    },
+    {
+      "seed": 701,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1665,
+      "accepted": 0
+    },
+    {
+      "seed": 702,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1482,
+      "accepted": 0
+    },
+    {
+      "seed": 702,
+      "mode": "baseline",
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.2432,
+      "accepted": 0
+    },
+    {
+      "seed": 703,
+      "mode": "baseline",
+      "gpu_ms": 0.05632,
+      "wall_ms": 0.1984,
+      "accepted": 0
+    },
+    {
+      "seed": 703,
+      "mode": "optimized",
+      "gpu_ms": 0.044032,
+      "wall_ms": 0.1577,
+      "accepted": 0
+    },
+    {
+      "seed": 704,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1708,
+      "accepted": 0
+    },
+    {
+      "seed": 704,
+      "mode": "baseline",
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.1862,
+      "accepted": 0
+    },
+    {
+      "seed": 705,
+      "mode": "baseline",
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.181,
+      "accepted": 0
+    },
+    {
+      "seed": 705,
+      "mode": "optimized",
+      "gpu_ms": 0.044032,
+      "wall_ms": 0.2167,
+      "accepted": 0
+    },
+    {
+      "seed": 706,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1681,
+      "accepted": 0
+    },
+    {
+      "seed": 706,
+      "mode": "baseline",
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.1931,
+      "accepted": 0
+    },
+    {
+      "seed": 707,
+      "mode": "baseline",
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.1924,
+      "accepted": 0
+    },
+    {
+      "seed": 707,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1735,
+      "accepted": 0
+    },
+    {
+      "seed": 708,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1731,
+      "accepted": 0
+    },
+    {
+      "seed": 708,
+      "mode": "baseline",
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.1716,
+      "accepted": 0
+    },
+    {
+      "seed": 709,
+      "mode": "baseline",
+      "gpu_ms": 0.054272,
+      "wall_ms": 0.1998,
+      "accepted": 0
+    },
+    {
+      "seed": 709,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1588,
+      "accepted": 0
+    },
+    {
+      "seed": 710,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.161,
+      "accepted": 0
+    },
+    {
+      "seed": 710,
+      "mode": "baseline",
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.1905,
+      "accepted": 0
+    },
+    {
+      "seed": 711,
+      "mode": "baseline",
+      "gpu_ms": 0.05632,
+      "wall_ms": 0.1909,
+      "accepted": 0
+    },
+    {
+      "seed": 711,
+      "mode": "optimized",
+      "gpu_ms": 0.044032,
+      "wall_ms": 0.1645,
+      "accepted": 0
+    },
+    {
+      "seed": 712,
+      "mode": "optimized",
+      "gpu_ms": 0.043008,
+      "wall_ms": 0.1663,
+      "accepted": 0
+    },
+    {
+      "seed": 712,
+      "mode": "baseline",
+      "gpu_ms": 0.055296,
+      "wall_ms": 0.1853,
+      "accepted": 0
+    }
+  ]
+}
