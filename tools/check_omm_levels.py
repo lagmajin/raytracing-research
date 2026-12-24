@@ -10,13 +10,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", default="build-agility/rt_omm_probe.exe")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--tiles", type=int, choices=range(1, 17), default=1)
     args = parser.parse_args()
     rows = []
     with tempfile.TemporaryDirectory(prefix="omm-levels-") as temp:
         def render(mode, level):
             path = Path(temp) / "hits.bin"
             output = subprocess.check_output([args.exe, mode, "--level", str(level),
-                "--dense", "--dump", str(path)], text=True)
+                "--tiles", str(args.tiles), *([] if args.tiles > 4 else ["--dense"]),
+                "--dump", str(path)], text=True)
             fields = dict(item.split("=", 1) for item in output.strip().split())
             return path.read_bytes(), fields
         reference, _ = render("--texture-no-omm", 1)

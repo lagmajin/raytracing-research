@@ -2,7 +2,7 @@ RaytracingAccelerationStructure Scene : register(t0);
 RWStructuredBuffer<uint> Results : register(u0);
 Texture2D<float> Alpha : register(t1);
 SamplerState LinearClamp : register(s0);
-cbuffer ProbeMode : register(b0) { uint Affine; uint Dense; };
+cbuffer ProbeMode : register(b0) { uint Affine; uint Dense; uint Tiles; };
 
 [numthreads(8, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -20,6 +20,8 @@ void main(uint3 id : SV_DispatchThreadID)
         float2 bary=(float2(probe%side,probe/side)+float2(.37,.61))/side;
         if(bary.x+bary.y>1) bary=1-bary;
         rayXY=float2(-1+2*bary.x+bary.y,-1+2*bary.y);
+        uint tile=(id.x/(side*side))%(Tiles*Tiles);
+        rayXY+=3*float2(tile%Tiles,tile/Tiles);
     } else rayXY=points[id.x];
     ray.Origin = float3(rayXY, -1.0);
     ray.Direction = float3(0.0, 0.0, 1.0);

@@ -37,7 +37,7 @@ RTX 4070 Ti で `states=4 packed=154 rays=8 hits=2 candidates=6 cpu_mask=indepen
 
 `--texture` は R32_FLOAT の実テクスチャを mip 0、線形補間、clamp で読む。UV は重心座標の (w1,w2)。各セルを覆う UV 矩形を取り、端点と texel center の折れ点で補間値を評価する。各区画の双線形関数は矩形の隅で極値を取るため、矩形全体の範囲は三角形内部も覆う。閾値0.35から5e-3の余裕を取り、判定できないセルを unknown に残す。余裕はこの検証用で、任意の機器での補間精度保証は未確認。
 
-同じ256本の内部レイについて CPU の補間判定と GPU の結果を照合した。通常の非 OMM ジオメトリでは候補256回、全セル unknown の OMM でも256回、ベイク後は128回。いずれもヒット186本で全結果一致。候補通知は128回減った。BLAS事前見積りは非 OMM が2560 bytes、OMM が3328 bytes、OMM 配列は640 bytes。走査時間の比較は未実施。
+同じ256本の内部レイについて CPU の補間判定と GPU の結果を照合した。通常の非 OMM ジオメトリでは候補256回、全セル unknown の OMM でも256回、ベイク後は128回。いずれもヒット186本で全結果一致。候補通知は128回減った。BLAS事前見積りは非 OMM が2560 bytes、OMM が3328 bytes、OMM 配列は640 bytes。この256本の試験では走査時間を比較していない。後述の GPU 計測を参照。
 
 ~~~powershell
 build-agility/rt_omm_probe.exe --texture-no-omm
@@ -90,6 +90,27 @@ RTX 4070 Ti、65536レイ/dispatch、64反復、各レベル7試行。GPU時間�
 ~~~
 
 [検証結果](measurements/omm-level-validation.json)・[level 0](measurements/omm-level-0.json)・[level 1](measurements/omm-level-1.json)・[level 2](measurements/omm-level-2.json)・[level 3](measurements/omm-level-3.json)・[level 4](measurements/omm-level-4.json)・[level 5](measurements/omm-level-5.json)
+
+## 複数三角形での OMM 共有
+
+`--tiles 16` は 16×16 に配置した256三角形を一つの BLAS に格納する。全三角形は同じ UV 対応とアルファ画像を使い、32 bit の OMM index で同じ配列エントリを参照する。レイは各三角形内の同じ256位置を照会する。level 0〜5 の各 GPU ヒットマスクは非 OMM の65,536レイと一致した。
+
+RTX 4070 Ti、65536レイ/dispatch、64反復、9試行の中央値。
+
+| level | 非 OMM ms | OMM ms | 非 OMM 構築 ms | OMM+BLAS 構築 ms | 回収dispatch試算 |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.010128 | 0.008976 | 0.101120 | 0.108224 | 7 |
+| 3 | 0.010128 | 0.008384 | 0.099072 | 0.112176 | 8 |
+| 5 | 0.010128 | 0.007936 | 0.101376 | 0.114528 | 6 |
+
+同一の小画像と共有マップを繰り返す高キャッシュ再利用条件。実シーンの遮蔽、異なる UV・材質・ミップ、AnyHit シェーダーの実費、CPU ベイクと転送は含まない。回収回数は GPU 構築差と走査差からの試算。
+
+~~~powershell
+.venv/Scripts/python.exe tools/check_omm_levels.py --tiles 16 --output docs/measurements/omm-tiles-validation.json
+.venv/Scripts/python.exe tools/bench_omm.py --tiles 16 --level 5 --trials 9 --output docs/measurements/omm-tiles-5.json
+~~~
+
+[GPU マスク検証](measurements/omm-tiles-validation.json)・[level 1](measurements/omm-tiles-1.json)・[level 3](measurements/omm-tiles-3.json)・[level 5](measurements/omm-tiles-5.json)
 
 ## 範囲と次の検証
 

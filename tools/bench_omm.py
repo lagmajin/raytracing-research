@@ -13,6 +13,7 @@ def main():
     parser.add_argument("--exe", default="build-agility/rt_omm_probe.exe")
     parser.add_argument("--trials", type=int, default=11)
     parser.add_argument("--level", type=int, choices=range(6), default=1)
+    parser.add_argument("--tiles", type=int, choices=range(1, 17), default=1)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.trials < 3:
@@ -26,7 +27,8 @@ def main():
         order = modes.copy()
         rng.shuffle(order)
         for mode in order:
-            output = subprocess.check_output([args.exe, "--" + mode, "--level", str(args.level), "--bench"], text=True)
+            output = subprocess.check_output([args.exe, "--" + mode, "--level", str(args.level),
+                "--tiles", str(args.tiles), "--bench"], text=True)
             fields = dict(item.split("=", 1) for item in output.strip().split())
             if fields.get("verify") != "ok":
                 raise RuntimeError(output)
@@ -45,7 +47,7 @@ def main():
     saved = summary["texture-no-omm"]["median_ms"] - summary["texture"]["median_ms"]
     extra = summary["texture"]["build_median_ms"] - summary["texture-no-omm"]["build_median_ms"]
     crossover = max(0, math.ceil(extra / saved)) if saved > 0 else None
-    args.output.write_text(json.dumps(dict(level=args.level, rays_per_dispatch=65536, repeats=64,
+    args.output.write_text(json.dumps(dict(level=args.level, triangles=args.tiles**2, rays_per_dispatch=65536, repeats=64,
         trials=args.trials, summary=summary, gpu_ms=rows, build_ms=builds, build_components=components,
         estimated_break_even_dispatches=crossover), indent=2) + "\n", encoding="utf-8")
 

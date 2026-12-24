@@ -200,6 +200,7 @@ int main(int argc, char** argv) {
         bool bench=false,dense=false;
         std::string dumpPath;
         unsigned level=1;
+        unsigned tiles=1;
         const bool textureBaseline=mode=="--texture-baseline";
         const bool noOmm=mode=="--texture-no-omm";
         const bool texture=textureBaseline || noOmm || mode=="--texture";
@@ -209,6 +210,11 @@ int main(int argc, char** argv) {
             if(option=="--bench" && texture) bench=true;
             else if(option=="--dense" && texture) dense=true;
             else if(option=="--dump" && texture && i+1<argc) dumpPath=argv[++i];
+            else if(option=="--tiles" && texture && i+1<argc) {
+                int n=std::stoi(argv[++i]);
+                if(n<1 || n>16) throw std::runtime_error("Tiles must be 1..16");
+                tiles=unsigned(n);
+            }
             else if(option=="--level" && texture && i+1<argc) {
                 int n=std::stoi(argv[++i]);
                 if(n<0 || n>5) throw std::runtime_error("Level must be 0..5");
@@ -216,7 +222,9 @@ int main(int argc, char** argv) {
             } else throw std::runtime_error("Invalid OMM probe option");
         }
         if(argc>1 && !affine && !texture)
-            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm] [--level 0..5] [--dense] [--bench]");
+            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm] [--level 0..5] [--tiles 1..16] [--dense] [--bench]");
+        if(dense && tiles>4) throw std::runtime_error("Dense mode supports up to 4x4 tiles");
+        if(dense && bench) throw std::runtime_error("Dense validation and benchmarking are separate");
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
         ComPtr<ID3D12Device5> device;
@@ -275,7 +283,7 @@ int main(int argc, char** argv) {
         parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
         parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         parameters[2].Constants.ShaderRegister = 0;
-        parameters[2].Constants.Num32BitValues = 2;
+        parameters[2].Constants.Num32BitValues = 3;
         parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
         D3D12_ROOT_SIGNATURE_DESC rootDesc{};
         rootDesc.NumParameters = 3;
@@ -420,20 +428,34 @@ int main(int argc, char** argv) {
             list->ResourceBarrier(1,&transition);
         }
 
-        const std::array<float, 9> vertices = {-1.f,-1.f,0.f, 1.f,-1.f,0.f, 0.f,1.f,0.f};
-        auto vertexBuffer = buffer(device.Get(), sizeof(vertices), D3D12_HEAP_TYPE_UPLOAD,
+        std::vector<float> vertices;
+        const std::array<float,9> baseVertices={-1,-1,0, 1,-1,0, 0,1,0};
+        for(unsigned y=0;y<tiles;++y) for(unsigned x=0;x<tiles;++x)
+            for(unsigned i=0;i<9;++i)
+                vertices.push_back(baseVertices[i]+(i%3==0 ? 3.f*x : i%3==1 ? 3.f*y : 0.f));
+        auto vertexBuffer = buffer(device.Get(), vertices.size()*sizeof(float), D3D12_HEAP_TYPE_UPLOAD,
                                    D3D12_RESOURCE_STATE_GENERIC_READ);
-        upload(vertexBuffer.Get(), vertices.data(), sizeof(vertices));
+        upload(vertexBuffer.Get(), vertices.data(), vertices.size()*sizeof(float));
         D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC triangles{};
         triangles.VertexBuffer.StartAddress = vertexBuffer->GetGPUVirtualAddress();
         triangles.VertexBuffer.StrideInBytes = sizeof(float) * 3;
-        triangles.VertexCount = 3;
+        triangles.VertexCount = 3*tiles*tiles;
         triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
         triangles.IndexFormat = DXGI_FORMAT_UNKNOWN;
         triangles.Transform3x4 = 0;
         D3D12_RAYTRACING_GEOMETRY_OMM_LINKAGE_DESC linkage{};
         linkage.OpacityMicromapIndexFormat = DXGI_FORMAT_UNKNOWN;
         linkage.OpacityMicromapArray = noOmm ? 0 : ommArray->GetGPUVirtualAddress();
+        ComPtr<ID3D12Resource> ommIndices;
+        if(!noOmm && tiles>1) {
+            std::vector<uint32_t> indices(tiles*tiles,0);
+            ommIndices=buffer(device.Get(),indices.size()*sizeof(uint32_t),D3D12_HEAP_TYPE_UPLOAD,
+                              D3D12_RESOURCE_STATE_GENERIC_READ);
+            upload(ommIndices.Get(),indices.data(),indices.size()*sizeof(uint32_t));
+            linkage.OpacityMicromapIndexFormat=DXGI_FORMAT_R32_UINT;
+            linkage.OpacityMicromapIndexBuffer.StartAddress=ommIndices->GetGPUVirtualAddress();
+            linkage.OpacityMicromapIndexBuffer.StrideInBytes=sizeof(uint32_t);
+        }
         D3D12_RAYTRACING_GEOMETRY_DESC geometry{};
         geometry.Type = noOmm ? D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES : D3D12_RAYTRACING_GEOMETRY_TYPE_OMM_TRIANGLES;
         geometry.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
@@ -504,8 +526,9 @@ int main(int argc, char** argv) {
         list->ResourceBarrier(1, &barrier);
 
         const UINT side=dense ? 128u : 16u;
-        const UINT rayCount=texture ? side*side : 8u;
-        const UINT workCount=bench ? 65536u : rayCount;
+        const UINT perTile=texture ? side*side : 8u;
+        const UINT rayCount=perTile*tiles*tiles;
+        const UINT workCount=bench ? std::max(65536u,rayCount) : rayCount;
         auto resultBuffer = buffer(device.Get(), sizeof(uint32_t) * workCount, D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto readback = buffer(device.Get(), sizeof(uint32_t) * workCount, D3D12_HEAP_TYPE_READBACK,
@@ -531,8 +554,8 @@ int main(int argc, char** argv) {
         list->SetDescriptorHeaps(1, heaps);
         list->SetComputeRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
         list->SetComputeRootUnorderedAccessView(1, resultBuffer->GetGPUVirtualAddress());
-        const UINT constants[]={texture ? 2u : affine ? 1u : 0u,dense ? 1u : 0u};
-        list->SetComputeRoot32BitConstants(2,2,constants,0);
+        const UINT constants[]={texture ? 2u : affine ? 1u : 0u,dense ? 1u : 0u,tiles};
+        list->SetComputeRoot32BitConstants(2,3,constants,0);
         ComPtr<ID3D12QueryHeap> timing;
         ComPtr<ID3D12Resource> timestamps;
         if(bench) {
@@ -595,7 +618,8 @@ int main(int argc, char** argv) {
         std::vector<uint32_t> expected(rayCount);
         for (size_t i = 0; i < rayCount; ++i) {
             if (texture) {
-                float w1=(float(i%side)+.37f)/side, w2=(float(i/side)+.61f)/side;
+                size_t probe=i%perTile;
+                float w1=(float(probe%side)+.37f)/side, w2=(float(probe/side)+.61f)/side;
                 if(w1+w2>1) { w1=1-w1; w2=1-w2; }
                 expected[i]=sampleAlpha(w1,w2)>=.35f ? 1u : 0u;
             } else if (affine) {
@@ -613,11 +637,12 @@ int main(int argc, char** argv) {
         unsigned nearCutoff=0;
         for (size_t i = 0; i < rayCount; ++i) {
             if((actual[i]&1u)!=expected[i]) {
-                float u=(float(i%side)+.37f)/side,v=(float(i/side)+.61f)/side;
+                size_t probe=i%perTile;
+                float u=(float(probe%side)+.37f)/side,v=(float(probe/side)+.61f)/side;
                 if(u+v>1) { u=1-u; v=1-v; }
                 // Texture filtering has implementation-dependent precision.
                 // Dense probes also compare against a GPU non-OMM dump.
-                if(texture && dense && std::abs(sampleAlpha(u,v)-.35f)<.006f) ++nearCutoff;
+                if(texture && (dense || tiles>1) && std::abs(sampleAlpha(u,v)-.35f)<.006f) ++nearCutoff;
                 else passed=false;
             }
             candidateCount += actual[i] >> 8;
@@ -628,7 +653,8 @@ int main(int argc, char** argv) {
             unsigned mismatches=0;
             float maxGap=0;
             for(size_t i=0;i<rayCount;++i) if((actual[i]&1u)!=expected[i]) {
-                float u=(float(i%side)+.37f)/side,v=(float(i/side)+.61f)/side;
+                size_t probe=i%perTile;
+                float u=(float(probe%side)+.37f)/side,v=(float(probe/side)+.61f)/side;
                 if(u+v>1) { u=1-u; v=1-v; }
                 if(texture) maxGap=std::max(maxGap,std::abs(sampleAlpha(u,v)-.35f));
                 if(mismatches<12) std::cerr<<"ray="<<i<<" actual="<<actual[i]<<" expected="<<expected[i]<<"\n";
@@ -646,13 +672,14 @@ int main(int argc, char** argv) {
         if (!passed) throw std::runtime_error("OMM ray results differ from expected mask");
         std::cout << "omm_supported=1 array_bytes=" << arraySizes.ResultDataMaxSizeInBytes
                   << " blas_bytes=" << blasSizes.ResultDataMaxSizeInBytes
-                  << " subdivision=" << level << " states=" << ((affine || texture) ? 4 : 2)
+                  << " subdivision=" << level << " tiles=" << tiles << " triangles=" << tiles*tiles
+                  << " states=" << ((affine || texture) ? 4 : 2)
                   << " packed=" << unsigned(packed[0]) << " input_bytes=" << packed.size()
                   << " rays=" << rayCount << " hits="
                   << std::count(std::begin(expected), std::end(expected), 1u)
                   << " candidates=" << candidateCount
                   << " cpu_mask=independent cpu_near_cutoff=" << nearCutoff << " verify=ok";
-        if(bench) std::cout << " bench_rays=65536 repeats=64 gpu_ms=" << gpuMs
+        if(bench) std::cout << " bench_rays="<<workCount<<" repeats=64 gpu_ms=" << gpuMs
                             << " omm_build_ms=" << ommBuildMs << " blas_build_ms=" << blasBuildMs;
         std::cout << "\n";
         return 0;
