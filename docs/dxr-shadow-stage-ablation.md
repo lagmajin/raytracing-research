@@ -44,10 +44,22 @@ Release DXR build 成功。静的 ablation option は `--no-stats --static-no-st
 
 static no-stats と dynamic no-stats の画像は全30 seed/解像度で一致した。shadow ablation / static no-stats のratioは0.720〜0.743で区間も1を下回る。visibilityを全て可視と仮定し、shadow traversalとその周辺制御を外すと、この条件ではdispatchが約26〜28%短い。ただし交差判定命令だけの費用ではなく、分岐・依存関係・occupancyも変わる。遮蔽を無視する画像のstatic版からのRGB RMSE中央値はCornell 0.0570〜0.0579、36灯0.0432〜0.0457であり、これは画質指標ではなく意図した出力差の確認値である。偏ったablationの短縮分を、不偏な実装で回収できるとは限らない。
 
-この端末にはNsight Graphics/Systemsがなく、GPU counterやRT live-state spillは未確認。工程内訳はtimestampと診断用A/Bによる推定に限る。動的/静的shaderの差も大半の条件で約3%以内だが、36灯512²は区間が1を含み、差を判定できなかった。[4070 Tiの全30条件](measurements/dxr4070-shadow-stage-raw.json)と[階層bootstrap集計](measurements/dxr4070-shadow-stage-summary.json)。
+前回のablation時点ではNsight Graphics/Systemsがなく、GPU counterやRT live-state spillは未確認だった。Nsight Systemsを導入した単一captureの追加結果を次節に記録する。動的/静的shaderの差も大半の条件で約3%以内だが、36灯512²は区間が1を含み、差を判定できなかった。[4070 Tiの全30条件](measurements/dxr4070-shadow-stage-raw.json)と[階層bootstrap集計](measurements/dxr4070-shadow-stage-summary.json)。
 
 再現:
 
 ```powershell
 python tools/bench_dxr_shadow_stage_ablation.py --build build --out out/dxr-shadow-stage-4070 --sizes 64 256 512 --spp 32 --repeats 11
+```
+
+## Nsight Systems のDX12 command-list trace
+
+Nsight Systems 2025.6.3.343、RTX 4070 Ti / driver 621.47で、Cornell 64×64・64 spp・depth 8・seed 801・`--resident 11`を一度captureした。profilingを通した単一runなので、前節の非profiling時間表へ混ぜない。
+
+DX12 API traceには`Dispatch` 15 calls、`BuildRaytracingAccelerationStructure` 3 calls、`GetRaytracingAccelerationStructurePrebuildInfo` 3 callsが現れた。CPU API durationの合計はそれぞれ0.0576 ms、0.1390 ms、39.52 ms。これはCPU側API区間でGPU stage timeではない。GPU workloadは非ゼロ14件、中央値2.177 ms、範囲2.175–2.476 msだった。
+
+`dx12_gpu_marker_sum` reportはデータを返さず、PIX GPU markersがないためGPU workloadをAS build・ray tracing dispatch・readbackへ切り分けられない。Nsight SystemsではD3D12 API callとGPU command-list workloadを見られたが、RT shaderのactive threads、cache throughput、live-state spill countersは取れない。これらはNsight Graphics Shader Profilerで別にcaptureする必要がある。再現コマンド:
+
+```powershell
+& 'C:/Program Files/NVIDIA Corporation/Nsight Systems 2025.6.3/target-windows-x64/nsys.exe' profile --trace=dx12 --dx12-gpu-workload=individual --stats=true --output=out/nsys-cornell build/rt_dxr.exe scenes/cornell.rt out/nsys-cornell.pfm 64 801 8 --resident 11
 ```
