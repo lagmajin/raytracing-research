@@ -16,17 +16,24 @@ static V hash8(V x) {
     x=_mm256_mullo_epi32(x,splat(0x846ca68bu));
     return _mm256_xor_si256(x,_mm256_srli_epi32(x,16));
 }
+struct LowLanes {
+    alignas(32) uint32_t x[28][8]{};
+    LowLanes() {
+        for(unsigned d=0;d<28;d++) for(unsigned lane=0;lane<8;lane++) {
+            unsigned gray=lane^(lane>>1);
+            for(unsigned j=0;j<3;j++) if(gray&(1u<<j)) x[d][lane]^=camera2d::directions[d][j];
+        }
+    }
+};
 #endif
-// Caller checks AVX2 and OS support. Samples are in [0,255].
+// Caller checks AVX2 and OS support. first is a multiple of 8 in [0,248].
 void pathSobolPacket8(uint32_t first,unsigned dim,uint32_t key,uint32_t* out) {
 #ifdef RT_SOBOL_X86
-    V s=_mm256_add_epi32(splat(first),_mm256_setr_epi32(0,1,2,3,4,5,6,7));
-    V g=_mm256_xor_si256(s,_mm256_srli_epi32(s,1)), x=_mm256_setzero_si256();
-    for(int j=0;j<8;j++) {
-        V mask=_mm256_sub_epi32(_mm256_setzero_si256(),
-                               _mm256_and_si256(_mm256_srlv_epi32(g,splat(j)),splat(1)));
-        x=_mm256_xor_si256(x,_mm256_and_si256(mask,splat(camera2d::directions[dim][j])));
-    }
+    // Initialize only after the runtime AVX2 check.
+    static const LowLanes low;
+    uint32_t gray=first^(first>>1), base=0;
+    for(unsigned j=2;j<8;j++) if(gray&(1u<<j)) base^=camera2d::directions[dim][j];
+    V x=_mm256_xor_si256(_mm256_load_si256(reinterpret_cast<const V*>(low.x[dim])),splat(base));
     uint32_t salt=camera2d::cameraHash(key^camera2d::cameraHash(dim+73u));
     V prefix=splat(1), y=_mm256_setzero_si256();
     for(int j=0;j<8;j++) {

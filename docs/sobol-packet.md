@@ -46,3 +46,28 @@ AVX2 の全256標本生成 2.156 ms より全木は遅かった。
 cl /nologo /O2 /std:c++17 /EHsc /Iinclude tools/sobol_tree_probe.cpp /Fo:out/sobol_tree_probe.obj /Fe:out/sobol_tree_probe.exe
 ./out/sobol_tree_probe.exe
 ~~~
+
+## 8 標本境界での Gray code の分解
+
+first が 8 の倍数なら Gray(first + lane) = Gray(first) XOR Gray(lane)。
+下位 3 ビットの方向数の XOR を 28 × 8 の表に前計算し、上位の寄与を
+全レーンに XOR する。実装は AVX2 対応確認後に表を遅延初期化する。
+スクランブルは従来と同じ。全出力をスカラー版と照合して一致した。
+
+Windows x64、MSVC /O2 /arch:AVX2、1024 画素 × 28 次元、7 回交替。
+時間は各方式の中央値 ms。外部負荷を固定していないため短い試行は変動する。
+
+|標本数|scalar|従来 AVX2|表のみ|実装|
+|---:|---:|---:|---:|---:|
+|8|1.688|.568|.565|.594|
+|32|10.012|2.665|2.063|2.249|
+|64|18.450|6.099|5.399|4.910|
+|256|73.753|21.349|18.492|20.150|
+
+実装の効果は標本数と実行負荷に依存する。これは生成カーネルの測定であり、
+画像全体の高速化率は未測定。[全試行](measurements/sobol-tuned.json)。
+
+~~~powershell
+cl /nologo /O2 /arch:AVX2 /std:c++17 /EHsc /Iinclude tools/sobol_packet_tuned_probe.cpp src/sobol_packet.cpp /Fo:out/ /Fe:out/sobol_packet_tuned_probe.exe
+./out/sobol_packet_tuned_probe.exe
+~~~
