@@ -148,3 +148,37 @@ Cornell 0.932〜0.987、36灯 0.891〜1.004、GGX 1.000〜1.006。
 参照を使った事後最適化であり、未知の場面に対する保証はない。
 固定混合を既定設定には採用しない。
 [測定](measurements/oidn-color/)、再現: `./.venv/Scripts/python.exe tools/bench_oidn_blend.py`。
+## Integrated emission AOV の end-to-end 比較
+
+`tools/bench_oidn_integrated.py` は独立再トレースと統合 AOV の双方で、
+描画、発光取得、残差ファイル入出力、CPU OIDN、発光の加算までを計測する。
+各組で実行順を交互にし、同じ seed の beauty、発光、最終画像を比較した。
+すべての最大絶対差は 0 だった。
+
+Windows x64 Release、128×128、深度6、camera/path Sobol、power light sampling、
+SAH/AVX2/compact8/near-auto、描画1 worker、OIDN 2.5.1 CPU 14 threads、
+色のみ HDR。各条件3 seed（1701、1719、1733）。
+OIDN probe は初回と常駐1回の計2回実行するため、プロセス時間には両方を含む。
+ガイド生成は使用しない。CPU を他のベンチと共有したため、時間は参考値とする。
+描画プロセスの開始と終了、ファイル書き出しも含む総時間の中央値を示す。
+
+|場面|spp|再トレース ms|統合 ms|対応比中央値|
+|---|---:|---:|---:|---:|
+|Cornell|16|665.9|584.9|1.163|
+|Cornell|64|2459.7|2201.9|1.117|
+|36灯|16|567.4|432.9|1.393|
+|36灯|64|2254.4|1632.6|1.419|
+|GGX|16|768.2|651.2|1.275|
+|GGX|64|2055.9|1905.0|1.079|
+
+対応比は各 seed の再トレース総時間を統合総時間で割った値の中央値。
+測定条件下では再トレースを省いた統合版の中央値が短かった。
+個々の試行には逆転もあり、CPU 競合のない環境での再測定が必要。
+[生データ](measurements/oidn-color/integrated-aov.json) に区間別時間を含む。
+
+```powershell
+./.venv/Scripts/python.exe tools/bench_oidn_integrated.py
+```
+
+実行ファイルや OIDN の配置が異なる場合は `--renderer`、`--emission`、
+`--probe`、`--oidn-bin` を指定する。
