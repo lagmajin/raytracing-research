@@ -114,6 +114,26 @@ build-agility/rt_dxr.exe scenes/cornell.rt out/spatial.pfm 1 123 4 --no-stats --
 
 [Cornell 生データ](measurements/restir-spatial-cornell.json)・[36灯生データ](measurements/restir-spatial-many.json)。
 
+## DXR の二フレーム時間合流
+
+`--temporal-ris M shift` は静的なシーンと光源、1 spp の一次拡散面を対象とする。前カメラを右方向へ shift 移し、独立 seed で一次面の代表だけを生成する。履歴生成では影レイと後続経路を省く。履歴と現フレームは別の UAV に直接書き込み、コピーは行わない。現在点を前カメラへ投影して最近傍画素を読み、材質、法線内積 > 0.9、位置距離 < 0.5 を検査する。primitive の一致は未検査。合流は現在点で target と可視性を再評価する。履歴は毎回独立に生成し、再帰的には蓄積しない。
+
+RTX 4070 Ti、64×64、深度4、M=8、shift=0.18、24 seed。GPU時間は履歴生成、現フレーム、合流を含む常駐7回の中央値。MSEは独立2048 spp参照2枚との誤差積。
+
+| シーン | 局所RIS GPU ms / MSE | 時間合流 GPU ms / MSE | 合流 ms |
+|---|---:|---:|---:|
+| Cornell | 0.033792 / 0.323913 | 0.057344 / 0.323790 | 0.005120 |
+| 36灯 | 0.036864 / 0.892122 | 0.060416 / 0.886627 | 0.006144 |
+
+履歴採用数は平均で Cornell 3601、36灯2897。現在用と履歴用に各393,216 bytesを確保する。画質差は小さく、履歴生成費が増える。動的物体、光源変更、粗面、複数フレームの累積、等時間優位は未検証。全履歴を画面外へ移す試験では局所RISとの差は最大約6e-8だった。
+
+```powershell
+build-agility/rt_dxr.exe scenes/cornell.rt out/temporal.pfm 1 123 4 --no-stats --static-no-stats --temporal-ris 8 0.18
+.venv/Scripts/python.exe tools/bench_spatial_ris_gpu.py --scene scenes/cornell.rt --seeds 24 --temporal-shift 0.18
+```
+
+[Cornell 生データ](measurements/restir-temporal-cornell.json)・[36灯生データ](measurements/restir-temporal-many.json)。
+
 ## 二フレームの時間再利用
 
 `--temporal [camera_shift]` は前カメラを右方向へ指定距離だけ移し、8×8の履歴点を生成する。現在の受光点を前カメラへ投影し、画面内、再投影位置での交差位置と primitive の一致、近傍履歴点の primitive 一致・法線内積 > 0.9・位置距離 < 0.6 を検査する。再投影位置の検査には追加の交差レイを使う。履歴代表を現在点で再評価し、空間合流と同じ支持領域の正規化を適用する。可視性は現在点から再追跡する。履歴不一致では局所RISへ戻す。

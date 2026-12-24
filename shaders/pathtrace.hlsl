@@ -22,6 +22,7 @@ struct SpatialRecord {
     float4 direct;
 };
 RWStructuredBuffer<SpatialRecord> spatialRecords : register(u2);
+RWStructuredBuffer<SpatialRecord> historyRecords : register(u3);
 #endif
 cbuffer Params : register(b0) {
     float4 eye;
@@ -301,6 +302,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
         Material m=materials[h.material];
+#ifdef RT_RIS_SPATIAL
+        // History needs only the first diffuse reservoir.
+        if(temporal.y==1 && depth==1 && m.kind!=0) return 0;
+#endif
         if(m.kind==3) {
             if(dot(h.n,-d)>0) {
                 float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
@@ -408,6 +413,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 spatialRecords[pixelIndex].samplePoint=float4(lp,0);
                 spatialRecords[pixelIndex].ids.x=qi;
             }
+            if(depth==1 && temporal.y==1) return 0;
 #endif
 #endif
             float d2=dot(v,v);
@@ -923,16 +929,7 @@ bool compatible(SpatialRecord a,SpatialRecord b) {
         dot(a.normalTarget.xyz,b.normalTarget.xyz)>.9 &&
         length(a.pointValid.xyz-b.pointValid.xyz)<.5;
 }
-[numthreads(8,8,1)]
-void spatialMain(uint3 id:SV_DispatchThreadID) {
-    if(id.x>=dimensions.x || id.y>=dimensions.y) return;
-    uint pixel=id.y*dimensions.x+id.x;
-    SpatialRecord local=spatialRecords[pixel];
-    if(!local.pointValid.w) return;
-    SpatialRecord other=(SpatialRecord)0;
-    if(id.x+1<dimensions.x) other=spatialRecords[pixel+1];
-    if(!compatible(local,other) && id.x>0) other=spatialRecords[pixel-1];
-    if(!compatible(local,other)) return;
+void mergeSpatial(uint pixel,SpatialRecord local,SpatialRecord other,uint salt) {
     float otherTarget=0, incoming=0;
     float3 otherAtLocal=0;
     if(other.normalTarget.w>0) {
@@ -941,7 +938,7 @@ void spatialMain(uint3 id:SV_DispatchThreadID) {
     }
     float total=local.albedoSum.w+incoming;
     if(total<=0 || !isfinite(total)) return;
-    uint rng=hash(pixel^hash(control.x^0xbb67ae85u));
+    uint rng=hash(pixel^hash(control.x^salt));
     bool takeOther=incoming>0 && (local.albedoSum.w<=0 || random(rng)*total<incoming);
     uint qi=takeOther ? other.ids.x : local.ids.x;
     float3 lp=takeOther ? other.samplePoint.xyz : local.samplePoint.xyz;
@@ -964,5 +961,43 @@ void spatialMain(uint3 id:SV_DispatchThreadID) {
     }
     float4 old=outputImage[pixel];
     outputImage[pixel]=float4(old.xyz-local.direct.xyz+replacement,old.w);
+}
+[numthreads(8,8,1)]
+void spatialMain(uint3 id:SV_DispatchThreadID) {
+    if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+    uint pixel=id.y*dimensions.x+id.x;
+    SpatialRecord local=spatialRecords[pixel];
+    if(!local.pointValid.w) return;
+    SpatialRecord other=(SpatialRecord)0;
+    if(id.x+1<dimensions.x) other=spatialRecords[pixel+1];
+    if(!compatible(local,other) && id.x>0) other=spatialRecords[pixel-1];
+    if(compatible(local,other)) mergeSpatial(pixel,local,other,0xbb67ae85u);
+}
+[numthreads(8,8,1)]
+void temporalMain(uint3 id:SV_DispatchThreadID) {
+    if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+    uint pixel=id.y*dimensions.x+id.x;
+    SpatialRecord local=spatialRecords[pixel];
+    if(!local.pointValid.w) return;
+    float3 previousEye=eye.xyz+right.xyz*intensity.x;
+    float3 v=local.pointValid.xyz-previousEye;
+    float z=dot(v,forward.xyz);
+    float2 uv=0;
+    if(z>0) {
+        uv.x=.5*(dot(v,right.xyz)/(z*lens.x)+1);
+        uv.y=.5*(1-dot(v,up.xyz)/(z*lens.x)*lens.y);
+    }
+    bool valid=z>0 && all(uv>=0) && all(uv<1);
+    SpatialRecord old=(SpatialRecord)0;
+    if(valid) {
+        uint2 xy=min(uint2(uv*float2(dimensions.xy)),dimensions.xy-1);
+        old=historyRecords[xy.y*dimensions.x+xy.x];
+        valid=compatible(local,old);
+    }
+    // Count accepted and rejected diffuse receivers for diagnostics.
+    if(valid) {
+        InterlockedAdd(counters[0],1);
+        mergeSpatial(pixel,local,old,0x3c6ef372u);
+    } else InterlockedAdd(counters[1],1);
 }
 #endif

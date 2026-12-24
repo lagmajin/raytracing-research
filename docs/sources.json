@@ -1,5 +1,5 @@
 {
-  "reviewed_utc": "2026-12-23",
+  "reviewed_utc": "2026-12-24",
   "repositories": [
     {
       "name": "lagmajin/provable-skips",
@@ -23,7 +23,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "585143744a7988a41392da7a5dbe02acb3d81b36",
+      "commit": "8e6ccc17c6c1631db052c7023e3c8a551adbc3ca",
       "topics": [
         "experiments/montecarlo/10-mis-budget-allocation/note.md",
         "experiments/rendering/42-ggx-emitter-cap-variance/note.md",
@@ -75,7 +75,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "9a92037c1128aab0200674ec8841335a88c63b13",
+      "commit": "b89c6047278ddc11ebab10cf6fdb26668f7b19e0",
       "topics": [
         "experiments/153-window-efficiency-harness/README.md",
         "experiments/154-total-cost-h40k/README.md",
@@ -97,7 +97,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "918e6f2e0e203e357dcc4f34067b20c32f8c868d",
+      "commit": "3abd7679e8e57fca8a6bb94c214b63cad68e6da5",
       "topics": [
         "experiments/antithetic_box.jl",
         "experiments/path_tracer_mlmc.jl",
