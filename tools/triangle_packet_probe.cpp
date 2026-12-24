@@ -71,6 +71,9 @@ int main(int argc,char** argv) {
         std::chrono::steady_clock::now()-faceStart).count();
     auto packStart=std::chrono::steady_clock::now();
     std::vector<Packet> packets=pack(faces,scene.primitives);
+    if(!packets.empty() && reinterpret_cast<uintptr_t>(packets.data())%alignof(Packet)!=0) {
+        std::fprintf(stderr,"packet allocation alignment mismatch\n"); return 7;
+    }
     double packMs=std::chrono::duration<double,std::milli>(
         std::chrono::steady_clock::now()-packStart).count();
     std::vector<Ray> rays;
@@ -135,10 +138,10 @@ int main(int argc,char** argv) {
         if(!same(a,b)) return 6;
     }
     using Clock=std::chrono::steady_clock;
-    std::printf("{\"triangles\":%zu,\"rays\":%zu,\"correct\":true,\"recipdet_cases\":%zu,\"recipdet_exact\":%zu,\"recipdet_id_mismatches\":%zu,\"recipdet_max_t_abs\":%.17g,\"tail_triangles\":%zu,\"edge_cases\":%zu,\"scalar_face_bytes\":%zu,\"packet_bytes\":%zu,\"face_build_ms\":%.6f,\"pack_ms\":%.6f,\"checksum\":%llu,\"rounds\":[",
+    std::printf("{\"triangles\":%zu,\"rays\":%zu,\"correct\":true,\"recipdet_cases\":%zu,\"recipdet_exact\":%zu,\"recipdet_id_mismatches\":%zu,\"recipdet_max_t_abs\":%.17g,\"tail_triangles\":%zu,\"edge_cases\":%zu,\"scalar_face_bytes\":%zu,\"packet_bytes\":%zu,\"packet_alignment\":%zu,\"face_build_ms\":%.6f,\"pack_ms\":%.6f,\"checksum\":%llu,\"rounds\":[",
         faces.size(),rays.size(),fastCases,fastExact,fastIdMismatch,fastMaxTAbs,
         faces.empty()?0:faces.size()-1,std::min<size_t>(faces.size(),16)*8,
-        faces.size()*sizeof(FaceData),packets.size()*sizeof(Packet),
+        faces.size()*sizeof(FaceData),packets.size()*sizeof(Packet),alignof(Packet),
         faceBuildMs,
         packMs,
         (unsigned long long)checksum);

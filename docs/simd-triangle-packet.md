@@ -8,6 +8,10 @@ Issue #22 の次候補として、1 本のレイが 4 三角形を同時に判�
 
 512 面・2048 面のそれぞれで、一次レイと固定二次方向を合わせた 12,288 本すべてに一致した。最後の面を除いた 511 / 2047 面でも同じレイ列で一致し、4 lane 端数処理を通した。最初の 16 面について頂点、辺、内部、面に平行なレイ 128 件も一致した。ランタイム AVX2 判定を通ってからだけ kernel を呼ぶ。未対応環境では測定をスキップする。
 
+## AVX2 load の alignment
+
+packet配列は`_mm256_load_pd`で読むため、各4-double配列の先頭を32-byte境界に置く必要がある。`Packet`を`alignas(32)`にし、alignmentとsizeが32-byte倍数であることを`static_assert`で固定した。probeでも`std::vector<Packet>::data()`を実行時検査する。MSVC Releaseのfocused runで報告値は32、`sizeof(Packet)`は512 B/4面のままで、24,704交差が基準と完全一致した。BVH mixed probeでも全4 fallback閾値・24,576 rayの一致を確認。既存の容量と演算順は変えず、alignment保証の性能効果は別途主張しない。
+
 ## 測定
 
 Windows x64、Core i7-13700KF、MSVC 19.51、Release。固定した 64×64 の 2 spp カメラレイと、4,096 本の一様な拡散方向風レイを使用した。全三角形を各レイで走査し、BVH 構築、候補生成、色計算は含めない。30 processの各々で方式順を7回シャッフルし、全210回の内部走査時間の中央値を記録した。
