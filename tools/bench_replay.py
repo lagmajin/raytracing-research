@@ -19,14 +19,17 @@ def measure():
                 control,c=draw("rt_render")
                 assert frame==control and m["shapes"]==c["primitive_tests"]
                 assert m["queries"]==sum(c[k] for k in ("primary_rays","bounce_rays","shadow_rays"))
+                assert m["trace_samples"]==c["primary_rays"]
                 rows.append(dict(scene=name,seed=seed,mode=mode,control=c["render_ms"],
-                    queries=m["queries"],shapes=m["shapes"],samples=m["replay_ms"]))
+                    queries=m["queries"],shapes=m["shapes"],trace_samples=m["trace_samples"],
+                    samples=m["replay_ms"]))
     (root/"cpu.json").write_text(json.dumps(rows,indent=1)+"\n")
     for name in scenes():
         for mode in ("scalar","avx"):
             runs=[r for r in rows if r["scene"]==name and r["mode"]==mode]
-            a,b,c=[np.median([v for r in runs for p,v in r["samples"] if p==i]) for i in (1,2,3)]
-            print(name,mode,np.round([a,b,c,(a-b)/a,(b-c)/a,c/a,a/((a+b)/2),a/b,
+            a,b,c,d=[np.median([v for r in runs for p,v in r["samples"] if p==i]) for i in (1,2,3,4)]
+            print(name,mode,np.round([a,b,c,d,(a-b)/a,(b-c)/a,(c-d)/a,d/a,
+                  a/((a+b)/2),a/b,
                   np.median([r["control"] for r in runs])],3))
 
 if __name__=="__main__":

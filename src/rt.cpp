@@ -1124,6 +1124,9 @@ bool ShadowHistory::lookup(const Ray& r,const Entry& old) const {
 }
 
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng) {
+#ifdef RT_REPLAY
+    if(pass==SkipTrace) return traces.read();
+#endif
     if(opt.shadowRoulette>0 && !shadowRng)
         throw std::invalid_argument("shadow roulette requires a separate random stream");
     if(opt.probe) *opt.probe=DirectionProbe{};
@@ -1366,6 +1369,9 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(!survive(depth,h.p)) break;
         ray={offset(h.p,h.n,wi),wi}; ++stats.bounce;
     }
+#ifdef RT_REPLAY
+    if(pass==Capture) traces.record(result);
+#endif
     return result;
 }
 void writePfm(const std::string& path,int width,int height,const std::vector<Vec>& pixels) {

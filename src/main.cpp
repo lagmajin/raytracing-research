@@ -485,13 +485,14 @@ int main(int argc,char** argv) {
         draw();
         const auto reference=pixels;
         for(int trial=0;trial<10;trial++) {
-            for(int k=0;k<3;k++) {
-                pass=Pass(1+(trial+(trial%2 ? 2*k : k))%3);
+            for(int k=0;k<4;k++) {
+                pass=Pass(1+(trial+(trial%2 ? 3*k : k))%4);
                 auto start=clock::now();
                 draw();
                 auto elapsed=ms(start,clock::now());
                 if(pass==SkipShape) shapes.finish();
                 if(pass==SkipQuery) queries.finish();
+                if(pass==SkipTrace) traces.finish();
                 verify(reference);
                 if(trial) timings<<",["<<int(pass)<<","<<elapsed<<"]";
             }
@@ -563,6 +564,7 @@ int main(int argc,char** argv) {
 #ifdef RT_REPLAY
             <<", \"replay_ms\": ["<<timings.str().substr(1)<<"]"
             <<", \"queries\": "<<queries.flags.size()<<", \"shapes\": "<<shapes.flags.size()
+            <<", \"trace_samples\": "<<traces.values.size()
 #else
 #ifdef RT_WITH_EMBREE
             <<", \"embree_mode\": \""<<backend<<"\", \"embree_robust\": "<<robust
