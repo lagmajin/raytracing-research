@@ -12,8 +12,11 @@ double ms(Clock::time_point t) {
 }
 // Synthetic depth buffer in whole cells. Zero denotes an empty segment.
 int endCell(int x,int y,int cap) {
+    if(cap==33) return 1+(x*17+y*13)%32;
     return cap==32 ? 32 : (x*17+y*13)%(cap+1);
 }
+// cap 33 selects an interior endpoint in each of the 32 cells.
+double fraction(int x,int y) { return (1+(x+3*y)%7)/8.; }
 template<class F> double columns(F read, std::vector<double>& out,int cap) {
     auto t=Clock::now();
     for(int y=0;y<32;++y) for(int x=0;x<32;++x) {
@@ -22,7 +25,13 @@ template<class F> double columns(F read, std::vector<double>& out,int cap) {
         for(int z=0;stop && z<=stop;++z) {
             double rho=0;
             for(int j=0;j<4;++j) rho+=read(x+(j&1),y+(j>>1),z);
-            sum+=rho*((z==0||z==stop)?.125:.25);
+            double weight=(z==0||z==stop)?.5:1.;
+            if(cap==33) {
+                double u=1-fraction(x,y);
+                if(z==stop-1) weight-=.5*u*u;
+                if(z==stop) weight=.5*(1-u)*(1-u);
+            }
+            sum+=rho*weight*.25;
         }
         out[32*y+x]=std::exp(-.73*2.2*sum/32);
     }
@@ -40,6 +49,7 @@ template<class F> double fullColumns(F read, std::vector<double>& out) {
     }
     return ms(t);
 }
+double face(const double* v) { return v[0]+v[1]+v[33]+v[34]; }
 // Bucket rays by endpoint and emit before advancing the rolling prefix.
 template<class F> double sharedColumns(F read, std::vector<double>& out,int cap) {
     if(cap==32) return fullColumns(read,out);
@@ -53,22 +63,31 @@ template<class F> double sharedColumns(F read, std::vector<double>& out,int cap)
         head[k]=i;
     }
     double prev[33*33]={};
-    for(int z=0;z<=cap;++z) {
+    double buffer[33*33];
+    double *old=prev,*cur=buffer;
+    for(int z=0;z<=std::min(cap,32);++z) {
         for(int i=0;i<33*33;++i) {
             double r=read(i%33,i/33,z);
-            if(z) integral[i]+=.5*(prev[i]+r);
-            prev[i]=r;
+            if(z) integral[i]+=.5*(old[i]+r);
+            cur[i]=r;
         }
         for(int i=head[z];i>=0;i=next[i]) {
-            const auto* v=integral+33*(i/32)+i%32;
-            out[i]=std::exp(-.73*2.2*(v[0]+v[1]+v[33]+v[34])/128);
+            int j=33*(i/32)+i%32;
+            double sum=face(integral+j);
+            if(cap==33) {
+                double u=1-fraction(i%32,i/32);
+                sum-=u*(.5*u*face(old+j)+(1-.5*u)*face(cur+j));
+            }
+            out[i]=std::exp(-.73*2.2*sum/128);
         }
+        std::swap(old,cur);
     }
     return ms(t);
 }
 int main(int argc,char** argv) {
     const bool shared=argc==4 && std::string(argv[3])=="--share";
     int cap=32;
+    if(argc==4 && std::string(argv[3])=="--fraction") cap=33;
     if(argc==4 && std::string(argv[3])=="--depth") cap=31;
     if(argc==4 && std::string(argv[3])=="--short") cap=1;
     if(argc!=3 && !shared && cap==32) return 2;
