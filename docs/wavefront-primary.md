@@ -56,10 +56,14 @@ python tools\bench_wavefront_bounce.py
 
 RTX 4070 Ti / driver 621.47、Release、512²、1 sample、深度2、Cornell・many_lights・specular × 3 seed、各mode31 resident timestamp標本。GPU timestampはprimary generate/intersect、queue append、secondary intersect/scatterを含み、AS構築、PSO、readback、ファイル保存を除く。inlineは `--no-stats --probe 9`、stagedは `--wavefront-transport`。全9組でRGBとsecondary hit/miss maskが一致し、RGB最大絶対差とRMS、共通hit距離差は0だった。
 
-| scene | inline ms | wavefront transport ms | inline / wavefront | queue / 262144 |
+| scene | inline ms | atomic append ms | grouped append ms | queue / 262144 |
 |---|---:|---:|---:|---:|
-| Cornell | 0.06861 | 0.10138 | 0.677 | 257944 |
-| many lights | 0.05632 | 0.08909 | 0.632 | 203644 |
-| specular | 0.06861 | 0.11469 | 0.598 | 232293 |
+| Cornell | 0.06861 | 0.11469 | 0.11366 | 257944 |
+| many lights | 0.05530 | 0.09318 | 0.09318 | 203644 |
+| specular | 0.06758 | 0.11469 | 0.11366 | 232293 |
 
-9組の速度比中央値は0.615で、この workloadではwavefrontが約1.63倍の時間だった。44 B recordのworst-case queueは512²で11 MiB。many_lightsでは約22.3%のpixelがqueueに入らないが、append・barrier・全pixel上限でlaunchするshade dispatchを含めると時間短縮にならなかった。RNG stateを含むtransport状態を分割しても、この単一bounce・小規模なshade処理では追加段の費用を回収しない。より長い経路、重い材質処理、indirect dispatch、複数material queueは未評価なので、一般的なwavefront path tracingの性能結論ではない。[全resident標本と比較コード](measurements/wavefront-transport.json) / [再現スクリプト](../tools/bench_wavefront_transport.py)
+9組のinline / atomic append速度比中央値は0.598。この workload ではwavefrontが約1.67倍の時間だった。44 B recordのworst-case queueは512²で11 MiB。many_lightsでは約22.3%のpixelがqueueに入らないが、append・barrier・全pixel上限でlaunchするshade dispatchを含めると時間短縮にならなかった。
+
+`--wavefront-transport-grouped` は `WaveActiveCountBits` と `WavePrefixCountBits` でwave内の生存レイを数え、各active waveが1回だけatomic reservationを行う。従来版は生存レイごとに1回予約する。512²全画素が対象なら、NVIDIAの32-lane waveを前提とする理論上の最大予約数は262144回から16384回へ16分の1になる（実際のactive wave数をGPU counterで採取した値ではない）。9条件で結果はatomic版と全成分一致したが、grouped / atomic のresident中央値比は9組中央値1.000で、時間短縮は確認できない。原子更新数を減らしただけでは、queue書込、secondary交差、barrier、shade dispatchが残るため全体時間に現れない可能性がある。
+
+この単一bounce・小規模なshade処理では、RNG stateを含むtransport状態もwave集約も追加段の費用を回収しない。より長い経路、重い材質処理、indirect dispatch、複数material queueは未評価なので、一般的なwavefront path tracingの性能結論ではない。[全resident標本と比較コード](measurements/wavefront-transport.json) / [再現スクリプト](../tools/bench_wavefront_transport.py)

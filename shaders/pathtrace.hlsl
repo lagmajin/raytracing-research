@@ -1182,6 +1182,9 @@ void wavefrontBounceIntersect(uint3 id : SV_DispatchThreadID) {
     float3 direction=ray.directionMax.xyz;
     Hit h=intersect(ray.originMin.xyz,direction,ray.originMin.w,ray.directionMax.w,false);
     float4 result=0;
+    bool appendQueueRay=false;
+    float3 queuedOrigin=0,queuedDirection=0,queuedThroughput=0;
+    uint queuedRng=0;
     if(h.found) {
         Material m=materials[h.material];
         float3 hitPosition=ray.originMin.xyz+direction*h.t;
@@ -1201,6 +1204,13 @@ void wavefrontBounceIntersect(uint3 id : SV_DispatchThreadID) {
                 scattered=cosineSample(normal,su,sv);
             }
             float3 origin=offsetPoint(hitPosition,h.n,scattered);
+#ifdef RT_WAVEFRONT_GROUP_APPEND
+            appendQueueRay=true;
+            queuedOrigin=origin;
+            queuedDirection=scattered;
+            queuedThroughput=m.color;
+            queuedRng=bounceRng;
+#else
             uint queueIndex;
             InterlockedAdd(counters[0],1,queueIndex);
             uint base=queueIndex*7;
@@ -1220,8 +1230,30 @@ void wavefrontBounceIntersect(uint3 id : SV_DispatchThreadID) {
             wavefrontQueue[base+9]=asuint(m.color.z);
             wavefrontQueue[base+10]=bounceRng;
 #endif
+#endif
         }
     }
+#ifdef RT_WAVEFRONT_GROUP_APPEND
+    uint waveCount=WaveActiveCountBits(appendQueueRay);
+    uint waveBase=0;
+    if(waveCount!=0 && WaveIsFirstLane()) InterlockedAdd(counters[0],waveCount,waveBase);
+    waveBase=WaveReadLaneFirst(waveBase);
+    if(appendQueueRay) {
+        uint queueIndex=waveBase+WavePrefixCountBits(appendQueueRay);
+        uint base=queueIndex*11;
+        wavefrontQueue[base]=pixel;
+        wavefrontQueue[base+1]=asuint(queuedOrigin.x);
+        wavefrontQueue[base+2]=asuint(queuedOrigin.y);
+        wavefrontQueue[base+3]=asuint(queuedOrigin.z);
+        wavefrontQueue[base+4]=asuint(queuedDirection.x);
+        wavefrontQueue[base+5]=asuint(queuedDirection.y);
+        wavefrontQueue[base+6]=asuint(queuedDirection.z);
+        wavefrontQueue[base+7]=asuint(queuedThroughput.x);
+        wavefrontQueue[base+8]=asuint(queuedThroughput.y);
+        wavefrontQueue[base+9]=asuint(queuedThroughput.z);
+        wavefrontQueue[base+10]=queuedRng;
+    }
+#endif
     outputImage[pixel]=result;
 }
 

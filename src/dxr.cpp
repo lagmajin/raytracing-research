@@ -247,8 +247,9 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(!f) throw std::runtime_error("Cannot read shader");
     return bytes;
 }
-static std::vector<char> readWavefrontShader(bool intersectStage,bool compact=false,bool shadeStage=false,bool bounceStage=false,bool transportStage=false) {
-    const char* path=transportStage ? (shadeStage ? RT_WAVEFRONT_TRANSPORT_SHADE_SHADER_PATH : RT_WAVEFRONT_TRANSPORT_INTERSECT_SHADER_PATH)
+static std::vector<char> readWavefrontShader(bool intersectStage,bool compact=false,bool shadeStage=false,bool bounceStage=false,bool transportStage=false,bool groupedStage=false) {
+    const char* path=groupedStage && !shadeStage ? RT_WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER_PATH
+                             : transportStage ? (shadeStage ? RT_WAVEFRONT_TRANSPORT_SHADE_SHADER_PATH : RT_WAVEFRONT_TRANSPORT_INTERSECT_SHADER_PATH)
                              : bounceStage ? (shadeStage ? RT_WAVEFRONT_BOUNCE_SHADE_SHADER_PATH : RT_WAVEFRONT_BOUNCE_INTERSECT_SHADER_PATH)
                              : shadeStage ? RT_WAVEFRONT_COMPACT_SHADE_SHADER_PATH
                              : compact ? (intersectStage ? RT_WAVEFRONT_COMPACT_INTERSECT_SHADER_PATH : RT_WAVEFRONT_COMPACT_GENERATE_SHADER_PATH)
@@ -382,7 +383,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -416,7 +417,7 @@ int main(int argc,char** argv) {
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
-        bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false;
+        bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false,wavefrontTransportGrouped=false;
         bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
@@ -539,6 +540,7 @@ int main(int argc,char** argv) {
             else if(arg=="--wavefront-compact") { wavefrontPrimary=wavefrontCompact=true; collect=false; staticNoStats=true; }
             else if(arg=="--wavefront-bounce") { wavefrontPrimary=wavefrontBounce=true; collect=false; staticNoStats=true; }
             else if(arg=="--wavefront-transport") { wavefrontPrimary=wavefrontBounce=wavefrontTransport=true; collect=false; staticNoStats=true; }
+            else if(arg=="--wavefront-transport-grouped") { wavefrontPrimary=wavefrontBounce=wavefrontTransport=wavefrontTransportGrouped=true; collect=false; staticNoStats=true; }
             else if(arg=="--ser") ser=raygen=true;
             else if(arg=="--raygen") raygen=true;
             else if(arg=="--density-grid" && i+1<argc) grid=argv[++i];
@@ -1174,7 +1176,7 @@ int main(int argc,char** argv) {
         D3D12_DISPATCH_RAYS_DESC rays{};
         if(wavefrontPrimary) {
             check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"Create wavefront ray-generation PSO");
-            auto traceShader=readWavefrontShader(true,wavefrontCompact || wavefrontBounce,false,wavefrontBounce,wavefrontTransport);
+            auto traceShader=readWavefrontShader(true,wavefrontCompact || wavefrontBounce,false,wavefrontBounce,wavefrontTransport,wavefrontTransportGrouped);
             wavefrontTraceShaderBytes=traceShader.size();
             ps.CS={traceShader.data(),traceShader.size()};
             check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&wavefrontTracePipeline)),"Create wavefront intersection PSO");
@@ -1614,7 +1616,7 @@ int main(int argc,char** argv) {
              <<", \"static_no_stats\": "<<(staticNoStats?"true":"false")<<", \"ablate_no_shadow_traversal\": "<<(noShadowTraversal?"true":"false")<<", \"sample_lanes\": "<<sampleLanes<<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
              <<", \"wavefront_primary\": "<<(wavefrontPrimary?"true":"false")<<", \"wavefront_ray_bytes\": "<<(wavefrontPrimary?wavefrontRayBytes:0)
              <<", \"wavefront_generate_shader_bytes\": "<<(wavefrontPrimary?shader.size():0)<<", \"wavefront_intersect_shader_bytes\": "<<wavefrontTraceShaderBytes
-             <<", \"wavefront_bounce\": "<<(wavefrontBounce?"true":"false")<<", \"wavefront_transport\": "<<(wavefrontTransport?"true":"false")<<", \"wavefront_stages\": "<<((wavefrontCompact || wavefrontBounce || wavefrontTransport)?3:wavefrontPrimary?2:0)<<", \"wavefront_queue_capacity_rays\": "<<(wavefrontPrimary?uint64_t(scene.width)*scene.height:0)<<", \"wavefront_queue_record_bytes\": "<<wavefrontQueueRecordBytes<<", \"wavefront_queue_compacted\": "<<((wavefrontCompact || wavefrontBounce || wavefrontTransport)?"true":"false")<<", \"wavefront_queue_bytes\": "<<wavefrontQueueBytes<<", \"wavefront_queue_count\": "<<((wavefrontCompact || wavefrontBounce || wavefrontTransport)?counts[0]:0)
+             <<", \"wavefront_bounce\": "<<(wavefrontBounce?"true":"false")<<", \"wavefront_transport\": "<<(wavefrontTransport?"true":"false")<<", \"wavefront_transport_grouped\": "<<(wavefrontTransportGrouped?"true":"false")<<", \"wavefront_stages\": "<<((wavefrontCompact || wavefrontBounce || wavefrontTransport)?3:wavefrontPrimary?2:0)<<", \"wavefront_queue_capacity_rays\": "<<(wavefrontPrimary?uint64_t(scene.width)*scene.height:0)<<", \"wavefront_queue_record_bytes\": "<<wavefrontQueueRecordBytes<<", \"wavefront_queue_compacted\": "<<((wavefrontCompact || wavefrontBounce || wavefrontTransport)?"true":"false")<<", \"wavefront_queue_bytes\": "<<wavefrontQueueBytes<<", \"wavefront_queue_count\": "<<((wavefrontCompact || wavefrontBounce || wavefrontTransport)?counts[0]:0)
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
