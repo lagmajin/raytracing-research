@@ -112,6 +112,8 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 
 [直接光の非遮蔽和を使う残差補正](docs/visibility-cv.md)
 
+[Ray Cone の平面と平面鏡の比較](docs/ray-cone-probe.md)
+
 [一般方向の格子走査と不均質媒質の Mitsuba 比較](docs/heterogeneous.md)
 [NanoVDB と既存密度格子の CPU 比較](docs/nanovdb.md)
 [OIDN の CPU ノイズ除去](docs/oidn.md)
