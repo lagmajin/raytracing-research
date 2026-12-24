@@ -50,7 +50,9 @@ def main():
                 identical_images = False
                 raise ValueError(f"Out-of-frame and reset images differ at seed {seed}")
             reset = next(row for row in rows if row["seed"] == seed and row["mode"] == "reset")
-            if reset["history_accepted"] != 0 or not reset["previous_light_geometry_changed"]:
+            outside = next(row for row in rows if row["seed"] == seed and row["mode"] == "outside")
+            if (reset["history_accepted"] != 0 or not reset["previous_light_geometry_changed"] or
+                    reset["history_record_bytes"] != 0 or outside["history_record_bytes"] == 0):
                 raise ValueError(f"History was not rejected at seed {seed}")
 
     summary = {}

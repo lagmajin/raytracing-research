@@ -1035,7 +1035,9 @@ int main(int argc,char** argv) {
         if(spatialRis) spatialRecords=d.buffer(spatialBytes,D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> risHistory;
-        if(temporalRis) risHistory=d.buffer(spatialBytes,D3D12_HEAP_TYPE_DEFAULT,
+        const bool invalidateTemporalHistory=temporalRis &&
+            ((changePreviousLight && previousLightScale==0) || previousLightGeometryChanged);
+        if(temporalRis && !invalidateTemporalHistory) risHistory=d.buffer(spatialBytes,D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto readback=d.buffer(imageBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         auto counter=d.buffer(24,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
@@ -1071,7 +1073,7 @@ int main(int argc,char** argv) {
         params.temporal[3]=risCandidates;
         if(temporalRis) {
             params.intensity[0]=risCameraShift;
-            params.intensity[1]=(changePreviousLight && previousLightScale==0) || previousLightGeometryChanged ? -1.f : 0.f;
+            params.intensity[1]=invalidateTemporalHistory ? -1.f : 0.f;
             if(movingSphere!=UINT_MAX) params.intensity[2]=float(movingSphere+1);
             if(reprojectMovingSphere) params.intensity[3]=previousSphereShift;
         }
@@ -1094,7 +1096,8 @@ int main(int argc,char** argv) {
         d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
         if(spatialRis) d.list->SetComputeRootUnorderedAccessView(9,spatialRecords->GetGPUVirtualAddress());
-        if(temporalRis) d.list->SetComputeRootUnorderedAccessView(10,risHistory->GetGPUVirtualAddress());
+        if(temporalRis) d.list->SetComputeRootUnorderedAccessView(10,
+            (risHistory ? risHistory : spatialRecords)->GetGPUVirtualAddress());
         std::ifstream levels;
         if(temporal) levels.open(sequence);
         std::ostringstream ranks,priors;
@@ -1162,7 +1165,7 @@ int main(int argc,char** argv) {
         // Time a batch for tiny test scenes. Frame zero always overwrites history.
         unsigned repeats=temporal && scene.width==64 && scene.height==64 && depth==8 ? 32 : 1;
         auto dispatchRender=[&](const Params& cmd) {
-            if(temporalRis && !((changePreviousLight && previousLightScale==0) || previousLightGeometryChanged)) {
+            if(temporalRis && !invalidateTemporalHistory) {
                 Params previous=cmd;
                 for(unsigned i=0;i<3;++i) previous.eye[i]+=cmd.right[i]*risCameraShift;
                 previous.control[0]^=0x9e3779b9u;
@@ -1260,7 +1263,8 @@ int main(int argc,char** argv) {
             d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
             if(spatialRis) d.list->SetComputeRootUnorderedAccessView(9,spatialRecords->GetGPUVirtualAddress());
-            if(temporalRis) d.list->SetComputeRootUnorderedAccessView(10,risHistory->GetGPUVirtualAddress());
+            if(temporalRis) d.list->SetComputeRootUnorderedAccessView(10,
+                (risHistory ? risHistory : spatialRecords)->GetGPUVirtualAddress());
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&dispatch,0);
             std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
             d.list->ResourceBarrier(1,&barrier);
@@ -1376,7 +1380,7 @@ int main(int argc,char** argv) {
              <<", \"history_moving_rejected\": "<<(temporalRis?counts[2]:0)
              <<", \"history_moving_accepted\": "<<(temporalRis?counts[4]:0)
              <<", \"history_primitive_mismatch\": "<<(temporalRis?counts[3]:0)
-             <<", \"history_record_bytes\": "<<(temporalRis?spatialBytes:0)
+            <<", \"history_record_bytes\": "<<(temporalRis && !invalidateTemporalHistory?spatialBytes:0)
              <<", \"history_accepted\": "<<(temporalRis?counts[0]:0)<<", \"history_rejected\": "<<(temporalRis?counts[1]:0)
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
              <<", \"checker_mode\": \""<<(checkerMode==2 ? "cone" : checkerMode==1 ? "fixed" : "off")<<"\", \"checker_mip_bytes\": "<<(checkerMode ? 349524 : 0)

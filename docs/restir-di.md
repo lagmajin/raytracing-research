@@ -171,7 +171,7 @@ build-agility/rt_dxr.exe scenes/many_lights.rt out/dynamic.pfm 1 123 4 --no-stat
 
 `--previous-light-geometry-changed` は、呼び出し側が前フレームから光源形状が変わったと判定した場合に全 temporal reservoir を棄却する。変更光源だけの標本を捨てても、reservoir の候補選択確率と重み和には他候補を含むため、保存された正規化量をそのまま現シーンへ持ち込めない。現実装は旧光源形状の再構築やサンプル写像を行わず、前フレーム履歴生成 dispatch を省いて局所 RIS へ戻す。これは保守的な明示リセットで、移動光源履歴の再利用には当たらない。
 
-RTX 4070 Ti、36灯、64²、深度4、M=8、カメラ shift=0.18、seed 731〜742、各15 resident draw。基準は前カメラを画面外へ置いた同一 temporal shader で、履歴採用は両方式とも0。全12 seedで PFM ファイルがバイト単位で一致した。履歴棄却は平均約3182画素。基準の履歴生成 dispatch を省くため、GPU 中央値は0.049152 msから0.043520 ms。seedごとの paired mean 差（reset − 基準）は −0.005973 ms、bootstrap 95%区間 [−0.006315, −0.005632]。wall 中央値は0.16565 msから0.15725 msだが、paired mean 差の95%区間 [−0.02000, +0.01704] は0を含む。両方式とも履歴用 393,216 bytes を確保しており、VRAM は減らしていない。これは reset branch と履歴なし基準の比較で、実際に移動した光源での画質評価ではない。
+RTX 4070 Ti、36灯、64²、深度4、M=8、カメラ shift=0.18、seed 731〜742、各15 resident draw。基準は前カメラを画面外へ置いた同一 temporal shader で、履歴採用は両方式とも0。全12 seedで PFM ファイルがバイト単位で一致し、履歴棄却は平均3182.7画素だった。基準では履歴用 393,216 bytes を確保するが、reset はこの buffer を確保せず現在記録へ alias する。GPU 中央値は0.049152 msから0.043520 ms。seedごとの paired mean 差（reset − 基準）は −0.005803 ms、bootstrap 95%区間 [−0.006059, −0.005547]。wall 中央値は0.1592 msから0.1747 msへ増え、paired mean 差は +0.01230 ms、95%区間 [−0.00036, +0.02458]。wall 時間の改善は確認できない。これは reset branch と履歴なし基準の比較で、実際に移動した光源での画質評価ではない。
 
 ```powershell
 build-agility/rt_dxr.exe scenes/many_lights.rt out/light-geometry-reset.pfm 1 123 4 --no-stats --static-no-stats --temporal-ris 8 0.18 --previous-light-geometry-changed
