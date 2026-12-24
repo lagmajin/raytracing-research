@@ -1,0 +1,28 @@
+# NRD と既存の動的鏡面実験
+
+## 版と調査範囲
+
+2026-12-24時点で NRD v4.18.0、commit `8f12a22fc90e6a3c7f5da4c9c3103633c842963a` を確認した。NVIDIA RTX SDK License が付属するため、ソースとビルド成果物をこのリポジトリへコピーしない。公式の[README](https://github.com/NVIDIA-RTX/NRD/tree/v4.18.0)は D3D12 / Vulkan / D3D11 と NRI 経由または低レベルRHIの統合を説明する。
+
+ローカルで `NRD_STATIC_LIBRARY=ON`, `NRD_NRI=ON`, DXIL 埋め込みを有効にして CMake 構成・Release ビルドを行った。NRD、NRI、ShaderMake、依存物を取得し、DXIL / SPIR-V / DXBC の各159タスクが成功、`NRD.lib` (15,238,456 bytes) が生成された。これはコンパイル確認であり、アプリ統合、dispatch、画質、GPU時間の実測ではない。
+
+## 既存実験から接続できる信号
+
+既存の [鏡面履歴実験](mirror-clamp.md) はRTX 4070 Ti、192²、4 spp、24フレームの系列とMitsuba参照を持つため、画質条件は再利用できる。ただし現在のDXRシェーダーは最終RGBを `RWStructuredBuffer<float4>` に書き、NRD用の入力テクスチャと補助信号を出していない。
+
+| NRD の信号 | 現状 | 追加が必要なもの |
+|---|---|---|
+| Diffuse / specular radiance | 経路全体を合算 | 最初の材質ローブ別に標本と放射輝度を分類。材質発光は別扱い |
+| Normal / roughness | 交差時に法線と材質ID、GGX alphaをシェーダー内で得るが出力しない | 初回交点からエンコードしたガイドを書き出す |
+| View-space depth | レイ距離は交差時にあるが未出力 | 行列規約を揃えた viewZ を出す |
+| Motion vectors | 画素単位の対応ベクトルなし | カメラ・物体の前後フレーム変換とジッターを出す |
+| Lobe hit distance | 後続交差の距離を出していない | diffuse / specular に対応するローブ内距離を記録 |
+| 履歴とdispatch | 各フレームの再投影フィルタはPythonから個別DXR実行 | NRI/NRDを同じD3D12 device・queueへ接続し、履歴リソースを維持 |
+
+NRD の公式ガイドでは、Diffuse / specular の分離、normal・roughness、viewZ、motion vectors とローブに合う hit distance が必要で、hit distance は通常一次交差後の最初の当たりを基準にできる。2D motion は奥行き方向の移動情報を欠くため、まずカメラ行列からの内部再投影か2.5D motionを使う。入力放射輝度は正である必要があり、RELAX は二次モーメントの範囲にも注意する。詳細は[公式の noisy inputs と motion 説明](https://github.com/NVIDIA-RTX/NRD/blob/v4.18.0/README.md)を参照。
+
+## 比較の進め方
+
+最初は同じ4 spp層化入力から AOV と NRD入力テクスチャを出し、静止・カメラ回転の短い系列で REBLUR と RELAX を動かす。現行の固定混合、mode 12、未処理4 sppを同じMitsuba参照・seedで比較する。次に遮蔽進入と視点移動を追加し、全画面MSEだけでなく鏡面領域、細線・残像、時間変動を分ける。NRD dispatchのGPU timestampと同期込み時間を取り、入力生成・前後処理・履歴のVRAMも別計上する。
+
+この測定はまだ行っていない。現在の判断は「統合可能性あり、品質・速度は未判定」。#19 の既存結果をNRDの代替や比較済み結果とは扱わない。
