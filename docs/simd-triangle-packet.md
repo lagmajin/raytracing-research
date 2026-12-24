@@ -33,10 +33,10 @@ Issue #22 の葉probeを床グリッド16²〜128²（512〜32,768三角形）�
 
 | grid | triangles | packet eligible / candidates | lane utilization | leaf storage | leaf build | scalar traversal ms | packet4 traversal ms | paired ratio median [range] |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 16² | 512 | 128 / 512 | 100% | 110,592 B | 0.063 ms | 18.966 | 18.818 | 0.948 [0.752, 1.185] |
-| 32² | 2,048 | 512 / 2,048 | 100% | 442,368 B | 0.257 ms | 21.387 | 20.950 | 0.981 [0.791, 1.505] |
-| 64² | 8,192 | 2,048 / 8,192 | 100% | 1,769,472 B | 1.067 ms | 22.358 | 22.868 | 0.996 [0.849, 1.303] |
-| 128² | 32,768 | 8,192 / 32,768 | 100% | 7,077,888 B | 3.744 ms | 26.403 | 26.417 | 0.996 [0.615, 1.158] |
+| 16² | 512 | 128 / 512 | 100% | 110,592 B | 0.065 ms | 19.327 | 19.398 | 1.016 [0.745, 1.229] |
+| 32² | 2,048 | 512 / 2,048 | 100% | 442,368 B | 0.286 ms | 20.788 | 20.377 | 0.981 [0.825, 1.101] |
+| 64² | 8,192 | 2,048 / 8,192 | 100% | 1,769,472 B | 1.339 ms | 23.245 | 23.324 | 1.012 [0.819, 1.295] |
+| 128² | 32,768 | 8,192 / 32,768 | 100% | 7,077,888 B | 3.913 ms | 26.708 | 27.929 | 1.039 [0.837, 1.355] |
 
 葉は4三角形単位に分かれ、全三角形候補がpacket対象でlaneは満杯だった。それでも30 paired runの比率範囲は全sceneで1をまたぎ、中央値もほぼ1。葉packet化による安定した速度向上はこの条件では確認できない。128²では準備費が3.744 ms、葉配列だけで約6.75 MiBへ増える。上表の時間はレイ走査の反復であり、この構築費を償却した描画全体の速度向上ではない。全scene/roundのデータは [bvh-leaf-packet.json](measurements/bvh-leaf-packet.json)。
 
@@ -45,6 +45,17 @@ Issue #22 の葉probeを床グリッド16²〜128²（512〜32,768三角形）�
 同じBVH traversalとレイ列に、通常packetと逆数determinant packetを入れて比較した。逆数版はleaf hitとdistanceが全24,576 rayで4sceneすべてcoreと一致。逆数版/通常packet時間比の30組中央値は16²/32²/64²/128²で1.003/1.003/1.022/1.016。50,000 draw paired bootstrap 95%区間は[0.980,1.041] / [0.943,1.039] / [0.981,1.068] / [1.000,1.070]。いずれも明確なBVH traversal高速化を示さず、葉判定外の費用に埋もれる。生値と全roundは同じJSONに保存した。
 
 これは規則的な床と同じ固定レイ列に限る。実際の材質評価、変形更新、乱れた大規模mesh、複数worker、別CPUは未評価。packetのlane utilizationが100%でも、packet化を既定化する根拠にはならなかった。
+
+### 葉の低稼働時にスカラーへ戻す
+
+不規則な320三角形sceneと、320三角形 + 160球 + 160 quadの混在sceneを各3 seedで作り、30 paired process/scene seedでpacket閾値を比較した。閾値はpure-triangle leafでpacketを実行する最小三角形数。以下の候補数は三角形320件のうちpacketに入る数で、lane利用率は4-wide lane枠に対する値。
+
+| scene | threshold1 packet candidates / lane | threshold2 scalar fallback / lane | threshold3 fallback / lane | threshold4 fallback / lane | t2/t1 ratio median | t3/t1 | t4/t1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| irregular, 3 seeds | 320 / 0.748–0.777 | 0–2 / 0.748–0.777 | 48–62 / 0.849–0.861 | 180–200 / 1.000 | 0.999 | 1.017 | 1.007 |
+| mixed, 3 seeds | 79–85 / 0.705–0.708 | 236–242 / 0.705–0.724 | 254–260 / 0.803–0.833 | 296–304 / 1.000 | 0.997 | 0.980 | 1.004 |
+
+比はthreshold方式/all-packet方式で1未満がfallback側の短縮。各値は3 generation seedのprocess比中央値の中央値。30 process比の最小–最大はirregularでthreshold2/3/4が0.797–1.346 / 0.824–1.726 / 0.832–1.381、mixedで0.533–1.248 / 0.545–1.201 / 0.503–1.514と広い。閾値3/4はlane利用率を上げる代わりに不規則sceneで最大200、mixed sceneで最大304 triangleをscalarへ戻すが、時間短縮の方向はseedで揃わない。全閾値は24,576 rayでcore hit ID・距離・法線と一致した。よってこのBVH葉probeでは低稼働fallbackの汎用閾値を選べない。[mixed条件と全試行](measurements/bvh-leaf-packet-mixed.json)。
 
 ## 共有 determinant の除算を一度にまとめる
 
