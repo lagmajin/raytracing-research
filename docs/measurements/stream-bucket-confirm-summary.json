@@ -1,0 +1,280 @@
+{
+  "grid": {
+    "rays": 429509,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86079,
+        "slots": 86079,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0001,
+          5.8774,
+          0.0002,
+          5.87745
+        ],
+        "p95_total_ms": 6.8761,
+        "paired_speedup": 0.6375602497803803
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86079,
+        "slots": 86080,
+        "direction_pair_agreement": 0.0942943222039,
+        "median_ms": [
+          0.0001,
+          5.081250000000001,
+          0.0002,
+          5.0816
+        ],
+        "p95_total_ms": 6.0161,
+        "paired_speedup": 0.7399714966707396
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86079,
+        "slots": 86080,
+        "direction_pair_agreement": 0.0942943222039,
+        "median_ms": [
+          0.0001,
+          7.402100000000001,
+          0.0002,
+          7.4023
+        ],
+        "p95_total_ms": 9.2628,
+        "paired_speedup": 0.5047936886291172
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86079,
+        "slots": 86080,
+        "direction_pair_agreement": 0.0877874884241,
+        "median_ms": [
+          0.0001,
+          3.771,
+          0.0001,
+          3.77115
+        ],
+        "p95_total_ms": 4.2866,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 86079,
+        "slots": 86080,
+        "direction_pair_agreement": 0.0877874884241,
+        "median_ms": [
+          0.0001,
+          5.8944,
+          0.0001,
+          5.8947
+        ],
+        "p95_total_ms": 6.4382,
+        "paired_speedup": 0.6406575933920005
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 86079,
+        "slots": 86080,
+        "direction_pair_agreement": 0.259943639158,
+        "median_ms": [
+          4.7872,
+          3.3112500000000002,
+          0.2999,
+          8.55515
+        ],
+        "p95_total_ms": 11.9966,
+        "paired_speedup": 0.44244465936406735
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 86079,
+        "slots": 86080,
+        "direction_pair_agreement": 0.259943639158,
+        "median_ms": [
+          1.43025,
+          3.2908,
+          0.23965,
+          5.102
+        ],
+        "p95_total_ms": 7.071,
+        "paired_speedup": 0.7422794166565244
+      }
+    ]
+  },
+  "layers": {
+    "rays": 306677,
+    "cpu_visibility_mismatches": 0,
+    "methods": [
+      {
+        "key": "original",
+        "width": 1,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61275,
+        "slots": 61275,
+        "direction_pair_agreement": 0,
+        "median_ms": [
+          0.0001,
+          6.7974,
+          0.0002,
+          6.7978000000000005
+        ],
+        "p95_total_ms": 8.8776,
+        "paired_speedup": 0.845007134740247
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61275,
+        "slots": 61276,
+        "direction_pair_agreement": 0.156118418905,
+        "median_ms": [
+          0.0001,
+          6.764,
+          0.0002,
+          6.7643
+        ],
+        "p95_total_ms": 9.1286,
+        "paired_speedup": 0.8355349403820242
+      },
+      {
+        "key": "original",
+        "width": 4,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61275,
+        "slots": 61276,
+        "direction_pair_agreement": 0.156118418905,
+        "median_ms": [
+          0.0001,
+          8.01475,
+          0.0002,
+          8.01515
+        ],
+        "p95_total_ms": 10.953,
+        "paired_speedup": 0.7036292935680255
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 0,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61275,
+        "slots": 61280,
+        "direction_pair_agreement": 0.146347718636,
+        "median_ms": [
+          0.0001,
+          5.6403,
+          0.0002,
+          5.64085
+        ],
+        "p95_total_ms": 8.2212,
+        "paired_speedup": 1.0
+      },
+      {
+        "key": "original",
+        "width": 8,
+        "coherent": 1,
+        "window": 0,
+        "bins_per_axis": 0,
+        "counting": 0,
+        "valid_lanes": 61275,
+        "slots": 61280,
+        "direction_pair_agreement": 0.146347718636,
+        "median_ms": [
+          0.0001,
+          6.947649999999999,
+          0.0002,
+          6.9478
+        ],
+        "p95_total_ms": 9.3527,
+        "paired_speedup": 0.8161641568741822
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 0,
+        "valid_lanes": 61275,
+        "slots": 61280,
+        "direction_pair_agreement": 0.228518803479,
+        "median_ms": [
+          3.2178500000000003,
+          5.349399999999999,
+          0.2747,
+          8.97655
+        ],
+        "p95_total_ms": 11.9671,
+        "paired_speedup": 0.6484137896096356
+      },
+      {
+        "key": "origin",
+        "width": 8,
+        "coherent": 0,
+        "window": 4096,
+        "bins_per_axis": 4,
+        "counting": 1,
+        "valid_lanes": 61275,
+        "slots": 61280,
+        "direction_pair_agreement": 0.228518803479,
+        "median_ms": [
+          1.06005,
+          5.21925,
+          0.21215,
+          6.6757
+        ],
+        "p95_total_ms": 9.0621,
+        "paired_speedup": 0.8786563882106804
+      }
+    ]
+  }
+}
