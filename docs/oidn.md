@@ -137,3 +137,14 @@ cmake --build build --config Release --target oidn_emission
 同時交差でアルベドを得られる場合と、鏡面や材質境界での誤差は今後検証する。
 再現: `./.venv/Scripts/python.exe tools/bench_oidn_demod.py`。
 [測定値](measurements/oidn-color/)に各 seed と設定を記録。
+
+## 生画像との混合
+
+発光分離後の OIDN 出力を D、生画像を X とし、X+α(D−X) を検討した。
+補正 MSE は α の二次式になる。線形係数は mean((D−X)(2X−A−B))、
+二次係数は mean((D−X)²)。4 seed の平均係数から得た最適 α は
+Cornell 0.932〜0.987、36灯 0.891〜1.004、GGX 1.000〜1.006。
+α=.5 の平均補正 MSE は α=1 に比べ 5〜75%大きかった。
+参照を使った事後最適化であり、未知の場面に対する保証はない。
+固定混合を既定設定には採用しない。
+[測定](measurements/oidn-color/)、再現: `./.venv/Scripts/python.exe tools/bench_oidn_blend.py`。
