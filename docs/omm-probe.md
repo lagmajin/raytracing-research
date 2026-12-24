@@ -35,7 +35,7 @@ RTX 4070 Ti で `states=4 packed=154 rays=8 hits=2 candidates=6 cpu_mask=indepen
 
 ## 2×2 アルファテクスチャの保守的なベイク
 
-`--texture` は R32_FLOAT の実テクスチャを mip 0、線形補間、clamp で読む。UV は重心座標の (w1,w2)。各セルを覆う UV 矩形を取り、端点と texel center の折れ点で補間値を評価する。各区画の双線形関数は矩形の隅で極値を取るため、矩形全体の範囲は三角形内部も覆う。閾値0.35から1e-3の余裕を取り、判定できないセルを unknown に残す。余裕はこの検証用で、任意の機器での補間精度保証は未確認。
+`--texture` は R32_FLOAT の実テクスチャを mip 0、線形補間、clamp で読む。UV は重心座標の (w1,w2)。各セルを覆う UV 矩形を取り、端点と texel center の折れ点で補間値を評価する。各区画の双線形関数は矩形の隅で極値を取るため、矩形全体の範囲は三角形内部も覆う。閾値0.35から5e-3の余裕を取り、判定できないセルを unknown に残す。余裕はこの検証用で、任意の機器での補間精度保証は未確認。
 
 同じ256本の内部レイについて CPU の補間判定と GPU の結果を照合した。通常の非 OMM ジオメトリでは候補256回、全セル unknown の OMM でも256回、ベイク後は128回。いずれもヒット186本で全結果一致。候補通知は128回減った。BLAS事前見積りは非 OMM が2560 bytes、OMM が3328 bytes、OMM 配列は640 bytes。走査時間の比較は未実施。
 
@@ -65,10 +65,36 @@ build-agility/rt_omm_probe.exe --texture
 
 [生データ](measurements/omm-texture-gpu.json)
 
+## 細分化レベルと候補・構築費
+
+`--level 0..5` は UV 格子を三角形に分け、各セル中心の重心座標から OC1 曲線順のインデックスを計算する。重複と欠落を CPU で検査し、各セルを覆う矩形でアルファ範囲を求める。インデックスの考え方は [Vulkan 仕様の参照アルゴリズム](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_opacity_micromap.html#_reference_code) と [DXR の符号化](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromap-encoding)を参照した。
+
+128×128の折り返し格子で16,384本を照会し、非 OMM の GPU ヒットマスクと全レベルで完全一致した。理想的な CPU 双線形補間は閾値付近40本で GPU と異なった。補間精度は実装に依存する。5e-3 の余裕は今回の試験条件で採用し、一般の機器での保証は未検証。
+
+RTX 4070 Ti、65536レイ/dispatch、64反復、各レベル7試行。GPU時間は barrier 込み中央値。構築合計は OMM 配列と BLAS の試行中央値で、CPU 費用は含まない。
+
+| level | 候補/16384 | 生入力 bytes | OMM配列見積り bytes | 非 OMM ms | OMM ms | OMM構築合計 ms | 回収dispatch試算 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 16384 | 1 | 640 | 0.009504 | 0.009888 | 0.051568 | 回収なし |
+| 1 | 8192 | 1 | 640 | 0.009504 | 0.008336 | 0.052176 | 9 |
+| 2 | 6144 | 4 | 640 | 0.009504 | 0.008048 | 0.052320 | 7 |
+| 3 | 3072 | 16 | 640 | 0.009504 | 0.007584 | 0.056544 | 8 |
+| 4 | 1536 | 64 | 640 | 0.009504 | 0.007520 | 0.053552 | 6 |
+| 5 | 768 | 256 | 768 | 0.009504 | 0.007104 | 0.060992 | 8 |
+
+回収回数は各レベルの構築差を走査差で割り切り上げた値。非 OMM の構築中央値は試行群ごとに変動する。生入力の小サイズとドライバー配列サイズは別の指標である。単一三角形を反復する高キャッシュ再利用条件であり、実シーンの最適レベルは未確定。
+
+~~~powershell
+.venv/Scripts/python.exe tools/check_omm_levels.py --output docs/measurements/omm-level-validation.json
+.venv/Scripts/python.exe tools/bench_omm.py --level 5 --trials 7 --output docs/measurements/omm-level-5.json
+~~~
+
+[検証結果](measurements/omm-level-validation.json)・[level 0](measurements/omm-level-0.json)・[level 1](measurements/omm-level-1.json)・[level 2](measurements/omm-level-2.json)・[level 3](measurements/omm-level-3.json)・[level 4](measurements/omm-level-4.json)・[level 5](measurements/omm-level-5.json)
+
 ## 範囲と次の検証
 
 これはAPI接続と透明セルの機能確認で、AnyHitとの速度比較ではない。対象GPU・ドライバー1構成、単一三角形、8レイに限る。既存シーンにはアルファカットアウト経路がないため、通常レンダーの統合はしていない。現状の成果は透明マイクロ三角形を traversal が無視することの機能確認であり、計算節約や性能向上の数値はない。
 
-次段階では、複数 subdivision level の曲線順生成、wrap、ミップと一般画像への対応を検討する。現状は固定2×2画像、mip 0、level 1 に限定する。同じカットアウトで通常の候補判定と OMM の結果一致、配列サイズ・構築費、レイトラバーサル時間を測る。現状の線形アルファの頂点極値判定は一般のテクスチャには適用できない。
+次段階では、複数 subdivision level の曲線順生成、wrap、ミップと一般画像への対応を検討する。現状は固定2×2画像、mip 0、level 0〜5 に限定する。同じカットアウトで通常の候補判定と OMM の結果一致、配列サイズ・構築費、レイトラバーサル時間を測る。現状の線形アルファの頂点極値判定は一般のテクスチャには適用できない。
 
 D3D12の入力配置、bit順序、RayQueryフラグは [DirectX Raytracing Functional Spec: OMM](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromaps) を参照。個人ノートの一般化した説明: [OMM初期プローブ](https://github.com/lagmajin/rendering-notes/blob/main/shading/opacity-micromap-first-probe.md)。

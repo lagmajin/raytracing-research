@@ -75,7 +75,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "master",
-      "commit": "2e8c40ba96cafbbad9b1309d93cfe9eb046d8026",
+      "commit": "72a4d9001713e52e50af8e3e2a2b46503b8d0747",
       "topics": [
         "experiments/153-window-efficiency-harness/README.md",
         "experiments/154-total-cost-h40k/README.md",

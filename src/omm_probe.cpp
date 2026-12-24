@@ -115,18 +115,69 @@ static uint8_t bakeTextureLevel1(float cutoff) {
                 float a=sampleAlpha(u,v); lo=std::min(lo,a); hi=std::max(hi,a);
             }
         // Leave a margin for sampler interpolation precision.
-        unsigned state=lo>=cutoff+1e-3f ? 1u : hi<cutoff-1e-3f ? 0u : 2u;
+        unsigned state=lo>=cutoff+5e-3f ? 1u : hi<cutoff-5e-3f ? 0u : 2u;
         packed|=uint8_t(state<<(2*i));
     }
     return packed;
 }
 
-static ComPtr<IDxcBlob> loadShader() {
+// Map an interior barycentric point to the OC1 space-filling-curve index.
+// Work in the integer grid at the requested subdivision level. The two
+// index bit planes are interleaved one bit at a time.
+static unsigned micromapIndex(float u,float v,unsigned level) {
+    const unsigned n=1u<<level;
+    unsigned iu=std::min(unsigned(u*n),n-1), iv=std::min(unsigned(v*n),n-1);
+    const unsigned sum=iu+iv;
+    if(sum>=n) iu-=sum-n+1;
+    unsigned iw=~(iu+iv);
+    if((u*n-std::floor(u*n))+(v*n-std::floor(v*n))>=1 && sum<n-1) --iw;
+    const unsigned mask=n-1, low=~(iu^iw)&mask, diagonal=(iu^iv)&low;
+    unsigned parity=diagonal;
+    for(unsigned shift=1;shift<level;shift*=2) parity^=parity>>shift;
+    const unsigned high=((parity^iu)&~low)|diagonal;
+    unsigned index=0;
+    for(unsigned bit=0;bit<level;++bit) {
+        index|=((low>>bit)&1u)<<(2*bit);
+        index|=((high>>bit)&1u)<<(2*bit+1);
+    }
+    return index;
+}
+
+static std::vector<uint8_t> bakeTexture(unsigned level,float cutoff) {
+    const unsigned n=1u<<level, count=n*n;
+    std::vector<uint8_t> bytes((2*count+7)/8),seen(count);
+    auto cell=[&](unsigned x,unsigned y,bool inverted) {
+        const float a=float(x)/n,b=float(y)/n,d=1.f/n;
+        const float u=a+(inverted ? 2*d/3 : d/3);
+        const float v=b+(inverted ? 2*d/3 : d/3);
+        unsigned index=micromapIndex(u,v,level);
+        if(index>=count || seen[index]++) throw std::runtime_error("Invalid micromap index permutation");
+        // Both orientations have the same bounding rectangle.
+        float lo=1,hi=0;
+        for(float su : {a,a+d,std::clamp(.25f,a,a+d),std::clamp(.75f,a,a+d)})
+            for(float sv : {b,b+d,std::clamp(.25f,b,b+d),std::clamp(.75f,b,b+d)}) {
+                float value=sampleAlpha(su,sv);
+                lo=std::min(lo,value); hi=std::max(hi,value);
+            }
+        unsigned state=lo>=cutoff+5e-3f ? 1u : hi<cutoff-5e-3f ? 0u : 2u;
+        bytes[index/4]|=uint8_t(state<<(2*(index%4)));
+    };
+    for(unsigned y=0;y<n;++y) for(unsigned x=0;x<n-y;++x) {
+        cell(x,y,false);
+        if(x+y+1<n) cell(x,y,true);
+    }
+    if(std::count(seen.begin(),seen.end(),uint8_t(1))!=count)
+        throw std::runtime_error("Incomplete micromap index permutation");
+    return bytes;
+}
+
+static ComPtr<IDxcBlob> loadShader(bool noOmm) {
     ComPtr<IDxcUtils> utils;
     check(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils)), "Create DXC utils");
     ComPtr<IDxcBlobEncoding> binary;
-    const std::wstring shaderPath = [] {
+    const std::wstring shaderPath = [noOmm] {
         std::string path = RT_OMM_SHADER_PATH;
+        if(noOmm) path+=".noomm";
         return std::wstring(path.begin(), path.end());
     }();
     std::ifstream file(shaderPath, std::ios::binary | std::ios::ate);
@@ -146,13 +197,26 @@ static ComPtr<IDxcBlob> loadShader() {
 int main(int argc, char** argv) {
     try {
         const std::string mode=argc>1 ? argv[1] : "";
-        const bool bench=argc==3 && std::string(argv[2])=="--bench";
+        bool bench=false,dense=false;
+        std::string dumpPath;
+        unsigned level=1;
         const bool textureBaseline=mode=="--texture-baseline";
         const bool noOmm=mode=="--texture-no-omm";
         const bool texture=textureBaseline || noOmm || mode=="--texture";
         const bool affine=mode=="--affine";
-        if(argc>3 || (argc==3 && (!bench || !texture)) || (argc>1 && !affine && !texture))
-            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm] [--bench]");
+        for(int i=2;i<argc;++i) {
+            std::string option=argv[i];
+            if(option=="--bench" && texture) bench=true;
+            else if(option=="--dense" && texture) dense=true;
+            else if(option=="--dump" && texture && i+1<argc) dumpPath=argv[++i];
+            else if(option=="--level" && texture && i+1<argc) {
+                int n=std::stoi(argv[++i]);
+                if(n<0 || n>5) throw std::runtime_error("Level must be 0..5");
+                level=unsigned(n);
+            } else throw std::runtime_error("Invalid OMM probe option");
+        }
+        if(argc>1 && !affine && !texture)
+            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm] [--level 0..5] [--dense] [--bench]");
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
         ComPtr<ID3D12Device5> device;
@@ -194,7 +258,7 @@ int main(int argc, char** argv) {
         check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
                                         IID_PPV_ARGS(&list)), "CreateCommandList");
 
-        auto shader = loadShader();
+        auto shader = loadShader(noOmm);
         D3D12_DESCRIPTOR_RANGE range{};
         range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
         range.NumDescriptors = 2;
@@ -211,7 +275,7 @@ int main(int argc, char** argv) {
         parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
         parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         parameters[2].Constants.ShaderRegister = 0;
-        parameters[2].Constants.Num32BitValues = 1;
+        parameters[2].Constants.Num32BitValues = 2;
         parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
         D3D12_ROOT_SIGNATURE_DESC rootDesc{};
         rootDesc.NumParameters = 3;
@@ -248,15 +312,22 @@ int main(int argc, char** argv) {
         // Bits 0 and 2 are opaque; the center and v2 cells are transparent.
         const uint8_t opaqueLevel1 = textureBaseline ? 0xaa : texture ? bakeTextureLevel1(.35f) :
             affine ? bakeAffineLevel1({0.f, 1.f, 0.f}, 0.35f) : 0x05;
+        std::vector<uint8_t> packed(1,opaqueLevel1);
+        if(texture) {
+            packed=bakeTexture(level,.35f);
+            if(level==1 && packed[0]!=bakeTextureLevel1(.35f))
+                throw std::runtime_error("Level 1 bake mismatch");
+            if(textureBaseline) std::fill(packed.begin(),packed.end(),uint8_t(0xaa));
+        }
         const auto format = (affine || texture) ? D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_4_STATE :
                                      D3D12_RAYTRACING_OPACITY_MICROMAP_FORMAT_OC1_2_STATE;
         D3D12_RAYTRACING_OPACITY_MICROMAP_DESC ommDesc{};
         ommDesc.ByteOffset = 0;
-        ommDesc.SubdivisionLevel = 1;
+        ommDesc.SubdivisionLevel = level;
         ommDesc.Format = format;
         D3D12_RAYTRACING_OPACITY_MICROMAP_HISTOGRAM_ENTRY histogram{};
         histogram.Count = 1;
-        histogram.SubdivisionLevel = 1;
+        histogram.SubdivisionLevel = level;
         histogram.Format = format;
         ComPtr<ID3D12Resource> raw,descs,ommArray,arrayScratch;
         D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO arraySizes{};
@@ -271,9 +342,9 @@ int main(int argc, char** argv) {
         }
         D3D12_RESOURCE_BARRIER globalUav{}; globalUav.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
         if(!noOmm) {
-            raw = buffer(device.Get(), 128, D3D12_HEAP_TYPE_UPLOAD,
+            raw = buffer(device.Get(), (packed.size()+127)&~size_t(127), D3D12_HEAP_TYPE_UPLOAD,
                               D3D12_RESOURCE_STATE_GENERIC_READ);
-            upload(raw.Get(), &opaqueLevel1, sizeof(opaqueLevel1));
+            upload(raw.Get(), packed.data(), packed.size());
             descs = buffer(device.Get(), sizeof(ommDesc), D3D12_HEAP_TYPE_UPLOAD,
                                 D3D12_RESOURCE_STATE_GENERIC_READ);
             upload(descs.Get(), &ommDesc, sizeof(ommDesc));
@@ -432,7 +503,8 @@ int main(int argc, char** argv) {
         barrier.UAV.pResource = tlas.Get();
         list->ResourceBarrier(1, &barrier);
 
-        const UINT rayCount=texture ? 256u : 8u;
+        const UINT side=dense ? 128u : 16u;
+        const UINT rayCount=texture ? side*side : 8u;
         const UINT workCount=bench ? 65536u : rayCount;
         auto resultBuffer = buffer(device.Get(), sizeof(uint32_t) * workCount, D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
@@ -459,7 +531,8 @@ int main(int argc, char** argv) {
         list->SetDescriptorHeaps(1, heaps);
         list->SetComputeRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
         list->SetComputeRootUnorderedAccessView(1, resultBuffer->GetGPUVirtualAddress());
-        list->SetComputeRoot32BitConstant(2, texture ? 2u : affine ? 1u : 0u, 0);
+        const UINT constants[]={texture ? 2u : affine ? 1u : 0u,dense ? 1u : 0u};
+        list->SetComputeRoot32BitConstants(2,2,constants,0);
         ComPtr<ID3D12QueryHeap> timing;
         ComPtr<ID3D12Resource> timestamps;
         if(bench) {
@@ -522,7 +595,7 @@ int main(int argc, char** argv) {
         std::vector<uint32_t> expected(rayCount);
         for (size_t i = 0; i < rayCount; ++i) {
             if (texture) {
-                float w1=(float(i%16)+.37f)/16, w2=(float(i/16)+.61f)/16;
+                float w1=(float(i%side)+.37f)/side, w2=(float(i/side)+.61f)/side;
                 if(w1+w2>1) { w1=1-w1; w2=1-w2; }
                 expected[i]=sampleAlpha(w1,w2)>=.35f ? 1u : 0u;
             } else if (affine) {
@@ -537,28 +610,48 @@ int main(int argc, char** argv) {
         const auto* actual = static_cast<const uint32_t*>(mapped);
         bool passed = true;
         unsigned candidateCount = 0;
+        unsigned nearCutoff=0;
         for (size_t i = 0; i < rayCount; ++i) {
-            passed = passed && (actual[i] & 1u) == expected[i];
+            if((actual[i]&1u)!=expected[i]) {
+                float u=(float(i%side)+.37f)/side,v=(float(i/side)+.61f)/side;
+                if(u+v>1) { u=1-u; v=1-v; }
+                // Texture filtering has implementation-dependent precision.
+                // Dense probes also compare against a GPU non-OMM dump.
+                if(texture && dense && std::abs(sampleAlpha(u,v)-.35f)<.006f) ++nearCutoff;
+                else passed=false;
+            }
             candidateCount += actual[i] >> 8;
         }
         passed = passed && ((affine || texture) ? candidateCount > 0 : candidateCount == 0);
-        if(texture) passed=passed && ((textureBaseline || noOmm) ? candidateCount==rayCount : candidateCount<rayCount);
+        if(texture) passed=passed && ((textureBaseline || noOmm) ? candidateCount==rayCount : candidateCount<=rayCount);
         if (!passed) {
-            std::cerr << "ray_results=actual:";
-            for (size_t i = 0; i < rayCount; ++i) std::cerr << actual[i] << (i+1 == rayCount ? '\n' : ',');
-            std::cerr << "expected:";
-            for (size_t i = 0; i < rayCount; ++i) std::cerr << expected[i] << (i+1 == rayCount ? '\n' : ',');
+            unsigned mismatches=0;
+            float maxGap=0;
+            for(size_t i=0;i<rayCount;++i) if((actual[i]&1u)!=expected[i]) {
+                float u=(float(i%side)+.37f)/side,v=(float(i/side)+.61f)/side;
+                if(u+v>1) { u=1-u; v=1-v; }
+                if(texture) maxGap=std::max(maxGap,std::abs(sampleAlpha(u,v)-.35f));
+                if(mismatches<12) std::cerr<<"ray="<<i<<" actual="<<actual[i]<<" expected="<<expected[i]<<"\n";
+                ++mismatches;
+            }
+            std::cerr<<"mismatches="<<mismatches<<" max_alpha_gap="<<maxGap<<" candidates="<<candidateCount<<"\n";
         }
         D3D12_RANGE written{0, 0};
+        if(!dumpPath.empty()) {
+            std::ofstream out(dumpPath,std::ios::binary);
+            out.exceptions(std::ios::badbit|std::ios::failbit);
+            for(size_t i=0;i<rayCount;++i) out.put(char(actual[i]&1u));
+        }
         readback->Unmap(0, &written);
         if (!passed) throw std::runtime_error("OMM ray results differ from expected mask");
         std::cout << "omm_supported=1 array_bytes=" << arraySizes.ResultDataMaxSizeInBytes
                   << " blas_bytes=" << blasSizes.ResultDataMaxSizeInBytes
-                  << " subdivision=1 states=" << ((affine || texture) ? 4 : 2)
-                  << " packed=" << unsigned(opaqueLevel1) << " rays=" << rayCount << " hits="
+                  << " subdivision=" << level << " states=" << ((affine || texture) ? 4 : 2)
+                  << " packed=" << unsigned(packed[0]) << " input_bytes=" << packed.size()
+                  << " rays=" << rayCount << " hits="
                   << std::count(std::begin(expected), std::end(expected), 1u)
                   << " candidates=" << candidateCount
-                  << " cpu_mask=independent verify=ok";
+                  << " cpu_mask=independent cpu_near_cutoff=" << nearCutoff << " verify=ok";
         if(bench) std::cout << " bench_rays=65536 repeats=64 gpu_ms=" << gpuMs
                             << " omm_build_ms=" << ommBuildMs << " blas_build_ms=" << blasBuildMs;
         std::cout << "\n";

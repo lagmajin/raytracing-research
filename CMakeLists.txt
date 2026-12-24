@@ -116,7 +116,10 @@ if(WIN32)
       add_custom_command(OUTPUT "${OMM_SHADER}"
         COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -Fo "${OMM_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/omm_probe.hlsl"
         DEPENDS shaders/omm_probe.hlsl VERBATIM)
-      add_custom_target(omm_probe_shader DEPENDS "${OMM_SHADER}")
+      add_custom_command(OUTPUT "${OMM_SHADER}.noomm"
+        COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_PROBE_NO_OMM=1 -Fo "${OMM_SHADER}.noomm" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/omm_probe.hlsl"
+        DEPENDS shaders/omm_probe.hlsl VERBATIM)
+      add_custom_target(omm_probe_shader DEPENDS "${OMM_SHADER}" "${OMM_SHADER}.noomm")
       add_dependencies(rt_omm_probe omm_probe_shader)
       target_compile_definitions(rt_omm_probe PRIVATE RT_OMM_SHADER_PATH="${OMM_SHADER}")
       target_link_libraries(rt_omm_probe PRIVATE "${RT_OMM_DXC_DIR}/lib/x64/dxcompiler.lib")

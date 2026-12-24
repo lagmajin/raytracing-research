@@ -2,7 +2,7 @@ RaytracingAccelerationStructure Scene : register(t0);
 RWStructuredBuffer<uint> Results : register(u0);
 Texture2D<float> Alpha : register(t1);
 SamplerState LinearClamp : register(s0);
-cbuffer ProbeMode : register(b0) { uint Affine; };
+cbuffer ProbeMode : register(b0) { uint Affine; uint Dense; };
 
 [numthreads(8, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -15,8 +15,9 @@ void main(uint3 id : SV_DispatchThreadID)
     RayDesc ray;
     float2 rayXY;
     if(Affine==2) {
-        uint probe=id.x%256;
-        float2 bary=(float2(probe%16,probe/16)+float2(.37,.61))/16;
+        uint side=Dense!=0 ? 128 : 16;
+        uint probe=id.x%(side*side);
+        float2 bary=(float2(probe%side,probe/side)+float2(.37,.61))/side;
         if(bary.x+bary.y>1) bary=1-bary;
         rayXY=float2(-1+2*bary.x+bary.y,-1+2*bary.y);
     } else rayXY=points[id.x];
@@ -24,7 +25,11 @@ void main(uint3 id : SV_DispatchThreadID)
     ray.Direction = float3(0.0, 0.0, 1.0);
     ray.TMin = 0.0;
     ray.TMax = 2.0;
+#ifdef RT_PROBE_NO_OMM
+    RayQuery<RAY_FLAG_NONE> query;
+#else
     RayQuery<RAY_FLAG_NONE, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> query;
+#endif
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 0xff, ray);
     uint candidates = 0;
     while (query.Proceed()) {
