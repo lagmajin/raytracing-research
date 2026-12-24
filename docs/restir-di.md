@@ -194,6 +194,45 @@ build-agility/rt_dxr.exe scenes/cornell.rt out/moving.pfm 1 123 4 --no-stats --s
 
 [Cornell 生データ](measurements/restir-moving-cornell.json)・[36灯生データ](measurements/restir-moving-many.json)
 
+## 局所 RIS の同一目標画質比較
+
+通常 NEE の8、32、64 sppを目標に、局所 RIS の候補数4、8、16、32と1〜64 sppを測定した。6 seed の対応する MSE 差を4000回再標本化し、95%区間上端が0以下の実測点から GPU 時間最小の点を選ぶ。独立2048 spp参照2枚を使用。区間は参照を固定した探索用の目安で、多重比較は補正していない。
+
+| 場面 | NEE 目標 spp | NEE GPU ms | M=4 の選択 spp / GPU ms | M=32 の選択 spp / GPU ms |
+|---|---:|---:|---:|---:|
+| Cornell | 8 | 0.136704 | 8 / 0.178176 | 8 / 0.459776 |
+| Cornell | 32 | 0.524368 | 32 / 0.691712 | 32 / 1.819650 |
+| Cornell | 64 | 1.047550 | 64 / 1.374205 | 64 / 3.892735 |
+| 36灯 | 8 | 0.152064 | 8 / 0.193536 | 8 / 0.483328 |
+| 36灯 | 32 | 0.579072 | 32 / 0.747520 | 32 / 1.916415 |
+| 36灯 | 64 | 1.147395 | 64 / 1.482240 | 64 / 3.984895 |
+
+RTX 4070 Ti、64²、深度4、常駐7回の中央値。M=8、16も選択 spp は目標と同じで、GPU 時間短縮は確認できなかった。候補を増やして直接光の誤差が減っても、一次レイなどを含む画像全体では spp を半減できなかった。同期・読戻し込み時間と全測定点は生データに記録。中間 spp、時間方向・空間方向の再利用を含む等時間最適値は未確定。
+
+```powershell
+.venv/Scripts/python.exe tools/bench_ris_equal_quality.py --output docs/measurements/restir-equal-quality.json
+```
+
+[測定点と区間](measurements/restir-equal-quality.json)
+
+### 36灯の Light Tree 基準
+
+同じ参照と seed で Light Tree NEE を別走行し、記録済みの局所 RIS と比較した。GPU 時間は別走行の中央値で、同時に交互測定した時間ではない。Tree の構築と初期化は常駐時間に含まない。
+
+| Tree 目標 spp | Tree GPU ms | M=4 の支持あり spp / GPU ms | M=32 の支持あり spp / GPU ms |
+|---:|---:|---:|---:|
+| 8 | 0.204288 | 16 / 0.378368 | 16 / 0.960512 |
+| 32 | 0.761856 | 64 / 1.482240 | 64 / 3.984895 |
+| 64 | 1.509885 | 64まで該当なし | 64まで該当なし |
+
+Tree はこの36灯場面で有力な比較基準になった。候補数8、16も64 spp目標には測定範囲で届かなかった。64 spp超の RIS は未測定。
+
+```powershell
+.venv/Scripts/python.exe tools/bench_ris_tree_baseline.py --ris-data docs/measurements/restir-equal-quality.json --output docs/measurements/restir-tree-quality.json
+```
+
+[Tree 基準の測定点と比較](measurements/restir-tree-quality.json)
+
 ## 二フレームの時間再利用
 
 `--temporal [camera_shift]` は前カメラを右方向へ指定距離だけ移し、8×8の履歴点を生成する。現在の受光点を前カメラへ投影し、画面内、再投影位置での交差位置と primitive の一致、近傍履歴点の primitive 一致・法線内積 > 0.9・位置距離 < 0.6 を検査する。再投影位置の検査には追加の交差レイを使う。履歴代表を現在点で再評価し、空間合流と同じ支持領域の正規化を適用する。可視性は現在点から再追跡する。履歴不一致では局所RISへ戻す。
