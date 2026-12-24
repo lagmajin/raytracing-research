@@ -63,6 +63,28 @@ NRD の公式ガイドでは、Diffuse / specular の分離、normal・roughness
 
 同版の `Denoiser::REFERENCE` は `IN_SIGNAL` だけを受けるスカラー信号の時間収束確認用で、RGBの鏡面放射輝度をデノイズする REBLUR / RELAX の代用にはならない。将来、AOV統合前の配線確認に使う場合も、#19 の画質比較とは別の検査として扱う。
 
+## 同一 D3D12 device / queue での RELAX 配線プローブ
+
+`tools/nrd_probe.cpp` は NRD v4.18.0 の統合層を使い、アプリ側で作った D3D12 device と direct queue を NRI wrapper に渡し、同じ command list に `RELAX_DIFFUSE_SPECULAR` のdispatchを記録する小さな任意実行体である。幅・高さ64の合成テクスチャをGPU上でクリアして入力にし、NRIがnative resourceを包んでNRDを呼べることを確認する。CMakeターゲットは初期状態で無効で、外部SDKを指定した場合だけ作られる。
+
+```powershell
+cmake -S . -B build-agility `
+  -DRT_AGILITY_SDK_DIR="$PWD/build-agility/deps/sdk" `
+  -DRT_ENABLE_NRD_PROBE=ON `
+  -DRT_NRD_ROOT="$PWD/out/nrd-v4.18.0" `
+  -DRT_NRI_ROOT="$PWD/out/nrd-build/_deps/nri-src" `
+  -DRT_NRD_LIBRARY="$PWD/out/nrd-v4.18.0/_Bin/Release/NRD.lib" `
+  -DRT_NRI_LIBRARY="$PWD/out/nrd-v4.18.0/_Bin/Release/NRI.lib" `
+  -DRT_NRI_RUNTIME="$PWD/out/nrd-v4.18.0/_Bin/Release/NRI.dll" `
+  -DRT_SHADERMAKE_LIBRARY="$PWD/out/nrd-build/_deps/shadermake-build/Release/ShaderMakeBlob.lib"
+cmake --build build-agility --target rt_nrd_probe -j 8
+./build-agility/rt_nrd_probe.exe
+```
+
+RTX 4070 Tiで実行し、`nrd_probe=ok denoiser=RELAX_DIFFUSE_SPECULAR size=64x64 synthetic=1 same_device=1 same_queue=1 quality_claim=0` を確認した。ここで測ったのはdevice/queue wrapper、typed resource、NRD API、dispatch記録とGPU完了待ちまでである。入力は一様クリア値で、normal/roughnessもNRD frontendのpack関数で生成していない。出力を参照画像や未処理入力と比較していないため、AOV規約適合、画質、収束、性能、既存レンダラーへの統合を示す結果ではない。SDKのソース・バイナリはローカル `out/` に置き、リポジトリには加えない。
+
+この結果で「同じD3D12 device / queueを保ったままNRI経由でRELAX dispatchへ進める」ことは確認できた。次は `--probe 7` のraw面をNRD frontendの符号化規約でtyped textureへ変換し、静止系列を入力にする。既存probe 7は一次材質分類による診断近似なので、そこで得た画質をNRDの正式なローブ分離比較とはみなさない。
+
 ## 比較の進め方
 
 最初は同じ4 spp層化入力から AOV と NRD入力テクスチャを出し、静止・カメラ回転の短い系列で REBLUR と RELAX を動かす。現行の固定混合、mode 12、未処理4 sppを同じMitsuba参照・seedで比較する。次に遮蔽進入と視点移動を追加し、全画面MSEだけでなく鏡面領域、細線・残像、時間変動を分ける。NRD dispatchのGPU timestampと同期込み時間を取り、入力生成・前後処理・履歴のVRAMも別計上する。

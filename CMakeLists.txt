@@ -38,6 +38,38 @@ target_link_libraries(rt_edit PRIVATE rtcore)
 if(WIN32)
   set(RT_AGILITY_SDK_DIR "" CACHE PATH "Extracted Microsoft.Direct3D.D3D12 1.722.1-preview NuGet package")
   set(RT_OMM_DXC_DIR "" CACHE PATH "Optional directory containing DXC 1.10.2605.37-preview for the OMM probe")
+  option(RT_ENABLE_NRD_PROBE "Build an optional NRD/NRI D3D12 integration probe" OFF)
+  set(RT_NRD_ROOT "" CACHE PATH "External NRD v4.18.0 checkout (not copied into this repository)")
+  set(RT_NRI_ROOT "" CACHE PATH "External NRI v191 checkout used by NRD (not copied into this repository)")
+  set(RT_NRD_LIBRARY "" CACHE FILEPATH "External NRD static library")
+  set(RT_NRI_LIBRARY "" CACHE FILEPATH "External NRI import library")
+  set(RT_NRI_RUNTIME "" CACHE FILEPATH "External NRI runtime DLL")
+  set(RT_SHADERMAKE_LIBRARY "" CACHE FILEPATH "External ShaderMakeBlob static library required by the NRD archive")
+  if(RT_ENABLE_NRD_PROBE)
+    foreach(required RT_NRD_ROOT RT_NRI_ROOT RT_NRD_LIBRARY RT_NRI_LIBRARY RT_NRI_RUNTIME RT_SHADERMAKE_LIBRARY)
+      if("${${required}}" STREQUAL "")
+        message(FATAL_ERROR "Set ${required} for the optional NRD integration probe")
+      endif()
+    endforeach()
+    add_executable(rt_nrd_probe tools/nrd_probe.cpp)
+    target_include_directories(rt_nrd_probe BEFORE PRIVATE
+      "${RT_NRD_ROOT}/Include" "${RT_NRD_ROOT}/Integration"
+      "${RT_NRI_ROOT}/Include")
+    target_link_libraries(rt_nrd_probe PRIVATE d3d12 dxgi dxguid "${RT_NRD_LIBRARY}" "${RT_NRI_LIBRARY}" "${RT_SHADERMAKE_LIBRARY}")
+    add_custom_command(TARGET rt_nrd_probe POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RT_NRI_RUNTIME}" "$<TARGET_FILE_DIR:rt_nrd_probe>/NRI.dll"
+      VERBATIM)
+  endif()
+  if(RT_ENABLE_NRD_PROBE)
+    if(NOT RT_AGILITY_SDK_DIR)
+      message(FATAL_ERROR "Set RT_AGILITY_SDK_DIR for the optional NRD integration probe")
+    endif()
+    target_include_directories(rt_nrd_probe BEFORE PRIVATE "${RT_AGILITY_SDK_DIR}/build/native/include")
+    add_custom_command(TARGET rt_nrd_probe POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:rt_nrd_probe>/D3D12"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RT_AGILITY_SDK_DIR}/build/native/bin/x64/D3D12Core.dll" "$<TARGET_FILE_DIR:rt_nrd_probe>/D3D12/D3D12Core.dll"
+      VERBATIM)
+  endif()
   set(RT_WARP_SDK_DIR "" CACHE PATH "Optional extracted Microsoft.Direct3D.WARP preview package")
   if(RT_AGILITY_SDK_DIR)
     set(RT_AGILITY_INCLUDE "${RT_AGILITY_SDK_DIR}/build/native/include")
