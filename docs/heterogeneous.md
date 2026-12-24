@@ -107,3 +107,23 @@ clang++ -std=c++17 -O3 -Iout/vdb14/nanovdb tools/nanovdb_columns.cpp -o out/nano
 python tools/hetero_refs.py
 python tools/bench_nanovdb_columns.py
 ~~~
+
+## #24 軸平行な透過率マップの列共有
+
+前節の33³ CPU比較に追加。NanoVDB v14.0.0、Clang C++17 -O3、Windows x64、i7-13700KF。各節点列を一度だけz方向に積分してから隣接4列の平均を取り、最後に指数変換する。全区間で横断面の補間係数が一定なので、積分の線形性から実数上は元の順序と等しい。透過率そのものの平均は不可。
+
+[実測](measurements/volume/shared.json) は2回予熱後13回の中央値。1024列の透過率計算のみ、起動・格子変換・保存を除外。共有表の構築と参照は含む。密配列とNanoVDBの順を交替し、従来計算の後に共有版を測ったためキャッシュ順序の影響が残る。
+
+|場|密配列 従来→共有 ms|NanoVDB 従来→共有 ms|Mitsuba最大絶対差|
+|---|---:|---:|---:|
+|雲|0.0403→0.0084|0.2791→0.0793|2.46×10⁻⁸以下|
+|霧|0.0495→0.0105|0.2450→0.0830|1.34×10⁻⁸以下|
+
+全方式の透過率は今回一致。Mitsuba 3 gridvolume の三線形消散係数を各節点面で照会し、Pythonで台形積分した比較。散乱画像やGPUの速度ではない。密度参照は135168→35937回、追加の倍精度表は8712 B。272本以下では全列を作ると密度参照が増える。斜め・可変終端には未対応。固定方向の透過率マップに限る候補で、共有後も小格子では密配列が優位。
+
+前節と同じ入力・ヘッダで以下を実行。
+
+~~~powershell
+clang++ -std=c++17 -O3 -Iout/vdb14/nanovdb tools/nanovdb_columns.cpp -o out/nanoshare.exe
+python tools/bench_shared_columns.py
+~~~

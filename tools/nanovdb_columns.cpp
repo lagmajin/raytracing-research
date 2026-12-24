@@ -23,8 +23,21 @@ template<class F> double columns(F read, std::vector<double>& out) {
     }
     return ms(t);
 }
+// Integrate nodal columns first. Only for complete parallel z paths.
+template<class F> double sharedColumns(F read, std::vector<double>& out) {
+    auto t=Clock::now();
+    double integral[33*33]={};
+    for(int z=0;z<=32;++z) for(int y=0;y<=32;++y) for(int x=0;x<=32;++x)
+        integral[33*y+x]+=read(x,y,z)*((z==0||z==32)?.5:1.);
+    for(int y=0;y<32;++y) for(int x=0;x<32;++x) {
+        const auto* v=integral+33*y+x;
+        out[32*y+x]=std::exp(-.73*2.2*(v[0]+v[1]+v[33]+v[34])/128);
+    }
+    return ms(t);
+}
 int main(int argc,char** argv) {
-    if(argc!=3) return 2;
+    const bool shared=argc==4 && std::string(argv[3])=="--share";
+    if(argc!=3 && !shared) return 2;
     std::vector<float> src(33*33*33),dst(src.size());
     if(!std::ifstream(argv[1],std::ios::binary).read((char*)src.data(),src.size()*4)) return 3;
     std::vector<double> a(1024),b(1024);
@@ -45,12 +58,24 @@ int main(int argc,char** argv) {
         if(trial%2) {flat=columns(dense,a);nano=columns(sparse,b);}
         else {nano=columns(sparse,b);flat=columns(dense,a);}
         if(a!=b) return 4;
+        if(shared) {
+            std::vector<double> c(1024),d(1024);
+            double f=0,g=0;
+            if(trial%2) {g=sharedColumns(sparse,d);f=sharedColumns(dense,c);}
+            else {f=sharedColumns(dense,c);g=sharedColumns(sparse,d);}
+            double err=0;
+            for(size_t i=0;i<a.size();++i) err=std::max(err,std::abs(a[i]-c[i]));
+            if(c!=d || err>1e-12) return 7;
+            if(trial==12 && !std::ofstream(std::string(argv[2])+".T",std::ios::binary)
+                .write(reinterpret_cast<const char*>(d.data()),d.size()*sizeof(double))) return 8;
+            if(trial>=0) std::cout<<flat<<" "<<nano<<" "<<f<<" "<<g<<" "<<err<<"\n";
+        }
         t=Clock::now();
         for(int z=0;z<33;++z) for(int y=0;y<33;++y) for(int x=0;x<33;++x)
             dst[x+33*(y+33*z)]=sparse(x,y,z);
         double unpack=ms(t);
         if(src!=dst) return 5;
-        if(trial>=0) std::cout<<h.bufferSize()<<" "<<build<<" "<<pack<<" "<<flat<<" "<<nano<<" "<<unpack<<"\n";
+        if(!shared && trial>=0) std::cout<<h.bufferSize()<<" "<<build<<" "<<pack<<" "<<flat<<" "<<nano<<" "<<unpack<<"\n";
     }
     return std::ofstream(argv[2],std::ios::binary).write((char*)dst.data(),dst.size()*4)?0:6;
 }
