@@ -93,6 +93,29 @@ build-agility/rt_nrd_probe.exe --aov out/nrd/probe7-relax.pfm.aov.raw 64
 
 実信号をtyped textureへ変換してRELAXへ渡す経路はできた。次はmotion / matricesを揃えた複数フレームで履歴を使い、Mitsuba参照を含む同条件評価へ進む。既存probe 7の診断分類を使った段階の結果は、NRDの正式なローブ分離比較とはみなさない。
 
+## 複数フレームの予備検査と負の結果
+
+`rt_nrd_probe --aov-sequence scene.rt width height raw0 raw1 ...` を追加し、同じNRD instanceで2枚以上を続けてdispatchできるようにした。`--restart-each-frame` を付けると各画像をRESTARTし、履歴継続との比較出力を分ける。sceneのカメラ行列を読み、同一静止カメラ系列では前後行列を一致させる。各フレーム後にreadbackしたdiffuse/specular出力のRGB和をPFMへ保存する。D3D12/NRI snapshotはフレーム単位で作り直す必要があった。NRDのD3D12 integrationがsnapshot内のunionをNRI wrapperで上書きするため、同じsnapshotを再利用すると2フレーム目の終了時に落ちた。再生成後は3フレームの継続・再開両方が完走した。
+
+RTX 4070 Ti、`specular.rt`、64²、4 spp、seed 42000〜42002、静止カメラ、motion=0でRELAXを3フレーム実行した。別seed 99007の1024 spp画像を参照し、線形RGB相対RMSE `||x-r||₂/||r||₂` を計算した。
+
+| seed | 未処理 | 履歴継続 | 毎回再開 |
+|---:|---:|---:|---:|
+| 42000 | 0.1742 | 0.5834 | 0.5834 |
+| 42001 | 0.1666 | 0.5505 | 0.5101 |
+| 42002 | 0.1565 | 0.3764 | 0.5762 |
+
+この入力ではdenoise出力が未処理より悪く、履歴継続にも改善が見られない。NRDに問題があると断定できる比較ではない。一次材質種別で分けたprobe 7 radianceは正式なローブ分離ではなく、motionは0であり、独立seedの静止画なので時間方向の標本相関がない。noisy inputとmotionの品質を揃えていない段階であり、この表は不適合な入力条件での警告的な予備結果に限る。品質・速度の採否や#19の比較完了には数えない。
+
+ガイドを乱数標本から独立させるため、probe 7に画素中央の一次レイを追加した。4 spp画像は同seedの通常出力とbit一致した。単発dispatchでは通常0.101376 ms、probe 7 0.106496 ms（+5.05%）だったが、以前の9回測定中央値は+1.06%。単発値と中央値で差があるため、この費用は現状では確定せず、解像度別の反復測定が必要。追加AOV rawは64 bytes/画素（64²では256 KiB）。
+
+```powershell
+build-agility/rt_dxr.exe scenes/specular.rt out/nrd/relax-seq-42000.pfm 4 42000 5 --camera-strata --no-stats --resident 1 --probe 7
+# 同様にseed 42001、42002も作成
+build-agility/rt_nrd_probe.exe --aov-sequence scenes/specular.rt 64 64 out/nrd/relax-seq-42000.pfm.aov.raw out/nrd/relax-seq-42001.pfm.aov.raw out/nrd/relax-seq-42002.pfm.aov.raw
+build-agility/rt_nrd_probe.exe --aov-sequence scenes/specular.rt 64 64 --restart-each-frame out/nrd/relax-seq-42000.pfm.aov.raw out/nrd/relax-seq-42001.pfm.aov.raw out/nrd/relax-seq-42002.pfm.aov.raw
+```
+
 ## 比較の進め方
 
 最初は同じ4 spp層化入力から AOV と NRD入力テクスチャを出し、静止・カメラ回転の短い系列で REBLUR と RELAX を動かす。現行の固定混合、mode 12、未処理4 sppを同じMitsuba参照・seedで比較する。次に遮蔽進入と視点移動を追加し、全画面MSEだけでなく鏡面領域、細線・残像、時間変動を分ける。NRD dispatchのGPU timestampと同期込み時間を取り、入力生成・前後処理・履歴のVRAMも別計上する。

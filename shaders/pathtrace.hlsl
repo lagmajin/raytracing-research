@@ -520,6 +520,20 @@ void main(uint3 id : SV_DispatchThreadID) {
     diffuseGuide.diffuseHitDistance=1e6; specularGuide.specularHitDistance=1e6;
     bool haveDiffuseGuide=false, haveSpecularGuide=false;
     PathGuide firstGuide=(PathGuide)0; firstGuide.kind=0xffffffffu; bool haveGuide=false;
+    // Keep temporal guides independent from the stochastic radiance sample pattern.
+    float guideX=(2*(float(id.x)+.5)/float(dimensions.x)-1)*lens.x;
+    float guideY=(1-2*(float(id.y)+.5)/float(dimensions.y))*lens.x/lens.y;
+    float3 guideDirection=normalize(forward.xyz+right.xyz*guideX+up.xyz*guideY);
+    Hit centerHit=intersect(eye.xyz,guideDirection,1e-6,1e30,false);
+    if(centerHit.found) {
+        Material centerMaterial=materials[centerHit.material];
+        float3 centerPoint=eye.xyz+guideDirection*centerHit.t;
+        firstGuide.normal=dot(centerHit.n,guideDirection)<0 ? centerHit.n : -centerHit.n;
+        firstGuide.viewZ=dot(centerPoint-eye.xyz,forward.xyz);
+        firstGuide.roughness=centerMaterial.kind==4 ? sqrt(saturate(centerMaterial.alpha)) : ((centerMaterial.kind==1 || centerMaterial.kind==2) ? 0 : 1);
+        firstGuide.kind=centerMaterial.kind;
+        haveGuide=true;
+    }
 #endif
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
     uint shadowRng=hash(rng^0xa0761d64u);
@@ -638,7 +652,6 @@ void main(uint3 id : SV_DispatchThreadID) {
             diffuseSum+=sampleColor;
             if(!haveDiffuseGuide) { diffuseGuide=sampleGuide; haveDiffuseGuide=true; }
         }
-        if(sampleGuide.kind!=0xffffffffu && !haveGuide) { firstGuide=sampleGuide; haveGuide=true; }
 #else
         float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp);
 #endif

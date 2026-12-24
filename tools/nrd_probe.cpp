@@ -17,6 +17,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -97,6 +98,16 @@ static std::vector<float> loadAov(const std::string& path, UINT width, UINT heig
     return values;
 }
 
+static void writePfm(const std::string& path, UINT width, UINT height, const std::vector<float>& rgb) {
+    std::ofstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("Cannot create NRD output PFM");
+    file << "PF\n" << width << ' ' << height << "\n-1.0\n";
+    for (UINT y = height; y-- > 0;)
+        file.write(reinterpret_cast<const char*>(rgb.data() + size_t(y) * width * 3),
+                   std::streamsize(size_t(width) * 3 * sizeof(float)));
+    if (!file) throw std::runtime_error("Cannot write NRD output PFM");
+}
+
 static std::vector<char> loadShader(const char* path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file || file.tellg() <= 0) throw std::runtime_error("Cannot open compiled NRD pack shader");
@@ -106,6 +117,63 @@ static std::vector<char> loadShader(const char* path) {
     file.read(bytes.data(), std::streamsize(size));
     if (!file) throw std::runtime_error("Cannot read compiled NRD pack shader");
     return bytes;
+}
+
+struct Camera {
+    std::array<float, 3> eye{}, target{}, up{};
+    float fov = 0.0f;
+};
+
+static Camera loadCamera(const std::string& path) {
+    std::ifstream file(path);
+    if (!file) throw std::runtime_error("Cannot open scene for camera matrices");
+    Camera camera;
+    bool found = false;
+    std::string line;
+    while (std::getline(file, line)) {
+        std::istringstream row(line);
+        std::string key;
+        row >> key;
+        if (key == "camera") {
+            if (!(row >> camera.eye[0] >> camera.eye[1] >> camera.eye[2]
+                     >> camera.target[0] >> camera.target[1] >> camera.target[2]
+                     >> camera.up[0] >> camera.up[1] >> camera.up[2] >> camera.fov))
+                throw std::runtime_error("Invalid scene camera row");
+            found = true;
+        }
+    }
+    if (!found || !(camera.fov > 0.0f && camera.fov < 179.0f))
+        throw std::runtime_error("Scene does not contain a valid camera row");
+    return camera;
+}
+
+static std::array<float, 16> worldToView(const Camera& camera) {
+    auto normalize = [](std::array<float, 3> v) {
+        const float n = std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+        if (!(n > 0.0f)) throw std::runtime_error("Degenerate camera basis");
+        for (float& x : v) x /= n;
+        return v;
+    };
+    auto sub = [](const auto& a, const auto& b) {
+        return std::array<float, 3>{a[0]-b[0], a[1]-b[1], a[2]-b[2]};
+    };
+    auto cross = [](const auto& a, const auto& b) {
+        return std::array<float, 3>{a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]};
+    };
+    auto dot = [](const auto& a, const auto& b) { return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; };
+    const auto f = normalize(sub(camera.target, camera.eye));
+    const auto r = normalize(cross(f, camera.up));
+    const auto u = normalize(cross(r, f));
+    return {r[0],u[0],f[0],0, r[1],u[1],f[1],0, r[2],u[2],f[2],0,
+            -dot(r,camera.eye),-dot(u,camera.eye),-dot(f,camera.eye),1};
+}
+
+static std::array<float, 16> viewToClip(float fov, UINT width, UINT height) {
+    constexpr float nearZ = 0.01f, farZ = 1000.0f;
+    const float y = 1.0f / std::tan(fov * 3.14159265358979323846f / 360.0f);
+    const float x = y * static_cast<float>(height) / static_cast<float>(width);
+    return {x,0,0,0, 0,y,0,0, 0,0,farZ/(farZ-nearZ),1,
+            0,0,-nearZ*farZ/(farZ-nearZ),0};
 }
 
 static nrd::Resource wrap(ID3D12Resource* resource, DXGI_FORMAT format,
@@ -121,20 +189,38 @@ static nrd::Resource wrap(ID3D12Resource* resource, DXGI_FORMAT format,
 
 int main(int argc, char** argv) {
     try {
-        std::string aovPath;
+        std::string scenePath;
+        std::vector<std::string> aovPaths;
+        bool continueHistory = true;
         UINT width = 64, height = 64;
         if ((argc == 4 || argc == 5) && std::string(argv[1]) == "--aov") {
-            aovPath = argv[2];
+            aovPaths.emplace_back(argv[2]);
             width = static_cast<UINT>(std::stoul(argv[3]));
             if (argc > 4) height = static_cast<UINT>(std::stoul(argv[4]));
             else height = width;
             if (width == 0 || height == 0 || width > 4096 || height > 4096)
                 throw std::runtime_error("AOV dimensions must be in 1..4096");
+        } else if (argc >= 7 && std::string(argv[1]) == "--aov-sequence") {
+            scenePath = argv[2];
+            width = static_cast<UINT>(std::stoul(argv[3]));
+            height = static_cast<UINT>(std::stoul(argv[4]));
+            int firstPath = 5;
+            if (std::string(argv[firstPath]) == "--restart-each-frame") {
+                continueHistory = false;
+                ++firstPath;
+            }
+            for (int i = firstPath; i < argc; ++i) aovPaths.emplace_back(argv[i]);
+            if (aovPaths.size() < 2 || width == 0 || height == 0 || width > 4096 || height > 4096)
+                throw std::runtime_error("AOV sequence needs >=2 files and dimensions in 1..4096");
         } else if (argc != 1) {
-            throw std::runtime_error("Usage: rt_nrd_probe [--aov probe7.aov.raw width [height]]");
+            throw std::runtime_error("Usage: rt_nrd_probe [--aov probe7.aov.raw width [height] | --aov-sequence scene.rt width height raw0 raw1 ...]");
         }
-        const bool useAov = !aovPath.empty();
-        const std::vector<float> rawValues = useAov ? loadAov(aovPath, width, height) : std::vector<float>{};
+        const bool useAov = !aovPaths.empty();
+        const Camera camera = scenePath.empty() ? Camera{} : loadCamera(scenePath);
+        std::vector<std::vector<float>> rawFrames;
+        rawFrames.reserve(aovPaths.size());
+        for (const auto& path : aovPaths) rawFrames.push_back(loadAov(path, width, height));
+        const size_t frameCount = useAov ? rawFrames.size() : 1;
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
         ComPtr<ID3D12Device> device;
@@ -172,6 +258,7 @@ int main(int argc, char** argv) {
         wrapped.d3d12Device = device.Get();
         wrapped.queueFamilies = &family;
         wrapped.queueFamilyNum = 1;
+        wrapped.enableNRIValidation = true;
         wrapped.disableNVAPIInitialization = true;
 
         nrd::DenoiserDesc denoiser{0, nrd::Denoiser::RELAX_DIFFUSE_SPECULAR};
@@ -223,17 +310,6 @@ int main(int argc, char** argv) {
                 D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&rawTexture)), "Create packed AOV source texture");
             device->GetCopyableFootprints(&rawDesc, 0, 1, 0, &rawFootprint, &rawRows, &rawRowBytes, &rawUploadBytes);
             uploadTexture = buffer(device.Get(), rawUploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
-            void* mapped = nullptr;
-            D3D12_RANGE noRead{0, 0};
-            check(uploadTexture->Map(0, &noRead, &mapped), "Map AOV upload buffer");
-            std::memset(mapped, 0, static_cast<size_t>(rawUploadBytes));
-            const size_t planeFloats = size_t(width) * height * 4;
-            for (UINT row = 0; row < height * 4; ++row) {
-                const size_t sourceOffset = size_t(row / height) * planeFloats + size_t(row % height) * width * 4;
-                std::memcpy(static_cast<char*>(mapped) + rawFootprint.Offset + size_t(row) * rawFootprint.Footprint.RowPitch,
-                    rawValues.data() + sourceOffset, size_t(width) * 4 * sizeof(float));
-            }
-            uploadTexture->Unmap(0, nullptr);
         }
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
         heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -261,31 +337,9 @@ int main(int argc, char** argv) {
             device->CreateUnorderedAccessView(inputs[i], nullptr, &uav, cpu);
             cpu.ptr += descriptorSize;
         }
-        const float diffuseClear[4] = {0.25f, 0.18f, 0.1f, 1.0f};
-        const float specularClear[4] = {0.05f, 0.06f, 0.08f, 1.0f};
-        const float normalClear[4] = {0.5f, 0.5f, 0.0f, 0.25f};
-        const float depthClear[4] = {2.0f, 0, 0, 0};
-        const float motionClear[4] = {0, 0, 0, 0};
-        ID3D12DescriptorHeap* heaps[] = {heap.Get()};
-        list->SetDescriptorHeaps(1, heaps);
+        ComPtr<ID3D12RootSignature> packRoot;
+        ComPtr<ID3D12PipelineState> packPso;
         if (useAov) {
-            D3D12_TEXTURE_COPY_LOCATION source{};
-            source.pResource = uploadTexture.Get();
-            source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            source.PlacedFootprint = rawFootprint;
-            D3D12_TEXTURE_COPY_LOCATION destination{};
-            destination.pResource = rawTexture.Get();
-            destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            destination.SubresourceIndex = 0;
-            list->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
-            D3D12_RESOURCE_BARRIER rawBarrier{};
-            rawBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            rawBarrier.Transition.pResource = rawTexture.Get();
-            rawBarrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-            rawBarrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
-            rawBarrier.Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-            list->ResourceBarrier(1, &rawBarrier);
-
             D3D12_DESCRIPTOR_RANGE ranges[2]{};
             ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
             ranges[0].NumDescriptors = 1;
@@ -306,154 +360,224 @@ int main(int argc, char** argv) {
             ComPtr<ID3DBlob> rootBytes, rootErrors;
             check(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &rootBytes, &rootErrors),
                   "Serialize NRD pack root signature");
-            ComPtr<ID3D12RootSignature> root;
             check(device->CreateRootSignature(0, rootBytes->GetBufferPointer(), rootBytes->GetBufferSize(),
-                                               IID_PPV_ARGS(&root)), "Create NRD pack root signature");
+                                               IID_PPV_ARGS(&packRoot)), "Create NRD pack root signature");
             const auto packShader = loadShader(RT_NRD_PACK_SHADER_PATH);
             D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc{};
-            psoDesc.pRootSignature = root.Get();
+            psoDesc.pRootSignature = packRoot.Get();
             psoDesc.CS = {packShader.data(), packShader.size()};
-            ComPtr<ID3D12PipelineState> pso;
-            check(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&pso)), "Create NRD pack pipeline");
-            list->SetComputeRootSignature(root.Get());
-            list->SetPipelineState(pso.Get());
-            list->SetComputeRootDescriptorTable(0, gpu);
-            list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
-        } else {
-            cpu = heap->GetCPUDescriptorHandleForHeapStart();
-            for (UINT i = 0; i < 5; ++i) {
-                D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = gpu;
-                gpuHandle.ptr += static_cast<UINT64>(i + 1) * descriptorSize;
-                D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = cpu;
-                cpuHandle.ptr += static_cast<SIZE_T>(i + 1) * descriptorSize;
-                const float* value = i == 0 ? diffuseClear : i == 1 ? specularClear : i == 2 ? normalClear : i == 3 ? depthClear : motionClear;
-                list->ClearUnorderedAccessViewFloat(gpuHandle, cpuHandle, inputs[i], value, 0, nullptr);
-            }
+            check(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&packPso)), "Create NRD pack pipeline");
         }
-        D3D12_RESOURCE_BARRIER toRead[5]{};
-        for (UINT i = 0; i < 5; ++i) {
-            toRead[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            toRead[i].Transition.pResource = inputs[i];
-            toRead[i].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-            toRead[i].Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-            toRead[i].Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        }
-        list->ResourceBarrier(5, toRead);
-        check(list->Close(), "Close synthetic input command list");
-
+        const float diffuseClear[4] = {0.25f, 0.18f, 0.1f, 1.0f};
+        const float specularClear[4] = {0.05f, 0.06f, 0.08f, 1.0f};
+        const float normalClear[4] = {0.5f, 0.5f, 0.0f, 0.25f};
+        const float depthClear[4] = {2.0f, 0, 0, 0};
+        const float motionClear[4] = {0, 0, 0, 0};
         ComPtr<ID3D12Fence> fence;
         check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "Create fence");
         HANDLE eventHandle = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         require(eventHandle != nullptr, "Create fence event");
-        ID3D12CommandList* lists[] = {list.Get()};
-        queue->ExecuteCommandLists(1, lists);
-        check(queue->Signal(fence.Get(), 1), "Signal fence");
-        if (fence->GetCompletedValue() < 1) {
-            check(fence->SetEventOnCompletion(1, eventHandle), "Set fence event");
-            WaitForSingleObject(eventHandle, INFINITE);
-        }
-        check(allocator->Reset(), "Reset allocator");
-        check(list->Reset(allocator.Get(), nullptr), "Reset command list");
-
-        nrd::CommonSettings common{};
-        common.resourceSize[0] = common.rectSize[0] = static_cast<uint16_t>(width);
-        common.resourceSize[1] = common.rectSize[1] = static_cast<uint16_t>(height);
-        common.denoisingRange = 10.0f;
-        common.accumulationMode = nrd::AccumulationMode::RESTART;
-        common.viewToClipMatrix[0] = common.viewToClipMatrix[5] = 1.0f;
-        common.viewToClipMatrix[10] = common.viewToClipMatrix[11] = 1.0f;
-        common.viewToClipMatrix[15] = 1.0f;
-        common.viewToClipMatrixPrev[0] = common.viewToClipMatrixPrev[5] = 1.0f;
-        common.viewToClipMatrixPrev[10] = common.viewToClipMatrixPrev[11] = 1.0f;
-        common.viewToClipMatrixPrev[15] = 1.0f;
-        common.worldToViewMatrix[0] = common.worldToViewMatrix[5] = common.worldToViewMatrix[10] = common.worldToViewMatrix[15] = 1.0f;
-        common.worldToViewMatrixPrev[0] = common.worldToViewMatrixPrev[5] = common.worldToViewMatrixPrev[10] = common.worldToViewMatrixPrev[15] = 1.0f;
-        integration.NewFrame();
-        require(integration.SetCommonSettings(common) == nrd::Result::SUCCESS, "SetCommonSettings failed");
-
-        nrd::ResourceSnapshot snapshot{};
-        snapshot.restoreInitialState = true;
-        const nri::AccessLayoutStage readState{nri::AccessBits::SHADER_RESOURCE,
-            nri::Layout::SHADER_RESOURCE, nri::StageBits::COMPUTE_SHADER};
-        const nri::AccessLayoutStage writeState{nri::AccessBits::SHADER_RESOURCE_STORAGE,
-            nri::Layout::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER};
-        wrap(noisyDiffuse.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, nrd::ResourceType::IN_DIFF_RADIANCE_HITDIST, snapshot, readState);
-        wrap(noisySpecular.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, nrd::ResourceType::IN_SPEC_RADIANCE_HITDIST, snapshot, readState);
-        wrap(normal.Get(), normalFormat, nrd::ResourceType::IN_NORMAL_ROUGHNESS, snapshot, readState);
-        wrap(viewZ.Get(), DXGI_FORMAT_R16_FLOAT, nrd::ResourceType::IN_VIEWZ, snapshot, readState);
-        wrap(motion.Get(), DXGI_FORMAT_R16G16_FLOAT, nrd::ResourceType::IN_MV, snapshot, readState);
-        wrap(diffuseOut.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, nrd::ResourceType::OUT_DIFF_RADIANCE_HITDIST, snapshot, writeState);
-        wrap(specularOut.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, nrd::ResourceType::OUT_SPEC_RADIANCE_HITDIST, snapshot, writeState);
-        const nrd::Identifier id = 0;
-        nri::CommandBufferD3D12Desc commandBuffer{};
-        commandBuffer.d3d12CommandList = list.Get();
-        commandBuffer.d3d12CommandAllocator = allocator.Get();
-        integration.DenoiseD3D12(&id, 1, commandBuffer, snapshot);
-        D3D12_RESOURCE_BARRIER outputBarriers[2]{};
-        ID3D12Resource* outputs[] = {diffuseOut.Get(), specularOut.Get()};
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT outputFootprints[2]{};
         UINT outputRows[2]{};
         UINT64 outputRowBytes[2]{}, outputSizes[2]{};
         ComPtr<ID3D12Resource> outputReadbacks[2];
+        ID3D12Resource* outputs[] = {diffuseOut.Get(), specularOut.Get()};
         for (UINT i = 0; i < 2; ++i) {
             const D3D12_RESOURCE_DESC outputDesc = outputs[i]->GetDesc();
             device->GetCopyableFootprints(&outputDesc, 0, 1, 0, &outputFootprints[i], &outputRows[i],
                                           &outputRowBytes[i], &outputSizes[i]);
             outputReadbacks[i] = buffer(device.Get(), outputSizes[i], D3D12_HEAP_TYPE_READBACK,
                                         D3D12_RESOURCE_STATE_COPY_DEST);
-            outputBarriers[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            outputBarriers[i].Transition.pResource = outputs[i];
-            outputBarriers[i].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-            outputBarriers[i].Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-            outputBarriers[i].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
         }
-        list->ResourceBarrier(2, outputBarriers);
-        for (UINT i = 0; i < 2; ++i) {
-            D3D12_TEXTURE_COPY_LOCATION source{};
-            source.pResource = outputs[i];
-            source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            source.SubresourceIndex = 0;
-            D3D12_TEXTURE_COPY_LOCATION destination{};
-            destination.pResource = outputReadbacks[i].Get();
-            destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            destination.PlacedFootprint = outputFootprints[i];
-            list->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
-        }
-        check(list->Close(), "Close NRD command list");
-        lists[0] = list.Get();
-        queue->ExecuteCommandLists(1, lists);
-        check(queue->Signal(fence.Get(), 2), "Signal NRD fence");
-        if (fence->GetCompletedValue() < 2) {
-            check(fence->SetEventOnCompletion(2, eventHandle), "Set NRD fence event");
-            WaitForSingleObject(eventHandle, INFINITE);
-        }
-        CloseHandle(eventHandle);
+
+        const nri::AccessLayoutStage readState{nri::AccessBits::SHADER_RESOURCE,
+            nri::Layout::SHADER_RESOURCE, nri::StageBits::COMPUTE_SHADER};
+        const nri::AccessLayoutStage writeState{nri::AccessBits::SHADER_RESOURCE_STORAGE,
+            nri::Layout::SHADER_RESOURCE_STORAGE, nri::StageBits::COMPUTE_SHADER};
+        const nrd::Identifier id = 0;
         double outputSum = 0.0;
         size_t outputFinite = 0, outputNonzero = 0;
-        for (UINT i = 0; i < 2; ++i) {
-            void* mapped = nullptr;
-            D3D12_RANGE range{0, static_cast<SIZE_T>(outputSizes[i])};
-            check(outputReadbacks[i]->Map(0, &range, &mapped), "Map NRD output readback");
-            for (UINT y = 0; y < height; ++y) {
-                const auto* row = reinterpret_cast<const uint16_t*>(static_cast<const char*>(mapped) +
-                    outputFootprints[i].Offset + size_t(y) * outputFootprints[i].Footprint.RowPitch);
-                for (UINT x = 0; x < width; ++x) {
-                    for (UINT c = 0; c < 4; ++c) {
-                        const float value = halfToFloat(row[x * 4 + c]);
-                        if (std::isfinite(value)) {
-                            ++outputFinite;
-                            outputSum += std::abs(value);
-                            outputNonzero += value != 0.0f;
+        uint64_t fenceValue = 0;
+        for (size_t frame = 0; frame < frameCount; ++frame) {
+            if (frame != 0) {
+                check(allocator->Reset(), "Reset command allocator for next frame");
+                check(list->Reset(allocator.Get(), nullptr), "Reset command list for next frame");
+                D3D12_RESOURCE_BARRIER beginBarriers[8]{};
+                UINT barrierCount = 0;
+                if (useAov) {
+                    auto& b = beginBarriers[barrierCount++];
+                    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    b.Transition.pResource = rawTexture.Get();
+                    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                    b.Transition.StateBefore = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+                    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+                }
+                for (ID3D12Resource* input : inputs) {
+                    auto& b = beginBarriers[barrierCount++];
+                    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    b.Transition.pResource = input;
+                    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                    b.Transition.StateBefore = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+                    b.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                }
+                for (ID3D12Resource* output : outputs) {
+                    auto& b = beginBarriers[barrierCount++];
+                    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    b.Transition.pResource = output;
+                    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                    b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+                    b.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                }
+                list->ResourceBarrier(barrierCount, beginBarriers);
+            }
+
+            ID3D12DescriptorHeap* heaps[] = {heap.Get()};
+            list->SetDescriptorHeaps(1, heaps);
+            if (useAov) {
+                void* mapped = nullptr;
+                D3D12_RANGE noRead{0, 0};
+                check(uploadTexture->Map(0, &noRead, &mapped), "Map AOV upload buffer");
+                std::memset(mapped, 0, static_cast<size_t>(rawUploadBytes));
+                const size_t planeFloats = size_t(width) * height * 4;
+                const auto& rawValues = rawFrames[frame];
+                for (UINT row = 0; row < height * 4; ++row) {
+                    const size_t sourceOffset = size_t(row / height) * planeFloats + size_t(row % height) * width * 4;
+                    std::memcpy(static_cast<char*>(mapped) + rawFootprint.Offset + size_t(row) * rawFootprint.Footprint.RowPitch,
+                        rawValues.data() + sourceOffset, size_t(width) * 4 * sizeof(float));
+                }
+                uploadTexture->Unmap(0, nullptr);
+                D3D12_TEXTURE_COPY_LOCATION source{};
+                source.pResource = uploadTexture.Get();
+                source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                source.PlacedFootprint = rawFootprint;
+                D3D12_TEXTURE_COPY_LOCATION destination{};
+                destination.pResource = rawTexture.Get();
+                destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                list->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+                D3D12_RESOURCE_BARRIER rawBarrier{};
+                rawBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                rawBarrier.Transition.pResource = rawTexture.Get();
+                rawBarrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                rawBarrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+                rawBarrier.Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+                list->ResourceBarrier(1, &rawBarrier);
+                const auto gpu = heap->GetGPUDescriptorHandleForHeapStart();
+                list->SetComputeRootSignature(packRoot.Get());
+                list->SetPipelineState(packPso.Get());
+                list->SetComputeRootDescriptorTable(0, gpu);
+                list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
+            } else {
+                const float* clearValues[] = {diffuseClear, specularClear, normalClear, depthClear, motionClear};
+                const auto cpu = heap->GetCPUDescriptorHandleForHeapStart();
+                const auto gpu = heap->GetGPUDescriptorHandleForHeapStart();
+                for (UINT i = 0; i < 5; ++i) {
+                    D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = gpu;
+                    gpuHandle.ptr += static_cast<UINT64>(i + 1) * descriptorSize;
+                    D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = cpu;
+                    cpuHandle.ptr += static_cast<SIZE_T>(i + 1) * descriptorSize;
+                    list->ClearUnorderedAccessViewFloat(gpuHandle, cpuHandle, inputs[i], clearValues[i], 0, nullptr);
+                }
+            }
+
+            D3D12_RESOURCE_BARRIER toRead[5]{};
+            for (UINT i = 0; i < 5; ++i) {
+                toRead[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                toRead[i].Transition.pResource = inputs[i];
+                toRead[i].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                toRead[i].Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                toRead[i].Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            }
+            list->ResourceBarrier(5, toRead);
+
+            nrd::CommonSettings common{};
+            common.resourceSize[0] = common.rectSize[0] = static_cast<uint16_t>(width);
+            common.resourceSize[1] = common.rectSize[1] = static_cast<uint16_t>(height);
+            common.resourceSizePrev[0] = common.rectSizePrev[0] = static_cast<uint16_t>(width);
+            common.resourceSizePrev[1] = common.rectSizePrev[1] = static_cast<uint16_t>(height);
+            common.denoisingRange = 10.0f;
+            common.frameIndex = static_cast<uint32_t>(frame);
+            common.accumulationMode = frame == 0 || !continueHistory
+                ? nrd::AccumulationMode::RESTART : nrd::AccumulationMode::CONTINUE;
+            const auto view = scenePath.empty() ? std::array<float,16>{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1} : worldToView(camera);
+            const auto projection = scenePath.empty() ? std::array<float,16>{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1} : viewToClip(camera.fov,width,height);
+            std::copy(view.begin(), view.end(), common.worldToViewMatrix);
+            std::copy(view.begin(), view.end(), common.worldToViewMatrixPrev);
+            std::copy(projection.begin(), projection.end(), common.viewToClipMatrix);
+            std::copy(projection.begin(), projection.end(), common.viewToClipMatrixPrev);
+            integration.NewFrame();
+            require(integration.SetCommonSettings(common) == nrd::Result::SUCCESS, "SetCommonSettings failed");
+            nrd::ResourceSnapshot snapshot{};
+            snapshot.restoreInitialState = true;
+            wrap(noisyDiffuse.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, nrd::ResourceType::IN_DIFF_RADIANCE_HITDIST, snapshot, readState);
+            wrap(noisySpecular.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, nrd::ResourceType::IN_SPEC_RADIANCE_HITDIST, snapshot, readState);
+            wrap(normal.Get(), normalFormat, nrd::ResourceType::IN_NORMAL_ROUGHNESS, snapshot, readState);
+            wrap(viewZ.Get(), DXGI_FORMAT_R16_FLOAT, nrd::ResourceType::IN_VIEWZ, snapshot, readState);
+            wrap(motion.Get(), DXGI_FORMAT_R16G16_FLOAT, nrd::ResourceType::IN_MV, snapshot, readState);
+            wrap(diffuseOut.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, nrd::ResourceType::OUT_DIFF_RADIANCE_HITDIST, snapshot, writeState);
+            wrap(specularOut.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, nrd::ResourceType::OUT_SPEC_RADIANCE_HITDIST, snapshot, writeState);
+            nri::CommandBufferD3D12Desc commandBuffer{};
+            commandBuffer.d3d12CommandList = list.Get();
+            commandBuffer.d3d12CommandAllocator = allocator.Get();
+            integration.DenoiseD3D12(&id, 1, commandBuffer, snapshot);
+
+            D3D12_RESOURCE_BARRIER outputBarriers[2]{};
+            for (UINT i = 0; i < 2; ++i) {
+                outputBarriers[i].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                outputBarriers[i].Transition.pResource = outputs[i];
+                outputBarriers[i].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                outputBarriers[i].Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                outputBarriers[i].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+            }
+            list->ResourceBarrier(2, outputBarriers);
+            for (UINT i = 0; i < 2; ++i) {
+                D3D12_TEXTURE_COPY_LOCATION source{};
+                source.pResource = outputs[i];
+                source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                D3D12_TEXTURE_COPY_LOCATION destination{};
+                destination.pResource = outputReadbacks[i].Get();
+                destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                destination.PlacedFootprint = outputFootprints[i];
+                list->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+            }
+            check(list->Close(), "Close NRD frame command list");
+            ID3D12CommandList* lists[] = {list.Get()};
+            queue->ExecuteCommandLists(1, lists);
+            check(queue->Signal(fence.Get(), ++fenceValue), "Signal NRD frame fence");
+            if (fence->GetCompletedValue() < fenceValue) {
+                check(fence->SetEventOnCompletion(fenceValue, eventHandle), "Set NRD frame fence event");
+                WaitForSingleObject(eventHandle, INFINITE);
+            }
+            std::vector<float> frameRgb(size_t(width) * height * 3, 0.0f);
+            for (UINT i = 0; i < 2; ++i) {
+                void* mapped = nullptr;
+                D3D12_RANGE range{0, static_cast<SIZE_T>(outputSizes[i])};
+                check(outputReadbacks[i]->Map(0, &range, &mapped), "Map NRD output readback");
+                for (UINT y = 0; y < height; ++y) {
+                    const auto* row = reinterpret_cast<const uint16_t*>(static_cast<const char*>(mapped) +
+                        outputFootprints[i].Offset + size_t(y) * outputFootprints[i].Footprint.RowPitch);
+                    for (UINT x = 0; x < width; ++x) {
+                        for (UINT c = 0; c < 4; ++c) {
+                            const float value = halfToFloat(row[x * 4 + c]);
+                            if (std::isfinite(value)) {
+                                ++outputFinite;
+                                outputSum += std::abs(value);
+                                outputNonzero += value != 0.0f;
+                                if (c < 3) frameRgb[(size_t(y) * width + x) * 3 + c] += value;
+                            }
                         }
                     }
                 }
+                outputReadbacks[i]->Unmap(0, nullptr);
             }
-            outputReadbacks[i]->Unmap(0, nullptr);
+            if (useAov) writePfm(aovPaths[frame] + (continueHistory ? ".denoised.pfm" : ".fresh.pfm"),
+                                 width, height, frameRgb);
         }
-        require(outputFinite == size_t(width) * height * 8, "NRD output contains non-finite half values");
+        CloseHandle(eventHandle);
+        require(outputFinite == frameCount * size_t(width) * height * 8, "NRD output contains non-finite half values");
         require(outputNonzero != 0, "NRD output is entirely zero");
         std::cout << "nrd_probe=ok denoiser=RELAX_DIFFUSE_SPECULAR size=" << width << 'x' << height
-                  << " input=" << (useAov ? "probe7" : "synthetic")
+                  << " frames=" << frameCount << " input=" << (useAov ? "probe7" : "synthetic")
+                  << " history=" << (frameCount > 1 && continueHistory ? "continued" : "restarted")
                   << " output_finite=" << outputFinite << " output_nonzero=" << outputNonzero
                   << " output_abs_sum=" << outputSum
                   << " same_device=1 same_queue=1 quality_claim=0\n";

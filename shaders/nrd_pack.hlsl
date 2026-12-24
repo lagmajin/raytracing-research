@@ -18,8 +18,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
     const float4 specular = rawAov.Load(int3(p + int2(0, height), 0));
     const float4 normal = rawAov.Load(int3(p + int2(0, 2 * height), 0));
     const float4 guides = rawAov.Load(int3(p + int2(0, 3 * height), 0));
-    diffuseInput[p] = RELAX_FrontEnd_PackRadianceAndHitDist(diffuse.rgb, diffuse.a, true);
-    specularInput[p] = RELAX_FrontEnd_PackRadianceAndHitDist(specular.rgb, specular.a, true);
+    const float diffuseHitDist = diffuse.a >= 1e5 ? 0.0 : diffuse.a;
+    const float specularHitDist = specular.a >= 1e5 ? 0.0 : specular.a;
+    diffuseInput[p] = RELAX_FrontEnd_PackRadianceAndHitDist(diffuse.rgb, diffuseHitDist, true);
+    specularInput[p] = RELAX_FrontEnd_PackRadianceAndHitDist(specular.rgb, specularHitDist, true);
     normalRoughness[p] = NRD_FrontEnd_PackNormalAndRoughness(normal.xyz, normal.w,
                                                             guides.w < 0.0 ? 0.0 : guides.w);
     viewZInput[p] = guides.x;
