@@ -88,7 +88,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "585e2fa5c8fec5ab4da7021971296e204099e0a6",
+      "commit": "cb1e6adc6ff01088ebb6e3373feb829a15a3768c",
       "topics": [
         "experiments/antithetic_box.jl",
         "experiments/path_tracer_mlmc.jl",
