@@ -114,9 +114,9 @@ RTX 4070 Ti、65536レイ/dispatch、64反復、9試行の中央値。
 
 ## 範囲と次の検証
 
-これはAPI接続と透明セルの機能確認で、AnyHitとの速度比較ではない。対象GPU・ドライバー1構成、単一三角形、8レイに限る。既存シーンにはアルファカットアウト経路がないため、通常レンダーの統合はしていない。現状の成果は透明マイクロ三角形を traversal が無視することの機能確認であり、計算節約や性能向上の数値はない。
+これは既存レンダラーから独立した API・ベイク・走査プローブで、AnyHitとの速度比較ではない。RTX 4070 Ti と driver 621.47 の1構成で、単一三角形から256三角形共有まで、固定レイ配置のマスク照合と GPU timestamp を記録した。既存シーンにはアルファカットアウト経路がないため、通常レンダーには統合していない。測定した共有マップ条件では traversal 時間が短縮したが、AnyHit の実費、CPU ベイク・転送、実シーンでの速度向上は未確認。
 
-次段階では、複数 subdivision level の曲線順生成、wrap、ミップと一般画像への対応を検討する。現状は固定2×2画像、mip 0、level 0〜5 に限定する。同じカットアウトで通常の候補判定と OMM の結果一致、配列サイズ・構築費、レイトラバーサル時間を測る。現状の線形アルファの頂点極値判定は一般のテクスチャには適用できない。
+現状は level 0〜5、mip 0、固定サイズの合成アルファ画像と限られた UV 変換に限定する。次は通常の AnyHit と同じカットアウトで比較し、ベイク・転送を含む総費用、異なる画像・UV・材質での共有条件、ミップ選択と更新を検証する。GPU補間の閾値近傍には機器依存の差があり、5e-3 の余裕は今回の構成で照合した値である。
 
 D3D12の入力配置、bit順序、RayQueryフラグは [DirectX Raytracing Functional Spec: OMM](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#opacity-micromaps) を参照。個人ノートの一般化した説明: [OMM初期プローブ](https://github.com/lagmajin/rendering-notes/blob/main/shading/opacity-micromap-first-probe.md)。
 
