@@ -98,6 +98,8 @@ Nanoから密配列へ復元後、fog.rt の既存CPUパストレーサーで64�
 
 129³の雲では格子バッファを81.5%削減した一方、事前生成した積分位置の照会時間は約2.13倍だった。密霧は両解像度でNanoVDBバッファが密配列より大きく、129³では約29%増えた。NanoVDBはメモリが律速でない条件の走査を速めず、ランダム点照会は全条件で遅かった。したがって疎な大格子の格納候補にはなるが、現プローブから描画の高速化は主張できない。構築時間、木の一時メモリ、GPU転送・更新も含めた損益分岐は未測定。点サンプル差は全条件で7e−7未満、透過率差は9e−9未満だったが、これは試験した場と位置に限る。
 
+既存DXR経路は33³のfloat32密配列と6段の占有階層を使い、CPUで準備した両方をGPUへ渡す構成である（`src/medium_grid.cpp`, `shaders/medium_grid.hlsli`）。NanoVDBのデバイス用バッファを直接読む経路は現状ない。GPU性能比較は未実施で、CPU結果から推定しない。
+
 ~~~powershell
 git clone --depth 1 --filter=blob:none --sparse --branch v14.0.0 https://github.com/AcademySoftwareFoundation/openvdb.git out/vdb14
 git -C out/vdb14 sparse-checkout set nanovdb/nanovdb
