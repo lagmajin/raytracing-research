@@ -158,3 +158,15 @@ build-agility/rt_omm_probe.exe --texture-anyhit
 ```
 
 [比較計測と試行ごとの値](measurements/omm-anyhit-compare.json)。
+
+### 分割レベルによる AnyHit 比較の変化
+
+同じ RTX 4070 Ti / driver 621.47、wrap UV、256三角形共有、65,536 ray/dispatch、64反復で level 1・3・5 をそれぞれ7回インターリーブ計測した。各 dispatch の結果は CPU mask と照合され、全試行で `verify=ok`。このベンチの固定 alpha pattern では level 1 の OMM は候補を除外できず、level 3 は20,480候補（68.75%減）、level 5 は8,192候補（87.5%減）だった。
+
+| level | AnyHit GPU ms | OMM GPU ms | paired 平均差 ms (AnyHit−OMM) | paired bootstrap 95% | OMM+BLAS構築 ms | GPU-only回収dispatch試算 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 0.017664 | 0.010656 | 0.006939 | [0.005488, 0.008315] | 0.115200 | 1 |
+| 3 | 0.017584 | 0.010688 | 0.007392 | [0.006885, 0.008375] | 0.118672 | 3 |
+| 5 | 0.017616 | 0.009424 | 0.009269 | [0.008103, 0.011513] | 0.114768 | 3 |
+
+回収試算は同じ試行の GPU 構築中央値差を、GPU走査の中央値差で割って切り上げた値。level 1 は候補削減がないのに走査差が出ているため、階層・実装経路差を含むこのマイクロベンチ固有の結果として扱う。level 3/5 の傾向もこの固定画像とレイ集合だけで、alpha 分布、UV、hit率、動的更新を変えた一般化は未検証。7試行は初期の比較であり、level 1/5 には高い外れ値もある。各試行の生データ: [level 1](measurements/omm-anyhit-level-1.json)・[level 3](measurements/omm-anyhit-level-3.json)・[level 5](measurements/omm-anyhit-level-5.json)。
