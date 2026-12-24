@@ -29,13 +29,31 @@ camera streamは元から近接sampleが続き、どのsceneでもraw packetのn
 
 この4-bit Morton groupingではlane fillの上昇を時間短縮へ変換できなかった。別key、windowed grouping、より重いleaf/shadingを含むrenderでは結果が異なる可能性があるが、現時点では採用候補にしない。[sortを含む全標本](measurements/bvh-ray-packet.json)。
 
+## 生存 lane が減ったら scalar traversal へ切り替える
+
+4-ray traversalでstackが残るlane数が閾値を下回った時点から、残りのnodeとprimitiveをlaneごとにscalar処理するfallbackを追加した。しきい値2/3/4を、同一binary SAH BVHのscalar traversalとBVH8に対して比較した。Core i5-13600KF / MSVC Release / AVX2、各scene・ray class 30 process pair。各processでは5回のtraversalを11回、方式の順番を交互に変えて計測した。表はfallback / binary scalar時間比のmedianとpaired-bootstrap 95%区間。
+
+| scene | ray class | threshold 2 | threshold 3 | threshold 4 |
+|---|---|---:|---:|---:|
+| Cornell | camera | 0.821 [0.808, 0.850] | 0.823 [0.816, 0.866] | 0.835 [0.814, 0.865] |
+| Cornell | random | 1.028 [1.005, 1.058] | 0.914 [0.895, 0.943] | 0.900 [0.891, 0.939] |
+| 36灯 | camera | 0.780 [0.781, 0.816] | 0.768 [0.773, 0.821] | 0.766 [0.766, 0.803] |
+| 36灯 | random | 1.041 [1.040, 1.067] | 0.996 [0.984, 1.018] | 0.961 [0.953, 0.984] |
+| terrain | camera | 0.918 [0.916, 0.942] | 0.906 [0.897, 0.929] | 0.903 [0.895, 0.924] |
+| terrain | random | 0.959 [0.956, 0.999] | 0.939 [0.929, 0.963] | 0.969 [0.958, 0.996] |
+
+しきい値3はrandom rayでCornellを約8.6%、terrainを約6.1%短縮したが、36灯は区間が1を含む。しきい値2はCornellと36灯のrandom rayでscalarより遅く、しきい値4はterrain randomでしきい値3より遅かった。cameraでは4 laneが最後まで残る束もあり、Cornellではfallbackが0回でもしきい値判定だけで僅かな計時差が生じる。切り替え判定を入れれば常に得とはならない。
+
+fallback方式も全条件でBVH8より遅く、fallback / BVH8時間比のmedianは約1.25〜1.90。したがって採用する既定動作ではなく、binary treeをray packet traversalするときに低稼働laneをscalarへ退避する候補としてのみ残す。比較はintersection loopで、ray sorting、shading、multi-threading、full renderを含まない。全標本と発火回数は[測定JSON](measurements/bvh-ray-fallback.json)、再現スクリプトは `tools/bench_bvh_ray_fallback.py`。
+
 ## 再現
 
 Visual Studio x64 Developer Command PromptでRelease coreを用意してから:
 
 ```powershell
-cl /nologo /O2 /MD /EHsc /std:c++17 /arch:AVX2 /Iinclude /Itools tools/bvh_ray_packet_probe.cpp build-x64/rtcore.lib /Fe:out/bvh_ray_packet_probe.exe
+cl /nologo /O2 /MD /EHsc /std:c++17 /arch:AVX2 /Iinclude /Itools tools/bvh_ray_packet_probe.cpp build-x64/rtcore.lib /Fo:out/bvh_ray_packet_probe.obj /Fe:out/bvh_ray_packet_probe.exe
 ./.venv/Scripts/python.exe tools/bench_bvh_ray_packet.py
+./.venv/Scripts/python.exe tools/bench_bvh_ray_fallback.py
 ```
 
 probeはterrain入力を `out/ray-packet-terrain-384.rt` に生成し、30 paired processの全出力を [measurement JSON](measurements/bvh-ray-packet.json) に保存する。counting partition、gather、scatterまで同じmeasurementに含む。

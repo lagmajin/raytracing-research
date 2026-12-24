@@ -52,7 +52,9 @@ static unsigned boxMask4(const Ray* rays,const Box* boxes,const double* limits,u
     return hits;
 }
 
-static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t count,uint64_t& nodeLanes,uint64_t& nodeSlots,Stats* laneStats=nullptr) {
+static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t count,uint64_t& nodeLanes,uint64_t& nodeSlots,
+                            Stats* laneStats=nullptr,unsigned scalarBelow=0,
+                            uint64_t* fallbackCalls=nullptr,uint64_t* fallbackRays=nullptr) {
     for(size_t first=0;first<count;first+=4) {
         const size_t n=std::min<size_t>(4,count-first);
         alignas(32) Ray lanes[4]{};
@@ -65,7 +67,34 @@ static void intersectBatch4(const Scene& s,const Ray* rays,Hit* hits,size_t coun
             hits[first+lane].primitive=-1; stack[lane][top[lane]++]=0;
         }
         for(int lane=int(n);lane<4;++lane) { lanes[lane]=lanes[0]; limits[lane]=0; }
+        auto scalarFinish=[&](size_t lane) {
+            const Ray& ray=lanes[lane]; Hit& h=hits[first+lane];
+            while(top[lane]) {
+                const int id=stack[lane][--top[lane]]; const Node& node=s.nodes[size_t(id)];
+                if(laneStats) ++laneStats[lane].boxTests;
+                if(!node.box.hit(ray,h.t)) continue;
+                if(node.left>=0) {
+                    if(top[lane]+2>128) throw std::runtime_error("scalar fallback stack overflow");
+                    stack[lane][top[lane]++]=node.right; stack[lane][top[lane]++]=node.left;
+                } else for(int i=node.begin;i<node.end;++i) {
+                    if(laneStats) ++laneStats[lane].primitiveTests;
+                    const int primitive=s.order[size_t(i)]; double t=h.t; Vec normal{};
+                    const int face=s.faceIndex.empty()?-1:s.faceIndex[size_t(primitive)];
+                    const bool found=face>=0 ? s.primitives[size_t(primitive)].intersectFace(ray,t,normal,&s.faceData[size_t(face)])
+                                              : s.primitives[size_t(primitive)].intersect(ray,t,normal);
+                    if(found) { h.t=t; h.primitive=primitive; h.n=normal; h.p=ray.o+ray.d*t; }
+                }
+            }
+        };
         while(active) {
+            const unsigned activeCount=unsigned((active&1u)!=0)+unsigned((active&2u)!=0)+
+                                       unsigned((active&4u)!=0)+unsigned((active&8u)!=0);
+            if(scalarBelow && activeCount<scalarBelow) {
+                if(fallbackCalls) ++*fallbackCalls;
+                if(fallbackRays) *fallbackRays+=activeCount;
+                for(size_t lane=0;lane<n;++lane) if(active&(1u<<lane)) scalarFinish(lane);
+                break;
+            }
             unsigned current=0;
             int nodeIds[4]{-1,-1,-1,-1};
             for(size_t lane=0;lane<n;++lane) if(top[lane]) {
@@ -223,6 +252,50 @@ static void runClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& ra
         (unsigned long long)sink);
 }
 
+static void runFallbackClass(const Scene& s,const Scene& bvh8,const std::vector<Ray>& rays,const char* label) {
+    std::vector<Hit> reference(rays.size()),wide(rays.size()),packet(rays.size()); Stats stats;
+    for(size_t i=0;i<rays.size();++i) {
+        s.intersect(rays[i],reference[i],stats,false,false);
+        Stats ws; bvh8.intersect(rays[i],wide[i],ws,false,false);
+        if(!same(reference[i],wide[i])) throw std::runtime_error("fallback reference mismatch");
+    }
+    for(unsigned threshold=2;threshold<=4;++threshold) {
+        uint64_t lanes=0,slots=0,calls=0,finished=0; Stats laneStats[4]{};
+        intersectBatch4(s,rays.data(),packet.data(),rays.size(),lanes,slots,laneStats,threshold,&calls,&finished);
+        for(size_t i=0;i<rays.size();++i) if(!same(reference[i],packet[i]))
+            throw std::runtime_error("fallback correctness mismatch");
+    }
+    int order[5]={0,1,2,3,4}; volatile uint64_t sink=0; double times[5]{};
+    uint64_t calls[3]{},fallbackRays[3]{};
+    for(int rep=0;rep<11;++rep) {
+        for(int i=0;i<5;++i) order[i]=(i+rep)%5;
+        if(rep&1) std::reverse(order,order+5);
+        for(int mode:order) {
+            auto start=Clock::now();
+            for(int inner=0;inner<5;++inner) {
+                if(mode==0 || mode==4) for(const Ray& ray:rays) {
+                    Hit h; Stats st; (mode==0?s:bvh8).intersect(ray,h,st,false,false);
+                    sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests;
+                } else {
+                    const unsigned threshold=unsigned(mode+1);
+                    uint64_t lanes=0,slots=0; Stats laneStats[4]{};
+                    intersectBatch4(s,rays.data(),packet.data(),rays.size(),lanes,slots,laneStats,threshold,
+                                    &calls[mode-1],&fallbackRays[mode-1]);
+                    for(const Hit& h:packet) sink+=uint64_t(h.primitive+1);
+                    for(const Stats& st:laneStats) sink+=st.boxTests+st.primitiveTests;
+                }
+            }
+            times[mode]+=millis(start,Clock::now());
+        }
+    }
+    for(double& v:times) v/=11;
+    std::printf("{\"class\":\"%s\",\"rays\":%zu,\"binary_ms\":%.6f,\"fallback_2_ms\":%.6f,\"fallback_3_ms\":%.6f,\"fallback_4_ms\":%.6f,\"bvh8_ms\":%.6f,\"fallback_2_calls\":%llu,\"fallback_3_calls\":%llu,\"fallback_4_calls\":%llu,\"fallback_2_rays\":%llu,\"fallback_3_rays\":%llu,\"fallback_4_rays\":%llu,\"sink\":%llu}\n",
+        label,rays.size(),times[0],times[1],times[2],times[3],times[4],
+        (unsigned long long)calls[0],(unsigned long long)calls[1],(unsigned long long)calls[2],
+        (unsigned long long)fallbackRays[0],(unsigned long long)fallbackRays[1],(unsigned long long)fallbackRays[2],
+        (unsigned long long)sink);
+}
+
 int main(int argc,char** argv) try {
     if(argc<2) return 2;
     if(!Scene::hasAvx2()) return 0;
@@ -265,5 +338,7 @@ int main(int argc,char** argv) try {
         for(size_t i=0;i<n;++i) if(!same(reference[i],candidate[i]))
             throw std::runtime_error("axis-parallel or partial-packet edge case mismatch");
     }
-    runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random");
+    if(argc>2 && std::strcmp(argv[2],"fallback")==0) {
+        runFallbackClass(s,bvh8,camera,"camera"); runFallbackClass(s,bvh8,random,"random");
+    } else { runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random"); }
 } catch(const std::exception& e) { std::fprintf(stderr,"%s\n",e.what()); return 1; }

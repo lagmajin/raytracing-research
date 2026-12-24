@@ -1,0 +1,3900 @@
+{
+  "scenes": {
+    "cornell": "scenes\\cornell.rt",
+    "many_lights": "scenes\\many_lights.rt",
+    "terrain_384": "out\\ray-packet-terrain-384.rt"
+  },
+  "process_pairs": 30,
+  "summary": [
+    {
+      "scene": "cornell",
+      "class": "camera",
+      "method": "fallback_2",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 7.44165,
+      "binary_ms_median": 9.0105775,
+      "bvh8_ms_median": 4.8102,
+      "ratio_method_over_binary_median": 0.8211975533184437,
+      "ratio_method_over_binary_range": [
+        0.7339477058449738,
+        0.9836533952312224
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.807652788513082,
+        0.8501091151265232
+      ],
+      "ratio_method_over_bvh8_median": 1.5438147875747967,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.5237091367946967,
+        1.6084681381799895
+      ],
+      "fallback_calls_per_process": 0.0,
+      "fallback_rays_per_process": 0.0
+    },
+    {
+      "scene": "cornell",
+      "class": "camera",
+      "method": "fallback_3",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 7.552786,
+      "binary_ms_median": 9.0105775,
+      "bvh8_ms_median": 4.8102,
+      "ratio_method_over_binary_median": 0.8225107242117631,
+      "ratio_method_over_binary_range": [
+        0.7030922782226182,
+        0.9891983315148943
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.8161501386348367,
+        0.865886706715465
+      ],
+      "ratio_method_over_bvh8_median": 1.5844081689519767,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.5361820344895065,
+        1.6450221744162838
+      ],
+      "fallback_calls_per_process": 0.0,
+      "fallback_rays_per_process": 0.0
+    },
+    {
+      "scene": "cornell",
+      "class": "camera",
+      "method": "fallback_4",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 7.4934595,
+      "binary_ms_median": 9.0105775,
+      "bvh8_ms_median": 4.8102,
+      "ratio_method_over_binary_median": 0.8347851370437022,
+      "ratio_method_over_binary_range": [
+        0.7087432091824236,
+        1.0381071146750775
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.8138036933738919,
+        0.8651321918813124
+      ],
+      "ratio_method_over_bvh8_median": 1.5631433829604253,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.534918055208461,
+        1.6444895324199058
+      ],
+      "fallback_calls_per_process": 0.0,
+      "fallback_rays_per_process": 0.0
+    },
+    {
+      "scene": "cornell",
+      "class": "random",
+      "method": "fallback_2",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 3.6775405,
+      "binary_ms_median": 3.557591,
+      "bvh8_ms_median": 2.5646815,
+      "ratio_method_over_binary_median": 1.0284619888616358,
+      "ratio_method_over_binary_range": [
+        0.8686245292032365,
+        1.2082742387509233
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        1.0052237989953259,
+        1.0581112138270674
+      ],
+      "ratio_method_over_bvh8_median": 1.4496882582539232,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.3684943652974,
+        1.4633269812991316
+      ],
+      "fallback_calls_per_process": 694.0,
+      "fallback_rays_per_process": 694.0
+    },
+    {
+      "scene": "cornell",
+      "class": "random",
+      "method": "fallback_3",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 3.2295680000000004,
+      "binary_ms_median": 3.557591,
+      "bvh8_ms_median": 2.5646815,
+      "ratio_method_over_binary_median": 0.9143303029586665,
+      "ratio_method_over_binary_range": [
+        0.7798156953928147,
+        1.051919563639104
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.895040819514233,
+        0.9433516078214907
+      ],
+      "ratio_method_over_bvh8_median": 1.2852651908182664,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.2187714734592465,
+        1.3059862150537689
+      ],
+      "fallback_calls_per_process": 1408.0,
+      "fallback_rays_per_process": 2122.0
+    },
+    {
+      "scene": "cornell",
+      "class": "random",
+      "method": "fallback_4",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 3.2395725,
+      "binary_ms_median": 3.557591,
+      "bvh8_ms_median": 2.5646815,
+      "ratio_method_over_binary_median": 0.8995390995660972,
+      "ratio_method_over_binary_range": [
+        0.8233264433954359,
+        1.1253945080277725
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.8908746285267148,
+        0.9394444108214913
+      ],
+      "ratio_method_over_bvh8_median": 1.2499123892363746,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.2165236874442633,
+        1.2919669722802838
+      ],
+      "fallback_calls_per_process": 1735.0,
+      "fallback_rays_per_process": 3103.0
+    },
+    {
+      "scene": "many_lights",
+      "class": "camera",
+      "method": "fallback_2",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 9.133141,
+      "binary_ms_median": 11.667622999999999,
+      "bvh8_ms_median": 5.596582,
+      "ratio_method_over_binary_median": 0.7801441201674296,
+      "ratio_method_over_binary_range": [
+        0.7400372754635045,
+        0.9193276679562822
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.7812514078090838,
+        0.8162815343854126
+      ],
+      "ratio_method_over_bvh8_median": 1.6203897178139477,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.6202909209841276,
+        1.6830847014330859
+      ],
+      "fallback_calls_per_process": 159.0,
+      "fallback_rays_per_process": 159.0
+    },
+    {
+      "scene": "many_lights",
+      "class": "camera",
+      "method": "fallback_3",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 9.0383815,
+      "binary_ms_median": 11.667622999999999,
+      "bvh8_ms_median": 5.596582,
+      "ratio_method_over_binary_median": 0.7678608155441633,
+      "ratio_method_over_binary_range": [
+        0.7218738953569549,
+        1.073840260495186
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.7729259995206894,
+        0.8213848580979815
+      ],
+      "ratio_method_over_bvh8_median": 1.5985266495746313,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.5978259035508375,
+        1.6992427296266943
+      ],
+      "fallback_calls_per_process": 276.0,
+      "fallback_rays_per_process": 400.0
+    },
+    {
+      "scene": "many_lights",
+      "class": "camera",
+      "method": "fallback_4",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 8.836872499999998,
+      "binary_ms_median": 11.667622999999999,
+      "bvh8_ms_median": 5.596582,
+      "ratio_method_over_binary_median": 0.7656049987795959,
+      "ratio_method_over_binary_range": [
+        0.6874157992329439,
+        0.8966686839764416
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.765948555323537,
+        0.8032052798377978
+      ],
+      "ratio_method_over_bvh8_median": 1.6005900914441755,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.5914512018566918,
+        1.6487308597702186
+      ],
+      "fallback_calls_per_process": 413.0,
+      "fallback_rays_per_process": 811.0
+    },
+    {
+      "scene": "many_lights",
+      "class": "random",
+      "method": "fallback_2",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 8.737591,
+      "binary_ms_median": 8.451659,
+      "bvh8_ms_median": 4.6636045,
+      "ratio_method_over_binary_median": 1.0414833555138072,
+      "ratio_method_over_binary_range": [
+        0.9900547305574173,
+        1.1581835391943085
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        1.03991904198649,
+        1.0672784332650913
+      ],
+      "ratio_method_over_bvh8_median": 1.8962135662554203,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.887641721106443,
+        1.9509145650502533
+      ],
+      "fallback_calls_per_process": 1067.0,
+      "fallback_rays_per_process": 1067.0
+    },
+    {
+      "scene": "many_lights",
+      "class": "random",
+      "method": "fallback_3",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 8.387467999999998,
+      "binary_ms_median": 8.451659,
+      "bvh8_ms_median": 4.6636045,
+      "ratio_method_over_binary_median": 0.9955033670966263,
+      "ratio_method_over_binary_range": [
+        0.8662569187887813,
+        1.1278561331606336
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.9839374717380756,
+        1.0181510465635586
+      ],
+      "ratio_method_over_bvh8_median": 1.8061843799653001,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.7894428360753714,
+        1.857753476028165
+      ],
+      "fallback_calls_per_process": 1588.0,
+      "fallback_rays_per_process": 2551.0
+    },
+    {
+      "scene": "many_lights",
+      "class": "random",
+      "method": "fallback_4",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 8.0853775,
+      "binary_ms_median": 8.451659,
+      "bvh8_ms_median": 4.6636045,
+      "ratio_method_over_binary_median": 0.9612357803613758,
+      "ratio_method_over_binary_range": [
+        0.8599250267026974,
+        1.0855350010073437
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.953176852061409,
+        0.9843650122887154
+      ],
+      "ratio_method_over_bvh8_median": 1.74153795457787,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.733299239526752,
+        1.7986436743712777
+      ],
+      "fallback_calls_per_process": 1917.0,
+      "fallback_rays_per_process": 4984.0
+    },
+    {
+      "scene": "terrain_384",
+      "class": "camera",
+      "method": "fallback_2",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 68.10705899999999,
+      "binary_ms_median": 73.08471349999999,
+      "bvh8_ms_median": 42.820036,
+      "ratio_method_over_binary_median": 0.9181771665578217,
+      "ratio_method_over_binary_range": [
+        0.8883562787956933,
+        1.0137416278127551
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.9162918072643097,
+        0.9423560937431855
+      ],
+      "ratio_method_over_bvh8_median": 1.5993834103842128,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.574732102805205,
+        1.6211013705458495
+      ],
+      "fallback_calls_per_process": 1577.0,
+      "fallback_rays_per_process": 1577.0
+    },
+    {
+      "scene": "terrain_384",
+      "class": "camera",
+      "method": "fallback_3",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 66.73085449999999,
+      "binary_ms_median": 73.08471349999999,
+      "bvh8_ms_median": 42.820036,
+      "ratio_method_over_binary_median": 0.9056598244490094,
+      "ratio_method_over_binary_range": [
+        0.8610998387285831,
+        1.0526769766215953
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.8970815741340341,
+        0.9286215067502877
+      ],
+      "ratio_method_over_bvh8_median": 1.5635612911721997,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.5419469198392899,
+        1.5996835400684044
+      ],
+      "fallback_calls_per_process": 1891.0,
+      "fallback_rays_per_process": 3290.0
+    },
+    {
+      "scene": "terrain_384",
+      "class": "camera",
+      "method": "fallback_4",
+      "process_pairs": 30,
+      "rays": 16384,
+      "method_ms_median": 66.7816545,
+      "binary_ms_median": 73.08471349999999,
+      "bvh8_ms_median": 42.820036,
+      "ratio_method_over_binary_median": 0.9034391511728105,
+      "ratio_method_over_binary_range": [
+        0.8338357869934042,
+        1.0250020825771076
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.8950750126209523,
+        0.9242118852432148
+      ],
+      "ratio_method_over_bvh8_median": 1.5605946287825558,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.5395835274388372,
+        1.5905022826022104
+      ],
+      "fallback_calls_per_process": 2030.0,
+      "fallback_rays_per_process": 5357.0
+    },
+    {
+      "scene": "terrain_384",
+      "class": "random",
+      "method": "fallback_2",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 75.136664,
+      "binary_ms_median": 76.27742749999999,
+      "bvh8_ms_median": 48.9964955,
+      "ratio_method_over_binary_median": 0.9594662333408539,
+      "ratio_method_over_binary_range": [
+        0.8832028796400578,
+        1.1734519278184554
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.9557702385034641,
+        0.9985702013072956
+      ],
+      "ratio_method_over_bvh8_median": 1.4996573165960378,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.4860355206923241,
+        1.5415878667994642
+      ],
+      "fallback_calls_per_process": 1905.0,
+      "fallback_rays_per_process": 1905.0
+    },
+    {
+      "scene": "terrain_384",
+      "class": "random",
+      "method": "fallback_3",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 71.562641,
+      "binary_ms_median": 76.27742749999999,
+      "bvh8_ms_median": 48.9964955,
+      "ratio_method_over_binary_median": 0.9393996993546938,
+      "ratio_method_over_binary_range": [
+        0.8482623311159165,
+        1.0438339858510655
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.9289669876162505,
+        0.962977457259699
+      ],
+      "ratio_method_over_bvh8_median": 1.4550724635481376,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.4445737862895682,
+        1.4904268156864495
+      ],
+      "fallback_calls_per_process": 2033.0,
+      "fallback_rays_per_process": 3801.0
+    },
+    {
+      "scene": "terrain_384",
+      "class": "random",
+      "method": "fallback_4",
+      "process_pairs": 30,
+      "rays": 8192,
+      "method_ms_median": 74.02372700000001,
+      "binary_ms_median": 76.27742749999999,
+      "bvh8_ms_median": 48.9964955,
+      "ratio_method_over_binary_median": 0.9688166045509619,
+      "ratio_method_over_binary_range": [
+        0.8879045139970779,
+        1.0981808721726138
+      ],
+      "ratio_method_over_binary_bootstrap_mean_95": [
+        0.9576083766117435,
+        0.9960776233685033
+      ],
+      "ratio_method_over_bvh8_median": 1.5083561732452813,
+      "ratio_method_over_bvh8_bootstrap_mean_95": [
+        1.4860921819571018,
+        1.5426355241352396
+      ],
+      "fallback_calls_per_process": 2044.0,
+      "fallback_rays_per_process": 5674.0
+    }
+  ],
+  "rows": [
+    {
+      "scene": "cornell",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.060782,
+          "fallback_2_ms": 8.046064,
+          "fallback_3_ms": 8.001536,
+          "fallback_4_ms": 8.2783,
+          "bvh8_ms": 5.684591,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.641491,
+          "fallback_2_ms": 3.878964,
+          "fallback_3_ms": 3.643318,
+          "fallback_4_ms": 3.3054,
+          "bvh8_ms": 3.223827,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.226809,
+          "fallback_2_ms": 9.075982,
+          "fallback_3_ms": 8.703155,
+          "fallback_4_ms": 8.626691,
+          "bvh8_ms": 5.481455,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.662473,
+          "fallback_2_ms": 4.409073,
+          "fallback_3_ms": 3.852627,
+          "fallback_4_ms": 4.121727,
+          "bvh8_ms": 3.051427,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 10.010409,
+          "fallback_2_ms": 7.931336,
+          "fallback_3_ms": 7.7801,
+          "fallback_4_ms": 9.369573,
+          "bvh8_ms": 5.0213,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.661327,
+          "fallback_2_ms": 3.664945,
+          "fallback_3_ms": 3.3727,
+          "fallback_4_ms": 3.149009,
+          "bvh8_ms": 2.467982,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.636445,
+          "fallback_2_ms": 7.504845,
+          "fallback_3_ms": 8.2699,
+          "fallback_4_ms": 8.965555,
+          "bvh8_ms": 4.230073,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.8192,
+          "fallback_2_ms": 3.930573,
+          "fallback_3_ms": 3.228591,
+          "fallback_4_ms": 3.283573,
+          "bvh8_ms": 2.927536,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.883936,
+          "fallback_2_ms": 8.353773,
+          "fallback_3_ms": 9.777173,
+          "fallback_4_ms": 8.573155,
+          "bvh8_ms": 5.837209,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.954473,
+          "fallback_2_ms": 3.878509,
+          "fallback_3_ms": 3.132836,
+          "fallback_4_ms": 3.491445,
+          "bvh8_ms": 3.090855,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.086709,
+          "fallback_2_ms": 7.558809,
+          "fallback_3_ms": 7.194773,
+          "fallback_4_ms": 7.878055,
+          "bvh8_ms": 5.282718,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.285182,
+          "fallback_2_ms": 3.533145,
+          "fallback_3_ms": 3.039245,
+          "fallback_4_ms": 2.856455,
+          "bvh8_ms": 2.325527,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.671973,
+          "fallback_2_ms": 7.775809,
+          "fallback_3_ms": 8.117545,
+          "fallback_4_ms": 7.499755,
+          "bvh8_ms": 5.076764,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.496936,
+          "fallback_2_ms": 3.451991,
+          "fallback_3_ms": 3.115009,
+          "fallback_4_ms": 3.384264,
+          "bvh8_ms": 2.807891,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.341564,
+          "fallback_2_ms": 7.391864,
+          "fallback_3_ms": 7.491564,
+          "fallback_4_ms": 6.856555,
+          "bvh8_ms": 4.981091,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.681518,
+          "fallback_2_ms": 3.323409,
+          "fallback_3_ms": 3.0719,
+          "fallback_4_ms": 3.076864,
+          "bvh8_ms": 2.729464,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.130591,
+          "fallback_2_ms": 6.936091,
+          "fallback_3_ms": 7.720473,
+          "fallback_4_ms": 7.084282,
+          "bvh8_ms": 4.485818,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.4892,
+          "fallback_2_ms": 3.751982,
+          "fallback_3_ms": 3.230545,
+          "fallback_4_ms": 3.243627,
+          "bvh8_ms": 2.383618,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.985227,
+          "fallback_2_ms": 7.343882,
+          "fallback_3_ms": 7.020536,
+          "fallback_4_ms": 7.436091,
+          "bvh8_ms": 4.900445,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.5272,
+          "fallback_2_ms": 3.780155,
+          "fallback_3_ms": 3.303255,
+          "fallback_4_ms": 3.259045,
+          "bvh8_ms": 2.507291,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.912855,
+          "fallback_2_ms": 7.6513,
+          "fallback_3_ms": 7.068609,
+          "fallback_4_ms": 7.227618,
+          "bvh8_ms": 5.294218,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.431736,
+          "fallback_2_ms": 3.360909,
+          "fallback_3_ms": 3.092755,
+          "fallback_4_ms": 2.886155,
+          "bvh8_ms": 2.428291,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.599745,
+          "fallback_2_ms": 7.915736,
+          "fallback_3_ms": 8.001664,
+          "fallback_4_ms": 7.943891,
+          "bvh8_ms": 5.016127,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.361527,
+          "fallback_2_ms": 3.529745,
+          "fallback_3_ms": 2.898736,
+          "fallback_4_ms": 2.961409,
+          "bvh8_ms": 2.561018,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.944655,
+          "fallback_2_ms": 7.385745,
+          "fallback_3_ms": 7.216673,
+          "fallback_4_ms": 7.5548,
+          "bvh8_ms": 4.791573,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.478536,
+          "fallback_2_ms": 3.454164,
+          "fallback_3_ms": 3.298991,
+          "fallback_4_ms": 3.301073,
+          "bvh8_ms": 2.306573,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.408845,
+          "fallback_2_ms": 7.578427,
+          "fallback_3_ms": 7.222945,
+          "fallback_4_ms": 6.668455,
+          "bvh8_ms": 4.593827,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.5801,
+          "fallback_2_ms": 3.6006,
+          "fallback_3_ms": 3.245564,
+          "fallback_4_ms": 2.947591,
+          "bvh8_ms": 2.583427,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.227945,
+          "fallback_2_ms": 7.193191,
+          "fallback_3_ms": 7.060782,
+          "fallback_4_ms": 7.831982,
+          "bvh8_ms": 4.668836,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.599773,
+          "fallback_2_ms": 3.926936,
+          "fallback_3_ms": 3.647282,
+          "fallback_4_ms": 3.341373,
+          "bvh8_ms": 2.604836,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.800491,
+          "fallback_2_ms": 7.306564,
+          "fallback_3_ms": 7.447145,
+          "fallback_4_ms": 7.4111,
+          "bvh8_ms": 4.773418,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.349118,
+          "fallback_2_ms": 3.308264,
+          "fallback_3_ms": 3.013118,
+          "fallback_4_ms": 3.1915,
+          "bvh8_ms": 2.839409,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.731718,
+          "fallback_2_ms": 7.670218,
+          "fallback_3_ms": 7.788155,
+          "fallback_4_ms": 8.035336,
+          "bvh8_ms": 5.556627,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.6726,
+          "fallback_2_ms": 3.859018,
+          "fallback_3_ms": 3.6046,
+          "fallback_4_ms": 3.358409,
+          "bvh8_ms": 2.456509,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.802818,
+          "fallback_2_ms": 6.916955,
+          "fallback_3_ms": 8.545118,
+          "fallback_4_ms": 8.163491,
+          "bvh8_ms": 4.516891,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.525664,
+          "fallback_2_ms": 3.706864,
+          "fallback_3_ms": 3.191145,
+          "fallback_4_ms": 3.142682,
+          "bvh8_ms": 2.3704,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.678573,
+          "fallback_2_ms": 7.087609,
+          "fallback_3_ms": 7.715764,
+          "fallback_4_ms": 7.487164,
+          "bvh8_ms": 4.264255,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.612655,
+          "fallback_2_ms": 3.608427,
+          "fallback_3_ms": 3.1135,
+          "fallback_4_ms": 3.196018,
+          "bvh8_ms": 2.599227,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.185873,
+          "fallback_2_ms": 7.441445,
+          "fallback_3_ms": 7.545636,
+          "fallback_4_ms": 7.234009,
+          "bvh8_ms": 4.602427,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.524736,
+          "fallback_2_ms": 3.760582,
+          "fallback_3_ms": 3.178609,
+          "fallback_4_ms": 2.971864,
+          "bvh8_ms": 2.450936,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.686964,
+          "fallback_2_ms": 7.125945,
+          "fallback_3_ms": 7.607791,
+          "fallback_4_ms": 8.012564,
+          "bvh8_ms": 5.136245,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.535082,
+          "fallback_2_ms": 3.984682,
+          "fallback_3_ms": 3.389245,
+          "fallback_4_ms": 3.238927,
+          "bvh8_ms": 2.549555,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.821655,
+          "fallback_2_ms": 7.051136,
+          "fallback_3_ms": 6.947273,
+          "fallback_4_ms": 7.076182,
+          "bvh8_ms": 4.874764,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.265464,
+          "fallback_2_ms": 3.301936,
+          "fallback_3_ms": 2.963382,
+          "fallback_4_ms": 3.066527,
+          "bvh8_ms": 2.507164,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.658482,
+          "fallback_2_ms": 6.354873,
+          "fallback_3_ms": 6.582373,
+          "fallback_4_ms": 6.3948,
+          "bvh8_ms": 4.107836,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.689827,
+          "fallback_2_ms": 3.846636,
+          "fallback_3_ms": 3.7389,
+          "fallback_4_ms": 3.722536,
+          "bvh8_ms": 2.644727,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.143182,
+          "fallback_2_ms": 7.192,
+          "fallback_3_ms": 7.498509,
+          "fallback_4_ms": 6.700709,
+          "bvh8_ms": 4.338336,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.442927,
+          "fallback_2_ms": 4.16,
+          "fallback_3_ms": 3.593118,
+          "fallback_4_ms": 3.361209,
+          "bvh8_ms": 2.6913,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.853664,
+          "fallback_2_ms": 7.904336,
+          "fallback_3_ms": 7.499009,
+          "fallback_4_ms": 7.325936,
+          "bvh8_ms": 4.3109,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.721882,
+          "fallback_2_ms": 3.232918,
+          "fallback_3_ms": 2.902382,
+          "fallback_4_ms": 3.169445,
+          "bvh8_ms": 2.704418,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.880855,
+          "fallback_2_ms": 7.570573,
+          "fallback_3_ms": 7.634718,
+          "fallback_4_ms": 7.903373,
+          "bvh8_ms": 4.828827,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.714582,
+          "fallback_2_ms": 3.642473,
+          "fallback_3_ms": 3.167091,
+          "fallback_4_ms": 3.123427,
+          "bvh8_ms": 2.311345,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.855527,
+          "fallback_2_ms": 7.411409,
+          "fallback_3_ms": 7.293255,
+          "fallback_4_ms": 7.485927,
+          "bvh8_ms": 4.395582,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.3973,
+          "fallback_2_ms": 3.491618,
+          "fallback_3_ms": 3.258673,
+          "fallback_4_ms": 3.520345,
+          "bvh8_ms": 2.6422,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.960373,
+          "fallback_2_ms": 8.492073,
+          "fallback_3_ms": 7.737591,
+          "fallback_4_ms": 7.386745,
+          "bvh8_ms": 4.7161,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.395536,
+          "fallback_2_ms": 3.690136,
+          "fallback_3_ms": 3.242745,
+          "fallback_4_ms": 3.450245,
+          "bvh8_ms": 2.306482,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 8.665027,
+          "fallback_2_ms": 7.298173,
+          "fallback_3_ms": 7.559936,
+          "fallback_4_ms": 7.010382,
+          "bvh8_ms": 4.210973,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.669055,
+          "fallback_2_ms": 3.754264,
+          "fallback_3_ms": 3.094827,
+          "fallback_4_ms": 3.240218,
+          "bvh8_ms": 2.512709,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 9.215973,
+          "fallback_2_ms": 7.441855,
+          "fallback_3_ms": 7.127909,
+          "fallback_4_ms": 7.505882,
+          "bvh8_ms": 5.035418,
+          "fallback_2_calls": 0,
+          "fallback_3_calls": 0,
+          "fallback_4_calls": 0,
+          "fallback_2_rays": 0,
+          "fallback_3_rays": 0,
+          "fallback_4_rays": 0,
+          "sink": 57747910
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 3.669282,
+          "fallback_2_ms": 3.300655,
+          "fallback_3_ms": 3.511091,
+          "fallback_4_ms": 3.212764,
+          "bvh8_ms": 2.568345,
+          "fallback_2_calls": 38170,
+          "fallback_3_calls": 77440,
+          "fallback_4_calls": 95425,
+          "fallback_2_rays": 38170,
+          "fallback_3_rays": 116710,
+          "fallback_4_rays": 170665,
+          "sink": 13886125
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.240045,
+          "fallback_2_ms": 11.894255,
+          "fallback_3_ms": 11.045364,
+          "fallback_4_ms": 10.9382,
+          "bvh8_ms": 6.396809,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 10.225845,
+          "fallback_2_ms": 11.537627,
+          "fallback_3_ms": 11.533282,
+          "fallback_4_ms": 10.182327,
+          "bvh8_ms": 5.557264,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 14.617373,
+          "fallback_2_ms": 10.833255,
+          "fallback_3_ms": 11.6692,
+          "fallback_4_ms": 10.797609,
+          "bvh8_ms": 6.477236,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 9.496936,
+          "fallback_2_ms": 10.471691,
+          "fallback_3_ms": 9.452782,
+          "fallback_4_ms": 10.139009,
+          "bvh8_ms": 5.813391,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.256664,
+          "fallback_2_ms": 12.187218,
+          "fallback_3_ms": 9.950355,
+          "fallback_4_ms": 11.181064,
+          "bvh8_ms": 7.102709,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 10.634318,
+          "fallback_2_ms": 11.273764,
+          "fallback_3_ms": 9.739682,
+          "fallback_4_ms": 9.783818,
+          "bvh8_ms": 5.463082,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.630573,
+          "fallback_2_ms": 11.342736,
+          "fallback_3_ms": 10.381864,
+          "fallback_4_ms": 11.447973,
+          "bvh8_ms": 6.456836,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 10.045482,
+          "fallback_2_ms": 10.984582,
+          "fallback_3_ms": 10.239436,
+          "fallback_4_ms": 9.957236,
+          "bvh8_ms": 5.4487,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.568064,
+          "fallback_2_ms": 10.0896,
+          "fallback_3_ms": 11.838818,
+          "fallback_4_ms": 10.387527,
+          "bvh8_ms": 6.151827,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 9.820155,
+          "fallback_2_ms": 10.228082,
+          "fallback_3_ms": 9.7898,
+          "fallback_4_ms": 9.914673,
+          "bvh8_ms": 5.7685,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.462545,
+          "fallback_2_ms": 11.409682,
+          "fallback_3_ms": 11.540827,
+          "fallback_4_ms": 11.876791,
+          "bvh8_ms": 7.091236,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 9.852645,
+          "fallback_2_ms": 11.159091,
+          "fallback_3_ms": 10.667927,
+          "fallback_4_ms": 10.695391,
+          "bvh8_ms": 5.188527,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.575836,
+          "fallback_2_ms": 11.632218,
+          "fallback_3_ms": 11.847382,
+          "fallback_4_ms": 12.173027,
+          "bvh8_ms": 7.401318,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 10.125118,
+          "fallback_2_ms": 11.726745,
+          "fallback_3_ms": 10.697027,
+          "fallback_4_ms": 10.051736,
+          "bvh8_ms": 6.184445,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.504709,
+          "fallback_2_ms": 11.682327,
+          "fallback_3_ms": 11.764473,
+          "fallback_4_ms": 10.244845,
+          "bvh8_ms": 6.990273,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 10.9754,
+          "fallback_2_ms": 11.306091,
+          "fallback_3_ms": 10.458527,
+          "fallback_4_ms": 10.636927,
+          "bvh8_ms": 5.4288,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 15.112064,
+          "fallback_2_ms": 12.070064,
+          "fallback_3_ms": 11.579845,
+          "fallback_4_ms": 10.884727,
+          "bvh8_ms": 7.298555,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 10.499355,
+          "fallback_2_ms": 11.209582,
+          "fallback_3_ms": 11.440955,
+          "fallback_4_ms": 10.296382,
+          "bvh8_ms": 5.911418,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 14.988991,
+          "fallback_2_ms": 12.578418,
+          "fallback_3_ms": 16.095782,
+          "fallback_4_ms": 13.063027,
+          "bvh8_ms": 7.214836,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 11.907973,
+          "fallback_2_ms": 11.789545,
+          "fallback_3_ms": 10.315364,
+          "fallback_4_ms": 10.239964,
+          "bvh8_ms": 6.2925,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.206664,
+          "fallback_2_ms": 10.826727,
+          "fallback_3_ms": 11.175136,
+          "fallback_4_ms": 11.373691,
+          "bvh8_ms": 6.983755,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 10.261527,
+          "fallback_2_ms": 10.584636,
+          "fallback_3_ms": 10.745936,
+          "fallback_4_ms": 9.930291,
+          "bvh8_ms": 5.830818,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 14.925636,
+          "fallback_2_ms": 11.045527,
+          "fallback_3_ms": 10.774427,
+          "fallback_4_ms": 10.260118,
+          "bvh8_ms": 6.906173,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 9.658773,
+          "fallback_2_ms": 10.676809,
+          "fallback_3_ms": 9.712527,
+          "fallback_4_ms": 10.229709,
+          "bvh8_ms": 5.145373,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 13.270955,
+          "fallback_2_ms": 11.168873,
+          "fallback_3_ms": 11.253945,
+          "fallback_4_ms": 11.725755,
+          "bvh8_ms": 6.762473,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 10.305973,
+          "fallback_2_ms": 10.481355,
+          "fallback_3_ms": 10.481955,
+          "fallback_4_ms": 9.661255,
+          "bvh8_ms": 5.489064,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 12.903736,
+          "fallback_2_ms": 11.089282,
+          "fallback_3_ms": 10.030909,
+          "fallback_4_ms": 10.012818,
+          "bvh8_ms": 5.6944,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.309255,
+          "fallback_2_ms": 8.653482,
+          "fallback_3_ms": 8.249591,
+          "fallback_4_ms": 7.974955,
+          "bvh8_ms": 4.5327,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.489327,
+          "fallback_2_ms": 8.978891,
+          "fallback_3_ms": 8.672191,
+          "fallback_4_ms": 8.546745,
+          "bvh8_ms": 5.391627,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.526691,
+          "fallback_2_ms": 8.7362,
+          "fallback_3_ms": 8.299064,
+          "fallback_4_ms": 7.990127,
+          "bvh8_ms": 4.700427,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.718191,
+          "fallback_2_ms": 8.690636,
+          "fallback_3_ms": 8.593227,
+          "fallback_4_ms": 8.656245,
+          "bvh8_ms": 5.5133,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.3341,
+          "fallback_2_ms": 8.601427,
+          "fallback_3_ms": 8.253964,
+          "fallback_4_ms": 8.034873,
+          "bvh8_ms": 4.5701,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 10.919618,
+          "fallback_2_ms": 8.901918,
+          "fallback_3_ms": 8.402173,
+          "fallback_4_ms": 8.357573,
+          "bvh8_ms": 5.267909,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.260173,
+          "fallback_2_ms": 8.793236,
+          "fallback_3_ms": 8.224291,
+          "fallback_4_ms": 7.9521,
+          "bvh8_ms": 4.569718,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.189445,
+          "fallback_2_ms": 8.645391,
+          "fallback_3_ms": 8.556409,
+          "fallback_4_ms": 8.652736,
+          "bvh8_ms": 5.387918,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.455536,
+          "fallback_2_ms": 8.693127,
+          "fallback_3_ms": 8.266973,
+          "fallback_4_ms": 7.957064,
+          "bvh8_ms": 4.603473,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.280536,
+          "fallback_2_ms": 8.693427,
+          "fallback_3_ms": 8.791773,
+          "fallback_4_ms": 8.628545,
+          "bvh8_ms": 5.389518,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.241091,
+          "fallback_2_ms": 8.625209,
+          "fallback_3_ms": 8.162573,
+          "fallback_4_ms": 7.880355,
+          "bvh8_ms": 4.496036,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 10.972736,
+          "fallback_2_ms": 8.545455,
+          "fallback_3_ms": 8.402127,
+          "fallback_4_ms": 8.452982,
+          "bvh8_ms": 5.290027,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.322327,
+          "fallback_2_ms": 8.566227,
+          "fallback_3_ms": 8.048,
+          "fallback_4_ms": 7.936291,
+          "bvh8_ms": 4.597891,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.374191,
+          "fallback_2_ms": 8.9039,
+          "fallback_3_ms": 8.678691,
+          "fallback_4_ms": 8.743255,
+          "bvh8_ms": 5.439727,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 7.997536,
+          "fallback_2_ms": 8.447327,
+          "fallback_3_ms": 7.939191,
+          "fallback_4_ms": 7.638373,
+          "bvh8_ms": 4.445109,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 10.913245,
+          "fallback_2_ms": 8.358318,
+          "fallback_3_ms": 8.320809,
+          "fallback_4_ms": 8.318345,
+          "bvh8_ms": 5.271745,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.340891,
+          "fallback_2_ms": 8.669109,
+          "fallback_3_ms": 8.410509,
+          "fallback_4_ms": 8.089164,
+          "bvh8_ms": 4.656236,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.296818,
+          "fallback_2_ms": 8.639018,
+          "fallback_3_ms": 8.5173,
+          "fallback_4_ms": 8.649109,
+          "bvh8_ms": 5.399836,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.3567,
+          "fallback_2_ms": 8.473773,
+          "fallback_3_ms": 8.360945,
+          "fallback_4_ms": 7.761282,
+          "bvh8_ms": 4.562118,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.285555,
+          "fallback_2_ms": 9.287391,
+          "fallback_3_ms": 9.115018,
+          "fallback_4_ms": 8.632391,
+          "bvh8_ms": 5.394591,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.206036,
+          "fallback_2_ms": 8.647318,
+          "fallback_3_ms": 8.161909,
+          "fallback_4_ms": 7.831627,
+          "bvh8_ms": 4.546127,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.541709,
+          "fallback_2_ms": 8.6965,
+          "fallback_3_ms": 8.465518,
+          "fallback_4_ms": 8.467491,
+          "bvh8_ms": 5.350409,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.447436,
+          "fallback_2_ms": 8.736882,
+          "fallback_3_ms": 8.276909,
+          "fallback_4_ms": 8.0269,
+          "bvh8_ms": 4.606673,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.617055,
+          "fallback_2_ms": 8.662336,
+          "fallback_3_ms": 8.961745,
+          "fallback_4_ms": 8.929227,
+          "bvh8_ms": 5.427782,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.447782,
+          "fallback_2_ms": 8.7383,
+          "fallback_3_ms": 8.358464,
+          "fallback_4_ms": 8.023018,
+          "bvh8_ms": 4.670973,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.418309,
+          "fallback_2_ms": 8.727227,
+          "fallback_3_ms": 8.701318,
+          "fallback_4_ms": 8.680709,
+          "bvh8_ms": 5.448909,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.371155,
+          "fallback_2_ms": 8.720191,
+          "fallback_3_ms": 8.364427,
+          "fallback_4_ms": 8.081591,
+          "bvh8_ms": 4.602118,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.422118,
+          "fallback_2_ms": 8.7233,
+          "fallback_3_ms": 8.709773,
+          "fallback_4_ms": 8.665655,
+          "bvh8_ms": 5.461864,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.291864,
+          "fallback_2_ms": 8.639818,
+          "fallback_3_ms": 8.097655,
+          "fallback_4_ms": 7.834309,
+          "bvh8_ms": 4.517964,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.566964,
+          "fallback_2_ms": 8.596473,
+          "fallback_3_ms": 8.445518,
+          "fallback_4_ms": 8.744518,
+          "bvh8_ms": 5.679864,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.317882,
+          "fallback_2_ms": 8.357464,
+          "fallback_3_ms": 8.361218,
+          "fallback_4_ms": 7.801755,
+          "bvh8_ms": 4.480427,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 11.2826,
+          "fallback_2_ms": 8.727182,
+          "fallback_3_ms": 8.684482,
+          "fallback_4_ms": 8.687855,
+          "bvh8_ms": 5.4512,
+          "fallback_2_calls": 8745,
+          "fallback_3_calls": 15180,
+          "fallback_4_calls": 22715,
+          "fallback_2_rays": 8745,
+          "fallback_3_rays": 22000,
+          "fallback_4_rays": 44605,
+          "sink": 93419810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 8.3059,
+          "fallback_2_ms": 8.649645,
+          "fallback_3_ms": 8.486391,
+          "fallback_4_ms": 8.186482,
+          "bvh8_ms": 4.578109,
+          "fallback_2_calls": 58685,
+          "fallback_3_calls": 87340,
+          "fallback_4_calls": 105435,
+          "fallback_2_rays": 58685,
+          "fallback_3_rays": 140305,
+          "fallback_4_rays": 274120,
+          "sink": 52453005
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 59.0904,
+          "fallback_2_ms": 53.370291,
+          "fallback_3_ms": 51.4539,
+          "fallback_4_ms": 51.621364,
+          "bvh8_ms": 32.9914,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 54.126882,
+          "fallback_2_ms": 53.274782,
+          "fallback_3_ms": 49.943164,
+          "fallback_4_ms": 52.240136,
+          "bvh8_ms": 33.824491,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 74.2227,
+          "fallback_2_ms": 68.531555,
+          "fallback_3_ms": 63.913155,
+          "fallback_4_ms": 66.961,
+          "bvh8_ms": 42.462173,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 79.326382,
+          "fallback_2_ms": 76.948745,
+          "fallback_3_ms": 71.739064,
+          "fallback_4_ms": 72.2198,
+          "bvh8_ms": 50.2732,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 75.592736,
+          "fallback_2_ms": 68.148909,
+          "fallback_3_ms": 67.3871,
+          "fallback_4_ms": 65.355418,
+          "bvh8_ms": 43.8608,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 77.218955,
+          "fallback_2_ms": 73.145609,
+          "fallback_3_ms": 72.975555,
+          "fallback_4_ms": 76.212227,
+          "bvh8_ms": 51.355391,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 71.7929,
+          "fallback_2_ms": 65.938936,
+          "fallback_3_ms": 62.440118,
+          "fallback_4_ms": 65.867055,
+          "bvh8_ms": 39.834027,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 50.832582,
+          "fallback_2_ms": 47.094336,
+          "fallback_3_ms": 46.150455,
+          "fallback_4_ms": 47.656855,
+          "bvh8_ms": 31.426691,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 55.977364,
+          "fallback_2_ms": 50.039864,
+          "fallback_3_ms": 50.781155,
+          "fallback_4_ms": 49.4179,
+          "bvh8_ms": 30.423536,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 50.744618,
+          "fallback_2_ms": 46.266245,
+          "fallback_3_ms": 45.171927,
+          "fallback_4_ms": 47.5834,
+          "bvh8_ms": 30.4244,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 56.901955,
+          "fallback_2_ms": 50.549209,
+          "fallback_3_ms": 50.235109,
+          "fallback_4_ms": 50.081327,
+          "bvh8_ms": 31.511209,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 50.3777,
+          "fallback_2_ms": 48.3791,
+          "fallback_3_ms": 46.668882,
+          "fallback_4_ms": 48.376645,
+          "bvh8_ms": 32.992691,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 58.284873,
+          "fallback_2_ms": 52.264145,
+          "fallback_3_ms": 50.5288,
+          "fallback_4_ms": 49.8512,
+          "bvh8_ms": 31.884655,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 52.541464,
+          "fallback_2_ms": 48.619118,
+          "fallback_3_ms": 50.034091,
+          "fallback_4_ms": 51.666673,
+          "bvh8_ms": 34.514055,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 57.274745,
+          "fallback_2_ms": 51.429964,
+          "fallback_3_ms": 50.645991,
+          "fallback_4_ms": 51.689282,
+          "bvh8_ms": 32.800464,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 53.530436,
+          "fallback_2_ms": 48.148955,
+          "fallback_3_ms": 48.557327,
+          "fallback_4_ms": 48.251227,
+          "bvh8_ms": 32.593427,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 71.702027,
+          "fallback_2_ms": 72.439936,
+          "fallback_3_ms": 75.479073,
+          "fallback_4_ms": 73.494727,
+          "bvh8_ms": 40.798455,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 66.851727,
+          "fallback_2_ms": 63.819536,
+          "fallback_3_ms": 61.673145,
+          "fallback_4_ms": 64.885645,
+          "bvh8_ms": 42.666173,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 67.944818,
+          "fallback_2_ms": 61.630682,
+          "fallback_3_ms": 59.684409,
+          "fallback_4_ms": 61.116882,
+          "bvh8_ms": 36.178518,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 66.652409,
+          "fallback_2_ms": 63.893318,
+          "fallback_3_ms": 61.449682,
+          "fallback_4_ms": 67.451055,
+          "bvh8_ms": 42.149009,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 57.552564,
+          "fallback_2_ms": 51.6353,
+          "fallback_3_ms": 49.709591,
+          "fallback_4_ms": 50.528009,
+          "bvh8_ms": 31.559345,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 49.67,
+          "fallback_2_ms": 47.609827,
+          "fallback_3_ms": 47.182555,
+          "fallback_4_ms": 47.869273,
+          "bvh8_ms": 32.124682,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 63.196964,
+          "fallback_2_ms": 56.146709,
+          "fallback_3_ms": 57.860191,
+          "fallback_4_ms": 54.521127,
+          "bvh8_ms": 35.845445,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 78.494109,
+          "fallback_2_ms": 76.136318,
+          "fallback_3_ms": 78.776382,
+          "fallback_4_ms": 70.146364,
+          "bvh8_ms": 54.168318,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 70.691845,
+          "fallback_2_ms": 65.535964,
+          "fallback_3_ms": 68.610809,
+          "fallback_4_ms": 64.013655,
+          "bvh8_ms": 43.104127,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 83.685145,
+          "fallback_2_ms": 76.905236,
+          "fallback_3_ms": 78.083091,
+          "fallback_4_ms": 74.304418,
+          "bvh8_ms": 48.709055,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 72.308464,
+          "fallback_2_ms": 73.3021,
+          "fallback_3_ms": 65.344045,
+          "fallback_4_ms": 67.283818,
+          "bvh8_ms": 44.235136,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 72.439345,
+          "fallback_2_ms": 73.177418,
+          "fallback_3_ms": 71.601364,
+          "fallback_4_ms": 73.743036,
+          "bvh8_ms": 48.371555,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 71.551245,
+          "fallback_2_ms": 68.065209,
+          "fallback_3_ms": 67.968336,
+          "fallback_4_ms": 64.874773,
+          "bvh8_ms": 41.725264,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 78.112036,
+          "fallback_2_ms": 76.461264,
+          "fallback_3_ms": 77.072927,
+          "fallback_4_ms": 80.246218,
+          "bvh8_ms": 54.655009,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 76.231855,
+          "fallback_2_ms": 69.638591,
+          "fallback_3_ms": 70.363045,
+          "fallback_4_ms": 68.944,
+          "bvh8_ms": 45.671109,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 81.454218,
+          "fallback_2_ms": 84.6918,
+          "fallback_3_ms": 80.052618,
+          "fallback_4_ms": 86.125491,
+          "bvh8_ms": 55.152782,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 73.878518,
+          "fallback_2_ms": 69.623191,
+          "fallback_3_ms": 66.936091,
+          "fallback_4_ms": 67.701036,
+          "bvh8_ms": 47.671582,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 84.703364,
+          "fallback_2_ms": 74.810255,
+          "fallback_3_ms": 71.850673,
+          "fallback_4_ms": 77.274209,
+          "bvh8_ms": 50.215336,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 73.854191,
+          "fallback_2_ms": 67.348718,
+          "fallback_3_ms": 64.282973,
+          "fallback_4_ms": 67.369982,
+          "bvh8_ms": 43.755373,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 76.3654,
+          "fallback_2_ms": 75.463073,
+          "fallback_3_ms": 78.700436,
+          "fallback_4_ms": 79.214364,
+          "bvh8_ms": 52.5354,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 77.385355,
+          "fallback_2_ms": 71.298009,
+          "fallback_3_ms": 69.070873,
+          "fallback_4_ms": 72.188036,
+          "bvh8_ms": 46.3426,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 76.189455,
+          "fallback_2_ms": 80.903991,
+          "fallback_3_ms": 71.523918,
+          "fallback_4_ms": 81.840982,
+          "bvh8_ms": 49.128427,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 77.192855,
+          "fallback_2_ms": 73.446673,
+          "fallback_3_ms": 73.025036,
+          "fallback_4_ms": 69.309882,
+          "bvh8_ms": 45.838873,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 80.364355,
+          "fallback_2_ms": 83.674836,
+          "fallback_3_ms": 83.887045,
+          "fallback_4_ms": 82.651182,
+          "bvh8_ms": 54.099755,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 73.485382,
+          "fallback_2_ms": 74.468982,
+          "fallback_3_ms": 66.525618,
+          "fallback_4_ms": 71.278627,
+          "bvh8_ms": 44.478182,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 88.375364,
+          "fallback_2_ms": 84.063018,
+          "fallback_3_ms": 91.345882,
+          "fallback_4_ms": 80.599209,
+          "bvh8_ms": 56.290936,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 73.078227,
+          "fallback_2_ms": 65.9696,
+          "fallback_3_ms": 71.748764,
+          "fallback_4_ms": 67.442818,
+          "bvh8_ms": 42.535945,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 77.068564,
+          "fallback_2_ms": 90.436255,
+          "fallback_3_ms": 71.738682,
+          "fallback_4_ms": 79.838236,
+          "bvh8_ms": 52.912109,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 75.392673,
+          "fallback_2_ms": 74.5563,
+          "fallback_3_ms": 69.568418,
+          "fallback_4_ms": 67.977209,
+          "bvh8_ms": 45.271091,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 79.635536,
+          "fallback_2_ms": 80.591455,
+          "fallback_3_ms": 79.254736,
+          "fallback_4_ms": 78.047773,
+          "bvh8_ms": 48.864564,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 73.0912,
+          "fallback_2_ms": 69.141,
+          "fallback_3_ms": 68.993109,
+          "fallback_4_ms": 68.510518,
+          "bvh8_ms": 43.536255,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 79.2554,
+          "fallback_2_ms": 78.110491,
+          "fallback_3_ms": 76.157191,
+          "fallback_4_ms": 76.643364,
+          "bvh8_ms": 51.036636,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 75.001682,
+          "fallback_2_ms": 71.1879,
+          "fallback_3_ms": 68.974355,
+          "fallback_4_ms": 70.466055,
+          "bvh8_ms": 45.629,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 75.313509,
+          "fallback_2_ms": 82.150591,
+          "fallback_3_ms": 70.797364,
+          "fallback_4_ms": 82.707855,
+          "bvh8_ms": 50.470182,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 74.508182,
+          "fallback_2_ms": 70.305309,
+          "fallback_3_ms": 67.714109,
+          "fallback_4_ms": 72.308,
+          "bvh8_ms": 44.037491,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 78.448845,
+          "fallback_2_ms": 80.211564,
+          "fallback_3_ms": 76.907391,
+          "fallback_4_ms": 74.836418,
+          "bvh8_ms": 53.541727,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 75.174818,
+          "fallback_2_ms": 69.002509,
+          "fallback_3_ms": 72.545009,
+          "fallback_4_ms": 66.602309,
+          "bvh8_ms": 44.412527,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 66.060282,
+          "fallback_2_ms": 62.500882,
+          "fallback_3_ms": 62.811882,
+          "fallback_4_ms": 61.746327,
+          "bvh8_ms": 41.645909,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 57.099809,
+          "fallback_2_ms": 50.978891,
+          "fallback_3_ms": 49.739727,
+          "fallback_4_ms": 49.724355,
+          "bvh8_ms": 31.309655,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 53.272991,
+          "fallback_2_ms": 50.083845,
+          "fallback_3_ms": 47.439836,
+          "fallback_4_ms": 51.172564,
+          "bvh8_ms": 34.994618,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 75.285218,
+          "fallback_2_ms": 67.850145,
+          "fallback_3_ms": 65.235318,
+          "fallback_4_ms": 62.775509,
+          "bvh8_ms": 42.507145,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 75.178,
+          "fallback_2_ms": 69.547245,
+          "fallback_3_ms": 70.146527,
+          "fallback_4_ms": 73.610064,
+          "bvh8_ms": 49.717227,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_ms": 73.502082,
+          "fallback_2_ms": 69.501745,
+          "fallback_3_ms": 71.275618,
+          "fallback_4_ms": 72.811282,
+          "bvh8_ms": 46.828745,
+          "fallback_2_calls": 86735,
+          "fallback_3_calls": 104005,
+          "fallback_4_calls": 111650,
+          "fallback_2_rays": 86735,
+          "fallback_3_rays": 180950,
+          "fallback_4_rays": 294635,
+          "sink": 868070907110
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_ms": 81.778455,
+          "fallback_2_ms": 77.178327,
+          "fallback_3_ms": 69.653818,
+          "fallback_4_ms": 82.078236,
+          "bvh8_ms": 47.984764,
+          "fallback_2_calls": 104775,
+          "fallback_3_calls": 111815,
+          "fallback_4_calls": 112420,
+          "fallback_2_rays": 104775,
+          "fallback_3_rays": 209055,
+          "fallback_4_rays": 312070,
+          "sink": 450657530400
+        }
+      ]
+    }
+  ]
+}
