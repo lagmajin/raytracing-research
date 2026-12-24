@@ -86,17 +86,17 @@ paired-bootstrap 95%区間で、cameraの36灯以外は固定packetより速い�
 
 ## path tracingからcaptureした実shadow stream
 
-人工rayではなく、既存のCPU `trace` が生成するsurface-to-area-light shadow rayをcaptureして比較した。captureはEmbree-enabled `rt_stream_sort` probeで固定seed 123、2 spp、depth 6、power light selectionを使い、計測対象はそのray列をbinary SAH scalar、fixed 4-ray packet、lane-refill 4-ray packet、既存AVX2 BVH8で再生するintersection loop。captureを一度だけ行い、同じstreamの30 process pairを交互順で測った。blocked判定はscalar binaryとBVH8に一致した。
+人工rayではなく、既存のCPU `trace` が生成するsurface-to-area-light shadow rayをcaptureして比較した。captureはEmbree-enabled `rt_stream_sort` probeで2 spp、depth 6、power light selectionを使い、計測対象はそのray列をbinary SAH scalar、fixed 4-ray packet、lane-refill 4-ray packet、既存AVX2 BVH8で再生するintersection loop。blocked判定はscalar binaryとBVH8に一致した。
 
 | scene | captured shadow rays | blocked | fixed fill | refill fill | refill/fixed時間比 [95%] |
 |---|---:|---:|---:|---:|---:|
-| Cornell | 19,999 | 8.1% | 97.2% | 100.0% | 1.091 [1.068, 1.104] |
-| 36灯 | 11,339 | 8.8% | 74.7% | 100.0% | 0.928 [0.908, 0.957] |
-| terrain | 11,377 | 8.7% | 58.1% | 100.0% | 0.762 [0.762, 0.780] |
+| Cornell | 約20,000 | 8.0〜8.4% | 97.2% | 100.0% | 1.097 [1.095, 1.128] |
+| 36灯 | 約11,300 | 8.4〜9.1% | 74.7% | 100.0% | 0.956 [0.947, 0.967] |
+| terrain | 約11,350 | 8.6〜8.9% | 58.5% | 100.0% | 0.769 [0.761, 0.785] |
 
-refillはlane fillの低い36灯で約7%、terrainで約24%固定packetより短く、既に97.2%埋まっていたCornellでは約9%遅い。実shadow streamでもfill不足の回収が効く場合はある。ただしrefill/BVH8時間比はCornell 1.673 [1.648,1.711]、36灯1.884 [1.841,1.957]、terrain1.607 [1.599,1.648]で、全てBVH8が速い。4-ray binary packetへ組み込む既定機能にする根拠はなく、既存BVH8を代替する案でもない。
+6 seeds（123, 277, 419, 521, 613, 719）それぞれでcaptureし、各streamを10 process pair測定した。表はseedごとのratioを階層bootstrapした平均比の95%区間で、1未満がrefillの短縮を示す。seed別中央値の範囲はCornell 1.091〜1.145、36灯0.938〜0.966、terrain 0.756〜0.782。よってrefillは36灯で約4%、terrainで約23%固定packetより短く、lane fillが既に高いCornellでは約10%遅い傾向が6 seedsで一貫した。ただしrefill/BVH8時間比はCornell 1.677 [1.669,1.712]、36灯1.973 [1.948,1.980]、terrain1.674 [1.652,1.699]で全scene・全seedでBVH8が速い。4-ray binary packetへ組み込む既定機能にする根拠はなく、既存BVH8を代替する案でもない。
 
-capture条件は2 spp・1 seedで、各sceneのray streamに対する30プロセス計測。shadingやfull-renderの時間比ではない。再現はEmbree 4.5.0が見つかる環境で`tools/stream_sort`をRelease buildし、`tools/bench_bvh_shadow_refill.py`を実行する。スクリプトはseed・spp・depthを固定してray列を一度captureしてから再生を測る。[全標本とcapture件数](measurements/bvh-ray-shadow-refill.json)。
+capture条件は2 spp・6 seeds、各scene 60 process pair。shadingやfull-renderの時間比ではない。再現はEmbree 4.5.0が見つかる環境で`tools/stream_sort`をRelease buildし、`tools/bench_bvh_shadow_refill.py`を実行する。スクリプトは各seedのray列を一度captureしてから再生を測る。[全標本とcapture件数](measurements/bvh-ray-shadow-refill.json)。
 
 ## 再現
 
