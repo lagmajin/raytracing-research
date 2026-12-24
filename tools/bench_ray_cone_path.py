@@ -1,5 +1,6 @@
 """Compare DXR checker mip selection against independent fixed-mip references."""
 import argparse
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -8,6 +9,44 @@ from pathlib import Path
 
 import numpy as np
 from bench_restir_gpu import read_pfm
+
+
+def equal_quality(rows, targets=(16, 64, 128)):
+    """Compare measured points to fixed-mip targets using paired seed errors."""
+    if not rows:
+        raise ValueError("No measurements")
+    seeds = sorted({r["seed"] for r in rows})
+    lookup = {(r["mode"], r["spp"], r["seed"]): r for r in rows}
+    spp_values = sorted({r["spp"] for r in rows})
+    if len(lookup) != len(rows) or any((m, n, s) not in lookup
+            for m in ("fixed", "cone") for n in spp_values for s in seeds):
+        raise ValueError("Measurements must contain one paired row per mode, spp and seed")
+    rng = np.random.default_rng(44091)
+    draws = rng.integers(0, len(seeds), size=(4000, len(seeds)))
+    result = {}
+    for target in targets:
+        if target not in spp_values:
+            continue
+        baseline = np.array([lookup["fixed", target, s]["mse_cross"] for s in seeds])
+        candidates = {}
+        for spp in spp_values:
+            group = [lookup["cone", spp, s] for s in seeds]
+            delta = np.array([r["mse_cross"] for r in group]) - baseline
+            ci = np.quantile(delta[draws].mean(axis=1), [.025, .975])
+            candidates[str(spp)] = dict(mse_delta=float(delta.mean()),
+                paired_bootstrap_95=ci.tolist(),
+                gpu_ms=float(np.median([r["gpu_ms"] for r in group])),
+                resident_wall_ms=float(np.median([r["resident_wall_ms"] for r in group])))
+        base_group = [lookup["fixed", target, s] for s in seeds]
+        nominal = [k for k, v in candidates.items() if v["mse_delta"] <= 0]
+        supported = [k for k, v in candidates.items() if v["paired_bootstrap_95"][1] <= 0]
+        fastest = lambda keys: min(keys, key=lambda k: candidates[k]["gpu_ms"]) if keys else None
+        result[str(target)] = dict(
+            fixed_gpu_ms=float(np.median([r["gpu_ms"] for r in base_group])),
+            fixed_resident_wall_ms=float(np.median([r["resident_wall_ms"] for r in base_group])),
+            nominal_fastest_cone_spp=fastest(nominal),
+            bootstrap_supported_fastest_cone_spp=fastest(supported), candidates=candidates)
+    return result
 
 
 def main():
@@ -19,27 +58,55 @@ def main():
     p.add_argument("--seeds", type=int, default=3)
     p.add_argument("--resident", type=int, default=5)
     p.add_argument("--motion", type=float, default=0, help="Translate camera and target along X by this distance")
+    p.add_argument("--cache", type=Path, help="Resume renders from a directory keyed by executable, shader and scene")
     p.add_argument("--output", type=Path, required=True)
     a = p.parse_args()
     if min(*a.spp, a.reference_spp, a.seeds, a.resident) < 1:
         p.error("Counts must be positive")
     results = []
+    build_key = b""
+    if a.cache:
+        exe = Path(a.exe)
+        shader = exe.parent / "pathtrace.dxil.nostats.checker"
+        build_key = hashlib.sha256(exe.read_bytes() + shader.read_bytes()).digest()
+        gpu_key = subprocess.check_output(["nvidia-smi", "--query-gpu=uuid,driver_version",
+                                           "--format=csv,noheader"], stderr=subprocess.PIPE)
+        build_key = hashlib.sha256(build_key + gpu_key).digest()
+        a.cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ray-cone-path-") as tmp:
         image = Path(tmp) / "image.pfm"
 
         def render(scene, mode, spp, seed, resident):
+            key = hashlib.sha256(build_key + Path(scene).read_bytes() +
+                repr((mode, spp, seed, resident)).encode()).hexdigest()
+            cache = a.cache / (key + ".npz") if a.cache else None
+            if cache and cache.exists():
+                with np.load(cache, allow_pickle=False) as saved:
+                    meta = json.loads(str(saved["meta"]))
+                    return saved["pixels"], meta["stats"], np.asarray(meta["times"]), meta["wall"]
             cmd = [a.exe, scene, str(image), str(spp), str(seed), "4", "--no-stats",
                    "--static-no-stats", "--checker", mode, "--camera-iid"]
             if resident:
                 cmd += ["--resident", str(resident)]
             start = time.perf_counter()
-            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+            for attempt in range(5):
+                run = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                if run.returncode == 0:
+                    break
+                if "No hardware adapter with DXR 1.1" not in run.stderr or attempt == 4:
+                    raise RuntimeError(f"Render failed ({run.returncode}): {run.stderr}")
+                time.sleep(2 ** attempt)
             wall = 1000 * (time.perf_counter() - start)
             pixels = read_pfm(image)
             if not np.isfinite(pixels).all():
                 raise ValueError("Nonfinite image")
             stats = json.loads(Path(str(image) + ".json").read_text())
             times = np.asarray(stats["resident_ms"], dtype=float)
+            if cache:
+                temp = cache.with_suffix(".tmp")
+                with temp.open("wb") as f:
+                    np.savez(f, pixels=pixels, meta=json.dumps(dict(stats=stats, times=times.tolist(), wall=wall)))
+                temp.replace(cache)
             return pixels, stats, times, wall
 
         for scene in a.scenes:
@@ -98,7 +165,7 @@ def main():
                                 reference_energy=float(np.mean(ra*rb)),
                                 cone_bias_mse_cross=float(np.mean((ca-ra)*(cb-rb))),
                                 cone_mean_difference=float(np.mean((ca+cb-ra-rb)/2)),
-                                summary=summary, rows=rows))
+                                summary=summary, equal_quality=equal_quality(rows), rows=rows))
     a.output.write_text(json.dumps(dict(reference_spp=a.reference_spp, depth=4, motion=a.motion,
         resident=a.resident, results=results), indent=2) + "\n", encoding="utf-8")
 

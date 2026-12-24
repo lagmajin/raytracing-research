@@ -123,3 +123,26 @@ cmake --build build-agility --target rt_dxr -j 8
 ```
 
 [生データ](measurements/ray-cone-path.json)。この検証では低 spp の任意オプションとして有望。高 spp や細い模様の保存を重視する場合は固定 mip を維持する。
+
+## 同一目標画質での比較
+
+4〜512 spp の実測点を使い、固定 mip の16、64、128 spp の MSE を目標とした。6 seed の同じ番号同士で MSE 差を取り、seed を復元抽出した4000回の95%区間も計算する。区間上端が0以下の候補を支持ありとし、その中で GPU 時間が最小の実測点を選ぶ。参照は独立2048 sppを2枚使う。
+
+| 場面 | 固定目標 spp | 固定 GPU ms | 支持あり cone spp | cone GPU ms |
+|---|---:|---:|---:|---:|
+| 斜めの床 | 16 | 0.249856 | 16 | 0.250368 |
+| 斜めの床 | 64 | 0.976896 | 該当なし | — |
+| 斜めの床 | 128 | 1.953790 | 該当なし | — |
+| 鏡・ガラス | 16 | 0.295424 | 16 | 0.295424 |
+| 鏡・ガラス | 64 | 1.148930 | 128 | 2.290175 |
+| 鏡・ガラス | 128 | 2.280450 | 256 | 4.751965 |
+
+床の64、128 spp目標は cone 512 sppでも未達。鏡・ガラス64 spp目標では cone 64 sppの点推定は達するが、差の区間が0をまたぐ。離散的な探索なので中間 spp の最適値は不明。区間は共通参照を固定した seed 間のばらつきの目安で、多重比較や参照の不確かさは補正していない。候補選択後の独立した再測定が必要。
+
+```powershell
+.venv/Scripts/python.exe tools/bench_ray_cone_path.py --spp 4 8 16 32 64 128 256 512 --reference-spp 2048 --seeds 6 --resident 7 --output docs/measurements/ray-cone-equal-quality.json
+```
+
+長時間測定では `--cache <directory>` で再開可能。キャッシュは実行ファイル、同じビルドディレクトリの checker DXIL、NVIDIA GPU ID・ドライバー、シーン内容、実行引数に依存する。測定環境を変えたら別ディレクトリを使う。DXR アダプター検出失敗のみ最大5回試行する。
+
+[実測と区間](measurements/ray-cone-equal-quality.json)
