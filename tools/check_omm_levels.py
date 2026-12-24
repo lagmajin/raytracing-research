@@ -12,6 +12,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--tiles", type=int, choices=range(1, 17), default=1)
     parser.add_argument("--wrap", action="store_true")
+    parser.add_argument("--uv-scale", type=int, choices=range(1, 17), default=2)
+    parser.add_argument("--alpha-pattern", choices=("mixed", "checker", "threshold", "opaque", "transparent"), default="mixed")
     args = parser.parse_args()
     rows = []
     with tempfile.TemporaryDirectory(prefix="omm-levels-") as temp:
@@ -19,6 +21,7 @@ def main():
             path = Path(temp) / "hits.bin"
             output = subprocess.check_output([args.exe, mode, "--level", str(level),
                 "--tiles", str(args.tiles), *(["--wrap"] if args.wrap else []),
+                "--uv-scale", str(args.uv_scale), "--alpha-pattern", args.alpha_pattern,
                 *([] if args.tiles > 4 else ["--dense"]),
                 "--dump", str(path)], text=True)
             fields = dict(item.split("=", 1) for item in output.strip().split())

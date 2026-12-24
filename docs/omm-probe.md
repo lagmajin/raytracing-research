@@ -222,3 +222,17 @@ build-agility/rt_omm_probe.exe --texture-anyhit
 ### Checker pattern の clamp UV 比較
 
 同じ checker pattern を clamp UV で level 1/3/5 と比較すると、OMM候補は32,768 / 14,336 / 3,328（50% / 78.125% / 94.92%減）だった。AnyHit/OMM の GPU中央値は 0.017616/0.008944、0.017632/0.008736、0.017600/0.008080 ms。構築費差を走査差で割る GPU-only 回収試算はいずれも2 dispatch。repeat UV の level 5 は9,216候補（85.94%減）だったため、この入力・レイ集合ではアドレス方式が候補割合を変えた。level 1/3/5 は clamp UV、256三角形共有、65,536 ray/dispatch、64反復、各7 interleaved trials。再現値: [level 1](measurements/omm-checker-clamp-level-1.json)・[level 3](measurements/omm-checker-clamp-level-3.json)・[level 5](measurements/omm-checker-clamp-level-5.json)。
+
+### Repeat UV の周波数で OMM 候補をどこまで減らせるか
+
+2×2 checker textureを使い、UV=`uvScale × (w1,w2) + (0.125,-0.375)`、repeat sampler、level 5、256三角形共有、65,536 ray/dispatchで倍率1/2/4/8/16を比較した。ベイクはUV矩形内の全texel-center折れ点を含めてbilinear alphaの上下界を計算し、cutoff 0.35と5e-3の安全幅で確定できないセルをunknownにする。各倍率でlevel 0〜5、checker pattern、4×4 triangle tilesのGPU hit maskをnon-OMMと照合し、不一致は全30組で0だった。同じ全level検証をmixed patternでも行い、追加30組も不一致0。checker検証JSONは [scale 1](measurements/omm-wrap-scale-1-checker-validation.json)・[scale 2](measurements/omm-wrap-scale-2-checker-validation.json)・[scale 4](measurements/omm-wrap-scale-4-checker-validation.json)・[scale 8](measurements/omm-wrap-scale-8-checker-validation.json)・[scale 16](measurements/omm-wrap-scale-16-checker-validation.json)。倍率別benchmark JSONは [scale 1](measurements/omm-wrap-scale-1-benchmark.json)・[scale 2](measurements/omm-wrap-scale-2-benchmark.json)・[scale 4](measurements/omm-wrap-scale-4-benchmark.json)・[scale 8](measurements/omm-wrap-scale-8-benchmark.json)・[scale 16](measurements/omm-wrap-scale-16-benchmark.json)。RTX 4070 Ti / driver 621.47、GPU timestamp、dispatch内64回、方式順を混ぜた15試行。
+
+| UV scale | candidate / 65,536 | 削減率 | non-OMM GPU ms | baked OMM GPU ms | paired時間比 non-OMM / OMM [p05–p95] | OMM GPU-only回収試算 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 3,584 | 94.53% | 0.010112 | 0.008336 | 1.213 [1.211, 1.215] | 10 dispatch |
+| 2 | 9,216 | 85.94% | 0.010112 | 0.009456 | 1.068 [1.065, 1.072] | 26 dispatch |
+| 4 | 24,576 | 62.50% | 0.010112 | 0.010736 | 0.942 [0.875, 0.943] | 回収せず |
+| 8 | 65,536 | 0% | 0.010112 | 0.010672 | 0.948 [0.945, 0.949] | 回収せず |
+| 16 | 65,536 | 0% | 0.010128 | 0.010720 | 0.946 [0.943, 0.970] | 回収せず |
+
+UV周波数が上がると、level 5でもunknownが増えて候補削減が消えた。scale4は候補を62.5%減らしてもGPU timestampではnon-OMMより遅く、candidate数だけでは速度を決められない。scale1/2の回収dispatchはGPU構築差を走査差で割った試算であり、CPU bake・転送・PSO費用は含めない。15回の同一GPU・同一合成textureに限った結果で、実材質、UV歪み、異なるテクスチャ共有、画面全体の時間には一般化しない。`--uv-scale` は検証プローブ専用で、rendererのmaterial UV対応を追加したものではない。

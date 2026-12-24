@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--level", type=int, choices=range(6), default=1)
     parser.add_argument("--tiles", type=int, choices=range(1, 17), default=1)
     parser.add_argument("--wrap", action="store_true")
+    parser.add_argument("--uv-scale", type=int, choices=range(1, 17), default=2)
     parser.add_argument("--alpha-pattern", choices=("mixed", "checker", "threshold", "opaque", "transparent"), default="mixed")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -32,6 +33,7 @@ def main():
         for mode in order:
             output = subprocess.check_output([args.exe, "--" + mode, "--level", str(args.level),
                 "--tiles", str(args.tiles), "--alpha-pattern", args.alpha_pattern,
+                "--uv-scale", str(args.uv_scale),
                 "--bench", *(["--wrap"] if args.wrap else [])], text=True)
             fields = dict(item.split("=", 1) for item in output.strip().split())
             if fields.get("verify") != "ok":
@@ -62,7 +64,7 @@ def main():
                              for _ in range(20000))
     bootstrap95 = [bootstrap_means[int(.025 * (len(bootstrap_means) - 1))],
                    bootstrap_means[int(.975 * (len(bootstrap_means) - 1))]]
-    args.output.write_text(json.dumps(dict(level=args.level, wrap=args.wrap, alpha_pattern=args.alpha_pattern, triangles=args.tiles**2, rays_per_dispatch=65536, repeats=64,
+    args.output.write_text(json.dumps(dict(level=args.level, wrap=args.wrap, uv_scale=args.uv_scale, alpha_pattern=args.alpha_pattern, triangles=args.tiles**2, rays_per_dispatch=65536, repeats=64,
         trials=args.trials, summary=summary, gpu_ms=rows, build_ms=builds, build_components=components,
         candidate_counts=candidates, estimated_break_even_dispatches=crossover,
         estimated_break_even_dispatches_vs_anyhit=anyhit_crossover,

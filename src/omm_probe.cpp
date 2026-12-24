@@ -99,10 +99,10 @@ static float sampleAlpha(float u, float v) {
     return (1-y)*((1-x)*textureAlpha[0]+x*textureAlpha[1])+
            y*((1-x)*textureAlpha[2]+x*textureAlpha[3]);
 }
-// The repeat case uses UV = 2 * barycentrics + offset, with texel-center
+// The repeat case uses UV = uvScale * barycentrics + offset, with texel-center
 // breakpoints extending across both positive and negative periods.
-static float sampleWrappedAlpha(float u,float v) {
-    float x=2*(2*u+.125f)-.5f, y=2*(2*v-.375f)-.5f;
+static float sampleWrappedAlpha(float u,float v,unsigned uvScale) {
+    float x=2*(float(uvScale)*u+.125f)-.5f, y=2*(float(uvScale)*v-.375f)-.5f;
     int ix=int(std::floor(x)),iy=int(std::floor(y));
     x-=std::floor(x); y-=std::floor(y);
     auto texel=[](int a,int b) { return textureAlpha[((b%2+2)%2)*2+(a%2+2)%2]; };
@@ -153,7 +153,7 @@ static unsigned micromapIndex(float u,float v,unsigned level) {
     return index;
 }
 
-static std::vector<uint8_t> bakeTexture(unsigned level,float cutoff,bool wrap) {
+static std::vector<uint8_t> bakeTexture(unsigned level,float cutoff,bool wrap,unsigned uvScale) {
     const unsigned n=1u<<level, count=n*n;
     std::vector<uint8_t> bytes((2*count+7)/8),seen(count);
     auto cell=[&](unsigned x,unsigned y,bool inverted) {
@@ -166,8 +166,9 @@ static std::vector<uint8_t> bakeTexture(unsigned level,float cutoff,bool wrap) {
         float lo=1,hi=0;
         std::vector<float> us={a,a+d},vs={b,b+d};
         if(wrap) {
-            for(int k=-4;k<=6;++k) {
-                float u=((k+.5f)/2-.125f)/2, v=((k+.5f)/2+.375f)/2;
+            for(int k=-2;k<=int(2*uvScale+2);++k) {
+                float u=(k+.25f)/(2*float(uvScale));
+                float v=(k+1.25f)/(2*float(uvScale));
                 if(u>a && u<a+d) us.push_back(u);
                 if(v>b && v<b+d) vs.push_back(v);
             }
@@ -179,7 +180,7 @@ static std::vector<uint8_t> bakeTexture(unsigned level,float cutoff,bool wrap) {
         }
         for(float su : us)
             for(float sv : vs) {
-                float value=wrap ? sampleWrappedAlpha(su,sv) : sampleAlpha(su,sv);
+                float value=wrap ? sampleWrappedAlpha(su,sv,uvScale) : sampleAlpha(su,sv);
                 lo=std::min(lo,value); hi=std::max(hi,value);
             }
         unsigned state=lo>=cutoff+5e-3f ? 1u : hi<cutoff-5e-3f ? 0u : 2u;
@@ -224,6 +225,7 @@ int main(int argc, char** argv) {
         std::string dumpPath;
         unsigned level=1;
         unsigned tiles=1;
+        unsigned uvScale=2;
         bool wrap=false;
         std::string alphaPattern="mixed";
         const bool textureBaseline=mode=="--texture-baseline";
@@ -235,6 +237,11 @@ int main(int argc, char** argv) {
             std::string option=argv[i];
             if(option=="--bench" && texture) bench=true;
             else if(option=="--wrap" && texture) wrap=true;
+            else if(option=="--uv-scale" && texture && i+1<argc) {
+                int n=std::stoi(argv[++i]);
+                if(n<1 || n>16) throw std::runtime_error("UV scale must be 1..16");
+                uvScale=unsigned(n);
+            }
             else if(option=="--dense" && texture) dense=true;
             else if(option=="--dump" && texture && i+1<argc) dumpPath=argv[++i];
             else if(option=="--tiles" && texture && i+1<argc) {
@@ -257,7 +264,7 @@ int main(int argc, char** argv) {
             } else throw std::runtime_error("Invalid OMM probe option");
         }
         if(argc>1 && !affine && !texture)
-            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm|--texture-anyhit] [--level 0..5] [--alpha-pattern mixed|checker|threshold|opaque|transparent] [--tiles 1..16] [--dense] [--bench]");
+            throw std::runtime_error("Usage: rt_omm_probe [--affine|--texture|--texture-baseline|--texture-no-omm|--texture-anyhit] [--level 0..5] [--alpha-pattern mixed|checker|threshold|opaque|transparent] [--tiles 1..16] [--wrap --uv-scale 1..16] [--dense] [--bench]");
         if(dense && tiles>4) throw std::runtime_error("Dense mode supports up to 4x4 tiles");
         if(dense && bench) throw std::runtime_error("Dense validation and benchmarking are separate");
         ComPtr<IDXGIFactory6> factory;
@@ -318,7 +325,7 @@ int main(int argc, char** argv) {
         parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
         parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         parameters[2].Constants.ShaderRegister = 0;
-        parameters[2].Constants.Num32BitValues = 4;
+        parameters[2].Constants.Num32BitValues = 5;
         parameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
         D3D12_ROOT_SIGNATURE_DESC rootDesc{};
         rootDesc.NumParameters = 3;
@@ -401,7 +408,7 @@ int main(int argc, char** argv) {
             affine ? bakeAffineLevel1({0.f, 1.f, 0.f}, 0.35f) : 0x05;
         std::vector<uint8_t> packed(1,opaqueLevel1);
         if(texture) {
-            packed=bakeTexture(level,.35f,wrap);
+            packed=bakeTexture(level,.35f,wrap,uvScale);
             if(!wrap && level==1 && packed[0]!=bakeTextureLevel1(.35f))
                 throw std::runtime_error("Level 1 bake mismatch");
             if(textureBaseline) std::fill(packed.begin(),packed.end(),uint8_t(0xaa));
@@ -634,8 +641,8 @@ int main(int argc, char** argv) {
         list->SetDescriptorHeaps(1, heaps);
         list->SetComputeRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
         list->SetComputeRootUnorderedAccessView(1, resultBuffer->GetGPUVirtualAddress());
-        const UINT constants[]={texture ? 2u : affine ? 1u : 0u,dense ? 1u : 0u,tiles,wrap ? 1u : 0u};
-        list->SetComputeRoot32BitConstants(2,4,constants,0);
+        const UINT constants[]={texture ? 2u : affine ? 1u : 0u,dense ? 1u : 0u,tiles,wrap ? 1u : 0u,uvScale};
+        list->SetComputeRoot32BitConstants(2,5,constants,0);
         anyHitDispatch.Width=workCount;
         anyHitDispatch.Height=1;
         anyHitDispatch.Depth=1;
@@ -708,7 +715,7 @@ int main(int argc, char** argv) {
                 size_t probe=i%perTile;
                 float w1=(float(probe%side)+.37f)/side, w2=(float(probe/side)+.61f)/side;
                 if(w1+w2>1) { w1=1-w1; w2=1-w2; }
-                expected[i]=(wrap ? sampleWrappedAlpha(w1,w2) : sampleAlpha(w1,w2))>=.35f ? 1u : 0u;
+                expected[i]=(wrap ? sampleWrappedAlpha(w1,w2,uvScale) : sampleAlpha(w1,w2))>=.35f ? 1u : 0u;
             } else if (affine) {
                 const float w2 = (points[i].y + 1.f) * 0.5f;
                 const float w1 = (points[i].x + 1.f - w2) * 0.5f;
@@ -729,7 +736,7 @@ int main(int argc, char** argv) {
                 if(u+v>1) { u=1-u; v=1-v; }
                 // Texture filtering has implementation-dependent precision.
                 // Dense probes also compare against a GPU non-OMM dump.
-                if(texture && (dense || tiles>1) && std::abs((wrap ? sampleWrappedAlpha(u,v) : sampleAlpha(u,v))-.35f)<.006f) ++nearCutoff;
+                if(texture && (dense || tiles>1) && std::abs((wrap ? sampleWrappedAlpha(u,v,uvScale) : sampleAlpha(u,v))-.35f)<.006f) ++nearCutoff;
                 else passed=false;
             }
             candidateCount += actual[i] >> 8;
@@ -743,7 +750,7 @@ int main(int argc, char** argv) {
                 size_t probe=i%perTile;
                 float u=(float(probe%side)+.37f)/side,v=(float(probe/side)+.61f)/side;
                 if(u+v>1) { u=1-u; v=1-v; }
-                if(texture) maxGap=std::max(maxGap,std::abs((wrap ? sampleWrappedAlpha(u,v) : sampleAlpha(u,v))-.35f));
+                if(texture) maxGap=std::max(maxGap,std::abs((wrap ? sampleWrappedAlpha(u,v,uvScale) : sampleAlpha(u,v))-.35f));
                 if(mismatches<12) std::cerr<<"ray="<<i<<" actual="<<actual[i]<<" expected="<<expected[i]<<"\n";
                 ++mismatches;
             }
@@ -761,6 +768,7 @@ int main(int argc, char** argv) {
                   << " blas_bytes=" << blasSizes.ResultDataMaxSizeInBytes
                   << " alpha_pattern=" << alphaPattern
                   << " subdivision=" << level << " tiles=" << tiles << " triangles=" << tiles*tiles
+                  << " uv_scale=" << uvScale
                   << " states=" << ((affine || texture) ? 4 : 2)
                   << " packed=" << unsigned(packed[0]) << " input_bytes=" << packed.size()
                   << " rays=" << rayCount << " hits="

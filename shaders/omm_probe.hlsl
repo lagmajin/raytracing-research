@@ -2,7 +2,7 @@ RaytracingAccelerationStructure Scene : register(t0);
 RWStructuredBuffer<uint> Results : register(u0);
 Texture2D<float> Alpha : register(t1);
 SamplerState LinearSampler : register(s0);
-cbuffer ProbeMode : register(b0) { uint Affine; uint Dense; uint Tiles; uint Wrap; };
+cbuffer ProbeMode : register(b0) { uint Affine; uint Dense; uint Tiles; uint Wrap; uint UvScale; };
 
 #ifndef RT_PROBE_ANYHIT_PIPELINE
 [numthreads(8, 1, 1)]
@@ -41,7 +41,7 @@ void main(uint3 id : SV_DispatchThreadID)
         // probe alpha at vertices (0,1,2) is (0,1,0), hence alpha = bary.x.
         if (Affine != 0 && query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) {
             float2 bary=query.CandidateTriangleBarycentrics();
-            float2 uv=Wrap!=0 ? 2*bary+float2(.125,-.375) : bary;
+            float2 uv=Wrap!=0 ? float(UvScale)*bary+float2(.125,-.375) : bary;
             float alpha=Affine==2 ? Alpha.SampleLevel(LinearSampler,uv,0) : bary.x;
             if(alpha >= 0.35) query.CommitNonOpaqueTriangleHit();
         }
@@ -90,7 +90,7 @@ void RayGen()
 void AnyHit(inout ProbePayload payload, BuiltInTriangleIntersectionAttributes attributes)
 {
     ++payload.candidates;
-    float2 uv = Wrap != 0 ? 2 * attributes.barycentrics + float2(.125, -.375) : attributes.barycentrics;
+    float2 uv = Wrap != 0 ? float(UvScale) * attributes.barycentrics + float2(.125, -.375) : attributes.barycentrics;
     float alpha = Alpha.SampleLevel(LinearSampler, uv, 0);
     if (alpha < 0.35) IgnoreHit();
 }
