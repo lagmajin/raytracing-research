@@ -318,6 +318,9 @@ struct Options {
     bool strataShadow=false, digitShift=false, pathSobol=false; uint32_t sampleId=0, scramble=0;
     bool pathSobolPacket=false;
     PathSobolCache* sobolCache=nullptr;
+    // Optional maxDepth+1 outputs for surface-only, non-terminal-NEE traces.
+    // Entry d equals a trace stopped at depth d with the same random stream.
+    Vec* depthSnapshots=nullptr;
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;

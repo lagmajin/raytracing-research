@@ -162,6 +162,13 @@ endif()
 
 add_executable(rt_history src/history.cpp)
 target_link_libraries(rt_history PRIVATE rtcore)
+add_executable(rt_depth_snapshot_probe tools/depth_snapshot_probe.cpp)
+target_link_libraries(rt_depth_snapshot_probe PRIVATE rtcore)
+if(BUILD_TESTING)
+  add_test(NAME depth_snapshot COMMAND rt_depth_snapshot_probe
+    "${CMAKE_CURRENT_SOURCE_DIR}/scenes/cornell.rt"
+    "${CMAKE_CURRENT_BINARY_DIR}/depth_snapshot_test.pfm" verify 7401 2 2 2)
+endif()
 add_executable(rt_multilight src/multilight.cpp)
 target_link_libraries(rt_multilight PRIVATE rtcore)
 add_executable(rt_grid_transport src/grid_transport.cpp)

@@ -1163,6 +1163,9 @@ bool ShadowHistory::lookup(const Ray& r,const Entry& old) const {
 }
 
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission) {
+    if(opt.depthSnapshots && (s.medium.enabled || opt.terminalNee || opt.prefixDepth))
+        throw std::invalid_argument("depth snapshots require surface transport without terminal NEE or prefix sampling");
+    int snapshotDepth=0;
     if(emission) *emission={};
 #ifdef RT_REPLAY
     if(pass==SkipTrace) return traces.read();
@@ -1371,6 +1374,10 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             }
             break;
         }
+        if(opt.depthSnapshots) {
+            opt.depthSnapshots[depth]=result;
+            snapshotDepth=depth;
+        }
         if(depth==opt.maxDepth) break;
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
@@ -1421,6 +1428,8 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(!survive(depth,h.p)) break;
         ray={offset(h.p,h.n,wi),wi}; ++stats.bounce;
     }
+    if(opt.depthSnapshots)
+        for(int d=snapshotDepth+1;d<=opt.maxDepth;++d) opt.depthSnapshots[d]=result;
 #ifdef RT_REPLAY
     if(pass==Capture) traces.record(result);
 #endif
