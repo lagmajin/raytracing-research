@@ -263,8 +263,17 @@ void Scene::queryBatch(const Ray* rays,Hit* out,size_t count,unsigned width,bool
 void PendingShadows::flush(const Scene& s,Stats& st) {
     if(!count) return;
     Hit result[8];
-    s.queryBatch(rays,result,count,width,false,true,st);
-    ++st.shadowPackets;
+    if(scalarBelow && count<scalarBelow) {
+        ++st.shadowScalarFallbackCalls;
+        st.shadowScalarFallbackRays+=count;
+        for(unsigned i=0;i<count;++i) {
+            bool hit=s.occludedToEmitter(rays[i],result[i],st);
+            result[i].primitive=hit?0:-1;
+        }
+    } else {
+        s.queryBatch(rays,result,count,width,false,true,st);
+        ++st.shadowPackets;
+    }
     for(unsigned j=0;j<count;j++) if(result[j].primitive<0) {
         Vec& dest=sink ? *owners[j] : sum;
         dest=dest+weights[j];

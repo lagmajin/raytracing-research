@@ -34,7 +34,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]\n";
         return 2;
     }
@@ -56,7 +56,7 @@ int main(int argc,char** argv) {
         std::string backend="native",emitterMode="all";
         bool robust=false,sphereBvh=false;
         double spherePad=0;
-        int primaryPacket=0,shadowPacket=0;
+        int primaryPacket=0,shadowPacket=0,shadowPacketFallback=0;
         bool shadowRow=false;
 #endif
         for(int i=6;i<argc;++i) {
@@ -72,6 +72,7 @@ int main(int argc,char** argv) {
             else if(a=="--primary-packet" && i+1<argc) primaryPacket=std::stoi(argv[++i]);
             else if(a=="--shadow-row") shadowRow=true;
             else if(a=="--shadow-packet" && i+1<argc) shadowPacket=std::stoi(argv[++i]);
+            else if(a=="--shadow-packet-fallback" && i+1<argc) shadowPacketFallback=std::stoi(argv[++i]);
 #endif
             else if(a=="--path-sobol") { opt.pathSobol=true; opt.sobolSlots=28; }
             else if(a=="--path-sobol-packet") { opt.pathSobol=true; opt.sobolSlots=28; opt.pathSobolPacket=true; }
@@ -278,6 +279,9 @@ int main(int argc,char** argv) {
         }
 #ifdef RT_WITH_EMBREE
         if(shadowRow && !shadowPacket) throw std::runtime_error("--shadow-row requires --shadow-packet");
+        if(shadowPacketFallback && (!shadowPacket || shadowPacketFallback>shadowPacket ||
+                                    (shadowPacketFallback!=4 && shadowPacketFallback!=8)))
+            throw std::runtime_error("--shadow-packet-fallback requires a matching packet width 4 or 8");
         if(primaryPacket || shadowPacket) {
             for(int width:{primaryPacket,shadowPacket})
                 if(width!=0 && width!=4 && width!=8) throw std::runtime_error("expected packet width 4 or 8");
@@ -406,6 +410,7 @@ int main(int argc,char** argv) {
             std::vector<Vec> rowLight(shadowRow ? scene.width : 0);
             PendingShadows pending;
             pending.width=unsigned(shadowPacket);
+            pending.scalarBelow=unsigned(shadowPacketFallback);
             opt.pending=shadowPacket?&pending:nullptr;
             Ray cameraRays[8];
             Hit primaryHits[8];
@@ -669,6 +674,9 @@ int main(int argc,char** argv) {
             <<", \"embree_build_ms\": "<<embreeMs
             <<", \"shadow_row\": "<<shadowRow<<", \"primary_width\": "<<primaryPacket<<", \"shadow_width\": "<<shadowPacket
             <<", \"primary_packets\": "<<stats.cameraPackets<<", \"shadow_packets\": "<<stats.shadowPackets
+            <<", \"shadow_packet_fallback_below\": "<<shadowPacketFallback
+            <<", \"shadow_scalar_fallback_calls\": "<<stats.shadowScalarFallbackCalls
+            <<", \"shadow_scalar_fallback_rays\": "<<stats.shadowScalarFallbackRays
 #endif
             <<", \"workers\": "<<workers<<", \"tile\": "<<tile<<", \"worker_setup_ms\": "<<workerSetup
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"

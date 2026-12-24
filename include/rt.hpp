@@ -67,7 +67,7 @@ struct Stats {
 #ifdef RT_WITH_EMBREE
     RayStream* stream=nullptr;
     std::vector<int>* leafVisits=nullptr;
-    uint64_t cameraPackets=0,shadowPackets=0,refineFallbacks=0;
+    uint64_t cameraPackets=0,shadowPackets=0,shadowScalarFallbackCalls=0,shadowScalarFallbackRays=0,refineFallbacks=0;
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t certified=0;
@@ -86,6 +86,8 @@ struct Stats {
 #ifdef RT_WITH_EMBREE
         cameraPackets+=b.cameraPackets;
         shadowPackets+=b.shadowPackets;
+        shadowScalarFallbackCalls+=b.shadowScalarFallbackCalls;
+        shadowScalarFallbackRays+=b.shadowScalarFallbackRays;
         refineFallbacks+=b.refineFallbacks;
 #endif
         primary+=b.primary;
@@ -299,7 +301,7 @@ struct PathSobolCache {
 // Direct-light visibility affects only the added radiance, not subsequent
 // scattering. The owner must flush the remaining rays before closing a pixel or row.
 struct PendingShadows {
-    unsigned width=0,count=0;
+    unsigned width=0,count=0,scalarBelow=0;
     Ray rays[8];
     Vec weights[8],sum{};
     Vec* sink=nullptr;

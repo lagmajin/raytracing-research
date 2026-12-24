@@ -54,9 +54,14 @@ def compare(tag,path,flags=base,spp=8,trials=seeds,repeats=7,ref_spp=2048,varian
             counts={}
             for kind in ("primary","shadow"):
                 slots=m.get(kind+"_packets",0)*m.get(kind+"_width",0)
+                if kind=="shadow":
+                    slots+=m.get("shadow_scalar_fallback_rays",0)
                 if slots:
                     assert m[kind+"_rays"]<=slots
                     counts[kind+"_slots"]=slots
+            counts["shadow_scalar_fallback_calls"]=m.get("shadow_scalar_fallback_calls",0)
+            counts["shadow_scalar_fallback_rays"]=m.get("shadow_scalar_fallback_rays",0)
+            counts["shadow_packet_fallback_below"]=m.get("shadow_packet_fallback_below",0)
             rows.append(dict(seed=seed,label=label,engine=engine,flags=opts,spp=count,**counts,
                 ref_spp=ref_spp,ref_mse=floor,ms=m["resident_ms"],
                 fallbacks=m.get('refine_fallbacks'),custom_ms=m.get('custom_build_ms'),nodes=m['node_count'],active=m['bvh_active_bytes'],

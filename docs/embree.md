@@ -303,3 +303,18 @@ Embree の現行ソース `kernels/bvh/bvh_intersector_hybrid.cpp` では、パ�
 OSPRay の CPU 実装は ISPC カーネルに加えてタイル単位の render task を load balancer から renderer へ渡す。pbrt-v4 の GPU wavefront は仕事別の `WorkQueue` を使い、キュー容量を scanline pass 単位で割り当てる。CPU のレイパケット、CPU のタイル task、GPU の仕事別キューは並列化の粒度が異なるので、ひとつの方式を全経路へ当てはめない。
 
 参照したコミットは [docs/sources.json](sources.json) に固定した。Embree、OSPRay、pbrt-v4 は Apache-2.0。現時点では外部ソースコードを取り込まず、設計だけを参考にする。
+
+## 影パケットの低稼働tail
+
+`PendingShadows` は通常1画素ぶんをまとめてflushする。flush時のレイ数が幅4/8に満たない場合、残りを通常packet APIへ渡す方式と、指定閾値未満ならスカラー遮蔽へ戻す方式を比較した。Core i5-13600KF、MSVC Release、64²・8 spp・深度6、単一worker、4シーン、6 seed、各seed・方式11 resident回。基準は同じEmbree plane emitter設定のスカラー影経路。時間は全描画のresident中央値、比は基準ms/方式ms（1超でpacket側が速い）。生データと各seedの行は[測定JSON](measurements/embree/shadow-packet-fallback.json)、再集計は `python tools/bench_embree_shadow_fallback.py`。
+
+| scene | packet4 | packet4 tail scalar | packet8 | packet8 tail <4 | packet8 tail <8 |
+|---|---:|---:|---:|---:|---:|
+| 36灯 | 0.959 | 1.055 | 1.050 | 1.043 | 1.052 |
+| layers | 0.963 | 0.984 | 1.035 | 0.947 | 0.951 |
+| grid | 1.018 | 1.030 | 1.036 | 0.971 | 1.017 |
+| mesh | 0.997 | 1.022 | 1.072 | 1.084 | 1.104 |
+
+4/8-wide packetは24構成すべてscalar planeとPFM全成分一致した。幅4のscalar tailは36灯でpacket単独より中央値6.9%速い一方、gridでは2.5%遅く、他2シーンはほぼ同等。幅8のtail閾値は場面ごとに方向が異なり、seed比の幅も広い。packet8は4シーンでscalar基準より中央値3.5〜7.2%速いが、6 seedの範囲だけでは汎用的な利得と断定できない。レイが一部スカラーへ移るためslot計数にはfallback ray数を加算し、中央値のfallback ray数は幅4 tailで4.7k〜6.1k、幅8の閾値4で2.6k〜3.1k、閾値8で10.6k〜14.3kだった。
+
+判断: scalar tailを既定にせず、閾値を実験フラグのままにする。今回のflush単位では低稼働packetのscalar復帰が常に有利とは限らず、packet幅自体の利得も小さくscene依存だった。Embree packetの有効レーン選択は低稼働時のfallback設計候補だが、同ライブラリ内部のnode traversal閾値をこのアプリの画素flushへそのまま移植できるとは示していない。
