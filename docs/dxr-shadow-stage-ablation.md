@@ -63,3 +63,5 @@ DX12 API traceには`Dispatch` 15 calls、`BuildRaytracingAccelerationStructure`
 ```powershell
 & 'C:/Program Files/NVIDIA Corporation/Nsight Systems 2025.6.3/target-windows-x64/nsys.exe' profile --trace=dx12 --dx12-gpu-workload=individual --stats=true --output=out/nsys-cornell build/rt_dxr.exe scenes/cornell.rt out/nsys-cornell.pfm 64 801 8 --resident 11
 ```
+
+この環境にはNsight Visual Studio Edition 2026.1もあるが、同梱ヘルプのinstall/setupではGraphics Range ProfilingとFrame DebuggingはNsight Graphicsを使うと明記されている。Nsight Graphics本体はインストール一覧に見つからなかった。Nsight Compute 2026.1はCUDA kernel profilerとして案内されており、DXRの代替計測器にはならない。したがってRT shader lane activity、cache counter、spill bytesの測定は未実施のまま保留する。
