@@ -287,6 +287,9 @@ struct Options {
     // Optional additive per-emitter radiance, indexed in Scene::lights order.
     std::vector<Vec>* contributions=nullptr;
 };
+struct CameraFrame { Vec eye,forward,right,up; double scale=0; int width=0,height=0; };
+CameraFrame makeCameraFrame(const Scene& s);
+Ray cameraRay(const CameraFrame& frame,double x,double y);
 Ray cameraRay(const Scene& s,double x,double y);
 double chooseGridForView(Scene& s);
 // d points toward the surface. Below-surface VNDF reflections are null events.

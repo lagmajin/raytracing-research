@@ -1051,6 +1051,16 @@ uint32_t Rng::next() {
     uint32_t x=uint32_t(((old>>18u)^old)>>27u), rot=uint32_t(old>>59u);
     return (x>>rot)|(x<<((-rot)&31));
 }
+CameraFrame makeCameraFrame(const Scene& s) {
+    Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
+    double scale=std::tan(s.fov*pi/360.0);
+    return {s.eye,f,right,up,scale,s.width,s.height};
+}
+Ray cameraRay(const CameraFrame& frame,double x,double y) {
+    double dx=(2*x/frame.width-1)*frame.scale;
+    double dy=(1-2*y/frame.height)*frame.scale*frame.height/frame.width;
+    return {frame.eye,unit(frame.forward+frame.right*dx+frame.up*dy)};
+}
 Ray cameraRay(const Scene& s,double x,double y) {
     Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
     double scale=std::tan(s.fov*pi/360.0);

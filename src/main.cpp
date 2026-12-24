@@ -17,7 +17,7 @@
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid]\n";
         return 2;
     }
     try {
@@ -30,7 +30,7 @@ int main(int argc,char** argv) {
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
-        int sphereMode=0,minLanes=2,rounds=0,repeats=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false;
+        int sphereMode=0,minLanes=2,rounds=0,repeats=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false,cacheCameraFrame=false;
         bool inlineLeaves=false,compact=false,adaptive=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
 #ifdef RT_WITH_EMBREE
@@ -135,6 +135,7 @@ int main(int argc,char** argv) {
             else if(a=="--emitter-cv") emitterCV=true;
             else if(a=="--cache-faces") cacheFaces=true;
             else if(a=="--cache-light-geometry") cacheLightGeometry=true;
+            else if(a=="--cache-camera-frame") cacheCameraFrame=true;
             else if(a=="--profile-pack") profilePack=true;
             else if(a=="--sphere4" && i+2<argc) {
                 std::string variant=argv[++i]; minLanes=std::stoi(argv[++i]);
@@ -302,6 +303,13 @@ int main(int argc,char** argv) {
             }
             std::sort(packTimes.begin(),packTimes.end());
         }
+        CameraFrame cachedCameraFrame;
+        double cameraFrameMs=0;
+        if(cacheCameraFrame) {
+            auto start=clock::now();
+            cachedCameraFrame=makeCameraFrame(scene);
+            cameraFrameMs=ms(start,clock::now());
+        }
         auto renderStart=clock::now();
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
@@ -404,7 +412,9 @@ int main(int argc,char** argv) {
                         dy=(((unsigned(y)+3u*unsigned(x))&7u)+.5)*.125;
                     } else if(pilot && edgePilot!=21) dx=dy=.5;
                     if(cv) covered+=cv->contains(dx,dy);
-                    Ray ray=cameraRay(scene,x+dx,y+dy); ++stats.primary;
+                    Ray ray=cacheCameraFrame ? cameraRay(cachedCameraFrame,x+dx,y+dy)
+                                             : cameraRay(scene,x+dx,y+dy);
+                    ++stats.primary;
 #ifdef RT_WITH_EMBREE
                     if(primaryPacket) {
                         int lane=k%primaryPacket;
@@ -589,6 +599,7 @@ int main(int argc,char** argv) {
             <<", \"face_bytes\": "<<scene.faceIndex.capacity()*sizeof(int)+scene.faceData.capacity()*sizeof(FaceData)
             <<", \"cache_light_geometry\": "<<cacheLightGeometry
             <<", \"light_geometry_bytes\": "<<scene.lightGeometry.capacity()*sizeof(LightGeometry)
+            <<", \"cache_camera_frame\": "<<cacheCameraFrame<<", \"camera_frame_ms\": "<<cameraFrameMs
             <<", \"fold\": "<<fold<<", \"sphere_blocks\": "<<scene.sphereBlocks.size()
             <<", \"sphere_bytes\": "<<scene.packetByFirst.size()*sizeof(int)+scene.sphereBlocks.size()*sizeof(Sphere4)
             <<", \"repack_ms\": "<<(packTimes.empty()?0:packTimes[10])
