@@ -7,7 +7,7 @@ void main(uint3 id : SV_DispatchThreadID)
     static const float2 points[8] = {
         float2(-0.6, -0.6), float2(0.6, -0.6), float2(0.0, 0.6),
         float2(-0.4, -0.4), float2(0.4, -0.4), float2(0.0, 0.4),
-        float2(-0.4, 0.0), float2(0.4, 0.0)
+        float2(0.0, -0.34), float2(0.0, 0.8)
     };
     RayDesc ray;
     ray.Origin = float3(points[id.x], -1.0);

@@ -4,7 +4,7 @@ DXR 1.2 の Opacity Micromap（OMM）配列と、OMM にリンクした BLAS を
 
 ## 実装
 
-- OMM は subdivision level 1、4マイクロ三角形の OC1 2-state 形式。入力は `0x05`（曲線順の交互パターン）。
+- OMM は subdivision level 1、4マイクロ三角形の OC1 2-state 形式。入力は `0x05`（曲線順で頂点0・頂点1側を不透明、中央・頂点2側を透明）。
 - 三角形1枚の OMM BLAS と TLAS を作り、SM 6.9 `RayQuery<..., RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS>` で8本照会する。
 - DXR 1.2未対応機器では `omm_supported=0` を返す。Agility SDKと対応DXCがある場合は専用シェーダーをビルドする。
 - D3D12標準APIと手書きの入力データを使用した。NVIDIA OMM SDKの実装ソースは取り込んでいない。
@@ -22,10 +22,10 @@ cmake --build build-agility --target rt_omm_probe -j 8
 RTX 4070 Ti、Windows SDK 10.0.26100、Agility preview 1.722、DXC 1.10.2605.37-preview で確認した。
 
 ```text
-omm_supported=1 array_bytes=640 blas_bytes=3328 subdivision=1 states=2 pattern=alternating rays=8 hits=4 misses=4 verify=ok
+omm_supported=1 array_bytes=640 blas_bytes=3328 subdivision=1 states=2 pattern=vertex0_vertex1_opaque rays=8 hits=4 misses=4 cpu_mask=independent verify=ok
 ```
 
-8本のRayQuery結果は、曲線順のCPU期待マスク `{1,1,0,1,1,0,0,0}` と一致した。`array_bytes` と `blas_bytes` は GetRaytracingAccelerationStructurePrebuildInfo の事前見積りで、実割当てや圧縮後の使用量ではない。
+CPU側ではレイ位置から三角形の重心座標を復元し、level 1の4領域（頂点0、中央、頂点1、頂点2）を独立分類して `0x05` の該当bitを読む。中央と頂点境界にはレイを置かない。8本のRayQuery結果はこのCPU計算と一致した。`array_bytes` と `blas_bytes` は GetRaytracingAccelerationStructurePrebuildInfo の事前見積りで、実割当てや圧縮後の使用量ではない。
 
 ## 範囲と次の検証
 

@@ -6,6 +6,7 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
@@ -50,6 +51,19 @@ static void upload(ID3D12Resource* resource, const void* data, size_t size) {
     check(resource->Map(0, &range, &mapped), "Map upload buffer");
     memcpy(mapped, data, size);
     resource->Unmap(0, nullptr);
+}
+
+static uint32_t expectedHit(float x, float y, uint8_t opacityBits) {
+    // Triangle vertices are (-1,-1), (1,-1), (0,1). These formulas invert
+    // the affine map to barycentrics (w0,w1,w2).
+    const float w2 = (y + 1.f) * 0.5f;
+    const float w1 = (x + 1.f - w2) * 0.5f;
+    const float w0 = 1.f - w1 - w2;
+    if (std::abs(w0 - 0.5f) < 1e-5f || std::abs(w1 - 0.5f) < 1e-5f ||
+        std::abs(w2 - 0.5f) < 1e-5f)
+        throw std::runtime_error("Probe ray lies on a microtriangle boundary");
+    const uint32_t cell = w0 > 0.5f ? 0u : w1 > 0.5f ? 2u : w2 > 0.5f ? 3u : 1u;
+    return (opacityBits >> cell) & 1u;
 }
 
 static ComPtr<IDxcBlob> loadShader() {
@@ -155,8 +169,8 @@ int main() {
         check(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&heap)), "Create probe descriptor heap");
 
         // Level 1 has four microtriangles. OC1_2_STATE uses one bit per microtriangle.
-        // The encoding order is the standard OC1 curve order; the initial probe uses
-        // a deliberately uniform map to validate array construction and BLAS linkage.
+        // At level 1 the curve visits the v0, center, v1, then v2 subtriangles.
+        // Bits 0 and 2 are opaque; the center and v2 cells are transparent.
         constexpr uint8_t opaqueLevel1 = 0x05;
         D3D12_RAYTRACING_OPACITY_MICROMAP_DESC ommDesc{};
         ommDesc.ByteOffset = 0;
@@ -321,22 +335,28 @@ int main() {
             WaitForSingleObject(event, INFINITE);
         }
         CloseHandle(event);
-        const uint32_t expected[8] = {1, 1, 0, 1, 1, 0, 0, 0};
+        struct Point { float x, y; };
+        const Point points[8] = {{-0.6f,-0.6f}, {0.6f,-0.6f}, {0.f,0.6f}, {-0.4f,-0.4f},
+                                 {0.4f,-0.4f}, {0.f,0.4f}, {0.f,-0.34f}, {0.f,0.8f}};
+        uint32_t expected[8]{};
+        for (size_t i = 0; i < 8; ++i) expected[i] = expectedHit(points[i].x, points[i].y, opaqueLevel1);
         void* mapped = nullptr;
         D3D12_RANGE readRange{0, sizeof(expected)};
         check(readback->Map(0, &readRange, &mapped), "Map ray results");
         const auto* actual = static_cast<const uint32_t*>(mapped);
         bool passed = memcmp(mapped, expected, sizeof(expected)) == 0;
         if (!passed) {
-            std::cerr << "ray_hits=";
+            std::cerr << "ray_results=actual:";
             for (size_t i = 0; i < 8; ++i) std::cerr << actual[i] << (i == 7 ? '\n' : ',');
+            std::cerr << "expected:";
+            for (size_t i = 0; i < 8; ++i) std::cerr << expected[i] << (i == 7 ? '\n' : ',');
         }
         D3D12_RANGE written{0, 0};
         readback->Unmap(0, &written);
         if (!passed) throw std::runtime_error("OMM ray results differ from expected mask");
         std::cout << "omm_supported=1 array_bytes=" << arraySizes.ResultDataMaxSizeInBytes
                   << " blas_bytes=" << blasSizes.ResultDataMaxSizeInBytes
-                  << " subdivision=1 states=2 pattern=alternating rays=8 hits=4 misses=4 verify=ok\n";
+                  << " subdivision=1 states=2 pattern=vertex0_vertex1_opaque rays=8 hits=4 misses=4 cpu_mask=independent verify=ok\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "OMM probe failed: " << e.what() << "\n";
