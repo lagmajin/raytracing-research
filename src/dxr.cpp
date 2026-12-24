@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -202,7 +203,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -220,6 +221,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(lanes!=1) file+=".lanes"+std::to_string(lanes);
     if(probe) file+=".probe"+std::to_string(probe);
     if(formula) file+="."+std::to_string(formula);
+    if(checker) file+=".checker";
     std::ifstream f(file,std::ios::binary|std::ios::ate);
     if(!f) throw std::runtime_error("Cannot open compiled shader");
     auto size=f.tellg(); if(size<=0) throw std::runtime_error("Empty shader");
@@ -227,10 +229,67 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(!f) throw std::runtime_error("Cannot read shader");
     return bytes;
 }
+// Upload a linear 256x256 checker and its box-filtered mip chain.
+struct CheckerTexture {
+    ComPtr<ID3D12Resource> texture;
+    ComPtr<ID3D12DescriptorHeap> heap;
+    explicit CheckerTexture(Device& d) {
+        D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT;
+        hp.CreationNodeMask=hp.VisibleNodeMask=1;
+        D3D12_RESOURCE_DESC td{}; td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        td.Width=td.Height=256; td.DepthOrArraySize=1; td.MipLevels=9;
+        td.Format=DXGI_FORMAT_R32_FLOAT; td.SampleDesc.Count=1;
+        check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,
+              D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&texture)),"Create checker texture");
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprints[9]{};
+        UINT rows[9]{}; UINT64 rowBytes[9]{},total=0;
+        d.device->GetCopyableFootprints(&td,0,9,0,footprints,rows,rowBytes,&total);
+        auto upload=d.buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        void* mapped=nullptr; D3D12_RANGE empty{0,0};
+        check(upload->Map(0,&empty,&mapped),"Map checker upload");
+        std::vector<float> pixels(256*256);
+        for(unsigned y=0;y<256;++y) for(unsigned x=0;x<256;++x)
+            pixels[y*256+x]=((x/8+y/8)&1) ? .9f : .1f;
+        for(unsigned mip=0,size=256;mip<9;++mip,size=std::max(1u,size/2)) {
+            for(unsigned y=0;y<size;++y)
+                std::memcpy(static_cast<char*>(mapped)+footprints[mip].Offset+y*footprints[mip].Footprint.RowPitch,
+                            pixels.data()+y*size,size*sizeof(float));
+            if(size>1) {
+                std::vector<float> next((size/2)*(size/2));
+                for(unsigned y=0;y<size/2;++y) for(unsigned x=0;x<size/2;++x)
+                    next[y*(size/2)+x]=.25f*(pixels[2*y*size+2*x]+pixels[2*y*size+2*x+1]+
+                        pixels[(2*y+1)*size+2*x]+pixels[(2*y+1)*size+2*x+1]);
+                pixels.swap(next);
+            }
+        }
+        upload->Unmap(0,nullptr);
+        for(UINT mip=0;mip<9;++mip) {
+            D3D12_TEXTURE_COPY_LOCATION dst{},src{};
+            dst.pResource=texture.Get(); dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; dst.SubresourceIndex=mip;
+            src.pResource=upload.Get(); src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; src.PlacedFootprint=footprints[mip];
+            d.list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
+        }
+        D3D12_RESOURCE_BARRIER b{}; b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition.pResource=texture.Get(); b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST; b.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        d.list->ResourceBarrier(1,&b);
+        D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        hd.NumDescriptors=1; hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        check(d.device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)),"Create checker heap");
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{}; srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.Format=DXGI_FORMAT_R32_FLOAT; srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D; srv.Texture2D.MipLevels=9;
+        d.device->CreateShaderResourceView(texture.Get(),&srv,heap->GetCPUDescriptorHandleForHeapStart());
+    }
+    void bind(Device& d) {
+        ID3D12DescriptorHeap* heaps[]={heap.Get()};
+        d.list->SetDescriptorHeaps(1,heaps);
+        d.list->SetComputeRootDescriptorTable(11,heap->GetGPUDescriptorHandleForHeapStart());
+    }
+};
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--probe 1|2|3|4|5|6|7] [--probe-base 2|3|4] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -254,13 +313,19 @@ int main(int argc,char** argv) {
         float tau=0;
         float budget=0,roulette=0;
         std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardFraction=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false; bool staticNoStats=false,noShadowTraversal=false;
+        int checkerMode=0;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false;
         bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            if(arg=="--rr-depth" && i+1<argc) { rr=std::stoi(argv[++i]); if(rr<1) throw std::runtime_error("Invalid RR depth"); }
+            if(arg=="--checker" && i+1<argc) {
+                std::string value=argv[++i];
+                if(value!="fixed" && value!="cone") throw std::runtime_error("Checker must be fixed or cone");
+                checkerMode=value=="fixed" ? 1 : 2;
+            }
+            else if(arg=="--rr-depth" && i+1<argc) { rr=std::stoi(argv[++i]); if(rr<1) throw std::runtime_error("Invalid RR depth"); }
             else if(arg=="--ris-candidates" && i+1<argc) {
                 int n=std::stoi(argv[++i]);
                 if(n<1 || n>64) throw std::runtime_error("RIS candidates must be 1..64");
@@ -750,7 +815,13 @@ int main(int argc,char** argv) {
         d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
         d.list->ResolveQueryData(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,asTicks.Get(),0);
 
-        D3D12_ROOT_PARAMETER root[11]{};
+        std::unique_ptr<CheckerTexture> checker;
+        if(checkerMode) checker=std::make_unique<CheckerTexture>(d);
+        D3D12_ROOT_PARAMETER root[12]{};
+        D3D12_DESCRIPTOR_RANGE checkerRange{}; checkerRange.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        checkerRange.NumDescriptors=1; checkerRange.BaseShaderRegister=6;
+        root[11].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        root[11].DescriptorTable.NumDescriptorRanges=1; root[11].DescriptorTable.pDescriptorRanges=&checkerRange;
         root[9].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[9].Descriptor.ShaderRegister=2;
         root[10].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[10].Descriptor.ShaderRegister=3;
         root[8].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[8].Descriptor.ShaderRegister=5;
@@ -762,7 +833,12 @@ int main(int argc,char** argv) {
         root[6].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[6].Descriptor.ShaderRegister=1;
         root[7].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         root[7].Constants.ShaderRegister=0; root[7].Constants.Num32BitValues=sizeof(Params)/4;
-        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=temporalRis ? 11 : spatialRis ? 10 : med.enabled ? 9 : 8; rs.pParameters=root;
+        D3D12_STATIC_SAMPLER_DESC checkerSampler{};
+        checkerSampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        checkerSampler.AddressU=checkerSampler.AddressV=checkerSampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        checkerSampler.MaxLOD=D3D12_FLOAT32_MAX; checkerSampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;
+        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=checkerMode ? 12 : temporalRis ? 11 : spatialRis ? 10 : med.enabled ? 9 : 8; rs.pParameters=root;
+        if(checkerMode) { rs.NumStaticSamplers=1; rs.pStaticSamplers=&checkerSampler; }
         ComPtr<ID3DBlob> signature,error;
         HRESULT hr=D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&signature,&error);
         if(FAILED(hr) && error) throw std::runtime_error(static_cast<const char*>(error->GetBufferPointer()));
@@ -786,6 +862,10 @@ int main(int argc,char** argv) {
         }
         if(noShadowTraversal && !staticNoStats)
             throw std::runtime_error("Shadow traversal ablation requires --no-stats --static-no-stats");
+        if(checkerMode && (!staticNoStats || risCandidates || noShadowTraversal || move || ptlas ||
+           terminalNee || mode || temporal || recursive || emitter!="uniform" || bound || budget || roulette ||
+           eager || clearSegments || auditClear || emitterCV || guardCV || deviceLights || pathMode!="off"))
+            throw std::runtime_error("Checker requires ordinary inline surface and --no-stats --static-no-stats");
         if(risCandidates && (temporal || mode || recursive || med.enabled || raygen || clustered ||
            formula || probe || requestFast || sampleLanes!=1 || pairedResident ||
            baselineMask || !trajectory.empty() || emitter!="uniform" || bound || budget || roulette ||
@@ -817,7 +897,7 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
-        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         ComPtr<ID3D12PipelineState> pipeline;
@@ -907,6 +987,7 @@ int main(int argc,char** argv) {
             d.list->ResolveQueryData(spatialQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,spatialTicks.Get(),0);
         };
         Params params{}; Vec f=unit(scene.target-scene.eye), r=unit(cross(f,scene.up)), u=cross(r,f);
+        if(checkerMode) params.intensity[1]=checkerMode==2 ? 1.f : 0.f;
         params.temporal[3]=risCandidates;
         if(temporalRis) params.intensity[0]=risCameraShift;
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
@@ -921,6 +1002,7 @@ int main(int argc,char** argv) {
         params.lens[3]=strataShadow ? -roulette : roulette;
         if(ser) params.control[2]|=16;
         d.list->SetComputeRootSignature(rootSig.Get());
+        if(checker) checker->bind(d);
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
         if(med.enabled) d.list->SetComputeRootShaderResourceView(8,gridBuf->GetGPUVirtualAddress());
@@ -1078,6 +1160,7 @@ int main(int argc,char** argv) {
             check(d.allocator->Reset(),"Reset allocator");
             check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase) ? referencePSO.Get() : pipeline.Get()),"Reset list");
             d.list->SetComputeRootSignature(rootSig.Get());
+            if(checker) checker->bind(d);
             for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
@@ -1191,6 +1274,7 @@ int main(int argc,char** argv) {
              <<", \"history_record_bytes\": "<<(temporalRis?spatialBytes:0)
              <<", \"history_accepted\": "<<(temporalRis?counts[0]:0)<<", \"history_rejected\": "<<(temporalRis?counts[1]:0)
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
+             <<", \"checker_mode\": \""<<(checkerMode==2 ? "cone" : checkerMode==1 ? "fixed" : "off")<<"\", \"checker_mip_bytes\": "<<(checkerMode ? 349524 : 0)
              <<", \"static_no_stats\": "<<(staticNoStats?"true":"false")<<", \"ablate_no_shadow_traversal\": "<<(noShadowTraversal?"true":"false")<<", \"sample_lanes\": "<<sampleLanes<<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs

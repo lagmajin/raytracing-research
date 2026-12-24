@@ -1,0 +1,11 @@
+# Grazing floor with curved mirror and glass paths for the checker LOD probe.
+size 64 64
+camera 0 1.15 4.5  0 0.15 0  0 1 0  45
+material floor diffuse 0.8 0.8 0.8
+material silver mirror 0.95 0.95 0.95
+material glass glass 1 1 1 1.5
+material lamp light 18 18 18
+quad floor -6 0 4  12 0 0  0 0 -14
+quad lamp -2 4 -3  4 0 0  0 0 4
+sphere silver -0.75 0.55 0 0.55
+sphere glass 0.7 0.5 -0.5 0.5

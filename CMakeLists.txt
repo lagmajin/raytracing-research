@@ -173,6 +173,9 @@ if(WIN32)
       add_custom_command(OUTPUT "${NOSTATS_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -Fo "${NOSTATS_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -Fo "${NOSTATS_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       set(NOSHADOW_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.nostats.noshadow")
       add_custom_command(OUTPUT "${NOSHADOW_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_ABLATE_NO_SHADOW_TRAVERSAL=1 -Fo "${NOSHADOW_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
@@ -206,7 +209,7 @@ if(WIN32)
       add_custom_command(OUTPUT "${MIRROR_FILTER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${MIRROR_FILTER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mirror_filter.hlsl"
         DEPENDS shaders/mirror_filter.hlsl VERBATIM)
-      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" ${formula_variants})
+      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

@@ -10,6 +10,10 @@ StructuredBuffer<Material> materials : register(t1);
 StructuredBuffer<Quad> quads : register(t2);
 StructuredBuffer<Sphere> spheres : register(t3);
 StructuredBuffer<uint> lights : register(t4);
+#ifdef RT_CHECKER
+Texture2D<float> checkerTexture : register(t6);
+SamplerState checkerSampler : register(s0);
+#endif
 RWStructuredBuffer<float4> outputImage : register(u0);
 RWStructuredBuffer<uint> counters : register(u1);
 #ifdef RT_RIS_SPATIAL
@@ -71,7 +75,11 @@ float sphereHit(float3 o, float3 d, Sphere s, float lo, float hi) {
     float t=t0>=lo ? t0 : t1;
     return t>=lo && t<=hi ? t : -1;
 }
-struct Hit { float t; float3 n; uint material; uint quadIndex; bool found; };
+struct Hit { float t; float3 n; uint material; uint quadIndex; bool found;
+#ifdef RT_CHECKER
+    float curvature;
+#endif
+};
 struct PathGuide { float3 normal; float viewZ; float roughness; uint kind; float diffuseHitDistance; float specularHitDistance; };
 Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     RayDesc ray;
@@ -107,6 +115,9 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     } else {
         Sphere s=spheres[i];
         h.n=(q.CommittedObjectRayOrigin()+q.CommittedObjectRayDirection()*h.t-s.p)/s.radius; h.material=s.material; h.quadIndex=0xffffffffu;
+#ifdef RT_CHECKER
+        h.curvature=1/max(s.radius,1e-6);
+#endif
     }
     return h;
 }
@@ -250,6 +261,27 @@ bool clearSegment(float3 a,float3 b,float distance) {
            lights[k+129*l.y+h.x]+lights[k+129*h.y+l.x];
 }
 
+#ifdef RT_CHECKER
+// World-space box projection. The largest singular value gives an isotropic
+// mip footprint from the two projected UV gradients.
+float checkerLod(float3 p,float3 normal,float3 ray,float radius) {
+    float3 a=abs(normal), gu,gv;
+    if(a.x>=a.y && a.x>=a.z) { gu=float3(0,.5,0); gv=float3(0,0,.5); }
+    else if(a.y>=a.z) { gu=float3(.5,0,0); gv=float3(0,0,.5); }
+    else { gu=float3(.5,0,0); gv=float3(0,.5,0); }
+    float nd=dot(normal,ray);
+    nd=(nd<0 ? -1 : 1)*max(abs(nd),1e-5);
+    gu-=normal*(dot(gu,ray)/nd);
+    gv-=normal*(dot(gv,ray)/nd);
+    float x=dot(gu,gu), y=dot(gv,gv), z=dot(gu,gv);
+    float major=sqrt(max(0,.5*(x+y+sqrt((x-y)*(x-y)+4*z*z))));
+    return log2(max(1e-12,2*radius*256*major));
+}
+float2 checkerUv(float3 p,float3 n) {
+    float3 a=abs(n);
+    return .5*(a.x>=a.y && a.x>=a.z ? p.yz : a.y>=a.z ? p.xz : p.xy);
+}
+#endif
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex
 #if RT_PROBE == 7
              ,out PathGuide guide
@@ -263,6 +295,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     float remaining=lens.z;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
+#ifdef RT_CHECKER
+    float coneRadius=0, coneSpread=lens.x/dimensions.x;
+#endif
     bool delta=true;
     for(uint depth=1;depth<=dimensions.w;++depth) {
         Hit h=intersect(o,d,1e-6,1e30,false);
@@ -302,6 +337,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
         Material m=materials[h.material];
+#ifdef RT_CHECKER
+        coneRadius+=h.t*coneSpread;
+        if(m.kind==0) {
+            float lod=intensity.y>0 ? checkerLod(p,h.n,d,coneRadius) : 0;
+            m.color*=checkerTexture.SampleLevel(checkerSampler,checkerUv(p,h.n),lod);
+        }
+#endif
 #ifdef RT_RIS_SPATIAL
         // History needs only the first diffuse reservoir.
         if(temporal.y==1 && depth==1 && m.kind!=0) return 0;
@@ -564,6 +606,16 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(drawPath(rng,depth,6,sampleId,pixelKey)>=q) break;
             beta/=q;
         }
+#ifdef RT_CHECKER
+        // Diffuse spread is a heuristic. Curvature broadens specular cones;
+        // refraction uses an approximate angular scale away from critical angles.
+        if(m.kind==0) coneSpread=max(coneSpread,.25);
+        else {
+            float scale=m.kind==2 ? max(m.ior,1/max(m.ior,1e-6)) : 1;
+            coneSpread=scale*(coneSpread+2*h.curvature*coneRadius/max(abs(dot(n,d)),.05));
+            if(m.kind==4) coneSpread=max(coneSpread,.5*m.alpha);
+        }
+#endif
         o=offsetPoint(p,h.n,wi); d=wi; ++counts.w;
     }
     return result;
