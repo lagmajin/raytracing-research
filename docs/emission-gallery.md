@@ -164,12 +164,32 @@ LEDパネルのx/z取付ずれは各σ=.08 m。パネルを部屋中央へ向け
 これは設置相関を試す仮分布で、施工実測値ではない。
 他の器具の位置・角度、遮蔽物の追加はまだ生成しない。
 
-seed `20261225` の動作確認では、反射率は壁 .69、天井 .76、床 .56、消灯器具 .62、
-LEDパネルは `dx=+.083 m`, `dz=+.016 m`, `tilt_x=+.49°`, `tilt_z=−1.09°` となった。
+### 製品差シナリオ (LEDパネルの試験用)
+
+`--product-seed N` を指定すると、LEDパネルの全光束と色味を相関させた仮の製品単位を生成する。
+既存の青色ポンプ+蛍光体のSPDでポンプ中心波長を再計算し、面積一定のまま面輝度を変えて
+`Φ=πAL` を保つ。光束倍率は `1 + .06 z_flux`、ポンプ波長シフトは
+`2.5(.55 z_flux + sqrt(1−.55²) z_color)` nm、両者は潜在相関 .55。光束倍率は `.80–1.20`、
+波長シフトは `−5–+5 nm` に制限する。蛍光体の2バンド形状は現行モデルのまま。
+これは関係性を試すシナリオで、製品のビニング実測ではない。seed別に
+`out/emission_gallery/product_variants/seed_N/` 以下へ出力する。`--installation-seed` と
+同時指定すると `installation_variants/seed_I/product_variants/seed_P/` に、別seedの
+設置差と製品差を組み合わせて出力する。
+
+```powershell
+.\.venv\Scripts\python.exe tools/emission_gallery.py build-dxr/Release/rt_dxr.exe `
+  --product-seed 20261225 --size 1280 720 --closeup-size 512 512 `
+  --spp 16 --accumulate 1 --depth 8 --fog-size 640 480 --fog-accumulate 1
+```
+
+設置seedと製品seedをともに `20261225` にした動作確認では、反射率は壁 .69、天井 .76、
+床 .56、消灯器具 .62、LEDパネルは `dx=+.083 m`, `dz=+.016 m`, `tilt_x=+.49°`,
+`tilt_z=−1.09°` となった。LEDはモデル基準から光束倍率 .840、ポンプ波長シフト −5.00 nm、
+色度 `(x,y)=(.32362,.32866)`、McCamy近似 CCT ≈5929 K。
 RTX 4070 Ti、ギャラリー 640×480 / 寄り 256×256、8 spp、深さ8、各1 seedで全20画像を生成し、
-壁色度・調光比・発光面画素・霧の色度のassertはすべて通過した。これは機能確認の単回実行で、
-施工差の統計的な妥当性や速度比較を示すものではない。PFMの線形値とサンプル条件は各出力の
-JSONに記録する。
+壁色度・調光比・発光面画素・霧の色度・LED光束倍率のassertはすべて通過した。これは機能確認の
+単回実行で、製品差・施工差の統計的な妥当性や速度比較を示すものではない。PFMの線形値と
+サンプル条件は各出力のJSONに記録する。
 
 ```powershell
 .\.venv\Scripts\python.exe tools/emission_gallery.py build-dxr/Release/rt_dxr.exe `

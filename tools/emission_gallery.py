@@ -314,6 +314,53 @@ def build_lights():
     return lights, extra
 
 
+def sample_led_product(seed):
+    """Exploratory correlated LED flux / pump-wavelength bin; not measured stats."""
+    rng = np.random.default_rng(seed)
+    z = rng.standard_normal(2)
+    z_flux = z[0]
+    z_pump = 0.55 * z[0] + np.sqrt(1.0 - 0.55**2) * z[1]
+    flux_scale = float(np.clip(1.0 + 0.06 * z_flux, 0.80, 1.20))
+    pump_shift_nm = float(np.clip(2.5 * z_pump, -5.0, 5.0))
+
+    model = el.build_models()["led"]
+    pump = el.g(el.LAM, 450.0 + pump_shift_nm, 11.0)
+    phosphor = 0.6 * el.g(el.LAM, 545.0, 40.0) + 0.4 * el.g(el.LAM, 615.0, 55.0)
+    xyz = el.xyz_of(pump + model["r"] * phosphor)
+    luminance = LED_LV * flux_scale
+    rgb_raw = el.RGB_FROM_XYZ @ (xyz / xyz[1] * luminance)
+    rgb, white_added = eg.gamut_map(rgb_raw)
+    mapped_xy = el.xy_of(el.XYZ_FROM_RGB @ rgb)
+    raw_xy = el.xy_of(xyz)
+    return {
+        "seed": int(seed),
+        "flux_scale": flux_scale,
+        "luminance_cd_m2": float(luminance),
+        "flux_lm": float(np.pi * A_LED * luminance),
+        "pump_shift_nm": pump_shift_nm,
+        "raw_xy": tuple(map(float, raw_xy)),
+        "mapped_xy": tuple(map(float, mapped_xy)),
+        "cct_approx_k": float(el.cct_mccamy(*raw_xy)),
+        "rgb_cd_m2": np.asarray(rgb, dtype=float),
+        "white_added": float(white_added),
+        "model": "450 nm Gaussian pump shifted, existing two phosphor bands unchanged",
+        "latent_correlation_flux_pump_shift": 0.55,
+        "flux_sigma_fraction": 0.06,
+        "pump_shift_sigma_nm": 2.5,
+        "empirical": False,
+    }
+
+
+def apply_led_product(lights, product):
+    if product is None:
+        return
+    d = lights["led"]
+    d.update(rgb=product["rgb_cd_m2"], xy=product["mapped_xy"], xy_raw=product["raw_xy"],
+             luminance=product["luminance_cd_m2"], flux=product["flux_lm"],
+             product_variant=True)
+    d["name"] += " (製品差シナリオ)"
+
+
 # ---------------------------------------------------------------- scene geometry
 ROOM = (2.4, 2.8, 2.4)  # half width x, height y, half depth z
 CAMERA = ((0.30, 1.40, 3.90), (0.00, 1.55, -1.60), (0.0, 1.0, 0.0), 45.0)
@@ -622,9 +669,13 @@ def main():
                         help="seeds averaged in each fog image")
     parser.add_argument("--installation-seed", type=int,
                         help="make a reproducible correlated room-reflectance variant")
+    parser.add_argument("--product-seed", type=int,
+                        help="make a reproducible correlated LED output / tint variant")
     args = parser.parse_args()
     if args.installation_seed is not None and args.installation_seed < 0:
         parser.error("--installation-seed must be nonnegative")
+    if args.product_seed is not None and args.product_seed < 0:
+        parser.error("--product-seed must be nonnegative")
     seeds = [args.seed + i for i in range(args.accumulate)]
 
     renderer = args.renderer.resolve()
@@ -633,9 +684,13 @@ def main():
     if args.installation_seed is not None:
         installation = sample_installation(args.installation_seed)
         out = out / "installation_variants" / f"seed_{args.installation_seed}"
+    product = sample_led_product(args.product_seed) if args.product_seed is not None else None
+    if product is not None:
+        out = out / "product_variants" / f"seed_{args.product_seed}"
     scenes = out / "scenes"
     scenes.mkdir(parents=True, exist_ok=True)
     lights, extra = build_lights()
+    apply_led_product(lights, product)
     report = {}
 
     print("### 1. ランプの寸法・形と発光モデル (led-research 06 の定数)")
@@ -650,6 +705,12 @@ def main():
               f"tilt_x={led_mount['tilt_x_deg']:+.2f} deg, "
               f"tilt_z={led_mount['tilt_z_deg']:+.2f} deg")
         print("(exploratory scenario distribution; not measured product/room statistics)")
+    if product is not None:
+        print(f"LED product seed={args.product_seed}, flux={product['flux_lm']:.1f} lm "
+              f"({product['flux_scale']:.3f}x), pump shift={product['pump_shift_nm']:+.2f} nm, "
+              f"xy=({product['raw_xy'][0]:.5f}, {product['raw_xy'][1]:.5f}), "
+              f"CCT≈{product['cct_approx_k']:.0f} K")
+        print("(exploratory correlated product-bin model; not measured product statistics)")
     print()
     print("| ランプ | 発光面 | 面積 A [m²] | 面輝度 L [cd/m²] | Φ = π A L [lm] | 定格 [lm] | 差 | 画面上の幅 [px] |")
     print("|---|---|---|---|---|---|---|---|")
@@ -677,7 +738,11 @@ def main():
     print(f"| ネオン管: 単位長さの全光束 | {extra['neon_lm_per_m']:.1f} lm/m |")
     print()
     assert abs(lights["fluorescent"]["flux"] / T8_RATED - 1) < 0.03
-    assert abs(lights["led"]["flux"] / LED_RATED - 1) < 0.03
+    led_model_flux = np.pi * A_LED * LED_LV
+    led_flux_expected = led_model_flux * (1.0 if product is None else product["flux_scale"])
+    assert abs(lights["led"]["flux"] / led_flux_expected - 1) < 1e-12
+    if product is None:
+        assert abs(lights["led"]["flux"] / LED_RATED - 1) < 0.03
     assert abs(lights["incandescent"]["flux"] - PHI_INC) < 1e-9
     assert 73.0 < extra["neon_lm_per_m"] < 798.0
     assert 0.25 < extra["fill"] < 0.40
@@ -984,7 +1049,10 @@ def main():
                             "tilt_clip_deg": [-3.0, 3.0],
                             "aim_target_xz_m": [0.0, 0.0]},
             "empirical": False,
-        }))
+        }),
+        product_variation=(None if product is None else {
+            key: value for key, value in product.items() if key != "rgb_cd_m2"
+        } | {"rgb_cd_m2": list(map(float, product["rgb_cd_m2"]))}))
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     if args.measurements:
         args.measurements.parent.mkdir(parents=True, exist_ok=True)
