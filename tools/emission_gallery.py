@@ -423,7 +423,23 @@ def rgb3(r):
     return f"{r:.2f} {r:.2f} {r:.2f}"
 
 
-def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None):
+def led_panel_pose(led_mount=None):
+    lx, lz = FIX["led_x"], FIX["led_z"]
+    tx = tz = 0.0
+    if led_mount is not None:
+        lx += led_mount["dx"]
+        lz += led_mount["dz"]
+        tx, tz = np.radians([led_mount["tilt_x_deg"], led_mount["tilt_z_deg"]])
+    Rx = np.array([[1, 0, 0], [0, np.cos(tx), -np.sin(tx)], [0, np.sin(tx), np.cos(tx)]])
+    Rz = np.array([[np.cos(tz), -np.sin(tz), 0], [np.sin(tz), np.cos(tz), 0], [0, 0, 1]])
+    R = Rz @ Rx
+    outer_side = LED_S + 0.04
+    panel_y_extent = 0.5 * outer_side * (abs(R[1, 0]) + abs(R[1, 2]))
+    centre = np.array([lx, ROOM[1] - 0.006 - panel_y_extent, lz])
+    return centre, R, outer_side
+
+
+def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None, led_mount=None):
     w, h = size
     X, Y, Z = ROOM
     ey, tgt, up, fov = camera
@@ -491,12 +507,16 @@ def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None
                  + "  " + fmtv(x1 - x0 + 0.06, 0, 0) + "  " + fmtv(0, 0, 0.26))
 
     # 3. LED panel: dark frame (0.64 m) and diffuser (0.60 m), both facing down
-    lx, lz = FIX["led_x"], FIX["led_z"]
-    s = LED_S / 2
-    lines.append("quad dark " + fmtv(lx - s - 0.02, Y - 0.006, lz - s - 0.02)
-                 + "  " + fmtv(LED_S + 0.04, 0, 0) + "  " + fmtv(0, 0, LED_S + 0.04))
-    lines.append("quad " + (lamp_mat if led_on else "off") + " "
-                 + fmtv(lx - s, Y - 0.010, lz - s) + "  " + fmtv(LED_S, 0, 0) + "  " + fmtv(0, 0, LED_S))
+    # Rotate local panel basis around x then z. Cross(u,v) remains the emitting
+    # normal; the frame and diffuser share the same rigid pose.
+    panel_c, R, outer_side = led_panel_pose(led_mount)
+    def panel_quad(side, y_offset):
+        u = R @ np.array([side, 0.0, 0.0])
+        v = R @ np.array([0.0, 0.0, side])
+        p = panel_c + np.array([0.0, y_offset, 0.0]) - 0.5 * (u + v)
+        return "  ".join((fmtv(*p), fmtv(*u), fmtv(*v)))
+    lines.append("quad dark " + panel_quad(outer_side, 0.0))
+    lines.append("quad " + (lamp_mat if led_on else "off") + " " + panel_quad(LED_S, -0.004))
 
     # 4. neon: backing board, glass tube, dark electrode boots
     ny, nz = FIX["neon_y"], FIX["neon_z"]
@@ -552,9 +572,18 @@ def sample_installation(seed):
         "off": 0.65 * z[0] + np.sqrt(1.0 - 0.65**2) * z[3],
     }
     sigma = {"wall": 0.04, "ceil": 0.035, "floor": 0.06, "off": 0.04}
-    values = {key: float(np.clip(ALBEDO[key] + sigma[key] * latents[key], 0.02, 0.98))
+    values = {key: float(f"{np.clip(ALBEDO[key] + sigma[key] * latents[key], 0.02, 0.98):.2f}")
               for key in ALBEDO}
-    return values
+    mount = rng.standard_normal(4)
+    dx = float(np.clip(0.08 * mount[0], -0.20, 0.20))
+    dz = float(np.clip(0.08 * mount[1], -0.20, 0.20))
+    # A panel shifted off the room centre is aimed back toward it. Extra mounting
+    # error is small and independent; the dominant tilt is correlated with offset.
+    tilt_x = float(np.clip(12.0 * dz + 0.25 * mount[2], -3.0, 3.0))
+    tilt_z = float(np.clip(-12.0 * dx + 0.25 * mount[3], -3.0, 3.0))
+    return {"albedo": values,
+            "led_mount": {"dx": dx, "dz": dz,
+                          "tilt_x_deg": tilt_x, "tilt_z_deg": tilt_z}}
 
 
 # ---------------------------------------------------------------- checks helpers
@@ -611,9 +640,15 @@ def main():
 
     print("### 1. ランプの寸法・形と発光モデル (led-research 06 の定数)")
     if installation is not None:
+        albedo = installation["albedo"]
+        led_mount = installation["led_mount"]
         print(f"installation seed={args.installation_seed}, correlated room reflectances="
-              f"wall={installation['wall']:.3f}, ceil={installation['ceil']:.3f}, "
-              f"floor={installation['floor']:.3f}, off={installation['off']:.3f}")
+              f"wall={albedo['wall']:.3f}, ceil={albedo['ceil']:.3f}, "
+              f"floor={albedo['floor']:.3f}, off={albedo['off']:.3f}")
+        print("LED panel mount: "
+              f"dx={led_mount['dx']:+.3f} m, dz={led_mount['dz']:+.3f} m, "
+              f"tilt_x={led_mount['tilt_x_deg']:+.2f} deg, "
+              f"tilt_z={led_mount['tilt_z_deg']:+.2f} deg")
         print("(exploratory scenario distribution; not measured product/room statistics)")
     print()
     print("| ランプ | 発光面 | 面積 A [m²] | 面輝度 L [cd/m²] | Φ = π A L [lm] | 定格 [lm] | 差 | 画面上の幅 [px] |")
@@ -680,7 +715,7 @@ def main():
         return float(w @ r / w.sum())
 
     rho_old = rho_mean(dict(wall=0.70, ceil=0.75, floor=0.35))
-    rho_new = rho_mean(installation or ALBEDO)
+    rho_new = rho_mean(installation["albedo"] if installation else ALBEDO)
     print()
     print("| 項目 | 値 |")
     print("|---|---|")
@@ -745,12 +780,16 @@ def main():
     gal_imgs = {}
     for key in gallery_keys:
         scene = scenes / f"gallery_{key}.rt"
-        write_scene(scene, args.size, key, lights, albedo=installation)
+        write_scene(scene, args.size, key, lights,
+                    albedo=installation["albedo"] if installation else None,
+                    led_mount=installation["led_mount"] if installation else None)
         gal_imgs[key] = do_render(f"gallery_{key}", scene, args.size, CAMERA, key)
     open_imgs = {}
     for key, cam in CLOSEUPS.items():
         scene = scenes / f"closeup_{key}.rt"
-        write_scene(scene, args.closeup_size, key, lights, camera=cam, albedo=installation)
+        write_scene(scene, args.closeup_size, key, lights, camera=cam,
+                    albedo=installation["albedo"] if installation else None,
+                    led_mount=installation["led_mount"] if installation else None)
         open_imgs[key] = do_render(f"closeup_{key}", scene, args.closeup_size, cam, key)
 
     # atmosphere study: the same rooms with the homogeneous haze
@@ -766,12 +805,15 @@ def main():
     fog_imgs = {}
     for key in ("mercury", "sodium"):
         scene = scenes / f"gallery_{key}_fog.rt"
-        write_scene(scene, args.fog_size, key, lights, fog=FOG, albedo=installation)
+        write_scene(scene, args.fog_size, key, lights, fog=FOG,
+                    albedo=installation["albedo"] if installation else None,
+                    led_mount=installation["led_mount"] if installation else None)
         fog_imgs[key] = do_render(f"gallery_{key}_fog", scene, args.fog_size, CAMERA, key,
                                   seed_list=fog_seeds, extra=fog_extra, sobol=False)
     scene = scenes / "closeup_mercury_fog.rt"
     write_scene(scene, args.closeup_size, "mercury", lights, camera=CLOSEUPS["mercury"],
-                fog=FOG, albedo=installation)
+                fog=FOG, albedo=installation["albedo"] if installation else None,
+                led_mount=installation["led_mount"] if installation else None)
     fog_imgs["mercury_closeup"] = do_render("closeup_mercury_fog", scene, args.closeup_size,
                                             CLOSEUPS["mercury"], "mercury", seed_list=fog_seeds,
                                             extra=fog_extra, sobol=False)
@@ -812,7 +854,10 @@ def main():
     emitted = {}
     for key in gallery_keys:
         d = lights[key]
-        px, py = el.project(EMITTERS[key], CAMERA, args.size)
+        emitter_point = EMITTERS[key]
+        if key == "led" and installation:
+            emitter_point = led_panel_pose(installation["led_mount"])[0] + np.array([0.0, -0.004, 0.0])
+        px, py = el.project(emitter_point, CAMERA, args.size)
         boxmax, box = box_max(gal_imgs[key], px, py, r=2)
         subpixel = key in ("incandescent", "incandescent_dim")
         if subpixel:
@@ -858,7 +903,9 @@ def main():
         print("|---|---|---|")
         for key in ("incandescent", "neon"):
             scene = scenes / f"gallery_{key}_small.rt"
-            write_scene(scene, (64, 64), key, lights, albedo=installation)
+            write_scene(scene, (64, 64), key, lights,
+                        albedo=installation["albedo"] if installation else None,
+                        led_mount=installation["led_mount"] if installation else None)
             cpu_img, _, _, _ = eg.render(args.cpu, scene, out / f"gallery_{key}_small_cpu.pfm",
                                          args.spp, args.seed, args.depth)
             gpu_img, _, _, _ = eg.render(renderer, scene, out / f"gallery_{key}_small_gpu.pfm",
@@ -911,7 +958,8 @@ def main():
                        width_px=float(widths[k]))
                for k, v in lights.items()},
         tungsten_extra={k: float(v) for k, v in extra.items()},
-        diffusion=dict(albedo=installation or ALBEDO, canopy=dict(CANOPY), depth=args.depth,
+        diffusion=dict(albedo=installation["albedo"] if installation else ALBEDO,
+                       canopy=dict(CANOPY), depth=args.depth,
                        emit_area={d["key"]: float(emit_area(d)) for d in DISCHARGE},
                        arc_area={d["key"]: float(np.pi * d["arc"][0] * d["arc"][1]) for d in DISCHARGE},
                        luminance={d["key"]: float(lights[d["key"]]["luminance"]) for d in DISCHARGE},
@@ -923,11 +971,18 @@ def main():
         renders=renders, checks=checks, emitter_pixels=emitted,
         installation_variation=(None if installation is None else {
             "seed": args.installation_seed,
-            "albedo": installation,
+            "albedo": installation["albedo"],
+            "led_mount": installation["led_mount"],
             "distribution": "correlated Gaussian scenario, clipped to [0.02, 0.98]",
             "sigma": {"wall": 0.04, "ceil": 0.035, "floor": 0.06, "off": 0.04},
             "correlation_with_shared_paint": {"wall": 1.0, "ceil": 0.75,
                                               "floor": 0.45, "off": 0.65},
+            "mount_model": {"position_sigma_m": {"x": 0.08, "z": 0.08},
+                            "aim_deg_per_m": 12.0,
+                            "residual_tilt_sigma_deg": 0.25,
+                            "position_clip_m": [-0.20, 0.20],
+                            "tilt_clip_deg": [-3.0, 3.0],
+                            "aim_target_xz_m": [0.0, 0.0]},
             "empirical": False,
         }))
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
