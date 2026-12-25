@@ -1,0 +1,68 @@
+[
+  {
+    "res": 256,
+    "scene": "cornell",
+    "dispatch_ms": 2.82522,
+    "wall_ms": 3.0093,
+    "copy_ms": 0.03741,
+    "wait_ms": 2.9178,
+    "as_build_ms": 0.166912,
+    "spp": 32,
+    "depth": 6
+  },
+  {
+    "res": 256,
+    "scene": "many_lights",
+    "dispatch_ms": 1.54413,
+    "wall_ms": 1.7664,
+    "copy_ms": 0.03814,
+    "wait_ms": 1.6654,
+    "as_build_ms": 0.197632,
+    "spp": 32,
+    "depth": 6
+  },
+  {
+    "res": 256,
+    "scene": "specular",
+    "dispatch_ms": 2.34803,
+    "wall_ms": 2.6029,
+    "copy_ms": 0.03763,
+    "wait_ms": 2.514,
+    "as_build_ms": 0.15872,
+    "spp": 32,
+    "depth": 6
+  },
+  {
+    "res": 512,
+    "scene": "cornell",
+    "dispatch_ms": 8.73574,
+    "wall_ms": 9.1109,
+    "copy_ms": 0.15987,
+    "wait_ms": 8.9434,
+    "as_build_ms": 0.157696,
+    "spp": 32,
+    "depth": 6
+  },
+  {
+    "res": 512,
+    "scene": "many_lights",
+    "dispatch_ms": 5.7856,
+    "wall_ms": 6.1412,
+    "copy_ms": 0.15773,
+    "wait_ms": 6.0151,
+    "as_build_ms": 0.201728,
+    "spp": 32,
+    "depth": 6
+  },
+  {
+    "res": 512,
+    "scene": "specular",
+    "dispatch_ms": 8.93133,
+    "wall_ms": 9.562,
+    "copy_ms": 0.15856,
+    "wait_ms": 9.132,
+    "as_build_ms": 0.155648,
+    "spp": 32,
+    "depth": 6
+  }
+]
