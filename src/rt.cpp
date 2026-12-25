@@ -4,6 +4,7 @@
 #include "rt.hpp"
 #include "camera2d.h"
 #include <fstream>
+#include <filesystem>
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <intrin.h>
 #endif
@@ -18,6 +19,7 @@
 #include <unordered_map>
 
 namespace rt {
+namespace fs = std::filesystem;
 #include "energy.inc"
 #include "smooth.inc"
 
@@ -223,6 +225,71 @@ static Vec readVec(std::istringstream& in) {
         throw std::runtime_error("invalid vector");
     return v;
 }
+static bool objResolveIndex(const std::string& token,size_t vertexCount,size_t& out) {
+    size_t slash=token.find('/');
+    std::string head=slash==std::string::npos ? token : token.substr(0,slash);
+    if(head.empty()) return false;
+    long long id;
+    try {
+        size_t pos=0;
+        id=std::stoll(head,&pos);
+        if(pos!=head.size()) return false;
+    } catch(...) { return false; }
+    if(id==0) return false;
+    long long resolved=id>0 ? id : (long long)vertexCount+id+1;
+    if(resolved<1 || (size_t)resolved>vertexCount) return false;
+    out=(size_t)resolved-1;
+    return true;
+}
+static int appendObjMesh(Scene& scene,int material,const std::string& objPath,const std::string& baseDir) {
+    fs::path full(objPath);
+    if(full.is_relative()) full=fs::path(baseDir)/full;
+    std::ifstream in(full);
+    if(!in) throw std::runtime_error("cannot open obj: "+objPath);
+    std::vector<Vec> verts;
+    std::string line;
+    int added=0,objLine=0;
+    while(std::getline(in,line)) {
+        ++objLine;
+        if(auto h=line.find('#'); h!=std::string::npos) line.resize(h);
+        std::istringstream ss(line);
+        std::string tag;
+        if(!(ss>>tag)) continue;
+        try {
+            if(tag=="v") {
+                Vec p;
+                if(!(ss>>p.x>>p.y>>p.z) || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                    throw std::runtime_error("invalid vertex");
+                verts.push_back(p);
+            } else if(tag=="f") {
+                std::vector<size_t> idx;
+                std::string ref;
+                while(ss>>ref) {
+                    size_t vi=0;
+                    if(!objResolveIndex(ref,verts.size(),vi))
+                        throw std::runtime_error("invalid face reference: "+ref);
+                    idx.push_back(vi);
+                }
+                if(idx.size()<3) continue;
+                for(size_t i=1;i+1<idx.size();++i) {
+                    Vec a=verts[idx[0]], b=verts[idx[i]], c=verts[idx[i+1]];
+                    Vec u=b-a, v=c-a;
+                    if(length(cross(u,v))<=1e-12) continue;
+                    Primitive pr;
+                    pr.shape=Shape::Triangle;
+                    pr.material=material;
+                    pr.p=a; pr.u=u; pr.v=v;
+                    scene.primitives.push_back(pr);
+                    ++added;
+                }
+            }
+        } catch(const std::exception& e) {
+            throw std::runtime_error(objPath+":"+std::to_string(objLine)+": "+e.what());
+        }
+    }
+    if(added==0) throw std::runtime_error("obj has no usable triangles: "+objPath);
+    return added;
+}
 void Scene::load(const std::string& path) {
 #ifdef RT_WITH_EMBREE
     embree.reset();
@@ -298,6 +365,13 @@ void Scene::load(const std::string& path) {
                 }
                 if(materials[p.material].kind==Kind::Light) lights.push_back(int(primitives.size()));
                 primitives.push_back(p);
+            } else if(op=="obj") {
+                std::string name,objFile;
+                if(!(in>>name>>objFile) || !names.count(name))
+                    throw std::runtime_error("obj requires a known material and a file path");
+                int mat=names.at(name);
+                if(materials[mat].kind==Kind::Light) throw std::runtime_error("only quads may emit");
+                appendObjMesh(*this,mat,objFile,fs::path(path).parent_path().string());
             } else throw std::runtime_error("unknown command");
             std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
         } catch(const std::exception& e) {
