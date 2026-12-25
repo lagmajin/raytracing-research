@@ -44,6 +44,8 @@ Release DXR build 成功。静的 ablation option は `--no-stats --static-no-st
 
 static no-stats と dynamic no-stats の画像は全30 seed/解像度で一致した。shadow ablation / static no-stats のratioは0.720〜0.743で区間も1を下回る。visibilityを全て可視と仮定し、shadow traversalとその周辺制御を外すと、この条件ではdispatchが約26〜28%短い。ただし交差判定命令だけの費用ではなく、分岐・依存関係・occupancyも変わる。遮蔽を無視する画像のstatic版からのRGB RMSE中央値はCornell 0.0570〜0.0579、36灯0.0432〜0.0457であり、これは画質指標ではなく意図した出力差の確認値である。偏ったablationの短縮分を、不偏な実装で回収できるとは限らない。
 
+raw rowsに保存した、各processで一度だけのGPU AS build timestampも確認した。5 seedの中央値はCornellで64²/256²/512²が各modeとも約0.160〜0.175 ms、many_lightsでは約0.203〜0.232 msだった。解像度を上げてもほぼ一定であり、この範囲では画面解像度よりsceneのAS内容が主な差となる。ただし5点のseed間分布で、resident dispatchの反復値でもなく、AS構築の最適化効果や統計的有意差を示す比較ではない。mode間の差も小さく、ここからAS build高速化を主張しない。
+
 前回のablation時点ではNsight Graphics/Systemsがなく、GPU counterやRT live-state spillは未確認だった。Nsight Systemsを導入した単一captureの追加結果を次節に記録する。動的/静的shaderの差も大半の条件で約3%以内だが、36灯512²は区間が1を含み、差を判定できなかった。[4070 Tiの全30条件](measurements/dxr4070-shadow-stage-raw.json)と[階層bootstrap集計](measurements/dxr4070-shadow-stage-summary.json)。
 
 再現:
