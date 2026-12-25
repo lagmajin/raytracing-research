@@ -462,6 +462,18 @@ def box_quads(x0, x1, y0, y1, z0, z1):
     ]
 
 
+def oriented_box_quads(center, width, height, depth, yaw_deg):
+    """Six opaque quad faces for a box rotated around the room's vertical axis."""
+    center = np.asarray(center, dtype=float)
+    angle = np.radians(yaw_deg)
+    c, s = np.cos(angle), np.sin(angle)
+    R = np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+    local = box_quads(-width / 2, width / 2, -height / 2, height / 2,
+                      -depth / 2, depth / 2)
+    return [(center + R @ np.asarray(p), R @ np.asarray(u), R @ np.asarray(v))
+            for p, u, v in local]
+
+
 def fmtv(*v):
     return " ".join(f"{float(x):.9g}" for x in v)
 
@@ -486,7 +498,8 @@ def led_panel_pose(led_mount=None):
     return centre, R, outer_side
 
 
-def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None, led_mount=None):
+def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None,
+                led_mount=None, occluder=None):
     w, h = size
     X, Y, Z = ROOM
     ey, tgt, up, fov = camera
@@ -524,6 +537,13 @@ def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None
         lines.append("quad table " + fmtv(*p0) + "  " + fmtv(*u) + "  " + fmtv(*v))
     for p0, u, v in box_quads(-1.80, -1.25, 0.0, 0.42, -1.60, -1.10):
         lines.append("quad cube " + fmtv(*p0) + "  " + fmtv(*u) + "  " + fmtv(*v))
+
+    if occluder is not None:
+        lines.append("material obstruction diffuse 0.18 0.18 0.18")
+        for p0, u, v in oriented_box_quads(
+                occluder["center"], occluder["width"], occluder["thickness"],
+                occluder["depth"], occluder["yaw_deg"]):
+            lines.append("quad obstruction " + fmtv(*p0) + "  " + fmtv(*u) + "  " + fmtv(*v))
 
     def add_prism(p0, p1, radius, sides, mat, cap_mat="dark"):
         quads, tris = prism(p0, p1, radius, sides)
@@ -628,9 +648,23 @@ def sample_installation(seed):
     # error is small and independent; the dominant tilt is correlated with offset.
     tilt_x = float(np.clip(12.0 * dz + 0.25 * mount[2], -3.0, 3.0))
     tilt_z = float(np.clip(-12.0 * dx + 0.25 * mount[3], -3.0, 3.0))
+    obstacle_z = rng.standard_normal(6)
+    width_latent = 0.4 * obstacle_z[0] + np.sqrt(1.0 - 0.4**2) * obstacle_z[1]
+    depth_latent = 0.3 * obstacle_z[0] + np.sqrt(1.0 - 0.3**2) * obstacle_z[2]
+    occluder = {
+        "center": [float(np.clip(0.10 + 0.18 * obstacle_z[0], -0.30, 0.50)),
+                   float(np.clip(1.90 + 0.10 * obstacle_z[3], 1.70, 2.10)),
+                   float(np.clip(-1.65 + 0.10 * obstacle_z[4], -1.90, -1.40))],
+        "width": float(np.clip(0.60 + 0.08 * width_latent, 0.42, 0.78)),
+        "thickness": 0.06,
+        "depth": float(np.clip(0.42 + 0.07 * depth_latent, 0.27, 0.58)),
+        "yaw_deg": float(np.clip(6.0 * obstacle_z[5], -18.0, 18.0)),
+        "albedo": 0.18,
+    }
     return {"albedo": values,
             "led_mount": {"dx": dx, "dz": dz,
-                          "tilt_x_deg": tilt_x, "tilt_z_deg": tilt_z}}
+                          "tilt_x_deg": tilt_x, "tilt_z_deg": tilt_z},
+            "occluder": occluder}
 
 
 # ---------------------------------------------------------------- checks helpers
@@ -668,7 +702,7 @@ def main():
     parser.add_argument("--fog-accumulate", type=int, default=8,
                         help="seeds averaged in each fog image")
     parser.add_argument("--installation-seed", type=int,
-                        help="make a reproducible correlated room-reflectance variant")
+                        help="make reproducible correlated room and fixture-installation variations")
     parser.add_argument("--product-seed", type=int,
                         help="make a reproducible correlated LED output / tint variant")
     args = parser.parse_args()
@@ -704,6 +738,12 @@ def main():
               f"dx={led_mount['dx']:+.3f} m, dz={led_mount['dz']:+.3f} m, "
               f"tilt_x={led_mount['tilt_x_deg']:+.2f} deg, "
               f"tilt_z={led_mount['tilt_z_deg']:+.2f} deg")
+        obstacle = installation["occluder"]
+        print("test obstruction: "
+              f"center=({obstacle['center'][0]:+.2f}, {obstacle['center'][1]:.2f}, "
+              f"{obstacle['center'][2]:+.2f}) m, "
+              f"width={obstacle['width']:.2f} m, depth={obstacle['depth']:.2f} m, "
+              f"yaw={obstacle['yaw_deg']:+.1f} deg")
         print("(exploratory scenario distribution; not measured product/room statistics)")
     if product is not None:
         print(f"LED product seed={args.product_seed}, flux={product['flux_lm']:.1f} lm "
@@ -847,14 +887,16 @@ def main():
         scene = scenes / f"gallery_{key}.rt"
         write_scene(scene, args.size, key, lights,
                     albedo=installation["albedo"] if installation else None,
-                    led_mount=installation["led_mount"] if installation else None)
+                    led_mount=installation["led_mount"] if installation else None,
+                    occluder=installation["occluder"] if installation else None)
         gal_imgs[key] = do_render(f"gallery_{key}", scene, args.size, CAMERA, key)
     open_imgs = {}
     for key, cam in CLOSEUPS.items():
         scene = scenes / f"closeup_{key}.rt"
         write_scene(scene, args.closeup_size, key, lights, camera=cam,
                     albedo=installation["albedo"] if installation else None,
-                    led_mount=installation["led_mount"] if installation else None)
+                    led_mount=installation["led_mount"] if installation else None,
+                    occluder=installation["occluder"] if installation else None)
         open_imgs[key] = do_render(f"closeup_{key}", scene, args.closeup_size, cam, key)
 
     # atmosphere study: the same rooms with the homogeneous haze
@@ -872,13 +914,15 @@ def main():
         scene = scenes / f"gallery_{key}_fog.rt"
         write_scene(scene, args.fog_size, key, lights, fog=FOG,
                     albedo=installation["albedo"] if installation else None,
-                    led_mount=installation["led_mount"] if installation else None)
+                    led_mount=installation["led_mount"] if installation else None,
+                    occluder=installation["occluder"] if installation else None)
         fog_imgs[key] = do_render(f"gallery_{key}_fog", scene, args.fog_size, CAMERA, key,
                                   seed_list=fog_seeds, extra=fog_extra, sobol=False)
     scene = scenes / "closeup_mercury_fog.rt"
     write_scene(scene, args.closeup_size, "mercury", lights, camera=CLOSEUPS["mercury"],
                 fog=FOG, albedo=installation["albedo"] if installation else None,
-                led_mount=installation["led_mount"] if installation else None)
+                led_mount=installation["led_mount"] if installation else None,
+                occluder=installation["occluder"] if installation else None)
     fog_imgs["mercury_closeup"] = do_render("closeup_mercury_fog", scene, args.closeup_size,
                                             CLOSEUPS["mercury"], "mercury", seed_list=fog_seeds,
                                             extra=fog_extra, sobol=False)
@@ -970,7 +1014,8 @@ def main():
             scene = scenes / f"gallery_{key}_small.rt"
             write_scene(scene, (64, 64), key, lights,
                         albedo=installation["albedo"] if installation else None,
-                        led_mount=installation["led_mount"] if installation else None)
+                        led_mount=installation["led_mount"] if installation else None,
+                        occluder=installation["occluder"] if installation else None)
             cpu_img, _, _, _ = eg.render(args.cpu, scene, out / f"gallery_{key}_small_cpu.pfm",
                                          args.spp, args.seed, args.depth)
             gpu_img, _, _, _ = eg.render(renderer, scene, out / f"gallery_{key}_small_gpu.pfm",
@@ -1038,6 +1083,7 @@ def main():
             "seed": args.installation_seed,
             "albedo": installation["albedo"],
             "led_mount": installation["led_mount"],
+            "occluder": installation["occluder"],
             "distribution": "correlated Gaussian scenario, clipped to [0.02, 0.98]",
             "sigma": {"wall": 0.04, "ceil": 0.035, "floor": 0.06, "off": 0.04},
             "correlation_with_shared_paint": {"wall": 1.0, "ceil": 0.75,
@@ -1048,6 +1094,12 @@ def main():
                             "position_clip_m": [-0.20, 0.20],
                             "tilt_clip_deg": [-3.0, 3.0],
                             "aim_target_xz_m": [0.0, 0.0]},
+            "occluder_model": {"type": "opaque horizontal service panel",
+                               "position_sigma_m": {"x": 0.18, "y": 0.10, "z": 0.10},
+                               "width_sigma_m": 0.08, "depth_sigma_m": 0.07,
+                               "correlation_with_x_latent": {"width": 0.4, "depth": 0.3},
+                               "yaw_sigma_deg": 6.0, "fixed_thickness_m": 0.06,
+                               "fixed_diffuse_albedo": 0.18, "empirical": False},
             "empirical": False,
         }),
         product_variation=(None if product is None else {
