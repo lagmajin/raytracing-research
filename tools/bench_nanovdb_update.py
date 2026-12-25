@@ -12,7 +12,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     exe = OUT / "nanovdb_update_probe.exe"
     rows = []
-    for n in (65, 129):
+    for n in (65, 129, 257):
         for seed in SEEDS:
             row = json.loads(subprocess.check_output(
                 [str(exe), str(n), str(seed), str(FRAMES)], text=True))
