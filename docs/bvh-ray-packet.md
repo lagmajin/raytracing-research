@@ -144,3 +144,18 @@ scalar・axis-normalized・AVX2 divide・AVX2 reciprocalで hit mask は全 pair
 |AVX2 reciprocal mask|18.66|0.485|
 
 axis-normalized/scalar比のprocess範囲は1.338–1.496。Cornellの1.289より遅れが大きく、ray変換を32 boxへ再利用してもこの独立box workloadでは逆転しなかった。AVX2 packet比較では reciprocal が divide より約0.9%速い中央値だったが、この単回条件のpacket差を安定差とは主張しない。再現は `python tools/bench_axis_normalized_box.py scenes/many_lights.rt`、全process標本は [JSON](measurements/axis-normalized-box-replay-many_lights.json)。node bounds由来のpair replayであり、親子依存やearly pruningを含む実traversalではない。
+
+### 実binary BVH traversalへ組み込む
+
+fixed pair replayではray transformを32 boxに償却しても遅かったため、同じSAH binary BVH・同じhit処理のままbox predicateだけを置き換え、normalizationは各rayにつき一度、traversalの計時内で行うprobeも追加した。各rayのhit ID・距離・normalはscalar binaryとAVX2 BVH8の両方へ完全一致することを、測定前に照合した。30 process、各process内21回の順序交替測定から得た中央値。括弧内はprocess比のbootstrap median 95%区間。
+
+|scene|ray class|rays|binary scalar ms|axis-normalized ms|BVH8 ms|axis / binary比 [95%]|
+|---|---|---:|---:|---:|---:|---:|
+|Cornell|camera|16,384|6.271|6.591|3.163|1.056 [1.047, 1.070]|
+|Cornell|random|8,192|2.217|2.596|1.577|1.173 [1.160, 1.182]|
+|many_lights|camera|16,384|9.476|10.142|4.522|1.087 [1.061, 1.095]|
+|many_lights|random|8,192|6.630|7.409|3.446|1.122 [1.114, 1.135]|
+|terrain_384|camera|16,384|43.571|46.033|22.846|1.052 [1.037, 1.065]|
+|terrain_384|random|8,192|37.718|39.750|22.834|1.039 [1.030, 1.055]|
+
+全6条件で区間が1を超え、axis-normalizedはbinary scalarより3.9〜17.3%遅かった。fixed pair replayより差が小さいのは、実BVH traversalではbox test回数が異なり、pruningと形状検査も含むためである。依然としてBVH8はこのsingle-ray probeでbinary scalarより速く、axis-normalizedはBVH8にも届かなかった。scene rendering全体、multi-threading、他CPUでは未測定。再現は `python tools/bench_axis_normalized_traversal.py`、実装と全90 process（camera/random各1行）の出力は [probe](../tools/bvh_ray_packet_probe.cpp) と [measurement JSON](measurements/axis-normalized-bvh-traversal.json)。

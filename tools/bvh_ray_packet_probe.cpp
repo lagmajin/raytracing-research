@@ -385,6 +385,93 @@ static double millis(Clock::time_point a,Clock::time_point b) {
     return std::chrono::duration<double,std::milli>(b-a).count();
 }
 
+static bool intersectAxisTree(const Scene& s,const Ray& ray,const AxisRay& normalized,
+                              Hit& hit,Stats& stats) {
+    hit.t=ray.hi; hit.primitive=-1;
+    int stack[64],size=0;
+    stack[size++]=0;
+    while(size) {
+        const Node& node=s.nodes[size_t(stack[--size])];
+        ++stats.boxTests;
+        if(!axisNormalizedHit(ray,normalized,node.box,hit.t)) continue;
+        if(node.left<0) {
+            for(int j=node.begin;j<node.end;++j) {
+                const int id=s.order[size_t(j)];
+                ++stats.primitiveTests;
+                Vec normal; double t=hit.t;
+                const int face=s.faceIndex.empty() ? -1 : s.faceIndex[size_t(id)];
+                const bool found=face>=0
+                    ? s.primitives[size_t(id)].intersectFace(ray,t,normal,&s.faceData[size_t(face)])
+                    : s.primitives[size_t(id)].intersect(ray,t,normal);
+                if(found) {
+                    hit.t=t; hit.n=normal; hit.p=ray.o+ray.d*t; hit.primitive=id;
+                }
+            }
+        } else {
+            stack[size++]=node.right;
+            stack[size++]=node.left;
+        }
+    }
+    return hit.primitive>=0;
+}
+
+static void runAxisTraversal(const Scene& s,const Scene& bvh8,const std::vector<Ray>& rays,
+                             const char* label) {
+    std::vector<Hit> reference(rays.size()),candidate(rays.size()),wide(rays.size());
+    std::vector<AxisRay> normalized(rays.size());
+    for(size_t i=0;i<rays.size();++i) {
+        Stats a,b,c;
+        s.intersect(rays[i],reference[i],a,false,false);
+        normalized[i]=normalizeAxis(rays[i]);
+        intersectAxisTree(s,rays[i],normalized[i],candidate[i],b);
+        bvh8.intersect(rays[i],wide[i],c,false,false);
+        if(!same(reference[i],candidate[i]) || !same(reference[i],wide[i]))
+            throw std::runtime_error("axis-normalized BVH traversal reference mismatch");
+    }
+    const Box& root=s.nodes[0].box;
+    const Vec center=(root.lo+root.hi)*.5;
+    const std::vector<Ray> edgeRays={
+        {center,{0,1,0},0,INFINITY},
+        {{root.hi.x+1,center.y,center.z},{0,1,0},0,INFINITY},
+        {{root.lo.x-1,root.hi.y,center.z},{1,0,0},0,INFINITY},
+        {center,{0,0,0},0,INFINITY},
+        {{root.lo.x-1,center.y,center.z},{std::numeric_limits<double>::denorm_min(),0,0},0,INFINITY},
+        {{root.lo.x-1,center.y,center.z},{1,1e-14,-1e-14},0,INFINITY}
+    };
+    for(const Ray& ray:edgeRays) {
+        Hit a,b,c; Stats sa,sb,sc;
+        s.intersect(ray,a,sa,false,false);
+        intersectAxisTree(s,ray,normalizeAxis(ray),b,sb);
+        bvh8.intersect(ray,c,sc,false,false);
+        if(!same(a,b) || !same(a,c))
+            throw std::runtime_error("axis-normalized BVH edge traversal mismatch");
+    }
+    volatile uint64_t sink=0;
+    double scalarMs=0,axisMs=0,bvh8Ms=0;
+    int order[3]={0,1,2};
+    for(int rep=0;rep<21;++rep) {
+        std::rotate(order,order+1,order+3);
+        if(rep&1) std::reverse(order,order+3);
+        for(int mode:order) {
+            const auto start=Clock::now();
+            for(int inner=0;inner<3;++inner) for(size_t i=0;i<rays.size();++i) {
+                Hit h; Stats st;
+                if(mode==0) s.intersect(rays[i],h,st,false,false);
+                else if(mode==1) {
+                    AxisRay n=normalizeAxis(rays[i]);
+                    intersectAxisTree(s,rays[i],n,h,st);
+                } else bvh8.intersect(rays[i],h,st,false,false);
+                sink+=uint64_t(h.primitive+1)+st.boxTests+st.primitiveTests;
+            }
+            double* total=mode==0?&scalarMs:mode==1?&axisMs:&bvh8Ms;
+            *total+=millis(start,Clock::now());
+        }
+    }
+    scalarMs/=21; axisMs/=21; bvh8Ms/=21;
+    std::printf("{\"class\":\"%s\",\"rays\":%zu,\"binary_scalar_ms\":%.6f,\"binary_axis_normalized_ms\":%.6f,\"bvh8_ms\":%.6f,\"axis_over_binary\":%.9f,\"axis_over_bvh8\":%.9f,\"sink\":%llu}\n",
+        label,rays.size(),scalarMs,axisMs,bvh8Ms,axisMs/scalarMs,axisMs/bvh8Ms,(unsigned long long)sink);
+}
+
 static uint64_t morton4(Vec value,Vec lo,Vec hi) {
     unsigned q[3]{};
     for(int axis=0;axis<3;++axis) {
@@ -719,6 +806,9 @@ int main(int argc,char** argv) try {
         runVisibilityClass(s,bvh8,captured,"captured_shadow");
     } else if(argc>2 && std::strcmp(argv[2],"inverse")==0) {
         runInverseClass(s,bvh8,bvh8Inv,camera,"camera"); runInverseClass(s,bvh8,bvh8Inv,random,"random");
+    } else if(argc>2 && std::strcmp(argv[2],"axis-traversal")==0) {
+        runAxisTraversal(s,bvh8,camera,"camera");
+        runAxisTraversal(s,bvh8,random,"random");
     } else if(argc>2 && std::strcmp(argv[2],"axis-replay")==0) { runAxisReplay(s); }
     else { runClass(s,bvh8,camera,"camera"); runClass(s,bvh8,random,"random"); }
 } catch(const std::exception& e) { std::fprintf(stderr,"%s\n",e.what()); return 1; }

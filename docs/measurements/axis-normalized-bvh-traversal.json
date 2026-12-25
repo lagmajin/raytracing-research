@@ -1,0 +1,2455 @@
+{
+  "method": "axis_normalized_binary_bvh_traversal",
+  "summary": [
+    {
+      "scene": "cornell",
+      "class": "camera",
+      "processes": 30,
+      "rays": 16384,
+      "axis_over_binary_median": 1.056405515,
+      "axis_over_binary_range": [
+        1.00111764,
+        1.144710521
+      ],
+      "axis_over_binary_bootstrap_median_95": [
+        1.0468384105,
+        1.0700445445
+      ],
+      "binary_scalar_ms_median": 6.271217,
+      "binary_axis_normalized_ms_median": 6.591138,
+      "bvh8_ms_median": 3.1629095
+    },
+    {
+      "scene": "cornell",
+      "class": "random",
+      "processes": 30,
+      "rays": 8192,
+      "axis_over_binary_median": 1.1728603395000001,
+      "axis_over_binary_range": [
+        1.116651954,
+        1.215734135
+      ],
+      "axis_over_binary_bootstrap_median_95": [
+        1.1604733459999999,
+        1.1822186645000001
+      ],
+      "binary_scalar_ms_median": 2.2165999999999997,
+      "binary_axis_normalized_ms_median": 2.596214,
+      "bvh8_ms_median": 1.5771735
+    },
+    {
+      "scene": "many_lights",
+      "class": "camera",
+      "processes": 30,
+      "rays": 16384,
+      "axis_over_binary_median": 1.0871027845,
+      "axis_over_binary_range": [
+        1.007342895,
+        1.1583597
+      ],
+      "axis_over_binary_bootstrap_median_95": [
+        1.0608974495,
+        1.0951874149999998
+      ],
+      "binary_scalar_ms_median": 9.4761475,
+      "binary_axis_normalized_ms_median": 10.1416835,
+      "bvh8_ms_median": 4.522383
+    },
+    {
+      "scene": "many_lights",
+      "class": "random",
+      "processes": 30,
+      "rays": 8192,
+      "axis_over_binary_median": 1.1223393655,
+      "axis_over_binary_range": [
+        1.064139782,
+        1.187281707
+      ],
+      "axis_over_binary_bootstrap_median_95": [
+        1.1143816725,
+        1.1347436075
+      ],
+      "binary_scalar_ms_median": 6.6297975000000005,
+      "binary_axis_normalized_ms_median": 7.408804999999999,
+      "bvh8_ms_median": 3.4461145
+    },
+    {
+      "scene": "terrain_384",
+      "class": "camera",
+      "processes": 30,
+      "rays": 16384,
+      "axis_over_binary_median": 1.052060844,
+      "axis_over_binary_range": [
+        0.982286286,
+        1.101177047
+      ],
+      "axis_over_binary_bootstrap_median_95": [
+        1.0367575334999999,
+        1.0649896835
+      ],
+      "binary_scalar_ms_median": 43.571257,
+      "binary_axis_normalized_ms_median": 46.032799999999995,
+      "bvh8_ms_median": 22.84586
+    },
+    {
+      "scene": "terrain_384",
+      "class": "random",
+      "processes": 30,
+      "rays": 8192,
+      "axis_over_binary_median": 1.0385792459999998,
+      "axis_over_binary_range": [
+        0.999421939,
+        1.114468429
+      ],
+      "axis_over_binary_bootstrap_median_95": [
+        1.029857969,
+        1.0547492045
+      ],
+      "binary_scalar_ms_median": 37.717819000000006,
+      "binary_axis_normalized_ms_median": 39.750169,
+      "bvh8_ms_median": 22.833859500000003
+    }
+  ],
+  "samples": [
+    {
+      "scene": "cornell",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.883329,
+          "binary_axis_normalized_ms": 6.508305,
+          "bvh8_ms": 3.169219,
+          "axis_over_binary": 1.106228334,
+          "axis_over_bvh8": 2.053598904,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.349538,
+          "binary_axis_normalized_ms": 2.722414,
+          "bvh8_ms": 1.625814,
+          "axis_over_binary": 1.158701913,
+          "axis_over_bvh8": 1.674492782,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.892876,
+          "binary_axis_normalized_ms": 6.0767,
+          "bvh8_ms": 3.035843,
+          "axis_over_binary": 1.031194243,
+          "axis_over_bvh8": 2.001651695,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.417181,
+          "binary_axis_normalized_ms": 2.838462,
+          "bvh8_ms": 1.716076,
+          "axis_over_binary": 1.174286063,
+          "axis_over_bvh8": 1.65404189,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.359586,
+          "binary_axis_normalized_ms": 6.705457,
+          "bvh8_ms": 3.086676,
+          "axis_over_binary": 1.054385843,
+          "axis_over_bvh8": 2.17238762,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.1424,
+          "binary_axis_normalized_ms": 2.541186,
+          "bvh8_ms": 1.512167,
+          "axis_over_binary": 1.18613971,
+          "axis_over_bvh8": 1.680493143,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.755838,
+          "binary_axis_normalized_ms": 7.244438,
+          "bvh8_ms": 3.470643,
+          "axis_over_binary": 1.072322633,
+          "axis_over_bvh8": 2.087347616,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.546076,
+          "binary_axis_normalized_ms": 2.843081,
+          "bvh8_ms": 1.690471,
+          "axis_over_binary": 1.116651954,
+          "axis_over_bvh8": 1.681827273,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.455676,
+          "binary_axis_normalized_ms": 6.611771,
+          "bvh8_ms": 3.200005,
+          "axis_over_binary": 1.024179533,
+          "axis_over_bvh8": 2.066175497,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 1.991848,
+          "binary_axis_normalized_ms": 2.421557,
+          "bvh8_ms": 1.383562,
+          "axis_over_binary": 1.215734135,
+          "axis_over_bvh8": 1.750234041,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.610733,
+          "binary_axis_normalized_ms": 6.996967,
+          "bvh8_ms": 3.731562,
+          "axis_over_binary": 1.058425187,
+          "axis_over_bvh8": 1.875077205,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.266467,
+          "binary_axis_normalized_ms": 2.638281,
+          "bvh8_ms": 1.710043,
+          "axis_over_binary": 1.164050189,
+          "axis_over_bvh8": 1.542815691,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.868214,
+          "binary_axis_normalized_ms": 6.87589,
+          "bvh8_ms": 3.637829,
+          "axis_over_binary": 1.00111764,
+          "axis_over_bvh8": 1.890108437,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.183362,
+          "binary_axis_normalized_ms": 2.56311,
+          "bvh8_ms": 1.572333,
+          "axis_over_binary": 1.173927931,
+          "axis_over_bvh8": 1.630131137,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.309819,
+          "binary_axis_normalized_ms": 6.44611,
+          "bvh8_ms": 3.207805,
+          "axis_over_binary": 1.021599744,
+          "axis_over_bvh8": 2.00950806,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.199757,
+          "binary_axis_normalized_ms": 2.517852,
+          "bvh8_ms": 1.531267,
+          "axis_over_binary": 1.144604707,
+          "axis_over_bvh8": 1.644293862,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.385005,
+          "binary_axis_normalized_ms": 7.042157,
+          "bvh8_ms": 3.508714,
+          "axis_over_binary": 1.102921205,
+          "axis_over_bvh8": 2.007047759,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.127095,
+          "binary_axis_normalized_ms": 2.511043,
+          "bvh8_ms": 1.517962,
+          "axis_over_binary": 1.180503257,
+          "axis_over_bvh8": 1.654219944,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.27531,
+          "binary_axis_normalized_ms": 6.570505,
+          "bvh8_ms": 2.994957,
+          "axis_over_binary": 1.047040745,
+          "axis_over_bvh8": 2.193856021,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.018752,
+          "binary_axis_normalized_ms": 2.394533,
+          "bvh8_ms": 1.450105,
+          "axis_over_binary": 1.186145144,
+          "axis_over_bvh8": 1.651282994,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.380957,
+          "binary_axis_normalized_ms": 5.952657,
+          "bvh8_ms": 2.7489,
+          "axis_over_binary": 1.106245039,
+          "axis_over_bvh8": 2.165468785,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.200624,
+          "binary_axis_normalized_ms": 2.528824,
+          "bvh8_ms": 1.526367,
+          "axis_over_binary": 1.14913953,
+          "axis_over_bvh8": 1.656760374,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.788119,
+          "binary_axis_normalized_ms": 6.181933,
+          "bvh8_ms": 2.975252,
+          "axis_over_binary": 1.068038387,
+          "axis_over_bvh8": 2.077784518,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.150071,
+          "binary_axis_normalized_ms": 2.540329,
+          "bvh8_ms": 1.550667,
+          "axis_over_binary": 1.18150892,
+          "axis_over_bvh8": 1.63821705,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.675262,
+          "binary_axis_normalized_ms": 5.758776,
+          "bvh8_ms": 2.854271,
+          "axis_over_binary": 1.014715495,
+          "axis_over_bvh8": 2.017599354,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.162224,
+          "binary_axis_normalized_ms": 2.513033,
+          "bvh8_ms": 1.491629,
+          "axis_over_binary": 1.162244779,
+          "axis_over_bvh8": 1.68475811,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.267124,
+          "binary_axis_normalized_ms": 6.347124,
+          "bvh8_ms": 3.106048,
+          "axis_over_binary": 1.012765026,
+          "axis_over_bvh8": 2.043472795,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.269276,
+          "binary_axis_normalized_ms": 2.621643,
+          "bvh8_ms": 1.586248,
+          "axis_over_binary": 1.155277118,
+          "axis_over_bvh8": 1.652732414,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.71021,
+          "binary_axis_normalized_ms": 6.753081,
+          "bvh8_ms": 3.432433,
+          "axis_over_binary": 1.006388985,
+          "axis_over_bvh8": 1.967432517,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.319367,
+          "binary_axis_normalized_ms": 2.687429,
+          "bvh8_ms": 1.604281,
+          "axis_over_binary": 1.158690693,
+          "axis_over_bvh8": 1.675160805,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.593133,
+          "binary_axis_normalized_ms": 6.00481,
+          "bvh8_ms": 2.901367,
+          "axis_over_binary": 1.073603858,
+          "axis_over_bvh8": 2.069648622,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.044367,
+          "binary_axis_normalized_ms": 2.479595,
+          "bvh8_ms": 1.514119,
+          "axis_over_binary": 1.21289164,
+          "axis_over_bvh8": 1.637648798,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.893805,
+          "binary_axis_normalized_ms": 7.215305,
+          "bvh8_ms": 3.4949,
+          "axis_over_binary": 1.046636076,
+          "axis_over_bvh8": 2.064523953,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.5026,
+          "binary_axis_normalized_ms": 2.872714,
+          "bvh8_ms": 1.776705,
+          "axis_over_binary": 1.147891907,
+          "axis_over_bvh8": 1.616877687,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.333105,
+          "binary_axis_normalized_ms": 6.357619,
+          "bvh8_ms": 3.1566,
+          "axis_over_binary": 1.003870816,
+          "axis_over_bvh8": 2.014071801,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.285671,
+          "binary_axis_normalized_ms": 2.768414,
+          "bvh8_ms": 1.685829,
+          "axis_over_binary": 1.21120396,
+          "axis_over_bvh8": 1.642168328,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.247871,
+          "binary_axis_normalized_ms": 6.64219,
+          "bvh8_ms": 3.091386,
+          "axis_over_binary": 1.063112542,
+          "axis_over_bvh8": 2.148612658,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.28231,
+          "binary_axis_normalized_ms": 2.719252,
+          "bvh8_ms": 1.63169,
+          "axis_over_binary": 1.191447677,
+          "axis_over_bvh8": 1.666524638,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.952224,
+          "binary_axis_normalized_ms": 6.381086,
+          "bvh8_ms": 2.943495,
+          "axis_over_binary": 1.072050702,
+          "axis_over_bvh8": 2.167860043,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.110795,
+          "binary_axis_normalized_ms": 2.557162,
+          "bvh8_ms": 1.529733,
+          "axis_over_binary": 1.211468483,
+          "axis_over_bvh8": 1.671639003,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.611052,
+          "binary_axis_normalized_ms": 6.200362,
+          "bvh8_ms": 3.041019,
+          "axis_over_binary": 1.105026559,
+          "axis_over_bvh8": 2.038909263,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.389043,
+          "binary_axis_normalized_ms": 2.826067,
+          "bvh8_ms": 1.653467,
+          "axis_over_binary": 1.182928409,
+          "axis_over_bvh8": 1.709176679,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.533276,
+          "binary_axis_normalized_ms": 6.032486,
+          "bvh8_ms": 2.745019,
+          "axis_over_binary": 1.09021952,
+          "axis_over_bvh8": 2.197611605,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.452824,
+          "binary_axis_normalized_ms": 2.831095,
+          "bvh8_ms": 1.720519,
+          "axis_over_binary": 1.154218753,
+          "axis_over_bvh8": 1.645489041,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.425962,
+          "binary_axis_normalized_ms": 6.809757,
+          "bvh8_ms": 3.284619,
+          "axis_over_binary": 1.059725726,
+          "axis_over_bvh8": 2.073225858,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.273519,
+          "binary_axis_normalized_ms": 2.673981,
+          "bvh8_ms": 1.609929,
+          "axis_over_binary": 1.176141874,
+          "axis_over_bvh8": 1.660931423,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.206271,
+          "binary_axis_normalized_ms": 6.858067,
+          "bvh8_ms": 3.21939,
+          "axis_over_binary": 1.105022032,
+          "axis_over_bvh8": 2.130237608,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.196362,
+          "binary_axis_normalized_ms": 2.573681,
+          "bvh8_ms": 1.524881,
+          "axis_over_binary": 1.171792748,
+          "axis_over_bvh8": 1.687791397,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.451548,
+          "binary_axis_normalized_ms": 6.782871,
+          "bvh8_ms": 3.34609,
+          "axis_over_binary": 1.05135571,
+          "axis_over_bvh8": 2.027103414,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.186257,
+          "binary_axis_normalized_ms": 2.614933,
+          "bvh8_ms": 1.558886,
+          "axis_over_binary": 1.196077663,
+          "axis_over_bvh8": 1.677437486,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.429329,
+          "binary_axis_normalized_ms": 6.831352,
+          "bvh8_ms": 3.37779,
+          "axis_over_binary": 1.062529672,
+          "axis_over_bvh8": 2.022432246,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.039014,
+          "binary_axis_normalized_ms": 2.361414,
+          "bvh8_ms": 1.39519,
+          "axis_over_binary": 1.158115616,
+          "axis_over_bvh8": 1.692538995,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.191671,
+          "binary_axis_normalized_ms": 7.087671,
+          "bvh8_ms": 3.226157,
+          "axis_over_binary": 1.144710521,
+          "axis_over_bvh8": 2.196939304,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.232576,
+          "binary_axis_normalized_ms": 2.577495,
+          "bvh8_ms": 1.582014,
+          "axis_over_binary": 1.154493741,
+          "axis_over_bvh8": 1.629249029,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.372552,
+          "binary_axis_normalized_ms": 6.674395,
+          "bvh8_ms": 3.2779,
+          "axis_over_binary": 1.047366085,
+          "axis_over_bvh8": 2.036180249,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.319414,
+          "binary_axis_normalized_ms": 2.756443,
+          "bvh8_ms": 1.668019,
+          "axis_over_binary": 1.188421954,
+          "axis_over_bvh8": 1.652524808,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 6.237819,
+          "binary_axis_normalized_ms": 6.315538,
+          "bvh8_ms": 3.020843,
+          "axis_over_binary": 1.01245933,
+          "axis_over_bvh8": 2.090654295,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.536567,
+          "binary_axis_normalized_ms": 2.966186,
+          "bvh8_ms": 1.794486,
+          "axis_over_binary": 1.169370296,
+          "axis_over_bvh8": 1.652944735,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "cornell",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 5.951729,
+          "binary_axis_normalized_ms": 6.265681,
+          "bvh8_ms": 3.01411,
+          "axis_over_binary": 1.052749781,
+          "axis_over_bvh8": 2.078783436,
+          "sink": 38862810
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 2.1706,
+          "binary_axis_normalized_ms": 2.542719,
+          "bvh8_ms": 1.548324,
+          "axis_over_binary": 1.17143603,
+          "axis_over_bvh8": 1.642239842,
+          "sink": 9612603
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 8.076905,
+          "binary_axis_normalized_ms": 8.788229,
+          "bvh8_ms": 4.011271,
+          "axis_over_binary": 1.088068862,
+          "axis_over_bvh8": 2.190883546,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.137657,
+          "binary_axis_normalized_ms": 7.029605,
+          "bvh8_ms": 3.304124,
+          "axis_over_binary": 1.145323793,
+          "axis_over_bvh8": 2.127524623,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.134262,
+          "binary_axis_normalized_ms": 9.921057,
+          "bvh8_ms": 4.299405,
+          "axis_over_binary": 1.086136707,
+          "axis_over_bvh8": 2.307542019,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.430819,
+          "binary_axis_normalized_ms": 7.032148,
+          "bvh8_ms": 3.403629,
+          "axis_over_binary": 1.093507307,
+          "axis_over_bvh8": 2.066073742,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.682048,
+          "binary_axis_normalized_ms": 9.843362,
+          "bvh8_ms": 4.419129,
+          "axis_over_binary": 1.016661175,
+          "axis_over_bvh8": 2.227444109,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.713762,
+          "binary_axis_normalized_ms": 7.732219,
+          "bvh8_ms": 3.513824,
+          "axis_over_binary": 1.151696941,
+          "axis_over_bvh8": 2.20051416,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.553957,
+          "binary_axis_normalized_ms": 9.916338,
+          "bvh8_ms": 4.634271,
+          "axis_over_binary": 1.037929933,
+          "axis_over_bvh8": 2.13978362,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.202348,
+          "binary_axis_normalized_ms": 6.979695,
+          "bvh8_ms": 3.236605,
+          "axis_over_binary": 1.125331192,
+          "axis_over_bvh8": 2.156486736,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.157571,
+          "binary_axis_normalized_ms": 9.804457,
+          "bvh8_ms": 4.359852,
+          "axis_over_binary": 1.07063944,
+          "axis_over_bvh8": 2.248804842,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 5.641943,
+          "binary_axis_normalized_ms": 6.295548,
+          "bvh8_ms": 3.006414,
+          "axis_over_binary": 1.115847462,
+          "axis_over_bvh8": 2.094038619,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 8.998848,
+          "binary_axis_normalized_ms": 9.519705,
+          "bvh8_ms": 4.312295,
+          "axis_over_binary": 1.057880427,
+          "axis_over_bvh8": 2.207572589,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.358648,
+          "binary_axis_normalized_ms": 7.085043,
+          "bvh8_ms": 3.372338,
+          "axis_over_binary": 1.114237379,
+          "axis_over_bvh8": 2.100928987,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.373429,
+          "binary_axis_normalized_ms": 9.952919,
+          "bvh8_ms": 4.319524,
+          "axis_over_binary": 1.06182268,
+          "axis_over_bvh8": 2.304170433,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.528014,
+          "binary_axis_normalized_ms": 7.325062,
+          "bvh8_ms": 3.220352,
+          "axis_over_binary": 1.122096488,
+          "axis_over_bvh8": 2.274615023,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.762405,
+          "binary_axis_normalized_ms": 10.75481,
+          "bvh8_ms": 4.507286,
+          "axis_over_binary": 1.101655769,
+          "axis_over_bvh8": 2.386094471,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.606371,
+          "binary_axis_normalized_ms": 7.413529,
+          "bvh8_ms": 3.443148,
+          "axis_over_binary": 1.12217859,
+          "axis_over_bvh8": 2.153125393,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 10.017257,
+          "binary_axis_normalized_ms": 10.618014,
+          "bvh8_ms": 4.714105,
+          "axis_over_binary": 1.059972219,
+          "axis_over_bvh8": 2.252392516,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.595862,
+          "binary_axis_normalized_ms": 7.018919,
+          "bvh8_ms": 3.342971,
+          "axis_over_binary": 1.064139782,
+          "axis_over_bvh8": 2.099604857,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.867005,
+          "binary_axis_normalized_ms": 9.939457,
+          "bvh8_ms": 4.695419,
+          "axis_over_binary": 1.007342895,
+          "axis_over_bvh8": 2.116841339,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.635995,
+          "binary_axis_normalized_ms": 7.674786,
+          "bvh8_ms": 3.504133,
+          "axis_over_binary": 1.156538762,
+          "axis_over_bvh8": 2.190209385,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.949571,
+          "binary_axis_normalized_ms": 10.043424,
+          "bvh8_ms": 4.577162,
+          "axis_over_binary": 1.009432806,
+          "axis_over_bvh8": 2.194247007,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.883357,
+          "binary_axis_normalized_ms": 7.576195,
+          "bvh8_ms": 3.638162,
+          "axis_over_binary": 1.100654097,
+          "axis_over_bvh8": 2.082423882,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.108438,
+          "binary_axis_normalized_ms": 10.550848,
+          "bvh8_ms": 4.577395,
+          "axis_over_binary": 1.1583597,
+          "axis_over_bvh8": 2.304989425,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.784386,
+          "binary_axis_normalized_ms": 7.707138,
+          "bvh8_ms": 3.425948,
+          "axis_over_binary": 1.136011191,
+          "axis_over_bvh8": 2.249636875,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 10.137452,
+          "binary_axis_normalized_ms": 11.390805,
+          "bvh8_ms": 4.88539,
+          "axis_over_binary": 1.123635834,
+          "axis_over_bvh8": 2.331605798,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 7.265105,
+          "binary_axis_normalized_ms": 7.927119,
+          "bvh8_ms": 3.560024,
+          "axis_over_binary": 1.091122469,
+          "axis_over_bvh8": 2.226703941,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.965738,
+          "binary_axis_normalized_ms": 10.892114,
+          "bvh8_ms": 4.959681,
+          "axis_over_binary": 1.092956104,
+          "axis_over_bvh8": 2.196132048,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.9901,
+          "binary_axis_normalized_ms": 7.908657,
+          "bvh8_ms": 3.64661,
+          "axis_over_binary": 1.131408298,
+          "axis_over_bvh8": 2.168769947,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 10.14969,
+          "binary_axis_normalized_ms": 11.403205,
+          "bvh8_ms": 4.839976,
+          "axis_over_binary": 1.123502711,
+          "axis_over_bvh8": 2.356045632,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.741267,
+          "binary_axis_normalized_ms": 7.299443,
+          "bvh8_ms": 3.547576,
+          "axis_over_binary": 1.082799898,
+          "axis_over_bvh8": 2.057585931,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 8.978314,
+          "binary_axis_normalized_ms": 9.254129,
+          "bvh8_ms": 3.939976,
+          "axis_over_binary": 1.030720052,
+          "axis_over_bvh8": 2.348777791,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.345805,
+          "binary_axis_normalized_ms": 7.116486,
+          "bvh8_ms": 3.467267,
+          "axis_over_binary": 1.121447315,
+          "axis_over_bvh8": 2.052477181,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.508795,
+          "binary_axis_normalized_ms": 10.949533,
+          "bvh8_ms": 4.747219,
+          "axis_over_binary": 1.151516366,
+          "axis_over_bvh8": 2.306515293,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.916105,
+          "binary_axis_normalized_ms": 7.763329,
+          "bvh8_ms": 3.545081,
+          "axis_over_binary": 1.122500141,
+          "axis_over_bvh8": 2.18988753,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.324348,
+          "binary_axis_normalized_ms": 10.021048,
+          "bvh8_ms": 4.747286,
+          "axis_over_binary": 1.074718364,
+          "axis_over_bvh8": 2.110900464,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.783814,
+          "binary_axis_normalized_ms": 7.8477,
+          "bvh8_ms": 3.461043,
+          "axis_over_binary": 1.156827069,
+          "axis_over_bvh8": 2.267437973,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.961233,
+          "binary_axis_normalized_ms": 10.588862,
+          "bvh8_ms": 4.511895,
+          "axis_over_binary": 1.063007115,
+          "axis_over_bvh8": 2.346876722,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 7.123114,
+          "binary_axis_normalized_ms": 8.148448,
+          "bvh8_ms": 3.611433,
+          "axis_over_binary": 1.143944529,
+          "axis_over_bvh8": 2.256291856,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.141029,
+          "binary_axis_normalized_ms": 9.976262,
+          "bvh8_ms": 4.738905,
+          "axis_over_binary": 1.09137192,
+          "axis_over_bvh8": 2.105183034,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.186033,
+          "binary_axis_normalized_ms": 7.23639,
+          "bvh8_ms": 3.449081,
+          "axis_over_binary": 1.169794937,
+          "axis_over_bvh8": 2.09806339,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.4435,
+          "binary_axis_normalized_ms": 10.276181,
+          "bvh8_ms": 4.438467,
+          "axis_over_binary": 1.088175036,
+          "axis_over_bvh8": 2.315254732,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.236162,
+          "binary_axis_normalized_ms": 7.404081,
+          "bvh8_ms": 3.318719,
+          "axis_over_binary": 1.187281707,
+          "axis_over_bvh8": 2.231005652,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.160529,
+          "binary_axis_normalized_ms": 10.084448,
+          "bvh8_ms": 4.574176,
+          "axis_over_binary": 1.100858705,
+          "axis_over_bvh8": 2.204647831,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 7.068557,
+          "binary_axis_normalized_ms": 7.87809,
+          "bvh8_ms": 3.765957,
+          "axis_over_binary": 1.114525966,
+          "axis_over_bvh8": 2.091922499,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.334281,
+          "binary_axis_normalized_ms": 9.537495,
+          "bvh8_ms": 4.292648,
+          "axis_over_binary": 1.021770749,
+          "axis_over_bvh8": 2.221821143,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.273424,
+          "binary_axis_normalized_ms": 7.070267,
+          "bvh8_ms": 3.37819,
+          "axis_over_binary": 1.127018815,
+          "axis_over_bvh8": 2.092915339,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.852957,
+          "binary_axis_normalized_ms": 10.216843,
+          "bvh8_ms": 4.459971,
+          "axis_over_binary": 1.036931625,
+          "axis_over_bvh8": 2.290786616,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.687467,
+          "binary_axis_normalized_ms": 7.319795,
+          "bvh8_ms": 3.384652,
+          "axis_over_binary": 1.094554276,
+          "axis_over_bvh8": 2.162643136,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.838424,
+          "binary_axis_normalized_ms": 10.983548,
+          "bvh8_ms": 4.663443,
+          "axis_over_binary": 1.116393015,
+          "axis_over_bvh8": 2.355244388,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.733252,
+          "binary_axis_normalized_ms": 7.279695,
+          "bvh8_ms": 3.49951,
+          "axis_over_binary": 1.081155855,
+          "axis_over_bvh8": 2.080204437,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.71681,
+          "binary_axis_normalized_ms": 10.705671,
+          "bvh8_ms": 4.536095,
+          "axis_over_binary": 1.101768168,
+          "axis_over_bvh8": 2.360107288,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.768038,
+          "binary_axis_normalized_ms": 7.525338,
+          "bvh8_ms": 3.457648,
+          "axis_over_binary": 1.111893578,
+          "axis_over_bvh8": 2.176432918,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.296443,
+          "binary_axis_normalized_ms": 10.20209,
+          "bvh8_ms": 4.1701,
+          "axis_over_binary": 1.097418726,
+          "axis_over_bvh8": 2.44648581,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.6236,
+          "binary_axis_normalized_ms": 7.855943,
+          "bvh8_ms": 3.486862,
+          "axis_over_binary": 1.186053333,
+          "axis_over_bvh8": 2.253012328,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 8.662067,
+          "binary_axis_normalized_ms": 9.453176,
+          "bvh8_ms": 4.028138,
+          "axis_over_binary": 1.091330343,
+          "axis_over_bvh8": 2.346785529,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.259938,
+          "binary_axis_normalized_ms": 6.953248,
+          "bvh8_ms": 3.305967,
+          "axis_over_binary": 1.110753415,
+          "axis_over_bvh8": 2.103241902,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.038757,
+          "binary_axis_normalized_ms": 10.198919,
+          "bvh8_ms": 4.324229,
+          "axis_over_binary": 1.128354141,
+          "axis_over_bvh8": 2.358552255,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.492557,
+          "binary_axis_normalized_ms": 7.484852,
+          "bvh8_ms": 3.355824,
+          "axis_over_binary": 1.152835811,
+          "axis_over_bvh8": 2.230406841,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "many_lights",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 9.695438,
+          "binary_axis_normalized_ms": 10.249614,
+          "bvh8_ms": 4.532871,
+          "axis_over_binary": 1.057158448,
+          "axis_over_bvh8": 2.261174721,
+          "sink": 64641150
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 6.663333,
+          "binary_axis_normalized_ms": 7.552729,
+          "bvh8_ms": 3.429976,
+          "axis_over_binary": 1.133476024,
+          "axis_over_bvh8": 2.201976968,
+          "sink": 36479709
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 0,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 44.938605,
+          "binary_axis_normalized_ms": 46.102486,
+          "bvh8_ms": 23.056386,
+          "axis_over_binary": 1.025899357,
+          "axis_over_bvh8": 1.999553889,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.851181,
+          "binary_axis_normalized_ms": 39.264629,
+          "bvh8_ms": 22.153552,
+          "axis_over_binary": 1.037342233,
+          "axis_over_bvh8": 1.772385209,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 1,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 44.220776,
+          "binary_axis_normalized_ms": 46.855681,
+          "bvh8_ms": 22.768286,
+          "axis_over_binary": 1.059585222,
+          "axis_over_bvh8": 2.057936269,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 38.265843,
+          "binary_axis_normalized_ms": 38.871467,
+          "bvh8_ms": 22.824757,
+          "axis_over_binary": 1.015826747,
+          "axis_over_bvh8": 1.703039661,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 2,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 45.709129,
+          "binary_axis_normalized_ms": 47.099852,
+          "bvh8_ms": 23.212367,
+          "axis_over_binary": 1.030425516,
+          "axis_over_bvh8": 2.029084456,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 39.359481,
+          "binary_axis_normalized_ms": 39.774852,
+          "bvh8_ms": 22.669238,
+          "axis_over_binary": 1.010553275,
+          "axis_over_bvh8": 1.754573851,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 3,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 45.736152,
+          "binary_axis_normalized_ms": 44.925995,
+          "bvh8_ms": 23.006333,
+          "axis_over_binary": 0.982286286,
+          "axis_over_bvh8": 1.952766422,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 38.518362,
+          "binary_axis_normalized_ms": 39.957262,
+          "bvh8_ms": 22.882652,
+          "axis_over_binary": 1.03735621,
+          "axis_over_bvh8": 1.746181397,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 4,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 43.402114,
+          "binary_axis_normalized_ms": 44.800543,
+          "bvh8_ms": 22.681557,
+          "axis_over_binary": 1.032220287,
+          "axis_over_bvh8": 1.975196966,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 35.825348,
+          "binary_axis_normalized_ms": 36.192205,
+          "bvh8_ms": 22.198624,
+          "axis_over_binary": 1.010240156,
+          "axis_over_bvh8": 1.630380562,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 5,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 46.514005,
+          "binary_axis_normalized_ms": 47.790752,
+          "bvh8_ms": 23.539962,
+          "axis_over_binary": 1.027448671,
+          "axis_over_bvh8": 2.030196675,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 38.770452,
+          "binary_axis_normalized_ms": 41.362852,
+          "bvh8_ms": 22.857071,
+          "axis_over_binary": 1.066865353,
+          "axis_over_bvh8": 1.809630447,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 6,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 42.914386,
+          "binary_axis_normalized_ms": 45.963114,
+          "bvh8_ms": 22.434752,
+          "axis_over_binary": 1.071042111,
+          "axis_over_bvh8": 2.048746227,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 38.379919,
+          "binary_axis_normalized_ms": 38.871781,
+          "bvh8_ms": 23.565205,
+          "axis_over_binary": 1.012815606,
+          "axis_over_bvh8": 1.649541404,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 7,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 42.141024,
+          "binary_axis_normalized_ms": 45.099824,
+          "bvh8_ms": 22.117738,
+          "axis_over_binary": 1.070211868,
+          "axis_over_bvh8": 2.039079386,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.241843,
+          "binary_axis_normalized_ms": 37.382976,
+          "bvh8_ms": 21.916552,
+          "axis_over_binary": 1.003789644,
+          "axis_over_bvh8": 1.705696021,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 8,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 44.07469,
+          "binary_axis_normalized_ms": 45.529538,
+          "bvh8_ms": 22.82221,
+          "axis_over_binary": 1.033008686,
+          "axis_over_bvh8": 1.994966265,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 36.159105,
+          "binary_axis_normalized_ms": 38.604214,
+          "bvh8_ms": 21.914714,
+          "axis_over_binary": 1.067620853,
+          "axis_over_bvh8": 1.761565941,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 9,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 43.634324,
+          "binary_axis_normalized_ms": 45.238295,
+          "bvh8_ms": 23.165276,
+          "axis_over_binary": 1.036759397,
+          "axis_over_bvh8": 1.95284938,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.317252,
+          "binary_axis_normalized_ms": 41.58431,
+          "bvh8_ms": 22.842962,
+          "axis_over_binary": 1.114345427,
+          "axis_over_bvh8": 1.820442975,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 10,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 41.330914,
+          "binary_axis_normalized_ms": 44.025729,
+          "bvh8_ms": 22.37881,
+          "axis_over_binary": 1.065200936,
+          "axis_over_bvh8": 1.967295379,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.239643,
+          "binary_axis_normalized_ms": 41.264,
+          "bvh8_ms": 22.749581,
+          "axis_over_binary": 1.108066481,
+          "axis_over_bvh8": 1.813835608,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 11,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 39.852967,
+          "binary_axis_normalized_ms": 42.960476,
+          "bvh8_ms": 20.983719,
+          "axis_over_binary": 1.077974359,
+          "axis_over_bvh8": 2.047324218,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 35.864195,
+          "binary_axis_normalized_ms": 36.949052,
+          "bvh8_ms": 20.473414,
+          "axis_over_binary": 1.030249031,
+          "axis_over_bvh8": 1.804733293,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 12,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 38.418876,
+          "binary_axis_normalized_ms": 39.745343,
+          "bvh8_ms": 20.13491,
+          "axis_over_binary": 1.034526431,
+          "axis_over_bvh8": 1.973951897,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 34.615367,
+          "binary_axis_normalized_ms": 34.687362,
+          "bvh8_ms": 19.259,
+          "axis_over_binary": 1.002079864,
+          "axis_over_bvh8": 1.801098806,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 13,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 41.890976,
+          "binary_axis_normalized_ms": 43.225438,
+          "bvh8_ms": 21.36649,
+          "axis_over_binary": 1.031855593,
+          "axis_over_bvh8": 2.023048106,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 36.49571,
+          "binary_axis_normalized_ms": 40.146148,
+          "bvh8_ms": 21.897048,
+          "axis_over_binary": 1.10002376,
+          "axis_over_bvh8": 1.83340459,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 14,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 42.007729,
+          "binary_axis_normalized_ms": 44.412976,
+          "bvh8_ms": 22.013519,
+          "axis_over_binary": 1.057257264,
+          "axis_over_bvh8": 2.017531867,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 36.874671,
+          "binary_axis_normalized_ms": 41.095657,
+          "bvh8_ms": 21.87099,
+          "axis_over_binary": 1.114468429,
+          "axis_over_bvh8": 1.879003019,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 15,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 42.788233,
+          "binary_axis_normalized_ms": 46.457538,
+          "bvh8_ms": 22.98239,
+          "axis_over_binary": 1.085754996,
+          "axis_over_bvh8": 2.021440639,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.687586,
+          "binary_axis_normalized_ms": 37.6658,
+          "bvh8_ms": 21.874405,
+          "axis_over_binary": 0.999421939,
+          "axis_over_bvh8": 1.721911998,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 16,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 43.962862,
+          "binary_axis_normalized_ms": 48.358843,
+          "bvh8_ms": 22.523781,
+          "axis_over_binary": 1.099993057,
+          "axis_over_bvh8": 2.14701266,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 38.34481,
+          "binary_axis_normalized_ms": 40.604071,
+          "bvh8_ms": 23.083824,
+          "axis_over_binary": 1.058919628,
+          "axis_over_bvh8": 1.75898377,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 17,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 44.945081,
+          "binary_axis_normalized_ms": 48.036814,
+          "bvh8_ms": 23.448886,
+          "axis_over_binary": 1.068789137,
+          "axis_over_bvh8": 2.048575564,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 39.966314,
+          "binary_axis_normalized_ms": 40.476276,
+          "bvh8_ms": 22.742129,
+          "axis_over_binary": 1.012759793,
+          "axis_over_bvh8": 1.779792778,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 18,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 43.404833,
+          "binary_axis_normalized_ms": 44.675343,
+          "bvh8_ms": 22.480633,
+          "axis_over_binary": 1.029271153,
+          "axis_over_bvh8": 1.987281328,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.22529,
+          "binary_axis_normalized_ms": 38.506219,
+          "bvh8_ms": 23.089524,
+          "axis_over_binary": 1.03441017,
+          "axis_over_bvh8": 1.667692213,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 19,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 42.040129,
+          "binary_axis_normalized_ms": 44.352743,
+          "bvh8_ms": 22.4701,
+          "axis_over_binary": 1.055009686,
+          "axis_over_bvh8": 1.973856051,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.399243,
+          "binary_axis_normalized_ms": 38.699419,
+          "bvh8_ms": 22.682705,
+          "axis_over_binary": 1.034764773,
+          "axis_over_bvh8": 1.706120123,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 20,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 45.177119,
+          "binary_axis_normalized_ms": 47.310576,
+          "bvh8_ms": 23.272719,
+          "axis_over_binary": 1.047224285,
+          "axis_over_bvh8": 2.032877039,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.748052,
+          "binary_axis_normalized_ms": 39.62879,
+          "bvh8_ms": 22.863105,
+          "axis_over_binary": 1.049823447,
+          "axis_over_bvh8": 1.733307479,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 21,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 45.715929,
+          "binary_axis_normalized_ms": 47.631948,
+          "bvh8_ms": 23.137729,
+          "axis_over_binary": 1.04191141,
+          "axis_over_bvh8": 2.058626778,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 39.909043,
+          "binary_axis_normalized_ms": 41.55459,
+          "bvh8_ms": 23.366814,
+          "axis_over_binary": 1.04123245,
+          "axis_over_bvh8": 1.778359256,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 22,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 42.855105,
+          "binary_axis_normalized_ms": 44.959805,
+          "bvh8_ms": 23.162281,
+          "axis_over_binary": 1.049112002,
+          "axis_over_bvh8": 1.941078465,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 38.588838,
+          "binary_axis_normalized_ms": 40.124762,
+          "bvh8_ms": 23.033633,
+          "axis_over_binary": 1.039802282,
+          "axis_over_bvh8": 1.742007495,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 23,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 44.97969,
+          "binary_axis_normalized_ms": 48.895276,
+          "bvh8_ms": 24.67189,
+          "axis_over_binary": 1.087052305,
+          "axis_over_bvh8": 1.981821224,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.367271,
+          "binary_axis_normalized_ms": 39.541071,
+          "bvh8_ms": 23.150662,
+          "axis_over_binary": 1.058173902,
+          "axis_over_bvh8": 1.707988808,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 24,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 45.453305,
+          "binary_axis_normalized_ms": 47.123971,
+          "bvh8_ms": 22.86951,
+          "axis_over_binary": 1.03675567,
+          "axis_over_bvh8": 2.060558902,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 37.47639,
+          "binary_axis_normalized_ms": 40.076919,
+          "bvh8_ms": 22.879295,
+          "axis_over_binary": 1.069391116,
+          "axis_over_bvh8": 1.751667551,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 25,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 44.394186,
+          "binary_axis_normalized_ms": 47.269971,
+          "bvh8_ms": 22.956657,
+          "axis_over_binary": 1.064778431,
+          "axis_over_bvh8": 2.059096459,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 39.003833,
+          "binary_axis_normalized_ms": 42.304319,
+          "bvh8_ms": 23.366762,
+          "axis_over_binary": 1.084619522,
+          "axis_over_bvh8": 1.8104485,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 26,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 43.50819,
+          "binary_axis_normalized_ms": 45.387976,
+          "bvh8_ms": 22.758471,
+          "axis_over_binary": 1.04320533,
+          "axis_over_bvh8": 1.994333246,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 39.291171,
+          "binary_axis_normalized_ms": 41.307771,
+          "bvh8_ms": 22.867548,
+          "axis_over_binary": 1.051324507,
+          "axis_over_bvh8": 1.806392715,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 27,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 43.046371,
+          "binary_axis_normalized_ms": 47.401676,
+          "bvh8_ms": 22.8981,
+          "axis_over_binary": 1.101177047,
+          "axis_over_bvh8": 2.070113948,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 38.588405,
+          "binary_axis_normalized_ms": 39.725486,
+          "bvh8_ms": 23.13251,
+          "axis_over_binary": 1.029466907,
+          "axis_over_bvh8": 1.717301172,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 28,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 43.258286,
+          "binary_axis_normalized_ms": 46.371052,
+          "bvh8_ms": 22.183043,
+          "axis_over_binary": 1.071957698,
+          "axis_over_bvh8": 2.090382851,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 33.92411,
+          "binary_axis_normalized_ms": 34.646443,
+          "bvh8_ms": 20.302343,
+          "axis_over_binary": 1.021292625,
+          "axis_over_bvh8": 1.70652437,
+          "sink": 309726610200
+        }
+      ]
+    },
+    {
+      "scene": "terrain_384",
+      "trial": 29,
+      "classes": [
+        {
+          "class": "camera",
+          "rays": 16384,
+          "binary_scalar_ms": 44.23531,
+          "binary_axis_normalized_ms": 46.769295,
+          "bvh8_ms": 23.582957,
+          "axis_over_binary": 1.057284232,
+          "axis_over_bvh8": 1.983181963,
+          "sink": 596603666988
+        },
+        {
+          "class": "random",
+          "rays": 8192,
+          "binary_scalar_ms": 38.738895,
+          "binary_axis_normalized_ms": 40.578757,
+          "bvh8_ms": 22.899229,
+          "axis_over_binary": 1.047493918,
+          "axis_over_bvh8": 1.772057824,
+          "sink": 309726610200
+        }
+      ]
+    }
+  ]
+}
