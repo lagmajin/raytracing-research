@@ -24,3 +24,16 @@ cmake --build build --target rt_edit -j 8
 .\build\rt_edit.exe index > out/edit-index.csv
 ```
 生データ: [edit-scan-index-scan.csv](measurements/edit-scan-index-scan.csv) / [edit-scan-index-index.csv](measurements/edit-scan-index-index.csv)
+
+## 追試: index を 1 回だけ構築する場合（固定レイ列のみ）
+
+`rt_edit index-once` を追加し、固定レイ列（`independent=0`）で frame 1 後に index を 1 回だけ構築、frame 2-4 は invalidate のみ行う条件も測った（独立乱数では ray が変わるため index-once は不適用）。`rt_edit index`（毎更新再構築）より build コストは下がるが、総時間は scan を上回った。
+
+| 半径 | τ | reuse median | scan 時間比 | index-once 時間比 | index-once checks | index build us (median, 3更新合計) | invalidate us |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.05 | 0 | 70.8% | 1.037 | 1.553 | 118,745 | 53,703 | 6,975 |
+| 0.05 | 0.5 | 73.5% | 1.034 | 1.134 | 20,882 | 8,721 | 1,444 |
+| 0.35 | 0 | 14.2% | 1.062 | 1.852 | 247,928 | 52,296 | 30,781 |
+| 0.35 | 0.5 | 11.7% | 1.014 | 1.161 | 30,881 | 8,308 | 4,478 |
+
+この条件では「再構築コストを除いても invalidate だけで scan を上回る」ケースがあり（特に大球で touched cell が粗く checks も増える）、逆引き索引の粒度/構造自体を変えない限り有望でない。生データ: [edit-scan-index-once.csv](measurements/edit-scan-index-once.csv)

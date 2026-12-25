@@ -18,7 +18,7 @@ struct Run {
     ShadowHistory h;
     std::vector<ShadowHistory::Entry> slots;
     Result draw(const Scene& base,int prev,int next,double radius,int seed,unsigned frame,
-                bool cache,bool audit,double tau,bool useIndex) {
+                bool cache,bool audit,double tau,bool useIndex,bool indexOnce) {
         Result out{};
         out.image.resize(base.width*base.height);
         auto start=Clock::now();
@@ -43,16 +43,16 @@ struct Run {
             h.reused=0; h.wrong=0; h.scanChecks=0;
             auto t0=Clock::now();
             if(frame>1 && useIndex) {
-                // Build index over previous frame's valid entries (frame-1) then invalidate touched cells.
-                // Index is rebuilt because slot contents (rays) are written during rendering; this measures
-                // build+invalidate cost against full scan invalidation.
+                // index-once: build once after frame 1 (fixed-ray sequence only), then only invalidate.
+                // index (default): rebuild every update to model per-frame slot rewrite cost.
                 Box bounds=s.nodes.empty() ? Box{} : s.nodes[0].box;
                 bounds.add(h.changed);
-                h.buildIndex(slots.data(),slots.size(),bounds);
+                auto tBuild0=Clock::now();
+                if(!(indexOnce && frame>2)) h.buildIndex(slots.data(),slots.size(),bounds);
                 auto t1=Clock::now();
                 h.invalidateByIndex(h.changed,slots.data(),slots.size());
                 auto t2=Clock::now();
-                out.indexBuildUs=uint64_t(std::chrono::duration<double,std::micro>(t1-t0).count());
+                out.indexBuildUs=uint64_t(std::chrono::duration<double,std::micro>(t1-tBuild0).count());
                 out.invalidateUs=uint64_t(std::chrono::duration<double,std::micro>(t2-t1).count());
             } else if(frame>1) {
                 auto t1=Clock::now();
@@ -84,11 +84,12 @@ struct Run {
     }
 };
 int main(int argc,char** argv) {
-    bool first=false, indexMode=false;
+    bool first=false, indexMode=false, indexOnce=false;
     for(int i=1;i<argc;++i) {
         std::string a=argv[i];
         if(a=="first") first=true;
         else if(a=="index") indexMode=true;
+        else if(a=="index-once") { indexMode=true; indexOnce=true; }
         else throw std::runtime_error("unknown arg: "+a);
     }
     Scene base;
@@ -97,11 +98,13 @@ int main(int argc,char** argv) {
     const int pos[]={0,0,-1,1,0};
     for(double radius:{0.05,0.35}) for(int independent:{0,1}) for(double tau:{0.,0.5})
     for(int seed=21;seed<=29;++seed) {
+        // index-once assumes fixed rays; only meaningful/correct for independent==0.
+        if(indexOnce && independent!=0) continue;
         Run plain,cached,audit;
         if(first) cached.levels=audit.levels=1;
         for(unsigned f=1;f<=4;++f) {
             auto render=[&](Run& run,bool use,bool check=false){
-                return run.draw(base,pos[f-1],pos[f],radius,seed+independent*100*f,f,use,check,tau,indexMode);
+                return run.draw(base,pos[f-1],pos[f],radius,seed+independent*100*f,f,use,check,tau,indexMode,indexOnce);
             };
             Result a,b;
             if((seed+f)%2) { a=render(plain,false); b=render(cached,true); }
@@ -110,7 +113,7 @@ int main(int argc,char** argv) {
             if(c.wrong || c.reused!=b.reused || a.rays!=b.rays+b.reused ||
                std::memcmp(a.image.data(),b.image.data(),a.image.size()*sizeof(Vec)))
                 throw std::runtime_error("visibility or RGB mismatch");
-            std::cout<<(indexMode?"index":"scan")<<','<<radius<<','<<independent<<','<<tau<<','<<seed<<','<<f<<','<<a.ms<<','
+            std::cout<<(indexOnce?"index-once":indexMode?"index":"scan")<<','<<radius<<','<<independent<<','<<tau<<','<<seed<<','<<f<<','<<a.ms<<','
                      <<b.ms<<','<<a.rays<<','<<b.reused<<','<<c.wrong<<','<<b.scanChecks<<','
                      <<b.indexBuildUs<<','<<b.invalidateUs<<",0,"
                      <<cached.slots.capacity()*sizeof(ShadowHistory::Entry)<<'\n';
