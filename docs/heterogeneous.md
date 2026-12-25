@@ -100,6 +100,26 @@ Nanoから密配列へ復元後、fog.rt の既存CPUパストレーサーで64�
 
 既存DXR経路は33³のfloat32密配列と6段の占有階層を使い、CPUで準備した両方をGPUへ渡す構成である（`src/medium_grid.cpp`, `shaders/medium_grid.hlsli`）。NanoVDBのデバイス用バッファを直接読む経路は現状ない。GPU性能比較は未実施で、CPU結果から推定しない。
 
+### 動く疎雲のフレーム更新費
+
+OpenVDB v14.0.0 NanoVDB、Windows x64 / Core i7-13700KF / Clang 22.1.3 `-O3`。2つの滑らかな雲塊をx方向へ1格子単位ずつ動かす8フレーム列を、65³と129³で比較した。各7 seed。フレーム密度の生成時間は共通入力費として別に計測し、denseは生成済みfloat配列を同サイズの描画用配列へコピー、NanoVDBは同じ値の非ゼロvoxelを `GridBuilder` に登録して毎フレーム木とbufferを再構築した。表はseed内8 frame中央値のさらにseed中央値。2048位置/フレームでdense trilinear sampleとNanoVDB samplerを照合した。
+
+|格子|active voxel中央値|dense buffer B|NanoVDB buffer B|共通密度生成 ms/frame|dense置換copy ms/frame|NanoVDB再構築 ms/frame|NanoVDB/dense [process範囲]|最大sample差|
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|65³|24,194|1,098,500|555,936|0.7741|0.0318|1.3826|43.69× [25.51, 51.90]|6.31e−7|
+|129³|194,806|8,586,756|1,618,064|6.2535|0.5163|4.5420|8.76× [7.77, 9.75]|6.48e−7|
+
+129³では出力bufferを81.2%削減できたが、再構築時間はdense bufferの置換copyの約8.8倍だった。65³では容量削減が49.4%である一方、copyとの差は約43.7倍とさらに大きい。これはNanoVDBをframeごと再構築するCPU費用がコピーより重いことを示すだけで、シミュレーションを含む総フレーム時間やGPU読み取り速度を示さない。生成済み場を別配列から渡す更新モデルで、dense側はcopyで置換する。NanoVDBの木の一時領域、CPU peak RSS、GPU転送と走査、差分更新の実装は未計測。疎な大格子の容量候補にはなるが、フレームごとの全面再構築を既定採用する根拠はない。[7 seed×8 frameの全データ](measurements/volume/nano-update.json)。
+
+再現（NanoVDB v14.0.0のヘッダは `tools/get_nanovdb.ps1` で準備）:
+
+```powershell
+$nanoInclude = (Resolve-Path out/openvdb-v14/nanovdb).Path
+New-Item -ItemType Directory -Force out/nanovdb | Out-Null
+clang++ -std=c++17 -O3 -I$nanoInclude tools/nanovdb_update_probe.cpp -o out/nanovdb/nanovdb_update_probe.exe
+python tools/bench_nanovdb_update.py
+```
+
 ~~~powershell
 git clone --depth 1 --filter=blob:none --sparse --branch v14.0.0 https://github.com/AcademySoftwareFoundation/openvdb.git out/vdb14
 git -C out/vdb14 sparse-checkout set nanovdb/nanovdb
