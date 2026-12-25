@@ -18,7 +18,7 @@ struct Run {
     ShadowHistory h;
     std::vector<ShadowHistory::Entry> slots;
     Result draw(const Scene& base,int prev,int next,double radius,int seed,unsigned frame,
-                bool cache,bool audit,double tau,bool useIndex,bool indexOnce) {
+                bool cache,bool audit,double tau,bool useIndex,bool indexOnce,bool scanPrepass) {
         Result out{};
         out.image.resize(base.width*base.height);
         auto start=Clock::now();
@@ -54,12 +54,13 @@ struct Run {
                 auto t2=Clock::now();
                 out.indexBuildUs=uint64_t(std::chrono::duration<double,std::micro>(t1-tBuild0).count());
                 out.invalidateUs=uint64_t(std::chrono::duration<double,std::micro>(t2-t1).count());
-            } else if(frame>1) {
+            } else if(frame>1 && scanPrepass) {
                 auto t1=Clock::now();
                 h.invalidateByScan(slots.data(),slots.size());
                 auto t2=Clock::now();
                 out.invalidateUs=uint64_t(std::chrono::duration<double,std::micro>(t2-t1).count());
             }
+            // default (no index, no scanPrepass): lazy invalidation in lookup() per ray.
             opt.history=&h;
         }
         Stats stats;
@@ -84,12 +85,13 @@ struct Run {
     }
 };
 int main(int argc,char** argv) {
-    bool first=false, indexMode=false, indexOnce=false;
+    bool first=false, indexMode=false, indexOnce=false, scanPrepass=false;
     for(int i=1;i<argc;++i) {
         std::string a=argv[i];
         if(a=="first") first=true;
         else if(a=="index") indexMode=true;
         else if(a=="index-once") { indexMode=true; indexOnce=true; }
+        else if(a=="scan") scanPrepass=true; // explicit pre-pass invalidation (for comparison)
         else throw std::runtime_error("unknown arg: "+a);
     }
     Scene base;
@@ -104,7 +106,7 @@ int main(int argc,char** argv) {
         if(first) cached.levels=audit.levels=1;
         for(unsigned f=1;f<=4;++f) {
             auto render=[&](Run& run,bool use,bool check=false){
-                return run.draw(base,pos[f-1],pos[f],radius,seed+independent*100*f,f,use,check,tau,indexMode,indexOnce);
+                return run.draw(base,pos[f-1],pos[f],radius,seed+independent*100*f,f,use,check,tau,indexMode,indexOnce,scanPrepass);
             };
             Result a,b;
             if((seed+f)%2) { a=render(plain,false); b=render(cached,true); }
@@ -113,7 +115,7 @@ int main(int argc,char** argv) {
             if(c.wrong || c.reused!=b.reused || a.rays!=b.rays+b.reused ||
                std::memcmp(a.image.data(),b.image.data(),a.image.size()*sizeof(Vec)))
                 throw std::runtime_error("visibility or RGB mismatch");
-            std::cout<<(indexOnce?"index-once":indexMode?"index":"scan")<<','<<radius<<','<<independent<<','<<tau<<','<<seed<<','<<f<<','<<a.ms<<','
+            std::cout<<(indexOnce?"index-once":indexMode?"index":scanPrepass?"scan-prepass":"lazy")<<','<<radius<<','<<independent<<','<<tau<<','<<seed<<','<<f<<','<<a.ms<<','
                      <<b.ms<<','<<a.rays<<','<<b.reused<<','<<c.wrong<<','<<b.scanChecks<<','
                      <<b.indexBuildUs<<','<<b.invalidateUs<<",0,"
                      <<cached.slots.capacity()*sizeof(ShadowHistory::Entry)<<'\n';

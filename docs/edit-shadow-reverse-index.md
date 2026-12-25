@@ -37,3 +37,20 @@ cmake --build build --target rt_edit -j 8
 | 0.35 | 0.5 | 11.7% | 1.014 | 1.161 | 30,881 | 8,308 | 4,478 |
 
 この条件では「再構築コストを除いても invalidate だけで scan を上回る」ケースがあり（特に大球で touched cell が粗く checks も増える）、逆引き索引の粒度/構造自体を変えない限り有望でない。生データ: [edit-scan-index-once.csv](measurements/edit-scan-index-once.csv)
+
+## lazy baseline（lookup 時に changed-box を判定、pre-pass なし）
+
+`rt_edit` の既定を元の lazy 挙動（各 shadow lookup で changed-box を判定）に戻し、全slot pre-pass は `scan` オプションに分離した（index 実験の比較用）。Cornell 64² / 4spp / depth8 / 4フレーム / seed 21–29。
+
+| 半径 | 乱数 | τ | lazy 時間比 median | scan-prepass 時間比 median | reuse median |
+|---:|---|---:|---:|---:|---:|
+| 0.05 | 固定 | 0 | 1.012 | 1.004 | 70.8% |
+| 0.05 | 固定 | 0.5 | 1.025 | 1.044 | 73.5% |
+| 0.05 | 独立 | 0 | 1.065 | 1.093 | 0.0% |
+| 0.05 | 独立 | 0.5 | 1.038 | 1.067 | 0.0% |
+| 0.35 | 固定 | 0 | 1.093 | 1.090 | 14.2% |
+| 0.35 | 固定 | 0.5 | 1.067 | 1.053 | 11.7% |
+| 0.35 | 独立 | 0 | 1.025 | 1.098 | 0.0% |
+| 0.35 | 独立 | 0.5 | 1.039 | 1.063 | 0.0% |
+
+lazy/scan-prepass とも安定した短縮は確認できず（同一条件の再測定で 1.0 前後に揺れる）。既定採用見送りの結論は変わらない。生データ: [edit-lazy.csv](measurements/edit-lazy.csv)
