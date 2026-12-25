@@ -149,6 +149,24 @@ cmake --build build-dxr --config Release --target rt_dxr -- -m
 GPU は 1 回の dispatch の合計。実測は Windows 11、RTX 4070 Ti (12 GiB)、
 ドライバ 621.47、MSVC Release。
 
+### 設置差シナリオ (試験用)
+
+`--installation-seed N` を指定すると、同じシードから壁・天井・床・消灯器具の反射率を
+再現可能にサンプルし、生成画像を `out/emission_gallery/installation_variants/seed_N/`
+以下へ分けて保存する。壁・天井・床には共通の塗装品質潜在変数を通すため、反射率は独立に
+動かない。標準偏差は壁 .04、天井 .035、床 .06、消灯器具 .04、相関係数の共通成分は
+それぞれ 1.0/.75/.45/.65 とした仮のシナリオ設定で、製品・建物の実測分布ではない。
+値は物理範囲 `.02–.98` にクリップする。器具位置・角度・遮蔽物のばらつきはまだ生成しない。
+
+```powershell
+.\.venv\Scripts\python.exe tools/emission_gallery.py build-dxr/Release/rt_dxr.exe `
+  --installation-seed 20261225 --size 1280 720 --closeup-size 512 512 `
+  --spp 16 --accumulate 1 --depth 8 --fog-size 640 480 --fog-accumulate 1
+```
+
+既定の単一シーン出力は変わらない。variant の PNG は画像ごとに表示露出を自動調整するため、
+絶対光量比較には保存された線形 PFM/JSON の値を使う。
+
 ## 結果
 
 ### 1. 検証項目に使う物理量 (ツールの出力)

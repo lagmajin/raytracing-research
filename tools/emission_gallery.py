@@ -423,7 +423,7 @@ def rgb3(r):
     return f"{r:.2f} {r:.2f} {r:.2f}"
 
 
-def write_scene(path, size, active, lights, camera=CAMERA, fog=None):
+def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None):
     w, h = size
     X, Y, Z = ROOM
     ey, tgt, up, fov = camera
@@ -432,16 +432,17 @@ def write_scene(path, size, active, lights, camera=CAMERA, fog=None):
     t8_on = active == "fluorescent"
     led_on = active == "led"
     neon_on = active == "neon"
+    albedo = ALBEDO if albedo is None else albedo
     lines = [
         f"size {w} {h}",
         "camera " + fmtv(*ey) + "  " + fmtv(*tgt) + "  " + fmtv(*up) + f"  {fov:g}",
-        "material wall diffuse " + rgb3(ALBEDO["wall"]),
-        "material ceil diffuse " + rgb3(ALBEDO["ceil"]),
-        "material floor diffuse " + rgb3(ALBEDO["floor"]),
+        "material wall diffuse " + rgb3(albedo["wall"]),
+        "material ceil diffuse " + rgb3(albedo["ceil"]),
+        "material floor diffuse " + rgb3(albedo["floor"]),
         "material dark diffuse 0.02 0.02 0.02",
         "material cord diffuse 0.04 0.04 0.04",
         "material reflector diffuse 0.80 0.80 0.80",
-        "material off diffuse " + rgb3(ALBEDO["off"]),
+        "material off diffuse " + rgb3(albedo["off"]),
         "material table diffuse 0.35 0.35 0.35",
         "material ball diffuse 0.80 0.80 0.80",
         "material cube diffuse 0.50 0.50 0.50",
@@ -535,6 +536,27 @@ def write_scene(path, size, active, lights, camera=CAMERA, fog=None):
     Path(path).write_text("\n".join(lines) + "\n")
 
 
+def sample_installation(seed):
+    """Sample correlated room reflectances for an exploratory installation case.
+
+    Sigmas are scenario controls, not a fit to measured rooms. A common paint
+    quality latent variable couples the surfaces so one seed does not move every
+    albedo independently.
+    """
+    rng = np.random.default_rng(seed)
+    z = rng.standard_normal(4)
+    latents = {
+        "wall": z[0],
+        "ceil": 0.75 * z[0] + np.sqrt(1.0 - 0.75**2) * z[1],
+        "floor": 0.45 * z[0] + np.sqrt(1.0 - 0.45**2) * z[2],
+        "off": 0.65 * z[0] + np.sqrt(1.0 - 0.65**2) * z[3],
+    }
+    sigma = {"wall": 0.04, "ceil": 0.035, "floor": 0.06, "off": 0.04}
+    values = {key: float(np.clip(ALBEDO[key] + sigma[key] * latents[key], 0.02, 0.98))
+              for key in ALBEDO}
+    return values
+
+
 # ---------------------------------------------------------------- checks helpers
 def radius_px(camera, size, point, diameter):
     eye, target = np.asarray(camera[0], float), np.asarray(camera[1], float)
@@ -555,7 +577,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("renderer", type=Path, help="rt_dxr executable")
     parser.add_argument("--cpu", type=Path, default=None, help="optional rt_render for a cross-check")
-    parser.add_argument("--out", type=Path, default=ROOT / "out" / "emission_gallery")
+    parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--measurements", type=Path, help="also write the result JSON here")
     parser.add_argument("--size", type=int, nargs=2, default=(1920, 1440), metavar=("W", "H"))
     parser.add_argument("--closeup-size", type=int, nargs=2, default=(1024, 1024), metavar=("W", "H"))
@@ -569,17 +591,30 @@ def main():
     parser.add_argument("--fog-size", type=int, nargs=2, default=(1280, 960), metavar=("W", "H"))
     parser.add_argument("--fog-accumulate", type=int, default=8,
                         help="seeds averaged in each fog image")
+    parser.add_argument("--installation-seed", type=int,
+                        help="make a reproducible correlated room-reflectance variant")
     args = parser.parse_args()
+    if args.installation_seed is not None and args.installation_seed < 0:
+        parser.error("--installation-seed must be nonnegative")
     seeds = [args.seed + i for i in range(args.accumulate)]
 
     renderer = args.renderer.resolve()
-    out = args.out
+    out = args.out if args.out is not None else ROOT / "out" / "emission_gallery"
+    installation = None
+    if args.installation_seed is not None:
+        installation = sample_installation(args.installation_seed)
+        out = out / "installation_variants" / f"seed_{args.installation_seed}"
     scenes = out / "scenes"
     scenes.mkdir(parents=True, exist_ok=True)
     lights, extra = build_lights()
     report = {}
 
     print("### 1. ランプの寸法・形と発光モデル (led-research 06 の定数)")
+    if installation is not None:
+        print(f"installation seed={args.installation_seed}, correlated room reflectances="
+              f"wall={installation['wall']:.3f}, ceil={installation['ceil']:.3f}, "
+              f"floor={installation['floor']:.3f}, off={installation['off']:.3f}")
+        print("(exploratory scenario distribution; not measured product/room statistics)")
     print()
     print("| ランプ | 発光面 | 面積 A [m²] | 面輝度 L [cd/m²] | Φ = π A L [lm] | 定格 [lm] | 差 | 画面上の幅 [px] |")
     print("|---|---|---|---|---|---|---|---|")
@@ -645,7 +680,7 @@ def main():
         return float(w @ r / w.sum())
 
     rho_old = rho_mean(dict(wall=0.70, ceil=0.75, floor=0.35))
-    rho_new = rho_mean(ALBEDO)
+    rho_new = rho_mean(installation or ALBEDO)
     print()
     print("| 項目 | 値 |")
     print("|---|---|")
@@ -710,12 +745,12 @@ def main():
     gal_imgs = {}
     for key in gallery_keys:
         scene = scenes / f"gallery_{key}.rt"
-        write_scene(scene, args.size, key, lights)
+        write_scene(scene, args.size, key, lights, albedo=installation)
         gal_imgs[key] = do_render(f"gallery_{key}", scene, args.size, CAMERA, key)
     open_imgs = {}
     for key, cam in CLOSEUPS.items():
         scene = scenes / f"closeup_{key}.rt"
-        write_scene(scene, args.closeup_size, key, lights, camera=cam)
+        write_scene(scene, args.closeup_size, key, lights, camera=cam, albedo=installation)
         open_imgs[key] = do_render(f"closeup_{key}", scene, args.closeup_size, cam, key)
 
     # atmosphere study: the same rooms with the homogeneous haze
@@ -731,11 +766,12 @@ def main():
     fog_imgs = {}
     for key in ("mercury", "sodium"):
         scene = scenes / f"gallery_{key}_fog.rt"
-        write_scene(scene, args.fog_size, key, lights, fog=FOG)
+        write_scene(scene, args.fog_size, key, lights, fog=FOG, albedo=installation)
         fog_imgs[key] = do_render(f"gallery_{key}_fog", scene, args.fog_size, CAMERA, key,
                                   seed_list=fog_seeds, extra=fog_extra, sobol=False)
     scene = scenes / "closeup_mercury_fog.rt"
-    write_scene(scene, args.closeup_size, "mercury", lights, camera=CLOSEUPS["mercury"], fog=FOG)
+    write_scene(scene, args.closeup_size, "mercury", lights, camera=CLOSEUPS["mercury"],
+                fog=FOG, albedo=installation)
     fog_imgs["mercury_closeup"] = do_render("closeup_mercury_fog", scene, args.closeup_size,
                                             CLOSEUPS["mercury"], "mercury", seed_list=fog_seeds,
                                             extra=fog_extra, sobol=False)
@@ -822,7 +858,7 @@ def main():
         print("|---|---|---|")
         for key in ("incandescent", "neon"):
             scene = scenes / f"gallery_{key}_small.rt"
-            write_scene(scene, (64, 64), key, lights)
+            write_scene(scene, (64, 64), key, lights, albedo=installation)
             cpu_img, _, _, _ = eg.render(args.cpu, scene, out / f"gallery_{key}_small_cpu.pfm",
                                          args.spp, args.seed, args.depth)
             gpu_img, _, _, _ = eg.render(renderer, scene, out / f"gallery_{key}_small_gpu.pfm",
@@ -875,7 +911,7 @@ def main():
                        width_px=float(widths[k]))
                for k, v in lights.items()},
         tungsten_extra={k: float(v) for k, v in extra.items()},
-        diffusion=dict(albedo=ALBEDO, canopy=dict(CANOPY), depth=args.depth,
+        diffusion=dict(albedo=installation or ALBEDO, canopy=dict(CANOPY), depth=args.depth,
                        emit_area={d["key"]: float(emit_area(d)) for d in DISCHARGE},
                        arc_area={d["key"]: float(np.pi * d["arc"][0] * d["arc"][1]) for d in DISCHARGE},
                        luminance={d["key"]: float(lights[d["key"]]["luminance"]) for d in DISCHARGE},
@@ -884,7 +920,16 @@ def main():
                  box=[list(FOG_BOX[0]), list(FOG_BOX[1])],
                  visibility_m=3.912 / st, tau=st * fog_dist, distance_m=fog_dist,
                  seeds=fog_seeds),
-        renders=renders, checks=checks, emitter_pixels=emitted)
+        renders=renders, checks=checks, emitter_pixels=emitted,
+        installation_variation=(None if installation is None else {
+            "seed": args.installation_seed,
+            "albedo": installation,
+            "distribution": "correlated Gaussian scenario, clipped to [0.02, 0.98]",
+            "sigma": {"wall": 0.04, "ceil": 0.035, "floor": 0.06, "off": 0.04},
+            "correlation_with_shared_paint": {"wall": 1.0, "ceil": 0.75,
+                                              "floor": 0.45, "off": 0.65},
+            "empirical": False,
+        }))
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     if args.measurements:
         args.measurements.parent.mkdir(parents=True, exist_ok=True)
