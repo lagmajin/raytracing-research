@@ -268,14 +268,22 @@ struct Rng {
     double uniform() { return (double(next())+0.5)/4294967296.0; }
 };
 struct ShadowHistory {
-    struct Entry { Ray ray; unsigned frame=0; bool visible=false; };
+    struct Entry { Ray ray; unsigned frame=0; bool visible=false; bool needsRecast=false; };
     Entry* path=nullptr; // levels entries, initially empty, one writer per path
     int levels=0;
     unsigned frame=1;
     Box changed;
     bool audit=false;
-    uint64_t reused=0, wrong=0;
+    uint64_t reused=0, wrong=0, scanChecks=0;
+    // Optional reverse index: coarse 16^3 grid over scene bounds -> slot indices.
+    std::vector<uint32_t> cellOffsets; // (nCells+1)
+    std::vector<uint32_t> cellItems;   // slot indices
+    Box indexBounds;
+    int indexDim=16;
     bool lookup(const Ray& ray, const Entry& old) const;
+    void buildIndex(const Entry* slots,size_t count,const Box& bounds);
+    void invalidateByIndex(const Box& changedBox,Entry* slots,size_t count);
+    void invalidateByScan(Entry* slots,size_t count);
 };
 struct DirectionProbe {
     int bin=-1;

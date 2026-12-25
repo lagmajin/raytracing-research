@@ -1344,21 +1344,138 @@ double guideSurvivalProbability(double importance,double target) {
     constexpr double range=4294967296.0;
     return std::ceil(q*range)/range;
 }
+static bool shadowSegmentHitsBox(const Ray& r,const Box& b) {
+    if(!std::isfinite(b.lo.x) || !std::isfinite(b.lo.y) || !std::isfinite(b.lo.z) ||
+       !std::isfinite(b.hi.x) || !std::isfinite(b.hi.y) || !std::isfinite(b.hi.z) ||
+       b.lo.x>b.hi.x || b.lo.y>b.hi.y || b.lo.z>b.hi.z) return true;
+    if(!std::isfinite(r.lo) || !std::isfinite(r.hi) || r.hi<r.lo) return true;
+    for(int i=0;i<3;++i) {
+        if(!std::isfinite(r.o[i]) || !std::isfinite(r.d[i])) return true;
+        // Enclose the entire segment with outward-rounded endpoints.
+        double a=std::fma(r.d[i],r.lo,r.o[i]), bnd=std::fma(r.d[i],r.hi,r.o[i]);
+        if(!std::isfinite(a) || !std::isfinite(bnd)) return true;
+        bool separate=std::nextafter(std::max(a,bnd),INFINITY)<b.lo[i] ||
+                      std::nextafter(std::min(a,bnd),-INFINITY)>b.hi[i];
+        if(separate) return false;
+    }
+    return true;
+}
+
+static Box shadowSegmentBounds(const Ray& r) {
+    Box b;
+    if(!std::isfinite(r.lo) || !std::isfinite(r.hi) || r.hi<r.lo) return b;
+    for(int i=0;i<3;++i) {
+        if(!std::isfinite(r.o[i]) || !std::isfinite(r.d[i])) return Box{};
+        double a=std::fma(r.d[i],r.lo,r.o[i]), bnd=std::fma(r.d[i],r.hi,r.o[i]);
+        if(!std::isfinite(a) || !std::isfinite(bnd)) return Box{};
+        double lo=std::nextafter(std::min(a,bnd),-INFINITY);
+        double hi=std::nextafter(std::max(a,bnd),INFINITY);
+        if(i==0) { b.lo.x=lo; b.hi.x=hi; }
+        else if(i==1) { b.lo.y=lo; b.hi.y=hi; }
+        else { b.lo.z=lo; b.hi.z=hi; }
+    }
+    return b;
+}
+
+static inline int shadowCellIndex(int dim,int axis,double v,double lo,double hi) {
+    double t=(v-lo)/(hi-lo);
+    if(!(t>0)) t=0;
+    if(t>=1) t=std::nextafter(1.0,0.0);
+    int idx=int(t*dim);
+    if(idx<0) idx=0;
+    if(idx>=dim) idx=dim-1;
+    if(axis<0) return 0;
+    return idx;
+}
+
 bool ShadowHistory::lookup(const Ray& r,const Entry& old) const {
     if(frame<2 || old.frame!=frame-1 || r.lo!=old.ray.lo || r.hi!=old.ray.hi ||
        !std::isfinite(r.lo) || !std::isfinite(r.hi) || r.hi<r.lo) return false;
-    bool separate=false;
-    for(int i=0;i<3;++i) {
-        if(r.o[i]!=old.ray.o[i] || r.d[i]!=old.ray.d[i] ||
-           !std::isfinite(changed.lo[i]) || !std::isfinite(changed.hi[i]) ||
-           changed.lo[i]>changed.hi[i]) return false;
-        // Enclose the entire segment with outward-rounded endpoints.
-        double a=std::fma(r.d[i],r.lo,r.o[i]), b=std::fma(r.d[i],r.hi,r.o[i]);
-        if(!std::isfinite(a) || !std::isfinite(b)) return false;
-        separate |= std::nextafter(std::max(a,b),INFINITY)<changed.lo[i] ||
-                    std::nextafter(std::min(a,b),-INFINITY)>changed.hi[i];
+    for(int i=0;i<3;++i)
+        if(r.o[i]!=old.ray.o[i] || r.d[i]!=old.ray.d[i]) return false;
+    if(old.needsRecast) return false;
+    return !shadowSegmentHitsBox(r,changed);
+}
+
+void ShadowHistory::buildIndex(const Entry* slots,size_t count,const Box& bounds) {
+    indexBounds=bounds;
+    const int dim=indexDim;
+    const size_t cells=size_t(dim)*dim*dim;
+    std::vector<uint32_t> counts(cells,0);
+    // First pass: count previous-frame entries.
+    size_t total=0;
+    for(size_t i=0;i<count;++i) {
+        const Entry& e=slots[i];
+        if(e.frame!=frame-1) continue;
+        Box sb=shadowSegmentBounds(e.ray);
+        int x0=shadowCellIndex(dim,0,sb.lo.x,bounds.lo.x,bounds.hi.x);
+        int x1=shadowCellIndex(dim,0,sb.hi.x,bounds.lo.x,bounds.hi.x);
+        int y0=shadowCellIndex(dim,1,sb.lo.y,bounds.lo.y,bounds.hi.y);
+        int y1=shadowCellIndex(dim,1,sb.hi.y,bounds.lo.y,bounds.hi.y);
+        int z0=shadowCellIndex(dim,2,sb.lo.z,bounds.lo.z,bounds.hi.z);
+        int z1=shadowCellIndex(dim,2,sb.hi.z,bounds.lo.z,bounds.hi.z);
+        for(int z=z0;z<=z1;++z)
+            for(int y=y0;y<=y1;++y)
+                for(int x=x0;x<=x1;++x) {
+                    counts[(size_t(z)*dim+y)*dim+x]++;
+                    total++;
+                }
     }
-    return separate;
+    cellOffsets.assign(cells+1,0);
+    for(size_t c=0;c<cells;++c) { cellOffsets[c+1]=cellOffsets[c]+counts[c]; counts[c]=0; }
+    cellItems.assign(total,0);
+    // Second pass: fill.
+    for(size_t i=0;i<count;++i) {
+        const Entry& e=slots[i];
+        if(e.frame!=frame-1) continue;
+        Box sb=shadowSegmentBounds(e.ray);
+        int x0=shadowCellIndex(dim,0,sb.lo.x,bounds.lo.x,bounds.hi.x);
+        int x1=shadowCellIndex(dim,0,sb.hi.x,bounds.lo.x,bounds.hi.x);
+        int y0=shadowCellIndex(dim,1,sb.lo.y,bounds.lo.y,bounds.hi.y);
+        int y1=shadowCellIndex(dim,1,sb.hi.y,bounds.lo.y,bounds.hi.y);
+        int z0=shadowCellIndex(dim,2,sb.lo.z,bounds.lo.z,bounds.hi.z);
+        int z1=shadowCellIndex(dim,2,sb.hi.z,bounds.lo.z,bounds.hi.z);
+        for(int z=z0;z<=z1;++z)
+            for(int y=y0;y<=y1;++y)
+                for(int x=x0;x<=x1;++x) {
+                    size_t c=(size_t(z)*dim+y)*dim+x;
+                    cellItems[cellOffsets[c]+counts[c]++]=uint32_t(i);
+                }
+    }
+}
+
+void ShadowHistory::invalidateByIndex(const Box& changedBox,Entry* slots,size_t count) {
+    if(cellOffsets.empty()) { invalidateByScan(slots,count); return; }
+    const int dim=indexDim;
+    const Box& b=indexBounds;
+    int x0=shadowCellIndex(dim,0,changedBox.lo.x,b.lo.x,b.hi.x);
+    int x1=shadowCellIndex(dim,0,changedBox.hi.x,b.lo.x,b.hi.x);
+    int y0=shadowCellIndex(dim,1,changedBox.lo.y,b.lo.y,b.hi.y);
+    int y1=shadowCellIndex(dim,1,changedBox.hi.y,b.lo.y,b.hi.y);
+    int z0=shadowCellIndex(dim,2,changedBox.lo.z,b.lo.z,b.hi.z);
+    int z1=shadowCellIndex(dim,2,changedBox.hi.z,b.lo.z,b.hi.z);
+    for(int z=z0;z<=z1;++z)
+        for(int y=y0;y<=y1;++y)
+            for(int x=x0;x<=x1;++x) {
+                size_t c=(size_t(z)*dim+y)*dim+x;
+                for(uint32_t p=cellOffsets[c];p<cellOffsets[c+1];++p) {
+                    uint32_t idx=cellItems[p];
+                    if(idx>=count) continue;
+                    Entry& e=slots[idx];
+                    if(e.frame!=frame-1 || e.needsRecast) continue;
+                    ++scanChecks;
+                    if(shadowSegmentHitsBox(e.ray,changedBox)) e.needsRecast=true;
+                }
+            }
+}
+
+void ShadowHistory::invalidateByScan(Entry* slots,size_t count) {
+    for(size_t i=0;i<count;++i) {
+        Entry& e=slots[i];
+        if(e.frame!=frame-1 || e.needsRecast) continue;
+        ++scanChecks;
+        if(shadowSegmentHitsBox(e.ray,changed)) e.needsRecast=true;
+    }
 }
 
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission) {
