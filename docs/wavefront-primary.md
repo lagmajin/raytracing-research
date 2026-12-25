@@ -81,3 +81,20 @@ RTX 4070 Ti / driver 621.47、Release、512²、1 sample、max depth 3、Cornell
 | specular | 0.09114 | 0.14746 | 0.14746 | 1.000 | 232293 | 162838 |
 
 9組のinline / direct-wavefront比中央値は0.623。queue2 countからGPU上で `ceil(count/64)` groupを組み立てる `--wavefront-transport-2bounce-indirect` も加えた。これはcount→dispatch argsの1-group compute dispatch、UAV barrier、args bufferの状態遷移2回、ExecuteIndirectを追加し、queue consumerの余剰groupを省く。direct/indirect時間比の中央値は1.000で、indirectが短い組は4/9、directが短い組は2/9、残り3組は中央値同値だった。出力は全9組で直接dispatchと全成分一致（最大差0）。queue2が37.2%まで減るmany_lightsでも改善はなく、現状の小さなconsumerでは余剰laneを省く利益が引数生成と同期費用を回収しなかった。depth 3の全経路はこの測定で約1.61倍の時間で、間接dispatchも含めinlineを上回らない。より長い経路、複雑な材質、実atomic数の計測は未検証であり、path tracer全体へ外挿しない。[9組のresident標本と比較コード](measurements/wavefront-transport-2bounce.json) / [再現スクリプト](../tools/bench_wavefront_transport_2bounce.py)
+
+## dispatch ごとの GPU timestamp 分解（256² / 512²）
+
+上の 512² resident 中央値は render 範囲全体の timestamp だった。`rt_dxr` の wavefront モードでは各 stage dispatch の前後にも timestamp query を置き、`wavefront_stage_names` / `wavefront_stage_dispatch_ms`（median）/ `wavefront_stage_dispatch_samples_ms` を JSON に出す（通常 inline 経路と画素出力は不変）。
+
+RTX 4070 Ti / driver 621.47、Release、1 spp、depth はモード既定（primary/compact=1, bounce/transport=2, 2bounce=3）、cornell/many_lights/specular を 256²/512² にした一時 scene、各 31 resident GPU timestamp 標本（AS/PSO/readback 除外）。[全 42 ケースの JSON](measurements/wavefront-stage-probe-256-512.json)
+
+| res | scene | primary ms (gen+intersect) | compact ms (gen+intersect+shade) | transport ms (gen+intersect+shade) | 2bounce ms (+secondary) | queue/cap | q2/cap |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 256 | cornell | 0.0246 (0.009+0.012) | 0.0266 (0.007+0.012+0.003) | 0.0399 (0.007+0.014+0.014) | 0.0573 (...+0.011) | 98.4% | 74.3% |
+| 256 | many_lights | 0.0246 (0.009+0.011) | 0.0256 (0.007+0.011+0.003) | 0.0348 (0.007+0.011+0.011) | 0.0440 (...+0.009) | 78.0% | 37.5% |
+| 256 | specular | 0.0256 (0.009+0.012) | 0.0266 (0.007+0.013+0.003) | 0.0399 (0.007+0.014+0.014) | 0.0543 (...+0.011) | 88.7% | 62.1% |
+| 512 | cornell | 0.0819 (0.042+0.037) | 0.0676 (0.019+0.038+0.006) | 0.1137 (0.020+0.048+0.042) | 0.1587 (...+0.038) | 98.4% | 74.6% |
+| 512 | many_lights | 0.0809 (0.042+0.035) | 0.0645 (0.019+0.036+0.006) | 0.0911 (0.019+0.035+0.034) | 0.1147 (...+0.019) | 77.7% | 37.2% |
+| 512 | specular | 0.0850 (0.042+0.039) | 0.0696 (0.020+0.039+0.006) | 0.1126 (0.019+0.048+0.041) | 0.1515 (...+0.032) | 88.6% | 62.3% |
+
+この probe では intersect が最大寄与で、shade dispatch 自体は小さいが queue 書込・barrier・固定 launch の追加で全体は増える。many_lights で queue が 77.7% / q2 が 37.2% まで減っても grouped atomic / indirect dispatch は回収できなかった（direct/indirect は同等〜微悪）。512² primary の gen+intersect 合計が render 全体より小さいのは、render 全体に UAV barrier 等の stage 外コストも含むため。1 spp・depth 1–3 の wavefront 実験経路に限定した GPU 実測で、通常 32 spp/depth 6 の主経路や画質改善へは一般化しない。Nsight 2025.6.3 の `--trace=dx12-annotations` capture は `.nsys-rep/sqlite` を生成したが `dx12_gpu_marker_sum` / `dx12_pix_sum` が DX12 debug marker 不在で SKIPPED となり（RTX 4070 Ti / driver 621.47 / Win11、PIX runtime は build cache 済み）、PIX range の裏取りは未確定。

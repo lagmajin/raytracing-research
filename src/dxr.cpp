@@ -1304,6 +1304,14 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12QueryHeap> query;
         check(d.device->CreateQueryHeap(&qh,IID_PPV_ARGS(&query)),"CreateQueryHeap");
         auto ticks=d.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        const UINT wfStageCount=wavefrontTransportTwoBounce ? 4u : (wavefrontCompact || wavefrontBounce || wavefrontTransport) ? 3u : wavefrontPrimary ? 2u : 0u;
+        ComPtr<ID3D12QueryHeap> wfQuery;
+        ComPtr<ID3D12Resource> wfTicks;
+        if(wfStageCount) {
+            D3D12_QUERY_HEAP_DESC wq{}; wq.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; wq.Count=wfStageCount*2;
+            check(d.device->CreateQueryHeap(&wq,IID_PPV_ARGS(&wfQuery)),"Wavefront timestamp heap");
+            wfTicks=d.buffer(UINT64(wfStageCount)*16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        }
         ComPtr<ID3D12QueryHeap> spatialQuery;
         ComPtr<ID3D12Resource> spatialTicks;
         if(spatialRis) {
@@ -1419,7 +1427,7 @@ int main(int argc,char** argv) {
         // Time a batch for tiny test scenes. Frame zero always overwrites history.
         unsigned repeats=temporal && scene.width==64 && scene.height==64 && depth==8 ? 32 : 1;
         bool wavefrontDispatchArgsInIndirectState=false;
-        auto dispatchRender=[&](const Params& cmd) {
+        auto dispatchRender=[&](const Params& cmd, bool recordWf=false) {
             if(temporalRis && !invalidateTemporalHistory) {
                 Params previous=cmd;
                 for(unsigned i=0;i<3;++i) previous.eye[i]+=cmd.right[i]*risCameraShift;
@@ -1443,19 +1451,42 @@ int main(int argc,char** argv) {
             }
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
             if(wavefrontPrimary) {
+                const bool wfTiming=recordWf && wfQuery;
+#ifdef RT_PIX_EVENTS
+                PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"wf generate");
+#endif
                 d.list->SetPipelineState(pipeline.Get());
                 d.list->SetComputeRootUnorderedAccessView(9,wavefrontRays->GetGPUVirtualAddress());
                 if(wavefrontCompact || wavefrontBounce || wavefrontTransport) d.list->SetComputeRootUnorderedAccessView(10,wavefrontQueue->GetGPUVirtualAddress());
+                if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
                 d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
                 d.uavBarrier();
+#ifdef RT_PIX_EVENTS
+                PIXEndEvent(d.list.Get());
+                PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"wf intersect");
+#endif
                 d.list->SetPipelineState(wavefrontTracePipeline.Get());
+                if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
                 d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,3);
+#ifdef RT_PIX_EVENTS
+                PIXEndEvent(d.list.Get());
+#endif
                 if(wavefrontCompact || wavefrontBounce || wavefrontTransport) {
                     d.uavBarrier();
+#ifdef RT_PIX_EVENTS
+                    PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"wf shade");
+#endif
                     d.list->SetPipelineState(wavefrontShadePipeline.Get());
                     d.list->SetComputeRootUnorderedAccessView(10,wavefrontQueue->GetGPUVirtualAddress());
+                    if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,4);
                     d.list->Dispatch(UINT((uint64_t(scene.width)*scene.height+63)/64),1,1);
+                    if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,5);
                     d.uavBarrier(counter.Get());
+#ifdef RT_PIX_EVENTS
+                    PIXEndEvent(d.list.Get());
+#endif
                     if(wavefrontTransportTwoBounce) {
                         d.uavBarrier(wavefrontQueue.Get());
                         d.uavBarrier(output.Get());
@@ -1482,12 +1513,19 @@ int main(int argc,char** argv) {
                             d.list->ResourceBarrier(1,&argsBarrier);
                             d.list->SetPipelineState(wavefrontSecondShadePipeline.Get());
                             d.list->SetComputeRootUnorderedAccessView(10,wavefrontQueue->GetGPUVirtualAddress());
+                            if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,6);
                             d.list->ExecuteIndirect(wavefrontDispatchSignature.Get(),1,wavefrontDispatchArgs.Get(),0,nullptr,0);
+                            if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,7);
                             wavefrontDispatchArgsInIndirectState=true;
-                        } else d.list->Dispatch(UINT((uint64_t(scene.width)*scene.height+63)/64),1,1);
+                        } else {
+                            if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,6);
+                            d.list->Dispatch(UINT((uint64_t(scene.width)*scene.height+63)/64),1,1);
+                            if(wfTiming) d.list->EndQuery(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,7);
+                        }
                         d.uavBarrier(counter.Get());
                     }
                 }
+                if(wfTiming) d.list->ResolveQueryData(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,wfStageCount*2,wfTicks.Get(),0);
             } else if(raygen) d.list->DispatchRays(&rays);
             else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
             if(spatialRis) dispatchSpatial();
@@ -1549,7 +1587,8 @@ int main(int argc,char** argv) {
             features.exceptions(std::ios::failbit|std::ios::badbit);
             features.open(file.string()+".features",std::ios::binary);
         }
-        std::ostringstream samples,baseline,stages,spatialTimes;
+        std::ostringstream samples,baseline,stages,spatialTimes,wfStageSeries;
+        std::vector<std::vector<double>> wfStageMs(wfStageCount);
         tickRange.End=24;
         for(int iteration=-3;measures && iteration<measures;++iteration) {
           const bool paired=pairedResident || baselineMask || formula || probeBase;
@@ -1594,7 +1633,7 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Ray tracing dispatch");
 #endif
-            dispatchRender(dispatch);
+            dispatchRender(dispatch, wfStageCount && iteration>=0 && !compare);
 #ifdef RT_PIX_EVENTS
             PIXEndEvent(d.list.Get());
 #endif
@@ -1628,6 +1667,19 @@ int main(int argc,char** argv) {
             double elapsed=1000.*double(ts[1]-ts[0])/double(frequency);
             double copyMs=1000.*double(ts[2]-ts[1])/double(frequency);
             ticks->Unmap(0,nullptr);
+            if(wfStageCount && iteration>=0 && !compare) {
+                D3D12_RANGE range{0,SIZE_T(wfStageCount)*16}; void* data=nullptr;
+                check(wfTicks->Map(0,&range,&data),"Map wavefront timestamps");
+                const auto* wt=static_cast<const uint64_t*>(data);
+                wfStageSeries<<(wfStageSeries.tellp()>0?",":"")<<"[";
+                for(UINT i=0;i<wfStageCount;++i) {
+                    double ms=1000.*double(wt[2*i+1]-wt[2*i])/double(frequency);
+                    wfStageMs[i].push_back(ms);
+                    wfStageSeries<<(i?",":"")<<ms;
+                }
+                wfStageSeries<<"]";
+                wfTicks->Unmap(0,nullptr);
+            }
             if(spatialRis && iteration>=0) {
                 D3D12_RANGE range{0,16}; void* data=nullptr;
                 check(spatialTicks->Map(0,&range,&data),"Map spatial timestamps");
@@ -1722,6 +1774,15 @@ int main(int argc,char** argv) {
              <<", \"wavefront_primary\": "<<(wavefrontPrimary?"true":"false")<<", \"wavefront_ray_bytes\": "<<(wavefrontPrimary?wavefrontRayBytes:0)
              <<", \"wavefront_generate_shader_bytes\": "<<(wavefrontPrimary?shader.size():0)<<", \"wavefront_intersect_shader_bytes\": "<<wavefrontTraceShaderBytes
              <<", \"wavefront_bounce\": "<<(wavefrontBounce?"true":"false")<<", \"wavefront_transport\": "<<(wavefrontTransport?"true":"false")<<", \"wavefront_transport_grouped\": "<<(wavefrontTransportGrouped?"true":"false")<<", \"wavefront_transport_2bounce\": "<<(wavefrontTransportTwoBounce?"true":"false")<<", \"wavefront_stages\": "<<(wavefrontTransportTwoBounce?4:(wavefrontCompact || wavefrontBounce || wavefrontTransport)?3:wavefrontPrimary?2:0)<<", \"wavefront_queue_capacity_rays\": "<<(wavefrontPrimary?uint64_t(scene.width)*scene.height:0)<<", \"wavefront_queue_record_bytes\": "<<wavefrontQueueRecordBytes<<", \"wavefront_queue_compacted\": "<<((wavefrontCompact || wavefrontBounce || wavefrontTransport)?"true":"false")<<", \"wavefront_queue_bytes\": "<<wavefrontQueueBytes<<", \"wavefront_queue_count\": "<<((wavefrontCompact || wavefrontBounce || wavefrontTransport)?counts[0]:0)<<", \"wavefront_queue_count_secondary\": "<<(wavefrontTransportTwoBounce?counts[1]:0)
+             <<", \"wavefront_stage_names\": ["<<(wavefrontTransportTwoBounce?"\"generate\",\"intersect\",\"shade\",\"secondary\"":(wavefrontCompact||wavefrontBounce||wavefrontTransport)?"\"generate\",\"intersect\",\"shade\"":wavefrontPrimary?"\"generate\",\"intersect\"":"")<<"]"
+             <<", \"wavefront_stage_dispatch_ms\": [";
+        for(UINT i=0;i<wfStageCount;++i) {
+            std::vector<double> v=wfStageMs[i];
+            std::sort(v.begin(),v.end());
+            double med=v.empty()?0.0:(v.size()%2?v[v.size()/2]:(v[v.size()/2-1]+v[v.size()/2])*0.5);
+            stats<<(i?",":"")<<med;
+        }
+        stats<<"], \"wavefront_stage_dispatch_samples_ms\": ["<<wfStageSeries.str()<<"]"
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
