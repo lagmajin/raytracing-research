@@ -15,6 +15,26 @@ and emit their physical radiance (cd/m^2):
   pump + phosphor model of emission_gpu.py).
 - neon: 15 mm glass tube, 1.2 m long, on a dark backing board; 1,000 cd/m^2 of
   the gamut-mapped Ne I line colour (emission_gpu.py / led-research 05).
+- discharge lamps (led-research 08, 09, 12, 13): arc tubes hung from the ceiling,
+  each emitting its physical model colour at L = Phi_rated / (pi A):
+    mercury 400 W: clear quartz, Hg visible lines 404.7/435.8/546.1/578.0 nm
+      (JOSA 56, 1693 Table I; led-research 08), arc tube D 16 mm x 60 mm, 22,000 lm.
+    sodium 250 W (HPS): 589.3 nm band sigma 4.0 nm with self-reversal depth d 0.6
+      (led-research 09), arc tube D 10 mm x 40 mm, 28,000 lm.
+    metal halide 400 W: Hg lines + In 451.1 / Tl 535.0 / Na 589.0, 589.6 nm,
+      In:Tl:Na = 0.17:0.17:0.65, a = 3.85 (led-research 12), arc tube D 12 mm x 50 mm,
+      36,000 lm.
+    xenon 300 W: 6200 K blackbody + Xe visible lines 462.4/467.1 nm, f_vis = 0
+      (led-research 13), arc tube D 8 mm x 30 mm (horizontal), 6,000 lm.
+
+Diffusion (docs/emission-diffusion.md): the mercury and HPS lamps have an opaque
+coated/frosted outer bulb, so their light leaves the envelope and not the arc
+tube.  The emitter is moved to the envelope with the same flux and
+L = Phi / (pi A_env).  Metal halide and xenon are short-arc types with clear
+quartz envelopes, so their emitter stays the arc tube.  Each discharge lamp
+gets a white diffuse canopy (rho = 0.80), the room uses typical paint albedos,
+the path depth is 8, and --fog renders the same rooms with a homogeneous
+absorbing-scattering medium (HG phase).
 
 All emitters are convex Lambertian surfaces, so the emitted flux is
 Phi = pi A L (led-research 06).  The lamp not being lit is shown as an unlit
@@ -102,6 +122,140 @@ A_T8 = np.pi * T8_D * T8_LG
 A_LED = LED_S**2
 A_NEON = np.pi * NEON_D * NEON_L
 
+# ---------------------------------------------------------------- discharge lamps (led-research 08, 09, 12, 13)
+HG_VIS = [(404.7, 1.00), (435.8, 1.23), (546.1, 1.70), (578.0, 1.05)]  # JOSA 56, 1693 Table I
+SOD_SIGMA, SOD_D = 4.0, 0.6
+
+
+def xyz_lines(lines):
+    wl = np.array([l[0] for l in lines], dtype=float)
+    w = np.array([l[1] for l in lines], dtype=float)
+    x, y, z = el.cmf(wl)
+    return np.array([(w * x).sum(), (w * y).sum(), (w * z).sum()])
+
+
+def xyz_hps(sigma=SOD_SIGMA, d=SOD_D, step=0.05):
+    lam = np.arange(360.0, 831.0, step)
+    gg = np.exp(-0.5 * ((lam - 589.3) / sigma) ** 2)
+    spd = gg * (1.0 - d * np.exp(-0.5 * ((lam - 589.3) / (0.25 * sigma)) ** 2))
+    x, y, z = el.cmf(lam)
+    return np.array([np.trapezoid(spd * x, lam), np.trapezoid(spd * y, lam),
+                     np.trapezoid(spd * z, lam)])
+
+
+def xyz_mh(f_in=0.17, f_tl=0.17, f_na=0.65, a=3.85):
+    add = [(451.1, f_in), (535.0, f_tl), (589.0, f_na * 2.0 / 3.0), (589.6, f_na / 3.0)]
+    return xyz_lines(HG_VIS) + a * xyz_lines(add)
+
+
+# Diffusion of the discharge lamps (docs/emission-diffusion.md):
+#   mercury  phosphor-coated outer bulb, an opaque diffuser: the light leaves the
+#            envelope, not the 16 mm arc tube.  Same flux, L = Phi / (pi A_env).
+#   sodium   frosted (diffusing) outer bulb, treated the same way.
+#   metal halide, xenon: short-arc types with clear quartz envelopes, so the
+#            emitter stays the arc tube (a clear shell would only add refraction).
+# Envelope: closed cylinder D x L [m], area = pi D L + 2 pi (D/2)^2.
+DISCHARGE = [
+    dict(key="mercury", name="水銀灯 400 W (蛍光体コート外管, Hg 4 線)", xyz=xyz_lines(HG_VIS),
+         form="外管 D 120 mm × 180 mm", arc=(0.016, 0.060), flux=22000.0,
+         centre=(-1.25, 2.34, -0.15), axis="y", envelope=(0.120, 0.180)),
+    dict(key="sodium", name="高圧ナトリウム灯 250 W (拡散外管, σ 4.0 nm, d 0.6)", xyz=xyz_hps(),
+         form="外管 D 90 mm × 170 mm", arc=(0.010, 0.040), flux=28000.0,
+         centre=(0.10, 2.34, -0.20), axis="y", envelope=(0.090, 0.170)),
+    dict(key="metalhalide", name="メタルハライド灯 400 W (透明石英, In-Tl-Na 3 線)", xyz=xyz_mh(),
+         form="アーク管 円柱 D 12 mm × 50 mm", arc=(0.012, 0.050), flux=36000.0,
+         centre=(1.50, 2.34, -0.25), axis="y", envelope=None),
+    dict(key="xenon", name="キセノン灯 300 W (透明石英, 6200 K 連続成分)",
+         xyz=el.xyz_of(el.planck_nm(el.LAM, 6200.0)),
+         form="アーク管 円柱 D 8 mm × 30 mm (横)", arc=(0.008, 0.030), flux=6000.0,
+         centre=(1.80, 2.36, -1.85), axis="x", envelope=None),
+]
+DISCHARGE_KEYS = [d["key"] for d in DISCHARGE]
+
+
+def emit_dim(d):
+    """(diameter, length) [m] of the emitting surface."""
+    return d["envelope"] if d["envelope"] else d["arc"]
+
+
+def env_area(D, L):
+    """Emitting lateral band of the envelope [m^2].  The two ends are the dark cap
+    (only quads may emit); a real bulb also emits from them, so the band radiance is
+    higher than the true bulb radiance by (pi D L + pi D^2/2) / (pi D L)."""
+    return np.pi * D * L
+
+
+def emit_area(d):
+    return env_area(*emit_dim(d)) if d["envelope"] else np.pi * d["arc"][0] * d["arc"][1]
+
+
+DIA_BY_KEY = {"incandescent": FIL_D, "incandescent_dim": FIL_D, "fluorescent": T8_D,
+              "led": LED_S, "neon": NEON_D, **{d["key"]: emit_dim(d)[0] for d in DISCHARGE}}
+AREA_BY_KEY = {"incandescent": A_COIL, "incandescent_dim": A_COIL, "fluorescent": A_T8,
+               "led": A_LED, "neon": A_NEON, **{d["key"]: emit_area(d) for d in DISCHARGE}}
+
+# White diffuse canopy (luminaire reflector) above each discharge lamp [m from the
+# lamp centre], and the room reflectances (white paint 0.80, ceiling 0.85, grey floor).
+CANOPY = dict(rim_y=0.12, apex_y=0.26, rim_r=0.20, apex_r=0.03, rho=0.80, sides=24)
+ALBEDO = dict(wall=0.80, ceil=0.85, floor=0.55, off=0.70)
+
+# Homogeneous haze for the atmosphere study: sigma_a, sigma_s [1/m], HG g.
+# sigma_t = 0.042 /m gives the Koschmieder visibility 3.912 / sigma_t = 93 m;
+# single-scattering albedo omega = sigma_s / sigma_t = 0.952; g = 0.4.
+FOG = (0.002, 0.040, 0.4)
+FOG_BOX = ((-2.4, 0.0, -2.4), (2.4, 2.8, 4.2))
+
+
+def canopy_capture(d, n_surf=6000, n_dir=48, seed=20261224):
+    """Fraction of the lamp flux that hits the canopy (Monte Carlo, fixed seed).
+
+    The canopy is a cone of revolution with the apex above the rim, so a ray that
+    starts at radius r0 and height y0 and leaves with cylindrical direction
+    (radial a, tangential b, axial c) meets the cone where
+    (r0 + a t)^2 + (b t)^2 = (K - s c t)^2, with slope s = dr/dy > 0 and
+    K = r_apex + s (y_apex - y0).  Points are uniform in area on the emitting
+    surface, directions cosine weighted about the normal, so the mean of the hit
+    indicator is the fraction of the outgoing flux.
+    """
+    rng = np.random.default_rng(seed)
+    D, L = emit_dim(d)
+    r = 0.5 * D
+    phi = rng.uniform(0.0, 2.0 * np.pi, n_surf)
+    p = np.stack([r * np.cos(phi), rng.uniform(-0.5 * L, 0.5 * L, n_surf), r * np.sin(phi)], 1)
+    nv = np.stack([np.cos(phi), np.zeros(n_surf), np.sin(phi)], 1)
+    t1 = np.cross(nv, np.array([0.0, 0.0, 1.0]))
+    fixed = np.linalg.norm(t1, axis=1) < 1e-9
+    t1[fixed] = np.cross(nv[fixed], np.array([1.0, 0.0, 0.0]))
+    t1 /= np.linalg.norm(t1, axis=1, keepdims=True)
+    t2 = np.cross(nv, t1)
+    u1 = rng.uniform(0.0, 1.0, (len(p), n_dir))
+    u2 = rng.uniform(0.0, 1.0, (len(p), n_dir))
+    sn, cs = np.sqrt(u1), 2.0 * np.pi * u2
+    dirs = (sn * np.cos(cs))[..., None] * t1[:, None] + (sn * np.sin(cs))[..., None] * t2[:, None] \
+        + np.sqrt(1.0 - u1)[..., None] * nv[:, None]
+    x, y, z = p[:, 0:1], p[:, 1:2], p[:, 2:3]
+    h = np.hypot(x, z)
+    erx, erz = x / np.maximum(h, 1e-12), z / np.maximum(h, 1e-12)
+    a = dirs[..., 0] * erx + dirs[..., 2] * erz
+    b = -dirs[..., 0] * erz + dirs[..., 2] * erx
+    c = dirs[..., 1]
+    s = (CANOPY["rim_r"] - CANOPY["apex_r"]) / (CANOPY["apex_y"] - CANOPY["rim_y"])
+    K = CANOPY["apex_r"] + s * (CANOPY["apex_y"] - y)
+    A = a * a + b * b - s * s * c * c
+    B = 2.0 * h * a + 2.0 * K * s * c
+    C = h * h - K * K
+    disc = B * B - 4.0 * A * C
+    ok = disc > 0.0
+    sq = np.sqrt(np.where(ok, disc, 0.0))
+    den = np.where(np.abs(A) < 1e-12, 1.0, 2.0 * A)
+    r1 = (-B + sq) / den
+    r2 = (-B - sq) / den
+    t = np.minimum(np.where(r1 > 0.0, r1, np.inf), np.where(r2 > 0.0, r2, np.inf))
+    hit_y = y + t * c
+    hit = ok & np.isfinite(t) & (hit_y >= CANOPY["rim_y"]) & (hit_y <= CANOPY["apex_y"])
+    return float(hit.mean())
+
+
 
 def build_lights():
     base = eg.build_lights()
@@ -139,6 +293,18 @@ def build_lights():
                      rgb=base["neon"]["rgb"], xy=base["neon"]["xy_mapped"],
                      luminance=NEON_LV, flux=np.pi * A_NEON * NEON_LV, rated=None),
     }
+    for d in DISCHARGE:
+        key, xyz_unit, flux = d["key"], d["xyz"], d["flux"]
+        rgb_raw_unit = el.RGB_FROM_XYZ @ (xyz_unit / xyz_unit[1])
+        rgb_unit, t = eg.gamut_map(rgb_raw_unit)
+        area = emit_area(d)
+        L = flux / (np.pi * area)
+        lights[key] = dict(name=d["name"], form=d["form"], rgb=L * rgb_unit,
+                           xy=el.xy_of(el.XYZ_FROM_RGB @ rgb_unit),
+                           xy_raw=el.xy_of(xyz_unit), luminance=L,
+                           flux=np.pi * area * L, rated=flux, white_added=float(t),
+                           D=emit_dim(d)[0], EL=emit_dim(d)[1],
+                           arc_area=float(np.pi * d["arc"][0] * d["arc"][1]))
     extra = dict(Yw=Yw, Ywd=Ywd, L_coil=L_coil, L_coil_dim=L_coil_dim,
                  wire_area=np.pi * WIRE_D * WIRE_L,
                  wire_area_need=PHI_INC / (np.pi * Yw * GLASS_TAU),
@@ -167,6 +333,12 @@ CLOSEUPS = {
     "fluorescent": ((-0.20, 2.15, 0.10), (-1.30, 2.66, -1.30), (0.0, 1.0, 0.0), 42.0),
     "led": ((1.05, 1.75, 0.25), (1.10, 2.79, -0.90), (0.0, 1.0, 0.0), 45.0),
     "neon": ((0.45, 1.40, -0.95), (0.00, 1.35, -2.36), (0.0, 1.0, 0.0), 40.0),
+    "mercury": ((-0.55, 1.85, 0.60), (-1.25, 2.34, -0.15), (0.0, 1.0, 0.0), 40.0),
+    "sodium": ((0.80, 1.85, 0.50), (0.10, 2.34, -0.20), (0.0, 1.0, 0.0), 40.0),
+    # the clear-arc lamps have no big bulb, so look at the arc from its own height:
+    # from below, the 0.4 m canopy hides the thin tube.
+    "metalhalide": ((2.10, 2.29, 0.55), (1.50, 2.34, -0.25), (0.0, 1.0, 0.0), 32.0),
+    "xenon": ((1.45, 2.28, -1.05), (1.80, 2.36, -1.85), (0.0, 1.0, 0.0), 36.0),
 }
 EMITTERS = {  # key -> centre of the emitting surface (projected for the pixel check)
     "incandescent": (-0.45, 2.12, -0.50),
@@ -174,6 +346,7 @@ EMITTERS = {  # key -> centre of the emitting surface (projected for the pixel c
     "fluorescent": (-1.30, 2.66, -1.30),
     "led": (1.10, 2.790, -0.90),
     "neon": (0.00, 1.35, -2.355),
+    **{d["key"]: d["centre"] for d in DISCHARGE},
 }
 
 
@@ -205,6 +378,32 @@ def prism(p0, p1, radius, sides):
     return quads, tris
 
 
+def tube_ends(cx, cy, cz, length, axis):
+    if axis == "y":
+        return (cx, cy - 0.5 * length, cz), (cx, cy + 0.5 * length, cz)
+    return (cx - 0.5 * length, cy, cz), (cx + 0.5 * length, cy, cz)
+
+
+def cone_tris(cx, cz, y_rim, y_apex, rim_r=None, apex_r=None, sides=None):
+    """Cone shade: (p, u, v) triangles with the normal facing down into the room."""
+    rim_r = CANOPY["rim_r"] if rim_r is None else rim_r
+    apex_r = CANOPY["apex_r"] if apex_r is None else apex_r
+    sides = CANOPY["sides"] if sides is None else sides
+    ang = 2.0 * np.pi * np.arange(sides + 1) / sides
+    ring = lambda rad, yy: [np.array([cx + rad * np.cos(t), yy, cz + rad * np.sin(t)]) for t in ang]
+    rim, apex = ring(rim_r, y_rim), ring(apex_r, y_apex)
+    tris = []
+    for k in range(sides):
+        for p, q, r in ((rim[k], rim[k + 1], apex[k + 1]), (rim[k], apex[k + 1], apex[k])):
+            n = np.cross(q - p, r - p)
+            tris.append((p, q, r) if n[1] < 0.0 else (p, r, q))
+    centre = np.array([cx, y_apex, cz])
+    for k in range(sides):
+        n = np.cross(apex[k + 1] - centre, apex[k] - centre)
+        tris.append((centre, apex[k + 1], apex[k]) if n[1] < 0.0 else (centre, apex[k], apex[k + 1]))
+    return tris
+
+
 def box_quads(x0, x1, y0, y1, z0, z1):
     return [
         ((x0, y0, z0), (x1 - x0, 0, 0), (0, 0, z1 - z0)),
@@ -220,7 +419,11 @@ def fmtv(*v):
     return " ".join(f"{float(x):.9g}" for x in v)
 
 
-def write_scene(path, size, active, lights, camera=CAMERA):
+def rgb3(r):
+    return f"{r:.2f} {r:.2f} {r:.2f}"
+
+
+def write_scene(path, size, active, lights, camera=CAMERA, fog=None):
     w, h = size
     X, Y, Z = ROOM
     ey, tgt, up, fov = camera
@@ -232,13 +435,13 @@ def write_scene(path, size, active, lights, camera=CAMERA):
     lines = [
         f"size {w} {h}",
         "camera " + fmtv(*ey) + "  " + fmtv(*tgt) + "  " + fmtv(*up) + f"  {fov:g}",
-        "material wall diffuse 0.70 0.70 0.70",
-        "material ceil diffuse 0.75 0.75 0.75",
-        "material floor diffuse 0.35 0.35 0.35",
+        "material wall diffuse " + rgb3(ALBEDO["wall"]),
+        "material ceil diffuse " + rgb3(ALBEDO["ceil"]),
+        "material floor diffuse " + rgb3(ALBEDO["floor"]),
         "material dark diffuse 0.02 0.02 0.02",
         "material cord diffuse 0.04 0.04 0.04",
         "material reflector diffuse 0.80 0.80 0.80",
-        "material off diffuse 0.62 0.62 0.62",
+        "material off diffuse " + rgb3(ALBEDO["off"]),
         "material table diffuse 0.35 0.35 0.35",
         "material ball diffuse 0.80 0.80 0.80",
         "material cube diffuse 0.50 0.50 0.50",
@@ -302,6 +505,33 @@ def write_scene(path, size, active, lights, camera=CAMERA):
     add_prism((FIX["neon_x0"] - 0.03, ny, nz), (FIX["neon_x0"], ny, nz), NEON_D / 2 + 0.002, 24, "dark")
     add_prism((FIX["neon_x1"], ny, nz), (FIX["neon_x1"] + 0.03, ny, nz), NEON_D / 2 + 0.002, 24, "dark")
 
+    # 5. discharge lamps: coated envelope (diffuser) or clear arc, canopy, cord
+    for d in DISCHARGE:
+        mat = lamp_mat if active == d["key"] else "off"
+        cx, cy, cz = d["centre"]
+        if d["envelope"] is not None:
+            # opaque coated/frosted envelope: the lateral band is the light source,
+            # the two ends are the dark cap (only quads may emit).
+            p0, p1 = tube_ends(cx, cy, cz, d["envelope"][1], d["axis"])
+            add_prism(p0, p1, d["envelope"][0] / 2.0, TUBE_SIDES, mat, "dark")
+        else:
+            p0, p1 = tube_ends(cx, cy, cz, d["arc"][1], d["axis"])
+            add_prism(p0, p1, d["arc"][0] / 2.0, TUBE_SIDES, mat, "dark")
+        # thin dark stem from the lamp to the canopy apex (the lamp hangs from it)
+        top_y = cy + (0.5 * d["envelope"][1] if d["envelope"] else 0.5 * d["arc"][1])
+        if d["axis"] == "x":
+            top_y = cy
+        if top_y < cy + CANOPY["apex_y"] - 1e-6:
+            add_prism((cx, top_y, cz), (cx, cy + CANOPY["apex_y"], cz), 0.0015, 8, "dark")
+        for p, q, r in cone_tris(cx, cz, cy + CANOPY["rim_y"], cy + CANOPY["apex_y"]):
+            lines.append("triangle reflector " + fmtv(*p) + "  " + fmtv(*(q - p))
+                         + "  " + fmtv(*(r - p)))
+        add_prism((cx, cy + CANOPY["apex_y"], cz), (cx, Y, cz), 0.0045, 16, "cord")
+
+    if fog is not None:
+        sa, ss, g = fog
+        lines.append("medium " + fmtv(sa, ss, g) + "  " + fmtv(*FOG_BOX[0])
+                     + "  " + fmtv(*FOG_BOX[1]))
     Path(path).write_text("\n".join(lines) + "\n")
 
 
@@ -329,11 +559,16 @@ def main():
     parser.add_argument("--measurements", type=Path, help="also write the result JSON here")
     parser.add_argument("--size", type=int, nargs=2, default=(1920, 1440), metavar=("W", "H"))
     parser.add_argument("--closeup-size", type=int, nargs=2, default=(1024, 1024), metavar=("W", "H"))
-    parser.add_argument("--spp", type=int, default=256)
+    # Depth 8 at 1920x1440 keeps width*height*spp*depth under the UINT32 counter limit
+    # only with spp <= 128, so the 8x256 runs become 16x128 (same 2048 spp in total).
+    parser.add_argument("--spp", type=int, default=128)
     parser.add_argument("--seed", type=int, default=4242)
-    parser.add_argument("--accumulate", type=int, default=8,
+    parser.add_argument("--accumulate", type=int, default=16,
                         help="number of seeds (seed, seed+1, ...) averaged per image")
-    parser.add_argument("--depth", type=int, default=4)
+    parser.add_argument("--depth", type=int, default=8)
+    parser.add_argument("--fog-size", type=int, nargs=2, default=(1280, 960), metavar=("W", "H"))
+    parser.add_argument("--fog-accumulate", type=int, default=8,
+                        help="seeds averaged in each fog image")
     args = parser.parse_args()
     seeds = [args.seed + i for i in range(args.accumulate)]
 
@@ -349,16 +584,14 @@ def main():
     print("| ランプ | 発光面 | 面積 A [m²] | 面輝度 L [cd/m²] | Φ = π A L [lm] | 定格 [lm] | 差 | 画面上の幅 [px] |")
     print("|---|---|---|---|---|---|---|---|")
     widths = {}
-    for key in ("incandescent", "incandescent_dim", "fluorescent", "led", "neon"):
+    for key in ("incandescent", "incandescent_dim", "fluorescent", "led", "neon") + tuple(DISCHARGE_KEYS):
         d = lights[key]
-        dia = {"incandescent": FIL_D, "incandescent_dim": FIL_D, "fluorescent": T8_D,
-               "led": LED_S, "neon": NEON_D}[key]
+        dia = DIA_BY_KEY[key]
         widths[key] = radius_px(CAMERA, args.size, EMITTERS[key], dia)
         rated = "—" if d["rated"] is None else f"{d['rated']:.0f}"
         diff = "—" if d["rated"] is None else f"{d['flux'] / d['rated'] - 1:+.2%}"
         print("| {} | {} | {} | {:.4g} | {:.1f} | {} | {} | {:.2f} |".format(
-            d["name"], d["form"], {"incandescent": A_COIL, "incandescent_dim": A_COIL,
-                                   "fluorescent": A_T8, "led": A_LED, "neon": A_NEON}[key],
+            d["name"], d["form"], AREA_BY_KEY[key],
             d["luminance"], d["flux"], rated, diff, widths[key]))
     print()
     print("| 項目 | 値 |")
@@ -379,6 +612,62 @@ def main():
     assert 73.0 < extra["neon_lm_per_m"] < 798.0
     assert 0.25 < extra["fill"] < 0.40
 
+    print("### 1b. 拡散の物理: 発光面・反射傘・相互反射・深さ (docs/emission-diffusion.md)")
+    print()
+    print("| ランプ | アーク面積 [m²] | 発光面 | 発光面積 A [m²] | L = Φ/(πA) [cd/m²] | L / L_arc |")
+    print("|---|---|---|---|---|---|")
+    for d in DISCHARGE:
+        A = emit_area(d)
+        A_arc = float(np.pi * d["arc"][0] * d["arc"][1])
+        L = d["flux"] / (np.pi * A)
+        L_arc = d["flux"] / (np.pi * A_arc)
+        face = "コート外管 (拡散)" if d["envelope"] else "裸のアーク管"
+        print("| {} | {:.4e} | {} | {:.4e} | {:.4e} | {:.4f} |".format(
+            d["name"], A_arc, face, A, L, L / L_arc))
+        assert abs(np.pi * A * L / d["flux"] - 1.0) < 1e-12
+
+    cap = {}
+    print()
+    print("| ランプ | 傘が受け止める光束の割合 F | 傘の反射率 ρ | 傘が下向きに戻す光束 ρFΦ [lm] |")
+    print("|---|---|---|---|")
+    for d in DISCHARGE:
+        cap[d["key"]] = canopy_capture(d)
+        print("| {} | {:.4f} | {:.2f} | {:.0f} |".format(
+            d["name"], cap[d["key"]], CANOPY["rho"], CANOPY["rho"] * cap[d["key"]] * d["flux"]))
+        assert 0.0 < cap[d["key"]] < 1.0, (d["key"], cap[d["key"]])
+
+    a_wall = 2.0 * (2.0 * ROOM[2] * ROOM[1]) + 2.0 * ROOM[0] * ROOM[1]
+    a_horiz = 2.0 * ROOM[0] * 2.0 * ROOM[2]
+
+    def rho_mean(albedo):
+        w = np.array([a_wall, a_horiz, a_horiz])
+        r = np.array([albedo["wall"], albedo["ceil"], albedo["floor"]])
+        return float(w @ r / w.sum())
+
+    rho_old = rho_mean(dict(wall=0.70, ceil=0.75, floor=0.35))
+    rho_new = rho_mean(ALBEDO)
+    print()
+    print("| 項目 | 値 |")
+    print("|---|---|")
+    print(f"| 部屋の面積平均反射率 ρ (0.70/0.75/0.35 → 新) | {rho_old:.4f} → {rho_new:.4f} |")
+    print(f"| 相互反射の利得 1/(1−ρ) | {1.0 / (1.0 - rho_old):.3f} → {1.0 / (1.0 - rho_new):.3f} |")
+    print(f"| 深さ 4 で切る残りの上界 ρ⁴ | {rho_new ** 4:.4f} |")
+    print(f"| 深さ {args.depth} で切る残りの上界 ρ^{args.depth} | {rho_new ** args.depth:.4f} |")
+
+    st = FOG[0] + FOG[1]
+    fog_dist = abs(CAMERA[0][2] - (-ROOM[2]))
+    print()
+    print("| 霧 (媒質) | 値 |")
+    print("|---|---|")
+    print(f"| σa / σs / σt [1/m] | {FOG[0]:.3f} / {FOG[1]:.3f} / {st:.3f} |")
+    print(f"| 単一散乱アルベド ω = σs/σt | {FOG[1] / st:.3f} |")
+    print(f"| HG 非対称係数 g | {FOG[2]:.2f} |")
+    print(f"| Koschmieder 視程 3.912/σt | {3.912 / st:.0f} m |")
+    print(f"| カメラから奥壁までの光学的厚さ τ = σt d ({fog_dist:.1f} m) | {st * fog_dist:.4f} |")
+    print(f"| その透過率 exp(−τ) | {np.exp(-st * fog_dist):.4f} |")
+    assert 0.05 < st * fog_dist < 1.0
+    print()
+
     print("### 2. ギャラリーの部屋の DXR レンダリング ({} spp × {} seed = {} spp 相当, 深さ {})".format(
         args.spp, len(seeds), args.spp * len(seeds), args.depth))
     print()
@@ -386,11 +675,13 @@ def main():
     print("|---|---|---|---|---|---|---|")
     renders = {}
 
-    def do_render(name, scene, size, camera, key, exposure_target=0.18):
+    def do_render(name, scene, size, camera, key, exposure_target=0.18, seed_list=None, extra=(),
+                  sobol=True):
         imgs, dispatch, as_ms, wall_total = [], 0.0, 0.0, 0.0
-        for i, sd in enumerate(seeds):
+        for i, sd in enumerate(seeds if seed_list is None else seed_list):
             pfm_i = out / f"{name}_s{i}.pfm"
-            img_i, stats, wall_ms, msg = eg.render(renderer, scene, pfm_i, args.spp, sd, args.depth)
+            img_i, stats, wall_ms, msg = eg.render(renderer, scene, pfm_i, args.spp, sd, args.depth,
+                                                   sobol=sobol, extra=extra)
             imgs.append(img_i)
             wall_total += wall_ms
             dispatch += float(stats.get("gpu_dispatch_ms") or 0.0)
@@ -403,8 +694,9 @@ def main():
         exp, median = eg.auto_exposure(img, exposure_target)
         png = out / f"{name}.png"
         Image.fromarray(eg.display(img, exp)).save(png)
-        row = dict(file=png.name, size=list(size), spp=args.spp, seeds=seeds,
-                   spp_total=args.spp * len(seeds), depth=args.depth,
+        used = seeds if seed_list is None else seed_list
+        row = dict(file=png.name, size=list(size), spp=args.spp, seeds=used,
+                   spp_total=args.spp * len(used), depth=args.depth,
                    exposure=float(exp), median_luminance=median,
                    gpu_dispatch_ms=dispatch, gpu_as_build_ms=as_ms, wall_ms=wall_total,
                    adapter=adapter, mean_luminance=float(eg.luminance(img).mean()),
@@ -414,7 +706,7 @@ def main():
             name, size[0], size[1], exp, median, dispatch, as_ms, wall_total))
         return img
 
-    gallery_keys = ["incandescent", "incandescent_dim", "fluorescent", "led", "neon"]
+    gallery_keys = ["incandescent", "incandescent_dim", "fluorescent", "led", "neon"] + DISCHARGE_KEYS
     gal_imgs = {}
     for key in gallery_keys:
         scene = scenes / f"gallery_{key}.rt"
@@ -425,6 +717,28 @@ def main():
         scene = scenes / f"closeup_{key}.rt"
         write_scene(scene, args.closeup_size, key, lights, camera=cam)
         open_imgs[key] = do_render(f"closeup_{key}", scene, args.closeup_size, cam, key)
+
+    # atmosphere study: the same rooms with the homogeneous haze
+    # The DXR volume path reads a 33^3 density grid (x fastest).  A uniform 1.0 grid
+    # keeps sigma_t = sigma_a + sigma_s of the analytic medium, so the same scene
+    # means the same homogeneous haze.
+    fog_seeds = seeds[:args.fog_accumulate]
+    fog_grid = scenes / "fog_grid.bin"
+    fog_grid.write_bytes(np.ones(33 ** 3, dtype="<f4").tobytes())
+    # --path-sobol is surface-only, so the haze images use plain sampling (camera
+    # stratification is still on).
+    fog_extra = ("--density-grid", str(fog_grid), "--camera-sobol")
+    fog_imgs = {}
+    for key in ("mercury", "sodium"):
+        scene = scenes / f"gallery_{key}_fog.rt"
+        write_scene(scene, args.fog_size, key, lights, fog=FOG)
+        fog_imgs[key] = do_render(f"gallery_{key}_fog", scene, args.fog_size, CAMERA, key,
+                                  seed_list=fog_seeds, extra=fog_extra, sobol=False)
+    scene = scenes / "closeup_mercury_fog.rt"
+    write_scene(scene, args.closeup_size, "mercury", lights, camera=CLOSEUPS["mercury"], fog=FOG)
+    fog_imgs["mercury_closeup"] = do_render("closeup_mercury_fog", scene, args.closeup_size,
+                                            CLOSEUPS["mercury"], "mercury", seed_list=fog_seeds,
+                                            extra=fog_extra, sobol=False)
     print()
 
     print("### 3. 検証 (壁の色度・調光の輝度比・発光面の画素値)")
@@ -486,6 +800,21 @@ def main():
             assert rel < 0.01, (key, rel, boxmax, d["rgb"])
     print()
 
+    print("霧を入れた画像の壁の色度 (散乱光はランプと同じスペクトル):")
+    print()
+    print("| 画像 | 期待 (x, y) | 描画 (x, y) | 差 |")
+    print("|---|---|---|---|")
+    for key in ("mercury", "sodium"):
+        d = lights[key]
+        mean, _, _ = eg.roi_stats(fog_imgs[key], CAMERA, WALL_ROI)
+        mx, my = el.xy_of(el.XYZ_FROM_RGB @ mean)
+        diff = abs(mx - d["xy"][0]) + abs(my - d["xy"][1])
+        checks[f"fog_{key}_wall_xy_diff"] = float(diff)
+        print("| gallery_{}_fog | ({:.5f}, {:.5f}) | ({:.5f}, {:.5f}) | {:.2e} |".format(
+            key, d["xy"][0], d["xy"][1], mx, my, diff))
+        assert diff < 5e-3, (key, diff)
+    print()
+
     if args.cpu is not None and args.cpu.exists():
         print("### 4. CPU (rt_render) との照合: 64x64, {} spp, 同じ seed".format(args.spp))
         print()
@@ -513,6 +842,9 @@ def main():
     tiles = [(f"{k}  ({lights[k]['luminance']:.3g} cd/m2)", gal_imgs[k], renders[f"gallery_{k}"]["exposure"])
              for k in gallery_keys]
     tiles += [(f"closeup: {k}", open_imgs[k], renders[f"closeup_{k}"]["exposure"]) for k in CLOSEUPS]
+    tiles += [(f"fog: {k}", fog_imgs[k], renders[f"gallery_{k}_fog"]["exposure"]) for k in ("mercury", "sodium")]
+    tiles.append(("fog: closeup mercury", fog_imgs["mercury_closeup"],
+                  renders["closeup_mercury_fog"]["exposure"]))
     tile_w, tile_h = 640, 500
     cols = 3
     rows = (len(tiles) + cols - 1) // cols
@@ -543,6 +875,15 @@ def main():
                        width_px=float(widths[k]))
                for k, v in lights.items()},
         tungsten_extra={k: float(v) for k, v in extra.items()},
+        diffusion=dict(albedo=ALBEDO, canopy=dict(CANOPY), depth=args.depth,
+                       emit_area={d["key"]: float(emit_area(d)) for d in DISCHARGE},
+                       arc_area={d["key"]: float(np.pi * d["arc"][0] * d["arc"][1]) for d in DISCHARGE},
+                       luminance={d["key"]: float(lights[d["key"]]["luminance"]) for d in DISCHARGE},
+                       canopy_capture=cap, room_rho_old=rho_old, room_rho_new=rho_new),
+        fog=dict(sigma_a=FOG[0], sigma_s=FOG[1], sigma_t=st, g=FOG[2],
+                 box=[list(FOG_BOX[0]), list(FOG_BOX[1])],
+                 visibility_m=3.912 / st, tau=st * fog_dist, distance_m=fog_dist,
+                 seeds=fog_seeds),
         renders=renders, checks=checks, emitter_pixels=emitted)
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     if args.measurements:
