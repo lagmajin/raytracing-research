@@ -36,7 +36,7 @@ struct Box {
     bool hit(const Ray& r, double limit) const;
 };
 enum class Kind { Diffuse, Mirror, Glass, Light, GGX };
-struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; };
+struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; uint32_t photometryOffset=UINT32_MAX; };
 enum class Shape { Sphere, Quad, Triangle };
 struct FaceData {
     Vec cr,normal;
@@ -201,6 +201,7 @@ struct Scene {
     Medium medium;
     std::vector<Primitive> primitives;
     std::vector<int> lights, order;
+    std::vector<float> photometryData;
     std::vector<double> lightPowers;
     std::vector<double> lightCdf;
     std::vector<LightInfo> lightInfo;
@@ -208,6 +209,7 @@ struct Scene {
     std::vector<LightGeometry> lightGeometry;
     std::vector<LightBranch> lightTree;
     std::vector<int> leafPosition;
+    Vec emissionRadiance(int primitive,Vec outgoing) const;
     void prepareLights();
     void buildLightTree();
     bool hasEnv() const;

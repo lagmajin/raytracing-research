@@ -107,5 +107,5 @@ float3 volumeDirect(float3 p,float3 d,inout uint rng,inout uint4 counts) {
     ++counts.x;
     if(intersect(p,wi,1e-6,dist-2e-5,true).found) return 0;
     float phase=hg(dot(d,wi));
-    return materials[q.material].color*(phase*powerWeight(pdf,phase)/pdf)*attenuation(p,wi,dist-2e-5);
+    return emitterRadiance(q,-wi)*(phase*powerWeight(pdf,phase)/pdf)*attenuation(p,wi,dist-2e-5);
 }

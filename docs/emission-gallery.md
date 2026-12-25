@@ -195,6 +195,47 @@ RTX 4070 Ti、ギャラリー 640×480 / 寄り 256×256、8 spp、深さ8、各
 単回実行で、製品差・施工差の統計的な妥当性や速度比較を示すものではない。PFMの線形値と
 サンプル条件は各出力のJSONに記録する。
 
+### LED の IES / LDT 配光
+
+`--photometry fixture.ies` または `--photometry fixture.ldt` で、入力配光を LED パネルの
+方向依存放射輝度に変換する。IES は Type C の candela grid、LDT は symmetry 0–4 の
+形式を受け付ける。`TILT=NONE` と、全角度で同じ倍率の `TILT=INCLUDE` を扱う。Type A/B、
+外部 TILT ファイル、角度で倍率が変わる tilt table は未対応。フォーマットの角度・配列規約は
+[ANSI/IES LM-63-19](https://webstore.ansi.org/preview-pages/IESNA/preview_ANSI%2BIES%2BLM-63-19.pdf)
+と [EULUMDAT の形式説明](https://evo.support-en.dial.de/support/solutions/articles/9000074164-description-of-the-eulumdat-format)
+に従う。
+
+入力の C/gamma 角度を補間して、360 × 91 (C 0–359°、gamma 0–90°) の float32 LUT
+(131,056 bytes、約128 KiB) にする。各方向の candela を下半球の積分光束で割り、基準のランバート面光源に
+対する無次元倍率 `m(C,γ) = π I(C,γ)/(Φ_down cos γ)` とする。これにより LED の既存の
+スペクトル・光束設定を保ったまま、下半球の光束を配光形状に合わせて再分配する。積分は
+1°格子の台形則とし、入力角度間は線形補間する。C0 はパネルの `u` 軸、C90 は `v` 軸へ合わせる。
+gamma=90° のLUT値は0に置く。水平光度が残る器具はこの片面平面光源では有限な放射輝度にできず、
+地平線付近の配光が近似になる。上半球はこの片面パネルからは放射しない。近距離のレンズ・反射器の形状を再現する
+モデルではなく、測光ファイルの遠方界配光を平面光源に当てる近似である。
+
+```powershell
+.\.venv\Scripts\python.exe tools/emission_gallery.py build-dxr/Release/rt_dxr.exe `
+  --cpu build/Release/rt_render.exe --photometry path\to\fixture.ies `
+  --size 640 480 --closeup-size 256 256 --spp 8 --accumulate 1 --depth 8 `
+  --fog-size 320 240 --fog-accumulate 1
+```
+
+`--cpu` を付けると CPU と DXR の LED 配光も同じ場面・seed で照合する。profile は通常の
+NEE / emissive-hit に適用する。実験的な emitter CV・RIS・履歴・wavefront 経路では未対応で、
+その組合せは実行時に拒否する。入力ファイルは成果物へ複製せず、生成した正規化 LUT を
+`scenes/led_photometry.rtphot` として保存する。実測器具ファイルが未提供の間は、合成 Type C
+IES を用いた実装確認として扱い、製品固有の配光とは記載しない。
+
+合成IESの Type C サンプルでは、gamma=45° における C0/C180 強度比 9:1 が変換後の倍率にも
+9:1 で残った。設置・製品seedをともに20261225、描画seed 4242、深さ4、4 spp、DXR 960×720
+で同じLED場面を配光あり/なしで描くと、線形画像の相対RMSEは 2.998%。これは分布が変わった
+画像差であり、誤差や統計精度の指標ではない。`--cpu` の64×64・4 spp照合では、LEDの全画面
+相対RMSE 5.249e-6、平均RGB最大相対差 1.790e-6。1°積分格子での下向き光束再構成差は
+float32 LUTを含めて 9.60e-9。20枚のギャラリー検証はすべて通過した。
+この一回の合成データ確認はCPU/DXR実装の整合性を示すが、実測器具への適合や配光の統計的な
+妥当性を示さない。
+
 ```powershell
 .\.venv\Scripts\python.exe tools/emission_gallery.py build-dxr/Release/rt_dxr.exe `
   --installation-seed 20261225 --size 1280 720 --closeup-size 512 512 `

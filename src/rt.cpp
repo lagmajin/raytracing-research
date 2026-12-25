@@ -415,6 +415,32 @@ void Scene::load(const std::string& path) {
                     (m.kind!=Kind::Light && maxcomp(m.color)>1)) throw std::runtime_error("invalid color");
                 if(m.kind==Kind::Glass && (!(in>>m.ior) || m.ior<=1 || !std::isfinite(m.ior))) throw std::runtime_error("invalid ior");
                 names[name]=int(materials.size()); materials.push_back(m);
+            } else if(op=="photometry") {
+                std::string name,file;
+                if(!(in>>name>>file) || !names.count(name))
+                    throw std::runtime_error("photometry requires a known material and profile path");
+                Material& material=materials[names.at(name)];
+                if(material.kind!=Kind::Light || material.photometryOffset!=UINT32_MAX)
+                    throw std::runtime_error("photometry requires a light material with no previous profile");
+                fs::path full=file;
+                if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                std::ifstream profile(full,std::ios::binary);
+                if(!profile) throw std::runtime_error("cannot open photometry profile: "+file);
+                const char expected[8]={'R','T','P','H','O','T','1','\0'};
+                char magic[8]{}; uint32_t horizontal=0,vertical=0;
+                if(!profile.read(magic,sizeof(magic)) || !profile.read(reinterpret_cast<char*>(&horizontal),sizeof(horizontal)) ||
+                   !profile.read(reinterpret_cast<char*>(&vertical),sizeof(vertical)) ||
+                   std::memcmp(magic,expected,sizeof(expected))!=0 || horizontal!=360 || vertical!=91)
+                    throw std::runtime_error("invalid renderer photometry profile header");
+                size_t count=size_t(horizontal)*vertical;
+                if(count>UINT32_MAX-photometryData.size())
+                    throw std::runtime_error("photometry data exceeds 32-bit profile offsets");
+                std::vector<float> values(count);
+                if(!profile.read(reinterpret_cast<char*>(values.data()),std::streamsize(values.size()*sizeof(float))) ||
+                   profile.peek()!=EOF || std::any_of(values.begin(),values.end(),[](float v){return !std::isfinite(v) || v<0;}))
+                    throw std::runtime_error("invalid renderer photometry profile values");
+                material.photometryOffset=uint32_t(photometryData.size());
+                photometryData.insert(photometryData.end(),values.begin(),values.end());
             } else if(op=="sphere" || op=="quad" || op=="triangle") {
                 std::string name; if(!(in>>name) || !names.count(name)) throw std::runtime_error("unknown material");
                 Primitive p; p.material=names.at(name); p.p=readVec(in);
@@ -465,7 +491,41 @@ void Scene::load(const std::string& path) {
         }
     }
     if(!camera || !size || primitives.empty()) throw std::runtime_error("scene needs camera, size and geometry");
+    for(int id:lights) {
+        const auto& p=primitives[id];
+        if(materials[p.material].photometryOffset!=UINT32_MAX && p.shape!=Shape::Quad)
+            throw std::runtime_error("photometric light profiles require quad emitters");
+    }
 }
+
+Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
+    const auto& p=primitives.at(size_t(primitive));
+    const auto& material=materials.at(size_t(p.material));
+    if(material.photometryOffset==UINT32_MAX) return material.color;
+    if(p.shape!=Shape::Quad) return {};
+    Vec normal=unit(cross(p.u,p.v));
+    outgoing=unit(outgoing);
+    double cosine=dot(normal,outgoing);
+    if(!(cosine>0)) return {};
+    Vec u=p.u-normal*dot(p.u,normal);
+    u=unit(u);
+    Vec v=p.v-normal*dot(p.v,normal);
+    v=v-u*dot(v,u);
+    v=unit(v);
+    double gamma=std::acos(std::clamp(cosine,0.0,1.0))*180.0/pi;
+    double horizontal=std::atan2(dot(outgoing,v),dot(outgoing,u))*180.0/pi;
+    if(horizontal<0) horizontal+=360.0;
+    int c0=int(std::floor(horizontal))%360, c1=(c0+1)%360;
+    int g0=std::min(89,int(std::floor(gamma))), g1=g0+1;
+    double tc=horizontal-std::floor(horizontal), tg=gamma-g0;
+    constexpr size_t verticalCount=91;
+    size_t offset=material.photometryOffset;
+    auto at=[&](int c,int g) { return double(photometryData.at(offset+size_t(c)*verticalCount+size_t(g))); };
+    double a=at(c0,g0)*(1-tg)+at(c0,g1)*tg;
+    double b=at(c1,g0)*(1-tg)+at(c1,g1)*tg;
+    return material.color*((1-tc)*a+tc*b);
+}
+
 void Scene::packSpheres() {
     packetByFirst.assign(order.size(),-1);
     sphereBlocks.clear();
@@ -1521,6 +1581,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         Vec delta=lp-p; double d2=dot(delta,delta);
         if(d2==0) return;
         Vec wi=delta/std::sqrt(d2), areaVector;
+        Vec emittedRadiance=s.emissionRadiance(id,-wi);
         double cs=phase ? 1 : std::max(0.0,dot(n,wi));
         bool reduced=s.fold && light.shape==Shape::Quad;
         const LightGeometry* cachedGeometry=nullptr;
@@ -1552,7 +1613,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             if(rough) factor=factor*ggxWeight(*rough,n,forward,wi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
             if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
-                double bound=maxcomp(beta*factor*s.materials[light.material].color)*(s.fold ? combined : w/pl);
+                double bound=maxcomp(beta*factor*emittedRadiance)*(s.fold ? combined : w/pl);
                 if(opt.shadowRoulette>0) {
                     survival=shadowSurvivalProbability(bound,opt.shadowRoulette);
                     if(survival<1) {
@@ -1600,7 +1661,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         } else if(opt.pending && contributes) {
             if(s.medium.enabled || opt.history || opt.probe || opt.contributions || stats.stream)
                 throw std::runtime_error("deferred visibility requires ordinary surface radiance");
-            Vec value=beta*factor*s.materials[light.material].color*(s.fold ? combined : w/pl);
+            Vec value=beta*factor*emittedRadiance*(s.fold ? combined : w/pl);
             if(survival!=1) value=value/survival;
             opt.pending->add(s,stats,shadow,value);
             return;
@@ -1616,7 +1677,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         } else visible=cast();
         if(contributes && visible) {
             double tr=s.medium.transmittance(shadow,distance,&stats);
-            Vec contribution=beta*factor*s.materials[light.material].color*(s.fold ? tr*combined : tr*w/pl);
+            Vec contribution=beta*factor*emittedRadiance*(s.fold ? tr*combined : tr*w/pl);
             if(survival!=1) contribution=contribution/survival;
             record(id,contribution);
             result=result+contribution;
@@ -1682,12 +1743,13 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
         if(m.kind==Kind::Light) {
             if(dot(h.n,-ray.d)>0) {
-                if(emission && depth==1) *emission=m.color;
+                Vec emittedRadiance=s.emissionRadiance(h.primitive,-ray.d);
+                if(emission && depth==1) *emission=emittedRadiance;
                 double w=1;
                 if(!previousDelta && opt.nee)
                     w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN));
-                record(h.primitive,beta*m.color*w);
-                result=result+beta*m.color*w;
+                record(h.primitive,beta*emittedRadiance*w);
+                result=result+beta*emittedRadiance*w;
                 if(opt.probe && depth==2) opt.probe->direct=result;
             }
             break;

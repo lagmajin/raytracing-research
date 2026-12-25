@@ -52,6 +52,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emission_lights as el
 import emission_gpu as eg
+import photometry_profile as pp
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -499,7 +500,7 @@ def led_panel_pose(led_mount=None):
 
 
 def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None,
-                led_mount=None, occluder=None):
+                led_mount=None, occluder=None, photometry_file=None):
     w, h = size
     X, Y, Z = ROOM
     ey, tgt, up, fov = camera
@@ -533,6 +534,8 @@ def write_scene(path, size, active, lights, camera=CAMERA, fog=None, albedo=None
         # props: table + sphere, cube
         "sphere ball 1.10 0.89 0.25 0.17",
     ]
+    if active == "led" and photometry_file is not None:
+        lines.append(f"photometry {lamp_mat} {photometry_file}")
     for p0, u, v in box_quads(0.65, 1.55, 0.0, 0.72, -0.15, 0.65):
         lines.append("quad table " + fmtv(*p0) + "  " + fmtv(*u) + "  " + fmtv(*v))
     for p0, u, v in box_quads(-1.80, -1.25, 0.0, 0.42, -1.60, -1.10):
@@ -705,6 +708,8 @@ def main():
                         help="make reproducible correlated room and fixture-installation variations")
     parser.add_argument("--product-seed", type=int,
                         help="make a reproducible correlated LED output / tint variant")
+    parser.add_argument("--photometry", type=Path,
+                        help="apply a Type-C .ies or EULUMDAT .ldt angular profile to the LED panel")
     args = parser.parse_args()
     if args.installation_seed is not None and args.installation_seed < 0:
         parser.error("--installation-seed must be nonnegative")
@@ -723,6 +728,14 @@ def main():
         out = out / "product_variants" / f"seed_{args.product_seed}"
     scenes = out / "scenes"
     scenes.mkdir(parents=True, exist_ok=True)
+    photometry_info = None
+    photometry_file = None
+    photometry_lut = None
+    if args.photometry is not None:
+        profile_path = scenes / "led_photometry.rtphot"
+        photometry_info = pp.write_profile(args.photometry, profile_path)
+        photometry_file = profile_path.name
+        photometry_lut, _ = pp.read_profile(profile_path)
     lights, extra = build_lights()
     apply_led_product(lights, product)
     report = {}
@@ -751,6 +764,10 @@ def main():
               f"xy=({product['raw_xy'][0]:.5f}, {product['raw_xy'][1]:.5f}), "
               f"CCT≈{product['cct_approx_k']:.0f} K")
         print("(exploratory correlated product-bin model; not measured product statistics)")
+    if photometry_info is not None:
+        print(f"LED angular distribution: {photometry_info['format']}, "
+              f"downward share={photometry_info['downward_fraction']:.4f}, "
+              f"grid={photometry_info['grid'][0]}x{photometry_info['grid'][1]}")
     print()
     print("| ランプ | 発光面 | 面積 A [m²] | 面輝度 L [cd/m²] | Φ = π A L [lm] | 定格 [lm] | 差 | 画面上の幅 [px] |")
     print("|---|---|---|---|---|---|---|---|")
@@ -888,7 +905,8 @@ def main():
         write_scene(scene, args.size, key, lights,
                     albedo=installation["albedo"] if installation else None,
                     led_mount=installation["led_mount"] if installation else None,
-                    occluder=installation["occluder"] if installation else None)
+                    occluder=installation["occluder"] if installation else None,
+                    photometry_file=photometry_file)
         gal_imgs[key] = do_render(f"gallery_{key}", scene, args.size, CAMERA, key)
     open_imgs = {}
     for key, cam in CLOSEUPS.items():
@@ -896,7 +914,8 @@ def main():
         write_scene(scene, args.closeup_size, key, lights, camera=cam,
                     albedo=installation["albedo"] if installation else None,
                     led_mount=installation["led_mount"] if installation else None,
-                    occluder=installation["occluder"] if installation else None)
+                    occluder=installation["occluder"] if installation else None,
+                    photometry_file=photometry_file)
         open_imgs[key] = do_render(f"closeup_{key}", scene, args.closeup_size, cam, key)
 
     # atmosphere study: the same rooms with the homogeneous haze
@@ -915,14 +934,16 @@ def main():
         write_scene(scene, args.fog_size, key, lights, fog=FOG,
                     albedo=installation["albedo"] if installation else None,
                     led_mount=installation["led_mount"] if installation else None,
-                    occluder=installation["occluder"] if installation else None)
+                    occluder=installation["occluder"] if installation else None,
+                    photometry_file=photometry_file)
         fog_imgs[key] = do_render(f"gallery_{key}_fog", scene, args.fog_size, CAMERA, key,
                                   seed_list=fog_seeds, extra=fog_extra, sobol=False)
     scene = scenes / "closeup_mercury_fog.rt"
     write_scene(scene, args.closeup_size, "mercury", lights, camera=CLOSEUPS["mercury"],
                 fog=FOG, albedo=installation["albedo"] if installation else None,
                 led_mount=installation["led_mount"] if installation else None,
-                occluder=installation["occluder"] if installation else None)
+                occluder=installation["occluder"] if installation else None,
+                photometry_file=photometry_file)
     fog_imgs["mercury_closeup"] = do_render("closeup_mercury_fog", scene, args.closeup_size,
                                             CLOSEUPS["mercury"], "mercury", seed_list=fog_seeds,
                                             extra=fog_extra, sobol=False)
@@ -964,15 +985,26 @@ def main():
     for key in gallery_keys:
         d = lights[key]
         emitter_point = EMITTERS[key]
+        expected_rgb = d["rgb"]
+        angular_scale = 1.0
         if key == "led" and installation:
             emitter_point = led_panel_pose(installation["led_mount"])[0] + np.array([0.0, -0.004, 0.0])
+        if key == "led" and photometry_lut is not None:
+            panel_c, R, _ = led_panel_pose(installation["led_mount"] if installation else None)
+            axis0 = R @ np.array([1.0, 0.0, 0.0])
+            axis90 = R @ np.array([0.0, 0.0, 1.0])
+            normal = np.cross(axis0, axis90)
+            # This pixel check samples the gallery render, so use its camera ray.
+            outgoing = np.asarray(CAMERA[0], dtype=float) - panel_c
+            angular_scale = pp.sample_scale(photometry_lut, outgoing, axis0, axis90, normal)
+            expected_rgb = d["rgb"] * angular_scale
         px, py = el.project(emitter_point, CAMERA, args.size)
         boxmax, box = box_max(gal_imgs[key], px, py, r=2)
         subpixel = key in ("incandescent", "incandescent_dim")
         if subpixel:
             # The coil is < 1 px wide: the brightest pixel holds only the covered fraction
             # of the emitter radiance (area x radiance is conserved).
-            cov = float(np.mean(boxmax / d["rgb"]))
+            cov = float(np.mean(boxmax / expected_rgb))
             rel = 1.0 - cov
             emitted[key] = dict(max_rgb=list(map(float, boxmax)), rel_diff=float(rel),
                                 coverage=cov, box=list(map(int, box)))
@@ -982,11 +1014,14 @@ def main():
                 d["name"], eg.fmt(d["rgb"]), eg.fmt(boxmax), rel, note))
             assert 0.3 < cov < 1.02, (cov, boxmax, d["rgb"])
         else:
-            rel = float(np.max(np.abs(boxmax - d["rgb"]) / np.maximum(d["rgb"], 1e-9)))
-            emitted[key] = dict(max_rgb=list(map(float, boxmax)), rel_diff=rel, box=list(map(int, box)))
+            rel = float(np.max(np.abs(boxmax - expected_rgb) / np.maximum(expected_rgb, 1e-9)))
+            emitted[key] = dict(max_rgb=list(map(float, boxmax)), expected_rgb=list(map(float, expected_rgb)),
+                                angular_scale=float(angular_scale), rel_diff=rel, box=list(map(int, box)))
             checks[f"{key}_emitter_pixel_rel_diff"] = rel
             print("| {} | {} | {} | {:.2e} | {} |".format(
-                d["name"], eg.fmt(d["rgb"]), eg.fmt(boxmax), rel, "画素が発光面で完全に覆われる"))
+                d["name"], eg.fmt(expected_rgb), eg.fmt(boxmax), rel,
+                "画素が発光面で完全に覆われる" if photometry_lut is None or key != "led"
+                else f"発光方向倍率 {angular_scale:.4g}, 画素が発光面で完全に覆われる"))
             assert rel < 0.01, (key, rel, boxmax, d["rgb"])
     print()
 
@@ -1010,12 +1045,16 @@ def main():
         print()
         print("| 場面 | 全画面 相対 RMSE | 平均 RGB の最大相対差 |")
         print("|---|---|---|")
-        for key in ("incandescent", "neon"):
+        compare_keys = ["incandescent", "neon"]
+        if photometry_lut is not None:
+            compare_keys.append("led")
+        for key in compare_keys:
             scene = scenes / f"gallery_{key}_small.rt"
             write_scene(scene, (64, 64), key, lights,
                         albedo=installation["albedo"] if installation else None,
                         led_mount=installation["led_mount"] if installation else None,
-                        occluder=installation["occluder"] if installation else None)
+                        occluder=installation["occluder"] if installation else None,
+                        photometry_file=photometry_file)
             cpu_img, _, _, _ = eg.render(args.cpu, scene, out / f"gallery_{key}_small_cpu.pfm",
                                          args.spp, args.seed, args.depth)
             gpu_img, _, _, _ = eg.render(renderer, scene, out / f"gallery_{key}_small_gpu.pfm",
@@ -1104,7 +1143,8 @@ def main():
         }),
         product_variation=(None if product is None else {
             key: value for key, value in product.items() if key != "rgb_cd_m2"
-        } | {"rgb_cd_m2": list(map(float, product["rgb_cd_m2"]))}))
+        } | {"rgb_cd_m2": list(map(float, product["rgb_cd_m2"]))}),
+        photometry=photometry_info)
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     if args.measurements:
         args.measurements.parent.mkdir(parents=True, exist_ok=True)

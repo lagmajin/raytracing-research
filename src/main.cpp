@@ -221,6 +221,8 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
+        if(!scene.photometryData.empty() && emitterCV)
+            throw std::runtime_error("photometric profiles currently require direct area-light sampling without emitter CV");
         if(!emissionPath.empty() && (scene.medium.enabled || edgePilot || emitterCV || rounds))
             throw std::runtime_error("emission AOV requires surfaces without pilot, control variates, or capture rounds");
 #ifdef RT_WITH_EMBREE

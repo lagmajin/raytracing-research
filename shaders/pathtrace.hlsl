@@ -10,6 +10,7 @@ StructuredBuffer<Material> materials : register(t1);
 StructuredBuffer<Quad> quads : register(t2);
 StructuredBuffer<Sphere> spheres : register(t3);
 StructuredBuffer<uint> lights : register(t4);
+StructuredBuffer<float> photometryProfile : register(t7);
 #ifdef RT_WAVEFRONT_PRIMARY
 struct WavefrontRay { float4 originMin; float4 directionMax; };
 RWStructuredBuffer<WavefrontRay> wavefrontRays : register(u2);
@@ -59,6 +60,30 @@ cbuffer Params : register(b0) {
 #define temporal uint4(0,0,0,0)
 #endif
 static const float PI = 3.14159265358979323846;
+float photometricScale(Quad q,float3 outgoing) {
+    uint encodedOffset=materials[q.material].reduced;
+    if(encodedOffset==0) return 1;
+    float3 normal=normalize(cross(q.u,q.v));
+    float cosine=dot(normal,outgoing);
+    if(cosine<=0) return 0;
+    float3 axis0=normalize(q.u-normal*dot(q.u,normal));
+    float3 axis90=q.v-normal*dot(q.v,normal);
+    axis90=normalize(axis90-axis0*dot(axis90,axis0));
+    float gamma=acos(saturate(cosine))*(180.0/PI);
+    float c=atan2(dot(outgoing,axis90),dot(outgoing,axis0))*(180.0/PI);
+    c=c<0 ? c+360.0 : c;
+    uint c0=((uint)floor(c))%360, c1=(c0+1)%360;
+    uint g0=min((uint)floor(gamma),89u), g1=g0+1;
+    float tc=c-floor(c), tg=gamma-g0;
+    uint offset=(encodedOffset-1)+(c0*91+g0);
+    float a=lerp(photometryProfile[offset],photometryProfile[offset+1],tg);
+    offset=(encodedOffset-1)+(c1*91+g0);
+    float b=lerp(photometryProfile[offset],photometryProfile[offset+1],tg);
+    return lerp(a,b,tc);
+}
+float3 emitterRadiance(Quad q,float3 outgoing) {
+    return materials[q.material].color*photometricScale(q,outgoing);
+}
 uint hash(uint x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15;
     x *= 0x846ca68bu; return x ^ (x >> 16);
@@ -229,7 +254,7 @@ float lightingMix(float3 p,float3 d,float3 n,float a) {
         float d2=max(1e-10,dot(to,to));
         float3 l=to*rsqrt(d2);
         float omega=max(0.,-dot(cross(q.u,q.v),l))/d2;
-        float3 c=materials[q.material].color;
+        float3 c=emitterRadiance(q,-l);
         float w=omega*saturate(dot(n,l))*max(c.x,max(c.y,c.z));
         sum+=w;
         aligned+=w*saturate((dot(r,l)-.75)*4)/(1+omega);
@@ -379,7 +404,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         bins[groups[l]]+=c;
                         result+=c*intensity[l];
                     }
-                } else result+=beta*m.color*w;
+                } else result+=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
             }
             break;
         }
@@ -449,7 +474,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             float pl=cp*dist2/projected;
                             float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,dir);
                             float3 tint=rough ? m.color*ggxWeight(m,n,d,dir) : m.color;
-                            float3 contribution=beta*tint*materials[light.material].color*
+                            float3 contribution=beta*tint*emitterRadiance(light,-dir)*
                                 DIRECT_TERM(pl,pdf,powerWeight(pl,pdf));
                             weight=dot(contribution,float3(.2126,.7152,.0722));
                             if(!isfinite(weight) || weight<0) weight=0;
@@ -499,7 +524,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(contributes && lens.z>0) {
                     float pl=probability*d2/projected;
                     float w=powerWeight(pl,pdf);
-                    float3 boundColor=beta*tint*materials[q.material].color*DIRECT_TERM(pl,pdf,w);
+                    float3 boundColor=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w);
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
                     if(bound<=remaining) {
                         skip=true; ++counts.z; omitted+=bound;
@@ -519,7 +544,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         if(lens.w!=0) {
                             float3 candidate=unitValue;
                             if(control.z & 8u) candidate*=intensity[li];
-                            else candidate=beta*tint*materials[q.material].color*DIRECT_TERM(pl,pdf,w);
+                            else candidate=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w);
                             float peak=max(candidate.x,max(candidate.y,candidate.z));
                             if(lens.w<0) {
                                 qKeep=max(1.0,ceil(saturate(peak/(-lens.w))*8388608.0))/8388608.0;
@@ -547,7 +572,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     bins[groups[li]]+=unitValue/qKeep;
                                     result+=unitValue*(intensity[li]/qKeep);
                                 } else {
-                                    float3 c=beta*tint*materials[q.material].color*DIRECT_TERM(pl,pdf,w)/qKeep;
+                                    float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
 #ifdef RT_VOLUME
                                     c*=attenuation(so,sd/dist,dist-2e-5);
 #endif
@@ -858,7 +883,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         if(probeHit.found) {
             sampleColor=saturate(-dot(d,probeHit.n)).xxx;
 #if RT_PROBE == 4
-            sampleColor*=materials[probeHit.material].color;
+            sampleColor*=probeHit.quadIndex!=0xffffffffu && materials[probeHit.material].kind==3
+                       ? emitterRadiance(quads[probeHit.quadIndex],-d)
+                       : materials[probeHit.material].color;
 #endif
         }
 #else
@@ -1033,7 +1060,7 @@ float3 spatialContribution(SpatialRecord receiver,uint qi,float3 lp,out float ta
     float projected=max(0.,dot(cross(q.u,q.v),-wi));
     if(cs<=0 || projected<=0) return 0;
     float pl=(1./control.w)*d2/projected, pb=cs/PI;
-    float3 c=receiver.albedoSum.xyz*materials[q.material].color*(cs/(PI*pl)*powerWeight(pl,pb));
+    float3 c=receiver.albedoSum.xyz*emitterRadiance(q,-wi)*(cs/(PI*pl)*powerWeight(pl,pb));
     target=dot(c,float3(.2126,.7152,.0722));
     if(!isfinite(target) || target<=0) { target=0; return 0; }
     return c;

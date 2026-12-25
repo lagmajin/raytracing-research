@@ -579,6 +579,11 @@ int main(int argc,char** argv) {
         if(!std::isfinite(budget) || !std::isfinite(roulette) || budget<0 || roulette<0 ||
            (budget>0)+(roulette>0)+(bound>0)>1 || ((budget>0 || roulette>0) && !sequence.empty()))
             throw std::runtime_error("Use one shadow policy per single-frame render");
+        if(!scene.photometryData.empty() &&
+           (emitterCV || guardCV || risCandidates || spatialRis || temporalRis || mode || recursive ||
+            !sequence.empty() || !trajectory.empty() || wavefrontPrimary || wavefrontCompact ||
+            wavefrontBounce || wavefrontTransport || raygen || probe))
+            throw std::runtime_error("photometric profiles currently require ordinary path tracing without CV, RIS, wavefront, or reflection-history experiments");
         uint32_t seed=uint32_t(std::stoull(argv[4]));
         if(spp<1 || depth<1 || depth>1024 || rr<0 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
         if(collect && double(scene.width)*scene.height*spp*depth>double(UINT32_MAX))
@@ -659,7 +664,8 @@ int main(int argc,char** argv) {
             }
             GMaterial g{}; store3(g.color,m.color); g.kind=uint32_t(m.kind); g.ior=float(m.kind==Kind::GGX ? m.visible : m.ior); g.alpha=float(m.alpha);
             if(m.alpha<.25 && g.alpha==.25f) g.alpha=std::nextafter(.25f,0.f);
-            g.invLoss=float(m.invLoss); g.reduced=m.reduced;
+            g.invLoss=float(m.invLoss);
+            g.reduced=m.photometryOffset==UINT32_MAX ? uint32_t(m.reduced) : m.photometryOffset+1;
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
             mats.push_back(g);
         }
@@ -892,6 +898,9 @@ int main(int argc,char** argv) {
         if(reprojectMovingSphere && (!changePreviousSphere || previousSphereShift==0))
             throw std::runtime_error("Moving sphere reprojection requires a nonzero previous sphere shift");
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
+        std::vector<float> profileData=scene.photometryData;
+        if(profileData.empty()) profileData.push_back(0.0f);
+        auto photometryBuf=d.upload(profileData);
         ComPtr<ID3D12Resource> previousMatBuf;
         if(changePreviousLight && previousLightScale>0 && previousLightScale!=1) {
             auto previousMats=mats;
@@ -1099,11 +1108,12 @@ int main(int argc,char** argv) {
         std::unique_ptr<OmmAlphaTexture> alphaTexture;
         if(alphaCutout || ommAlpha) alphaTexture=std::make_unique<OmmAlphaTexture>(d);
         const bool textureBinding=checkerMode || alphaCutout || ommAlpha;
-        D3D12_ROOT_PARAMETER root[12]{};
+        D3D12_ROOT_PARAMETER root[13]{};
         D3D12_DESCRIPTOR_RANGE checkerRange{}; checkerRange.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
         checkerRange.NumDescriptors=1; checkerRange.BaseShaderRegister=6;
         root[11].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         root[11].DescriptorTable.NumDescriptorRanges=1; root[11].DescriptorTable.pDescriptorRanges=&checkerRange;
+        root[12].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[12].Descriptor.ShaderRegister=7;
         root[9].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[9].Descriptor.ShaderRegister=2;
         root[10].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[10].Descriptor.ShaderRegister=3;
         root[8].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[8].Descriptor.ShaderRegister=5;
@@ -1125,7 +1135,7 @@ int main(int argc,char** argv) {
             root[10].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[10].Descriptor.ShaderRegister=3;
         }
         if(wavefrontIndirect) { root[11].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[11].Descriptor.ShaderRegister=4; }
-        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=textureBinding ? 12 : wavefrontIndirect ? 12 : temporalRis ? 11 : (wavefrontCompact || wavefrontBounce || wavefrontTransport) ? 11 : spatialRis ? 10 : med.enabled ? 9 : wavefrontPrimary ? 10 : 8; rs.pParameters=root;
+        D3D12_ROOT_SIGNATURE_DESC rs{}; rs.NumParameters=13; rs.pParameters=root;
         if(textureBinding) { rs.NumStaticSamplers=1; rs.pStaticSamplers=&checkerSampler; }
         ComPtr<ID3DBlob> signature,error;
         HRESULT hr=D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&signature,&error);
@@ -1353,6 +1363,7 @@ int main(int argc,char** argv) {
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
         if(med.enabled) d.list->SetComputeRootShaderResourceView(8,gridBuf->GetGPUVirtualAddress());
+        d.list->SetComputeRootShaderResourceView(12,photometryBuf->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
         d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
         if(wavefrontPrimary) d.list->SetComputeRootUnorderedAccessView(9,wavefrontRays->GetGPUVirtualAddress());
