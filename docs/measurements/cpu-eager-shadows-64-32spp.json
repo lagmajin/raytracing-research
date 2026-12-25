@@ -1,0 +1,273 @@
+{
+  "meta": {
+    "cpu": "local Windows 11 machine (same session as DXR measurements); CPU model not re-queried",
+    "os": "Windows 11",
+    "build": "Release rt_render.exe (Clang/CMake Release)",
+    "scenes": [
+      "cornell",
+      "many_lights",
+      "specular"
+    ],
+    "size": [
+      64,
+      64
+    ],
+    "spp": 32,
+    "max_depth": 6,
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505
+    ],
+    "flags_default": [],
+    "flags_eager": [
+      "--eager-shadows"
+    ],
+    "metric": "render loop wall time reported by rt_render (ms); shadow/skipped counts from stdout counters",
+    "note": "CPU-only. Compares default zero-contribution shadow skip vs eager shadow evaluation. No image/MSE comparison; same-path expectation but not separately diffed here. Single machine, 5 seeds."
+  },
+  "rows": [
+    {
+      "scene": "cornell",
+      "seed": 101,
+      "mode": "default",
+      "render_ms": 152.242,
+      "shadow": 320680,
+      "skipped": 108346
+    },
+    {
+      "scene": "cornell",
+      "seed": 101,
+      "mode": "eager",
+      "render_ms": 166.994,
+      "shadow": 429026,
+      "skipped": 0
+    },
+    {
+      "scene": "cornell",
+      "seed": 202,
+      "mode": "default",
+      "render_ms": 150.232,
+      "shadow": 319178,
+      "skipped": 107766
+    },
+    {
+      "scene": "cornell",
+      "seed": 202,
+      "mode": "eager",
+      "render_ms": 174.99,
+      "shadow": 426944,
+      "skipped": 0
+    },
+    {
+      "scene": "cornell",
+      "seed": 303,
+      "mode": "default",
+      "render_ms": 155.304,
+      "shadow": 320200,
+      "skipped": 107992
+    },
+    {
+      "scene": "cornell",
+      "seed": 303,
+      "mode": "eager",
+      "render_ms": 160.055,
+      "shadow": 428192,
+      "skipped": 0
+    },
+    {
+      "scene": "cornell",
+      "seed": 404,
+      "mode": "default",
+      "render_ms": 150.174,
+      "shadow": 319632,
+      "skipped": 107869
+    },
+    {
+      "scene": "cornell",
+      "seed": 404,
+      "mode": "eager",
+      "render_ms": 171.527,
+      "shadow": 427501,
+      "skipped": 0
+    },
+    {
+      "scene": "cornell",
+      "seed": 505,
+      "mode": "default",
+      "render_ms": 152.402,
+      "shadow": 319957,
+      "skipped": 107390
+    },
+    {
+      "scene": "cornell",
+      "seed": 505,
+      "mode": "eager",
+      "render_ms": 168.502,
+      "shadow": 427347,
+      "skipped": 0
+    },
+    {
+      "scene": "many_lights",
+      "seed": 101,
+      "mode": "default",
+      "render_ms": 205.605,
+      "shadow": 181413,
+      "skipped": 29695
+    },
+    {
+      "scene": "many_lights",
+      "seed": 101,
+      "mode": "eager",
+      "render_ms": 209.092,
+      "shadow": 211108,
+      "skipped": 0
+    },
+    {
+      "scene": "many_lights",
+      "seed": 202,
+      "mode": "default",
+      "render_ms": 194.983,
+      "shadow": 181171,
+      "skipped": 29718
+    },
+    {
+      "scene": "many_lights",
+      "seed": 202,
+      "mode": "eager",
+      "render_ms": 209.56,
+      "shadow": 210889,
+      "skipped": 0
+    },
+    {
+      "scene": "many_lights",
+      "seed": 303,
+      "mode": "default",
+      "render_ms": 194.125,
+      "shadow": 181660,
+      "skipped": 29882
+    },
+    {
+      "scene": "many_lights",
+      "seed": 303,
+      "mode": "eager",
+      "render_ms": 204.84,
+      "shadow": 211542,
+      "skipped": 0
+    },
+    {
+      "scene": "many_lights",
+      "seed": 404,
+      "mode": "default",
+      "render_ms": 239.192,
+      "shadow": 181416,
+      "skipped": 29917
+    },
+    {
+      "scene": "many_lights",
+      "seed": 404,
+      "mode": "eager",
+      "render_ms": 240.832,
+      "shadow": 211333,
+      "skipped": 0
+    },
+    {
+      "scene": "many_lights",
+      "seed": 505,
+      "mode": "default",
+      "render_ms": 201.263,
+      "shadow": 181660,
+      "skipped": 29699
+    },
+    {
+      "scene": "many_lights",
+      "seed": 505,
+      "mode": "eager",
+      "render_ms": 212.175,
+      "shadow": 211359,
+      "skipped": 0
+    },
+    {
+      "scene": "specular",
+      "seed": 101,
+      "mode": "default",
+      "render_ms": 148.906,
+      "shadow": 286845,
+      "skipped": 65336
+    },
+    {
+      "scene": "specular",
+      "seed": 101,
+      "mode": "eager",
+      "render_ms": 155.664,
+      "shadow": 352181,
+      "skipped": 0
+    },
+    {
+      "scene": "specular",
+      "seed": 202,
+      "mode": "default",
+      "render_ms": 168.911,
+      "shadow": 287268,
+      "skipped": 65790
+    },
+    {
+      "scene": "specular",
+      "seed": 202,
+      "mode": "eager",
+      "render_ms": 186.976,
+      "shadow": 353058,
+      "skipped": 0
+    },
+    {
+      "scene": "specular",
+      "seed": 303,
+      "mode": "default",
+      "render_ms": 151.464,
+      "shadow": 286937,
+      "skipped": 65082
+    },
+    {
+      "scene": "specular",
+      "seed": 303,
+      "mode": "eager",
+      "render_ms": 163.88,
+      "shadow": 352019,
+      "skipped": 0
+    },
+    {
+      "scene": "specular",
+      "seed": 404,
+      "mode": "default",
+      "render_ms": 145.796,
+      "shadow": 287718,
+      "skipped": 65174
+    },
+    {
+      "scene": "specular",
+      "seed": 404,
+      "mode": "eager",
+      "render_ms": 157.583,
+      "shadow": 352892,
+      "skipped": 0
+    },
+    {
+      "scene": "specular",
+      "seed": 505,
+      "mode": "default",
+      "render_ms": 151.044,
+      "shadow": 287202,
+      "skipped": 65177
+    },
+    {
+      "scene": "specular",
+      "seed": 505,
+      "mode": "eager",
+      "render_ms": 154.296,
+      "shadow": 352379,
+      "skipped": 0
+    }
+  ]
+}
