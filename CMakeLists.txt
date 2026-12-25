@@ -37,6 +37,7 @@ add_executable(rt_edit src/edit.cpp)
 target_link_libraries(rt_edit PRIVATE rtcore)
 if(WIN32)
   set(RT_AGILITY_SDK_DIR "" CACHE PATH "Extracted Microsoft.Direct3D.D3D12 1.722.1-preview NuGet package")
+  set(RT_PIX_EVENT_RUNTIME_DIR "" CACHE PATH "Optional extracted WinPixEventRuntime NuGet package for D3D12 profiling markers")
   set(RT_OMM_DXC_DIR "" CACHE PATH "Optional directory containing DXC 1.10.2605.37-preview for the OMM probe")
   option(RT_ENABLE_NRD_PROBE "Build an optional NRD/NRI D3D12 integration probe" OFF)
   set(RT_NRD_ROOT "" CACHE PATH "External NRD v4.18.0 checkout (not copied into this repository)")
@@ -303,6 +304,23 @@ if(WIN32)
       add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}")
       add_executable(rt_dxr src/dxr.cpp)
       target_link_libraries(rt_dxr PRIVATE rtcore d3d12 dxgi dxguid)
+      if(RT_PIX_EVENT_RUNTIME_DIR)
+        foreach(required
+            "${RT_PIX_EVENT_RUNTIME_DIR}/Include/WinPixEventRuntime/pix3.h"
+            "${RT_PIX_EVENT_RUNTIME_DIR}/bin/x64/WinPixEventRuntime.lib"
+            "${RT_PIX_EVENT_RUNTIME_DIR}/bin/x64/WinPixEventRuntime.dll")
+          if(NOT EXISTS "${required}")
+            message(FATAL_ERROR "RT_PIX_EVENT_RUNTIME_DIR is missing ${required}")
+          endif()
+        endforeach()
+        target_include_directories(rt_dxr PRIVATE "${RT_PIX_EVENT_RUNTIME_DIR}/Include/WinPixEventRuntime")
+        target_link_libraries(rt_dxr PRIVATE "${RT_PIX_EVENT_RUNTIME_DIR}/bin/x64/WinPixEventRuntime.lib")
+        target_compile_definitions(rt_dxr PRIVATE RT_PIX_EVENTS=1 USE_PIX=1 USE_PIX_SUPPORTED_ARCHITECTURE=1)
+        add_custom_command(TARGET rt_dxr POST_BUILD
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${RT_PIX_EVENT_RUNTIME_DIR}/bin/x64/WinPixEventRuntime.dll" "$<TARGET_FILE_DIR:rt_dxr>/WinPixEventRuntime.dll"
+          VERBATIM)
+      endif()
       target_compile_definitions(rt_dxr PRIVATE RT_FILTER_PATH="${MIRROR_FILTER}" RT_VOLUME_SHADER_PATH="${VOLUME_SHADER}" RT_DXR_SHADER_PATH="${DXR_SHADER}" RT_SPECIAL_SHADER_PATH="${SPECIAL_SHADER}" RT_WAVEFRONT_GENERATE_SHADER_PATH="${WAVEFRONT_GENERATE_SHADER}" RT_WAVEFRONT_INTERSECT_SHADER_PATH="${WAVEFRONT_INTERSECT_SHADER}" RT_WAVEFRONT_COMPACT_GENERATE_SHADER_PATH="${WAVEFRONT_COMPACT_GENERATE_SHADER}" RT_WAVEFRONT_COMPACT_INTERSECT_SHADER_PATH="${WAVEFRONT_COMPACT_INTERSECT_SHADER}" RT_WAVEFRONT_COMPACT_SHADE_SHADER_PATH="${WAVEFRONT_COMPACT_SHADE_SHADER}" RT_WAVEFRONT_BOUNCE_INTERSECT_SHADER_PATH="${WAVEFRONT_BOUNCE_INTERSECT_SHADER}" RT_WAVEFRONT_BOUNCE_SHADE_SHADER_PATH="${WAVEFRONT_BOUNCE_SHADE_SHADER}" RT_WAVEFRONT_TRANSPORT_INTERSECT_SHADER_PATH="${WAVEFRONT_TRANSPORT_INTERSECT_SHADER}" RT_WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER_PATH="${WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER}" RT_WAVEFRONT_TRANSPORT_SHADE_SHADER_PATH="${WAVEFRONT_TRANSPORT_SHADE_SHADER}" RT_WAVEFRONT_TRANSPORT_DEPTH3_SHADE_SHADER_PATH="${WAVEFRONT_TRANSPORT_DEPTH3_SHADE_SHADER}" RT_WAVEFRONT_TRANSPORT_SECOND_SHADE_SHADER_PATH="${WAVEFRONT_TRANSPORT_SECOND_SHADE_SHADER}" RT_WAVEFRONT_TRANSPORT_DISPATCH_ARGS_SHADER_PATH="${WAVEFRONT_TRANSPORT_DISPATCH_ARGS_SHADER}")
       add_dependencies(rt_dxr dxr_shader dxr_volume)
       if(RT_AGILITY_SDK_DIR)

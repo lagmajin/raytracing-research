@@ -4,6 +4,9 @@
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
+#ifdef RT_PIX_EVENTS
+#include <pix3.h>
+#endif
 #include "rt.hpp"
 #include "camera2d.h"
 #include "emitter_cv.hpp"
@@ -184,7 +187,14 @@ struct Device {
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC build{};
         build.Inputs=inputs; build.DestAccelerationStructureData=dst->GetGPUVirtualAddress();
         build.ScratchAccelerationStructureData=scratch->GetGPUVirtualAddress();
+#ifdef RT_PIX_EVENTS
+        PIXBeginEvent(list.Get(),PIX_COLOR_DEFAULT,
+            inputs.Type==D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL ? "TLAS build" : "BLAS build");
+#endif
         list->BuildRaytracingAccelerationStructure(&build,0,nullptr); uavBarrier(dst.Get());
+#ifdef RT_PIX_EVENTS
+        PIXEndEvent(list.Get());
+#endif
         return dst;
     }
     ComPtr<ID3D12Fence> fence;
@@ -914,6 +924,9 @@ int main(int argc,char** argv) {
         check(d.device->CreateQueryHeap(&asQh,IID_PPV_ARGS(&asQuery)),"Create AS timestamp heap");
         auto asTicks=d.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+#ifdef RT_PIX_EVENTS
+        PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Acceleration structure build");
+#endif
         auto addInstance=[&](ComPtr<ID3D12Resource> as,UINT id) {
             D3D12_RAYTRACING_INSTANCE_DESC inst{};
             inst.Transform[0][0]=inst.Transform[1][1]=inst.Transform[2][2]=1;
@@ -1033,6 +1046,9 @@ int main(int argc,char** argv) {
             return d.buildAS(ti);
         };
         auto tlas=top({});
+#ifdef RT_PIX_EVENTS
+        PIXEndEvent(d.list.Get());
+#endif
         d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
         ComPtr<ID3D12Resource> previousTlas, previousSphereBuf;
         uint64_t previousAsBytes=0;
@@ -1477,22 +1493,35 @@ int main(int argc,char** argv) {
             if(spatialRis) dispatchSpatial();
         };
         d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+#ifdef RT_PIX_EVENTS
+        PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Ray tracing dispatch");
+#endif
         for(unsigned pass=0;pass<repeats;++pass) {
             for(const auto& cmd:commands) {
                 dispatchRender(cmd);
                 if(temporal) d.uavBarrier();
             }
         }
+#ifdef RT_PIX_EVENTS
+        PIXEndEvent(d.list.Get());
+#endif
         d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
         d.list->ResolveQueryData(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,ticks.Get(),0);
         D3D12_RESOURCE_BARRIER barrier{}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         barrier.Transition.pResource=output.Get(); barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
-        d.list->ResourceBarrier(1,&barrier); d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+        d.list->ResourceBarrier(1,&barrier);
+#ifdef RT_PIX_EVENTS
+        PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
+#endif
+        d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
         d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyResource(counterRead.Get(),counter.Get());
+#ifdef RT_PIX_EVENTS
+        PIXEndEvent(d.list.Get());
+#endif
         d.submit();
         UINT64 frequency=0; check(d.queue->GetTimestampFrequency(&frequency),"GetTimestampFrequency");
         if(!trajectory.empty()) {
@@ -1562,19 +1591,37 @@ int main(int argc,char** argv) {
             counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             d.list->ResourceBarrier(1,&counterBarrier);
             d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+#ifdef RT_PIX_EVENTS
+            PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Ray tracing dispatch");
+#endif
             dispatchRender(dispatch);
+#ifdef RT_PIX_EVENTS
+            PIXEndEvent(d.list.Get());
+#endif
             d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
             std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
             d.list->ResourceBarrier(1,&barrier);
+#ifdef RT_PIX_EVENTS
+            PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
+#endif
             d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
             counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
             d.list->ResourceBarrier(1,&counterBarrier);
             d.list->CopyResource(counterRead.Get(),counter.Get());
+#ifdef RT_PIX_EVENTS
+            PIXEndEvent(d.list.Get());
+#endif
             d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
             d.list->ResolveQueryData(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,ticks.Get(),0);
             double waitMs=0;
+#ifdef RT_PIX_EVENTS
+            PIXBeginEvent(PIX_COLOR_DEFAULT,"Queue submit and fence wait");
+#endif
             d.submit(&waitMs);
+#ifdef RT_PIX_EVENTS
+            PIXEndEvent();
+#endif
             double wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
             check(ticks->Map(0,&tickRange,&ptr),"Map resident timestamps");
             ts=static_cast<const uint64_t*>(ptr);

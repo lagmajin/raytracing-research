@@ -65,3 +65,26 @@ DX12 API traceには`Dispatch` 15 calls、`BuildRaytracingAccelerationStructure`
 ```
 
 この環境にはNsight Visual Studio Edition 2026.1もあるが、同梱ヘルプのinstall/setupではGraphics Range ProfilingとFrame DebuggingはNsight Graphicsを使うと明記されている。Nsight Graphics本体はインストール一覧に見つからなかった。Nsight Compute 2026.1はCUDA kernel profilerとして案内されており、DXRの代替計測器にはならない。したがってRT shader lane activity、cache counter、spill bytesの測定は未実施のまま保留する。
+
+### WinPixEventRuntimeでPIX区間を付けた追試
+
+`dx12-annotations`をtrace対象に含めないとPIX command-list rangeが収集されないことが分かった。MicrosoftのWinPixEventRuntime 1.0.240308001 NuGet（MIT）を任意の外部ディレクトリへ展開し、計測ビルドだけ `RT_PIX_EVENT_RUNTIME_DIR` を指定する。packageやDLLはrepositoryへ含めない。CMake optionが有効な場合に限り、AS、dispatch、output copyにPIX rangeを付ける。
+
+```powershell
+cmake -S . -B build -DRT_PIX_EVENT_RUNTIME_DIR=V:/path/to/WinPixEventRuntime
+cmake --build build --target rt_dxr -j 8
+& 'C:/Program Files/NVIDIA Corporation/Nsight Systems 2025.6.3/target-windows-x64/nsys.exe' profile --trace=dx12-annotations --dx12-gpu-workload=individual --stats=true --output=out/nsys-cornell-pix build/rt_dxr.exe scenes/cornell.rt out/nsys-cornell-pix.pfm 64 801 8 --resident 11
+```
+
+RTX 4070 Ti / driver 621.47、Cornell 64²・64 spp・depth 8・seed 801・resident 11の一capture。`dx12_gpu_marker_sum` がGPUの非ゼロcommand-list PIX rangeを14件返した。
+
+|GPU PIX range|instances|中央値 ms|範囲 ms|
+|---|---:|---:|---:|
+|Ray tracing dispatch|14|2.168415|2.165966–2.454549|
+|Output readback copies|14|0.002720|0.002304–0.005504|
+
+`dx12_pix_sum` のCPU rangeは、Ray tracing dispatchが15件・中央値3.568 µs・範囲1.820–16.101 µs、Output readback copiesが15件・中央値3.302 µs・範囲2.034–9.408 µsだった。親の `Acceleration structure build` CPU rangeは32.778 msで、子rangeとしてBLAS 2件（平均61.258 µs）とTLAS 1件（16.936 µs）が入るため、合算しない。
+
+GPU PIX summaryにはAS build rangeが出なかった。ASのGPU timestamp queryは別経路で、同じseed / inputのinstrumented non-profile runで `gpu_as_build_ms=0.17408`、`gpu_dispatch_ms=2.17293`。NsightのPIX markerとアプリtimestampは別のcapture・測り方として扱う。`dx12_gpu_marker_sum` はAS rangeを返さず、GPU内のAS build区間は未分離のまま。GPU lane activity、cache counters、RT live-state spillも未測定。
+
+PIX on/off Release buildでPFMのSHA-256は一致した。これはmarker有効化による出力変更がないことを示すが、marker overheadの時間比較ではない。GPU marker rangeは14件が非ゼロ、profile captureは1回のため、ここではstageの見え方と範囲の確認に使い、既存resident benchmarkの中央値へ混ぜない。
