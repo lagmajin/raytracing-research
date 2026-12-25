@@ -111,5 +111,18 @@ int main() {
         require(counter.bounce==0 && counter.shadow==1);
         require(std::abs(value.x-18/(pi*d2*d2))<1e-12);
     }
+    {
+        Scene roof;
+        roof.materials={{Kind::Light,{1,1,1}},{Kind::Diffuse,{.5,.5,.5}}};
+        roof.primitives={
+            {Shape::Quad,0,{-1,3,-1},{2,0,0},{0,0,2}},
+            {Shape::Quad,1,{-2,0,2},{4,0,0},{0,0,-4}},
+            {Shape::Quad,1,{-2,4,2},{4,0,0},{0,0,-4}}};
+        roof.lights={0};
+        roof.build();
+        roof.segments.build(roof);
+        require(!roof.segments.prefix.empty());
+        require(roof.segments.clear({0,.01,0},{0,3,0},2.99));
+    }
     std::cout<<"Verified 8192 single-sample estimates against analytic area\n";
 }

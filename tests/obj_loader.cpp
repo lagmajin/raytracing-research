@@ -78,10 +78,27 @@ int main() {
         check(loadThrows("rt_obj_err_material.rt",
             "size 8 8\ncamera 0 0 1 0 0 0 0 1 0 40\nobj missing "+obj+"\n"),
             "unknown OBJ material must fail");
-        check(loadThrows("rt_obj_err_light.rt",
-            "size 8 8\ncamera 0 0 1 0 0 0 0 1 0 40\n"
-            "material lamp light 1 1 1\nobj lamp "+obj+"\n"),
-            "light-emitting OBJ must fail (only quads emit)");
+        {
+            const std::string lightRt="rt_obj_light_ok.rt";
+            writeText(lightRt,
+                "size 8 8\ncamera 0 0 1 0 0 0 0 1 0 40\n"
+                "material lamp light 1 1 1\nobj lamp "+obj+"\n");
+            Scene lit;
+            lit.load(lightRt);
+            check(lit.primitives.size()==3,"emissive OBJ keeps three triangles");
+            check(lit.lights.size()==3,"emissive OBJ registers one light per triangle");
+            for(int id:lit.lights) {
+                const Primitive& lp=lit.primitives[id];
+                check(lp.shape==Shape::Triangle,"emissive OBJ light is a triangle");
+                check(lit.materials[lp.material].kind==Kind::Light,"emissive OBJ light uses the light material");
+            }
+            lit.build();
+            check(lit.lightInfo.size()==3,"mesh emitters prepare light info");
+            double powerSum=0;
+            for(double p:lit.lightPowers) powerSum+=p;
+            check(std::abs(powerSum-1.0)<1e-12,"mesh emitter selection powers normalize");
+            std::remove(lightRt.c_str());
+        }
         check(loadThrows("rt_obj_err_missing_file.rt",
             "size 8 8\ncamera 0 0 1 0 0 0 0 1 0 40\n"
             "material white diffuse 0.8 0.8 0.8\nobj white no_such_obj_file.obj\n"),

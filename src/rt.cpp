@@ -17,6 +17,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
+#include <cstring>
 
 namespace rt {
 namespace fs = std::filesystem;
@@ -108,10 +109,12 @@ static double lightingMix(const Scene& scene,Vec p,Vec d,Vec n,double a) {
     Vec r=d+n*(2*v);
     for(int id:scene.lights) {
         const auto& q=scene.primitives[id];
-        Vec to=q.p+(q.u+q.v)*.5-p;
+        Vec to=q.center()-p;
         double d2=std::max(1e-10,dot(to,to));
         Vec l=to/std::sqrt(d2);
-        double omega=std::max(0.,-dot(cross(q.u,q.v),l))/d2;
+        Vec areaVector=cross(q.u,q.v);
+        if(q.shape==Shape::Triangle) areaVector=areaVector*0.5;
+        double omega=std::max(0.,-dot(areaVector,l))/d2;
         double w=omega*std::max(0.,dot(n,l))*maxcomp(scene.materials[q.material].color);
         sum+=w;
         aligned+=w*std::clamp((dot(r,l)-.75)*4.,0.,1.)/(1+omega);
@@ -190,6 +193,13 @@ Vec Primitive::center() const {
 double Primitive::area() const {
     return shape==Shape::Sphere ? 4*pi*radius*radius : length(cross(u,v))*(shape==Shape::Triangle ? 0.5 : 1);
 }
+Vec Primitive::sampleArea(double r1,double r2) const {
+    if(shape==Shape::Triangle) {
+        double root=std::sqrt(r1);
+        return p+u*(root*(1-r2))+v*(root*r2);
+    }
+    return p+u*r1+v*r2;
+}
 bool Primitive::intersect(const Ray& r,double& t,Vec& n) const {
     if(shape==Shape::Sphere) {
         Vec oc=r.o-p;
@@ -241,7 +251,8 @@ static bool objResolveIndex(const std::string& token,size_t vertexCount,size_t& 
     out=(size_t)resolved-1;
     return true;
 }
-static int appendObjMesh(Scene& scene,int material,const std::string& objPath,const std::string& baseDir) {
+static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_map<std::string,int>& materialNames,
+                         const std::string& objPath,const std::string& baseDir) {
     fs::path full(objPath);
     if(full.is_relative()) full=fs::path(baseDir)/full;
     std::ifstream in(full);
@@ -249,6 +260,7 @@ static int appendObjMesh(Scene& scene,int material,const std::string& objPath,co
     std::vector<Vec> verts;
     std::string line;
     int added=0,objLine=0;
+    int currentMaterial=defaultMaterial;
     while(std::getline(in,line)) {
         ++objLine;
         if(auto h=line.find('#'); h!=std::string::npos) line.resize(h);
@@ -261,6 +273,12 @@ static int appendObjMesh(Scene& scene,int material,const std::string& objPath,co
                 if(!(ss>>p.x>>p.y>>p.z) || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
                     throw std::runtime_error("invalid vertex");
                 verts.push_back(p);
+            } else if(tag=="usemtl") {
+                std::string groupName;
+                if(ss>>groupName) {
+                    auto found=materialNames.find(groupName);
+                    currentMaterial=found!=materialNames.end() ? found->second : defaultMaterial;
+                }
             } else if(tag=="f") {
                 std::vector<size_t> idx;
                 std::string ref;
@@ -277,9 +295,12 @@ static int appendObjMesh(Scene& scene,int material,const std::string& objPath,co
                     if(length(cross(u,v))<=1e-12) continue;
                     Primitive pr;
                     pr.shape=Shape::Triangle;
-                    pr.material=material;
+                    pr.material=currentMaterial;
                     pr.p=a; pr.u=u; pr.v=v;
+                    size_t lightIndex=scene.primitives.size();
                     scene.primitives.push_back(pr);
+                    if(scene.materials[currentMaterial].kind==Kind::Light)
+                        scene.lights.push_back(int(lightIndex));
                     ++added;
                 }
             }
@@ -290,12 +311,50 @@ static int appendObjMesh(Scene& scene,int material,const std::string& objPath,co
     if(added==0) throw std::runtime_error("obj has no usable triangles: "+objPath);
     return added;
 }
+static bool readPfm(const std::string& path,std::vector<Vec>& pixels,int& width,int& height,double& fileScale) {
+    std::ifstream in(path,std::ios::binary);
+    if(!in) return false;
+    std::string magic;
+    if(!(in>>magic) || (magic!="PF" && magic!="Pf")) return false;
+    int channels=magic=="PF" ? 3 : 1;
+    if(!(in>>width>>height) || width<=0 || height<=0) return false;
+    double scale;
+    if(!(in>>scale) || !std::isfinite(scale) || scale==0) return false;
+    in.get();
+    bool fileLittle=scale<0;
+    fileScale=std::abs(scale);
+    size_t count=size_t(width)*size_t(height)*size_t(channels);
+    std::vector<float> data(count);
+    in.read(reinterpret_cast<char*>(data.data()),std::streamsize(count*sizeof(float)));
+    if(!in) return false;
+    if(!fileLittle) {
+        for(float& value:data) {
+            uint32_t bits;
+            std::memcpy(&bits,&value,sizeof(bits));
+            bits=((bits&0x000000FFu)<<24)|((bits&0x0000FF00u)<<8)|
+                 ((bits&0x00FF0000u)>>8)|((bits&0xFF000000u)>>24);
+            std::memcpy(&value,&bits,sizeof(value));
+        }
+    }
+    pixels.assign(size_t(width)*size_t(height),Vec{});
+    for(int fileRow=0;fileRow<height;++fileRow) {
+        int imageRow=height-1-fileRow;
+        for(int x=0;x<width;++x) {
+            size_t src=(size_t(fileRow)*size_t(width)+size_t(x))*size_t(channels);
+            Vec c=channels==3 ? Vec{data[src],data[src+1],data[src+2]}
+                              : Vec{data[src],data[src],data[src]};
+            pixels[size_t(imageRow)*size_t(width)+size_t(x)]=c;
+        }
+    }
+    return true;
+}
 void Scene::load(const std::string& path) {
 #ifdef RT_WITH_EMBREE
     embree.reset();
 #endif
     std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
     materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
+    envColor=Vec{}; envPixels.clear(); envWidth=envHeight=0; envScale=1;
     std::unordered_map<std::string,int> names;
     std::string line; int lineNo=0; bool camera=false, size=false;
     while(std::getline(f,line)) {
@@ -362,12 +421,10 @@ void Scene::load(const std::string& path) {
                 if(op=="sphere") {
                     p.shape=Shape::Sphere;
                     if(!(in>>p.radius) || p.radius<=0 || !std::isfinite(p.radius)) throw std::runtime_error("invalid radius");
-                    if(materials[p.material].kind==Kind::Light) throw std::runtime_error("only quads may emit");
+                    if(materials[p.material].kind==Kind::Light) throw std::runtime_error("sphere emitters are not supported; use quad, triangle or obj");
                 } else {
                     p.shape=op=="triangle" ? Shape::Triangle : Shape::Quad; p.u=readVec(in); p.v=readVec(in);
                     if(length(cross(p.u,p.v))<=1e-12) throw std::runtime_error("degenerate quad");
-                    if(p.shape==Shape::Triangle && materials[p.material].kind==Kind::Light)
-                        throw std::runtime_error("only quads may emit");
                 }
                 if(materials[p.material].kind==Kind::Light) lights.push_back(int(primitives.size()));
                 primitives.push_back(p);
@@ -376,8 +433,31 @@ void Scene::load(const std::string& path) {
                 if(!(in>>name>>objFile) || !names.count(name))
                     throw std::runtime_error("obj requires a known material and a file path");
                 int mat=names.at(name);
-                if(materials[mat].kind==Kind::Light) throw std::runtime_error("only quads may emit");
-                appendObjMesh(*this,mat,objFile,fs::path(path).parent_path().string());
+                appendObjMesh(*this,mat,names,objFile,fs::path(path).parent_path().string());
+            } else if(op=="env") {
+                Vec c=readVec(in);
+                if(c.x<0 || c.y<0 || c.z<0) throw std::runtime_error("invalid environment color");
+                envColor=c; envPixels.clear(); envWidth=envHeight=0; envScale=1;
+            } else if(op=="envmap") {
+                std::string file;
+                if(!(in>>file)) throw std::runtime_error("envmap requires a file path");
+                double requested=1;
+                std::string scaleToken;
+                if(in>>scaleToken) {
+                    size_t pos=0;
+                    try { requested=std::stod(scaleToken,&pos); } catch(...) { pos=0; }
+                    if(pos!=scaleToken.size() || !(requested>0) || !std::isfinite(requested))
+                        throw std::runtime_error("invalid envmap scale");
+                }
+                fs::path full=file;
+                if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
+                if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale))
+                    throw std::runtime_error("cannot read envmap: "+file);
+                envPixels=std::move(pixels);
+                envWidth=mapWidth; envHeight=mapHeight;
+                envScale=requested*fileScale;
+                envColor=Vec{};
             } else throw std::runtime_error("unknown command");
             std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
         } catch(const std::exception& e) {
@@ -514,6 +594,20 @@ void Scene::prepareLights() {
         lightPowers.push_back(p); cumulative+=p; lightCdf.push_back(cumulative);
     }
     if(!lightCdf.empty()) lightCdf.back()=1;
+}
+bool Scene::hasEnv() const {
+    return !envPixels.empty() || maxcomp(envColor)>0;
+}
+Vec Scene::envRadiance(Vec direction) const {
+    if(envPixels.empty()) return envColor;
+    Vec d=unit(direction);
+    double u=0.5+std::atan2(d.z,d.x)/(2*pi);
+    double v=std::acos(std::clamp(d.y,-1.0,1.0))/pi;
+    int ix=int(u*envWidth);
+    int iy=int(v*envHeight);
+    ix=std::clamp(ix,0,envWidth-1);
+    iy=std::clamp(iy,0,envHeight-1);
+    return envPixels[size_t(iy)*size_t(envWidth)+size_t(ix)]*envScale;
 }
 Box Scene::decode(const QuantizedNode& node) const {
     double lo[3],hi[3];
@@ -969,6 +1063,7 @@ void ClearSegments::build(const Scene& scene) {
         Box b=p.bounds();
         if(b.hi.y<=world.lo.y+1e-7 || b.hi.x<=world.lo.x+1e-7 || b.hi.z<=world.lo.z+1e-7 ||
            b.lo.x>=world.hi.x-1e-7 || b.lo.z>=world.hi.z-1e-7) continue;
+        if(b.lo.y>plane+1e-4) continue;
         data[5]=std::max(data[5],b.hi.y+1e-4);
         auto bin=[&](double v,int a){return std::clamp(int((v-data[a])*data[a+6]),0,side-1);};
         for(int z=bin(b.lo.z-1e-4,1);z<=bin(b.hi.z+1e-4,1);z++)
@@ -1185,6 +1280,22 @@ double powerHeuristic(double a,double b) {
     if(a==0) return 0;
     double r=b/a; return 1/(1+r*r);
 }
+QualityPolicy parseQualityPolicy(const std::string& name) {
+    if(name=="reference") return QualityPolicy::Reference;
+    if(name=="fast") return QualityPolicy::Fast;
+    if(name=="custom") return QualityPolicy::Custom;
+    throw std::runtime_error("unknown quality policy: "+name);
+}
+void applyQualityPolicy(Options& opt, QualityPolicy policy) {
+    if(policy==QualityPolicy::Reference) {
+        opt.directBound=0;
+        opt.directBudget=0;
+        opt.shadowRoulette=0;
+        opt.rrDepth=0;
+        opt.rrGuide=0;
+        opt.nee=true;
+    }
+}
 static Vec offset(Vec p,Vec n,Vec d) {
     double scale=1e-5*std::max({1.0,std::abs(p.x),std::abs(p.y),std::abs(p.z)});
     return p+n*(dot(n,d)>=0 ? scale : -scale);
@@ -1286,11 +1397,10 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         double selectionPdf=0;
         int id=s.sampleLight(p,opt.lightSampling,sample(depth,0),selectionPdf,lightScratch,stats,n);
         const auto& light=s.primitives[id];
-        Vec lp;
-        if(opt.pathSobol) {
-            double u=sample(depth,1),v=sample(depth,2);
-            lp=light.p+light.u*u+light.v*v;
-        } else lp=light.p+light.u*rng.uniform()+light.v*rng.uniform();
+        double areaR1,areaR2;
+        if(opt.pathSobol) { areaR1=sample(depth,1); areaR2=sample(depth,2); }
+        else { areaR1=rng.uniform(); areaR2=rng.uniform(); }
+        Vec lp=light.sampleArea(areaR1,areaR2);
         Vec delta=lp-p; double d2=dot(delta,delta);
         if(d2==0) return;
         Vec wi=delta/std::sqrt(d2), areaVector;
@@ -1448,7 +1558,10 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                 continue;
             }
         }
-        if(!hit) break;
+        if(!hit) {
+            if(s.hasEnv()) result=result+beta*s.envRadiance(ray.d);
+            break;
+        }
         const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
         if(m.kind==Kind::Light) {
             if(dot(h.n,-ray.d)>0) {

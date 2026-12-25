@@ -46,6 +46,7 @@ int main(int argc,char** argv) {
         std::string budgetPath,emissionPath;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
         Options opt; opt.maxDepth=std::stoi(argv[5]);
+        QualityPolicy qualityPolicy=QualityPolicy::Custom;
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
@@ -186,6 +187,7 @@ int main(int argc,char** argv) {
             else if(a=="--quantized-bvh") opt.quantized=true;
             else if(a=="--eager-shadows") opt.eagerShadows=true;
             else if(a=="--no-nee") opt.nee=false;
+            else if(a=="--quality" && i+1<argc) qualityPolicy=parseQualityPolicy(argv[++i]);
             else if(a=="--light-sampling" && i+1<argc) {
                 std::string mode=argv[++i];
                 if(mode=="uniform") opt.lightSampling=LightSampling::Uniform;
@@ -212,6 +214,7 @@ int main(int argc,char** argv) {
                 if(!std::isfinite(opt.shadowRoulette) || opt.shadowRoulette<0) throw std::runtime_error("invalid roulette threshold");
             } else throw std::runtime_error("unknown option: "+a);
         }
+        applyQualityPolicy(opt,qualityPolicy);
         if(int(opt.directBound>0)+int(opt.directBudget>0)+int(opt.shadowRoulette>0)>1)
             throw std::runtime_error("choose bound, budget, or shadow roulette");
         if(opt.rrGuide>0 && opt.rrDepth==0) throw std::runtime_error("rr guide requires rr depth");

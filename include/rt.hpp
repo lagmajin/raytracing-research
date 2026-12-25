@@ -47,6 +47,7 @@ struct Primitive {
     Box bounds() const;
     Vec center() const;
     double area() const;
+    Vec sampleArea(double r1,double r2) const;
     bool intersect(const Ray& ray, double& t, Vec& normal) const;
     bool intersectFace(const Ray&,double&,Vec&,const FaceData*) const;
 };
@@ -192,6 +193,10 @@ struct Scene {
     int width=64,height=64;
     Vec eye,target,up; double fov=40;
     double aperture=0, focusDistance=0;
+    Vec envColor;
+    std::vector<Vec> envPixels;
+    int envWidth=0, envHeight=0;
+    double envScale=1;
     std::vector<Material> materials;
     Medium medium;
     std::vector<Primitive> primitives;
@@ -205,6 +210,8 @@ struct Scene {
     std::vector<int> leafPosition;
     void prepareLights();
     void buildLightTree();
+    bool hasEnv() const;
+    Vec envRadiance(Vec direction) const;
     // Row-major 8x4x8 spatial lattice, six signed dominant normal axes.
     ClearSegments segments;
     Vec gridOrigin{},gridScale{};
@@ -337,6 +344,9 @@ struct Options {
     // Optional additive per-emitter radiance, indexed in Scene::lights order.
     std::vector<Vec>* contributions=nullptr;
 };
+enum class QualityPolicy { Custom, Reference, Fast };
+QualityPolicy parseQualityPolicy(const std::string&);
+void applyQualityPolicy(Options&, QualityPolicy);
 struct CameraFrame { Vec eye,forward,right,up; double scale=0; int width=0,height=0;
     double aperture=0, focalDistance=0; };
 CameraFrame makeCameraFrame(const Scene& s);
