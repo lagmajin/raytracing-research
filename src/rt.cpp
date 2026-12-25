@@ -311,6 +311,12 @@ void Scene::load(const std::string& path) {
                 if(!(in>>fov) || fov<=0 || fov>=179 || length(target-eye)==0 || length(cross(target-eye,up))==0)
                     throw std::runtime_error("invalid camera");
                 camera=true;
+            } else if(op=="focus") {
+                if(!(in>>focusDistance) || focusDistance<0 || !std::isfinite(focusDistance))
+                    throw std::runtime_error("invalid focus distance");
+            } else if(op=="aperture") {
+                if(!(in>>aperture) || aperture<0 || !std::isfinite(aperture))
+                    throw std::runtime_error("invalid aperture");
             } else if(op=="medium") {
                 if(medium.enabled || !(in>>medium.absorption>>medium.scattering>>medium.g) ||
                    !std::isfinite(medium.absorption) || !std::isfinite(medium.scattering) ||
@@ -1154,18 +1160,26 @@ uint32_t Rng::next() {
 CameraFrame makeCameraFrame(const Scene& s) {
     Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
     double scale=std::tan(s.fov*pi/360.0);
-    return {s.eye,f,right,up,scale,s.width,s.height};
+    double focal=s.focusDistance>0 ? s.focusDistance : length(s.target-s.eye);
+    return {s.eye,f,right,up,scale,s.width,s.height,s.aperture,focal};
 }
-Ray cameraRay(const CameraFrame& frame,double x,double y) {
+Ray cameraRay(const CameraFrame& frame,double x,double y,double lensU,double lensV) {
     double dx=(2*x/frame.width-1)*frame.scale;
     double dy=(1-2*y/frame.height)*frame.scale*frame.height/frame.width;
-    return {frame.eye,unit(frame.forward+frame.right*dx+frame.up*dy)};
+    Vec d=unit(frame.forward+frame.right*dx+frame.up*dy);
+    Vec o=frame.eye;
+    if(frame.aperture>0 && lensU>=0 && lensV>=0) {
+        double tFocus=frame.focalDistance/dot(d,frame.forward);
+        Vec focusPoint=o+d*tFocus;
+        double radius=frame.aperture*std::sqrt(lensU);
+        double angle=2*pi*lensV;
+        Vec lens=o+frame.right*(radius*std::cos(angle))+frame.up*(radius*std::sin(angle));
+        return {lens,unit(focusPoint-lens)};
+    }
+    return {o,d};
 }
-Ray cameraRay(const Scene& s,double x,double y) {
-    Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
-    double scale=std::tan(s.fov*pi/360.0);
-    double dx=(2*x/s.width-1)*scale, dy=(1-2*y/s.height)*scale*s.height/s.width;
-    return {s.eye,unit(f+right*dx+up*dy)};
+Ray cameraRay(const Scene& s,double x,double y,double lensU,double lensV) {
+    return cameraRay(makeCameraFrame(s),x,y,lensU,lensV);
 }
 double powerHeuristic(double a,double b) {
     if(a==0) return 0;

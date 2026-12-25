@@ -191,6 +191,7 @@ struct Scene {
 #endif
     int width=64,height=64;
     Vec eye,target,up; double fov=40;
+    double aperture=0, focusDistance=0;
     std::vector<Material> materials;
     Medium medium;
     std::vector<Primitive> primitives;
@@ -336,10 +337,11 @@ struct Options {
     // Optional additive per-emitter radiance, indexed in Scene::lights order.
     std::vector<Vec>* contributions=nullptr;
 };
-struct CameraFrame { Vec eye,forward,right,up; double scale=0; int width=0,height=0; };
+struct CameraFrame { Vec eye,forward,right,up; double scale=0; int width=0,height=0;
+    double aperture=0, focalDistance=0; };
 CameraFrame makeCameraFrame(const Scene& s);
-Ray cameraRay(const CameraFrame& frame,double x,double y);
-Ray cameraRay(const Scene& s,double x,double y);
+Ray cameraRay(const CameraFrame& frame,double x,double y,double lensU=-1,double lensV=-1);
+Ray cameraRay(const Scene& s,double x,double y,double lensU=-1,double lensV=-1);
 double chooseGridForView(Scene& s);
 // d points toward the surface. Below-surface VNDF reflections are null events.
 Vec visibleReflection(Vec n,Vec d,double a,Rng& rng);

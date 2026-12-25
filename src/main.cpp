@@ -479,8 +479,10 @@ int main(int argc,char** argv) {
                         dy=(((unsigned(y)+3u*unsigned(x))&7u)+.5)*.125;
                     } else if(pilot && edgePilot!=21) dx=dy=.5;
                     if(cv) covered+=cv->contains(dx,dy);
-                    Ray ray=cacheCameraFrame ? cameraRay(cachedCameraFrame,x+dx,y+dy)
-                                             : cameraRay(scene,x+dx,y+dy);
+                    double lensU=-1,lensV=-1;
+                    if(scene.aperture>0) { lensU=rng.uniform(); lensV=rng.uniform(); }
+                    Ray ray=cacheCameraFrame ? cameraRay(cachedCameraFrame,x+dx,y+dy,lensU,lensV)
+                                             : cameraRay(scene,x+dx,y+dy,lensU,lensV);
                     ++stats.primary;
 #ifdef RT_WITH_EMBREE
                     if(primaryPacket) {
