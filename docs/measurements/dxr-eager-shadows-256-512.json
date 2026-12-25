@@ -1,0 +1,325 @@
+{
+  "meta": {
+    "gpu": "RTX 4070 Ti",
+    "driver": "621.47",
+    "os": "Windows 11",
+    "build": "Release rt_dxr.exe (DXR 1.1 inline)",
+    "scenes": [
+      "cornell",
+      "many_lights",
+      "specular"
+    ],
+    "sizes": [
+      256,
+      512
+    ],
+    "spp": 32,
+    "max_depth": 6,
+    "seeds": [
+      101,
+      202,
+      303
+    ],
+    "resident": 31,
+    "flags": [
+      "--no-stats",
+      "--static-no-stats"
+    ],
+    "modes": {
+      "default": "normal inline path (zero-contribution shadow skip enabled)",
+      "eager": "--eager-shadows (evaluate shadow ray even when direct-light contribution is zero)"
+    },
+    "metric": "gpu_dispatch_ms median over 31 resident dispatches (AS/PSO/readback excluded); gpu_as_build_ms is one-time AS build timestamp in same process",
+    "note": "Small 3-seed probe; ratios cross 1.0 in several cases so no stable speedup/regression claim. Shadow-ray counters not collected (--no-stats)."
+  },
+  "rows": [
+    {
+      "scene": "cornell",
+      "size": 256,
+      "seed": 101,
+      "mode": "default",
+      "gpu_dispatch_ms": 2.52416,
+      "gpu_as_build_ms": 0.181248
+    },
+    {
+      "scene": "cornell",
+      "size": 256,
+      "seed": 101,
+      "mode": "eager",
+      "gpu_dispatch_ms": 2.56,
+      "gpu_as_build_ms": 0.16384
+    },
+    {
+      "scene": "cornell",
+      "size": 256,
+      "seed": 202,
+      "mode": "default",
+      "gpu_dispatch_ms": 2.31117,
+      "gpu_as_build_ms": 0.159744
+    },
+    {
+      "scene": "cornell",
+      "size": 256,
+      "seed": 202,
+      "mode": "eager",
+      "gpu_dispatch_ms": 2.71155,
+      "gpu_as_build_ms": 0.156672
+    },
+    {
+      "scene": "cornell",
+      "size": 256,
+      "seed": 303,
+      "mode": "default",
+      "gpu_dispatch_ms": 3.02797,
+      "gpu_as_build_ms": 0.156672
+    },
+    {
+      "scene": "cornell",
+      "size": 256,
+      "seed": 303,
+      "mode": "eager",
+      "gpu_dispatch_ms": 2.6153,
+      "gpu_as_build_ms": 0.155648
+    },
+    {
+      "scene": "many_lights",
+      "size": 256,
+      "seed": 101,
+      "mode": "default",
+      "gpu_dispatch_ms": 1.54624,
+      "gpu_as_build_ms": 0.205824
+    },
+    {
+      "scene": "many_lights",
+      "size": 256,
+      "seed": 101,
+      "mode": "eager",
+      "gpu_dispatch_ms": 1.7193,
+      "gpu_as_build_ms": 0.207872
+    },
+    {
+      "scene": "many_lights",
+      "size": 256,
+      "seed": 202,
+      "mode": "default",
+      "gpu_dispatch_ms": 1.56979,
+      "gpu_as_build_ms": 0.2048
+    },
+    {
+      "scene": "many_lights",
+      "size": 256,
+      "seed": 202,
+      "mode": "eager",
+      "gpu_dispatch_ms": 1.88928,
+      "gpu_as_build_ms": 0.221184
+    },
+    {
+      "scene": "many_lights",
+      "size": 256,
+      "seed": 303,
+      "mode": "default",
+      "gpu_dispatch_ms": 1.67322,
+      "gpu_as_build_ms": 0.217088
+    },
+    {
+      "scene": "many_lights",
+      "size": 256,
+      "seed": 303,
+      "mode": "eager",
+      "gpu_dispatch_ms": 2.03571,
+      "gpu_as_build_ms": 0.223232
+    },
+    {
+      "scene": "specular",
+      "size": 256,
+      "seed": 101,
+      "mode": "default",
+      "gpu_dispatch_ms": 2.55386,
+      "gpu_as_build_ms": 0.167936
+    },
+    {
+      "scene": "specular",
+      "size": 256,
+      "seed": 101,
+      "mode": "eager",
+      "gpu_dispatch_ms": 2.52006,
+      "gpu_as_build_ms": 0.161792
+    },
+    {
+      "scene": "specular",
+      "size": 256,
+      "seed": 202,
+      "mode": "default",
+      "gpu_dispatch_ms": 3.13037,
+      "gpu_as_build_ms": 0.216064
+    },
+    {
+      "scene": "specular",
+      "size": 256,
+      "seed": 202,
+      "mode": "eager",
+      "gpu_dispatch_ms": 2.53645,
+      "gpu_as_build_ms": 0.155648
+    },
+    {
+      "scene": "specular",
+      "size": 256,
+      "seed": 303,
+      "mode": "default",
+      "gpu_dispatch_ms": 2.33882,
+      "gpu_as_build_ms": 0.166912
+    },
+    {
+      "scene": "specular",
+      "size": 256,
+      "seed": 303,
+      "mode": "eager",
+      "gpu_dispatch_ms": 2.53952,
+      "gpu_as_build_ms": 0.154624
+    },
+    {
+      "scene": "cornell",
+      "size": 512,
+      "seed": 101,
+      "mode": "default",
+      "gpu_dispatch_ms": 7.4199,
+      "gpu_as_build_ms": 0.154624
+    },
+    {
+      "scene": "cornell",
+      "size": 512,
+      "seed": 101,
+      "mode": "eager",
+      "gpu_dispatch_ms": 9.18938,
+      "gpu_as_build_ms": 0.160768
+    },
+    {
+      "scene": "cornell",
+      "size": 512,
+      "seed": 202,
+      "mode": "default",
+      "gpu_dispatch_ms": 7.40864,
+      "gpu_as_build_ms": 0.155648
+    },
+    {
+      "scene": "cornell",
+      "size": 512,
+      "seed": 202,
+      "mode": "eager",
+      "gpu_dispatch_ms": 9.60614,
+      "gpu_as_build_ms": 0.156672
+    },
+    {
+      "scene": "cornell",
+      "size": 512,
+      "seed": 303,
+      "mode": "default",
+      "gpu_dispatch_ms": 7.98618,
+      "gpu_as_build_ms": 0.162816
+    },
+    {
+      "scene": "cornell",
+      "size": 512,
+      "seed": 303,
+      "mode": "eager",
+      "gpu_dispatch_ms": 9.38394,
+      "gpu_as_build_ms": 0.156672
+    },
+    {
+      "scene": "many_lights",
+      "size": 512,
+      "seed": 101,
+      "mode": "default",
+      "gpu_dispatch_ms": 5.47328,
+      "gpu_as_build_ms": 0.217088
+    },
+    {
+      "scene": "many_lights",
+      "size": 512,
+      "seed": 101,
+      "mode": "eager",
+      "gpu_dispatch_ms": 6.26176,
+      "gpu_as_build_ms": 0.202752
+    },
+    {
+      "scene": "many_lights",
+      "size": 512,
+      "seed": 202,
+      "mode": "default",
+      "gpu_dispatch_ms": 6.2423,
+      "gpu_as_build_ms": 0.2048
+    },
+    {
+      "scene": "many_lights",
+      "size": 512,
+      "seed": 202,
+      "mode": "eager",
+      "gpu_dispatch_ms": 5.51731,
+      "gpu_as_build_ms": 0.206848
+    },
+    {
+      "scene": "many_lights",
+      "size": 512,
+      "seed": 303,
+      "mode": "default",
+      "gpu_dispatch_ms": 6.01702,
+      "gpu_as_build_ms": 0.202752
+    },
+    {
+      "scene": "many_lights",
+      "size": 512,
+      "seed": 303,
+      "mode": "eager",
+      "gpu_dispatch_ms": 5.94944,
+      "gpu_as_build_ms": 0.198656
+    },
+    {
+      "scene": "specular",
+      "size": 512,
+      "seed": 101,
+      "mode": "default",
+      "gpu_dispatch_ms": 8.35482,
+      "gpu_as_build_ms": 0.198656
+    },
+    {
+      "scene": "specular",
+      "size": 512,
+      "seed": 101,
+      "mode": "eager",
+      "gpu_dispatch_ms": 9.29382,
+      "gpu_as_build_ms": 0.164864
+    },
+    {
+      "scene": "specular",
+      "size": 512,
+      "seed": 202,
+      "mode": "default",
+      "gpu_dispatch_ms": 8.65485,
+      "gpu_as_build_ms": 0.172032
+    },
+    {
+      "scene": "specular",
+      "size": 512,
+      "seed": 202,
+      "mode": "eager",
+      "gpu_dispatch_ms": 8.99379,
+      "gpu_as_build_ms": 0.159744
+    },
+    {
+      "scene": "specular",
+      "size": 512,
+      "seed": 303,
+      "mode": "default",
+      "gpu_dispatch_ms": 9.21702,
+      "gpu_as_build_ms": 0.157696
+    },
+    {
+      "scene": "specular",
+      "size": 512,
+      "seed": 303,
+      "mode": "eager",
+      "gpu_dispatch_ms": 9.17299,
+      "gpu_as_build_ms": 0.161792
+    }
+  ]
+}
