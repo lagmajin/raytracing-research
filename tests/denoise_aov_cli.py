@@ -71,7 +71,42 @@ opacity-map opaque.pfm
         run([exe,scene,root/'env-guide.pfm',8,354,4,'--camera-iid',*backend_flags,'--env-nee','--denoise-aov',root/'env'])
         assert (root/'env-base.pfm').read_bytes()==(root/'env-guide.pfm').read_bytes()
         assert np.max(read_pfm(root/'env.albedo.pfm'))>.1
+        # Primary emitter emission uses the exact beauty camera samples.
+        # This remains true with linking, alpha, and environment NEE.
+        direct_scene=root/'direct-emitter.rt'
+        direct_scene.write_text('''size 1 1
+camera 0 0 4 0 0 0 0 1 0 .01
+material lamp light 5 3 2
+material matte diffuse .4 .6 .8
+object receiver
+sphere matte 30 0 0 .2
+object key
+quad lamp -2 -2 0 4 0 0 0 4 0
+env .1 .2 .3
+light-link key exclude receiver
+opacity-map opaque.pfm
+''',encoding='utf-8')
+        emission=root/'emission.raw'; direct_out=root/'direct-emitter.pfm'
+        run([exe,direct_scene,direct_out,16,354,3,'--camera-iid',*backend_flags,
+             '--env-nee','--denoise-aov',root/'direct-guide','--emission-aov',emission])
+        np.testing.assert_allclose(np.fromfile(emission,dtype='<f4'),read_pfm(direct_out).reshape(-1),atol=1e-6,rtol=1e-6)
+        assert np.max(np.fromfile(emission,dtype='<f4'))>1
+        sphere_light=root/'sphere-light.rt'
+        sphere_light.write_text(SCENE+'material bulb light 1 1 1\nsphere bulb 0 0 0 .5\n',encoding='utf-8')
+        invalid_beauty=root/'sphere-light.pfm'; invalid_emission=root/'sphere-light.raw'
+        run([exe,sphere_light,invalid_beauty,1,1,2,'--emission-aov',invalid_emission],False)
+        assert not invalid_beauty.exists() and not invalid_emission.exists()
         if args.dxr:
+            only=root/'emission-only.raw'
+            run([exe,direct_scene,root/'emission-only.pfm',16,354,3,'--camera-iid',*backend_flags,
+                 '--env-nee','--emission-aov',only])
+            np.testing.assert_array_equal(np.fromfile(only,dtype='<f4'),np.fromfile(emission,dtype='<f4'))
+            existing=root/'protected.raw'; existing.write_bytes(b'keep')
+            run([exe,scene,root/'protected.pfm',1,1,2,'--emission-aov',existing],False)
+            assert existing.read_bytes()==b'keep' and not (root/'protected.pfm').exists()
+            conflict=root/'conflict.pfm'
+            run([exe,scene,conflict,1,1,2,'--emission-aov',Path(str(conflict)+'.json')],False)
+            assert not conflict.exists() and not Path(str(conflict)+'.json').exists()
             for unsupported in ('--light-mix',):
                 run([exe,scene,root/'unsupported.pfm',1,1,2,'--denoise-aov',root/'unsupported',unsupported],False)
                 assert not (root/'unsupported.pfm').exists()

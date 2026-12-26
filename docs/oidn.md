@@ -9,6 +9,15 @@ build/rt_render.exe scenes/cornell.rt out/beauty.pfm 16 1709 5 --denoise-aov out
 python tools/denoise_oidn.py out/beauty.pfm out/denoised.pfm --probe out/oidn_probe.exe --oidn-bin out/oidn251/oidn-2.5.1.x64.windows/bin --guides out/guide --threads 4
 ```
 
+直接発光の輪郭を保持したい場合、同じ beauty のカメラ標本から出した一次発光 AOV を `--emission-raw` または `--emission-pfm` で渡せる。デノイズ前に発光を差し引き、残差を OIDN で処理してから発光を足す。raw は上から順の little-endian float32 RGB、PFM は通常のRGB PFM。CPU・DXRとも同じ描画に `--emission-aov out/emission.raw` を指定できる。DXRは `--denoise-aov` と併用可能で、発光AOVだけの指定も同じ専用シェーダーを使い、albedo/normalの一時面も確保する。DXRでは環境NEE・リンク・透過マップと併用できるが、Light Mixなどとは併用できない。
+
+```powershell
+build/rt_render.exe scenes/cornell.rt out/beauty2.pfm 16 1709 5 --denoise-aov out/guide2 --emission-aov out/emission.raw
+python tools/denoise_oidn.py out/beauty2.pfm out/denoised2.pfm --probe out/oidn_probe.exe --oidn-bin out/oidn251/oidn-2.5.1.x64.windows/bin --guides out/guide2 --emission-raw out/emission.raw --threads 4
+```
+
+シーン、カメラ、seed、標本数が異なる AOV は使わない。形式・画素数・有限性・非負を検査し、各成分で emission が beauty を `max(1e-6, 2e-6 × max(beauty, emission))` より大きく超える場合はエラーにする。許容範囲の負残差は float32 保存の丸めとして0に丸め、その成分数を標準出力に記録する。これらの検査はAOVが同一標本であることを証明しない。保護されるのは一次発光のみで、鏡などを経由した発光は残差に含まれる。また OIDN が隣接する残差を発光画素へ広げる場合があり、元のbeauty値と完全一致する保証はない。OIDNは非線形であり、反射・境界の誤差や速度を別々に評価する。
+
 予備実験: Cornell 64×64、16 spp、深度5、3 seed、CPU i7-13700KF / DXR RTX 4070 Ti、OIDN 2.5.1 CPU 4 threads、`cleanAux=false`。CPU 1024 spp × 2 独立seed を参照として補正MSEを比較すると、CPU画像の raw / 色のみ / 同一標本ガイドは中央値 0.01704 / 0.01522 / 0.02176、DXR画像は 0.02249 / 0.01655 / 0.01963。今回のガイドは色のみより悪く、既定採用しない。有限参照・小画像・3 seedのため一般化できず、発光境界や鏡面、他シーンと等時間画質は未検証。[各seedとプロセス時間](measurements/oidn-same-sample-pilot.json)。
 
 ```powershell
@@ -232,6 +241,19 @@ CPU 競合中の測定であり、速度の確定値として使えない。候�
 [測定と集計](measurements/oidn-color/)。
 再現: `tools/bench_oidn_matched.py` と
 `tools/analyze_oidn_matched.py <results.json> ...`。
+
+## 発光保護の CPU / DXR 小規模比較
+
+Cornell 64×64、16 spp、深さ5、3種の seed。OIDN 2.5.1 CPU RT、4 threads、cleanAux=false。
+独立した CPU 1024 spp 画像2枚に対する補正 MSE の中央値を示す。参照は有限標本で、単一シーンの予備実験である。
+
+|入力|未処理|色のみ|色とガイド|発光保護|発光保護とガイド|
+|---|---:|---:|---:|---:|---:|
+|CPU|0.01704|0.01522|0.02176|0.01661|0.01653|
+|DXR|0.02249|0.01655|0.01963|0.02216|0.02203|
+
+この条件では発光保護やガイドは色のみを上回らなかったため既定では使わない。発光を別に保つことは隣接残差のにじみや画質改善を保証しない。
+記録は [oidn-emission-preserve-pilot.json](measurements/oidn-emission-preserve-pilot.json)、再現は `tools/bench_denoise_guides.py`。
 
 ## Haar ウェーブレットによる比較
 

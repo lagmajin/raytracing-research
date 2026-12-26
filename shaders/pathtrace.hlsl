@@ -318,12 +318,14 @@ float environmentCellArea(uint y) {
     return (2*PI/float(groups.x))*2*sin(PI*(float(y)+.5)/float(groups.y))*sin(PI/(2*float(groups.y)));
 }
 float environmentPdf(float3 direction) {
+    float uniformShare=photometryProfile[groups.z-1];
+    if(uniformShare>=1) return 1/(4*PI);
     float u=frac(.5+atan2(direction.z,direction.x)/(2*PI));
     float v=acos(clamp(direction.y,-1.,1.))/PI;
     uint x=min(uint(u*groups.x),groups.x-1), y=min(uint(v*groups.y),groups.y-1);
     uint i=y*groups.x+x;
     float c=photometryProfile[groups.z+i], previous=i ? photometryProfile[groups.z+i-1] : 0;
-    return .1/(4*PI)+.9*max(0,c-previous)/environmentCellArea(y);
+    return uniformShare/(4*PI)+(1-uniformShare)*max(0,c-previous)/environmentCellArea(y);
 }
 float3 environmentDirection(float u,float y) {
     float angle=2*PI*(u-.5), r=sqrt(max(0.,1-y*y));
@@ -335,8 +337,9 @@ float3 sampleEnvironment(inout uint state) {
     float choose=min(random(state),asfloat(0x3f7fffffu));
     float u=min(random(state),asfloat(0x3f7fffffu));
     float v=min(random(state),asfloat(0x3f7fffffu));
-    if(choose<.1) return environmentDirection(u,1-2*v);
-    float target=(choose-.1)/.9;
+    float uniformShare=photometryProfile[groups.z-1];
+    if(choose<uniformShare) return environmentDirection(u,1-2*v);
+    float target=(choose-uniformShare)/(1-uniformShare);
     uint lo=0,hi=groups.w;
     [loop] while(lo<hi) {
         uint mid=lo+(hi-lo)/2;
@@ -659,7 +662,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(m.kind==4 && normalVariance>0) m.alpha=sqrt(min(1,m.alpha*m.alpha+normalVariance));
 #endif
 #ifdef RT_CHECKER
-        if(m.kind==0) {
+        if(m.kind==0 || (m.kind==4 && m.textureLayer!=0)) {
 #ifdef RT_LIGHT_MIX
             // The intensity vector carries light coefficients in this variant;
             // do not interpret it as the checker/albedo mode selector.
@@ -693,6 +696,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(depth>1 && !delta) break;
 #endif
             if(dot(h.n,-d)>0) {
+#ifdef RT_DENOISE_AOV
+                if(depth==1) bins[3]+=emitterRadiance(quads[h.quadIndex],-d);
+#endif
                 float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
 #ifdef RT_LIGHT_MIX
                 uint lightIndex=quads[h.quadIndex].pad0;
@@ -1387,6 +1393,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #ifdef RT_DENOISE_AOV
     outputImage[stride+pixel]=float4(bins[1]/float(pixelSpp),1);
     outputImage[2*stride+pixel]=float4(bins[2]/float(pixelSpp),1);
+    outputImage[3*stride+pixel]=float4(bins[3]/float(pixelSpp),1);
 #endif
 #ifdef RT_SPECTRAL_PAIR
     outputImage[stride+pixel]=float4(bins[0]/float(pixelSpp),1);

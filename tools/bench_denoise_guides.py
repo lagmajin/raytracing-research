@@ -52,10 +52,15 @@ def main():
             for seed in args.seeds:
                 prefix=folder/f'{backend}-{seed}'
                 beauty=Path(str(prefix)+'.pfm')
-                render_ms=invoke([exe,scene,beauty,args.spp,seed,args.depth,'--camera-iid','--denoise-aov',prefix])
+                emission=Path(str(prefix)+'-emission.raw')
+                render_ms=invoke([exe,scene,beauty,args.spp,seed,args.depth,'--camera-iid','--denoise-aov',prefix,
+                                  '--emission-aov',emission])
                 raw=read_pfm(beauty)
                 row={'backend':backend,'seed':seed,'render_process_ms':render_ms,'raw_corrected_mse':mse(raw)}
-                for name,flags in (('color',[]),('guides',['--guides',prefix])):
+                modes=[('color',[]),('guides',['--guides',prefix]),
+                       ('emission',['--emission-raw',emission]),
+                       ('emission_guides',['--emission-raw',emission,'--guides',prefix])]
+                for name,flags in modes:
                     output=Path(str(prefix)+f'-{name}.pfm')
                     elapsed=invoke([sys.executable,ROOT/'tools/denoise_oidn.py',beauty,output,
                                     '--probe',probe,'--oidn-bin',runtime,'--threads','4',*flags])
@@ -71,7 +76,8 @@ def main():
     for backend in ('cpu','dxr'):
         group=[r for r in rows if r['backend']==backend]
         print(backend,*(f'{key}={statistics.median(r[key] for r in group):.6g}'
-                        for key in ('raw_corrected_mse','color_corrected_mse','guides_corrected_mse')))
+                        for key in ('raw_corrected_mse','color_corrected_mse','guides_corrected_mse',
+                                    'emission_corrected_mse','emission_guides_corrected_mse')))
 
 
 if __name__=='__main__':

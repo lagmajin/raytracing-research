@@ -269,8 +269,7 @@ def main():
         run(d/'emissive-invalid-pbr.gltf',d/'emissive-invalid-pbr','--emissive-approx',ok=False)
         for label,field,value in (('mixed-metal','metallicFactor',.5),('bad-roughness','roughnessFactor',2),
                                   ('nan-metal','metallicFactor',float('nan')),
-                                  ('boolean-roughness','roughnessFactor',True),
-                                  ('metal-texture','baseColorTexture',{'index':0})):
+                                  ('boolean-roughness','roughnessFactor',True)):
             invalid=json.loads(json.dumps(metallic))
             invalid['materials'][0]['pbrMetallicRoughness'][field]=value
             source=d/(label+'.gltf'); source.write_text(json.dumps(invalid))
@@ -346,6 +345,76 @@ def main():
             assert proc.returncode == 0, proc.stderr
             outputs.append(out.read_bytes())
         assert outputs[0] == outputs[1], 'textured imported scene differs from reference'
+
+        # Required KHR_texture_transform maps directly to the renderer's
+        # per-material UV scale and offset, including negative scale and wrap.
+        transformed=json.loads(json.dumps(textured))
+        transformed['extensionsUsed']=['KHR_texture_transform']
+        transformed['extensionsRequired']=['KHR_texture_transform']
+        # Extension texCoord takes precedence over the texture-info selection.
+        transformed['materials'][0]['pbrMetallicRoughness']['baseColorTexture']['texCoord']=1
+        transformed['materials'][0]['pbrMetallicRoughness']['baseColorTexture']['extensions']={
+            'KHR_texture_transform':{'scale':[-.5,2], 'offset':[.25,.5], 'rotation':0, 'texCoord':0}}
+        (d/'transformed.gltf').write_text(json.dumps(transformed))
+        run(d/'transformed.gltf',d/'transformed')
+        assert 'uv-transform gltf_mat_0 -0.5 2 0.25 0.5' in (d/'transformed/scene.rt').read_text()
+        (d/'transformed-import.rt').write_text(common+'include transformed/scene.rt\n')
+        (d/'transformed-expected.rt').write_text(common+'material m diffuse .25 .5 .75\nalbedo-map m manual.pfm\nuv-transform m -.5 2 .25 .5\nobj m expected.obj\n')
+        uv_images=[]
+        for name in ('transformed-import','transformed-expected'):
+            out=d/(name+'.pfm')
+            proc=subprocess.run([renderer,d/(name+'.rt'),out,'3','9023','3',*flags],capture_output=True,text=True)
+            assert proc.returncode==0,proc.stderr
+            uv_images.append(out.read_bytes())
+        assert uv_images[0]==uv_images[1], 'transformed texture differs from independent scene'
+        assert uv_images[0]!=outputs[0], 'texture transform had no visible effect'
+
+        # Constant metallicFactor=1 can use the same material-specific base
+        # color map as diffuse, with the renderer's tinted-GGX approximation.
+        metal_tex=json.loads(json.dumps(transformed))
+        metal_tex['materials'][0]['pbrMetallicRoughness'].update(metallicFactor=1,roughnessFactor=.5)
+        (d/'metal-texture.gltf').write_text(json.dumps(metal_tex))
+        run(d/'metal-texture.gltf',d/'metal-texture','--pbr-approx')
+        metal_scene=(d/'metal-texture/scene.rt').read_text()
+        assert 'material gltf_mat_0 ggx 0.25 0.5 0.75 0.25' in metal_scene
+        assert 'albedo-map gltf_mat_0 base_color_0.pfm' in metal_scene
+        assert 'uv-transform gltf_mat_0 -0.5 2 0.25 0.5' in metal_scene
+        (d/'metal-texture-import.rt').write_text(common+'include metal-texture/scene.rt\n')
+        (d/'metal-texture-expected.rt').write_text(common+'material m ggx .25 .5 .75 .25\nalbedo-map m manual.pfm\nuv-transform m -.5 2 .25 .5\nobj m expected.obj\n')
+        (d/'metal-no-texture.rt').write_text(common+'material m ggx .25 .5 .75 .25\nobj m expected.obj\n')
+        (d/'metal-global-map.rt').write_text(common+'material m ggx .25 .5 .75 .25\nalbedo-map manual.pfm\nobj m expected.obj\n')
+        metal_tex_images=[]
+        for name in ('metal-texture-import','metal-texture-expected','metal-no-texture','metal-global-map'):
+            out=d/(name+'.pfm')
+            proc=subprocess.run([renderer,d/(name+'.rt'),out,'64','9023','4',*flags],capture_output=True,text=True)
+            assert proc.returncode==0,proc.stderr
+            metal_tex_images.append(out.read_bytes())
+        assert metal_tex_images[0]==metal_tex_images[1], 'textured GGX import differs from independent scene'
+        assert metal_tex_images[0]!=metal_tex_images[2], 'GGX base-color texture had no effect'
+        assert metal_tex_images[2]==metal_tex_images[3], 'legacy global albedo map changed GGX'
+        (d/'transformed.glb').write_bytes(glb(transformed,data))
+        run(d/'transformed.glb',d/'transformed-glb')
+        assert (d/'transformed/scene.rt').read_bytes()==(d/'transformed-glb/scene.rt').read_bytes()
+        for label,transform in (
+            ('rotation',{'rotation':.2}),('nan',{'offset':[float('nan'),0]}),
+            ('zero-scale',{'scale':[1,0]}),('bad-vector',{'offset':[1]}),
+            ('bad-set',{'texCoord':1}),('bool-set',{'texCoord':False}),
+            ('unknown-key',{'mystery':1}),('nonobject',[]),
+        ):
+            invalid=json.loads(json.dumps(transformed))
+            invalid['materials'][0]['pbrMetallicRoughness']['baseColorTexture']['extensions']['KHR_texture_transform']=transform
+            name='bad-transform-'+label
+            (d/(name+'.gltf')).write_text(json.dumps(invalid))
+            run(d/(name+'.gltf'),d/name,ok=False)
+            assert not (d/name).exists()
+        invalid=json.loads(json.dumps(transformed))
+        invalid['extensionsRequired'].append('UNKNOWN_extension')
+        (d/'unsupported-required.gltf').write_text(json.dumps(invalid))
+        run(d/'unsupported-required.gltf',d/'unsupported-required',ok=False)
+        invalid=json.loads(json.dumps(transformed))
+        invalid['materials'][0]['pbrMetallicRoughness']['baseColorTexture']['texCoord']=False
+        (d/'bad-source-coord.gltf').write_text(json.dumps(invalid))
+        run(d/'bad-source-coord.gltf',d/'bad-source-coord',ok=False)
 
 
 if __name__ == '__main__': main()

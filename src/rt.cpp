@@ -2005,7 +2005,10 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
         coneRadius+=h.t*coneSpread;
-        if((m.kind==Kind::Diffuse || m.kind==Kind::Unlit) && (m.albedoMap>=0 || !s.albedoPixels.empty())) {
+        // Preserve the legacy global-map behavior for diffuse/unlit. GGX
+        // accepts an explicitly assigned material map, used by glTF metals.
+        if(((m.kind==Kind::Diffuse || m.kind==Kind::Unlit) && (m.albedoMap>=0 || !s.albedoPixels.empty())) ||
+           (m.kind==Kind::GGX && m.albedoMap>=0)) {
             double lod=s.albedoLod(m.albedoMap,prim,m,coneRadius);
             double u=h.uv[0]*m.uvScale[0]+m.uvOffset[0],v=h.uv[1]*m.uvScale[1]+m.uvOffset[1];
             if(opt.stochasticAlbedo) {

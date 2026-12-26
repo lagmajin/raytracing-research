@@ -755,6 +755,9 @@ if(BUILD_TESTING)
     add_test(NAME gltf_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/gltf_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
     set_tests_properties(gltf_to_rt_cpu PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME gltf_textured_metal_mix_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/gltf_textured_metal_mix.py" "$<TARGET_FILE:rt_light_mix>")
+    set_tests_properties(gltf_textured_metal_mix_cpu PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME solid_emitters_cpu COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/solid_emitters_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME core_geometry_cpu COMMAND "${Python3_EXECUTABLE}"
@@ -791,6 +794,9 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/mitsuba_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
       add_test(NAME gltf_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/gltf_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      add_test(NAME gltf_textured_metal_mix_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/gltf_textured_metal_mix.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      set_tests_properties(gltf_textured_metal_mix_dxr PROPERTIES RESOURCE_LOCK dxr SKIP_RETURN_CODE 77)
       set_tests_properties(stl_to_rt_dxr off_to_rt_dxr vtk_to_rt_dxr dxf_to_rt_dxr vrml_to_rt_dxr gts_to_rt_dxr medit_to_rt_dxr nff_to_rt_dxr three_mf_to_rt_dxr obj_mtl_to_rt_dxr mitsuba_to_rt_dxr gltf_to_rt_dxr PROPERTIES RESOURCE_LOCK dxr)
       set_tests_properties(gltf_to_rt_dxr obj_mtl_to_rt_dxr PROPERTIES SKIP_RETURN_CODE 77)
       add_test(NAME ply_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
@@ -826,6 +832,9 @@ if(BUILD_TESTING)
       add_test(NAME dxr_environment_nee_reference COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/dxr_environment_nee_reference.py" "$<TARGET_FILE:rt_dxr>" "$<TARGET_FILE:rt_render>")
       set_tests_properties(dxr_environment_nee_reference PROPERTIES RESOURCE_LOCK dxr)
+      add_test(NAME environment_uniform_share COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment_uniform_share.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_light_mix>" "$<TARGET_FILE:rt_dxr>")
+      set_tests_properties(environment_uniform_share PROPERTIES RESOURCE_LOCK dxr)
       add_test(NAME light_mix_photometry_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_photometry.py" "$<TARGET_FILE:rt_dxr>" "$<TARGET_FILE:rt_dxr>" --dxr)
       set_tests_properties(light_mix_photometry_dxr PROPERTIES RESOURCE_LOCK dxr)

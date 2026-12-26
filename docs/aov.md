@@ -9,6 +9,8 @@ build/rt_render.exe scenes/cornell.rt out/beauty.pfm 64 42 6 --camera-iid --deno
 build/rt_dxr.exe scenes/cornell.rt out/gpu-beauty.pfm 64 42 6 --camera-iid --denoise-aov out/gpu-denoise
 ```
 
+`--emission-aov out/emission.raw` はCPU・DXRとも同じ一次標本の直接発光を top-down little-endian float32 RGBで記録し、`--denoise-aov`、環境NEE、Light Linking、透過マップと併用できる。鏡などを経由した発光は含めない。DXRは発光AOVだけでも同一のガイドシェーダーを使用し、追加で3面のfloat4出力と同サイズのreadbackを確保する。1920×1080ならそれぞれ94.92 MiB、合計189.84 MiBで、beauty、CPU側の画像、シーンは含まない理論値。`--emission-aov` と Light Mixの同時指定はDXRでは拒否する。
+
 albedo は一次可視面の材質色と実際にサンプルしたベースカラーテクスチャの積で、発光面・unlit・miss では0。鏡や屈折面の材質色はガイドとしての近似であり、後続面を追いかけたアルベドではない。normal は法線マップ適用後の一次面のワールド空間法線をカメラ側へ向け、miss を0として平均する。両方とも全標本数で割るため、シルエットでは被覆率を含み、平均法線の長さは1未満になりうる。通常の beauty の乱数を変えない。RGBの静止した表面シーン向けで、ボリューム、分光、モーション、履歴再利用、パケット経路には対応しない。CPU・DXRとも環境 NEE との併用が可能。DXR は Light Mix などの併用を拒否し、ガイド出力時は統計を無効にする。DXRの一時バッファとreadbackを含む見積りは最大1 GiB。[OIDN の予備比較](oidn.md)ではガイド付きが色のみより悪い条件もあり、画質改善を保証しない。
 
 `rt_aov` は `.rt` シーンを読み、画素ごとにカメラからのレイを1本だけ画素中心へ飛ばして補助画像を出力する。サンプル数、乱数シード、積分深度の設定はなく、これは経路追跡レンダーや OIDN のノイズガイド生成とは目的が異なる。静止したシーンの可視面属性を確認・後処理するための画像である。

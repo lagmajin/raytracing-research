@@ -10,7 +10,20 @@ python tools/light_mix_compose.py out/mix-env-nee out/mix.pfm
 
 出力manifestの `environment_nee` は設定を記録します。環境のないシーンでは `--env-nee` を拒否します。分布の構築費とメモリが追加され、同一標本数でも画質改善は場面によります。
 
-DXRは元の環境画像で放射輝度を評価し、重点分布だけを最大1024×512セルへ平均します。単精度CDFの保存境界の差を選択確率に使い、ゼロ幅のセルを二分探索で飛ばします。10%の全天一様成分は維持しますが、乱数・方向計算も単精度のため連続分布と完全には一致しません。DXRのCDFは4 byte/セルで最大2 MiB、入力画像や構築中のCPUメモリ・転送は別です。通常描画、Light Mix、リンクおよび不透明度マップを併用でき、RIS・媒体・スペクトルなど未検証の組み合わせは拒否します。分布の精度、元画像との対応、GPU実行時間とMitsuba比較は別途測る必要があります。
+`--env-uniform-share VALUE` を `--env-nee` と一緒に指定すると、全天一様の混合率を `0.000001`〜`1` の範囲で調整できます。CPU・DXRの通常描画とLight Mixで共通です。既定は従来どおり `0.1`、`1` は全天一様のみです。例えば `0.25` は重点分布75%と一様25%の混合で、密度とMIS重みにも同じ比率を使用します。値が小さいと重点化は強くなりますが、補間や遮蔽で予想外に明るい方向の選択確率が小さくなり、分散が増え得ます。比率1でも直接環境光の影レイとMISは残るため、`--env-nee` 自体を切ることとは異なります。出力の `environment_uniform_share` に設定値を記録します。
+
+```powershell
+build/rt_light_mix.exe scene.rt out/mix-env-quarter 64 42 6 --env-nee --env-uniform-share 0.25
+build/rt_dxr.exe scene.rt out/dxr-env-quarter 64 42 6 --light-mix --env-nee --env-uniform-share 0.25
+```
+
+人工HDRIの輝点シーン（64×32環境の2×2画素が明るい、48×48、16 spp、深度4、5 seed）で一様混合率 0.001 / 0.1 / 1 を比較した。CPUの線形RGB MSE中央値は 0.430672 / 0.434009 / 4.189677、DXRは 0.439849 / 0.443238 / 3.844695。参照は独立seedのCPU 2048 spp画像で有限ノイズを含み、同一sppの比較である。CPU描画時間中央値は 30.49 / 31.26 / 27.90 ms、DXRの単発dispatch中央値は 0.528 / 0.256 / 0.216 msだったが、短時間GPU測定には揺れが大きい。重点分布の選択による画質差と、等時間の結果や他の環境への一般化は分けて考える。[各seedの値](measurements/renderer-performance/environment-mixture-pilot.json)。
+
+```powershell
+python tools/bench_environment_mixture.py --cpu build/rt_render.exe --dxr build/rt_dxr.exe --scene out/environment-nee/scene.rt --reference out/environment-nee/reference.pfm --output out/environment-mixture.json
+```
+
+DXRは元の環境画像で放射輝度を評価し、重点分布だけを最大1024×512セルへ平均します。単精度CDFの保存境界の差を選択確率に使い、ゼロ幅のセルを二分探索で飛ばします。指定された全天一様成分を使いますが、乱数・方向計算も単精度のため連続分布と完全には一致しません。DXRのCDFは4 byte/セルで最大2 MiB、入力画像や構築中のCPUメモリ・転送は別です。通常描画、Light Mix、リンクおよび不透明度マップを併用でき、RIS・媒体・スペクトルなど未検証の組み合わせは拒否します。分布の精度、元画像との対応、GPU実行時間とMitsuba比較は別途測る必要があります。
 
 ```cpp
 std::vector<double> rgb = {1, 1, 1,  10, 10, 10}; // 幅2、高さ1、線形RGB

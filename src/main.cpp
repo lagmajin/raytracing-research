@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -39,13 +40,14 @@ int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
         std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
-        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
+        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
         int workers=1,edgePilot=0,tile=0;
         bool sobolProfile=false;
-        bool environmentNee=false;
+        bool environmentNee=false,environmentShareSpecified=false;
+        double environmentUniformShare=.1;
         int sahBins=16; bool skipCustom=false;
         BvhBuildOptions bvhBuild;
         bool maskChildren=false,binaryNear=false,interval8=false,single8=false,explicitLeaf=false,guardFaces=false;
@@ -73,6 +75,14 @@ int main(int argc,char** argv) {
             std::string a=argv[i];
             if(spectrum.consume(a,i,argc,argv)) continue;
             if(a=="--env-nee") environmentNee=true;
+            else if(a=="--env-uniform-share" && i+1<argc && !environmentShareSpecified) {
+                environmentShareSpecified=true;
+                std::string value=argv[++i]; size_t consumed=0;
+                environmentUniformShare=std::stod(value,&consumed);
+                if(consumed!=value.size() || !std::isfinite(environmentUniformShare) ||
+                   environmentUniformShare<1e-6 || environmentUniformShare>1)
+                    throw std::runtime_error("--env-uniform-share requires a finite value in [1e-6,1]");
+            }
             else if(a=="--stochastic-albedo") opt.stochasticAlbedo=true;
             else if(a=="--stochastic-normal") opt.stochasticNormal=true;
             else if(a=="--antithetic-camera") paired=true;
@@ -329,11 +339,13 @@ int main(int argc,char** argv) {
         std::unique_ptr<EnvironmentDistribution> environmentDistribution;
         double environmentDistributionMs=0;
         uint64_t environmentDistributionBytes=0;
+        if(environmentShareSpecified && !environmentNee)
+            throw std::runtime_error("--env-uniform-share requires --env-nee");
         if(environmentNee) {
             if(!opt.nee || scene.medium.enabled || !spectrum.first.empty() || opt.prefixDepth ||
                opt.directBound || opt.directBudget || opt.shadowRoulette || opt.pathSobol ||
                opt.strataShadow || opt.digitShift || emitterCV || guardCV || edgePilot ||
-               !emissionPath.empty() || !motionPath.empty() || !budgetPath.empty() ||
+               !motionPath.empty() || !budgetPath.empty() ||
                clearSegments || auditClear || rounds || repeats || tileRounds)
                 throw std::runtime_error("--env-nee requires ordinary RGB surface tracing without advanced sampling modes");
 #ifdef RT_WITH_EMBREE
@@ -349,7 +361,7 @@ int main(int argc,char** argv) {
             if(scene.envPixels.empty()) rgb={scene.envColor.x,scene.envColor.y,scene.envColor.z};
             else for(Vec pixel:scene.envPixels) { rgb.push_back(pixel.x); rgb.push_back(pixel.y); rgb.push_back(pixel.z); }
             environmentDistribution=std::make_unique<EnvironmentDistribution>(scene.envPixels.empty()?1:scene.envWidth,
-                scene.envPixels.empty()?1:scene.envHeight,rgb);
+                scene.envPixels.empty()?1:scene.envHeight,rgb,environmentUniformShare);
             environmentDistributionMs=ms(distributionStart,clock::now());
             environmentDistributionBytes=uint64_t(rgb.size()/3)*2*sizeof(double);
             opt.environmentDistribution=environmentDistribution.get();
@@ -958,6 +970,7 @@ int main(int argc,char** argv) {
 #endif
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
             <<", \"environment_nee\": "<<(environmentNee?"true":"false")
+            <<", \"environment_uniform_share\": "<<std::setprecision(std::numeric_limits<double>::max_digits10)<<environmentUniformShare<<std::setprecision(6)
             <<", \"environment_distribution_ms\": "<<environmentDistributionMs
             <<", \"environment_distribution_bytes\": "<<environmentDistributionBytes
             <<", \"light_shadow_linking\": "<<(scene.hasLinks()?"true":"false")

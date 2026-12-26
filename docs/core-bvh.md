@@ -16,6 +16,8 @@ python tools/select_cpu_traversal.py scenes/cornell.rt --renderer build/rt_rende
 
 適用後も場面・解像度・SPP・worker数・ビルドの更新時に測り直す。試験レンダーや出力先の追加費用があり、シーンの動的更新や他の特殊オプションとの適合を保証しない。測定不能な設定はエラーとして停止する。
 
+両セレクターに `--env-nee` と `--env-uniform-share`、`--camera iid|strata|sobol`、`--light-sampling uniform|power|spatial` を指定すると、本番に合わせた共通条件で両候補を比較できる。DXRの環境NEEはuniformのみ。CPU・DXRとも `--env-nee` と resident 反復が併用できないため、同じseedの独立プロセスを指定回数起動し、画像一致を確認して描画・構築時間の中央値を使う。プロセス起動と環境分布構築は比較指標に含まず、residentとの直接比較には使えない。結果JSONに共通フラグとタイミング方法を残す。
+
 DXR では `tools/select_dxr_geometry.py` が既定と `--compact-mesh` を同じ方法で比較する。判定費用は GPU の AS 構築時間と resident dispatch 時間だけで、CPU側の形状準備・アップロード・画像出力や試験自体の費用は含まない。BLAS容量と頂点・インデックスのバイト数は別々に記録し、容量優先の選択は利用者が判断できる。GPU timestamp の短時間測定には揺らぎがあり、選択結果は対象シーン・GPU・条件に限る。
 
 ```powershell

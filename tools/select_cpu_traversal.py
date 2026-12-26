@@ -17,21 +17,28 @@ import tempfile
 METHODS = {'default': [], 'single8': ['--single8', '--interval8', '--guard-faces']}
 
 
-def render(exe, scene, output, spp, seed, depth, workers, repeats, flags):
+def render(exe, scene, output, spp, seed, depth, workers, repeats, flags, common, separate):
     command = [str(exe), str(scene), str(output), str(spp), str(seed), str(depth),
-               '--workers', str(workers), '--resident', str(repeats), *flags]
-    process = subprocess.run(command, capture_output=True, text=True)
-    if process.returncode:
-        raise ValueError(f"renderer failed: {process.stderr.strip()}")
-    meta = json.loads(Path(str(output) + '.json').read_text(encoding='utf-8'))
-    samples = meta['resident_ms']
+               '--workers', str(workers), *common, *flags]
+    samples=[]; builds=[]; hashes=[]; meta={}
+    for index in range(repeats if separate else 1):
+        current=output.with_name(output.stem+f'-{index}.pfm') if separate else output
+        cmd=command.copy(); cmd[2]=str(current)
+        if not separate: cmd+=['--resident',str(repeats)]
+        process = subprocess.run(cmd, capture_output=True, text=True)
+        if process.returncode: raise ValueError(f"renderer failed: {process.stderr.strip()}")
+        meta=json.loads(Path(str(current)+'.json').read_text(encoding='utf-8'))
+        builds.append(meta['build_ms'])
+        hashes.append(hashlib.sha256(current.read_bytes()).hexdigest())
+        samples.extend([meta['render_ms']] if separate else meta['resident_ms'])
     if len(samples) != repeats or any(not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0 for v in samples):
         raise ValueError('renderer returned invalid resident timings')
-    build = meta['build_ms']
-    if not isinstance(build, (int, float)) or not math.isfinite(build) or build < 0:
+    if any(not isinstance(build,(int,float)) or not math.isfinite(build) or build<0 for build in builds):
         raise ValueError('renderer returned invalid build time')
+    if len(set(hashes))!=1: raise ValueError('repeated same-seed renders produced different images')
+    build=statistics.median(builds)
     return {'build_ms': build, 'render_ms': statistics.median(samples),
-            'resident_ms': samples, 'sha256': hashlib.sha256(output.read_bytes()).hexdigest(),
+            'resident_ms': samples, 'sha256': hashes[0],
             'bvh_active_bytes': meta.get('bvh_active_bytes'),
             'build_scratch_bytes': meta.get('build_scratch_bytes')}
 
@@ -43,6 +50,10 @@ def main():
     parser.add_argument('--spp', type=int, default=4)
     parser.add_argument('--depth', type=int, default=5)
     parser.add_argument('--workers', type=int, default=1)
+    parser.add_argument('--env-nee', action='store_true', help='compare with HDR environment importance sampling')
+    parser.add_argument('--env-uniform-share', type=float, help='uniform fraction for --env-nee')
+    parser.add_argument('--camera',choices=('legacy','iid','strata','sobol'),default='legacy')
+    parser.add_argument('--light-sampling',choices=('uniform','power','spatial'),default='uniform')
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--seeds', type=int, nargs='+', default=[1709, 1877, 2027])
     parser.add_argument('--frames-per-build', type=int, default=1,
@@ -58,7 +69,13 @@ def main():
         parser.error('invalid spp, depth, workers, repeats, seeds, frames or gain')
     if args.output and args.output.exists():
         parser.error('output already exists')
+    if args.env_uniform_share is not None and (not args.env_nee or not math.isfinite(args.env_uniform_share) or not 1e-6<=args.env_uniform_share<=1):
+        parser.error('--env-uniform-share needs --env-nee and a value in [1e-6,1]')
     exe, scene = args.renderer.resolve(strict=True), args.scene.resolve(strict=True)
+    common=(['--env-nee'] if args.env_nee else [])
+    if args.env_uniform_share is not None: common+=['--env-uniform-share',str(args.env_uniform_share)]
+    if args.camera!='legacy': common+=['--camera-'+args.camera]
+    if args.light_sampling!='uniform': common+=['--light-sampling',args.light_sampling]
     rows = []
     with tempfile.TemporaryDirectory(prefix='rt-traversal-') as temp:
         temp = Path(temp)
@@ -68,7 +85,7 @@ def main():
             for name in order:
                 measurements[name] = render(exe, scene, temp / f'{n}-{name}.pfm',
                                             args.spp, seed, args.depth, args.workers,
-                                            args.repeats, METHODS[name])
+                                            args.repeats, METHODS[name], common, args.env_nee)
             equal = measurements['default']['sha256'] == measurements['single8']['sha256']
             base = measurements['default']['build_ms'] + args.frames_per_build * measurements['default']['render_ms']
             fast = measurements['single8']['build_ms'] + args.frames_per_build * measurements['single8']['render_ms']
@@ -82,6 +99,7 @@ def main():
               'renderer': str(exe), 'renderer_sha256': hashlib.sha256(exe.read_bytes()).hexdigest(),
               'platform': platform.platform(), 'spp': args.spp, 'depth': args.depth,
               'workers': args.workers, 'frames_per_build': args.frames_per_build,
+              'common_flags': common, 'timing_mode': 'separate_processes' if args.env_nee else 'resident',
               'minimum_gain': args.minimum_gain, 'paired_median_gain': median_gain,
               'selected': selected, 'flags': METHODS[selected], 'measurements': rows,
               'note': 'Pilot costs exclude scene loading, output I/O and this calibration; included assets are not fingerprinted. Results are scene and machine specific.'}

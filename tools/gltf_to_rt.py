@@ -55,7 +55,10 @@ def load(path):
         raw = chunks[0][1]
     doc = json.loads(raw.decode('utf-8-sig'))
     need(isinstance(doc, dict) and doc.get('asset', {}).get('version') == '2.0', 'expected glTF 2.0')
-    need(not doc.get('extensionsRequired'), 'required glTF extensions are unsupported')
+    required = doc.get('extensionsRequired', [])
+    need(isinstance(required,list) and all(isinstance(x,str) for x in required) and
+         all(x == 'KHR_texture_transform' for x in required),
+         'required glTF extension is unsupported')
     need(not doc.get('animations') and not doc.get('skins'), 'animations and skins are unsupported')
     buffers = []
     for i, buf in enumerate(doc.get('buffers', [])):
@@ -155,6 +158,35 @@ def image_bytes(doc, buffers, image_id, base):
     return data
 
 
+def base_color_transform(info):
+    """Return a supported KHR_texture_transform as scale and offset.
+
+    The renderer has per-material axis-aligned UV transforms, but no rotation
+    or alternate UV set. Reject those rather than silently changing the image.
+    """
+    need(isinstance(info,dict), 'invalid base-color texture info')
+    extensions=info.get('extensions',{})
+    need(isinstance(extensions,dict) and not (set(extensions)-{'KHR_texture_transform'}),
+         'unsupported base-color texture extension')
+    transform=extensions.get('KHR_texture_transform',{})
+    need(isinstance(transform,dict) and not (set(transform)-{'offset','scale','rotation','texCoord','extras'}),
+         'invalid KHR_texture_transform')
+    source_texcoord=info.get('texCoord',0)
+    need(type(source_texcoord) is int and source_texcoord>=0, 'invalid texture texCoord')
+    texcoord=transform.get('texCoord',source_texcoord)
+    need(type(texcoord) is int and texcoord==0, 'only TEXCOORD_0 is supported')
+    scale=transform.get('scale',[1,1]); offset=transform.get('offset',[0,0])
+    def pair(value):
+        return (isinstance(value,list) and len(value)==2 and
+                all(isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) and abs(x)<=3.402823466e38 for x in value))
+    need(pair(scale) and pair(offset) and all(x!=0 for x in scale),
+         'KHR_texture_transform needs finite nonzero scale and finite offset')
+    rotation=transform.get('rotation',0)
+    need(isinstance(rotation,(int,float)) and not isinstance(rotation,bool) and math.isfinite(rotation) and rotation==0,
+         'KHR_texture_transform rotation is unsupported')
+    return scale,offset
+
+
 def convert(doc, buffers, out, base, prefix, ignore_cameras=False, scene_index=None, scene_name=None, pbr_approx=False, emissive_approx=False):
     need(ignore_cameras or not doc.get('cameras'), 'glTF cameras are unsupported; use --ignore-cameras and supply a camera in the parent .rt scene')
     materials = doc.get('materials', [])
@@ -182,7 +214,6 @@ def convert(doc, buffers, out, base, prefix, ignore_cameras=False, scene_index=N
             need(metallic in (0,1), 'PBR approximation supports metallicFactor 0 or 1 only')
             need(not mat.get('doubleSided',False), 'PBR approximation does not support double-sided materials')
             if metallic==1:
-                need('baseColorTexture' not in pbr, 'metallic base-color textures are not supported by the GGX renderer')
                 kind='ggx'
                 alpha=' '+format(max(.125,roughness*roughness),'.17g')
         if is_emissive:
@@ -191,7 +222,7 @@ def convert(doc, buffers, out, base, prefix, ignore_cameras=False, scene_index=N
         scene_lines.append('material {}_mat_{} {} {}{}'.format(prefix, i, kind, ' '.join(format(v, '.17g') for v in color[:3]),alpha))
         if 'baseColorTexture' in pbr:
             info = pbr['baseColorTexture']
-            need(info.get('texCoord', 0) == 0 and not info.get('extensions'), 'only TEXCOORD_0 without texture extensions is supported')
+            scale,offset=base_color_transform(info)
             texture = index(doc.get('textures', []), info.get('index'), 'texture')
             need(not texture.get('extensions'), 'texture extensions are unsupported')
             if 'sampler' in texture:
@@ -207,6 +238,9 @@ def convert(doc, buffers, out, base, prefix, ignore_cameras=False, scene_index=N
             except ImportError as exc:
                 raise ValueError('texture import requires NumPy and Pillow') from exc
             scene_lines.append(f'albedo-map {prefix}_mat_{i} {filename}')
+            if scale != [1,1] or offset != [0,0]:
+                values=' '.join(format(v,'.17g') for v in (*scale,*offset))
+                scene_lines.append(f'uv-transform {prefix}_mat_{i} {values}')
     mesh_files, mesh_triangles = [], []
     total_vertices = total_indices = 0
     for mesh_index, mesh in enumerate(doc.get('meshes', [])):

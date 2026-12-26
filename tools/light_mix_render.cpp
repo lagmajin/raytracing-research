@@ -29,12 +29,25 @@ static std::string jsonQuote(const std::string& input) {
 }
 
 int main(int argc,char** argv) try {
-    if(argc!=6 && argc!=7) {
-        std::cerr<<"usage: rt_light_mix scene.rt new_output_directory spp seed max_depth [--env-nee]\n";
+    if(argc<6) {
+        std::cerr<<"usage: rt_light_mix scene.rt new_output_directory spp seed max_depth [--env-nee] [--env-uniform-share VALUE]\n";
         return 2;
     }
-    const bool environmentNee=argc==7 && std::string(argv[6])=="--env-nee";
-    if(argc==7 && !environmentNee) throw std::runtime_error("unknown Light Mix option");
+    bool environmentNee=false,environmentShareSpecified=false;
+    double environmentUniformShare=.1;
+    for(int i=6;i<argc;++i) {
+        std::string arg=argv[i];
+        if(arg=="--env-nee" && !environmentNee) environmentNee=true;
+        else if(arg=="--env-uniform-share" && i+1<argc && !environmentShareSpecified) {
+            environmentShareSpecified=true;
+            std::string value=argv[++i]; size_t consumed=0;
+            environmentUniformShare=std::stod(value,&consumed);
+            if(consumed!=value.size() || !std::isfinite(environmentUniformShare) ||
+               environmentUniformShare<1e-6 || environmentUniformShare>1)
+                throw std::runtime_error("--env-uniform-share requires a finite value in [1e-6,1]");
+        } else throw std::runtime_error("unknown or repeated Light Mix option: "+arg);
+    }
+    if(environmentShareSpecified && !environmentNee) throw std::runtime_error("--env-uniform-share requires --env-nee");
     const int spp=std::stoi(argv[3]),depth=std::stoi(argv[5]);
     const uint64_t seed=std::stoull(argv[4]);
     if(spp<1 || depth<1 || depth>1024) throw std::runtime_error("invalid spp or max_depth");
@@ -52,7 +65,7 @@ int main(int argc,char** argv) try {
             for(Vec pixel:scene.envPixels) { rgb.push_back(pixel.x); rgb.push_back(pixel.y); rgb.push_back(pixel.z); }
         }
         distribution=std::make_unique<EnvironmentDistribution>(scene.envPixels.empty()?1:scene.envWidth,
-            scene.envPixels.empty()?1:scene.envHeight,rgb);
+            scene.envPixels.empty()?1:scene.envHeight,rgb,environmentUniformShare);
     }
     const size_t pixels=size_t(scene.width)*size_t(scene.height),count=scene.lights.size();
     constexpr size_t maxBytes=512u*1024u*1024u;
@@ -112,6 +125,7 @@ int main(int argc,char** argv) try {
     manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v2\",\n  \"width\": "<<scene.width
             <<", \"height\": "<<scene.height<<", \"spp\": "<<spp<<", \"seed\": "<<seed
             <<", \"max_depth\": "<<depth<<", \"environment_nee\": "<<(environmentNee?"true":"false")
+            <<", \"environment_uniform_share\": "<<environmentUniformShare
             <<",\n  \"remainder\": \"remainder.pfm\",\n  \"environment\": \"environment.pfm\",\n  \"lights\": [\n";
     for(size_t l=0;l<count;++l) {
         std::ostringstream filename;
