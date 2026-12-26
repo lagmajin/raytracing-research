@@ -934,6 +934,15 @@ Vec Scene::sampleNormal(double u,double v) const {
     Vec b=texel(x0,y0+1)*(1-fx)+texel(x0+1,y0+1)*fx;
     return a*(1-fy)+b*fy;
 }
+Vec Scene::sampleNormalStochastic(double u,double v,double xSample,double ySample) const {
+    if(normalPixels.empty()) return {.5,.5,1};
+    const double x=(u-std::floor(u))*normalWidth-.5,y=(v-std::floor(v))*normalHeight-.5;
+    const int x0=int(std::floor(x)),y0=int(std::floor(y));
+    int ix=x0+int(xSample<x-x0),iy=y0+int(ySample<y-y0);
+    ix=(ix%normalWidth+normalWidth)%normalWidth;
+    iy=(iy%normalHeight+normalHeight)%normalHeight;
+    return normalPixels[size_t(iy)*size_t(normalWidth)+size_t(ix)];
+}
 double Scene::sampleOpacity(double u,double v) const {
     if(opacityPixels.empty()) return 1;
     u-=std::floor(u); v-=std::floor(v);
@@ -1794,7 +1803,12 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         double normalVariance=smoothNormalVariance(prim,h.p,coneRadius);
         if(m.kind!=Kind::Light && !s.normalPixels.empty() && h.primitive>=0) {
-            Vec encoded=s.sampleNormal(h.uv[0]*m.uvScale[0]+m.uvOffset[0],h.uv[1]*m.uvScale[1]+m.uvOffset[1]);
+            const double u=h.uv[0]*m.uvScale[0]+m.uvOffset[0],v=h.uv[1]*m.uvScale[1]+m.uvOffset[1];
+            Vec encoded;
+            if(opt.stochasticNormal) {
+                const double x=rng.uniform(),y=rng.uniform();
+                encoded=s.sampleNormalStochastic(u,v,x,y);
+            } else encoded=s.sampleNormal(u,v);
             Vec tangentNormal=encoded*2-Vec{1,1,1};
             normalVariance=std::clamp(normalVariance+std::clamp(1-dot(tangentNormal,tangentNormal),0.,.25),0.,.25);
             h.n=prim.mappedNormalAt(h.p,h.n,encoded);

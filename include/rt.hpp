@@ -269,6 +269,7 @@ struct Scene {
     std::vector<Vec> normalPixels;
     int normalWidth=0,normalHeight=0;
     Vec sampleNormal(double u,double v) const;
+    Vec sampleNormalStochastic(double u,double v,double xSample,double ySample) const;
     std::vector<float> opacityPixels;
     int opacityWidth=0,opacityHeight=0;
     double opacityThreshold=.35;
@@ -442,7 +443,7 @@ struct Options {
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;
-    bool stochasticAlbedo=false;
+    bool stochasticAlbedo=false,stochasticNormal=false;
     const EnvironmentDistribution* environmentDistribution=nullptr;
     LightSampling lightSampling=LightSampling::Uniform;
     double directBound=0;

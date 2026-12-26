@@ -1,0 +1,33 @@
+# Issue #58: 法線を選んでから材質を評価する
+
+## 実装と参照
+
+CPU `rt_render` と DXR inline `rt_dxr` に、実験オプション `--stochastic-normal` を追加した。既存のnormal mapの双線形footprintから重みに従い1 texelを選び、その法線を復号・正規化してBRDFとレイを評価する。これまでの法線値を先に補間して正規化する方式とは、非線形のため期待値が一致しなくてよい。乱数2個とノイズが加わり、物理的な面の変位や任意の異方性footprintを再現するものではない。
+
+CPUは通常のRGB表面パスに限定する。DXRでは `--no-stats --static-no-stats` が必要で、画像normal mapと通常のinline surface shaderが対象。現行DXRのnormal mapはquad/triangleへ適用し、球のnormal mapはこの経路では適用しない。両backendとも色と法線を別々に抽選すると相関が失われ得るため `--stochastic-albedo` との併用を拒否する。Sobolなど未検証の高度なサンプリング、媒体、スペクトル、履歴系との組み合わせも拒否する。DXRとCPUの乱数・ハードウェア補間精度は同一ではない。デフォルトは従来方式のまま。
+
+`tests/stochastic_normal.py` は、UV変化が極小の1画素GGXシーンで、2×2の4法線をそれぞれ1×1固定normal mapにして高sppで4回描き、画像を1/4ずつ平均した参照と確率的方式を比べる。CPUとDXRの両方で一致許容を確認し、先に平均した法線の結果とは差があることも検査する。参照は有限標本であり、使用する既存の法線長に基づく粗さ補正を各評価で含む。CPU `tests/stochastic_albedo.cpp` は負UV・wrapを含む離散的なencoded値の期待値を別途検査する。
+
+## 実画像の固定時間に近い比較
+
+`experiments/game/benchmark_stochastic_normal.py` は64×64、GGX alpha 0.3、面光源・弱い環境光、2 bounce、1つの2×2法線mapを使う。UV scale `1e-9` とoffset `(0.5,0.5)` により画素全体のfootprintをほぼ同じ4点・各1/4にし、4個の1×1法線mapをそれぞれ1024 sppで描いて平均する。さらに異なるseedでその4枚をもう一組描き、2組平均を参照にする。参照2組間MSEはCPU `1.04e-7`、DXR `1.02e-7`。有限参照の誤差は残り、報告するMSEから差し引かない。この人工的な一定footprintは一般の実素材ではない。
+
+Windows、Intel Core i7-13700KF、RTX 4070 Ti、driver 32.0.16.2147、5 seed。比較順はseedごとに入れ替え、両方式の通常パスを使用した。GPUはresident dispatchを5回測り、各seedの中央値からさらに5 seed中央値を取る。初期PSO・AS構築・CPU起動・待機はdispatch時間には含まれず、実験JSONに別途記録する。短時間で他処理の影響もあり、同一時間は近似である。
+
+| backend / 方法 | spp | 参照に対するMSE中央値 | 平均符号誤差中央値 | 描画時間中央値 |
+|---|---:|---:|---:|---:|
+| CPU 先に法線補間 | 128 | 2.9672e-4 | +0.01061 | 218.65 ms |
+| CPU 法線を確率選択 | 126 | 3.1429e-6 | -0.0000048 | 224.42 ms |
+| DXR 先に法線補間 | 128 | 2.9698e-4 | +0.01062 | 0.603 ms |
+| DXR 法線を確率選択 | 106 | 3.7667e-6 | +0.0000167 | 0.610 ms |
+
+この目標と条件では、DXRのMSEは約98.7%小さく、resident dispatch中央値は約1.2%長い。異なるseedで得た有限参照、固定テクスチャの極端な例、5試行、他処理の影響を含むため一般的な画質改善・高速化とは言えない。補間方式は少ないノイズで**別の値**に収束し、確率方式は目標に対して標本ノイズが残る。単純な分散だけではなく偏りと時間を含めて評価する必要がある。
+
+CPUとDXRの別々の4法線参照（各法線1024 spp、同seed群）を画素比較したMSEは `9.46e-8`、最大絶対差 `0.00094`。これは両参照にも独立の標本ノイズを含む。Mitsuba、異方性、mip法線、圧縮、実素材、時間ちらつき、動的シーン、デノイズ、GPU帯域・占有率、実測を伴う固定時間到達曲線は未検証。最終品質・通常経路としての採用は保留する。
+
+再現例:
+
+```powershell
+python experiments/game/benchmark_stochastic_normal.py --backend cpu --out out/game/stochastic-normal-cpu-match --width 64 --spp 128 --sampled-spp 126 --reference-spp 1024
+python experiments/game/benchmark_stochastic_normal.py --backend dxr --out out/game/stochastic-normal-dxr-match --width 64 --spp 128 --sampled-spp 106 --reference-spp 1024
+```

@@ -229,7 +229,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -255,6 +255,8 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(probe) file+=".probe"+std::to_string(probe);
     if(formula) file+="."+std::to_string(formula);
     if(checker) file+=".checker";
+    if(stochasticAlbedo) file+=".stochastic";
+    if(stochasticNormal) file+=".stochastic-normal";
     if(spectrum && !spectrum->first.empty())
         file+=spectrum->count ? ".spectraldepths" : !spectrum->second.empty() ? ".spectralpair" : ".spectral";
     std::ifstream f(file,std::ios::binary|std::ios::ate);
@@ -471,6 +473,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
+        std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats)\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
@@ -502,7 +505,7 @@ int main(int argc,char** argv) {
         float tau=0;
         float budget=0,roulette=0;
         std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardFraction=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false; bool staticNoStats=false,noShadowTraversal=false;
-        int checkerMode=0;
+        int checkerMode=0; bool stochasticAlbedo=false,stochasticNormal=false;
         bool compactFaces=false,indexVertices=false,compactMesh=false;
         std::string blasPolicy="trace";
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
@@ -513,7 +516,9 @@ int main(int argc,char** argv) {
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
             if(spectrum.consume(arg,i,argc,argv)) continue;
-            if(arg=="--checker" && i+1<argc) {
+            if(arg=="--stochastic-albedo") stochasticAlbedo=true;
+            else if(arg=="--stochastic-normal") stochasticNormal=true;
+            else if(arg=="--checker" && i+1<argc) {
                 std::string value=argv[++i];
                 if(value!="fixed" && value!="cone") throw std::runtime_error("Checker must be fixed or cone");
                 checkerMode=value=="fixed" ? 1 : 2;
@@ -1375,6 +1380,14 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Checker requires ordinary inline surface and --no-stats --static-no-stats");
         if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident))
             throw std::runtime_error("albedo-map currently requires the standard inline surface shader");
+        if(stochasticAlbedo && stochasticNormal)
+            throw std::runtime_error("--stochastic-albedo and --stochastic-normal cannot yet share correlated texture samples");
+        if((stochasticAlbedo || stochasticNormal) && ((!imageAlbedo && stochasticAlbedo) || (!normalMapped && stochasticNormal) || !staticNoStats || collect || checkerMode || alphaCutout || ommAlpha || ommDemo ||
+           requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || raygen || clustered || med.enabled ||
+           formula || probe || mode || temporal || recursive || pairedResident || pathMode!="off" || !budgetPath.empty() ||
+           !spectrum.first.empty() || emitterCV || guardCV || clearSegments || auditClear || noShadowTraversal || sampleLanes!=1 ||
+           prefixDepth || digitShift || strataShadow || !sequence.empty() || !trajectory.empty()))
+            throw std::runtime_error("--stochastic-albedo / --stochastic-normal require their texture map, --no-stats --static-no-stats and ordinary RGB surface tracing");
         if(risCandidates && (temporal || mode || recursive || med.enabled || raygen || clustered ||
            formula || probe || requestFast || sampleLanes!=1 || pairedResident ||
            baselineMask || !trajectory.empty() || emitter!="uniform" || bound || budget || roulette ||
@@ -1406,7 +1419,7 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
-        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         size_t wavefrontTraceShaderBytes=0;
@@ -1968,6 +1981,8 @@ int main(int argc,char** argv) {
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(wavefrontIndirect?"DXR wavefront depth-3 indirect terminal emission":wavefrontTransportTwoBounce?"DXR wavefront depth-3 terminal emission":wavefrontTransport?"DXR wavefront two-bounce emission transport":wavefrontBounce?"DXR wavefront two-bounce mirror probe":wavefrontCompact?"DXR wavefront compact primary AOV":wavefrontPrimary?"DXR wavefront primary AOV":ommAlpha?"DXR 1.2 OMM alpha cutout":ommDemo?"DXR 1.2 OMM demo":alphaCutout?"DXR alpha-cutout baseline":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
+             <<", \"stochastic_albedo\": "<<(stochasticAlbedo?"true":"false")
+             <<", \"stochastic_normal\": "<<(stochasticNormal?"true":"false")
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
              <<", \"probe_effective_spp\": "<<((wavefrontPrimary || probe==5 || probe==6 || probe==8 || probe==9 || probe==10)?1:spp)
              <<", \"sphere_projection\": "<<(sphereProjection?"true":"false")

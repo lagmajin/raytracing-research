@@ -38,7 +38,7 @@ int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
         std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
-        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee; texture: --stochastic-albedo\n";
+        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee; texture: --stochastic-albedo | --stochastic-normal\n";
         return 2;
     }
     try {
@@ -73,6 +73,7 @@ int main(int argc,char** argv) {
             if(spectrum.consume(a,i,argc,argv)) continue;
             if(a=="--env-nee") environmentNee=true;
             else if(a=="--stochastic-albedo") opt.stochasticAlbedo=true;
+            else if(a=="--stochastic-normal") opt.stochasticNormal=true;
             else if(a=="--antithetic-camera") paired=true;
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
@@ -280,16 +281,18 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
-        if(opt.stochasticAlbedo && (environmentNee || opt.pathSobol || opt.prefixDepth || edgePilot ||
+        if(opt.stochasticAlbedo && opt.stochasticNormal)
+            throw std::runtime_error("--stochastic-albedo and --stochastic-normal cannot yet share correlated texture samples");
+        if((opt.stochasticAlbedo || opt.stochasticNormal) && (environmentNee || opt.pathSobol || opt.prefixDepth || edgePilot ||
            !budgetPath.empty() || !motionPath.empty() || !spectrum.first.empty() || scene.medium.enabled ||
            emitterCV || guardCV || clearSegments || auditClear || rounds || repeats || tileRounds))
-            throw std::runtime_error("--stochastic-albedo requires ordinary RGB surface tracing without advanced sampling modes");
+            throw std::runtime_error("--stochastic-albedo / --stochastic-normal require ordinary RGB surface tracing without advanced sampling modes");
 #ifdef RT_WITH_EMBREE
-        if(opt.stochasticAlbedo && (primaryPacket || shadowPacket || shadowRow))
-            throw std::runtime_error("--stochastic-albedo requires scalar tracing");
+        if((opt.stochasticAlbedo || opt.stochasticNormal) && (primaryPacket || shadowPacket || shadowRow))
+            throw std::runtime_error("stochastic texture modes require scalar tracing");
 #endif
 #ifdef RT_REPLAY
-        if(opt.stochasticAlbedo) throw std::runtime_error("--stochastic-albedo is unavailable for replay");
+        if(opt.stochasticAlbedo || opt.stochasticNormal) throw std::runtime_error("stochastic texture modes are unavailable for replay");
 #endif
         std::unique_ptr<EnvironmentDistribution> environmentDistribution;
         double environmentDistributionMs=0;
@@ -909,6 +912,7 @@ int main(int argc,char** argv) {
             <<", \"environment_distribution_ms\": "<<environmentDistributionMs
             <<", \"environment_distribution_bytes\": "<<environmentDistributionBytes
             <<", \"stochastic_albedo\": "<<(opt.stochasticAlbedo?"true":"false")
+            <<", \"stochastic_normal\": "<<(opt.stochasticNormal?"true":"false")
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
             <<", \"defer_hit\": "<<(opt.hitAttributes==HitAttributes::Path?"true":"false")

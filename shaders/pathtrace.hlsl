@@ -121,6 +121,12 @@ float random(inout uint state) {
     state = hash(state + 0x9e3779b9u);
     return (float(state >> 8) + 0.5) * (1.0 / 16777216.0);
 }
+#ifdef RT_STOCHASTIC_ALBEDO
+#include "stochastic_albedo.hlsli"
+#endif
+#ifdef RT_STOCHASTIC_NORMAL
+#include "stochastic_normal.hlsli"
+#endif
 float3 offsetPoint(float3 p, float3 n, float3 d) {
     float scale = 1e-5 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z))));
     return p + n * (dot(n,d) >= 0 ? scale : -scale);
@@ -544,7 +550,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float hand=dot(cross(h.n,tangent),derivativeB)<0 ? -1 : 1;
                 float3 bitangent=cross(h.n,tangent)*hand;
                 float2 materialUv=h.uv*m.uvScale+m.uvOffset;
+#ifdef RT_STOCHASTIC_NORMAL
+                float3 local=sampleStochasticNormal(materialUv,rng)*2-1;
+#else
                 float3 local=normalTexture.SampleLevel(checkerSampler,materialUv,0).xyz*2-1;
+#endif
                 normalVariance=clamp(normalVariance+clamp(1-dot(local,local),0,.25),0,.25);
                 float localLength2=dot(local,local);
                 local=localLength2>1e-12 ? local*rsqrt(localLength2) : float3(0,0,1);
@@ -557,7 +567,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(m.kind==0) {
             float lod=intensity.y>0 ? checkerLod(p,h.n,d,coneRadius) : intensity.y<0 ? albedoLod(h,m,coneRadius) : 0;
             float2 texcoord=intensity.y<0 ? h.uv*m.uvScale+m.uvOffset : checkerUv(p,h.n);
+#ifdef RT_STOCHASTIC_ALBEDO
+            m.color*=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,rng);
+#else
             m.color*=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
+#endif
         }
 #endif
 #ifdef RT_RIS_SPATIAL
@@ -592,7 +606,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(m.kind==5) {
             float3 color=m.color;
 #ifdef RT_CHECKER
-            if(intensity.y<0) color*=checkerTexture.SampleLevel(checkerSampler,float3(h.uv*m.uvScale+m.uvOffset,m.textureLayer),albedoLod(h,m,coneRadius)).rgb;
+            if(intensity.y<0) {
+#ifdef RT_STOCHASTIC_ALBEDO
+                color*=sampleStochasticAlbedo(h.uv*m.uvScale+m.uvOffset,m.textureLayer,albedoLod(h,m,coneRadius),rng);
+#else
+                color*=checkerTexture.SampleLevel(checkerSampler,float3(h.uv*m.uvScale+m.uvOffset,m.textureLayer),albedoLod(h,m,coneRadius)).rgb;
+#endif
+            }
 #endif
             result+=beta*color;
             break;

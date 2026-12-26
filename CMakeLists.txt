@@ -47,6 +47,14 @@ foreach(probe framegraph normal_cone portal_pvs ray_prediction screen_reflection
 endforeach()
 add_executable(rt_game_shadow_split_renderer_probe experiments/game/shadow_split_renderer_probe.cpp)
 target_link_libraries(rt_game_shadow_split_renderer_probe PRIVATE rtcore)
+add_executable(rt_game_shadow_split_direct_image experiments/game/shadow_split_direct_image.cpp)
+target_link_libraries(rt_game_shadow_split_direct_image PRIVATE rtcore)
+add_executable(rt_game_portal_pvs_scene_probe experiments/game/portal_pvs_scene_probe.cpp)
+target_link_libraries(rt_game_portal_pvs_scene_probe PRIVATE rtcore)
+add_executable(rt_game_screen_reflection_renderer_probe experiments/game/screen_reflection_renderer_probe.cpp)
+target_link_libraries(rt_game_screen_reflection_renderer_probe PRIVATE rtcore)
+add_executable(rt_game_surfel_3d_probe experiments/game/surfel_3d_probe.cpp)
+target_link_libraries(rt_game_surfel_3d_probe PRIVATE rtcore)
 add_executable(rt_game_hit_update_renderer_probe experiments/game/hit_update_renderer_probe.cpp)
 target_link_libraries(rt_game_hit_update_renderer_probe PRIVATE rtcore)
 add_executable(oidn_guides EXCLUDE_FROM_ALL tools/oidn_guides.cpp)
@@ -58,7 +66,7 @@ target_link_libraries(rt_edit PRIVATE rtcore)
 if(WIN32)
   # Optional diagnostics use recent Windows SDK headers and are not required
   # for the normal build or for running the platform-independent tests.
-  foreach(probe work_graphs_caps work_graphs_run sampler_feedback_probe)
+  foreach(probe work_graphs_caps work_graphs_run work_graphs_classify work_graphs_compaction sampler_feedback_probe sampler_feedback_run)
     add_executable(rt_game_${probe} EXCLUDE_FROM_ALL experiments/game/${probe}.cpp)
     target_link_libraries(rt_game_${probe} PRIVATE d3d12 dxgi)
   endforeach()
@@ -308,6 +316,14 @@ if(WIN32)
       add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -Fo "${NOSTATS_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker.stochastic"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_STOCHASTIC_ALBEDO=1 -Fo "${NOSTATS_SHADER}.checker.stochastic" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/stochastic_albedo.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      list(APPEND formula_variants "${NOSTATS_SHADER}.checker.stochastic")
+      add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker.stochastic-normal"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_STOCHASTIC_NORMAL=1 -Fo "${NOSTATS_SHADER}.checker.stochastic-normal" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/stochastic_normal.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      list(APPEND formula_variants "${NOSTATS_SHADER}.checker.stochastic-normal")
       set(NOSHADOW_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.nostats.noshadow")
       add_custom_command(OUTPUT "${NOSHADOW_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_ABLATE_NO_SHADOW_TRAVERSAL=1 -Fo "${NOSHADOW_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
@@ -432,6 +448,11 @@ if(BUILD_TESTING)
   foreach(probe framegraph normal_cone portal_pvs ray_prediction screen_reflection shadow_split_renderer hit_update_renderer)
     add_test(NAME game_${probe}_probe COMMAND rt_game_${probe}_probe)
   endforeach()
+  add_test(NAME game_shadow_split_direct_image COMMAND rt_game_shadow_split_direct_image
+    "${CMAKE_CURRENT_SOURCE_DIR}/scenes/cornell.rt")
+  add_test(NAME game_portal_pvs_scene_probe COMMAND rt_game_portal_pvs_scene_probe)
+  add_test(NAME game_screen_reflection_renderer_probe COMMAND rt_game_screen_reflection_renderer_probe)
+  add_test(NAME game_surfel_3d_probe COMMAND rt_game_surfel_3d_probe)
   add_executable(rt_environment_distribution_tests tests/environment_distribution_standalone.cpp)
   target_include_directories(rt_environment_distribution_tests PRIVATE include)
   add_test(NAME environment_distribution COMMAND rt_environment_distribution_tests)
@@ -495,6 +516,8 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     add_test(NAME stochastic_albedo_render COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/stochastic_albedo_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME stochastic_normal_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/stochastic_normal.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME environment_nee COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment_nee_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME environment_nee_mitsuba COMMAND "${Python3_EXECUTABLE}"
@@ -619,6 +642,12 @@ if(BUILD_TESTING)
           "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_input_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
         set_tests_properties(texture_input_dxr PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK dxr)
       endif()
+      add_test(NAME stochastic_albedo_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stochastic_albedo_dxr.py" "$<TARGET_FILE:rt_dxr>")
+      set_tests_properties(stochastic_albedo_dxr PROPERTIES RESOURCE_LOCK dxr)
+      add_test(NAME stochastic_normal_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stochastic_normal.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      set_tests_properties(stochastic_normal_dxr PROPERTIES RESOURCE_LOCK dxr)
       add_test(NAME scene_include_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_include_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
       set_tests_properties(scene_include_dxr PROPERTIES RESOURCE_LOCK dxr)
