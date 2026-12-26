@@ -1,6 +1,7 @@
 #include "rt.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -47,6 +48,49 @@ void writeIds(const std::string& path, const std::vector<uint32_t>& ids) {
     if (!out) throw std::runtime_error("failed writing " + path);
 }
 
+void writeObjectCoverage(const std::string& path, const Scene& scene, const CameraFrame& camera,
+                         int grid, Stats& stats) {
+    if (size_t(scene.width) * size_t(scene.height) > std::numeric_limits<uint32_t>::max())
+        throw std::runtime_error("object coverage format supports at most UINT32_MAX pixels");
+    std::ofstream out(path, std::ios::binary);
+    if (!out) throw std::runtime_error("cannot write " + path);
+    auto writeU32 = [&](uint32_t value) {
+        const unsigned char bytes[4] = {static_cast<unsigned char>(value),
+                                        static_cast<unsigned char>(value >> 8),
+                                        static_cast<unsigned char>(value >> 16),
+                                        static_cast<unsigned char>(value >> 24)};
+        out.write(reinterpret_cast<const char*>(bytes), 4);
+    };
+    for (int y = 0; y < scene.height; ++y) {
+        for (int x = 0; x < scene.width; ++x) {
+            std::array<uint32_t, 256> hits;
+            size_t hitCount = 0;
+            for (int sy = 0; sy < grid; ++sy) {
+                for (int sx = 0; sx < grid; ++sx) {
+                    const Ray ray = cameraRay(camera, double(x) + (double(sx) + 0.5) / grid,
+                                              double(y) + (double(sy) + 0.5) / grid);
+                    Hit hit;
+                    if (!scene.intersect(ray, hit, stats, false, false, HitAttributes::Full)) continue;
+                    if (hit.primitive < 0 || size_t(hit.primitive) >= scene.primitives.size())
+                        throw std::runtime_error("coverage intersection returned invalid primitive index");
+                    hits[hitCount++] = static_cast<uint32_t>(hit.primitive);
+                }
+            }
+            const uint32_t pixel = static_cast<uint32_t>(size_t(y) * size_t(scene.width) + size_t(x));
+            std::sort(hits.begin(), hits.begin() + hitCount);
+            for (size_t first = 0; first < hitCount;) {
+                size_t end = first + 1;
+                while (end < hitCount && hits[end] == hits[first]) ++end;
+                writeU32(pixel);
+                writeU32(hits[first]);
+                writeU32(static_cast<uint32_t>(end - first));
+                first = end;
+            }
+        }
+    }
+    if (!out) throw std::runtime_error("failed writing " + path);
+}
+
 void writePfmRows(const std::string& path, int width, int height, const std::vector<float>& pixels) {
     static_assert(sizeof(float) == 4, "PFM output requires float32");
     if (width <= 0 || height <= 0 || pixels.size() != size_t(width) * size_t(height) * 3)
@@ -64,7 +108,7 @@ void writePfmRows(const std::string& path, int width, int height, const std::vec
     if (!out) throw std::runtime_error("failed writing " + path);
 }
 
-void writeMetadata(const std::string& path, const Scene& scene) {
+void writeMetadata(const std::string& path, const Scene& scene, int coverageGrid) {
     std::ofstream out(path, std::ios::binary);
     if (!out) throw std::runtime_error("cannot write " + path);
     out << "{\n"
@@ -121,32 +165,52 @@ void writeMetadata(const std::string& path, const Scene& scene) {
     }
     out << "],\n"
         << "  \"primitive_count\": " << scene.primitives.size() << ",\n"
+        << "  \"object_coverage\": ";
+    if (coverageGrid > 0) {
+        out << "{\"file\": \"<prefix>.object_coverage.u32le\", \"grid\": " << coverageGrid
+            << ", \"samples_per_pixel\": " << coverageGrid * coverageGrid
+            << ", \"record_format\": \"uint32 little-endian pixel_index, primitive_id, sample_count; sparse unique pairs\"},\n";
+    } else out << "null,\n";
+    out
         << "  \"depth\": \"ray parameter t in scene units; camera rays are unit length, so this is camera-to-hit distance; miss is 0\",\n"
         << "  \"position\": \"PFM RGB world-space hit position in scene units; miss is (0,0,0)\",\n"
         << "  \"normal\": \"PFM RGB, interpolated shading normal normalized to unit length; miss is (0,0,0)\",\n"
         << "  \"geometric_normal\": \"PFM RGB, oriented geometric surface normal before vertex-normal interpolation; miss is (0,0,0)\",\n"
         << "  \"albedo\": \"PFM RGB linear material color multiplied by the applicable albedo map at lod 0 after material UV scale/offset; miss is (0,0,0)\",\n"
         << "  \"uv\": \"PFM RGB, primitive UV in R,G and B=0; before material UV scale/offset; miss is (0,0,0)\",\n"
-        << "  \"files\": {\"material_id\": \"<prefix>.material.u32le\", \"primitive_id\": \"<prefix>.primitive.u32le\", \"depth\": \"<prefix>.depth.pfm\", \"position\": \"<prefix>.position.pfm\", \"normal\": \"<prefix>.normal.pfm\", \"geometric_normal\": \"<prefix>.geometric_normal.pfm\", \"albedo\": \"<prefix>.albedo.pfm\", \"uv\": \"<prefix>.uv.pfm\"}\n"
-        << "}\n";
+        << "  \"files\": {\"material_id\": \"<prefix>.material.u32le\", \"primitive_id\": \"<prefix>.primitive.u32le\", \"depth\": \"<prefix>.depth.pfm\", \"position\": \"<prefix>.position.pfm\", \"normal\": \"<prefix>.normal.pfm\", \"geometric_normal\": \"<prefix>.geometric_normal.pfm\", \"albedo\": \"<prefix>.albedo.pfm\", \"uv\": \"<prefix>.uv.pfm\"";
+    if (coverageGrid > 0) out << ", \"object_coverage\": \"<prefix>.object_coverage.u32le\"";
+    out << "}\n}\n";
     if (!out) throw std::runtime_error("failed writing " + path);
 }
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3 && argc != 4) {
-        std::cerr << "usage: rt_aov scene.rt output_prefix [--overwrite]\n";
+    if (argc < 3) {
+        std::cerr << "usage: rt_aov scene.rt output_prefix [--overwrite] [--object-coverage-grid N]\n";
         return 2;
     }
     try {
-        const bool overwrite = argc == 4 && std::string(argv[3]) == "--overwrite";
-        if (argc == 4 && !overwrite) {
-            std::cerr << "usage: rt_aov scene.rt output_prefix [--overwrite]\n";
-            return 2;
+        bool overwrite = false;
+        int coverageGrid = 0;
+        for (int i = 3; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg == "--overwrite") overwrite = true;
+            else if (arg == "--object-coverage-grid" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                size_t used = 0;
+                const long parsed = std::stol(value, &used);
+                if (used != value.size() || parsed < 1 || parsed > 16)
+                    throw std::runtime_error("object coverage grid must be an integer in [1, 16]");
+                coverageGrid = static_cast<int>(parsed);
+            } else {
+                std::cerr << "usage: rt_aov scene.rt output_prefix [--overwrite] [--object-coverage-grid N]\n";
+                return 2;
+            }
         }
         const std::string prefix = argv[2];
         if (!overwrite) {
-            const char* suffixes[] = {".material.u32le", ".primitive.u32le", ".depth.pfm",
+            const char* suffixes[] = {".material.u32le", ".primitive.u32le", ".object_coverage.u32le", ".depth.pfm",
                                       ".position.pfm", ".normal.pfm", ".geometric_normal.pfm",
                                       ".albedo.pfm", ".uv.pfm", ".json"};
             for (const char* suffix : suffixes) {
@@ -209,13 +273,14 @@ int main(int argc, char** argv) {
         }
         writeIds(prefix + ".material.u32le", materialIds);
         writeIds(prefix + ".primitive.u32le", primitiveIds);
+        if (coverageGrid > 0) writeObjectCoverage(prefix + ".object_coverage.u32le", scene, camera, coverageGrid, stats);
         writePfmRows(prefix + ".depth.pfm", scene.width, scene.height, depth);
         writePfmRows(prefix + ".position.pfm", scene.width, scene.height, position);
         writePfmRows(prefix + ".normal.pfm", scene.width, scene.height, normal);
         writePfmRows(prefix + ".geometric_normal.pfm", scene.width, scene.height, geometricNormal);
         writePfmRows(prefix + ".albedo.pfm", scene.width, scene.height, albedo);
         writePfmRows(prefix + ".uv.pfm", scene.width, scene.height, uv);
-        writeMetadata(prefix + ".json", scene);
+        writeMetadata(prefix + ".json", scene, coverageGrid);
         const size_t totalPixels = pixelCount;
         std::cout << "wrote " << scene.width << "x" << scene.height << " AOVs; hit_pixels=" << hitPixels
                   << " miss_pixels=" << (totalPixels - hitPixels) << '\n';

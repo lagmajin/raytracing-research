@@ -1,4 +1,4 @@
-"""Export a binary PNG matte for material IDs/names or primitive IDs/object names."""
+"""Export binary ID mattes or sampled fractional object coverage PNGs."""
 import argparse
 import json
 from pathlib import Path
@@ -37,7 +37,7 @@ def parse_color(value):
 
 
 def make_matte(prefix, selector, values, invert=False, output=None, overlay=None,
-               outline_color=(255, 48, 48)):
+               outline_color=(255, 48, 48), coverage=False):
     prefix = Path(prefix)
     metadata_path = Path(str(prefix) + ".json")
     try:
@@ -151,8 +151,57 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
             if primitive_count is not None and any(i >= primitive_count for i in values):
                 raise ValueError(f"primitive ID must be in [0, {primitive_count - 1}]")
             selected = set(values)
-    matched = (~miss_mask) & np.isin(ids, np.fromiter(selected, dtype=np.uint32))
-    mask = ~matched if invert else matched
+    if coverage:
+        if selector != "primitive_name":
+            raise ValueError("--coverage requires --object-name")
+        if overlay is not None:
+            raise ValueError("--coverage cannot be combined with --overlay")
+        coverage_info = metadata.get("object_coverage")
+        if not isinstance(coverage_info, dict):
+            raise ValueError("object coverage data is unavailable; rerun rt_aov with --object-coverage-grid N")
+        grid = coverage_info.get("grid")
+        samples = coverage_info.get("samples_per_pixel")
+        if (type(grid) is not int or grid < 1 or grid > 16 or
+                type(samples) is not int or samples != grid * grid):
+            raise ValueError("object coverage grid and samples_per_pixel are inconsistent")
+        if coverage_info.get("record_format") != (
+                "uint32 little-endian pixel_index, primitive_id, sample_count; sparse unique pairs"):
+            raise ValueError("unsupported object coverage record format")
+        if files.get("object_coverage") != "<prefix>.object_coverage.u32le":
+            raise ValueError("object coverage filename is missing or invalid")
+        coverage_path = prefix.with_name(prefix.name + ".object_coverage.u32le")
+        words = np.fromfile(coverage_path, dtype="<u4")
+        if words.size % 3:
+            raise ValueError("object coverage file has a truncated record")
+        records = words.reshape((-1, 3))
+        if records.size and (int(records[:, 0].max()) >= width * height or
+                             (primitive_count is not None and int(records[:, 1].max()) >= primitive_count) or
+                             int(records[:, 2].max()) > samples or int(records[:, 2].min()) == 0):
+            raise ValueError("object coverage records contain out-of-range values")
+        all_coverage_counts = np.zeros(width * height, dtype=np.uint32)
+        if records.size:
+            np.add.at(all_coverage_counts, records[:, 0], records[:, 2])
+        if all_coverage_counts.size and int(all_coverage_counts.max()) > samples:
+            raise ValueError("object coverage records exceed samples_per_pixel")
+        coverage_counts = np.zeros(width * height, dtype=np.uint32)
+        if records.size:
+            pair_keys = records[:, 0].astype(np.uint64) * max(1, primitive_count or 1) + records[:, 1]
+            if np.unique(pair_keys).size != pair_keys.size:
+                raise ValueError("object coverage contains duplicate pixel/primitive records")
+            keep = np.isin(records[:, 1], np.fromiter(selected, dtype=np.uint32))
+            np.add.at(coverage_counts, records[keep, 0], records[keep, 2])
+        if coverage_counts.size and int(coverage_counts.max()) > samples:
+            raise ValueError("selected object coverage exceeds samples_per_pixel")
+        mask = coverage_counts.reshape((height, width)).astype(np.float32) / float(samples)
+        matched_count = int(np.count_nonzero(mask))
+        if invert:
+            mask = 1.0 - mask
+        coverage_path_resolved = coverage_path.resolve()
+    else:
+        matched = (~miss_mask) & np.isin(ids, np.fromiter(selected, dtype=np.uint32))
+        mask = ~matched if invert else matched
+        matched_count = int(matched.sum())
+        coverage_path_resolved = None
     overlay_path = Path(overlay) if overlay is not None else None
     base = prefix.name + (".matte-outline.png" if overlay_path is not None else ".matte.png")
     result_path = Path(output) if output is not None else prefix.with_name(base)
@@ -160,6 +209,8 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
         raise ValueError("matte output filename must end in .png")
     protected = {metadata_path.resolve(), id_path.resolve(),
                  prefix.with_name(prefix.name + other_suffix).resolve()}
+    if coverage_path_resolved is not None:
+        protected.add(coverage_path_resolved)
     if overlay_path is not None:
         protected.add(overlay_path.resolve())
     if result_path.resolve() in protected:
@@ -169,7 +220,7 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
     result_path.parent.mkdir(parents=True, exist_ok=True)
     outline_count = 0
     if overlay_path is None:
-        pixels = np.where(mask, 255, 0).astype(np.uint8)
+        pixels = np.rint(np.clip(mask, 0, 1) * 255).astype(np.uint8)
         Image.fromarray(pixels, mode="L").save(result_path, format="PNG")
     else:
         with Image.open(overlay_path) as source:
@@ -187,7 +238,7 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
             pixels[edge, 3] = 255
         outline_count = int(edge.sum())
         Image.fromarray(pixels, mode="RGBA" if pixels.shape[2] == 4 else "RGB").save(result_path, format="PNG")
-    return result_path, int(matched.sum()), int(mask.sum()), width * height, outline_count
+    return result_path, matched_count, float(mask.sum()), width * height, outline_count
 
 
 def main(argv=None):
@@ -202,6 +253,8 @@ def main(argv=None):
                        help="primitive ID to include; repeat for a set")
     group.add_argument("--object-name", action="append", dest="object_names",
                        help="scene object name to include; selects all of its primitive IDs; repeat for a set")
+    parser.add_argument("--coverage", action="store_true",
+                        help="write fractional object coverage; requires --object-name and rt_aov --object-coverage-grid")
     parser.add_argument("--invert", action="store_true", help="invert the resulting full-image mask")
     parser.add_argument("--output", help="output PNG (default: <prefix>.matte.png)")
     parser.add_argument("--overlay", help="optional existing PNG; draw the matte's inside outline over it")
@@ -214,10 +267,12 @@ def main(argv=None):
                         ("primitive_name", args.object_names))
     try:
         path, matched, white, total, outline = make_matte(
-            args.prefix, selector, values, args.invert, args.output, args.overlay, args.outline_color)
+            args.prefix, selector, values, args.invert, args.output, args.overlay, args.outline_color,
+            args.coverage)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    message = f"wrote {path}; matched_pixels={matched}, white_pixels={white}, total_pixels={total}"
+    message = (f"wrote {path}; matched_pixels={matched}, "
+               f"{'coverage_sum' if args.coverage else 'white_pixels'}={white:g}, total_pixels={total}")
     if args.overlay:
         message += f", outline_pixels={outline}"
     print(message)

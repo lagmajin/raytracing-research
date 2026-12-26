@@ -45,11 +45,13 @@ def main():
             "object left",
             "quad other -1.1 0 1  1.0 0 0  0 1.1 0",
             "")), encoding="utf-8")
-        subprocess.run([str(exe), str(scene), str(prefix)], check=True, capture_output=True, text=True)
+        subprocess.run([str(exe), str(scene), str(prefix), "--object-coverage-grid", "4"],
+                       check=True, capture_output=True, text=True)
         metadata_path = Path(str(prefix) + ".json")
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         assert metadata["primitive_count"] == 3
         assert metadata["primitive_objects"] == ["left", "right", "left"]
+        assert metadata["object_coverage"]["samples_per_pixel"] == 16
         material_ids = _read_ids(Path(str(prefix) + ".material.u32le"), metadata["width"], metadata["height"])
         primitive_ids = _read_ids(Path(str(prefix) + ".primitive.u32le"), metadata["width"], metadata["height"])
         miss = metadata["miss_id"]
@@ -69,6 +71,20 @@ def main():
         assert by_object.returncode == 0, by_object.stderr
         object_pixels = np.array(Image.open(object_matte).convert("L")) == 255
         np.testing.assert_array_equal(object_pixels, np.isin(primitive_ids, [0, 2]))
+
+        words = np.fromfile(Path(str(prefix) + ".object_coverage.u32le"), dtype="<u4")
+        assert words.size % 3 == 0
+        records = words.reshape((-1, 3))
+        expected_coverage = np.zeros(metadata["width"] * metadata["height"], dtype=np.uint32)
+        selected_records = np.isin(records[:, 1], [0, 2])
+        np.add.at(expected_coverage, records[selected_records, 0], records[selected_records, 2])
+        expected_coverage = np.rint(expected_coverage.reshape((metadata["height"], metadata["width"])) / 16 * 255).astype(np.uint8)
+        coverage_matte = root / "object-left-coverage.png"
+        coverage = run(prefix, "--object-name", "left", "--coverage", "--output", coverage_matte)
+        assert coverage.returncode == 0, coverage.stderr
+        coverage_pixels = np.array(Image.open(coverage_matte).convert("L"))
+        np.testing.assert_array_equal(coverage_pixels, expected_coverage)
+        assert np.any((coverage_pixels > 0) & (coverage_pixels < 255)), "fixture should include fractional edge coverage"
 
         overlay = root / "source.png"
         Image.new("RGB", (metadata["width"], metadata["height"]), (20, 80, 140)).save(overlay)
