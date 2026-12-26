@@ -26,7 +26,9 @@ SUITES = {
             "indexed": "--compact-faces --index-vertices",
             "build": "--compact-faces --blas-policy build",
             "memory": "--compact-faces --blas-policy memory",
-            "small": "--compact-faces --index-vertices --blas-policy memory"},
+            "small": "--compact-faces --index-vertices --blas-policy memory",
+            "mesh_only": "--compact-mesh", "build_only": "--blas-policy build"},
+    "plain": {"default": "", "guard32": "--single8 --interval8 --guard-faces"},
     "binary": {"median": "", "sah": "--sah", "near": "--sah --binary-near",
                "inverse": "--sah --binary-near --reciprocal",
                "payload": "--sah --binary-near --reciprocal --defer-hit --cache-faces",
@@ -40,17 +42,21 @@ SUITES = {
     "walk": {"base": BASE, "mask": BASE + " --mask-children",
              "defer": BASE + " --defer-hit", "both": BASE + PATH, "one": ONE,
              "pack": PACK, "pack1": ONE + " --sah-pack 1", "interval": PACK + " --interval8"},
+    "guard": {"base": BASE, "guard_full": BASE + " --guard-faces",
+              "single": "--single8", "guard_single": "--single8 --guard-faces",
+              "single32": "--single8 --interval8", "guard32": "--single8 --interval8 --guard-faces"},
     "cpu": {"base": BASE, "one": ONE, "pack": PACK, "interval": PACK + " --interval8",
             "single": "--single8", "single32": "--single8 --interval8"},
 }
 DXR_FIELDS = ("adapter geometry_ms triangle_upload_ms input_triangles input_vertices vertex_bytes "
               "index_bytes face_records triangle_blas_alloc_bytes sphere_blas_alloc_bytes gpu_as_build_ms "
+              "triangle_blas_policy blas_policy "
               "gpu_dispatch_ms").split()
 CPU_FIELDS = ("custom_build_ms build_ms node_count packed_count bvh_active_bytes reserved_bytes "
               "build_scratch_bytes sphere_bytes face_bytes bounds_evaluations bvh_leaves bvh_max_leaf "
               "pack_fallback pack_stack box_tests primitive_tests primary_rays bounce_rays shadow_rays "
               "packed_groups packed_visits pruned_entries deferred_hits resolved_hits resolved_uvs "
-              "interval_masks interval_fallback single_queries").split()
+              "interval_masks interval_fallback single_queries face_inside face_outside face_divided").split()
 
 
 def pin(cpu):
@@ -105,12 +111,16 @@ def options():
     ap.add_argument("--scenes", nargs="+", default="room layers grid terrain scatter mixed mesh large".split())
     ap.add_argument("--methods", nargs="+")
     ap.add_argument("--label")
+    ap.add_argument("--resume", action="store_true", help="reuse only complete blocks from an identical run")
     ap.add_argument("--exe", type=Path)
     ap.add_argument("--before", type=Path, help="also compare an archived renderer with base options")
     return ap.parse_args()
 
 
 def run(args):
+    for ids in (args.seeds, args.scenes):
+        if len(ids) != len(set(ids)):
+            raise ValueError("each scene and seed must occur only once")
     pin(args.cpu)
     gpu = args.suite == "dxr"
     default = "rt_dxr" if gpu else "rt_render"
@@ -125,14 +135,32 @@ def run(args):
     folder.mkdir(parents=True, exist_ok=True)
     file = folder / "results.json"
     rows = []
-    info = dict(config=vars(args), variants=variants, host=platform.platform(),
-                renderer=fingerprint(exe), references={}, rows=rows)
-    for scene in args.scenes:
-        path = write_scene(folder, scene, args.width)
+    config = {k: v for k, v in vars(args).items() if k != "resume"}
+    paths = {scene: write_scene(folder, scene, args.width) for scene in args.scenes}
+    info = dict(config=config, variants=variants, host=platform.platform(),
+                renderer=fingerprint(exe), before_renderer=fingerprint(args.before) if args.before else None,
+                scene_hashes={name: fingerprint(path) for name, path in paths.items()},
+                references={}, rows=rows)
+    if args.resume:
+        previous = json.loads(file.read_text())
+        if any(previous.get(k) != json.loads(json.dumps(info[k], default=str))
+               for k in ("config", "variants", "renderer", "before_renderer", "host", "scene_hashes")):
+            raise ValueError("resume configuration mismatch")
+        for name, recorded in previous["references"].items():
+            _, ref_info = load_reference(args.oracle, name, paths[name], args.width, args.depth, args.reference_spp)
+            if ref_info != recorded:
+                raise ValueError(f"resume reference mismatch for {name}")
+        rows.extend(previous["rows"])
+    for scene, path in paths.items():
         if args.reference_spp:
             ref, source = load_reference(args.oracle, scene, path, args.width, args.depth, args.reference_spp)
             info["references"][scene] = source
         for seed in args.seeds:
+            saved = [r["method"] for r in rows if r["scene"] == scene and r["seed"] == seed]
+            if saved:
+                if sorted(saved) != sorted(variants):
+                    raise ValueError("incomplete saved comparison")
+                continue
             order = list(variants)
             random.Random(seed).shuffle(order)
             outputs = {}
@@ -147,8 +175,11 @@ def run(args):
             for rank, (method, (stats, image, digest)) in enumerate(outputs.items()):
                 delta = np.abs(image - original)
                 rows.append(dict(scene=scene, method=method, seed=seed, rank=rank, same_file=digest == control,
-                                 changed=int(np.count_nonzero(delta)), max_abs=float(delta.max()), **stats))
-            file.write_text(json.dumps(info, default=str, separators=(",", ":")) + "\n")
+                                 changed=int(np.count_nonzero(delta)), max_abs=float(delta.max()),
+                                 delta_l2=relative(image, original) if delta.any() else 0.0, **stats))
+            tmp = file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(info, default=str, separators=(",", ":")) + "\n")
+            tmp.replace(file)
         for method in variants:
             group = [r for r in rows if r["scene"] == scene and r["method"] == method]
             ms = np.median([r["ms"] for r in group])

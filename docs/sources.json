@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "7fda8c3920b3fd9ad729b0d0d172db73a9559915",
+      "commit": "3ab7a96991ef42d52338fe13f24a0c712ed7eec4",
       "topics": [
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
@@ -113,7 +113,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "578c600c28f2174e9252e2ab68b65961125a5a56",
+      "commit": "79809ddde3af4310cb917ec43805cc61c2ec5a65",
       "topics": [
         "experiments/neyman_optimal_allocation.jl",
         "experiments/antithetic_box.jl",
@@ -127,7 +127,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "c331981507f59ba6b090395d05d11a2ef1f1c7b3",
+      "commit": "b5363af57aeda934cc2786f0ecb36d2913569b23",
       "topics": [
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",

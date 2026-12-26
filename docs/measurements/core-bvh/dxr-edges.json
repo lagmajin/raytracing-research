@@ -1,0 +1,14 @@
+{
+  "config": {"suite":"dxr","cpu":null,"width":384,"depth":5,"spp":16,"reference_spp":0,"resident":11,"seeds":[1709,1877,2027,2357,2593,2797,3011,3257,3499],"host":"Windows-11-10.0.26300-SP0","renderer":"5a5297af550d49cc944604458418d869001b52d22f58fbb3ab5293e60df90799","scene_hashes":{"mixed":"c584c7dc8792ef28cbbd171511fc029a03c6cfdd6d00fea7c7235cdfd3f30583"},"adapter":"NVIDIA GeForce RTX 4070 Ti"},
+  "methods": {"base":"","mesh_only":"--compact-mesh","build":"--compact-faces --blas-policy build"},
+  "frames": 27,
+  "mismatches": [{"scene":"mixed","method":"build","seed":1709,"changed":3,"max_abs":0.009007185697555542,"delta_l2":1.0037232719590376e-05}],
+  "references": {},
+  "scenes": {
+    "mixed": {
+      "base": {"geometry_ms":0.0981,"triangle_upload_ms":0.1527,"input_triangles":2316,"input_vertices":6948,"vertex_bytes":83376,"index_bytes":0,"face_records":1158,"triangle_blas_alloc_bytes":165376,"sphere_blas_alloc_bytes":1152,"gpu_as_build_ms":0.308224,"submit_wait_ms":2.3339,"input_bytes":83376,"process_ms":504.5715,"ms":2.01523,"seed_ms":[2.01523,2.01216,2.00979,2.01523,2.01933,2.01318,2.01626,2.01216,2.45555],"p95_ms":2.281062},
+      "mesh_only": {"geometry_ms":0.0968,"triangle_upload_ms":0.2757,"input_triangles":1164,"input_vertices":637,"vertex_bytes":7644,"index_bytes":6984,"face_records":1158,"triangle_blas_alloc_bytes":67328,"sphere_blas_alloc_bytes":1152,"gpu_as_build_ms":0.26112,"submit_wait_ms":2.273,"input_bytes":14628,"process_ms":515.2123,"ms":1.95891,"seed_ms":[1.96096,1.97018,1.95891,1.95379,1.96096,1.95686,1.95277,1.95789,2.26304],"p95_ms":2.145896,"vs_base":{"wins":9,"reduction_pct":2.7947,"paired_median_pct":2.7976}},
+      "build": {"geometry_ms":0.0624,"triangle_upload_ms":0.1332,"input_triangles":1164,"input_vertices":3492,"vertex_bytes":41904,"index_bytes":0,"face_records":1158,"triangle_blas_alloc_bytes":67200,"sphere_blas_alloc_bytes":768,"gpu_as_build_ms":0.251904,"submit_wait_ms":2.3324,"input_bytes":41904,"process_ms":506.6148,"ms":1.98042,"seed_ms":[1.97962,1.98042,1.98246,1.97734,1.98042,1.97837,1.98656,1.97837,1.98758],"p95_ms":1.987172,"vs_base":{"wins":9,"reduction_pct":1.7273,"paired_median_pct":1.7291}}
+    }
+  }
+}

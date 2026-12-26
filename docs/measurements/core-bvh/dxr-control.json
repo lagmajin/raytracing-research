@@ -1,0 +1,16 @@
+{
+  "config": {"suite":"dxr","cpu":null,"width":384,"depth":5,"spp":16,"reference_spp":0,"resident":9,"seeds":[1709,1877,2027,2357,2593],"host":"Windows-11-10.0.26300-SP0","renderer":"5a5297af550d49cc944604458418d869001b52d22f58fbb3ab5293e60df90799","scene_hashes":{"mixed":"c584c7dc8792ef28cbbd171511fc029a03c6cfdd6d00fea7c7235cdfd3f30583"},"adapter":"NVIDIA GeForce RTX 4070 Ti"},
+  "methods": {"base":"","compact":"--compact-faces","build_only":"--blas-policy build","build":"--compact-faces --blas-policy build","mesh_only":"--compact-mesh"},
+  "frames": 25,
+  "mismatches": [{"scene":"mixed","method":"build","seed":1709,"changed":3,"max_abs":0.009007185697555542,"delta_l2":1.0037232719590376e-05},{"scene":"mixed","method":"build_only","seed":1709,"changed":3,"max_abs":0.009007185697555542,"delta_l2":1.0037232719590376e-05}],
+  "references": {},
+  "scenes": {
+    "mixed": {
+      "base": {"geometry_ms":0.0971,"triangle_upload_ms":0.1389,"input_triangles":2316,"input_vertices":6948,"vertex_bytes":83376,"index_bytes":0,"face_records":1158,"triangle_blas_alloc_bytes":165376,"sphere_blas_alloc_bytes":1152,"gpu_as_build_ms":0.310272,"submit_wait_ms":2.3397,"input_bytes":83376,"process_ms":506.4745,"ms":2.01216,"seed_ms":[2.00806,2.02138,2.01216,2.00806,2.48934],"p95_ms":2.395748},
+      "compact": {"geometry_ms":0.0717,"triangle_upload_ms":0.1457,"input_triangles":1164,"input_vertices":3492,"vertex_bytes":41904,"index_bytes":0,"face_records":1158,"triangle_blas_alloc_bytes":85760,"sphere_blas_alloc_bytes":1152,"gpu_as_build_ms":0.28672,"submit_wait_ms":2.2831,"input_bytes":41904,"process_ms":564.0783,"ms":1.99578,"seed_ms":[1.99578,2.32755,1.99578,1.9968,1.99066],"p95_ms":2.2614,"vs_base":{"wins":4,"reduction_pct":0.8141,"paired_median_pct":0.6115}},
+      "build_only": {"geometry_ms":0.0926,"triangle_upload_ms":0.1651,"input_triangles":2316,"input_vertices":6948,"vertex_bytes":83376,"index_bytes":0,"face_records":1158,"triangle_blas_alloc_bytes":128768,"sphere_blas_alloc_bytes":768,"gpu_as_build_ms":0.26112,"submit_wait_ms":2.6082,"input_bytes":83376,"process_ms":576.8097,"ms":2.40026,"seed_ms":[2.51597,1.98451,2.55386,1.98144,2.40026],"p95_ms":2.546282,"vs_base":{"wins":3,"reduction_pct":-19.2877,"paired_median_pct":1.3257}},
+      "build": {"geometry_ms":0.0754,"triangle_upload_ms":0.1301,"input_triangles":1164,"input_vertices":3492,"vertex_bytes":41904,"index_bytes":0,"face_records":1158,"triangle_blas_alloc_bytes":67200,"sphere_blas_alloc_bytes":768,"gpu_as_build_ms":0.256,"submit_wait_ms":2.4412,"input_bytes":41904,"process_ms":545.8421,"ms":1.9927,"seed_ms":[1.98656,2.52621,1.9927,2.52109,1.98656],"p95_ms":2.525186,"vs_base":{"wins":3,"reduction_pct":0.9671,"paired_median_pct":0.9671}},
+      "mesh_only": {"geometry_ms":0.1112,"triangle_upload_ms":0.2587,"input_triangles":1164,"input_vertices":637,"vertex_bytes":7644,"index_bytes":6984,"face_records":1158,"triangle_blas_alloc_bytes":67328,"sphere_blas_alloc_bytes":1152,"gpu_as_build_ms":0.263168,"submit_wait_ms":2.3125,"input_bytes":14628,"process_ms":541.0301,"ms":1.96608,"seed_ms":[1.95277,2.18317,1.96608,2.29786,1.96506],"p95_ms":2.274922,"vs_base":{"wins":3,"reduction_pct":2.2901,"paired_median_pct":2.2901}}
+    }
+  }
+}

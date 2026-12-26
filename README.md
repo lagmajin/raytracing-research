@@ -6,7 +6,7 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [動的鏡面の履歴再利用・空間フィルタと照明段差](docs/mirror-clamp.md)・[NRD比較の接続条件](docs/nrd.md)・[境界への適応スーパーサンプリング](docs/mirror-pilot.md)・[パケット基底の誤差と容量](docs/mirror-packet.md)
 
-[所有リポジトリの研究と採否](docs/source-review-2026-12-26.md)・[CPU/DXRでの分光輸送と2照明の経路共有](docs/spectral-transport.md)・[波長の削減と層化](docs/spectral-sampling.md)
+[CPU の BVH 走査と DXR の三角形入力の削減](docs/core-bvh.md)・[所有リポジトリの研究と採否](docs/source-review-2026-12-26.md)・[CPU/DXRでの分光輸送と2照明の経路共有](docs/spectral-transport.md)・[波長の削減と層化](docs/spectral-sampling.md)
 
 ## ビルド
 
