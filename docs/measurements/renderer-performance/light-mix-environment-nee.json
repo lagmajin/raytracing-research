@@ -1,0 +1,70 @@
+{
+  "scene": "synthetic 64x32 HDR map, 2x2 bright pixels, 48x48 image, diffuse plane and blocker",
+  "reference": "existing CPU env-nee 2048 spp seed 7919; finite noisy reference",
+  "spp": 16,
+  "depth": 4,
+  "rows": [
+    {
+      "seed": 1709,
+      "env_nee": true,
+      "process_ms": 53.84999996749684,
+      "mse": 0.3879705680014855
+    },
+    {
+      "seed": 1709,
+      "env_nee": false,
+      "process_ms": 24.241600011009723,
+      "mse": 4.753386064067093
+    },
+    {
+      "seed": 1877,
+      "env_nee": true,
+      "process_ms": 34.79260002495721,
+      "mse": 0.45335658740977114
+    },
+    {
+      "seed": 1877,
+      "env_nee": false,
+      "process_ms": 29.65270000277087,
+      "mse": 5.293064778953669
+    },
+    {
+      "seed": 2027,
+      "env_nee": true,
+      "process_ms": 35.153199976775795,
+      "mse": 0.43400867434835755
+    },
+    {
+      "seed": 2027,
+      "env_nee": false,
+      "process_ms": 27.240299968980253,
+      "mse": 4.830553345210029
+    },
+    {
+      "seed": 2357,
+      "env_nee": false,
+      "process_ms": 47.15790000045672,
+      "mse": 4.544396013755616
+    },
+    {
+      "seed": 2357,
+      "env_nee": true,
+      "process_ms": 34.660000004805624,
+      "mse": 0.40792226463087
+    },
+    {
+      "seed": 2593,
+      "env_nee": false,
+      "process_ms": 26.171999983489513,
+      "mse": 4.499457199406127
+    },
+    {
+      "seed": 2593,
+      "env_nee": true,
+      "process_ms": 34.62619998026639,
+      "mse": 0.43531725019010253
+    }
+  ],
+  "platform": "Windows, Intel Core i7-13700KF, clang++ Release -O3, single-threaded Light Mix",
+  "time": "whole process wall time including startup, setup, render and output; no CPU affinity; 5 seeds"
+}

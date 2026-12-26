@@ -1,6 +1,16 @@
 # 環境マップの方向分布プロトタイプ
 
-`include/environment_distribution.hpp` は、緯度経度形式の環境マップから方向と球面上の確率密度を生成する、CPU向けの分布です。CPUレンダラーで `--env-nee` を指定すると環境光の直接サンプルとBSDFサンプルをMISで組み合わせます。既定では無効で、DXRには未対応です。
+`include/environment_distribution.hpp` は、緯度経度形式の環境マップから方向と球面上の確率密度を生成する分布です。CPU・DXRレンダラーと Light Mix で `--env-nee` を指定すると環境光の直接サンプルとBSDFサンプルをMISで組み合わせます。既定では無効です。Light Mix では両方の環境寄与を `environment.pfm` に記録し、後からRGB倍率を変更できます。発光面やLinkingは従来どおり扱われ、環境自体はLinkingの光源対象ではありません。
+
+```powershell
+build/rt_light_mix.exe scene.rt out/mix-env-nee 64 42 6 --env-nee
+build/rt_dxr.exe scene.rt out/dxr-env-nee 64 42 6 --light-mix --env-nee
+python tools/light_mix_compose.py out/mix-env-nee out/mix.pfm
+```
+
+出力manifestの `environment_nee` は設定を記録します。環境のないシーンでは `--env-nee` を拒否します。分布の構築費とメモリが追加され、同一標本数でも画質改善は場面によります。
+
+DXRは元の環境画像で放射輝度を評価し、重点分布だけを最大1024×512セルへ平均します。単精度CDFの保存境界の差を選択確率に使い、ゼロ幅のセルを二分探索で飛ばします。10%の全天一様成分は維持しますが、乱数・方向計算も単精度のため連続分布と完全には一致しません。DXRのCDFは4 byte/セルで最大2 MiB、入力画像や構築中のCPUメモリ・転送は別です。通常描画、Light Mix、リンクおよび不透明度マップを併用でき、RIS・媒体・スペクトルなど未検証の組み合わせは拒否します。分布の精度、元画像との対応、GPU実行時間とMitsuba比較は別途測る必要があります。
 
 ```cpp
 std::vector<double> rgb = {1, 1, 1,  10, 10, 10}; // 幅2、高さ1、線形RGB
@@ -20,6 +30,22 @@ CPU試験実装は遮蔽レイ、BSDF側の密度評価、環境へ外れたレ�
 
 ## 予備比較
 
+### Light Mix の接続確認と予備測定
+
+CPU Light Mix では、環境光へのmissと直接サンプルの寄与を同じ環境レイヤーへ加算し、元のMIS重みを維持する。均一環境1と反射率0.8の拡散面、環境マップ2倍の1画素では、解析値0.8と1.6をそれぞれ0.03と0.06以内で確認した。リンク併用と再合成も確認した。
+
+同じ人工輝点シーンを RTX 4070 Ti、DXR Light Mix、48×48、16 spp、深度4、5 seed で比較した。従来→重点の線形RGB MSE中央値は 4.270158→0.443238（約89.6%減）、単発GPU dispatch中央値は 0.144992→0.240640 ms（約66.0%増）。プロセス全体中央値は 583.34→582.50 ms で、起動・読み込み・書き出しが支配的だった。CDFは8,192 B。各seedの順序を入れ替えており、参照はCPUの有限2048 spp、同一spp比較で等時間ではない。GPU時間は各プロセスの単発dispatchであり、小さなシーンの予備結果から一般的な高速化は主張できない。[各試行](measurements/renderer-performance/light-mix-environment-nee-dxr.json)。
+
+Windows・Intel Core i7-13700KF・clang++ Release `-O3`、CPU単一スレッド、下記と同じ人工輝点環境、48×48、16 spp、深度4、5 seed。既存の `--env-nee` 2048 spp・別seed参照に対する線形RGB MSEの中央値は、従来 4.753386 → `--env-nee` 0.434009（約90.9%減）。プロセス全体の壁時計中央値は 27.240 → 34.793 ms（約27.7%増）で、起動・分布構築・描画・書き出しを含み、CPU affinity は固定していない。計測順序を各seedで入れ替えたが、短時間でばらつきがあり、等時間比較でも独立のMitsuba参照でもない。参考画像の残差、実際のHDRIや遮蔽の異なる場面、色変更後の分散は未評価。このCPU測定ではGPUを対象にしていない。[全測定](measurements/renderer-performance/light-mix-environment-nee.json)。
+
+```powershell
+python tools/bench_environment_nee.py --out out/environment-nee-reference
+python tools/bench_light_mix_environment_nee.py --scene out/environment-nee-reference/scene.rt --reference out/environment-nee-reference/reference.pfm --out out/light-mix-environment-nee
+python tools/bench_light_mix_environment_nee.py --dxr --scene out/environment-nee-reference/scene.rt --reference out/environment-nee-reference/reference.pfm --out out/light-mix-environment-nee-dxr
+```
+
+`--dxr` では各seedのGPU dispatch時間とプロセス時間を別々に記録する。GPU時間は描画dispatch、プロセス時間は起動・準備・描画・書出しを含む。どちらも有限参照との同一spp比較であり、等画質・等時間比較ではない。
+
 Windows、Intel Core i7-13700KF、clang++ Release `-O3`、1 worker、48×48、深度4、各5シード。64×32環境画像の2×2画素だけが明るい人工的な場面と、同じ形状に一様環境を使う場面で比較しました。画像のMSEは各場面の `--env-nee` 2048 spp・別シードの参照画像に対する線形RGB平均で、参照にも残差があります。GPUやMitsubaの高サンプル画像を基準にした比較ではありません。時間は描画部分の中央値で、シーン読込・CDF準備を含みません。
 
 | 環境 | 従来 spp | 重点 spp | 従来 / 重点 描画 ms | 従来 / 重点 MSE | 従来 / 重点 影レイ数 |
@@ -34,7 +60,7 @@ Windows、Intel Core i7-13700KF、clang++ Release `-O3`、1 worker、48×48、�
 
 既定の無効時は別にコンパイルした経路へ分岐します。64×64、4 spp、5シード×常駐5回、論理CPU 4固定の確認では、旧・新のPFMはgrid/mesh全組で一致し、シード別短縮率の中央値はgrid −0.20%、mesh +5.45%でした。ばらつきがあり、どちらも一般的な高速化率や同速の保証ではありません。[データ](measurements/renderer-performance/default-specialized.json)。Windows Release実行ファイルは旧611,328→新636,928バイトで、機能追加に伴う差を含みます。
 
-一様環境・拡散面の1画素は解析値0.8とMitsuba 3.9.1の結果をそれぞれ0.025以内で照合しました。輝点環境や遮蔽のMitsuba画像比較、実際のピークメモリ、GPU性能は未実施です。
+一様環境・拡散面の1画素は解析値0.8とMitsuba 3.9.1の結果をそれぞれ0.025以内で照合しました。輝点環境や遮蔽のMitsuba画像比較、実際のピークメモリは未実施です。GPU性能は上記の小規模なLight Mix予備測定に限ります。
 
 `ctest --test-dir build -R '^environment_distribution$' --output-on-failure` で独立テストを実行できます。黒画像、極、不正値、ランダム方向でのPDF積分と逆PDFの平均を検査します。モンテカルロ検査は分布の基本特性の確認であり、描画結果の正しさを保証するものではありません。
 

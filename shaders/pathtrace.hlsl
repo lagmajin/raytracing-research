@@ -311,6 +311,42 @@ float powerWeight(float a,float b) {
     float r=b/a; return 1/(1+r*r);
 #endif
 }
+#ifdef RT_ENV_NEE
+// CDF is stored after the photometry table in t9. Cell probabilities are
+// evaluated from the uploaded float CDF itself, matching collapsed intervals.
+float environmentCellArea(uint y) {
+    return (2*PI/float(groups.x))*2*sin(PI*(float(y)+.5)/float(groups.y))*sin(PI/(2*float(groups.y)));
+}
+float environmentPdf(float3 direction) {
+    float u=frac(.5+atan2(direction.z,direction.x)/(2*PI));
+    float v=acos(clamp(direction.y,-1.,1.))/PI;
+    uint x=min(uint(u*groups.x),groups.x-1), y=min(uint(v*groups.y),groups.y-1);
+    uint i=y*groups.x+x;
+    float c=photometryProfile[groups.z+i], previous=i ? photometryProfile[groups.z+i-1] : 0;
+    return .1/(4*PI)+.9*max(0,c-previous)/environmentCellArea(y);
+}
+float3 environmentDirection(float u,float y) {
+    float angle=2*PI*(u-.5), r=sqrt(max(0.,1-y*y));
+    return float3(r*cos(angle),y,r*sin(angle));
+}
+float3 sampleEnvironment(inout uint state) {
+    // The common float RNG can round its largest midpoint to exactly 1.
+    // Keep CDF and intra-cell samples in the half-open interval [0,1).
+    float choose=min(random(state),asfloat(0x3f7fffffu));
+    float u=min(random(state),asfloat(0x3f7fffffu));
+    float v=min(random(state),asfloat(0x3f7fffffu));
+    if(choose<.1) return environmentDirection(u,1-2*v);
+    float target=(choose-.1)/.9;
+    uint lo=0,hi=groups.w;
+    [loop] while(lo<hi) {
+        uint mid=lo+(hi-lo)/2;
+        if(photometryProfile[groups.z+mid]<=target) lo=mid+1; else hi=mid;
+    }
+    uint i=min(lo,groups.w-1), x=i%groups.x, y=i/groups.x;
+    float c0=cos(PI*float(y)/groups.y), c1=cos(PI*float(y+1)/groups.y);
+    return environmentDirection((float(x)+u)/groups.x,lerp(c0,c1,v));
+}
+#endif
 // pad1 also carries a nonnegative power / PDF. The upper bit tags
 // triangle emitters without increasing the per-face buffer stride.
 bool triangleEmitter(Quad q) { return (q.pad1&0x80000000u)!=0; }
@@ -543,6 +579,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     uint4 cutoffs=spectralCutoffs();
 #endif
     bool delta=true;
+#ifdef RT_ENV_NEE
+    bool previousEnvironmentNee=false;
+    uint environmentRng=hash(rng^pixelIndex^sampleId^0x9e3779b9u);
+#endif
     for(uint depth=1;depth<=dimensions.w;++depth) {
         Hit h=intersect(o,d,1e-6,1e30,false);
 #ifdef RT_VOLUME
@@ -564,6 +604,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         if(!h.found) {
             float3 environment=beta*environmentRadiance(d);
+#ifdef RT_ENV_NEE
+            if(previousEnvironmentNee && !delta)
+                environment*=powerWeight(previousPdf,environmentPdf(d));
+#endif
 #ifdef RT_LIGHT_MIX
             bins[1]+=environment;
 #endif
@@ -630,6 +674,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #else
             m.color*=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
 #endif
+        }
+#endif
+#ifdef RT_DENOISE_AOV
+        if(depth==1) {
+            bins[2]+=dot(h.n,d)<0 ? h.n : -h.n;
+            if(m.kind!=3 && m.kind!=5) bins[1]+=m.color;
         }
 #endif
 #ifdef RT_RIS_SPATIAL
@@ -740,6 +790,28 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         float mixWeight=rough ? m.ior : 0; // GGX uses the glass IOR slot.
         if(mixWeight<0) mixWeight=lightingMix(p,d,n,m.alpha);
         if(rough) m.kind=0;
+#ifdef RT_ENV_NEE
+        previousEnvironmentNee=false;
+        if(m.kind==0) {
+            float3 envDirection=sampleEnvironment(environmentRng);
+            float cs=max(0.,dot(n,envDirection));
+            float envPdf=environmentPdf(envDirection);
+            if(cs>0 && envPdf>0) {
+                float bsdfPdf=proposalPdf(m.alpha,mixWeight,n,d,envDirection);
+                float3 shadowOrigin=offsetPoint(p,h.n,envDirection);
+                ++counts.x;
+                if(!intersect(shadowOrigin,envDirection,1e-6,1e30,true).found) {
+                    float3 tint=rough ? m.color*ggxWeight(m,n,d,envDirection) : m.color;
+                    float3 environment=beta*tint*environmentRadiance(envDirection)*(cs/(PI*envPdf))*powerWeight(envPdf,bsdfPdf);
+                    result+=environment;
+#ifdef RT_LIGHT_MIX
+                    bins[1]+=environment;
+#endif
+                }
+            }
+            previousEnvironmentNee=true;
+        }
+#endif
         if(m.kind==0 && control.w>0) {
             float probability;
             float lightU=drawPath(rng,depth,0,sampleId,pixelKey);
@@ -1311,6 +1383,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     outputImage[pixel]=float4(bins[2]/float(pixelSpp),1);
     outputImage[(control.w+1)*stride+pixel]=float4(bins[1]/float(pixelSpp),1);
     return;
+#endif
+#ifdef RT_DENOISE_AOV
+    outputImage[stride+pixel]=float4(bins[1]/float(pixelSpp),1);
+    outputImage[2*stride+pixel]=float4(bins[2]/float(pixelSpp),1);
 #endif
 #ifdef RT_SPECTRAL_PAIR
     outputImage[stride+pixel]=float4(bins[0]/float(pixelSpp),1);

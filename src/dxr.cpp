@@ -8,6 +8,7 @@
 #include <pix3.h>
 #endif
 #include "rt.hpp"
+#include "environment_distribution.hpp"
 #include "camera2d.h"
 #include "emitter_cv.hpp"
 #include "sample_budget.hpp"
@@ -240,7 +241,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false,bool linked=false,bool lightMix=false) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false,bool linked=false,bool lightMix=false,bool environmentNee=false,bool denoiseAov=false) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -254,7 +255,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #else
     (void)omm; (void)ommAlpha;
 #endif
-    if(alphaCutout && !linked && !lightMix) path=RT_ALPHA_SHADER_PATH;
+    if(alphaCutout && !linked && !lightMix && !environmentNee && !denoiseAov) path=RT_ALPHA_SHADER_PATH;
     std::string file=filter?RT_FILTER_PATH:path;
     if(spatial) file+=temporalEntry ? ".spatial.temporal" : merge ? ".spatial.merge" : ".spatial.nostats";
     else {
@@ -268,9 +269,11 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(checker) file+=".checker";
     if(stochasticAlbedo) file+=".stochastic";
     if(stochasticNormal) file+=".stochastic-normal";
-    if(alphaCutout && (linked || lightMix)) file+=".alpha";
+    if(alphaCutout && (linked || lightMix || environmentNee || denoiseAov)) file+=".alpha";
     if(linked) file+=".link";
     if(lightMix) file+=".mix";
+    if(environmentNee) file+=".envnee";
+    if(denoiseAov) file+=".denoise";
     if(spectrum && !spectrum->first.empty())
         file+=spectrum->count ? ".spectraldepths" : !spectrum->second.empty() ? ".spectralpair" : ".spectral";
     std::ifstream f(file,std::ios::binary|std::ios::ate);
@@ -519,7 +522,8 @@ int main(int argc,char** argv) {
         float tau=0;
         float budget=0,roulette=0;
         std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardFraction=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false; bool staticNoStats=false,noShadowTraversal=false;
-        int checkerMode=0; bool stochasticAlbedo=false,stochasticNormal=false,lightMix=false;
+        int checkerMode=0; bool stochasticAlbedo=false,stochasticNormal=false,lightMix=false,environmentNee=false;
+        std::string denoiseAovPath;
         bool compactFaces=false,indexVertices=false,compactMesh=false;
         std::string blasPolicy="trace";
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
@@ -531,6 +535,8 @@ int main(int argc,char** argv) {
             std::string arg=argv[i];
             if(spectrum.consume(arg,i,argc,argv)) continue;
             if(arg=="--light-mix") { lightMix=true; collect=false; staticNoStats=true; }
+            else if(arg=="--denoise-aov" && i+1<argc && denoiseAovPath.empty()) { denoiseAovPath=argv[++i]; if(denoiseAovPath.empty()) throw std::runtime_error("empty denoise AOV path"); collect=false; staticNoStats=true; }
+            else if(arg=="--env-nee") environmentNee=true;
             else if(arg=="--stochastic-albedo") stochasticAlbedo=true;
             else if(arg=="--stochastic-normal") stochasticNormal=true;
             else if(arg=="--checker" && i+1<argc) {
@@ -712,6 +718,35 @@ int main(int argc,char** argv) {
         const bool mixTooLarge=lightMix && (mixPixels==0 || mixLayers>UINT32_MAX/mixPixels ||
             mixPixels*(mixLayers*32+(mixLayers+3)*sizeof(Vec))>1024ull*1024*1024);
         const bool linkedAlpha=alphaCutout && !scene.opacityPixels.empty();
+        const bool denoiseAov=!denoiseAovPath.empty();
+        if(denoiseAov) {
+            const auto beauty=std::filesystem::absolute(argv[2]).lexically_normal();
+            const auto albedo=std::filesystem::absolute(denoiseAovPath+".albedo.pfm").lexically_normal();
+            const auto normal=std::filesystem::absolute(denoiseAovPath+".normal.pfm").lexically_normal();
+            if(beauty==albedo || beauty==normal || std::filesystem::exists(albedo) || std::filesystem::exists(normal))
+                throw std::runtime_error("denoise AOV output exists or conflicts with beauty");
+            if(mixPixels==0 || mixPixels>UINT32_MAX/3u || mixPixels>(1024ull*1024*1024)/(3*32+3*sizeof(Vec)))
+                throw std::runtime_error("denoise AOV exceeds 32-bit indices or 1 GiB working set");
+            if(lightMix || scene.medium.enabled || spectral || checkerMode ||
+               (alphaCutout && !linkedAlpha) || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
+               wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||
+               formula || probe || mode || recursive || pairedResident || !pairedTransport.empty() || !trajectory.empty() ||
+               move || side!=1 || autoCluster || morton || noShadowTraversal || emitter!="uniform" || pathMode!="off" ||
+               !budgetPath.empty() || emitterCV || guardCV || clearSegments || auditClear || deviceLights ||
+               bound || budget || roulette || eager || prefixDepth || digitShift || strataShadow || sampleLanes!=1 ||
+               stochasticAlbedo || stochasticNormal || !sequence.empty() || measures || terminalNee || rr || wave)
+                throw std::runtime_error("denoise AOV requires ordinary inline RGB surface tracing without Light Mix");
+        }
+        if(environmentNee && (!scene.hasEnv() || scene.medium.enabled || spectral ||
+           checkerMode || (alphaCutout && !linkedAlpha) || ommAlpha || ommDemo || requestFast ||
+           risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact ||
+           wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||
+           formula || probe || mode || recursive || pairedResident || !pairedTransport.empty() || !trajectory.empty() ||
+           move || side!=1 || autoCluster || morton || noShadowTraversal || emitter!="uniform" || pathMode!="off" ||
+           !budgetPath.empty() || emitterCV || guardCV || clearSegments || auditClear || deviceLights ||
+           bound || budget || roulette || eager || prefixDepth || digitShift || strataShadow || sampleLanes!=1 ||
+           stochasticAlbedo || stochasticNormal || !sequence.empty() || measures || terminalNee || wave))
+            throw std::runtime_error("--env-nee requires an environment and ordinary inline RGB surface tracing");
         if(lightMix && (scene.medium.enabled || spectral ||
            mixTooLarge || std::filesystem::exists(argv[2]) ||
            checkerMode || (alphaCutout && !linkedAlpha) || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
@@ -779,7 +814,7 @@ int main(int argc,char** argv) {
         if (preferClusters) std::cerr << "DXR 2.0 unavailable; using traditional BLAS/TLAS\n";
 #endif
         if((ommDemo || alphaCutout || ommAlpha) && (checkerMode || risCandidates || spatialRis || temporalRis || scene.medium.enabled || raygen ||
-           clustered || requestFast || (staticNoStats && !(linkedAlpha && (lightMix || scene.hasLinks()))) || noShadowTraversal || formula || probe || sampleLanes!=1 || move ||
+           clustered || requestFast || (staticNoStats && !(linkedAlpha && (lightMix || scene.hasLinks() || environmentNee || denoiseAov))) || noShadowTraversal || formula || probe || sampleLanes!=1 || move ||
            ptlas || !sequence.empty() || !trajectory.empty() || mode || recursive || bound || budget || roulette ||
            emitterCV || guardCV || deviceLights || pathMode!="off" || eager))
             throw std::runtime_error("alpha cutout demos currently support ordinary static inline surface rendering only");
@@ -1125,6 +1160,36 @@ int main(int argc,char** argv) {
         store3(profileData.data(),scene.envPixels.empty()?scene.envColor:Vec{});
         profileData[3]=scene.envPixels.empty()?0.f:1.f;
         profileData.insert(profileData.end(),scene.photometryData.begin(),scene.photometryData.end());
+        uint32_t environmentCdfOffset=0,environmentWidth=0,environmentHeight=0,environmentCount=0;
+        if(environmentNee) {
+            // Bound the importance table while retaining the full-resolution
+            // image for radiance lookup. A uniform mixture preserves support
+            // even if downsampling misses a tiny feature.
+            environmentWidth=scene.envPixels.empty()?1u:std::min(uint32_t(scene.envWidth),1024u);
+            environmentHeight=scene.envPixels.empty()?1u:std::min(uint32_t(scene.envHeight),512u);
+            const uint64_t cells=uint64_t(environmentWidth)*environmentHeight;
+            if(cells==0 || profileData.size()>UINT32_MAX-cells)
+                throw std::runtime_error("--env-nee environment exceeds 32-bit indices");
+            std::vector<double> rgb;
+            if(scene.envPixels.empty()) rgb={scene.envColor.x,scene.envColor.y,scene.envColor.z};
+            else {
+                rgb.assign(size_t(cells)*3,0.);
+                std::vector<uint32_t> counts(size_t(cells),0);
+                for(uint32_t y=0;y<uint32_t(scene.envHeight);++y) for(uint32_t x=0;x<uint32_t(scene.envWidth);++x) {
+                    const size_t target=size_t(uint64_t(y)*environmentHeight/uint32_t(scene.envHeight))*environmentWidth+
+                                        size_t(uint64_t(x)*environmentWidth/uint32_t(scene.envWidth));
+                    const Vec pixel=scene.envPixels[size_t(y)*scene.envWidth+x];
+                    rgb[3*target]+=pixel.x; rgb[3*target+1]+=pixel.y; rgb[3*target+2]+=pixel.z;
+                    ++counts[target];
+                }
+                for(size_t i=0;i<size_t(cells);++i) for(unsigned c=0;c<3;++c) rgb[3*i+c]/=counts[i];
+            }
+            EnvironmentDistribution distribution(int(environmentWidth),int(environmentHeight),rgb);
+            environmentCdfOffset=uint32_t(profileData.size());
+            environmentCount=uint32_t(cells);
+            for(double value:distribution.cdf()) profileData.push_back(float(value));
+            profileData.back()=1.f;
+        }
         auto photometryBuf=d.upload(profileData);
         ComPtr<ID3D12Resource> spectralBuf;
         if(spectralPair) {
@@ -1487,7 +1552,7 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
-        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,denoiseAov); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         size_t wavefrontTraceShaderBytes=0;
@@ -1569,7 +1634,7 @@ int main(int argc,char** argv) {
         const bool capture=mode==18;
         if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
             throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
-        const uint64_t extraAovBytes=lightMix ? bytes*(scene.lights.size()+1) : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
+        const uint64_t extraAovBytes=lightMix ? bytes*(scene.lights.size()+1) : denoiseAov ? bytes*2 : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
         const uint64_t imageBytes=bytes*(frames+2*unsigned(capture))+extraAovBytes;
         bytes*=frames+capacity+2*unsigned(capture);
         auto output=d.buffer(bytes+extraAovBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -1676,6 +1741,7 @@ int main(int argc,char** argv) {
         std::ostringstream ranks,priors;
         unsigned rank=policy=="full" ? 4 : capacity ? 1 : 0, prior=0;
         for(unsigned j=0;j<4;++j) params.group[j]=(lightMix || policy=="full") ? j : 0;
+        if(environmentNee) { params.group[0]=environmentWidth; params.group[1]=environmentHeight; params.group[2]=environmentCdfOffset; params.group[3]=environmentCount; }
         std::vector<Params> commands;
         if(emitterCV) params.group[2]=cvStart | (pixelBudget.empty()?0u:0x80000000u);
         if(segmentStart) { params.group[3]=segmentStart; params.group[1]=auditClear; }
@@ -2055,7 +2121,8 @@ int main(int argc,char** argv) {
             if(!manifest) throw std::runtime_error("cannot write Light Mix manifest");
             manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v2\",\n  \"width\": "<<scene.width
                     <<", \"height\": "<<scene.height<<", \"spp\": "<<spp<<", \"seed\": "<<seed
-                    <<", \"max_depth\": "<<depth<<",\n  \"remainder\": \"remainder.pfm\",\n  \"environment\": \"environment.pfm\",\n  \"lights\": [\n";
+                    <<", \"max_depth\": "<<depth<<", \"environment_nee\": "<<(environmentNee?"true":"false")
+                    <<",\n  \"remainder\": \"remainder.pfm\",\n  \"environment\": \"environment.pfm\",\n  \"lights\": [\n";
             for(size_t l=0;l<layers.size();++l) {
                 std::ostringstream filename;
                 filename<<"light_"<<std::setw(4)<<std::setfill('0')<<l<<".pfm";
@@ -2075,6 +2142,20 @@ int main(int argc,char** argv) {
             for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
             writePfm(temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]),
                      scene.width,scene.height,pixels);
+        }
+        if(denoiseAov) {
+            const size_t n=pixels.size();
+            std::vector<Vec> albedo(n),normal(n);
+            for(size_t i=0;i<n;++i) {
+                const float* a=data+4*(n+i); const float* b=data+4*(2*n+i);
+                albedo[i]={a[0],a[1],a[2]}; normal[i]={b[0],b[1],b[2]};
+                for(double v:{albedo[i].x,albedo[i].y,albedo[i].z,normal[i].x,normal[i].y,normal[i].z})
+                    if(!std::isfinite(v)) throw std::runtime_error("non-finite denoise AOV");
+            }
+            const std::filesystem::path prefix(denoiseAovPath);
+            if(prefix.has_parent_path()) std::filesystem::create_directories(prefix.parent_path());
+            writePfm(denoiseAovPath+".albedo.pfm",scene.width,scene.height,albedo);
+            writePfm(denoiseAovPath+".normal.pfm",scene.width,scene.height,normal);
         }
         for(unsigned j=0;j<(spectralPair ? 1u : spectrum.count);++j) {
             auto values=data+(j+1)*pixels.size()*4;
@@ -2102,6 +2183,8 @@ int main(int argc,char** argv) {
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
              <<", \"light_shadow_linking\": "<<(scene.hasLinks()?"true":"false")
              <<", \"light_mix\": "<<(lightMix?"true":"false")
+             <<", \"environment_nee\": "<<(environmentNee?"true":"false")
+             <<", \"environment_cdf_bytes\": "<<(uint64_t(environmentCount)*sizeof(float))
              <<", \"stochastic_albedo\": "<<(stochasticAlbedo?"true":"false")
              <<", \"stochastic_normal\": "<<(stochasticNormal?"true":"false")
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth<<scene.spectral.jsonFields()<<spectrum.jsonFields()

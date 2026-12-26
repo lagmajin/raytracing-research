@@ -1,6 +1,7 @@
 // Independent CPU Light Mix renderer. Each light is rendered as unit white
 // so the stored RGB coefficients can be changed even from an original zero.
 #include "rt.hpp"
+#include "environment_distribution.hpp"
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -27,10 +29,12 @@ static std::string jsonQuote(const std::string& input) {
 }
 
 int main(int argc,char** argv) try {
-    if(argc!=6) {
-        std::cerr<<"usage: rt_light_mix scene.rt new_output_directory spp seed max_depth\n";
+    if(argc!=6 && argc!=7) {
+        std::cerr<<"usage: rt_light_mix scene.rt new_output_directory spp seed max_depth [--env-nee]\n";
         return 2;
     }
+    const bool environmentNee=argc==7 && std::string(argv[6])=="--env-nee";
+    if(argc==7 && !environmentNee) throw std::runtime_error("unknown Light Mix option");
     const int spp=std::stoi(argv[3]),depth=std::stoi(argv[5]);
     const uint64_t seed=std::stoull(argv[4]);
     if(spp<1 || depth<1 || depth>1024) throw std::runtime_error("invalid spp or max_depth");
@@ -38,6 +42,18 @@ int main(int argc,char** argv) try {
     if(fs::exists(dir)) throw std::runtime_error("output directory already exists");
     Scene scene; scene.load(argv[1]);
     if(scene.medium.enabled) throw std::runtime_error("Light Mix currently supports surface scenes only");
+    if(environmentNee && !scene.hasEnv()) throw std::runtime_error("--env-nee requires an environment");
+    std::unique_ptr<EnvironmentDistribution> distribution;
+    if(environmentNee) {
+        std::vector<double> rgb;
+        if(scene.envPixels.empty()) rgb={scene.envColor.x,scene.envColor.y,scene.envColor.z};
+        else {
+            rgb.reserve(scene.envPixels.size()*3);
+            for(Vec pixel:scene.envPixels) { rgb.push_back(pixel.x); rgb.push_back(pixel.y); rgb.push_back(pixel.z); }
+        }
+        distribution=std::make_unique<EnvironmentDistribution>(scene.envPixels.empty()?1:scene.envWidth,
+            scene.envPixels.empty()?1:scene.envHeight,rgb);
+    }
     const size_t pixels=size_t(scene.width)*size_t(scene.height),count=scene.lights.size();
     constexpr size_t maxBytes=512u*1024u*1024u;
     if(pixels==0 || count>4096 || pixels>maxBytes/sizeof(Vec)/(count+3))
@@ -51,6 +67,7 @@ int main(int argc,char** argv) try {
     std::vector<std::vector<Vec>> layers(count,std::vector<Vec>(pixels));
     std::vector<Vec> remainder(pixels),environment(pixels),beauty(pixels),bins(count);
     Options options; options.maxDepth=depth; options.contributions=&bins;
+    options.environmentDistribution=distribution.get();
     Vec environmentSum{},remainderSum{};
     options.environmentContribution=&environmentSum;
     options.remainderContribution=&remainderSum;
@@ -94,7 +111,8 @@ int main(int argc,char** argv) try {
     if(!manifest) throw std::runtime_error("cannot write manifest");
     manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v2\",\n  \"width\": "<<scene.width
             <<", \"height\": "<<scene.height<<", \"spp\": "<<spp<<", \"seed\": "<<seed
-            <<", \"max_depth\": "<<depth<<",\n  \"remainder\": \"remainder.pfm\",\n  \"environment\": \"environment.pfm\",\n  \"lights\": [\n";
+            <<", \"max_depth\": "<<depth<<", \"environment_nee\": "<<(environmentNee?"true":"false")
+            <<",\n  \"remainder\": \"remainder.pfm\",\n  \"environment\": \"environment.pfm\",\n  \"lights\": [\n";
     for(size_t l=0;l<count;++l) {
         std::ostringstream filename;
         filename<<"light_"<<std::setw(4)<<std::setfill('0')<<l<<".pfm";

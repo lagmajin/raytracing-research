@@ -1,0 +1,99 @@
+{
+  "backend": "dxr",
+  "scene": "synthetic 64x32 HDR map, 2x2 bright pixels, 48x48 diffuse plane and blocker",
+  "reference": "existing CPU env-nee 2048 spp seed 7919; finite noisy reference",
+  "spp": 16,
+  "depth": 4,
+  "rows": [
+    {
+      "seed": 1709,
+      "env_nee": true,
+      "process_ms": 582.4965999927372,
+      "mse": 0.4432384191264028,
+      "gpu_dispatch_ms": 0.252928,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 8192
+    },
+    {
+      "seed": 1709,
+      "env_nee": false,
+      "process_ms": 583.3396000089124,
+      "mse": 4.270157914617403,
+      "gpu_dispatch_ms": 0.150528,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 0
+    },
+    {
+      "seed": 1877,
+      "env_nee": true,
+      "process_ms": 570.0886999838986,
+      "mse": 0.3999695335319853,
+      "gpu_dispatch_ms": 0.23552,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 8192
+    },
+    {
+      "seed": 1877,
+      "env_nee": false,
+      "process_ms": 570.3424999956042,
+      "mse": 4.23172869446076,
+      "gpu_dispatch_ms": 0.14336,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 0
+    },
+    {
+      "seed": 2027,
+      "env_nee": true,
+      "process_ms": 614.8830999736674,
+      "mse": 0.4417197875235542,
+      "gpu_dispatch_ms": 0.238592,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 8192
+    },
+    {
+      "seed": 2027,
+      "env_nee": false,
+      "process_ms": 587.1873999712989,
+      "mse": 4.303119993686297,
+      "gpu_dispatch_ms": 0.144384,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 0
+    },
+    {
+      "seed": 2357,
+      "env_nee": false,
+      "process_ms": 595.4134999774396,
+      "mse": 4.955973543383873,
+      "gpu_dispatch_ms": 0.149504,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 0
+    },
+    {
+      "seed": 2357,
+      "env_nee": true,
+      "process_ms": 604.6909000142477,
+      "mse": 0.4443841670165105,
+      "gpu_dispatch_ms": 0.24544,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 8192
+    },
+    {
+      "seed": 2593,
+      "env_nee": false,
+      "process_ms": 571.4025999768637,
+      "mse": 4.188375285624897,
+      "gpu_dispatch_ms": 0.144992,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 0
+    },
+    {
+      "seed": 2593,
+      "env_nee": true,
+      "process_ms": 574.183400021866,
+      "mse": 0.4998176515161314,
+      "gpu_dispatch_ms": 0.24064,
+      "adapter": "NVIDIA GeForce RTX 4070 Ti",
+      "environment_cdf_bytes": 8192
+    }
+  ]
+}

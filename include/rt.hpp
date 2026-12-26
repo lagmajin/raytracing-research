@@ -446,6 +446,8 @@ struct PendingShadows {
     void add(const Scene&,Stats&,const Ray&,Vec);
 };
 #endif
+// First visible surface for the exact camera path, used for denoiser guides.
+struct PrimaryDenoiseGuide { Vec albedo{},normal{}; };
 struct Options {
 #ifdef RT_WITH_EMBREE
     const Hit* firstHit=nullptr;
@@ -481,6 +483,7 @@ struct Options {
     Vec* environmentContribution=nullptr;
     // Optional additive non-light remainder, currently unlit surface radiance.
     Vec* remainderContribution=nullptr;
+    PrimaryDenoiseGuide* primaryDenoiseGuide=nullptr;
 };
 enum class QualityPolicy { Custom, Reference, Fast };
 QualityPolicy parseQualityPolicy(const std::string&);

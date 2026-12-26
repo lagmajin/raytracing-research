@@ -209,6 +209,87 @@ def main():
             assert proc.returncode == 0, proc.stderr
             outputs.append(out.read_bytes())
         assert outputs[0] == outputs[1], 'imported scene differs from world-space reference'
+        # An explicit opt-in maps constant fully metallic glTF surfaces to
+        # this renderer's tinted GGX model; compare with independent .rt.
+        metallic=json.loads(json.dumps(doc))
+        metallic['materials'][0]['pbrMetallicRoughness'].update(metallicFactor=1,roughnessFactor=.5)
+        (d/'metal.gltf').write_text(json.dumps(metallic))
+        run(d/'metal.gltf',d/'metal','--pbr-approx')
+        assert 'material gltf_mat_0 ggx 0.25 0.5 0.75 0.25' in (d/'metal/scene.rt').read_text()
+        (d/'metal-import.rt').write_text(common+'include metal/scene.rt\n')
+        (d/'metal-expected.rt').write_text(common+'material m ggx .25 .5 .75 .25\nobj m expected.obj\n')
+        metal_outputs=[]
+        for name in ('metal-import','metal-expected'):
+            out=d/(name+'.pfm')
+            flags=['--no-stats','--compact-mesh'] if dxr else ['--single8']
+            proc=subprocess.run([renderer,d/(name+'.rt'),out,'3','9023','3',*flags],capture_output=True,text=True)
+            assert proc.returncode==0,proc.stderr
+            metal_outputs.append(out.read_bytes())
+        assert metal_outputs[0]==metal_outputs[1], 'GGX import differs from independently authored scene'
+        # Emission-only approximation is explicitly requested and produces
+        # the same light triangles as an independently authored .rt scene.
+        emission=json.loads(json.dumps(doc))
+        emission['materials'][0]['emissiveFactor']=[.4,.2,.1]
+        (d/'emissive.gltf').write_text(json.dumps(emission))
+        run(d/'emissive.gltf',d/'emissive-no-opt',ok=False)
+        run(d/'emissive.gltf',d/'emissive','--emissive-approx')
+        run(d/'emissive.gltf',d/'emissive-both','--emissive-approx','--pbr-approx')
+        assert 'material gltf_mat_0 light 0.40000000000000002 0.20000000000000001 0.10000000000000001' in (d/'emissive/scene.rt').read_text()
+        assert 'material gltf_mat_0 light 0.40000000000000002 0.20000000000000001 0.10000000000000001' in (d/'emissive-both/scene.rt').read_text()
+        (d/'emissive-import.rt').write_text(common+'include emissive/scene.rt\n')
+        (d/'emissive-expected.rt').write_text(common+'material m light .4 .2 .1\nobj m expected.obj\n')
+        emit_outputs=[]
+        for name in ('emissive-import','emissive-expected'):
+            out=d/(name+'.pfm')
+            flags=['--no-stats','--compact-mesh'] if dxr else ['--single8']
+            proc=subprocess.run([renderer,d/(name+'.rt'),out,'3','9023','3',*flags],capture_output=True,text=True)
+            assert proc.returncode==0,proc.stderr
+            emit_outputs.append(out.read_bytes())
+        assert emit_outputs[0]==emit_outputs[1], 'emissive import differs from independent light geometry'
+        for label,value in (('emissive-negative',[-1,0,0]),('emissive-range',[2,0,0]),
+                            ('emissive-nan',[float('nan'),0,0]),('emissive-short',[1,0]),
+                            ('emissive-boolean',[True,0,0])):
+            invalid=json.loads(json.dumps(emission))
+            invalid['materials'][0]['emissiveFactor']=value
+            source=d/(label+'.gltf'); source.write_text(json.dumps(invalid))
+            run(source,d/(label+'-out'),'--emissive-approx',ok=False)
+            assert not (d/(label+'-out')).exists()
+        for label,field,value in (('emissive-double','doubleSided',True),('emissive-texture','emissiveTexture',{'index':0})):
+            invalid=json.loads(json.dumps(emission)); invalid['materials'][0][field]=value
+            source=d/(label+'.gltf'); source.write_text(json.dumps(invalid))
+            run(source,d/(label+'-out'),'--emissive-approx',ok=False)
+            assert not (d/(label+'-out')).exists()
+        textured_emission=json.loads(json.dumps(emission))
+        textured_emission['materials'][0]['pbrMetallicRoughness']['baseColorTexture']={'index':0}
+        (d/'emissive-base-texture.gltf').write_text(json.dumps(textured_emission))
+        run(d/'emissive-base-texture.gltf',d/'emissive-base-texture','--emissive-approx',ok=False)
+        invalid_emission_pbr=json.loads(json.dumps(emission))
+        invalid_emission_pbr['materials'][0]['pbrMetallicRoughness']['roughnessFactor']=-1
+        (d/'emissive-invalid-pbr.gltf').write_text(json.dumps(invalid_emission_pbr))
+        run(d/'emissive-invalid-pbr.gltf',d/'emissive-invalid-pbr','--emissive-approx',ok=False)
+        for label,field,value in (('mixed-metal','metallicFactor',.5),('bad-roughness','roughnessFactor',2),
+                                  ('nan-metal','metallicFactor',float('nan')),
+                                  ('boolean-roughness','roughnessFactor',True),
+                                  ('metal-texture','baseColorTexture',{'index':0})):
+            invalid=json.loads(json.dumps(metallic))
+            invalid['materials'][0]['pbrMetallicRoughness'][field]=value
+            source=d/(label+'.gltf'); source.write_text(json.dumps(invalid))
+            run(source,d/(label+'-out'),'--pbr-approx',ok=False)
+            assert not (d/(label+'-out')).exists()
+        dielectric=json.loads(json.dumps(metallic))
+        dielectric['materials'][0]['pbrMetallicRoughness']['metallicFactor']=0
+        (d/'dielectric.gltf').write_text(json.dumps(dielectric))
+        run(d/'dielectric.gltf',d/'dielectric','--pbr-approx')
+        assert 'material gltf_mat_0 diffuse' in (d/'dielectric/scene.rt').read_text()
+        sharp=json.loads(json.dumps(metallic))
+        sharp['materials'][0]['pbrMetallicRoughness']['roughnessFactor']=0
+        (d/'sharp.gltf').write_text(json.dumps(sharp))
+        run(d/'sharp.gltf',d/'sharp','--pbr-approx')
+        assert 'material gltf_mat_0 ggx 0.25 0.5 0.75 0.125' in (d/'sharp/scene.rt').read_text()
+        sharp['materials'][0]['doubleSided']=True
+        (d/'double-sided.gltf').write_text(json.dumps(sharp))
+        run(d/'double-sided.gltf',d/'double-sided','--pbr-approx',ok=False)
+        assert not (d/'double-sided').exists()
         (d/'camera-import.rt').write_text(common+'include camera-import/scene.rt\n')
         camera_output = d/'camera-import.pfm'
         flags = ['--no-stats', '--compact-mesh'] if dxr else ['--single8']

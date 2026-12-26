@@ -24,4 +24,16 @@ include imported/scene.rt
 
 材質は `baseColorFactor` を線形の拡散色に近似します。base color の PNG/JPEG テクスチャは外部ファイル、data URI、GLB の bufferView から読み込み、sRGBから線形PFMに変換します。この変換には Pillow と NumPy が必要です。対応サンプラーは REPEAT と線形フィルタ、UV は `TEXCOORD_0` です。metallic、roughness、両面設定は再現しません。その他のテクスチャ、頂点色、透明材質、発光材質、必須拡張、圧縮メッシュ、sparse accessor、スキニング、モーフ、アニメーション、glTF カメラは未対応で、検出時にはエラーにします。カメラは親シーンで指定してください。対応範囲外の任意属性は無視します。OBJローダーの制約により、ローカル空間で極小の三角形はエラーになります。TRIANGLES の退化面もエラーです。信頼できない巨大ファイルに備え、各 buffer は256 MiB、展開後の頂点・三角形はそれぞれ100万個までに制限します。
 
+`--pbr-approx` を指定すると、単色の `metallicFactor=1` の材質をCPU/DXR共通の着色 GGX として出力し、glTF の `roughnessFactor` から `alpha=max(0.125,roughnessFactor²)` に変換します。省略時はglTF規定の metallic/roughness としてそれぞれ1を使います。既存GGXはglTFの金属BRDFそのものではなく、Fresnelやエネルギー補償の違いがある近似です。`metallicFactor=0` は従来どおり拡散のみで、誘電体の鏡面反射とroughnessは再現しません。0と1の中間metallic、金属のbase colorテクスチャ、両面設定は明示的にエラーにします。0.125未満のalphaは切り上げられ、滑らかな金属の見え方も近似です。指定しない場合の既存のdiffuse出力は変わりません。
+
+```sh
+python tools/gltf_to_rt.py model.glb imported --pbr-approx
+```
+
+`--emissive-approx` は、不透明・片面・テクスチャなしの非ゼロ `emissiveFactor` を、同じ線形RGB値を持つ発光専用 `light` 材質へ変換します。生成した面はCPU・DXRの面光源として扱われます。glTFでは発光面も材質によって外光を反射できますが、変換後の面は発光専用で反射しません。したがって正確なglTF材質の再現ではありません。発光テクスチャ、base colorテクスチャを併用した発光面、両面発光、透明材質、発光強度などの材質拡張は拒否します。`--pbr-approx` と併用した場合も、発光面は反射より発光専用の近似を優先します。指定がない場合は従来どおり非ゼロの発光材質を拒否します。
+
+```sh
+python tools/gltf_to_rt.py model.glb imported --emissive-approx
+```
+
 DXRでは材質別 albedo 画像は最大255枚、各辺4096画素までです。大きさが異なる画像はテクスチャ配列に合わせて再サンプリングするため、CPUと完全には一致しない場合があります。

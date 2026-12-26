@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -38,7 +39,7 @@ int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
         std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
-        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee; texture: --stochastic-albedo | --stochastic-normal\n";
+        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
@@ -49,7 +50,7 @@ int main(int argc,char** argv) {
         BvhBuildOptions bvhBuild;
         bool maskChildren=false,binaryNear=false,interval8=false,single8=false,explicitLeaf=false,guardFaces=false;
         int gridFactor=1; bool gridFit=false;
-        std::string budgetPath,emissionPath,motionPath,motionPolicy;
+        std::string budgetPath,emissionPath,denoiseAovPath,motionPath,motionPolicy;
         bool motionReseed=false;
         SpectralInput spectrum;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
@@ -206,6 +207,7 @@ int main(int argc,char** argv) {
             else if(a=="--grid-fit") gridFit=true;
             else if(a=="--sample-budget" && i+1<argc) budgetPath=argv[++i];
             else if(a=="--emission-aov" && i+1<argc) emissionPath=argv[++i];
+            else if(a=="--denoise-aov" && i+1<argc && denoiseAovPath.empty()) denoiseAovPath=argv[++i];
             else if(a=="--guard-bvh") guardBvh=guardCV=emitterCV=true;
             else if(a=="--guard-fraction") guardFraction=guardBvh=guardCV=emitterCV=true;
             else if(a=="--guard-cv") guardCV=emitterCV=true;
@@ -281,6 +283,25 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
+        if(!denoiseAovPath.empty()) {
+            if(scene.medium.enabled || !spectrum.first.empty() || edgePilot || rounds || repeats || tileRounds || !motionPath.empty())
+                throw std::runtime_error("denoise AOV requires single-frame RGB surface rendering");
+            const auto beautyPath=std::filesystem::absolute(argv[2]).lexically_normal();
+            const auto albedoPath=std::filesystem::absolute(denoiseAovPath+".albedo.pfm").lexically_normal();
+            const auto normalPath=std::filesystem::absolute(denoiseAovPath+".normal.pfm").lexically_normal();
+            if(beautyPath==albedoPath || beautyPath==normalPath ||
+               (!emissionPath.empty() && (std::filesystem::absolute(emissionPath).lexically_normal()==albedoPath ||
+                                          std::filesystem::absolute(emissionPath).lexically_normal()==normalPath)))
+                throw std::runtime_error("denoise AOV output conflicts with beauty output");
+            if(std::filesystem::exists(denoiseAovPath+".albedo.pfm") || std::filesystem::exists(denoiseAovPath+".normal.pfm"))
+                throw std::runtime_error("denoise AOV output exists");
+#ifdef RT_WITH_EMBREE
+            if(primaryPacket || shadowPacket || shadowRow) throw std::runtime_error("denoise AOV requires scalar tracing");
+#endif
+#ifdef RT_REPLAY
+            throw std::runtime_error("denoise AOV is unavailable for replay");
+#endif
+        }
         if(scene.hasLinks() && (!opt.nee || emitterCV || guardCV || clearSegments || auditClear ||
            edgePilot || rounds || repeats || tileRounds || !budgetPath.empty() || !motionPath.empty() ||
            !spectrum.first.empty()))
@@ -555,6 +576,7 @@ int main(int argc,char** argv) {
         std::vector<std::vector<Vec>> depthPixels(spectrum.count);
         for(auto& image:depthPixels) image.resize(pixels.size());
         std::vector<Vec> emissionPixels(emissionPath.empty() ? 0 : pixels.size());
+        std::vector<Vec> denoiseAlbedo(denoiseAovPath.empty()?0:pixels.size()),denoiseNormal(denoiseAovPath.empty()?0:pixels.size());
         std::vector<Vec> preview(edgePilot ? pixels.size() : 0);
         std::vector<unsigned char> varied(edgePilot==21 ? pixels.size() : 0);
         bool pilot=false;
@@ -633,7 +655,7 @@ int main(int argc,char** argv) {
                 int covered=0;
                 if(spectrum.tails) std::fill(snapshots.begin(),snapshots.end(),Vec{});
                 std::array<Vec,4> depthSums{};
-                Vec sum{},emissionSum{},secondSum{}; double boundBefore=stats.omittedBound;
+                Vec sum{},emissionSum{},secondSum{},albedoSum{},normalSum{}; double boundBefore=stats.omittedBound;
                 double second=0;
                 const int pixelSpp=pilot ? (edgePilot==21 ? 4 : 1) : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
@@ -699,9 +721,12 @@ int main(int argc,char** argv) {
                     }
 #endif
                     Vec sampleEmission{},sampleSecond{};
+                    PrimaryDenoiseGuide guide;
+                    opt.primaryDenoiseGuide=denoiseAovPath.empty()?nullptr:&guide;
                     Vec sample=trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr,
                                       emissionPath.empty() ? nullptr : &sampleEmission,
                                       spectralPair ? &sampleSecond : nullptr);
+                    if(!denoiseAovPath.empty()) { albedoSum=albedoSum+guide.albedo; normalSum=normalSum+guide.normal; }
                     if(cache && stats.movingPrimitives) {
                         captured[k]=sample;
                         if(stats.touchedMoving) movingMask|=uint64_t(1)<<k;
@@ -728,6 +753,7 @@ int main(int argc,char** argv) {
                     continue;
                 }
                 pixels[index]=sum/double(pixelSpp);
+                if(!denoiseAovPath.empty()) { denoiseAlbedo[index]=albedoSum/double(pixelSpp); denoiseNormal[index]=normalSum/double(pixelSpp); }
                 if(stats.movingPrimitives) {
                     motionCache.active[index]=cache ? movingMask!=0 : stats.touchedMoving;
                     if(cache && movingMask) stored+=cache->save(captured.data(),pixelSpp,movingMask);
@@ -878,11 +904,23 @@ int main(int argc,char** argv) {
         auto t2=clock::now();
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
+        if(!denoiseAovPath.empty()) {
+            for(const auto* values:{&denoiseAlbedo,&denoiseNormal}) for(Vec v:*values)
+                for(double component:{v.x,v.y,v.z})
+                    if(!std::isfinite(component) || std::abs(component)>std::numeric_limits<float>::max())
+                        throw std::runtime_error("denoise AOV exceeds finite float32 range");
+        }
         writePfm(argv[2],scene.width,scene.height,pixels);
         if(spectralPair) writePfm(std::string(argv[2])+".second.pfm",scene.width,scene.height,secondPixels);
         for(unsigned j=0;j<spectrum.count;++j)
             writePfm(spectrum.outputPath(argv[2],j),scene.width,scene.height,depthPixels[j]);
         if(!emissionPath.empty()) writeEmissionRaw(emissionPath,emissionPixels);
+        if(!denoiseAovPath.empty()) {
+            const std::filesystem::path prefix(denoiseAovPath);
+            if(prefix.has_parent_path()) std::filesystem::create_directories(prefix.parent_path());
+            writePfm(denoiseAovPath+".albedo.pfm",scene.width,scene.height,denoiseAlbedo);
+            writePfm(denoiseAovPath+".normal.pfm",scene.width,scene.height,denoiseNormal);
+        }
         std::ofstream json(std::string(argv[2])+".json");
         if(!json) throw std::runtime_error("cannot write stats");
         json<<"{\n  \"width\": "<<scene.width<<", \"height\": "<<scene.height

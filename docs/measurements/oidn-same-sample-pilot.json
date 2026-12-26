@@ -1,0 +1,76 @@
+{
+  "scene": "cornell.rt",
+  "reference": "two independent CPU renders, seeds 7937 and 7949",
+  "reference_spp_each": 1024,
+  "spp": 16,
+  "depth": 5,
+  "seeds": [
+    1709,
+    1877,
+    2027
+  ],
+  "oidn": "CPU RT filter, 4 threads, cleanAux=false",
+  "metric": "mean((image-referenceA)*(image-referenceB)); references are finite",
+  "rows": [
+    {
+      "backend": "cpu",
+      "seed": 1709,
+      "render_process_ms": 125.78890001168475,
+      "raw_corrected_mse": 0.013939031499578316,
+      "color_process_ms": 250.5881999968551,
+      "color_corrected_mse": 0.015218030165098761,
+      "guides_process_ms": 316.5343999862671,
+      "guides_corrected_mse": 0.018563897004481935
+    },
+    {
+      "backend": "cpu",
+      "seed": 1877,
+      "render_process_ms": 115.42990000452846,
+      "raw_corrected_mse": 0.020242417299039573,
+      "color_process_ms": 251.71680003404617,
+      "color_corrected_mse": 0.01472455980130343,
+      "guides_process_ms": 290.76429997803643,
+      "guides_corrected_mse": 0.021761660653400766
+    },
+    {
+      "backend": "cpu",
+      "seed": 2027,
+      "render_process_ms": 135.28570003109053,
+      "raw_corrected_mse": 0.017036885834683376,
+      "color_process_ms": 246.04070000350475,
+      "color_corrected_mse": 0.018853839182098566,
+      "guides_process_ms": 249.5168999885209,
+      "guides_corrected_mse": 0.023824123394261945
+    },
+    {
+      "backend": "dxr",
+      "seed": 1709,
+      "render_process_ms": 610.1866000099108,
+      "raw_corrected_mse": 0.02249358433785725,
+      "color_process_ms": 243.90440003480762,
+      "color_corrected_mse": 0.01695742892769082,
+      "guides_process_ms": 248.275600024499,
+      "guides_corrected_mse": 0.01962864563619921
+    },
+    {
+      "backend": "dxr",
+      "seed": 1877,
+      "render_process_ms": 583.5424999822862,
+      "raw_corrected_mse": 0.030514207416369486,
+      "color_process_ms": 242.14759998722002,
+      "color_corrected_mse": 0.01654965031425912,
+      "guides_process_ms": 296.8745999969542,
+      "guides_corrected_mse": 0.02051106096543606
+    },
+    {
+      "backend": "dxr",
+      "seed": 2027,
+      "render_process_ms": 590.9601000021212,
+      "raw_corrected_mse": 0.01888554713310021,
+      "color_process_ms": 239.25030004465953,
+      "color_corrected_mse": 0.01375734309573908,
+      "guides_process_ms": 247.98879999434575,
+      "guides_corrected_mse": 0.014435512380815203
+    }
+  ]
+}

@@ -155,17 +155,40 @@ def image_bytes(doc, buffers, image_id, base):
     return data
 
 
-def convert(doc, buffers, out, base, prefix, ignore_cameras=False, scene_index=None, scene_name=None):
+def convert(doc, buffers, out, base, prefix, ignore_cameras=False, scene_index=None, scene_name=None, pbr_approx=False, emissive_approx=False):
     need(ignore_cameras or not doc.get('cameras'), 'glTF cameras are unsupported; use --ignore-cameras and supply a camera in the parent .rt scene')
     materials = doc.get('materials', [])
-    scene_lines = ['# Generated glTF material approximation: diffuse base color.', f'material {prefix}_default diffuse 1 1 1']
+    scene_lines = ['# Generated glTF material approximation.', f'material {prefix}_default '+('ggx 1 1 1 1' if pbr_approx else 'diffuse 1 1 1')]
     for i, mat in enumerate(materials):
         pbr = mat.get('pbrMetallicRoughness', {})
         need(not mat.get('extensions') and not pbr.get('metallicRoughnessTexture') and not any(k in mat for k in ('normalTexture', 'occlusionTexture', 'emissiveTexture')), 'non-base-color textures and material extensions are unsupported')
-        need(mat.get('alphaMode', 'OPAQUE') == 'OPAQUE' and not any(mat.get('emissiveFactor', [0, 0, 0])), 'alpha and emissive materials are unsupported')
+        need(mat.get('alphaMode', 'OPAQUE') == 'OPAQUE', 'alpha materials are unsupported')
+        emissive=mat.get('emissiveFactor',[0,0,0])
+        need(isinstance(emissive,list) and len(emissive)==3 and all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) and 0<=v<=1 for v in emissive), 'invalid emissiveFactor')
+        is_emissive=any(emissive)
+        if is_emissive:
+            need(emissive_approx, 'emissive materials require --emissive-approx')
+            need(not mat.get('doubleSided',False), 'double-sided emissive materials are unsupported')
+            need('baseColorTexture' not in pbr, 'emissive approximation does not support base-color textures')
         color = pbr.get('baseColorFactor', [1, 1, 1, 1])
         need(len(color) == 4 and all(isinstance(v, (int, float)) and math.isfinite(v) and 0 <= v <= 1 for v in color), 'invalid baseColorFactor')
-        scene_lines.append('material {}_mat_{} diffuse {}'.format(prefix, i, ' '.join(format(v, '.17g') for v in color[:3])))
+        kind='diffuse'
+        alpha=''
+        if pbr_approx or is_emissive:
+            metallic=pbr.get('metallicFactor',1)
+            roughness=pbr.get('roughnessFactor',1)
+            need(all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) and 0<=v<=1 for v in (metallic,roughness)), 'metallicFactor and roughnessFactor must be finite numbers in [0,1]')
+        if pbr_approx and not is_emissive:
+            need(metallic in (0,1), 'PBR approximation supports metallicFactor 0 or 1 only')
+            need(not mat.get('doubleSided',False), 'PBR approximation does not support double-sided materials')
+            if metallic==1:
+                need('baseColorTexture' not in pbr, 'metallic base-color textures are not supported by the GGX renderer')
+                kind='ggx'
+                alpha=' '+format(max(.125,roughness*roughness),'.17g')
+        if is_emissive:
+            kind='light'
+            color=emissive
+        scene_lines.append('material {}_mat_{} {} {}{}'.format(prefix, i, kind, ' '.join(format(v, '.17g') for v in color[:3]),alpha))
         if 'baseColorTexture' in pbr:
             info = pbr['baseColorTexture']
             need(info.get('texCoord', 0) == 0 and not info.get('extensions'), 'only TEXCOORD_0 without texture extensions is supported')
@@ -296,6 +319,8 @@ def main():
     parser.add_argument('output_directory', type=Path, help='new directory for scene.rt and OBJ files')
     parser.add_argument('--material-prefix', default='gltf', help='unique prefix for imported material names')
     parser.add_argument('--ignore-cameras', action='store_true', help='omit glTF cameras and use the parent .rt camera')
+    parser.add_argument('--pbr-approx', action='store_true', help='approximate constant metallic materials with the renderer GGX model')
+    parser.add_argument('--emissive-approx', action='store_true', help='approximate constant emissive materials as emission-only lights')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--scene', type=int, help='zero-based glTF scene index (default: glTF default scene)')
     selection.add_argument('--scene-name', help='exact name of a uniquely named glTF scene')
@@ -307,9 +332,11 @@ def main():
         with tempfile.TemporaryDirectory(dir=args.output_directory.parent, prefix='.gltf-import-') as temp:
             target = Path(temp)/'result'
             target.mkdir()
-            convert(doc, buffers, target, args.input.parent, args.material_prefix, args.ignore_cameras, args.scene, args.scene_name)
+            convert(doc, buffers, target, args.input.parent, args.material_prefix, args.ignore_cameras, args.scene, args.scene_name, args.pbr_approx, args.emissive_approx)
             os.rename(target, args.output_directory)
-        print('Imported static geometry. Materials use diffuse base color; metallic and roughness are approximated.', file=sys.stderr)
+        print('Imported static geometry. '+('Metallic materials use approximate GGX; dielectrics use diffuse.' if args.pbr_approx else 'Materials use diffuse base color; metallic and roughness are approximated.'), file=sys.stderr)
+        if args.emissive_approx:
+            print('Emissive materials become emission-only lights; their reflected component is omitted.', file=sys.stderr)
     except (ValueError, TypeError, KeyError, OSError, UnicodeError, struct.error, RecursionError) as exc:
         parser.exit(1, f'gltf_to_rt: {exc}\n')
 

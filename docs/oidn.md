@@ -1,5 +1,20 @@
 # OIDN の CPU ノイズ除去（#24）
 
+## 同一描画標本のガイドと簡易パイプライン
+
+CPU/DXR の `--denoise-aov PREFIX` は beauty と同じ一次標本の albedo と normal を `PREFIX.albedo.pfm` / `PREFIX.normal.pfm` に記録する。`tools/denoise_oidn.py` は別途ビルドした `oidn_probe` と公式 OIDN ランタイムを使い、PFM をデノイズする。元画像は変更せず出力の上書きを拒否する。ガイドの規約と併用制限は [AOV](aov.md) を参照。デノイズ画質の改善は保証しない。
+
+```powershell
+build/rt_render.exe scenes/cornell.rt out/beauty.pfm 16 1709 5 --denoise-aov out/guide
+python tools/denoise_oidn.py out/beauty.pfm out/denoised.pfm --probe out/oidn_probe.exe --oidn-bin out/oidn251/oidn-2.5.1.x64.windows/bin --guides out/guide --threads 4
+```
+
+予備実験: Cornell 64×64、16 spp、深度5、3 seed、CPU i7-13700KF / DXR RTX 4070 Ti、OIDN 2.5.1 CPU 4 threads、`cleanAux=false`。CPU 1024 spp × 2 独立seed を参照として補正MSEを比較すると、CPU画像の raw / 色のみ / 同一標本ガイドは中央値 0.01704 / 0.01522 / 0.02176、DXR画像は 0.02249 / 0.01655 / 0.01963。今回のガイドは色のみより悪く、既定採用しない。有限参照・小画像・3 seedのため一般化できず、発光境界や鏡面、他シーンと等時間画質は未検証。[各seedとプロセス時間](measurements/oidn-same-sample-pilot.json)。
+
+```powershell
+python tools/bench_denoise_guides.py --cpu build/rt_render.exe --dxr build/rt_dxr.exe --probe out/oidn_probe.exe --oidn-bin out/oidn251/oidn-2.5.1.x64.windows/bin --output out/oidn-pilot.json
+```
+
 [Open Image Denoise v2.5.1](https://github.com/RenderKit/oidn/releases/tag/v2.5.1)
 の Windows x64 配布物を SHA-256 で固定。Apache-2.0。CPU の RT フィルタを使用した。
 色のみの試験では HDR 線形 RGB を入力し、補助画像は与えない。

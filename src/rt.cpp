@@ -1732,6 +1732,7 @@ static double smoothNormalVariance(const Primitive& p,Vec point,double radius) {
 }
 template<bool environmentEnabled>
 static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
+    if(opt.primaryDenoiseGuide) *opt.primaryDenoiseGuide={};
     if(s.hasLinks() && (!opt.nee || s.medium.enabled || opt.history || s.spectral.maxDepth))
         throw std::invalid_argument("light/shadow links require NEE and ordinary surface paths");
 #ifdef RT_WITH_EMBREE
@@ -2025,6 +2026,11 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             h.n=prim.mappedNormalAt(h.p,h.n,encoded);
         }
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
+        if(depth==1 && opt.primaryDenoiseGuide) {
+            auto& guide=*opt.primaryDenoiseGuide;
+            guide.normal=dot(ray.d,h.n)<0 ? h.n : -h.n;
+            if(m.kind!=Kind::Light && m.kind!=Kind::Unlit) guide.albedo=m.color;
+        }
         if(m.kind==Kind::Light) {
             // Shadow links change NEE visibility. Use the NEE-only estimator
             // for non-delta emitter hits so the two techniques do not use

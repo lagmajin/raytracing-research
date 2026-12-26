@@ -16,6 +16,7 @@ public:
     struct Direction { double x, y, z; };
     struct Sample { Direction direction; double pdf; };
     static constexpr double pi = 3.14159265358979323846264338327950288;
+    const std::vector<double>& cdf() const { return cdf_; }
 
     // RGB is row-major, top to bottom; each pixel has three linear components.
     EnvironmentDistribution(int width, int height, const std::vector<double>& rgb, double uniformShare = .1)

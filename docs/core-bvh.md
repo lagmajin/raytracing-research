@@ -6,6 +6,22 @@
 - DXR で通常のメッシュの容量を優先する場合は `--compact-mesh`。10 万三角形で頂点と索引の合計が 83.26%、三角形 BLAS の割当が 61.32% 減った。描画時間の一律短縮は観測していない。
 - どちらもオプション。既定の構築方針は維持した。特に DXR の `--blas-policy build` では 1 画素の反例があり、同一画素を必要とする比較には使わない。
 
+## 場面ごとの CPU 設定選択
+
+`tools/select_cpu_traversal.py` は対象シーンで既定と `--single8 --interval8 --guard-faces` を複数 seed・順序を交替して試し、同じ seed の PFM が完全一致することを検査する。各方式の `build_ms + frames_per_build × resident描画時間中央値` を seed ごとに比較し、短縮率の中央値が既定5%以上で、全 seed の画像が一致する場合のみ後者を推奨する。コマンドは自動実行せず、選択したフラグと各測定値を JSON で出す。入力の読み込み、書出しと選択自体の費用は指標に含まず、同じBVHを指定枚数だけ再利用できる仮定である。小さいパイロットはノイズや異なる本番設定の予測誤差を含む。出力にはシーン本体と実行ファイルのハッシュを記録し、include先やテクスチャはハッシュに含めない。
+
+```powershell
+python tools/select_cpu_traversal.py scenes/cornell.rt --renderer build/rt_render.exe --spp 4 --depth 5 --workers 1 --frames-per-build 4 --output out/traversal-choice.json
+```
+
+適用後も場面・解像度・SPP・worker数・ビルドの更新時に測り直す。試験レンダーや出力先の追加費用があり、シーンの動的更新や他の特殊オプションとの適合を保証しない。測定不能な設定はエラーとして停止する。
+
+DXR では `tools/select_dxr_geometry.py` が既定と `--compact-mesh` を同じ方法で比較する。判定費用は GPU の AS 構築時間と resident dispatch 時間だけで、CPU側の形状準備・アップロード・画像出力や試験自体の費用は含まない。BLAS容量と頂点・インデックスのバイト数は別々に記録し、容量優先の選択は利用者が判断できる。GPU timestamp の短時間測定には揺らぎがあり、選択結果は対象シーン・GPU・条件に限る。
+
+```powershell
+python tools/select_dxr_geometry.py scenes/cornell.rt --renderer build/rt_dxr.exe --spp 4 --depth 5 --frames-per-build 4 --output out/dxr-choice.json
+```
+
 ## 測定条件
 
 Windows 11 build 26300、Release、Ninja、clang++ 22.1.3。Core i7-13700KF の論理 CPU 4 に固定、1 worker。予備実験だけ論理 CPU 10。DXR は RTX 4070 Ti、ドライバー 621.47、DXC、通常のインラインレイクエリを実機で測定。GPU のコンパイル確認だけの値は含めていない。CPU と GPU の時刻は別々に集計した。
