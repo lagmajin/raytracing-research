@@ -254,7 +254,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #else
     (void)omm; (void)ommAlpha;
 #endif
-    if(alphaCutout) path=RT_ALPHA_SHADER_PATH;
+    if(alphaCutout && !linked && !lightMix) path=RT_ALPHA_SHADER_PATH;
     std::string file=filter?RT_FILTER_PATH:path;
     if(spatial) file+=temporalEntry ? ".spatial.temporal" : merge ? ".spatial.merge" : ".spatial.nostats";
     else {
@@ -268,6 +268,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(checker) file+=".checker";
     if(stochasticAlbedo) file+=".stochastic";
     if(stochasticNormal) file+=".stochastic-normal";
+    if(alphaCutout && (linked || lightMix)) file+=".alpha";
     if(linked) file+=".link";
     if(lightMix) file+=".mix";
     if(spectrum && !spectrum->first.empty())
@@ -710,9 +711,10 @@ int main(int argc,char** argv) {
         // then include GPU output, readback and the peak host layer vectors.
         const bool mixTooLarge=lightMix && (mixPixels==0 || mixLayers>UINT32_MAX/mixPixels ||
             mixPixels*(mixLayers*32+(mixLayers+3)*sizeof(Vec))>1024ull*1024*1024);
-        if(lightMix && (scene.medium.enabled || spectral || !scene.opacityPixels.empty() || !scene.photometryData.empty() ||
+        const bool linkedAlpha=alphaCutout && !scene.opacityPixels.empty();
+        if(lightMix && (scene.medium.enabled || spectral || !scene.photometryData.empty() ||
            mixTooLarge || std::filesystem::exists(argv[2]) ||
-           checkerMode || alphaCutout || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
+           checkerMode || (alphaCutout && !linkedAlpha) || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
            wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||
            formula || probe || mode || recursive || pairedResident || !pairedTransport.empty() || !trajectory.empty() ||
            move || side!=1 || autoCluster || morton || noShadowTraversal || emitter!="uniform" || pathMode!="off" ||
@@ -720,8 +722,8 @@ int main(int argc,char** argv) {
            bound || budget || roulette || eager || prefixDepth || digitShift || strataShadow || sampleLanes!=1 ||
            stochasticAlbedo || stochasticNormal || !sequence.empty() || measures || terminalNee || rr || wave))
             throw std::runtime_error("--light-mix needs a new output directory, 32-bit layer indices, <=1 GiB working set and ordinary inline RGB surfaces");
-        if(scene.hasLinks() && (spectral || scene.medium.enabled || !scene.opacityPixels.empty() ||
-           checkerMode || alphaCutout || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
+        if(scene.hasLinks() && (spectral || scene.medium.enabled ||
+           checkerMode || (alphaCutout && !linkedAlpha) || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
            wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||
            formula || probe || mode || recursive || pairedResident || !pairedTransport.empty() || !trajectory.empty() ||
            move || side!=1 || autoCluster || morton || noShadowTraversal || emitter!="uniform" || pathMode!="off" ||
@@ -777,7 +779,7 @@ int main(int argc,char** argv) {
         if (preferClusters) std::cerr << "DXR 2.0 unavailable; using traditional BLAS/TLAS\n";
 #endif
         if((ommDemo || alphaCutout || ommAlpha) && (checkerMode || risCandidates || spatialRis || temporalRis || scene.medium.enabled || raygen ||
-           clustered || requestFast || staticNoStats || noShadowTraversal || formula || probe || sampleLanes!=1 || move ||
+           clustered || requestFast || (staticNoStats && !(linkedAlpha && (lightMix || scene.hasLinks()))) || noShadowTraversal || formula || probe || sampleLanes!=1 || move ||
            ptlas || !sequence.empty() || !trajectory.empty() || mode || recursive || bound || budget || roulette ||
            emitterCV || guardCV || deviceLights || pathMode!="off" || eager))
             throw std::runtime_error("alpha cutout demos currently support ordinary static inline surface rendering only");

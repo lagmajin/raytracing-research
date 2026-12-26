@@ -101,6 +101,21 @@ def main():
         set_scene.write_text(set_valid,encoding='utf-8')
         valid_result=run(set_scene,'--json')
         assert valid_result.returncode==0,valid_result.stdout+valid_result.stderr
+        two_sided = set_valid + ('light-link @lamps include @selection\n'
+                                 'object-set lamps key key2\n'
+                                 'object key2\nquad lamp 2 2 0 1 0 0 0 0 1\n')
+        set_scene.write_text(two_sided,encoding='utf-8')
+        two_sided_result=run(set_scene,'--json')
+        assert two_sided_result.returncode==0,two_sided_result.stdout+two_sided_result.stderr
+        for suffix,code in (
+            ('light-link @missing include receiver\n','unresolved_light_object'),
+            ('object-set mixed key receiver\nlight-link @mixed include receiver\n','non_light_object_set_member'),
+            ('object @lamps\nquad lamp 4 2 0 1 0 0 0 0 1\n','ambiguous_link_light'),
+        ):
+            set_scene.write_text(two_sided+suffix,encoding='utf-8')
+            invalid=run(set_scene,'--json')
+            assert invalid.returncode==1,(suffix,invalid.stdout,invalid.stderr)
+            assert any(item['code']==code for item in json.loads(invalid.stdout)['diagnostics']),invalid.stdout
         for suffix in ('light-link key include @missing\n',
                        'object-set broken receiver missing\n',
                        'object-set empty\n',

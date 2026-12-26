@@ -313,8 +313,19 @@ def check_scene(scene_path):
                 add("error", "unresolved_object_set_member", file_path, line,
                     f"unknown object {member!r} in object-set {name!r}", member)
     for file_path,line,light,target in pending_links:
-        if light not in light_objects:
-            add("error", "unresolved_light_object", file_path, line, f"unknown named light object {light!r}", light)
+        direct_light = light in light_objects
+        light_group = light.startswith('@') and light[1:] in object_sets
+        if direct_light and light_group:
+            add("error", "ambiguous_link_light", file_path, line,
+                f"ambiguous light object and object-set {light!r}", light)
+        elif light_group:
+            for member in object_sets[light[1:]][2]:
+                if member not in light_objects:
+                    add("error", "non_light_object_set_member", file_path, line,
+                        f"object-set member {member!r} is not a named light", member)
+        elif not direct_light:
+            add("error", "unresolved_light_object", file_path, line,
+                f"unknown named light object or light object-set {light!r}", light)
         direct = target in object_names
         group = target.startswith('@') and target[1:] in object_sets
         if direct and group:

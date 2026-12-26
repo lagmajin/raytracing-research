@@ -241,6 +241,33 @@ if(WIN32)
       add_custom_command(OUTPUT "${ALPHA_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_ALPHA_CUTOUT=1 -D RT_CHECKER=1 -Fo "${ALPHA_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      # Existing alpha-only files keep their names. Combined variants use the
+      # common shader prefix and the same suffix order as readShader().
+      foreach(alpha_variant link checker_link nostats_link nostats_checker_link nostats_mix nostats_checker_mix nostats_link_mix nostats_checker_link_mix)
+        set(alpha_args -D RT_ALPHA_CUTOUT=1)
+        set(alpha_output "${DXR_SHADER}")
+        if(alpha_variant MATCHES "^nostats")
+          list(APPEND alpha_args -D RT_NO_STATS=1)
+          string(APPEND alpha_output ".nostats")
+        endif()
+        if(alpha_variant MATCHES "checker")
+          list(APPEND alpha_args -D RT_CHECKER=1)
+          string(APPEND alpha_output ".checker")
+        endif()
+        string(APPEND alpha_output ".alpha")
+        if(alpha_variant MATCHES "link")
+          list(APPEND alpha_args -D RT_LIGHT_LINK=1)
+          string(APPEND alpha_output ".link")
+        endif()
+        if(alpha_variant MATCHES "mix")
+          list(APPEND alpha_args -D RT_LIGHT_MIX=1)
+          string(APPEND alpha_output ".mix")
+        endif()
+        add_custom_command(OUTPUT "${alpha_output}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${alpha_args} -Fo "${alpha_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        list(APPEND formula_variants "${alpha_output}")
+      endforeach()
       set(NOSTATS_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.nostats")
       set(RIS_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.ris")
       set(WAVEFRONT_GENERATE_SHADER "${CMAKE_CURRENT_BINARY_DIR}/wavefront_primary_generate.dxil")

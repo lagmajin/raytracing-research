@@ -63,6 +63,19 @@ def main():
                                                    {'time':2,'object_tint':{'lamp':[2,1,1]}}]}),encoding='utf-8')
         tint_mid=d/'tint_mid.pfm'; call(layers,tint_mid,'--config',str(config),'--time','1')
         np.testing.assert_array_equal(read_pfm(tint_mid),read_pfm(default))
+        # Solo selects indices and object names together; mute wins afterward.
+        config.write_text(json.dumps({'solo_objects':['lamp'],'mute_lights':[0]}),encoding='utf-8')
+        selected=d/'selected.pfm'; call(layers,selected,'--config',str(config))
+        np.testing.assert_allclose(read_pfm(selected)[0,0],[1.25,.75,.75],rtol=0,atol=0)
+        selected_stream=d/'selected_stream.pfm'; call(layers,selected_stream,'--config',str(config),'--stream')
+        np.testing.assert_array_equal(read_pfm(selected),read_pfm(selected_stream))
+        config.write_text(json.dumps({'solo_lights':[0],'mute_objects':['lamp']}),encoding='utf-8')
+        all_muted=d/'all_muted.pfm'; call(layers,all_muted,'--config',str(config))
+        np.testing.assert_array_equal(read_pfm(all_muted),read_pfm(layers/'rest.pfm'))
+        config.write_text(json.dumps({'keyframes':[{'time':0,'solo_lights':[0]},
+                                                   {'time':2,'solo_lights':[1]}]}),encoding='utf-8')
+        faded=d/'solo_fade.pfm'; call(layers,faded,'--config',str(config),'--time','1')
+        np.testing.assert_allclose(read_pfm(faded)[0,0],[1.75,1.625,.75],rtol=0,atol=0)
         config.write_text(json.dumps({'light_intensity':[0,1]}),encoding='utf-8')
         with mock.patch.object(composer,'read_pfm',wraps=read_pfm) as reads:
             with mock.patch.object(sys,'argv',['light_mix_compose.py',str(layers),str(d/'zero.pfm'),
@@ -84,7 +97,9 @@ def main():
                     {'object_intensity':{'missing':1}}, {'object_intensity':{'lamp':True}},
                     {'exposure_ev':1024}, {'exposure_ev':float('nan')},
                     {'light_tint':[[1,1,1]]}, {'light_tint':[[1,1,1],[-1,1,1]]},
-                    {'object_tint':{'missing':[1,1,1]}}, {'object_tint':{'lamp':[1,float('inf'),1]}}):
+                    {'object_tint':{'missing':[1,1,1]}}, {'object_tint':{'lamp':[1,float('inf'),1]}},
+                    {'solo_objects':['missing']}, {'mute_objects':['']}, {'solo_lights':[True]},
+                    {'mute_lights':[2]}, {'solo_lights':'0'}):
             config.write_text(json.dumps(bad),encoding='utf-8')
             call(layers,d/'invalid.pfm','--config',str(config),ok=False)
             assert not (d/'invalid.pfm').exists()

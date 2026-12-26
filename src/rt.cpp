@@ -791,6 +791,32 @@ void Scene::load(const std::string& path) {
         std::unordered_set<std::string> namedLights;
         for(int id:lights) if(!primitiveObjects.at(size_t(id)).empty())
             namedLights.insert(primitiveObjects.at(size_t(id)));
+        // Expand a set on the light side into ordinary rules before building
+        // the shared CPU/DXR masks. The direct @-prefixed light syntax remains
+        // valid unless a set with the same name would make it ambiguous.
+        std::vector<LinkRule> expandedRules;
+        for(const auto& rule:linkRules) {
+            const bool direct=namedLights.find(rule.light)!=namedLights.end();
+            auto set=rule.light.empty() || rule.light[0]!='@' ? objectSets.end() : objectSets.find(rule.light.substr(1));
+            if(direct && set!=objectSets.end())
+                throw std::runtime_error("ambiguous light object and object-set: "+rule.light);
+            if(direct) {
+                expandedRules.push_back(rule);
+            } else if(set!=objectSets.end()) {
+                if(set->second.size()>expandedRules.max_size()-expandedRules.size())
+                    throw std::runtime_error("too many expanded light link rules");
+                for(const auto& member:set->second) {
+                    if(namedLights.find(member)==namedLights.end())
+                        throw std::runtime_error("object-set contains non-light object: "+member);
+                    auto expanded=rule;
+                    expanded.light=member;
+                    expandedRules.push_back(std::move(expanded));
+                }
+            } else {
+                throw std::runtime_error("unknown named light object or light object-set: "+rule.light);
+            }
+        }
+        linkRules=std::move(expandedRules);
         for(const auto& rule:linkRules) {
             if(namedLights.find(rule.light)==namedLights.end())
                 throw std::runtime_error("unknown named light object: "+rule.light);
@@ -1732,6 +1758,23 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         double areaR1,areaR2;
         if(opt.pathSobol) { areaR1=sample(depth,1); areaR2=sample(depth,2); }
         else { areaR1=rng.uniform(); areaR2=rng.uniform(); }
+        // The shadow segment ends before the emitter, so its alpha cannot be
+        // discovered by the intersection test. Apply the same texture and
+        // material UV transform to the sampled emitter point explicitly.
+        // Rejecting a transparent proposal keeps the full-area PDF unchanged.
+        if(!s.opacityPixels.empty() && light.shape!=Shape::Sphere) {
+            double a=areaR1,b=areaR2;
+            if(light.shape==Shape::Triangle) {
+                double root=std::sqrt(areaR1);
+                a=root*(1-areaR2); b=root*areaR2;
+            }
+            const auto& material=s.materials[light.material];
+            double u=light.uv0[0]+a*light.uvU[0]+b*light.uvV[0];
+            double v=light.uv0[1]+a*light.uvU[1]+b*light.uvV[1];
+            if(s.sampleOpacity(u*material.uvScale[0]+material.uvOffset[0],
+                               v*material.uvScale[1]+material.uvOffset[1])<s.opacityThreshold)
+                return;
+        }
         Vec lp=light.sampleArea(areaR1,areaR2);
         Vec delta=lp-p; double d2=dot(delta,delta);
         if(d2==0) return;

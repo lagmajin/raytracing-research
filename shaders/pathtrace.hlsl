@@ -208,15 +208,14 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
 #endif
     q.TraceRayInline(world, shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE, 0xff, ray);
     while(q.Proceed()) {
-#ifdef RT_LIGHT_LINK
+#if defined(RT_LIGHT_LINK) || defined(RT_ALPHA_CUTOUT)
         if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
             uint primitive=faceSlot(q.CandidateInstanceID(),q.CandidatePrimitiveIndex()), qi=primitive/2;
-            if(!shadow || castsLinkedShadow(qi,lightBit)) q.CommitNonOpaqueTriangleHit();
-        }
+            bool accept=true;
+#ifdef RT_LIGHT_LINK
+            if(shadow && !castsLinkedShadow(qi,lightBit)) accept=false;
 #endif
 #ifdef RT_ALPHA_CUTOUT
-        if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
-            uint primitive=faceSlot(q.CandidateInstanceID(),q.CandidatePrimitiveIndex()), qi=primitive/2;
             float2 bary=q.CandidateTriangleBarycentrics();
             float2 coord=primitive%2==0 ? bary : float2(bary.x+bary.y,1-bary.x);
             Quad candidate=quads[qi];
@@ -227,7 +226,9 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
 #else
             float alpha=checkerTexture.SampleLevel(checkerSampler,uv,0).r;
 #endif
-            if(alpha>=.35) q.CommitNonOpaqueTriangleHit();
+            accept=accept && alpha>=.35;
+#endif
+            if(accept) q.CommitNonOpaqueTriangleHit();
         }
 #endif
         if(q.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
@@ -736,6 +737,22 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             Quad q=quads[qi];
             float a=drawPath(rng,depth,1,sampleId,pixelKey), b=drawPath(rng,depth,2,sampleId,pixelKey);
             float3 lp=sampleEmitter(q,a,b), v=lp-p;
+#ifdef RT_ALPHA_CUTOUT
+            // Emission sampling must use the same cutout as an intersected
+            // emitter. Rejecting a transparent proposal is unbiased because
+            // the proposal PDF remains that of the full face.
+            float2 emitterCoord=float2(a,b);
+            if(triangleEmitter(q)) { float r=sqrt(a); emitterCoord=float2(r*(1-b),r*b); }
+            Material emitterMaterial=materials[q.material];
+            float2 emitterUv=(q.uv0+emitterCoord.x*q.uvU+emitterCoord.y*q.uvV)*emitterMaterial.uvScale+emitterMaterial.uvOffset;
+#ifdef RT_CHECKER
+            bool emitterOpaque=alphaTexture.SampleLevel(checkerSampler,emitterUv,0).r>=.35;
+#else
+            bool emitterOpaque=checkerTexture.SampleLevel(checkerSampler,emitterUv,0).r>=.35;
+#endif
+#else
+            bool emitterOpaque=true;
+#endif
 #ifdef RT_RIS
             // Independent weighted reservoir over area-light proposals.
             // The target is the luminance of the unoccluded MIS contribution
@@ -812,7 +829,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #else
             bool linkedReceiver=true;
 #endif
-            if(linkedReceiver && d2>0) {
+            if(linkedReceiver && emitterOpaque && d2>0) {
                 float3 wi=v*rsqrt(d2);
                 float cs=max(0.0,dot(n,wi));
 #ifdef RT_DAG

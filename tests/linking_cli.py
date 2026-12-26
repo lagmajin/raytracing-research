@@ -158,6 +158,40 @@ quad lamp 1.8 .2 2 .4 0 0 0 -.4 0
         both_set,_=render(exe,d,'set-shadow-excluded',make_scene(blockers=2,rule=set_shadows),args.dxr)
         assert near(both_set,both),(both_set,both)
 
+        # A shared 2x1 map supplies transparent and opaque texels. Small UV
+        # scales keep each surface firmly inside its selected texel, including
+        # jittered camera hits and uniformly sampled light points.
+        (d/'alpha-two.pfm').write_bytes(b'Pf\n2 1\n-1.0\n'+struct.pack('<2f',0,1))
+        alpha_header=HEADER+'material rear diffuse .5 .5 .5\n'
+        alpha_header+=('opacity-map alpha-two.pfm\n'
+                       'uv-transform matte .001 .001 .75 .5\n'
+                       'uv-transform lamp .001 .001 .75 .5\n'
+                       'uv-transform dark .001 .001 .25 .5\n'
+                       'uv-transform rear .001 .001 .75 .5\n')
+        alpha_geometry=('object receiver\n'+RECEIVER+'object key\n'+LAMP+
+                        'object blocker\n'+OCCLUDER+
+                        'object blocker2\n'+SECOND.replace('quad dark','quad rear'))
+        alpha_base=alpha_header+alpha_geometry+'light-link key include receiver\n'
+        alpha_blocked,_=render(exe,d,'alpha-behind',alpha_base,args.dxr)
+        assert max(abs(x) for x in alpha_blocked)<1e-7,alpha_blocked
+        # Ignoring an already-transparent front candidate cannot hide the
+        # opaque candidate behind it. Ignoring the rear reveals the lamp.
+        alpha_skip_front,_=render(exe,d,'alpha-skip-front',alpha_base+'shadow-link key exclude blocker\n',args.dxr)
+        assert max(abs(x) for x in alpha_skip_front)<1e-7,alpha_skip_front
+        alpha_revealed_scene=alpha_base+'shadow-link key exclude blocker2\n'
+        alpha_revealed,_=render(exe,d,'alpha-revealed',alpha_revealed_scene,args.dxr)
+        assert min(alpha_revealed)>.005,alpha_revealed
+        # Excluding an opaque front surface must continue to the opaque rear.
+        alpha_two_opaque=alpha_base.replace('uv-transform dark .001 .001 .25 .5','uv-transform dark .001 .001 .75 .5')
+        alpha_skip_opaque,_=render(exe,d,'alpha-skip-opaque',alpha_two_opaque+'shadow-link key exclude blocker\n',args.dxr)
+        assert max(abs(x) for x in alpha_skip_opaque)<1e-7,alpha_skip_opaque
+        alpha_emitter_transparent=alpha_revealed_scene.replace('uv-transform lamp .001 .001 .75 .5','uv-transform lamp .001 .001 .25 .5')
+        alpha_unlit,_=render(exe,d,'alpha-emitter-transparent',alpha_emitter_transparent,args.dxr)
+        assert max(abs(x) for x in alpha_unlit)<1e-7,alpha_unlit
+        alpha_receiver_transparent=alpha_revealed_scene.replace('uv-transform matte .001 .001 .75 .5','uv-transform matte .001 .001 .25 .5')
+        alpha_no_receiver,_=render(exe,d,'alpha-receiver-transparent',alpha_receiver_transparent,args.dxr)
+        assert max(abs(x) for x in alpha_no_receiver)<1e-7,alpha_no_receiver
+
         # Two lights and a blocker of only the red one: links are per light,
         # not a global material/geometry visibility switch.
         two_lights='''size 1 1
@@ -181,6 +215,30 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
         assert abs(green_only[0])<1e-7 and green_only[1]>.005,green_only
         assert both_colors[0]>.005 and both_colors[1]>.005,both_colors
         assert red_only[0]>.005 and abs(red_only[1])<1e-7,red_only
+
+        # Light and receiver sets can both be forward referenced. Individual
+        # exclusions override the rules expanded from the light set.
+        both_sets=('light-link @lamps include @receivers\n'
+                   'shadow-link @lamps exclude @blockers\n'
+                   'light-link green_key exclude receiver\n'
+                   'object-set lamps red_key green_key\n'
+                   'object-set receivers receiver\n'
+                   'object-set blockers blocker\n')
+        set_red_only,_=render(exe,d,'light-and-receiver-sets',two_lights+both_sets,args.dxr)
+        assert near(set_red_only,red_only),(set_red_only,red_only)
+        expanded_sets=('light-link red_key include receiver\n'
+                       'light-link green_key include receiver\n'
+                       'shadow-link red_key exclude blocker\n'
+                       'shadow-link green_key exclude blocker\n'
+                       'light-link green_key exclude receiver\n')
+        expanded_red,_=render(exe,d,'explicit-both-sets',two_lights+expanded_sets,args.dxr)
+        assert near(set_red_only,expanded_red),(set_red_only,expanded_red)
+        for case,rule in (
+            ('unknown-light-set','light-link @missing include receiver\n'),
+            ('non-light-set-member','object-set lamps red_key receiver\nlight-link @lamps include receiver\n'),
+            ('ambiguous-light-set','object @lamps\nquad red 4 0 2 .4 0 0 0 -.4 0\nobject-set lamps red_key green_key\nlight-link @lamps include receiver\n'),
+        ):
+            render(exe,d,case,two_lights+rule,args.dxr,expect_ok=False,spp=1)
 
         # Only explicitly linked groups consume bits; assign 32 dark groups
         # first so the luminous source exercises the upper uint32 mask half.
@@ -211,6 +269,39 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
                 raise AssertionError('--light-mix requires --compose')
             mix_renderer=args.light_mix.resolve()
             mix_flags=['--light-mix'] if args.dxr else []
+            alpha_mix_source=d/'alpha-mix.rt'; alpha_mix_source.write_text(alpha_revealed_scene,encoding='utf-8')
+            alpha_mix_dir=d/'alpha-mix'
+            p=subprocess.run([str(mix_renderer),str(alpha_mix_source),str(alpha_mix_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('alpha-linked Light Mix render failed: '+p.stderr)
+            alpha_beauty=read_pixel(alpha_mix_dir/'beauty.pfm')
+            # The regular and Light Mix renderers use different camera sample
+            # sequences here; compare the finite-sample estimates accordingly.
+            assert near(alpha_beauty,alpha_revealed,rtol=.015,atol=1e-7),(alpha_beauty,alpha_revealed)
+            alpha_composed=d/'alpha-composed.pfm'
+            p=subprocess.run([sys.executable,str(args.compose.resolve()),str(alpha_mix_dir),str(alpha_composed)],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('alpha-linked Light Mix composition failed: '+p.stderr)
+            assert near(read_pixel(alpha_composed),alpha_beauty,rtol=1e-5,atol=1e-7)
+            (d/'alpha-albedo.pfm').write_bytes(b'PF\n1 1\n-1.0\n'+struct.pack('<3f',.5,.25,.75))
+            alpha_texture_source=d/'alpha-texture.rt'
+            alpha_texture_source.write_text(alpha_revealed_scene+'albedo-map matte alpha-albedo.pfm\n',encoding='utf-8')
+            alpha_texture_dir=d/'alpha-texture-mix'
+            p=subprocess.run([str(mix_renderer),str(alpha_texture_source),str(alpha_texture_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('textured alpha-linked Light Mix render failed: '+p.stderr)
+            alpha_textured=read_pixel(alpha_texture_dir/'light_0000.pfm')
+            alpha_layer=read_pixel(alpha_mix_dir/'light_0000.pfm')
+            assert near(alpha_textured,tuple(x*y for x,y in zip(alpha_layer,(.5,.25,.75))),rtol=.015,atol=1e-7),(alpha_textured,alpha_layer)
+            alpha_unlinked_scene=alpha_revealed_scene.replace('light-link key include receiver\n','').replace('shadow-link key exclude blocker2\n','').replace('object blocker2\n'+SECOND.replace('quad dark','quad rear'),'')
+            alpha_unlinked,_=render(exe,d,'alpha-unlinked',alpha_unlinked_scene,args.dxr)
+            alpha_unlinked_source=d/'alpha-unlinked-mix.rt'; alpha_unlinked_source.write_text(alpha_unlinked_scene,encoding='utf-8')
+            alpha_unlinked_dir=d/'alpha-unlinked-mix'
+            p=subprocess.run([str(mix_renderer),str(alpha_unlinked_source),str(alpha_unlinked_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('unlinked alpha Light Mix render failed: '+p.stderr)
+            assert near(read_pixel(alpha_unlinked_dir/'beauty.pfm'),alpha_unlinked,rtol=.015,atol=1e-7)
+            alpha_dark_source=d/'alpha-dark.rt'; alpha_dark_source.write_text(alpha_emitter_transparent,encoding='utf-8')
+            alpha_dark_dir=d/'alpha-dark-mix'
+            p=subprocess.run([str(mix_renderer),str(alpha_dark_source),str(alpha_dark_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('transparent-emitter Light Mix render failed: '+p.stderr)
+            assert max(abs(x) for x in read_pixel(alpha_dark_dir/'light_0000.pfm'))<1e-7
             mixed_scene=make_scene(blockers=1,rule='shadow-link key exclude blocker\n')
             mixed_scene=mixed_scene.replace('material lamp light 10 10 10','material lamp light 10 0 0')
             source=d/'mix.rt'; source.write_text(mixed_scene,encoding='utf-8')
@@ -289,6 +380,16 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
             assert min(grouped_red)>.0001 and max(abs(x) for x in grouped_green)<1e-7,(grouped_red,grouped_green)
             assert grouped_beauty[0]>.005 and abs(grouped_beauty[1])<1e-7,grouped_beauty
 
+            set_grouped_source=d/'grouped-light-sets.rt'
+            set_grouped_source.write_text(two_lights+both_sets,encoding='utf-8')
+            set_grouped_dir=d/'mix-grouped-light-sets'
+            p=subprocess.run([str(mix_renderer),str(set_grouped_source),str(set_grouped_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('light-set Light Mix render failed: '+p.stderr)
+            set_red=read_pixel(set_grouped_dir/'light_0000.pfm')
+            set_green=read_pixel(set_grouped_dir/'light_0001.pfm')
+            assert near(set_red,grouped_red,rtol=.015,atol=1e-7),(set_red,grouped_red)
+            assert max(abs(x) for x in set_green)<1e-7,set_green
+
             # Constant RGB texture exercises checker.link.mix and checks
             # independent RGB modulation of the white-light layer.
             (d/'albedo.pfm').write_bytes(b'PF\n1 1\n-1.0\n'+struct.pack('<3f',.5,.25,.75))
@@ -308,14 +409,6 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
             assert near(textured_beauty,read_pixel(textured_direct),rtol=.015 if args.dxr else 1e-5,atol=1e-7)
 
             if args.dxr:
-                # Unsupported modes must fail before creating output or doing
-                # expensive GPU work. A 1x1 alpha map is deliberately opaque.
-                (d/'opaque.pfm').write_bytes(b'Pf\n1 1\n-1.0\n'+struct.pack('<f',1))
-                alpha_source=d/'alpha-mix.rt'
-                alpha_source.write_text(mixed_scene+'opacity-map opaque.pfm\n',encoding='utf-8')
-                p=subprocess.run([str(mix_renderer),str(alpha_source),str(d/'alpha-output'),'1','3','2',*mix_flags],capture_output=True,text=True)
-                assert p.returncode and not (d/'alpha-output').exists(),p.stderr
-
                 # Both four and five primitive lights must produce layers.
                 header='''size 1 1
 camera 0 0 4 0 0 0 0 1 0 .1
