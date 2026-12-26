@@ -15,7 +15,7 @@ python tools/mitsuba_to_rt.py scene.xml converted/scene.rt
 - `perspective` カメラ: `to_world` は単一の `lookat`、画角は明示的な `fov`。`fov_axis` は `x`、`y`、`diagonal`、`smaller`、`larger` に対応し、画像縦横比に基づいて `.rt` の水平画角へ変換します。film はサイズと `box` フィルタを明示した `hdrfilm`。サンプラーは `independent` に対応します。
 - `sphere`、`rectangle`、`cube`、`obj`。形状変換は `translate`、`scale`、`rotate`、行優先の affine `matrix`。球は一様スケールと直交変換に限ります。立方体は6つの平行四辺形に変換し、特異または左右反転の変換は拒否します。
 - 定数値の `diffuse` BSDF、単一の `diffuse` を含む `twosided` BSDF、共有 BSDF の `ref`、面の定数放射 `area` emitter、定数環境光。球の emitter は変換先が未対応です。`twosided` に二つの異なるBSDFを指定する形式は未対応です。
-- 無パラメータの `path` integrator。independent sampler の `sample_count` は正の整数を受け付けますが、出力には引き継がれません。サンプル数や最大深度は出力後のレンダラーコマンドで指定します。
+- `path` integrator の `max_depth` と `rr_depth` は整数として検証しますが、出力に引き継がれません。independent sampler の `sample_count` も同様です。サンプル数や最大深度は出力後のレンダラーコマンドで指定します。
 
 対応しない要素・パラメータは黙って捨てずにエラーにします。具体的にはスペクトル、テクスチャ、複雑な BSDF、ボリューム、instancing、変形、カメラ行列、XML include や変数展開には対応していません。実際の画像一致はフィルタやサンプリング、変換先のレンダラーの対応範囲にも依存します。
 

@@ -67,7 +67,7 @@ OBJ行は `obj material mesh.obj` に続けて任意の行優先3x4アフィン�
 
 シーンは `include file.rt` で分割できる。インクルードとアセットの相対パスは、その行があるファイルを基準に解決する。[使い方と対応範囲](docs/scene-includes.md)・[画像のPFM変換](docs/image-to-pfm.md)・[シーン入力診断](docs/scene-check.md)
 
-外部形式は変換して取り込める。[glTF / GLB](docs/gltf-to-rt.md)・[OBJ / MTL](docs/obj-mtl-to-rt.md)・[3MF](docs/3mf-to-rt.md)・[VTK POLYDATA](docs/vtk-to-rt.md)・[STL](docs/stl-to-rt.md)・[OFF / COFF / NOFF](docs/off-to-rt.md)・[PLY](docs/ply-to-rt.md)・[Mitsuba 3 XML](docs/mitsuba-to-rt.md)。各形式には未対応の材質や構文があるため、リンク先の対応範囲を参照。
+外部形式は変換して取り込める。[glTF / GLB](docs/gltf-to-rt.md)・[OBJ / MTL](docs/obj-mtl-to-rt.md)・[3MF](docs/3mf-to-rt.md)・[DXF 3DFACE](docs/dxf-to-rt.md)・[VTK POLYDATA](docs/vtk-to-rt.md)・[STL](docs/stl-to-rt.md)・[OFF / COFF / NOFF](docs/off-to-rt.md)・[PLY](docs/ply-to-rt.md)・[Mitsuba 3 XML](docs/mitsuba-to-rt.md)。各形式には未対応の材質や構文があるため、リンク先の対応範囲を参照。
 
 `material name materialx file.mtlx nodeName` は MaterialX のliteral `constant`、`add`、`subtract`、`multiply`、`divide`、`power`、`min`、`max`、`absval`、`sqrt`、`floor`、`ceil`、`mix`、`clamp` color/vector3ノードをunlit色として評価する。`mix` の補間係数はliteral float `[0,1]`。`standard_surface` はliteral `base_color`、`specular_roughness`、`metalness` を扱い、非金属GGXへ変換する。省略時のbase_colorは0.8、roughnessは0.2。roughnessは `alpha=clamp(roughness²,0.125,1)` に変換する。metalnessは0だけ対応。接続入力や他のstandard_surface入力は明示的にエラーにする。
 

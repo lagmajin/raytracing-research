@@ -73,6 +73,17 @@ def main():
         flags = ["--no-stats", "--compact-mesh"] if dxr else ["--single8"]
         run(renderer, scene, image, "2", "42", "3", *flags)
         assert image.read_bytes().startswith(b"PF\n24 24\n")
+        depths = folder / 'depths.xml'
+        depths.write_text(XML.replace('<integrator type="path"/>', '<integrator type="path"><integer name="max_depth" value="8"/><integer name="rr_depth" value="4"/></integrator>'), encoding='utf-8')
+        if mi is not None:
+            mi.load_file(str(depths))
+        depths_scene, depths_image = folder / 'out' / 'depths.rt', folder / 'depths.pfm'
+        run(sys.executable, TOOL, depths, depths_scene)
+        assert depths_scene.read_bytes() == scene.read_bytes()
+        run(renderer, depths_scene, depths_image, '2', '42', '3', *flags)
+        assert depths_image.read_bytes() == image.read_bytes()
+        depths.write_text(depths.read_text().replace('name="max_depth" value="8"', 'name="max_depth" value="0"'), encoding='utf-8')
+        run(sys.executable, TOOL, depths, depths_scene, '--force', ok=False)
         sampled = folder / 'sampled.xml'
         sampled.write_text(XML.replace('<sampler type="independent"/>', '<sampler type="independent"><integer name="sample_count" value="16"/></sampler>'), encoding='utf-8')
         sampled_scene = folder / 'out' / 'sampled.rt'

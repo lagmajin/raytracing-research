@@ -51,6 +51,51 @@ def main():
             run(renderer, root/(name+'.rt'), image, 3, 42, 3, *flags)
             outputs.append(image.read_bytes())
         assert outputs[0] == outputs[1]
+        # Base display colors are sRGB; object defaults and triangle overrides use separate materials.
+        colored_model = '''<model unit="meter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<resources><basematerials id="4"><base name="red" displaycolor="#FF0000"/><base name="green" displaycolor="#00FF00FF"/><base name="mid" displaycolor="#804000"/></basematerials>
+<object id="1" pid="004" pindex="0"><mesh><vertices>
+<vertex x="-1" y="-1" z="0"/><vertex x="0" y="-1" z="0"/><vertex x="-0.5" y="1" z="0"/>
+<vertex x="0" y="-1" z="0"/><vertex x="1" y="-1" z="0"/><vertex x="0.5" y="1" z="0"/>
+</vertices><triangles><triangle v1="0" v2="1" v3="2"/><triangle v1="3" v2="4" v3="5" p1="1" p2="1" p3="1"/></triangles></mesh></object>
+</resources><build><item objectid="001"/></build></model>'''
+        # A triangle pid without p1 retains the object's default property.
+        inherited = colored_model.replace('</basematerials>\n<object', '</basematerials><basematerials id="5"><base name="blue" displaycolor="#0000FF"/></basematerials>\n<object')
+        inherited = inherited.replace('p1="1" p2="1" p3="1"', 'pid="5"')
+        package(root/'inherited.3mf', inherited)
+        run(sys.executable, TOOL, root/'inherited.3mf', root/'inherited')
+        inherited_mesh = (root/'inherited/mesh_1.obj').read_text()
+        assert inherited_mesh.count('usemtl mf3_mat_4_0') == 1
+        assert 'usemtl mf3_mat_5_0' not in inherited_mesh
+        package(root/'colored.3mf', colored_model)
+        run(sys.executable, TOOL, root/'colored.3mf', root/'colored')
+        text = (root/'colored/scene.rt').read_text()
+        assert 'material mf3_mat_4_0 diffuse 1 0 0' in text
+        assert 'material mf3_mat_4_1 diffuse 0 1 0' in text
+        midpoint = next(line for line in text.splitlines() if line.startswith('material mf3_mat_4_2 ')).split()
+        assert abs(float(midpoint[3]) - 0.21586050011389926) < 1e-14
+        assert abs(float(midpoint[4]) - 0.05126945837404324) < 1e-14
+        mesh = (root/'colored/mesh_1.obj').read_text()
+        assert 'usemtl mf3_mat_4_0' in mesh and 'usemtl mf3_mat_4_1' in mesh
+        (root/'colored-manual.obj').write_text('v -1 -1 0\nv 0 -1 0\nv -.5 1 0\nv 0 -1 0\nv 1 -1 0\nv .5 1 0\nusemtl red\nf 1 2 3\nusemtl green\nf 4 5 6\n')
+        (root/'colored-import.rt').write_text(common+'include colored/scene.rt\n')
+        (root/'colored-manual.rt').write_text(common+'material red diffuse 1 0 0\nmaterial green diffuse 0 1 0\nobj red colored-manual.obj\n')
+        outputs = []
+        for name in ('colored-import', 'colored-manual'):
+            image = root/(name+'.pfm')
+            flags = ['--no-stats', '--compact-mesh'] if dxr else ['--single8']
+            run(renderer, root/(name+'.rt'), image, 3, 42, 3, *flags)
+            outputs.append(image.read_bytes())
+        assert outputs[0] == outputs[1]
+        for name, bad in (
+            ('alpha-material', colored_model.replace('#FF0000', '#FF000080', 1)),
+            ('gradient-material', colored_model.replace('p1="1" p2="1"', 'p1="1" p2="0"')),
+            ('missing-material', colored_model.replace('pid="004"', 'pid="009"')),
+            ('bad-material-index', colored_model.replace('pindex="0"', 'pindex="3"')),
+        ):
+            package(root/(name+'.3mf'), bad)
+            run(sys.executable, TOOL, root/(name+'.3mf'), root/name, ok=False)
+            assert not (root/name).exists()
         before = (root/'imported/scene.rt').read_bytes()
         run(sys.executable, TOOL, source, root/'imported', ok=False)
         assert (root/'imported/scene.rt').read_bytes() == before

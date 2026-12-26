@@ -164,6 +164,12 @@ def main():
         run(d/'camera.gltf', d/'camera-reject', ok=False)
         run(d/'camera.gltf', d/'camera-import', '--ignore-cameras')
         assert (d/'camera-import/scene.rt').read_bytes() == (d/'external/scene.rt').read_bytes()
+        multi = json.loads(json.dumps(doc))
+        multi['nodes'].append({'mesh': 0})
+        multi['scenes'].append({'nodes': [2]})
+        (d/'multi.gltf').write_text(json.dumps(multi))
+        run(d/'multi.gltf', d/'second-scene', '--scene', '1')
+        run(d/'multi.gltf', d/'bad-scene', '--scene', '2', ok=False)
         before = (d/'external/scene.rt').read_bytes()
         run(d/'external.gltf', d/'external', ok=False)
         assert (d/'external/scene.rt').read_bytes() == before
@@ -202,6 +208,17 @@ def main():
         result = subprocess.run([renderer, d/'camera-import.rt', camera_output, '3', '9023', '3', *flags], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         assert camera_output.read_bytes() == outputs[0]
+        (d/'second.rt').write_text(common+'include second-scene/scene.rt\n')
+        (d/'second-expected.obj').write_text('v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n')
+        (d/'second-expected.rt').write_text(common+'material m diffuse .25 .5 .75\nobj m second-expected.obj\n')
+        # Compare selected scene with manually authored identity-transformed geometry.
+        second_images = []
+        for name in ('second', 'second-expected'):
+            out = d/(name+'.pfm')
+            result = subprocess.run([renderer, d/(name+'.rt'), out, '3', '9023', '3', *flags], capture_output=True, text=True)
+            assert result.returncode == 0, result.stderr
+            second_images.append(out.read_bytes())
+        assert second_images[0] == second_images[1]
         # The same textured material is imported from an external image, data URI and GLB bufferView.
         image = Image.new('RGBA', (2, 2))
         image.putdata([(255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255), (255, 255, 255, 255)])

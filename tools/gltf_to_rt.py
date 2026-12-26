@@ -155,7 +155,7 @@ def image_bytes(doc, buffers, image_id, base):
     return data
 
 
-def convert(doc, buffers, out, base, prefix, ignore_cameras=False):
+def convert(doc, buffers, out, base, prefix, ignore_cameras=False, scene_index=None):
     need(ignore_cameras or not doc.get('cameras'), 'glTF cameras are unsupported; use --ignore-cameras and supply a camera in the parent .rt scene')
     materials = doc.get('materials', [])
     scene_lines = ['# Generated glTF material approximation: diffuse base color.', f'material {prefix}_default diffuse 1 1 1']
@@ -256,7 +256,7 @@ def convert(doc, buffers, out, base, prefix, ignore_cameras=False):
         mesh_triangles.append(triangle_count)
     scenes = doc.get('scenes', [])
     need(scenes, 'glTF scene is required')
-    scene = index(scenes, doc.get('scene', 0), 'scene')
+    scene = index(scenes, doc.get('scene', 0) if scene_index is None else scene_index, 'scene')
     nodes = doc.get('nodes', [])
     seen = set()
     instantiated_triangles = 0
@@ -292,6 +292,7 @@ def main():
     parser.add_argument('output_directory', type=Path, help='new directory for scene.rt and OBJ files')
     parser.add_argument('--material-prefix', default='gltf', help='unique prefix for imported material names')
     parser.add_argument('--ignore-cameras', action='store_true', help='omit glTF cameras and use the parent .rt camera')
+    parser.add_argument('--scene', type=int, help='zero-based glTF scene index (default: glTF default scene)')
     args = parser.parse_args()
     try:
         need(not args.output_directory.exists(), 'output directory already exists')
@@ -300,7 +301,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=args.output_directory.parent, prefix='.gltf-import-') as temp:
             target = Path(temp)/'result'
             target.mkdir()
-            convert(doc, buffers, target, args.input.parent, args.material_prefix, args.ignore_cameras)
+            convert(doc, buffers, target, args.input.parent, args.material_prefix, args.ignore_cameras, args.scene)
             os.rename(target, args.output_directory)
         print('Imported static geometry. Materials use diffuse base color; metallic and roughness are approximated.', file=sys.stderr)
     except (ValueError, TypeError, KeyError, OSError, UnicodeError, struct.error, RecursionError) as exc:

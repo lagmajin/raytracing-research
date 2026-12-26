@@ -6,6 +6,8 @@
 python tools/gltf_to_rt.py model.glb imported
 ```
 
+複数シーンを含むファイルは `--scene 1` のように0始まりの番号を指定できます。省略時は glTF の既定シーンを使用します。
+
 `imported/scene.rt` を、カメラ・画像サイズ・照明を定義した `.rt` から読み込みます。
 glTFにカメラが含まれる場合、親シーンのカメラを使うことを明示して `python tools/gltf_to_rt.py model.glb imported --ignore-cameras` と指定できます。glTFのカメラ設定は出力されません。
 複数のモデルを同じシーンに追加するときは、変換時にそれぞれ `--material-prefix chair` のように異なる識別子を指定してください。材質名は親シーンと共有され、重複すると読み込みエラーになります。

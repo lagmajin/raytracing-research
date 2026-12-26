@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a static geometry-only 3MF package to an .rt include and OBJ files."""
+"""Convert a static 3MF package with core base materials to an .rt include and OBJ files."""
 import argparse
 import math
 import os
@@ -82,21 +82,54 @@ def convert(model, out, prefix):
     need(all(e.tag in (tag('resources'), tag('build'), tag('metadata')) for e in model), 'unsupported model extension')
     resource_blocks, builds = model.findall(tag('resources')), model.findall(tag('build'))
     need(len(resource_blocks) == 1 and len(builds) == 1, 'model requires one resources and build element')
-    resources = {}
-    for element in resource_blocks[0]:
-        need(element.tag == tag('object'), 'material and extension resources are unsupported')
-        attrs(element, ('id', 'name', 'partnumber', 'type'))
-        need(element.get('type', 'model') == 'model', 'only model objects are supported')
-        identifier = element.get('id', '')
-        need(re.fullmatch(r'[0-9]+', identifier) and int(identifier) > 0 and identifier not in resources, 'invalid or duplicate object id')
-        resources[identifier] = element
-    need(len(resources) <= 100_000, 'too many objects')
+    resources, material_groups, resource_ids = {}, {}, set()
     scene = [f'# 3MF unit: {unit}; coordinates retain source units.', f'material {prefix}_default diffuse 0.8 0.8 0.8']
+    for element in resource_blocks[0]:
+        need(element.tag in (tag('object'), tag('basematerials')), 'unsupported material or extension resource')
+        identifier = element.get('id', '')
+        need(re.fullmatch(r'[0-9]+', identifier) and int(identifier) > 0 and int(identifier) not in resource_ids, 'invalid or duplicate resource id')
+        resource_ids.add(int(identifier))
+        identifier = str(int(identifier))
+        if element.tag == tag('object'):
+            attrs(element, ('id', 'name', 'partnumber', 'type', 'pid', 'pindex'))
+            need(element.get('type', 'model') == 'model', 'only model objects are supported')
+            resources[identifier] = element
+        else:
+            attrs(element, ('id',))
+            material_groups[identifier] = []
+            for base in element:
+                need(base.tag == tag('base') and not list(base), 'unsupported base material element')
+                attrs(base, ('name', 'displaycolor'))
+                need(base.get('name') is not None, 'base material requires a name')
+                color = base.get('displaycolor', '')
+                need(re.fullmatch(r'#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?', color) is not None, 'invalid displaycolor')
+                need(len(color) == 7 or color[7:9].lower() == 'ff', 'transparent base materials are unsupported')
+                def linear(value):
+                    c = int(value, 16)/255
+                    return c/12.92 if c <= .04045 else ((c+.055)/1.055)**2.4
+                rgb = tuple(linear(color[i:i+2]) for i in (1, 3, 5))
+                name = f'{prefix}_mat_{identifier}_{len(material_groups[identifier])}'
+                material_groups[identifier].append(name)
+                scene.append(f'material {name} diffuse '+' '.join(format(c, '.17g') for c in rgb))
+            need(material_groups[identifier], 'base materials group is empty')
+    need(len(resource_ids) <= 100_000, 'too many resources')
+    def material(pid, index):
+        need(pid is not None and re.fullmatch(r'[0-9]+', pid), 'invalid property group id')
+        pid = str(int(pid))
+        need(pid in material_groups, 'unknown or unsupported property group')
+        need(index is not None and re.fullmatch(r'[0-9]+', index), 'invalid material index')
+        offset = int(index)
+        need(offset < len(material_groups[pid]), 'material index out of range')
+        return material_groups[pid][offset]
     meshes, total, instance_triangles = {}, 0, 0
     for identifier, element in resources.items():
         need(len(element) == 1 and element[0].tag in (tag('mesh'), tag('components')), 'object requires exactly one mesh or components')
         if element[0].tag != tag('mesh'):
+            need(element.get('pid') is None and element.get('pindex') is None, 'components object cannot specify material')
             continue
+        object_pid, object_index = element.get('pid'), element.get('pindex')
+        need((object_pid is None) == (object_index is None), 'object material requires both pid and pindex')
+        object_material = material(object_pid, object_index) if object_pid is not None else f'{prefix}_default'
         mesh = element[0]
         need(len(mesh) == 2 and mesh[0].tag == tag('vertices') and mesh[1].tag == tag('triangles'), 'mesh requires vertices and triangles')
         vertices, triangles = [], []
@@ -109,26 +142,52 @@ def convert(model, out, prefix):
         need(vertices, 'mesh has no vertices')
         for t in mesh[1]:
             need(t.tag == tag('triangle'), 'unsupported triangle element')
-            attrs(t, ('v1', 'v2', 'v3'))
+            attrs(t, ('v1', 'v2', 'v3', 'pid', 'p1', 'p2', 'p3'))
             indices = tuple(int(t.attrib[k]) for k in ('v1', 'v2', 'v3'))
             need(all(0 <= i < len(vertices) for i in indices), 'triangle index out of range')
             p, q, r = (vertices[i] for i in indices)
             u, v = [q[k]-p[k] for k in range(3)], [r[k]-p[k] for k in range(3)]
             area = math.hypot(u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
             need(math.isfinite(area) and area > 1e-12, 'triangle is degenerate or too small for OBJ loader')
-            triangles.append(indices)
+            triangle_pid = t.get('pid')
+            first = t.get('p1')
+            if first is None:
+                # With no p1, the object's property is the triangle default;
+                # a triangle-level pid alone does not select a different property.
+                if triangle_pid is not None:
+                    need(object_pid is not None, 'triangle material requires an object default or p1')
+                    need(re.fullmatch(r'[0-9]+', triangle_pid) and str(int(triangle_pid)) in material_groups, 'unknown or unsupported property group')
+                face_material = object_material
+                for field in ('p2', 'p3'):
+                    if t.get(field) is not None:
+                        need(object_pid is not None and (triangle_pid is None or int(triangle_pid) == int(object_pid)), 'ambiguous triangle material without p1')
+                        need(material(object_pid, t.get(field)) == face_material, 'base material gradients are unsupported')
+            else:
+                pid = triangle_pid if triangle_pid is not None else object_pid
+                face_material = material(pid, first)
+                for field in ('p2', 'p3'):
+                    if t.get(field) is not None:
+                        need(material(pid, t.get(field)) == face_material, 'base material gradients are unsupported')
+            triangles.append((indices, face_material))
         need(triangles, 'mesh has no triangles')
         total += len(vertices) + len(triangles)
         need(total <= 2_000_000, 'total mesh size exceeds import limit')
-        for warning in dxr_precision_info((tuple(vertices[i] for i in triangle) for triangle in triangles)):
+        for warning in dxr_precision_info((tuple(vertices[i] for i in triangle) for triangle, _ in triangles)):
             print('DXR warning: '+warning, file=sys.stderr)
         name = f'mesh_{identifier}.obj'
         with (out/name).open('w', encoding='ascii', newline='\n') as stream:
             for p in vertices: stream.write('v '+' '.join(format(x, '.17g') for x in p)+'\n')
-            for t in triangles: stream.write('f '+' '.join(str(i+1) for i in t)+'\n')
+            current_material = None
+            for indices, face_material in triangles:
+                if face_material != current_material:
+                    stream.write('usemtl '+face_material+'\n')
+                    current_material = face_material
+                stream.write('f '+' '.join(str(i+1) for i in indices)+'\n')
         meshes[identifier] = (name, len(triangles))
     def walk(identifier, parent, ancestors, depth):
         nonlocal instance_triangles
+        need(identifier is not None and re.fullmatch(r'[0-9]+', identifier), 'invalid object reference')
+        identifier = str(int(identifier))
         need(depth <= 128 and identifier not in ancestors, 'component cycle or excessive depth')
         need(identifier in resources, 'unknown object reference')
         node = resources[identifier][0]

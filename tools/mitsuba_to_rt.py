@@ -167,8 +167,22 @@ def convert(source, output):
     integrator = one(root, "integrator")
     if integrator is not None:
         attrs(integrator, ("type",), ("type",))
-        if integrator.get("type") != "path" or len(integrator):
-            fail("only unparameterized path integrator is supported")
+        if integrator.get("type") != "path":
+            fail("only path integrator is supported")
+        seen_parameters = set()
+        for parameter in integrator:
+            attrs(parameter, ("name", "value"), ("name", "value"))
+            name = parameter.get("name")
+            if parameter.tag != "integer" or name not in ("max_depth", "rr_depth") or name in seen_parameters:
+                fail("unsupported or duplicate path integrator parameter")
+            seen_parameters.add(name)
+            try:
+                value = int(parameter.get("value"))
+            except ValueError:
+                fail("invalid path integrator depth")
+            if not ((name == "max_depth" and (value == -1 or 1 <= value <= 2147483647)) or
+                    (name == "rr_depth" and 0 <= value <= 2147483647)):
+                fail("path integrator depth out of range")
     sensor = one(root, "sensor", required=True)
     attrs(sensor, ("type",), ("type",))
     if sensor.get("type") != "perspective":
