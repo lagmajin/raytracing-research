@@ -48,9 +48,21 @@ def scalar(value,label,nonnegative=False):
     return float(value)
 
 
+def sparse_indices(values,count,label):
+    """Resolve JSON object keys as canonical decimal light indices."""
+    if not isinstance(values,dict): raise ValueError(f'{label} must map light indices to values')
+    for key,value in values.items():
+        if not isinstance(key,str) or not key.isascii() or not key.isdecimal() or (len(key)>1 and key[0]=='0'):
+            raise ValueError(f'{label} index must be a canonical nonnegative decimal string')
+        try: index=int(key)
+        except ValueError: raise ValueError(f'{label} index is too large') from None
+        if index>=count: raise ValueError(f'{label} index {key} is out of range')
+        yield index,value
+
+
 def parse_components(obj,defaults,objects):
     if not isinstance(obj,dict): raise ValueError('mix state must be an object')
-    unknown=set(obj)-{'time','lights','objects','remainder','light_intensity','object_intensity','light_tint','object_tint','exposure_ev','solo_objects','solo_lights','mute_objects','mute_lights'}
+    unknown=set(obj)-{'time','lights','objects','light_overrides','remainder','light_intensity','light_intensity_overrides','object_intensity','light_tint','object_tint','exposure_ev','solo_objects','solo_lights','mute_objects','mute_lights'}
     if unknown: raise ValueError(f'unknown state fields: {sorted(unknown)}')
     if 'lights' in obj:
         values=obj['lights']
@@ -65,12 +77,16 @@ def parse_components(obj,defaults,objects):
             value=rgb(color,f'object {name} RGB')
             for i,object_name in enumerate(objects):
                 if object_name==name: lights[i]=value
+    for index,value in sparse_indices(obj.get('light_overrides',{}),len(defaults),'light_overrides'):
+        lights[index]=rgb(value,f'light {index} override RGB')
     rest=rgb(obj.get('remainder',[1,1,1]),'remainder')
     intensity=np.ones(len(defaults),dtype=np.float64)
     if 'light_intensity' in obj:
         values=obj['light_intensity']
         if not isinstance(values,list) or len(values)!=len(defaults): raise ValueError('light_intensity must contain one number per layer')
         intensity=np.asarray([scalar(v,f'light {i} intensity',True) for i,v in enumerate(values)])
+    for index,value in sparse_indices(obj.get('light_intensity_overrides',{}),len(defaults),'light_intensity_overrides'):
+        intensity[index]=scalar(value,f'light {index} intensity override',True)
     group_intensity=np.ones(len(defaults),dtype=np.float64)
     if 'object_intensity' in obj:
         groups=obj['object_intensity']

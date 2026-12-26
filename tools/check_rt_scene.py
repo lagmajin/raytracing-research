@@ -307,11 +307,60 @@ def check_scene(scene_path):
         else:
             add("error", "unknown_command", file_path, line, f"unknown scene command {op!r}", op)
 
-    for name,(file_path,line,members) in object_sets.items():
+    # Match the renderer's bounded recursive expansion and @-name ambiguity.
+    resolved_sets = {}
+    set_states = {}
+    set_heights = {}
+    membership_count = 0
+    def resolve_set(name, depth):
+        nonlocal membership_count
+        file_path,line,members = object_sets[name]
+        if depth > 64:
+            add("error", "object_set_depth", file_path, line, "object-set nesting exceeds 64 levels", name)
+            return set()
+        if set_states.get(name) == 1:
+            add("error", "object_set_cycle", file_path, line, f"object-set cycle at {name!r}", name)
+            return set()
+        if set_states.get(name) == 2:
+            if depth - 1 + set_heights[name] > 64:
+                add("error", "object_set_depth", file_path, line, "object-set nesting exceeds 64 levels", name)
+            return resolved_sets[name]
+        set_states[name] = 1
+        result = set()
+        height = 1
         for member in members:
-            if member not in object_names:
+            direct = member in object_names
+            nested = member.startswith('@') and member[1:] in object_sets
+            if direct and nested:
+                add("error", "ambiguous_object_set_member", file_path, line,
+                    f"ambiguous object and object-set {member!r}", member)
+                continue
+            if direct:
+                additions = (member,)
+            elif nested:
+                additions = resolve_set(member[1:], depth + 1)
+                height = max(height, 1 + set_heights.get(member[1:], 0))
+            else:
                 add("error", "unresolved_object_set_member", file_path, line,
-                    f"unknown object {member!r} in object-set {name!r}", member)
+                    f"unknown object or nested object-set {member!r} in {name!r}", member)
+                continue
+            for item in additions:
+                if item not in result:
+                    result.add(item)
+                    membership_count += 1
+                    if membership_count > 4 * 1024 * 1024:
+                        add("error", "object_set_size", file_path, line,
+                            "object-set expansion exceeds membership limit", name)
+                        raise ValueError("object-set expansion exceeds membership limit")
+        set_states[name] = 2
+        set_heights[name] = height
+        resolved_sets[name] = result
+        return result
+    try:
+        for name in object_sets:
+            resolve_set(name, 1)
+    except ValueError:
+        pass  # The diagnostic above already explains the bounded failure.
     for file_path,line,light,target in pending_links:
         direct_light = light in light_objects
         light_group = light.startswith('@') and light[1:] in object_sets
@@ -319,7 +368,7 @@ def check_scene(scene_path):
             add("error", "ambiguous_link_light", file_path, line,
                 f"ambiguous light object and object-set {light!r}", light)
         elif light_group:
-            for member in object_sets[light[1:]][2]:
+            for member in resolved_sets.get(light[1:], ()):
                 if member not in light_objects:
                     add("error", "non_light_object_set_member", file_path, line,
                         f"object-set member {member!r} is not a named light", member)

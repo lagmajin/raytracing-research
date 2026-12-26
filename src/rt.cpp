@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
+#include <functional>
 #include <cstring>
 #include <cctype>
 #include <initializer_list>
@@ -778,9 +779,44 @@ void Scene::load(const std::string& path) {
     std::unordered_set<std::string> sceneObjects;
     if(!linkRules.empty() || !objectSets.empty())
         sceneObjects.insert(primitiveObjects.begin(),primitiveObjects.end());
-    for(const auto& set:objectSets) for(const auto& member:set.second)
-        if(sceneObjects.find(member)==sceneObjects.end())
-            throw std::runtime_error("unknown object in object-set "+set.first+": "+member);
+    // Resolve nested sets once, before assigning light groups.  Bound both
+    // depth and total cached memberships to avoid a pathological input DAG.
+    constexpr size_t maxSetDepth=64,maxSetMemberships=4u*1024u*1024u;
+    size_t setMemberships=0;
+    std::unordered_map<std::string,unsigned> setState;
+    std::unordered_map<std::string,size_t> setHeights;
+    std::unordered_map<std::string,std::unordered_set<std::string>> resolvedSets;
+    std::function<void(const std::string&,size_t)> resolveSet;
+    resolveSet=[&](const std::string& name,size_t depth) {
+        if(depth>maxSetDepth) throw std::runtime_error("object-set nesting exceeds 64 levels");
+        if(setState[name]==1) throw std::runtime_error("object-set cycle: "+name);
+        if(setState[name]==2) {
+            if(depth-1+setHeights.at(name)>maxSetDepth) throw std::runtime_error("object-set nesting exceeds 64 levels");
+            return;
+        }
+        setState[name]=1;
+        auto& output=resolvedSets[name];
+        size_t height=1;
+        for(const auto& member:objectSets.at(name)) {
+            const bool direct=sceneObjects.count(member)!=0;
+            const auto nested=member.empty() || member[0]!='@' ? objectSets.end() : objectSets.find(member.substr(1));
+            if(direct && nested!=objectSets.end()) throw std::runtime_error("ambiguous object-set member: "+member);
+            if(direct) {
+                if(output.insert(member).second && ++setMemberships>maxSetMemberships)
+                    throw std::runtime_error("object-set expansion exceeds membership limit");
+            } else if(nested!=objectSets.end()) {
+                resolveSet(nested->first,depth+1);
+                height=std::max(height,size_t(1)+setHeights.at(nested->first));
+                for(const auto& item:resolvedSets.at(nested->first))
+                    if(output.insert(item).second && ++setMemberships>maxSetMemberships)
+                        throw std::runtime_error("object-set expansion exceeds membership limit");
+            } else throw std::runtime_error("unknown object or nested object-set in object-set "+name+": "+member);
+        }
+        setHeights[name]=height;
+        setState[name]=2;
+    };
+    for(const auto& entry:objectSets) resolveSet(entry.first,1);
+    objectSets=std::move(resolvedSets);
     if(!linkRules.empty()) {
         if(medium.enabled) throw std::runtime_error("light/shadow linking currently requires surface-only scenes");
         std::unordered_map<std::string,unsigned> lightGroups;

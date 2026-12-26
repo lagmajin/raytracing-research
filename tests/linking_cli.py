@@ -233,10 +233,38 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
                        'light-link green_key exclude receiver\n')
         expanded_red,_=render(exe,d,'explicit-both-sets',two_lights+expanded_sets,args.dxr)
         assert near(set_red_only,expanded_red),(set_red_only,expanded_red)
+        # Forward-referenced nested sets are shared by lights, receivers and
+        # blockers. Overlapping branches must be deduplicated.
+        nested_sets=('light-link @all_lamps include @all_receivers\n'
+                     'shadow-link @all_lamps exclude @all_blockers\n'
+                     'light-link green_key exclude receiver\n'
+                     'object-set all_lamps @left_lamp @right_lamp\n'
+                     'object-set left_lamp @red_leaf\n'
+                     'object-set right_lamp green_key\n'
+                     'object-set red_leaf red_key\n'
+                     'object-set all_receivers @receiver_leaf receiver\n'
+                     'object-set receiver_leaf receiver\n'
+                     'object-set all_blockers @blocker_leaf\n'
+                     'object-set blocker_leaf blocker\n')
+        nested_red,_=render(exe,d,'nested-light-and-object-sets',two_lights+nested_sets,args.dxr)
+        assert near(nested_red,expanded_red),(nested_red,expanded_red)
+        (d/'nested-sets.rt').write_text('object-set right_lamp green_key\nobject-set red_leaf red_key\n',encoding='utf-8')
+        nested_include=nested_sets.replace('object-set right_lamp green_key\nobject-set red_leaf red_key\n','include nested-sets.rt\n')
+        nested_across_include,_=render(exe,d,'nested-sets-include',two_lights+nested_include,args.dxr)
+        assert near(nested_across_include,expanded_red),(nested_across_include,expanded_red)
+        def chain(depth):
+            return ''.join(f'object-set level{i} '+(f'@level{i+1}' if i+1<depth else 'receiver')+'\n' for i in range(depth))
+        depth64,_=render(exe,d,'nested-depth-64',make_scene(rule=chain(64)+'light-link key include @level0\n'),args.dxr)
+        assert near(depth64,include),(depth64,include)
+        render(exe,d,'nested-depth-65',make_scene(rule=chain(65)+'light-link key include @level0\n'),args.dxr,expect_ok=False,spp=1)
         for case,rule in (
             ('unknown-light-set','light-link @missing include receiver\n'),
             ('non-light-set-member','object-set lamps red_key receiver\nlight-link @lamps include receiver\n'),
             ('ambiguous-light-set','object @lamps\nquad red 4 0 2 .4 0 0 0 -.4 0\nobject-set lamps red_key green_key\nlight-link @lamps include receiver\n'),
+            ('cycle-set','object-set first @second\nobject-set second @first\nlight-link red_key include @first\n'),
+            ('missing-nested','object-set first @missing\nlight-link red_key include @first\n'),
+            ('ambiguous-nested','object @leaf\nsphere matte 30 0 0 1\nobject-set leaf receiver\nobject-set first @leaf\nlight-link red_key include @first\n'),
+            ('nested-non-light','object-set first @leaf\nobject-set leaf receiver\nlight-link @first include receiver\n'),
         ):
             render(exe,d,case,two_lights+rule,args.dxr,expect_ok=False,spp=1)
 
@@ -389,6 +417,13 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
             set_green=read_pixel(set_grouped_dir/'light_0001.pfm')
             assert near(set_red,grouped_red,rtol=.015,atol=1e-7),(set_red,grouped_red)
             assert max(abs(x) for x in set_green)<1e-7,set_green
+            nested_grouped_source=d/'grouped-nested-sets.rt'
+            nested_grouped_source.write_text(two_lights+nested_sets,encoding='utf-8')
+            nested_grouped_dir=d/'mix-grouped-nested-sets'
+            p=subprocess.run([str(mix_renderer),str(nested_grouped_source),str(nested_grouped_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('nested sets Light Mix render failed: '+p.stderr)
+            assert near(read_pixel(nested_grouped_dir/'light_0000.pfm'),grouped_red,rtol=.015,atol=1e-7)
+            assert max(abs(x) for x in read_pixel(nested_grouped_dir/'light_0001.pfm'))<1e-7
 
             # Constant RGB texture exercises checker.link.mix and checks
             # independent RGB modulation of the white-light layer.

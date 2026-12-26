@@ -712,7 +712,7 @@ int main(int argc,char** argv) {
         const bool mixTooLarge=lightMix && (mixPixels==0 || mixLayers>UINT32_MAX/mixPixels ||
             mixPixels*(mixLayers*32+(mixLayers+3)*sizeof(Vec))>1024ull*1024*1024);
         const bool linkedAlpha=alphaCutout && !scene.opacityPixels.empty();
-        if(lightMix && (scene.medium.enabled || spectral || !scene.photometryData.empty() ||
+        if(lightMix && (scene.medium.enabled || spectral ||
            mixTooLarge || std::filesystem::exists(argv[2]) ||
            checkerMode || (alphaCutout && !linkedAlpha) || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
            wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||

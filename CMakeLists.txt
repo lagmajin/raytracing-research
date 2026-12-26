@@ -584,6 +584,8 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_compose.py")
     add_test(NAME light_mix_render COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_render.py" "$<TARGET_FILE:rt_light_mix>" "$<TARGET_FILE:rt_render>")
+    add_test(NAME light_mix_photometry_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_photometry.py" "$<TARGET_FILE:rt_light_mix>" "$<TARGET_FILE:rt_render>")
     add_test(NAME light_mix_many_cpu COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_many.py" "$<TARGET_FILE:rt_light_mix>" --direct-renderer "$<TARGET_FILE:rt_render>")
     add_test(NAME linking_cpu COMMAND "${Python3_EXECUTABLE}"
@@ -727,6 +729,9 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/linking_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr
         --light-mix "$<TARGET_FILE:rt_dxr>" --compose "${CMAKE_CURRENT_SOURCE_DIR}/tools/light_mix_compose.py")
       set_tests_properties(linking_dxr PROPERTIES RESOURCE_LOCK dxr)
+      add_test(NAME light_mix_photometry_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_photometry.py" "$<TARGET_FILE:rt_dxr>" "$<TARGET_FILE:rt_dxr>" --dxr)
+      set_tests_properties(light_mix_photometry_dxr PROPERTIES RESOURCE_LOCK dxr)
       add_test(NAME light_mix_many_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_many.py" "$<TARGET_FILE:rt_dxr>" --dxr)
       set_tests_properties(light_mix_many_dxr PROPERTIES RESOURCE_LOCK dxr)

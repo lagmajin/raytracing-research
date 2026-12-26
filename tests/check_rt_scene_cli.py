@@ -107,6 +107,29 @@ def main():
         set_scene.write_text(two_sided,encoding='utf-8')
         two_sided_result=run(set_scene,'--json')
         assert two_sided_result.returncode==0,two_sided_result.stdout+two_sided_result.stderr
+        nested = (two_sided+'light-link @all_lamps include @all_receivers\n'
+                  'object-set all_lamps @lamps\n'
+                  'object-set all_receivers @child receiver\n'
+                  'object-set child receiver other\n')
+        set_scene.write_text(nested,encoding='utf-8')
+        nested_result=run(set_scene,'--json')
+        assert nested_result.returncode==0,nested_result.stdout+nested_result.stderr
+        def chain(depth):
+            return ''.join(f'object-set level{i} '+(f'@level{i+1}' if i+1<depth else 'receiver')+'\n' for i in range(depth))
+        set_scene.write_text(set_valid+chain(64)+'light-link key include @level0\n',encoding='utf-8')
+        depth_result=run(set_scene,'--json')
+        assert depth_result.returncode==0,depth_result.stdout+depth_result.stderr
+        for suffix,code in (
+            (chain(65)+'light-link key include @level0\n','object_set_depth'),
+            ('object-set first @second\nobject-set second @first\n','object_set_cycle'),
+            ('object-set first @missing\n','unresolved_object_set_member'),
+            ('object @leaf\nsphere base 3 0 0 1\nobject-set leaf receiver\nobject-set first @leaf\n','ambiguous_object_set_member'),
+            ('object-set leaf receiver\nobject-set lamps2 @leaf\nlight-link @lamps2 include receiver\n','non_light_object_set_member'),
+        ):
+            set_scene.write_text(set_valid+suffix,encoding='utf-8')
+            invalid=run(set_scene,'--json')
+            assert invalid.returncode==1,(suffix,invalid.stdout,invalid.stderr)
+            assert any(item['code']==code for item in json.loads(invalid.stdout)['diagnostics']),invalid.stdout
         for suffix,code in (
             ('light-link @missing include receiver\n','unresolved_light_object'),
             ('object-set mixed key receiver\nlight-link @mixed include receiver\n','non_light_object_set_member'),

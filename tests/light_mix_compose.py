@@ -76,6 +76,20 @@ def main():
                                                    {'time':2,'solo_lights':[1]}]}),encoding='utf-8')
         faded=d/'solo_fade.pfm'; call(layers,faded,'--config',str(config),'--time','1')
         np.testing.assert_allclose(read_pfm(faded)[0,0],[1.75,1.625,.75],rtol=0,atol=0)
+        # Sparse per-face values win over arrays/group colors; group intensity
+        # remains an independent multiplier, for CPU and DXR manifests alike.
+        sparse={'lights':[[9,9,9],[9,9,9]],'objects':{'lamp':[2,2,2]},
+                'light_overrides':{'0':[4,0,1]},'light_intensity':[2,2],
+                'light_intensity_overrides':{'1':.5},'object_intensity':{'lamp':2}}
+        config.write_text(json.dumps(sparse),encoding='utf-8')
+        sparse_out=d/'sparse.pfm'; call(layers,sparse_out,'--config',str(config))
+        np.testing.assert_allclose(read_pfm(sparse_out)[0,0],[17.25,1,13],rtol=0,atol=0)
+        sparse_stream=d/'sparse-stream.pfm'; call(layers,sparse_stream,'--config',str(config),'--stream')
+        np.testing.assert_array_equal(read_pfm(sparse_out),read_pfm(sparse_stream))
+        config.write_text(json.dumps({'keyframes':[{'time':0,'light_overrides':{'0':[0,0,0]}},
+                                                   {'time':2,'light_overrides':{'0':[2,4,6]}}]}),encoding='utf-8')
+        sparse_mid=d/'sparse-mid.pfm'; call(layers,sparse_mid,'--config',str(config),'--time','1')
+        np.testing.assert_allclose(read_pfm(sparse_mid)[0,0],[2.25,4.75,9.75],rtol=0,atol=0)
         config.write_text(json.dumps({'light_intensity':[0,1]}),encoding='utf-8')
         with mock.patch.object(composer,'read_pfm',wraps=read_pfm) as reads:
             with mock.patch.object(sys,'argv',['light_mix_compose.py',str(layers),str(d/'zero.pfm'),
@@ -99,7 +113,10 @@ def main():
                     {'light_tint':[[1,1,1]]}, {'light_tint':[[1,1,1],[-1,1,1]]},
                     {'object_tint':{'missing':[1,1,1]}}, {'object_tint':{'lamp':[1,float('inf'),1]}},
                     {'solo_objects':['missing']}, {'mute_objects':['']}, {'solo_lights':[True]},
-                    {'mute_lights':[2]}, {'solo_lights':'0'}):
+                    {'mute_lights':[2]}, {'solo_lights':'0'}, {'light_overrides':[]},
+                    {'light_overrides':{'01':[1,1,1]}}, {'light_overrides':{'-1':[1,1,1]}},
+                    {'light_overrides':{'2':[1,1,1]}}, {'light_overrides':{'0':[1,1,-1]}},
+                    {'light_intensity_overrides':{'1':-1}}, {'light_intensity_overrides':{'0':True}}):
             config.write_text(json.dumps(bad),encoding='utf-8')
             call(layers,d/'invalid.pfm','--config',str(config),ok=False)
             assert not (d/'invalid.pfm').exists()
