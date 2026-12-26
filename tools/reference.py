@@ -33,7 +33,7 @@ def read_scene(path):
     return scene
 
 
-def mitsuba_scene(scene, mi, max_depth, batch_triangles=False):
+def mitsuba_scene(scene, mi, max_depth, batch_triangles=False, *, spectra=None, responses=None):
     width, height = scene["size"]
     eye, target, up, fov = scene["camera"]
     rgb = lambda c: {"type": "rgb", "value": c}
@@ -50,6 +50,9 @@ def mitsuba_scene(scene, mi, max_depth, batch_triangles=False):
                      "rfilter": {"type": "box"}},
         },
     }
+    if responses is not None:
+        d["sensor"]["film"] = {"type": "specfilm", "width": width, "height": height,
+                               "rfilter": {"type": "box"}, **responses}
     groups = {}
     if batch_triangles:
         for shape, name, values in scene["shapes"]:
@@ -74,28 +77,29 @@ def mitsuba_scene(scene, mi, max_depth, batch_triangles=False):
             obj = {"type": "rectangle", "to_world": mi.ScalarTransform4f(matrix)}
         if kind.startswith("ggx"):
             kind=kind.split(":")[0]
+        value = spectra[name] if spectra is not None else rgb(color)
         if kind == "diffuse":
-            bsdf = {"type": "diffuse", "reflectance": rgb(color)}
+            bsdf = {"type": "diffuse", "reflectance": value}
             if shape != "sphere":
                 bsdf = {"type": "twosided", "material": bsdf}
         elif kind in ("ggx1", "ggx"):
             bsdf = {"type": "roughconductor", "material": "none", "distribution": "ggx",
-                    "alpha": 1. if kind=="ggx1" else ior, "specular_reflectance": rgb(color)}
+                    "alpha": 1. if kind=="ggx1" else ior, "specular_reflectance": value}
             if shape != "sphere":
                 bsdf = {"type": "twosided", "material": bsdf}
         elif kind == "mirror":
             # eta=0 gives unit Fresnel reflectance for this ideal mirror model.
             bsdf = {"type": "conductor", "eta": 0.0, "k": 1.0,
-                    "specular_reflectance": rgb(color)}
+                    "specular_reflectance": value}
             if shape != "sphere":
                 bsdf = {"type": "twosided", "material": bsdf}
         elif kind == "glass":
             bsdf = {"type": "dielectric", "int_ior": ior, "ext_ior": 1.0,
-                    "specular_reflectance": rgb(color),
-                    "specular_transmittance": rgb(color)}
+                    "specular_reflectance": value,
+                    "specular_transmittance": value}
         elif kind == "light":
             bsdf = {"type": "diffuse", "reflectance": 0.0}
-            obj["emitter"] = {"type": "area", "radiance": rgb(color)}
+            obj["emitter"] = {"type": "area", "radiance": value}
         else:
             raise ValueError(kind)
         if shape == "triangle":

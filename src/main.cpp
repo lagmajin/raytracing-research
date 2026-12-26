@@ -7,6 +7,7 @@
 #include "camera2d.h"
 #include "emitter_cv.hpp"
 #include "sample_budget.hpp"
+#include "spectral_cli.hpp"
 #include <chrono>
 #include <cstring>
 #include <cstdint>
@@ -34,7 +35,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-pack C] [--mask-children] [--single8] [--interval8] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]\n";
         return 2;
     }
@@ -42,8 +43,11 @@ int main(int argc,char** argv) {
         int workers=1,edgePilot=0,tile=0;
         bool sobolProfile=false;
         int sahBins=16; bool skipCustom=false;
+        BvhBuildOptions bvhBuild;
+        bool maskChildren=false,binaryNear=false,interval8=false,single8=false,explicitLeaf=false;
         int gridFactor=1; bool gridFit=false;
         std::string budgetPath,emissionPath;
+        SpectralInput spectrum;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
         Options opt; opt.maxDepth=std::stoi(argv[5]);
         QualityPolicy qualityPolicy=QualityPolicy::Custom;
@@ -62,6 +66,7 @@ int main(int argc,char** argv) {
 #endif
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
+            if(spectrum.consume(a,i,argc,argv)) continue;
             if(a=="--antithetic-camera") paired=true;
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
@@ -102,6 +107,33 @@ int main(int argc,char** argv) {
             else if(a=="--grid-auto") autoGrid=true;
             else if(a=="--brute") opt.brute=true;
             else if(a=="--fold") fold=true;
+            else if(a=="--leaf-size" && i+1<argc) {
+                explicitLeaf=true;
+                bvhBuild.leafSize=std::stoi(argv[++i]);
+                if(bvhBuild.leafSize<1 || bvhBuild.leafSize>8)
+                    throw std::runtime_error("--leaf-size must be between 1 and 8");
+            }
+            else if(a=="--sah-sweep" && i+1<argc) {
+                sah=true; bvhBuild.sweepLimit=std::stoi(argv[++i]);
+                if(bvhBuild.sweepLimit<2) throw std::runtime_error("--sah-sweep needs a limit of at least 2");
+            }
+            else if(a=="--sah-stop" && i+1<argc) {
+                sah=true; bvhBuild.traversalCost=std::stod(argv[++i]);
+                if(!(bvhBuild.traversalCost>0 && std::isfinite(bvhBuild.traversalCost)))
+                    throw std::runtime_error("--sah-stop needs a finite positive cost");
+            }
+            else if(a=="--cache-build") bvhBuild.cacheGeometry=true;
+            else if(a=="--sah-longest") { sah=true; bvhBuild.longestAxis=true; }
+            else if(a=="--sah-pack" && i+1<argc) {
+                bvhBuild.packCost=std::stod(argv[++i]);
+                if(!(bvhBuild.packCost>=0 && std::isfinite(bvhBuild.packCost)))
+                    throw std::runtime_error("--sah-pack needs a finite nonnegative second block cost");
+            }
+            else if(a=="--mask-children") maskChildren=true;
+            else if(a=="--interval8") interval8=true;
+            else if(a=="--single8") single8=true;
+            else if(a=="--binary-near") binaryNear=true;
+            else if(a=="--defer-hit") opt.hitAttributes=HitAttributes::Path;
             else if(a=="--sah") sah=true;
             else if(a=="--sah-bins" && i+1<argc) {
                 sah=true; sahBins=std::stoi(argv[++i]);
@@ -214,6 +246,18 @@ int main(int argc,char** argv) {
                 if(!std::isfinite(opt.shadowRoulette) || opt.shadowRoulette<0) throw std::runtime_error("invalid roulette threshold");
             } else throw std::runtime_error("unknown option: "+a);
         }
+        // Convenience preset, also reproducible as separate build/visit
+        // options without the specialized one-leaf traversal.
+        if(single8) {
+            if((explicitLeaf && bvhBuild.leafSize!=1) || sphereMode || tileBvh ||
+               tileRounds || rounds || opt.brute || opt.quantized || wide || binaryNear)
+                throw std::runtime_error("--single8 requires singleton compact leaves with ordinary rendering");
+            bvhBuild.leafSize=1;
+            if(bvhBuild.packCost<0) bvhBuild.packCost=0;
+            bvhBuild.cacheGeometry=true;
+            avx=eight=compact=sah=adaptive=reciprocal=maskChildren=cacheFaces=true;
+            opt.hitAttributes=HitAttributes::Path;
+        }
         applyQualityPolicy(opt,qualityPolicy);
         if(int(opt.directBound>0)+int(opt.directBudget>0)+int(opt.shadowRoulette>0)>1)
             throw std::runtime_error("choose bound, budget, or shadow roulette");
@@ -223,6 +267,27 @@ int main(int argc,char** argv) {
         Scene scene; scene.load(argv[1]);
         if(!scene.photometryData.empty() && emitterCV)
             throw std::runtime_error("photometric profiles currently require direct area-light sampling without emitter CV");
+        const bool spectralPair=!spectrum.second.empty();
+        spectrum.validate(opt.maxDepth,opt.terminalNee,opt.prefixDepth);
+        if(spectrum.count && !camera) camera=1; // reseed at each sample to match a separate render
+        if(spectrum.count && paired) throw std::runtime_error("depth snapshots need per-sample camera seeds");
+        if(spectralPair || spectrum.count) {
+            if(!emissionPath.empty() || opt.rrDepth || opt.directBound || opt.directBudget ||
+               opt.shadowRoulette || edgePilot || rounds || tileRounds || !budgetPath.empty())
+                throw std::runtime_error("multiple spectral outputs require fixed sampling without AOVs or roulette");
+#ifdef RT_WITH_EMBREE
+            if(primaryPacket || shadowPacket)
+                throw std::runtime_error("multiple spectral outputs require scalar rays");
+#endif
+#ifdef RT_REPLAY
+            throw std::runtime_error("multiple spectral outputs unavailable for replay");
+#endif
+        }
+        if(!spectrum.first.empty()) {
+            if(emitterCV || guardCV || !grid.empty())
+                throw std::runtime_error("spectral transport does not support emitter control variates or media");
+            scene.prepareSpectral(spectrum.first,opt.maxDepth,spectrum.second);
+        }
         if(!emissionPath.empty() && (scene.medium.enabled || edgePilot || emitterCV || rounds))
             throw std::runtime_error("emission AOV requires surfaces without pilot, control variates, or capture rounds");
 #ifdef RT_WITH_EMBREE
@@ -237,8 +302,18 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Choose one ordering with BVH8; packing requires BVH8 without wide4 or quantization");
         scene.fold=fold;
         if(sphereMode && !avx) throw std::runtime_error("--sphere4 requires --avx2");
-        if(reciprocal && !(avx && compact)) throw std::runtime_error("--reciprocal requires --avx2 --compact8");
+        if(binaryNear && (eight || wide || opt.brute)) throw std::runtime_error("--binary-near requires binary BVH traversal");
+        if(reciprocal && !(avx && compact) && !binaryNear) throw std::runtime_error("--reciprocal requires --avx2 --compact8 or --binary-near");
         if(tileBvh && !compact) throw std::runtime_error("--tile-bvh4 requires --compact8");
+        if(maskChildren && !eight) throw std::runtime_error("--mask-children requires --bvh8 or --avx2");
+        if(bvhBuild.packCost>=0 && !eight) throw std::runtime_error("--sah-pack requires --bvh8 or --avx2");
+        if(interval8 && (!avx || !compact || tileBvh || tileRounds || opt.brute || rounds))
+            throw std::runtime_error("--interval8 requires --avx2 --compact8 without tiled, brute or resident-bvh mode");
+        scene.single8=single8;
+        scene.interval8=interval8;
+        scene.maskChildren=maskChildren;
+        scene.binaryNear=binaryNear;
+        scene.bvhBuild=bvhBuild;
         scene.tileBvh=tileBvh;
         scene.reciprocal=reciprocal;
         scene.cacheFaces=cacheFaces;
@@ -376,7 +451,7 @@ int main(int argc,char** argv) {
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
 #ifdef RT_REPLAY
-        if(sphereMode || cacheFaces) throw std::runtime_error("shape replay requires scalar leaves");
+        if(sphereMode) throw std::runtime_error("shape replay requires scalar leaves");
 #endif
         std::ostringstream timings,tileTimings;
         struct alignas(64) Result { Stats counters; double bound=0; };
@@ -387,6 +462,9 @@ int main(int argc,char** argv) {
         const int tileColumns=(scene.width+tileWidth-1)/tileWidth;
         const int tileRows=(scene.height+tileHeight-1)/tileHeight;
         const int tileCount=tileColumns*tileRows;
+        std::vector<Vec> secondPixels(spectralPair ? pixels.size() : 0);
+        std::vector<std::vector<Vec>> depthPixels(spectrum.count);
+        for(auto& image:depthPixels) image.resize(pixels.size());
         std::vector<Vec> emissionPixels(emissionPath.empty() ? 0 : pixels.size());
         std::vector<Vec> preview(edgePilot ? pixels.size() : 0);
         std::vector<unsigned char> varied(edgePilot==21 ? pixels.size() : 0);
@@ -409,6 +487,9 @@ int main(int argc,char** argv) {
         auto poolStart=clock::now();
         auto renderRows=[&](int worker,Options opt) {
             Stats stats;
+            std::vector<Vec> snapshots(spectrum.count ? opt.maxDepth+1 : 0);
+            if(spectrum.tails) opt.depthEnergy=snapshots.data();
+            else if(spectrum.count) opt.depthSnapshots=snapshots.data();
             double maxPixelBound=0;
             PathSobolCache sobolCache;
             sobolCache.profile=sobolProfile;
@@ -453,7 +534,9 @@ int main(int argc,char** argv) {
                     shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
                 auto cv=controls.at(index);
                 int covered=0;
-                Vec sum{},emissionSum{}; double boundBefore=stats.omittedBound;
+                if(spectrum.tails) std::fill(snapshots.begin(),snapshots.end(),Vec{});
+                std::array<Vec,4> depthSums{};
+                Vec sum{},emissionSum{},secondSum{}; double boundBefore=stats.omittedBound;
                 double second=0;
                 const int pixelSpp=pilot ? (edgePilot==21 ? 4 : 1) : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
@@ -506,9 +589,14 @@ int main(int argc,char** argv) {
                         continue;
                     }
 #endif
-                    Vec sampleEmission{};
+                    Vec sampleEmission{},sampleSecond{};
                     Vec sample=trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr,
-                                      emissionPath.empty() ? nullptr : &sampleEmission);
+                                      emissionPath.empty() ? nullptr : &sampleEmission,
+                                      spectralPair ? &sampleSecond : nullptr);
+                    if(spectralPair) secondSum=secondSum+sampleSecond;
+                    if(opt.depthSnapshots)
+                        for(unsigned j=0;j<spectrum.count;++j)
+                            depthSums[j]=depthSums[j]+snapshots[spectrum.depths[j]];
                     if(!emissionPath.empty()) emissionSum=emissionSum+sampleEmission;
                     if(pilot && edgePilot==21) second+=dot(sample,sample);
                     sum=sum+sample;
@@ -527,6 +615,17 @@ int main(int argc,char** argv) {
                     continue;
                 }
                 pixels[index]=sum/double(pixelSpp);
+                if(spectralPair) secondPixels[index]=secondSum/double(pixelSpp);
+                if(spectrum.tails) {
+                    Vec suffix{};
+                    int depth=opt.maxDepth;
+                    for(unsigned j=spectrum.count;j>0;--j) {
+                        while(depth>spectrum.depths[j-1]) suffix=suffix+snapshots[depth--];
+                        depthSums[j-1]=suffix;
+                    }
+                }
+                for(unsigned j=0;j<spectrum.count;++j)
+                    depthPixels[j][index]=depthSums[j]/double(pixelSpp);
                 if(!emissionPath.empty()) emissionPixels[index]=emissionSum/double(pixelSpp);
                 if(cv) pixels[index]=pixels[index]+cv->color*(cv->area-double(covered)/pixelSpp);
                 maxPixelBound=std::max(maxPixelBound,(stats.omittedBound-boundBefore)/pixelSpp);
@@ -658,6 +757,9 @@ int main(int argc,char** argv) {
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
         writePfm(argv[2],scene.width,scene.height,pixels);
+        if(spectralPair) writePfm(std::string(argv[2])+".second.pfm",scene.width,scene.height,secondPixels);
+        for(unsigned j=0;j<spectrum.count;++j)
+            writePfm(spectrum.outputPath(argv[2],j),scene.width,scene.height,depthPixels[j]);
         if(!emissionPath.empty()) writeEmissionRaw(emissionPath,emissionPixels);
         std::ofstream json(std::string(argv[2])+".json");
         if(!json) throw std::runtime_error("cannot write stats");
@@ -669,7 +771,7 @@ int main(int argc,char** argv) {
             <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp)<<"\""
-             <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth
+             <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")
 #ifdef RT_REPLAY
@@ -697,6 +799,9 @@ int main(int argc,char** argv) {
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
+            <<", \"defer_hit\": "<<(opt.hitAttributes==HitAttributes::Path?"true":"false")
+            <<", \"deferred_hits\": "<<stats.deferredHits<<", \"resolved_hits\": "<<stats.resolvedHits
+            <<", \"resolved_uvs\": "<<stats.resolvedUVs<<", \"mask_children\": "<<(maskChildren?"true":"false")
             <<", \"box_tests\": "<<stats.boxTests<<", \"primitive_tests\": "<<stats.primitiveTests
             <<", \"medium_segments\": "<<stats.mediumSegments<<", \"medium_scatters\": "<<stats.mediumScatters
             <<", \"reciprocal\": "<<reciprocal
@@ -716,6 +821,19 @@ int main(int argc,char** argv) {
             <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size()+scene.tiledNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
             <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
+            <<", \"leaf_size\": "<<bvhBuild.leafSize<<", \"sah_sweep\": "<<bvhBuild.sweepLimit
+            <<", \"sah_stop\": "<<bvhBuild.traversalCost<<", \"cache_build\": "<<(bvhBuild.cacheGeometry?"true":"false")
+            <<", \"bounds_evaluations\": "<<scene.bvhStats.boundsEvaluations
+            <<", \"sweep_nodes\": "<<scene.bvhStats.sweepNodes<<", \"bvh_leaves\": "<<scene.bvhStats.leaves
+            <<", \"bvh_max_leaf\": "<<scene.bvhStats.maxLeaf<<", \"build_scratch_bytes\": "<<scene.bvhStats.scratchBytes
+            <<", \"single8\": "<<(single8?"true":"false")<<", \"single_queries\": "<<stats.singleQueries
+            <<", \"interval8\": "<<(interval8?"true":"false")<<", \"interval_masks\": "<<stats.intervalMasks
+            <<", \"interval_fallback\": "<<stats.intervalFallback
+            <<", \"binary_near\": "<<(binaryNear?"true":"false")
+            <<", \"sah_longest\": "<<(bvhBuild.longestAxis?"true":"false")<<", \"sah_pack\": "<<bvhBuild.packCost
+            <<", \"pack_stack\": "<<scene.bvhStats.packStack<<", \"pack_fallback\": "<<(scene.bvhStats.packFallback?"true":"false")
+            <<", \"packed_visits\": "<<stats.packedVisits<<", \"packed_groups\": "<<stats.packedGroups
+            <<", \"pruned_entries\": "<<stats.prunedEntries
             <<", \"sah_bins\": "<<(sah?sahBins:0)<<", \"custom_build_ms\": "<<(skipCustom?0:customMs)
             <<", \"bvh_full_bytes\": "<<fullBytes<<", \"bvh_active_bytes\": "<<activeBytes
             <<", \"quantized_bvh\": "<<(opt.quantized?"true":"false")

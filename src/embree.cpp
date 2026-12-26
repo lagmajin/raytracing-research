@@ -148,6 +148,8 @@ static bool finishHit(const Scene& s,const Ray& r,Hit& h,Stats& stats,
     }
     h.primitive=id;
     h.p=r.o+r.d*h.t;
+    h.n=s.primitives[id].shadingNormalAt(h.p,h.n);
+    h.uv=s.primitives[id].texcoordAt(h.p,h.n);
     return true;
 }
 
@@ -241,6 +243,10 @@ void packets(const Scene& s,const Ray* rays,Hit* out,size_t count,bool coherent,
 
 void Scene::queryBatch(const Ray* rays,Hit* out,size_t count,unsigned width,bool coherent,
                        bool toLight,Stats& stats) const {
+    if(!opacityPixels.empty()) {
+        for(size_t j=0;j<count;++j) intersect(rays[j],out[j],stats,true,toLight);
+        return;
+    }
     if(width==1) {
         for(size_t j=0;j<count;j++) {
             if(toLight) {

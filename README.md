@@ -6,6 +6,8 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [動的鏡面の履歴再利用・空間フィルタと照明段差](docs/mirror-clamp.md)・[NRD比較の接続条件](docs/nrd.md)・[境界への適応スーパーサンプリング](docs/mirror-pilot.md)・[パケット基底の誤差と容量](docs/mirror-packet.md)
 
+[所有リポジトリの研究と採否](docs/source-review-2026-12-26.md)・[CPU/DXRでの分光輸送と2照明の経路共有](docs/spectral-transport.md)・[波長の削減と層化](docs/spectral-sampling.md)
+
 ## ビルド
 
 CMake 3.20 以上と C++17 コンパイラを使用する。DXR 版は Windows、DXR 1.1 対応 GPU、Windows SDK、`dxc` が必要。
@@ -33,13 +35,21 @@ Linux では C++ 版をビルドできる。Python の実行ファイルは仮�
 ```
 
 引数はシーン、出力、画素当たりサンプル数、シード、最大深度の順。
-PFM は線形 RGB。比較はトーンマップ前の値を使う。各出力の `.json` に条件と統計を保存する。
+PFM は線形 RGB で、ヘッダーのscale絶対値を画素値へ適用する。比較はトーンマップ前の値を使う。各出力の `.json` に条件と統計を保存する。
 CPU と GPU は乱数生成器が異なるため、両者の画素値は統計的に比較する。
+
+OBJ メッシュの `vt` は UV として、面ごとの `vn` は補間法線として CPU/DXR の交差結果へ引き継ぐ。OBJ に UV がない面は三角形のローカル座標を使い、球は緯度経度 UV を使う。
+
+`albedo-map image.pfm` はシーン共通、`albedo-map material image.pfm` は材質別のベースカラー画像を指定する。DXRでは共通マップをレイヤー0、材質別マップを追加レイヤーにしたテクスチャ配列で引く。`normal-map image.pfm` はタンジェント空間法線、`opacity-map image.pfm` は赤チャンネルの不透明度を指定する。`uv-transform material sx sy ox oy` は材質ごとにUVを変換する。PFMの色/不透明度は `[0,1]`、normal mapは `[0,1]` に符号化したタンジェント法線を想定する。UVはwrap。CPU/DXRともベースカラーにボックス生成ミップとray-coneによるLODを使う。法線マップとOBJ補間法線のray-cone footprint内変動を分散として推定し、GGXの粗さへ加えるspecular AAをCPU/DXRで行う（float PFMのため量子化床は引かない）。法線マップは三角形・四角形で有効、球では無効。Opacity maskはしきい値0.35でCPU/DXRの交差候補を棄却する。
+
+OBJ行は `obj material mesh.obj` に続けて任意の行優先3x4アフィン行列12値を指定でき、同じOBJを異なる変換で複数配置できる。行列の平行移動は各行の4列目。
+
+`material name materialx file.mtlx nodeName` は MaterialX のliteral `constant`、`add`、`subtract`、`multiply`、`divide`、`power`、`min`、`max`、`absval`、`sqrt`、`floor`、`ceil`、`mix`、`clamp` color/vector3ノードをunlit色として評価する。`mix` の補間係数はliteral float `[0,1]`。`standard_surface` はliteral `base_color`、`specular_roughness`、`metalness` を扱い、非金属GGXへ変換する。省略時のbase_colorは0.8、roughnessは0.2。roughnessは `alpha=clamp(roughness²,0.125,1)` に変換する。metalnessは0だけ対応。接続入力や他のstandard_surface入力は明示的にエラーにする。
 
 CPU は球、平行四辺形、三角形、拡散、理想鏡面、誘電体、面光源、均質・不均質 HG 媒質を扱う。
 光源と BSDF の MIS、任意のロシアンルーレット、BVH、媒質の自由行程サンプリングに対応。
-DXR は表面と [不均質 HG 媒質](docs/heterogeneous.md) の単一画像に対応。球は手続き的交差、面と三角形はハードウェア三角形交差を使う。
-複雑な材質、環境光、分光、実用的なメッシュ読み込みは未対応。
+`env r g b` の定数環境色と緯度経度 `envmap` はCPU/DXRのmissと後続反射へ加算する。環境マップは水平wrap・極方向clampのバイリニア補間で参照する。環境光の重要度サンプリングは未対応。
+DXR は表面と [不均質 HG 媒質](docs/heterogeneous.md) の単一画像に対応。球は手続き的交差、面と三角形はハードウェア三角形交差を使う。分光と実用的なメッシュ読み込みは未対応。
 
 ## DXR 2.0 プレビュー
 

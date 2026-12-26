@@ -1,11 +1,17 @@
 {
-  "reviewed_utc": "2026-12-24",
+  "reviewed_utc": "2026-12-26",
   "repositories": [
     {
       "name": "lagmajin/provable-skips",
-      "branch": "master",
-      "commit": "972f333991da81f6a4d1f617b535dee4d3ce1da7",
+      "branch": "main",
+      "commit": "7fda8c3920b3fd9ad729b0d0d172db73a9559915",
       "topics": [
+        "experiments/rendering/94-octree-vs-dda/note.md",
+        "experiments/rendering/96-fp32-occupancy-boundary/note.md",
+        "experiments/rendering/115-interval-clipped-occupancy/note.md",
+        "experiments/rendering/117-quantized-interval-occupancy/note.md",
+        "experiments/rendering/345-led-spectral-skip-bound/note.md",
+        "experiments/rendering/346-led-interval-rmax-skip/note.md",
         "rendering/275-mis-bound",
         "rendering/276-mis-budget",
         "rendering/277-mis-budget-greedy",
@@ -17,14 +23,19 @@
         "montecarlo/371-eta-clt",
         "montecarlo/372-eta-shape",
         "quadrature/113-multidim",
-        "quadrature/114-adaptive-simpson"
+        "quadrature/114-adaptive-simpson",
+        "experiments/quadrature/162-duffy-term-budget/note.md"
       ]
     },
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "cbf5c0768cdec5fdc9c2f9e62f0d205fd6b5eea7",
+      "commit": "c7b78ae53b5c9e120a4da022b26cd8b7d6813e1f",
       "topics": [
+        "experiments/rendering/64-bvh-traversal-skip/note.md",
+        "experiments/rendering/66-bvh-sah-leaf/note.md",
+        "experiments/rendering/67-binned-sah/note.md",
+        "experiments/rendering/60-led-spectral-stratification/note.md",
         "experiments/montecarlo/10-mis-budget-allocation/note.md",
         "experiments/rendering/42-ggx-emitter-cap-variance/note.md",
         "experiments/rendering/43-ggx-moving-cap/note.md",
@@ -38,14 +49,17 @@
         "rendering/33-extra-components",
         "experiments/rendering/36-light-hierarchy",
         "sampling/07-reservoir",
-        "linear-algebra/11-hutchinson"
+        "linear-algebra/11-hutchinson",
+        "experiments/rendering/70-led-strata-floor/note.md"
       ]
     },
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "70012ebe66984081834556be9510d3122d65a07c",
+      "commit": "5eaba6044eae33b17aa210c0a6dc9ac91e54f59d",
       "topics": [
+        "experiments/expB3d_adaptive_sampling.mjs",
+        "results/results.md",
         "docs/synthesis.md",
         "experiments/expB_adaptive_sampling.mjs",
         "experiments/expF_lightfield_4d.mjs",
@@ -62,8 +76,9 @@
     {
       "name": "lagmajin/OzakiFluids",
       "branch": "main",
-      "commit": "2b2e6b717e60f8ea74ad86370786c6c26c0af387",
+      "commit": "af2d1deb042b565744e9385a4f94f7ad202588ab",
       "topics": [
+        "OZAKI_SCHEME.md",
         "MRT.md",
         "STAGES.md",
         "ozaki.cu",
@@ -74,9 +89,10 @@
     },
     {
       "name": "lagmajin/nuclear-transport-research",
-      "branch": "master",
-      "commit": "8d5e47c4d5d201cbbcf5cdf29e6f2e1634fd0aab",
+      "branch": "main",
+      "commit": "cc555bf674d2123b8e970da19f1c638f33a9b5c5",
       "topics": [
+        "experiments/181-replicated-seedbase-ci/README.md",
         "experiments/153-window-efficiency-harness/README.md",
         "experiments/154-total-cost-h40k/README.md",
         "experiments/002-adjoint-weight-window",
@@ -97,14 +113,30 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "7abd27953c8379084645bb8466c17305f79bf2f1",
+      "commit": "578c600c28f2174e9252e2ab68b65961125a5a56",
       "topics": [
+        "experiments/neyman_optimal_allocation.jl",
         "experiments/antithetic_box.jl",
         "experiments/path_tracer_mlmc.jl",
         "experiments/mimc_box.jl",
         "experiments/mimc_adaptive.jl",
         "experiments/symmetry_pairs.jl",
         "experiments/history_step_budget.jl"
+      ]
+    },
+    {
+      "name": "lagmajin/led-research",
+      "branch": "main",
+      "commit": "c331981507f59ba6b090395d05d11a2ef1f1c7b3",
+      "topics": [
+        "experiments/simulation/57-cie-multibounce/note.md",
+        "experiments/simulation/58-measured-surfaces/note.md",
+        "experiments/simulation/61-area-emitter/note.md",
+        "experiments/simulation/62-ggx-material/note.md",
+        "experiments/simulation/63-profile-ward/note.md",
+        "renderer/render.py",
+        "experiments/simulation/64-measured-spectral-brdf/note.md",
+        "experiments/simulation/65-same-led-interpolation/note.md"
       ]
     },
     {

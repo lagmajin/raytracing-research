@@ -2,22 +2,22 @@
 #include "replay.hpp"
 #endif
 #include "rt.hpp"
+#include "texture_io.hpp"
+#include "bvh_bounds.hpp"
+#include "bvh_interval.hpp"
 #include "camera2d.h"
 #include <fstream>
 #include <filesystem>
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <intrin.h>
 #endif
-#if defined(__SSE2__) || defined(_M_X64)
-#include <emmintrin.h>
-#define RT_SSE2 1
-#endif
 #include <numeric>
-#include <type_traits>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 #include <cstring>
+#include <cctype>
+#include <initializer_list>
 
 namespace rt {
 namespace fs = std::filesystem;
@@ -160,20 +160,8 @@ double Medium::transmittance(const Ray& ray,double limit,Stats* stats) const {
     return std::exp(-extinction()*(density.empty() ? b-a : integrate(ray,a,b,INFINITY,event,stats)));
 }
 bool Box::hit(const Ray& r,double limit) const {
-    double near=r.lo, far=std::min(r.hi,limit);
-    for(int i=0;i<3;++i) {
-        if(r.d[i]==0) {
-            if(r.o[i]<lo[i] || r.o[i]>hi[i]) return false;
-            continue;
-        }
-        double a=(lo[i]-r.o[i])/r.d[i], b=(hi[i]-r.o[i])/r.d[i];
-        if(a>b) std::swap(a,b);
-        // Enlarge the far endpoint to reduce false negatives at grazing intersections.
-        b=std::nextafter(b,INFINITY);
-        near=std::max(near,a); far=std::min(far,b);
-        if(near>far) return false;
-    }
-    return near<=far;
+    double entry;
+    return detail::boxEntry(*this,r,limit,entry);
 }
 Box Primitive::bounds() const {
     Box b;
@@ -190,6 +178,47 @@ Box Primitive::bounds() const {
 Vec Primitive::center() const {
     return shape==Shape::Sphere ? p : p+(u+v)*(shape==Shape::Triangle ? 1.0/3 : 0.5);
 }
+Vec Primitive::shadingNormalAt(Vec point,Vec geometricNormal) const {
+    if(!hasNormals || shape==Shape::Sphere) return geometricNormal;
+    Vec w=point-p;
+    double uu=dot(u,u), uv=dot(u,v), vv=dot(v,v);
+    double det=uu*vv-uv*uv;
+    if(std::abs(det)<1e-30) return geometricNormal;
+    double wu=dot(w,u),wv=dot(w,v);
+    double a=(wu*vv-wv*uv)/det,b=(wv*uu-wu*uv)/det;
+    Vec n=unit(normal0+normalU*a+normalV*b);
+    return dot(n,geometricNormal)<0 ? -n : n;
+}
+Vec Primitive::mappedNormalAt(Vec point,Vec shading,Vec sample) const {
+    if(shape==Shape::Sphere) return shading;
+    double det=uvU[0]*uvV[1]-uvU[1]*uvV[0];
+    if(std::abs(det)<1e-20) return shading;
+    Vec tangent=(u*uvV[1]-v*uvU[1])/det;
+    Vec derivativeB=(v*uvU[0]-u*uvV[0])/det;
+    tangent=unit(tangent-shading*dot(tangent,shading));
+    double hand=dot(cross(shading,tangent),derivativeB)<0 ? -1 : 1;
+    Vec bitangent=cross(shading,tangent)*hand;
+    Vec local=sample*2-Vec{1,1,1};
+    double localLength=length(local);
+    if(localLength<1e-12 || !std::isfinite(localLength)) local={0,0,1};
+    else local=local/localLength;
+    (void)point;
+    return unit(tangent*local.x+bitangent*local.y+shading*local.z);
+}
+std::array<double,2> Primitive::texcoordAt(Vec point,Vec normal) const {
+    if(shape==Shape::Sphere) {
+        Vec n=unit(normal);
+        double ucoord=std::atan2(n.z,n.x)/(2*pi)+0.5;
+        double vcoord=std::asin(std::clamp(n.y,-1.,1.))/pi+0.5;
+        return {ucoord,vcoord};
+    }
+    Vec w=point-p;
+    double uu=dot(u,u), uv=dot(u,v), vv=dot(v,v);
+    double wu=dot(w,u), wv=dot(w,v), det=uu*vv-uv*uv;
+    if(std::abs(det)<1e-30) return uv0;
+    double a=(wu*vv-wv*uv)/det, b=(wv*uu-wu*uv)/det;
+    return {uv0[0]+a*uvU[0]+b*uvV[0],uv0[1]+a*uvU[1]+b*uvV[1]};
+}
 double Primitive::area() const {
     return shape==Shape::Sphere ? 4*pi*radius*radius : length(cross(u,v))*(shape==Shape::Triangle ? 0.5 : 1);
 }
@@ -199,36 +228,6 @@ Vec Primitive::sampleArea(double r1,double r2) const {
         return p+u*(root*(1-r2))+v*(root*r2);
     }
     return p+u*r1+v*r2;
-}
-bool Primitive::intersect(const Ray& r,double& t,Vec& n) const {
-    if(shape==Shape::Sphere) {
-        Vec oc=r.o-p;
-        double a=dot(r.d,r.d), b=dot(oc,r.d), c=dot(oc,oc)-radius*radius;
-        double disc=b*b-a*c;
-        if(disc<0 || a==0) return false;
-        double q=-b-std::copysign(std::sqrt(disc),b);
-        double t0=q==0 ? -b/a : q/a, t1=q==0 ? t0 : c/q;
-        if(t0>t1) std::swap(t0,t1);
-        double d=t0>=r.lo ? t0 : t1;
-        if(d<r.lo || d>std::min(r.hi,t)) return false;
-        t=d; n=(r.o+r.d*t-p)/radius; return true;
-    }
-    return intersectFace(r,t,n,nullptr);
-}
-bool Primitive::intersectFace(const Ray& r,double& t,Vec& n,const FaceData* data) const {
-    Vec cr=data ? data->cr : cross(u,v);
-    double denom=dot(cr,r.d);
-    if(denom==0) return false;
-    double d=dot(p-r.o,cr)/denom;
-    if(d<r.lo || d>std::min(r.hi,t)) return false;
-    Vec w=r.o+r.d*d-p;
-    double uu=data ? data->uu : dot(u,u), uv=data ? data->uv : dot(u,v);
-    double vv=data ? data->vv : dot(v,v), wu=dot(w,u), wv=dot(w,v);
-    double det=data ? data->det : uu*vv-uv*uv;
-    double s=(wu*vv-wv*uv)/det, q=(wv*uu-wu*uv)/det;
-    if(s<0 || s>1 || q<0 || q>1) return false;
-    if(shape==Shape::Triangle && s+q>1) return false;
-    t=d; n=data ? data->normal : cr/std::sqrt(dot(cr,cr)); return true;
 }
 static Vec readVec(std::istringstream& in) {
     Vec v; if(!(in>>v.x>>v.y>>v.z) || !std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
@@ -251,6 +250,20 @@ static bool objResolveIndex(const std::string& token,size_t vertexCount,size_t& 
     out=(size_t)resolved-1;
     return true;
 }
+static bool objResolveTextureIndex(const std::string& token,size_t count,size_t& out) {
+    auto first=token.find('/');
+    if(first==std::string::npos || first+1>=token.size() || token[first+1]=='/') return false;
+    auto last=token.find('/',first+1);
+    std::string head=token.substr(first+1,last==std::string::npos ? last : last-first-1);
+    long long id=0;
+    try { size_t pos=0; id=std::stoll(head,&pos); if(pos!=head.size()) return false; }
+    catch(...) { return false; }
+    if(id==0) return false;
+    long long resolved=id>0 ? id : (long long)count+id+1;
+    if(resolved<1 || (size_t)resolved>count) return false;
+    out=(size_t)resolved-1;
+    return true;
+}
 static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_map<std::string,int>& materialNames,
                          const std::string& objPath,const std::string& baseDir) {
     fs::path full(objPath);
@@ -258,6 +271,8 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
     std::ifstream in(full);
     if(!in) throw std::runtime_error("cannot open obj: "+objPath);
     std::vector<Vec> verts;
+    std::vector<std::array<double,2>> texcoords;
+    std::vector<Vec> normals;
     std::string line;
     int added=0,objLine=0;
     int currentMaterial=defaultMaterial;
@@ -273,6 +288,14 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
                 if(!(ss>>p.x>>p.y>>p.z) || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
                     throw std::runtime_error("invalid vertex");
                 verts.push_back(p);
+            } else if(tag=="vn") {
+                Vec n=readVec(ss);
+                if(length(n)==0) throw std::runtime_error("zero vertex normal");
+                normals.push_back(unit(n));
+            } else if(tag=="vt") {
+                double u=0,v=0;
+                if(!(ss>>u>>v) || !std::isfinite(u) || !std::isfinite(v)) throw std::runtime_error("invalid texture coordinate");
+                texcoords.push_back({u,v});
             } else if(tag=="usemtl") {
                 std::string groupName;
                 if(ss>>groupName) {
@@ -280,23 +303,47 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
                     currentMaterial=found!=materialNames.end() ? found->second : defaultMaterial;
                 }
             } else if(tag=="f") {
-                std::vector<size_t> idx;
+                struct Corner { size_t vertex=0,texture=0,normal=0; bool hasTexture=false,hasNormal=false; };
+                std::vector<Corner> idx;
                 std::string ref;
                 while(ss>>ref) {
-                    size_t vi=0;
-                    if(!objResolveIndex(ref,verts.size(),vi))
-                        throw std::runtime_error("invalid face reference: "+ref);
-                    idx.push_back(vi);
+                    Corner c;
+                    if(!objResolveIndex(ref,verts.size(),c.vertex)) throw std::runtime_error("invalid face reference: "+ref);
+                    c.hasTexture=objResolveTextureIndex(ref,texcoords.size(),c.texture);
+                    auto slash=ref.find('/');
+                    if(slash!=std::string::npos && slash+1<ref.size() && ref[slash+1]!='/' && !c.hasTexture)
+                        throw std::runtime_error("invalid texture reference: "+ref);
+                    auto last=ref.rfind('/');
+                    if(last!=std::string::npos && ref.find('/')!=last && last+1<ref.size()) {
+                        long long id=0;
+                        try { size_t pos=0; id=std::stoll(ref.substr(last+1),&pos); if(pos!=ref.size()-last-1) id=0; } catch(...) { id=0; }
+                        long long resolved=id>0 ? id : (long long)normals.size()+id+1;
+                        if(id==0 || resolved<1 || (size_t)resolved>normals.size()) throw std::runtime_error("invalid normal reference: "+ref);
+                        c.normal=(size_t)resolved-1; c.hasNormal=true;
+                    }
+                    idx.push_back(c);
                 }
                 if(idx.size()<3) continue;
                 for(size_t i=1;i+1<idx.size();++i) {
-                    Vec a=verts[idx[0]], b=verts[idx[i]], c=verts[idx[i+1]];
+                    Vec a=verts[idx[0].vertex], b=verts[idx[i].vertex], c=verts[idx[i+1].vertex];
                     Vec u=b-a, v=c-a;
                     if(length(cross(u,v))<=1e-12) continue;
                     Primitive pr;
                     pr.shape=Shape::Triangle;
                     pr.material=currentMaterial;
                     pr.p=a; pr.u=u; pr.v=v;
+                    if(idx[0].hasTexture && idx[i].hasTexture && idx[i+1].hasTexture) {
+                        pr.uv0=texcoords[idx[0].texture];
+                        auto uv1=texcoords[idx[i].texture], uv2=texcoords[idx[i+1].texture];
+                        pr.uvU={uv1[0]-pr.uv0[0],uv1[1]-pr.uv0[1]};
+                        pr.uvV={uv2[0]-pr.uv0[0],uv2[1]-pr.uv0[1]};
+                    }
+                    if(idx[0].hasNormal && idx[i].hasNormal && idx[i+1].hasNormal) {
+                        pr.normal0=normals[idx[0].normal];
+                        pr.normalU=normals[idx[i].normal]-pr.normal0;
+                        pr.normalV=normals[idx[i+1].normal]-pr.normal0;
+                        pr.hasNormals=true;
+                    }
                     size_t lightIndex=scene.primitives.size();
                     scene.primitives.push_back(pr);
                     if(scene.materials[currentMaterial].kind==Kind::Light)
@@ -311,50 +358,163 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
     if(added==0) throw std::runtime_error("obj has no usable triangles: "+objPath);
     return added;
 }
-static bool readPfm(const std::string& path,std::vector<Vec>& pixels,int& width,int& height,double& fileScale) {
-    std::ifstream in(path,std::ios::binary);
-    if(!in) return false;
-    std::string magic;
-    if(!(in>>magic) || (magic!="PF" && magic!="Pf")) return false;
-    int channels=magic=="PF" ? 3 : 1;
-    if(!(in>>width>>height) || width<=0 || height<=0) return false;
-    double scale;
-    if(!(in>>scale) || !std::isfinite(scale) || scale==0) return false;
-    in.get();
-    bool fileLittle=scale<0;
-    fileScale=std::abs(scale);
-    size_t count=size_t(width)*size_t(height)*size_t(channels);
-    std::vector<float> data(count);
-    in.read(reinterpret_cast<char*>(data.data()),std::streamsize(count*sizeof(float)));
-    if(!in) return false;
-    if(!fileLittle) {
-        for(float& value:data) {
-            uint32_t bits;
-            std::memcpy(&bits,&value,sizeof(bits));
-            bits=((bits&0x000000FFu)<<24)|((bits&0x0000FF00u)<<8)|
-                 ((bits&0x00FF0000u)>>8)|((bits&0xFF000000u)>>24);
-            std::memcpy(&value,&bits,sizeof(value));
+static std::string xmlAttr(const std::string& tag,const std::string& key) {
+    size_t p=tag.find('<');
+    if(p==std::string::npos) return {};
+    p++;
+    while(p<tag.size() && !std::isspace((unsigned char)tag[p]) && tag[p]!='>' && tag[p]!='/') ++p;
+    while(p<tag.size()) {
+        while(p<tag.size() && (std::isspace((unsigned char)tag[p]) || tag[p]=='/')) ++p;
+        size_t first=p;
+        while(p<tag.size() && !std::isspace((unsigned char)tag[p]) && tag[p]!='=' && tag[p]!='>' && tag[p]!='/') ++p;
+        if(first==p) break;
+        std::string name=tag.substr(first,p-first);
+        while(p<tag.size() && std::isspace((unsigned char)tag[p])) ++p;
+        if(p>=tag.size() || tag[p]!='=') continue;
+        ++p; while(p<tag.size() && std::isspace((unsigned char)tag[p])) ++p;
+        if(p>=tag.size() || (tag[p]!='\'' && tag[p]!='"')) return {};
+        char quote=tag[p++]; size_t end=tag.find(quote,p);
+        if(end==std::string::npos) return {};
+        std::string value=tag.substr(p,end-p); p=end+1;
+        if(name==key) return value;
+    }
+    return {};
+}
+static Material readMtlxMaterial(const std::string& file,const std::string& node,const std::string& baseDir) {
+    fs::path full=file; if(full.is_relative()) full=fs::path(baseDir)/full;
+    std::ifstream in(full); if(!in) throw std::runtime_error("cannot open MaterialX document: "+file);
+    std::string doc((std::istreambuf_iterator<char>(in)),{});
+    size_t p=0;
+    while((p=doc.find('<',p))!=std::string::npos) {
+        size_t end=doc.find('>',p); if(end==std::string::npos) break;
+        std::string tag=doc.substr(p,end-p+1);
+        std::string category=tag.substr(1,tag.find_first_of(" />\t\r\n")-1);
+        if(category!="constant" && category!="add" && category!="subtract" && category!="multiply" && category!="divide" && category!="power" && category!="min" && category!="max" && category!="absval" && category!="sqrt" && category!="floor" && category!="ceil" && category!="mix" && category!="clamp" && category!="standard_surface") { p=end+1; continue; }
+        if(xmlAttr(tag,"name")!=node) { p=end+1; continue; }
+        size_t close=doc.find("</"+category,p);
+        if(close==std::string::npos) throw std::runtime_error("unterminated MaterialX node: "+node);
+        std::unordered_map<std::string,std::pair<std::string,std::string>> inputs;
+        size_t q=end+1;
+        while((q=doc.find("<input",q))!=std::string::npos && q<close) {
+            size_t ie=doc.find('>',q); if(ie==std::string::npos || ie>close) break;
+            std::string input=doc.substr(q,ie-q+1); q=ie+1;
+            std::string name=xmlAttr(input,"name");
+            if(name.empty() || !xmlAttr(input,"nodename").empty()) throw std::runtime_error("connected MaterialX inputs are not supported");
+            inputs[name]={xmlAttr(input,"type"),xmlAttr(input,"value")};
+        }
+        auto allowInputs=[&](std::initializer_list<const char*> allowed) {
+            for(const auto& [name,value]:inputs) {
+                bool found=false; for(const char* candidate:allowed) if(name==candidate) { found=true; break; }
+                if(!found) throw std::runtime_error("unsupported MaterialX input for "+category+": "+name);
+            }
+        };
+        auto colorInput=[&](const std::string& name) {
+            auto it=inputs.find(name);
+            if(it==inputs.end() || (it->second.first!="color3" && it->second.first!="vector3"))
+                throw std::runtime_error("MaterialX node needs a literal color3/vector3 input: "+name);
+            std::string value=it->second.second; std::replace(value.begin(),value.end(),',',' ');
+            std::istringstream values(value); Vec c;
+            if(!(values>>c.x>>c.y>>c.z) || !std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z))
+                throw std::runtime_error("invalid MaterialX constant value");
+            return c;
+        };
+        auto scalarInput=[&](const std::string& name,double fallback) {
+            auto it=inputs.find(name); if(it==inputs.end()) return fallback;
+            if(it->second.first!="float") throw std::runtime_error("MaterialX input needs a literal float: "+name);
+            std::istringstream value(it->second.second); double result;
+            if(!(value>>result) || !std::isfinite(result)) throw std::runtime_error("invalid MaterialX float input: "+name);
+            return result;
+        };
+        if(category=="constant") allowInputs({"value"});
+        else if(category=="mix") allowInputs({"in1","in2","mix"});
+        else if(category=="clamp") allowInputs({"in","low","high"});
+        else if(category=="absval" || category=="sqrt" || category=="floor" || category=="ceil") allowInputs({"in"});
+        else if(category!="standard_surface") allowInputs({"in1","in2"});
+        if(category=="standard_surface") {
+            for(const auto& [name,value]:inputs) if(name!="base_color" && name!="specular_roughness" && name!="metalness")
+                throw std::runtime_error("unsupported MaterialX standard_surface input: "+name);
+            Material m; m.kind=Kind::GGX;
+            m.color=inputs.count("base_color") ? colorInput("base_color") : Vec{.8,.8,.8};
+            double roughness=scalarInput("specular_roughness",.2);
+            double metallic=scalarInput("metalness",0);
+            if(roughness<0 || roughness>1 || metallic!=0)
+                throw std::runtime_error("MaterialX standard_surface supports roughness [0,1] and dielectric metalness 0 only");
+            m.alpha=std::clamp(roughness*roughness,.125,1.0); prepareEnergy(m,false);
+            return m;
+        }
+        if(category=="constant") { Material m; m.kind=Kind::Unlit; m.color=colorInput("value"); return m; }
+        bool unary=category=="absval" || category=="sqrt" || category=="floor" || category=="ceil";
+        Vec a=colorInput(category=="clamp" || unary ? "in" : "in1"),b{};
+        if(category!="clamp" && !unary) b=colorInput("in2");
+        Vec result;
+        if(category=="add") result=a+b;
+        else if(category=="subtract") result=a-b;
+        else if(category=="multiply") result=a*b;
+        else if(category=="min") result={std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};
+        else if(category=="max") result={std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)};
+        else if(category=="absval") result={std::abs(a.x),std::abs(a.y),std::abs(a.z)};
+        else if(category=="sqrt") {
+            if(a.x<0 || a.y<0 || a.z<0) throw std::runtime_error("MaterialX sqrt input must be nonnegative");
+            result={std::sqrt(a.x),std::sqrt(a.y),std::sqrt(a.z)};
+        }
+        else if(category=="floor") result={std::floor(a.x),std::floor(a.y),std::floor(a.z)};
+        else if(category=="ceil") result={std::ceil(a.x),std::ceil(a.y),std::ceil(a.z)};
+        else if(category=="power") {
+            if(a.x<0 || a.y<0 || a.z<0) throw std::runtime_error("MaterialX power base must be nonnegative");
+            result={std::pow(a.x,b.x),std::pow(a.y,b.y),std::pow(a.z,b.z)};
+            if(!std::isfinite(result.x) || !std::isfinite(result.y) || !std::isfinite(result.z)) throw std::runtime_error("invalid MaterialX power output");
+        }
+        else if(category=="mix") {
+            double t=scalarInput("mix",.5);
+            if(t<0 || t>1) throw std::runtime_error("MaterialX mix factor must be in [0,1]");
+            result=a*(1-t)+b*t;
+        } else if(category=="clamp") {
+            Vec low=colorInput("low"),high=colorInput("high");
+            if(low.x>high.x || low.y>high.y || low.z>high.z) throw std::runtime_error("invalid MaterialX clamp bounds");
+            result={std::clamp(a.x,low.x,high.x),std::clamp(a.y,low.y,high.y),std::clamp(a.z,low.z,high.z)};
+        }
+        else {
+            if(b.x==0 || b.y==0 || b.z==0) throw std::runtime_error("MaterialX divide by zero");
+            result={a.x/b.x,a.y/b.y,a.z/b.z};
+        }
+        if(!std::isfinite(result.x) || !std::isfinite(result.y) || !std::isfinite(result.z)) throw std::runtime_error("non-finite MaterialX output");
+        if(result.x<0 || result.y<0 || result.z<0) throw std::runtime_error("negative MaterialX output is unsupported");
+        Material m; m.kind=Kind::Unlit; m.color=result; return m;
+    }
+    throw std::runtime_error("supported MaterialX node not found: "+node);
+}
+static Vec affineVector(const std::array<double,12>& a,Vec v) {
+    return {a[0]*v.x+a[1]*v.y+a[2]*v.z,a[3]*v.x+a[4]*v.y+a[5]*v.z,a[6]*v.x+a[7]*v.y+a[8]*v.z};
+}
+static Vec affinePoint(const std::array<double,12>& a,Vec v) { return affineVector(a,v)+Vec{a[9],a[10],a[11]}; }
+static void transformObjRange(Scene& scene,size_t first,size_t end,const std::array<double,12>& a) {
+    double det=a[0]*(a[4]*a[8]-a[5]*a[7])-a[1]*(a[3]*a[8]-a[5]*a[6])+a[2]*(a[3]*a[7]-a[4]*a[6]);
+    if(!std::isfinite(det) || std::abs(det)<1e-15) throw std::runtime_error("singular OBJ instance transform");
+    // Inverse transpose, used for authored vertex normals.
+    double inv[9]={ (a[4]*a[8]-a[5]*a[7])/det,(a[2]*a[7]-a[1]*a[8])/det,(a[1]*a[5]-a[2]*a[4])/det,
+                    (a[5]*a[6]-a[3]*a[8])/det,(a[0]*a[8]-a[2]*a[6])/det,(a[2]*a[3]-a[0]*a[5])/det,
+                    (a[3]*a[7]-a[4]*a[6])/det,(a[1]*a[6]-a[0]*a[7])/det,(a[0]*a[4]-a[1]*a[3])/det };
+    auto normal=[&](Vec n) { return unit(Vec{inv[0]*n.x+inv[3]*n.y+inv[6]*n.z,inv[1]*n.x+inv[4]*n.y+inv[7]*n.z,inv[2]*n.x+inv[5]*n.y+inv[8]*n.z}); };
+    for(size_t i=first;i<end;++i) {
+        auto& p=scene.primitives[i]; p.p=affinePoint(a,p.p); p.u=affineVector(a,p.u); p.v=affineVector(a,p.v);
+        if(p.hasNormals) {
+            Vec n0=normal(p.normal0),n1=normal(p.normal0+p.normalU),n2=normal(p.normal0+p.normalV);
+            p.normal0=n0; p.normalU=n1-n0; p.normalV=n2-n0;
         }
     }
-    pixels.assign(size_t(width)*size_t(height),Vec{});
-    for(int fileRow=0;fileRow<height;++fileRow) {
-        int imageRow=height-1-fileRow;
-        for(int x=0;x<width;++x) {
-            size_t src=(size_t(fileRow)*size_t(width)+size_t(x))*size_t(channels);
-            Vec c=channels==3 ? Vec{data[src],data[src+1],data[src+2]}
-                              : Vec{data[src],data[src],data[src]};
-            pixels[size_t(imageRow)*size_t(width)+size_t(x)]=c;
-        }
-    }
-    return true;
 }
 void Scene::load(const std::string& path) {
 #ifdef RT_WITH_EMBREE
     embree.reset();
 #endif
     std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
+    materialNames.clear(); spectral={};
+    photometryData.clear();
     materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     envColor=Vec{}; envPixels.clear(); envWidth=envHeight=0; envScale=1;
+    albedoPixels.clear(); albedoWidth=albedoHeight=0; albedoMips.clear(); albedoMipSize.clear(); materialAlbedoMaps.clear();
+    normalPixels.clear(); normalWidth=normalHeight=0;
+    opacityPixels.clear(); opacityWidth=opacityHeight=0; opacityThreshold=.35;
     std::unordered_map<std::string,int> names;
     std::string line; int lineNo=0; bool camera=false, size=false;
     while(std::getline(f,line)) {
@@ -398,6 +558,14 @@ void Scene::load(const std::string& path) {
                     m.visible=option=="lit" ? -1 : option=="v" ? 1 : .75;
                 }
                 if(kind=="diffuse") m.kind=Kind::Diffuse;
+                else if(kind=="materialx") {
+                    std::string file,node;
+                    if(!(in>>file>>node)) throw std::runtime_error("materialx requires a document path and node name");
+                    std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
+                    m=readMtlxMaterial(file,node,fs::path(path).parent_path().string());
+                    names[name]=int(materials.size()); materials.push_back(m);
+                    continue;
+                }
                 else if(kind=="ggx1" || kind=="ggx" || kind=="ggxms" || kind=="ggxauto") m.kind=Kind::GGX;
                 else if(kind=="mirror") m.kind=Kind::Mirror;
                 else if(kind=="glass") m.kind=Kind::Glass;
@@ -441,6 +609,14 @@ void Scene::load(const std::string& path) {
                     throw std::runtime_error("invalid renderer photometry profile values");
                 material.photometryOffset=uint32_t(photometryData.size());
                 photometryData.insert(photometryData.end(),values.begin(),values.end());
+            } else if(op=="uv-transform") {
+                std::string name;
+                if(!(in>>name) || !names.count(name)) throw std::runtime_error("uv-transform requires a known material");
+                auto& m=materials[names.at(name)];
+                if(!(in>>m.uvScale[0]>>m.uvScale[1]>>m.uvOffset[0]>>m.uvOffset[1]) ||
+                   !std::isfinite(m.uvScale[0]) || !std::isfinite(m.uvScale[1]) ||
+                   !std::isfinite(m.uvOffset[0]) || !std::isfinite(m.uvOffset[1]) ||
+                   m.uvScale[0]==0 || m.uvScale[1]==0) throw std::runtime_error("invalid uv-transform");
             } else if(op=="sphere" || op=="quad" || op=="triangle") {
                 std::string name; if(!(in>>name) || !names.count(name)) throw std::runtime_error("unknown material");
                 Primitive p; p.material=names.at(name); p.p=readVec(in);
@@ -459,7 +635,57 @@ void Scene::load(const std::string& path) {
                 if(!(in>>name>>objFile) || !names.count(name))
                     throw std::runtime_error("obj requires a known material and a file path");
                 int mat=names.at(name);
+                size_t first=primitives.size();
                 appendObjMesh(*this,mat,names,objFile,fs::path(path).parent_path().string());
+                std::string firstTransform;
+                if(in>>firstTransform) {
+                    std::array<double,12> transform{}; size_t pos=0;
+                    try { transform[0]=std::stod(firstTransform,&pos); } catch(...) { pos=0; }
+                    if(pos!=firstTransform.size() || !std::isfinite(transform[0])) throw std::runtime_error("OBJ transform requires 12 finite affine values");
+                    for(size_t k=1;k<transform.size();++k) if(!(in>>transform[k]) || !std::isfinite(transform[k])) throw std::runtime_error("OBJ transform requires 12 finite affine values");
+                    transformObjRange(*this,first,primitives.size(),transform);
+                }
+            } else if(op=="albedo-map") {
+                std::string first,file; if(!(in>>first)) throw std::runtime_error("albedo-map requires a PFM path");
+                int target=-1;
+                if(names.count(first)) { target=names.at(first); if(!(in>>file)) throw std::runtime_error("material albedo-map requires a PFM path"); }
+                else file=first;
+                fs::path full=file; if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
+                if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale)) throw std::runtime_error("cannot read albedo map: "+file);
+                for(Vec& texel:pixels) {
+                    if(texel.x<0 || texel.y<0 || texel.z<0 || texel.x>1 || texel.y>1 || texel.z>1) throw std::runtime_error("albedo map values must be in [0,1]");
+                }
+                if(target<0) { albedoPixels=std::move(pixels); albedoWidth=mapWidth; albedoHeight=mapHeight; buildMipChain(albedoPixels,albedoWidth,albedoHeight,albedoMips,albedoMipSize); }
+                else { int id=int(materialAlbedoMaps.size()); TextureImage image; image.width=mapWidth; image.height=mapHeight; image.pixels=std::move(pixels); buildMipChain(image.pixels,image.width,image.height,image.mips,image.mipSize); materialAlbedoMaps.push_back(std::move(image)); materials[target].albedoMap=id; }
+            } else if(op=="normal-map") {
+                std::string file;
+                if(!(in>>file)) throw std::runtime_error("normal-map requires a PFM path");
+                fs::path full=file;
+                if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
+                if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale))
+                    throw std::runtime_error("cannot read normal map: "+file);
+                for(Vec& texel:pixels) {
+                    if(texel.x<0 || texel.y<0 || texel.z<0 || texel.x>1 || texel.y>1 || texel.z>1)
+                        throw std::runtime_error("normal map values must be in [0,1]");
+                }
+                normalPixels=std::move(pixels); normalWidth=mapWidth; normalHeight=mapHeight;
+            } else if(op=="opacity-map") {
+                std::string file;
+                if(!(in>>file)) throw std::runtime_error("opacity-map requires a PFM path");
+                fs::path full=file;
+                if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
+                if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale))
+                    throw std::runtime_error("cannot read opacity map: "+file);
+                opacityPixels.resize(pixels.size());
+                for(size_t i=0;i<pixels.size();++i) {
+                    double value=pixels[i].x;
+                    if(value<0 || value>1 || !std::isfinite(value)) throw std::runtime_error("opacity map values must be in [0,1]");
+                    opacityPixels[i]=float(value);
+                }
+                opacityWidth=mapWidth; opacityHeight=mapHeight;
             } else if(op=="env") {
                 Vec c=readVec(in);
                 if(c.x<0 || c.y<0 || c.z<0) throw std::runtime_error("invalid environment color");
@@ -482,7 +708,7 @@ void Scene::load(const std::string& path) {
                     throw std::runtime_error("cannot read envmap: "+file);
                 envPixels=std::move(pixels);
                 envWidth=mapWidth; envHeight=mapHeight;
-                envScale=requested*fileScale;
+                envScale=requested;
                 envColor=Vec{};
             } else throw std::runtime_error("unknown command");
             std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
@@ -490,6 +716,8 @@ void Scene::load(const std::string& path) {
             throw std::runtime_error(path+":"+std::to_string(lineNo)+": "+e.what());
         }
     }
+    materialNames.resize(materials.size());
+    for(const auto& entry:names) materialNames.at(entry.second)=entry.first;
     if(!camera || !size || primitives.empty()) throw std::runtime_error("scene needs camera, size and geometry");
     for(int id:lights) {
         const auto& p=primitives[id];
@@ -526,50 +754,6 @@ Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
     return material.color*((1-tc)*a+tc*b);
 }
 
-void Scene::packSpheres() {
-    packetByFirst.assign(order.size(),-1);
-    sphereBlocks.clear();
-    if(!avx || !eight) return;
-    auto pack=[&](const auto& tree) {
-        for(const auto& node:tree) for(int j=0;j<node.count;j++) {
-            if(node.child[j]>=0) continue;
-            int ref=~node.child[j];
-            int first=inlineLeaves ? ref>>2 : nodes[ref].begin;
-            int count=inlineLeaves ? 1+(ref&3) : nodes[ref].end-first;
-            if(count<minLanes) continue;
-            Sphere4 block;
-            bool all=true;
-            for(int i=0;i<count;i++) {
-                const auto& pr=primitives[order[first+i]];
-                if(pr.shape!=Shape::Sphere) { all=false; break; }
-                block.x[i]=pr.p.x; block.y[i]=pr.p.y; block.z[i]=pr.p.z;
-                block.r2[i]=pr.radius*pr.radius;
-            }
-            if(all) {
-                packetByFirst[first]=int(sphereBlocks.size());
-                sphereBlocks.push_back(block);
-            }
-        }
-    };
-    if(!tiledNodes.empty()) pack(tiledNodes);
-    else if(compact) pack(compactNodes);
-    else pack(packed);
-}
-void Scene::makeTiledNodes() {
-    tiledNodes.clear();
-    tiledNodes.resize(compactNodes.size());
-    for(size_t i=0;i<compactNodes.size();i++) {
-        auto& dst=tiledNodes[i]; const auto& src=compactNodes[i];
-        dst.count=src.count;
-        for(int j=0;j<src.count;j++) {
-            dst.child[j]=src.child[j];
-            for(int a=0;a<3;a++) {
-                dst.block[j/4].lo[a][j%4]=src.lo[a][j];
-                dst.block[j/4].hi[a][j%4]=src.hi[a][j];
-            }
-        }
-    }
-}
 void Scene::build() {
 #ifdef RT_WITH_EMBREE
     embree.reset();
@@ -591,14 +775,19 @@ void Scene::build() {
     }
     packetByFirst.clear(); sphereBlocks.clear();
     nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    bvhStats={};
+    intervalBounds=false;
+    leafBits=bvhBuild.leafSize>4 ? 3 : 2;
     prepareLights();
     if(!order.empty()) {
         buildNode(0,int(order.size()));
         if(eight) {
+            intervalBounds=IntervalRay8::supported(nodes[0].box);
             if(avx && !hasAvx2()) avx=false;
             if(compact) inlineLeaves=true;
-            if(inlineLeaves && order.size()>(1u<<29)) throw std::runtime_error("Inline BVH8 index overflow");
-            pack8(0);
+            if(inlineLeaves && order.size()>(1u<<(31-leafBits))) throw std::runtime_error("Inline BVH8 index overflow");
+            if(bvhBuild.packCost>=0) packByArea();
+            else pack8(0);
             if(inlineLeaves) std::vector<Node>().swap(nodes);
             if(compact) {
                 // Directed rounding in storage; traversal stays FP64.
@@ -655,6 +844,67 @@ void Scene::prepareLights() {
     }
     if(!lightCdf.empty()) lightCdf.back()=1;
 }
+Vec Scene::sampleAlbedo(double u,double v) const { return sampleAlbedo(-1,u,v,0); }
+Vec Scene::sampleAlbedo(int map,double u,double v,double lod) const {
+    const std::vector<std::vector<Vec>>* mips=&albedoMips;
+    const std::vector<std::array<int,2>>* sizes=&albedoMipSize;
+    if(map>=0 && size_t(map)<materialAlbedoMaps.size()) { mips=&materialAlbedoMaps[map].mips; sizes=&materialAlbedoMaps[map].mipSize; }
+    if(mips->empty()) return {1,1,1};
+    auto level=[&](int li) {
+        li=std::clamp(li,0,int(mips->size())-1); int width=(*sizes)[li][0],height=(*sizes)[li][1];
+        const auto& pixels=(*mips)[li]; double x=(u-std::floor(u))*width-.5,y=(v-std::floor(v))*height-.5;
+        int x0=int(std::floor(x)),y0=int(std::floor(y)); double fx=x-x0,fy=y-y0;
+        auto texel=[&](int ix,int iy) { ix=(ix%width+width)%width; iy=(iy%height+height)%height; return pixels[size_t(iy)*width+ix]; };
+        Vec a=texel(x0,y0)*(1-fx)+texel(x0+1,y0)*fx;
+        Vec b=texel(x0,y0+1)*(1-fx)+texel(x0+1,y0+1)*fx;
+        return a*(1-fy)+b*fy;
+    };
+    lod=std::clamp(lod,0.,double(mips->size()-1)); int lo=int(std::floor(lod));
+    return level(lo)*(1-(lod-lo))+level(lo+1)*(lod-lo);
+}
+double Scene::albedoLod(int map,const Primitive& primitive,const Material& material,double coneRadius) const {
+    int width=albedoWidth,height=albedoHeight;
+    if(map>=0 && size_t(map)<materialAlbedoMaps.size()) { width=materialAlbedoMaps[map].width; height=materialAlbedoMaps[map].height; }
+    if(width<=0 || height<=0 || coneRadius<=0) return 0;
+    double density=0;
+    if(primitive.shape==Shape::Sphere) {
+        density=std::max(width*std::abs(material.uvScale[0])/(2*pi*primitive.radius),height*std::abs(material.uvScale[1])/(pi*primitive.radius));
+    } else {
+        double det=primitive.uvU[0]*primitive.uvV[1]-primitive.uvU[1]*primitive.uvV[0];
+        if(std::abs(det)>1e-20) {
+            Vec du=(primitive.u*primitive.uvV[1]-primitive.v*primitive.uvU[1])/det;
+            Vec dv=(primitive.v*primitive.uvU[0]-primitive.u*primitive.uvV[0])/det;
+            density=std::max(width*std::abs(material.uvScale[0])/std::max(length(du),1e-20),height*std::abs(material.uvScale[1])/std::max(length(dv),1e-20));
+        }
+    }
+    return std::clamp(std::log2(std::max(1.,2*coneRadius*density)),0.,std::log2(double(std::max(width,height))));
+}
+Vec Scene::sampleNormal(double u,double v) const {
+    if(normalPixels.empty()) return {.5,.5,1};
+    u-=std::floor(u); v-=std::floor(v);
+    double x=u*normalWidth-.5,y=v*normalHeight-.5;
+    int x0=int(std::floor(x)),y0=int(std::floor(y)); double fx=x-x0,fy=y-y0;
+    auto texel=[&](int ix,int iy) {
+        ix=(ix%normalWidth+normalWidth)%normalWidth; iy=(iy%normalHeight+normalHeight)%normalHeight;
+        return normalPixels[size_t(iy)*size_t(normalWidth)+size_t(ix)];
+    };
+    Vec a=texel(x0,y0)*(1-fx)+texel(x0+1,y0)*fx;
+    Vec b=texel(x0,y0+1)*(1-fx)+texel(x0+1,y0+1)*fx;
+    return a*(1-fy)+b*fy;
+}
+double Scene::sampleOpacity(double u,double v) const {
+    if(opacityPixels.empty()) return 1;
+    u-=std::floor(u); v-=std::floor(v);
+    double x=u*opacityWidth-.5,y=v*opacityHeight-.5;
+    int x0=int(std::floor(x)),y0=int(std::floor(y)); double fx=x-x0,fy=y-y0;
+    auto texel=[&](int ix,int iy) {
+        ix=(ix%opacityWidth+opacityWidth)%opacityWidth; iy=(iy%opacityHeight+opacityHeight)%opacityHeight;
+        return double(opacityPixels[size_t(iy)*size_t(opacityWidth)+size_t(ix)]);
+    };
+    double a=texel(x0,y0)*(1-fx)+texel(x0+1,y0)*fx;
+    double b=texel(x0,y0+1)*(1-fx)+texel(x0+1,y0+1)*fx;
+    return a*(1-fy)+b*fy;
+}
 bool Scene::hasEnv() const {
     return !envPixels.empty() || maxcomp(envColor)>0;
 }
@@ -663,11 +913,16 @@ Vec Scene::envRadiance(Vec direction) const {
     Vec d=unit(direction);
     double u=0.5+std::atan2(d.z,d.x)/(2*pi);
     double v=std::acos(std::clamp(d.y,-1.0,1.0))/pi;
-    int ix=int(u*envWidth);
-    int iy=int(v*envHeight);
-    ix=std::clamp(ix,0,envWidth-1);
-    iy=std::clamp(iy,0,envHeight-1);
-    return envPixels[size_t(iy)*size_t(envWidth)+size_t(ix)]*envScale;
+    double x=u*envWidth-.5,y=v*envHeight-.5;
+    int ix=int(std::floor(x)),iy=int(std::floor(y));
+    double fx=x-ix,fy=y-iy;
+    auto at=[&](int px,int py) {
+        px=(px%envWidth+envWidth)%envWidth;
+        py=std::clamp(py,0,envHeight-1);
+        return envPixels[size_t(py)*size_t(envWidth)+size_t(px)];
+    };
+    return ((at(ix,iy)*(1-fx)+at(ix+1,iy)*fx)*(1-fy)+
+            (at(ix,iy+1)*(1-fx)+at(ix+1,iy+1)*fx)*fy)*envScale;
 }
 Box Scene::decode(const QuantizedNode& node) const {
     double lo[3],hi[3];
@@ -704,77 +959,6 @@ void Scene::quantize() {
 }
 // Compare 15 cuts per axis. The traversal term and parent area are
 // constant because all variants use the same four-primitive leaf limit.
-template<int N> static int splitBins(Scene& scene,int begin,int end,const Box& centers) {
-
-    struct Bin {
-        Box box;
-        int count=0;
-        void merge(const Bin& x) { if(x.count) { box.add(x.box); count+=x.count; } }
-        double cost() const {
-            if(!count) return 0;
-            Vec d=box.hi-box.lo;
-            return count*(d.x*d.y+d.y*d.z+d.z*d.x);
-        }
-    };
-    auto bin=[&](int id,int axis) {
-        double t=(scene.primitives[id].center()[axis]-centers.lo[axis])/
-                 (centers.hi[axis]-centers.lo[axis]);
-        return int(std::clamp(t*N,0.,double(N-1)));
-    };
-    double best=INFINITY;
-    int axis=-1,cut=0;
-    for(int a=0;a<3;a++) {
-        double span=centers.hi[a]-centers.lo[a];
-        if(!(span>0 && std::isfinite(span))) continue;
-        Bin bins[N],prefix[N],right;
-        for(int i=begin;i<end;i++) {
-            int id=scene.order[i];
-            auto& b=bins[bin(id,a)];
-            b.box.add(scene.primitives[id].bounds());
-            ++b.count;
-        }
-        prefix[0]=bins[0];
-        for(int i=1;i<N;i++) { prefix[i]=prefix[i-1]; prefix[i].merge(bins[i]); }
-        for(int i=N-1;i>0;i--) {
-            right.merge(bins[i]);
-            const auto& left=prefix[i-1];
-            double cost=left.cost()+right.cost();
-            if(left.count && right.count && cost<best) { best=cost; axis=a; cut=i; }
-        }
-    }
-    if(axis<0) return begin;
-    return int(std::partition(scene.order.begin()+begin,scene.order.begin()+end,
-               [&](int id){return bin(id,axis)<cut;})-scene.order.begin());
-}
-static int splitBins(Scene& scene,int begin,int end,const Box& centers) {
-    switch(scene.sahBins) {
-    case 4: return splitBins<4>(scene,begin,end,centers);
-    case 8: return splitBins<8>(scene,begin,end,centers);
-    case 16: return splitBins<16>(scene,begin,end,centers);
-    case 32: return splitBins<32>(scene,begin,end,centers);
-    default: throw std::runtime_error("invalid SAH bin count");
-    }
-}
-int Scene::buildNode(int begin,int end,int depth) {
-    Node node; node.begin=begin; node.end=end; Box centers;
-    for(int i=begin;i<end;++i) { const auto& p=primitives[order[i]]; node.box.add(p.bounds()); centers.add(p.center()); }
-    int index=int(nodes.size()); nodes.push_back(node);
-    if(end-begin<=4) return index;
-    Vec extent=centers.hi-centers.lo; int axis=0;
-    if(extent.y>extent.x) axis=1;
-    if(extent.z>extent[axis]) axis=2;
-    // After 24 SAH levels median splits bound total depth below 56 for int sizes.
-    int mid=sah && depth<24 ? splitBins(*this,begin,end,centers) : begin;
-    if(mid<=begin || mid>=end) {
-        mid=begin+(end-begin)/2;
-        std::nth_element(order.begin()+begin,order.begin()+mid,order.begin()+end,[&](int a,int b) {
-            double x=primitives[a].center()[axis], y=primitives[b].center()[axis];
-            return x==y ? a<b : x<y;
-        });
-    }
-    int left=buildNode(begin,mid,depth+1), right=buildNode(mid,end,depth+1);
-    nodes[index].left=left; nodes[index].right=right; return index;
-}
 bool Scene::hasAvx2() {
 #if defined(_MSC_VER) && defined(_M_X64)
     int reg[4];
@@ -791,248 +975,6 @@ bool Scene::hasAvx2() {
 #endif
 }
 
-int Scene::pack8(int root) {
-    int index=int(packed.size());
-    packed.emplace_back();
-    Node8 result;
-    auto gather=[&](auto&& self,int id,int depth)->void {
-        const Node& n=nodes[id];
-        if(n.left>=0 && depth<3) {
-            self(self,n.left,depth+1);
-            self(self,n.right,depth+1);
-            return;
-        }
-        int j=result.count++;
-        for(int a=0;a<3;a++) {
-            result.lo[a][j]=n.box.lo[a];
-            result.hi[a][j]=n.box.hi[a];
-        }
-        if(n.left<0) result.child[j]=inlineLeaves ? ~((n.begin<<2)|(n.end-n.begin-1)) : ~id;
-        else result.child[j]=pack8(id);
-    };
-    gather(gather,root,0);
-    packed[index]=result;
-    return index;
-}
-
-template<class T> static unsigned scalar8(const T& n,const Ray& r,double limit,double* entry) {
-    unsigned mask=0;
-    for(int j=0;j<n.count;j++) {
-        double nearT=r.lo,farT=std::min(limit,r.hi);
-        for(int a=0;a<3;a++) {
-            double lo=*boundLo(n,a,j),hi=*boundHi(n,a,j);
-            if(r.d[a]==0) {
-                if(r.o[a]<lo || r.o[a]>hi) { farT=-INFINITY; break; }
-            } else {
-                double x=(lo-r.o[a])/r.d[a],y=(hi-r.o[a])/r.d[a];
-                if(x>y) std::swap(x,y);
-                nearT=std::max(nearT,x);
-                farT=std::min(farT,std::nextafter(y,INFINITY));
-                if(nearT>farT) break;
-            }
-        }
-        entry[j]=nearT;
-        if(nearT<=farT) mask|=1u<<j;
-    }
-    return mask;
-}
-
-bool Scene::hasSimd() {
-#ifdef RT_SSE2
-    return true;
-#else
-    return false;
-#endif
-}
-
-// Two boxes per SSE2 vector. At a slab boundary recheck the exact scalar
-// nextafter rule. Since nextafter is monotone, a one-ULP gap is sufficient.
-static int pairMask(const Box& x,const Box& y,const Ray& ray,double limit) {
-#ifdef RT_SSE2
-    if(ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0) {
-        __m128d lo=_mm_set1_pd(ray.lo),hi=_mm_set1_pd(std::min(ray.hi,limit));
-        for(int i=0;i<3;i++) {
-            __m128d o=_mm_set1_pd(ray.o[i]),d=_mm_set1_pd(ray.d[i]);
-            __m128d a=_mm_div_pd(_mm_sub_pd(_mm_set_pd(y.lo[i],x.lo[i]),o),d);
-            __m128d b=_mm_div_pd(_mm_sub_pd(_mm_set_pd(y.hi[i],x.hi[i]),o),d);
-            lo=_mm_max_pd(lo,_mm_min_pd(a,b));
-            hi=_mm_min_pd(hi,_mm_max_pd(a,b));
-        }
-        int mask=_mm_movemask_pd(_mm_cmple_pd(lo,hi));
-        // An outward expansion can only rescue a miss at the next double.
-        // Widen positive finite far endpoints by one representable step.
-        __m128d upper=_mm_castsi128_pd(_mm_add_epi64(_mm_castpd_si128(_mm_max_pd(hi,_mm_setzero_pd())),_mm_set1_epi64x(1)));
-        if(ray.lo>0 && !_mm_movemask_pd(_mm_and_pd(_mm_cmpgt_pd(lo,hi),_mm_cmple_pd(lo,upper))))
-            return mask;
-    }
-#endif
-    return int(x.hit(ray,limit)) | (int(y.hit(ray,limit))<<1);
-}
-bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
-#ifdef RT_WITH_EMBREE
-    if(!brute && embree) return intersectEmbree(ray,h,stats,any);
-#endif
-#ifdef RT_REPLAY
-    if(pass==SkipQuery) {
-        h.t=ray.hi; h.primitive=-1;
-        return queries.read(h);
-    }
-    bool result=traverseRecorded(ray,h,stats,brute,any);
-    return pass==Capture ? queries.record(result,h) : result;
-}
-bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
-#endif
-    h.t=ray.hi; h.primitive=-1;
-    auto test=[&](int i) {
-        ++stats.primitiveTests; Vec n; double t=h.t;
-#ifdef RT_REPLAY
-        if(pass==SkipShape) return shapes.read(h);
-        if(pass==Capture) {
-            bool found=primitives[i].intersect(ray,t,n);
-            if(found) { h.t=t; h.n=n; h.p=ray.o+ray.d*t; h.primitive=i; }
-            return shapes.record(found,h);
-        }
-#endif
-        int face=(brute || faceIndex.empty()) ? -1 : faceIndex[i];
-        if(face>=0 ? primitives[i].intersectFace(ray,t,n,&faceData[face])
-                   : primitives[i].intersect(ray,t,n)) {
-            h.t=t; h.n=n; h.p=ray.o+ray.d*t; h.primitive=i; return true;
-        }
-        return false;
-    };
-    if(brute) {
-        for(int i=0;i<int(primitives.size());++i) if(test(i) && any) return true;
-    } else if(!quantizedNodes.empty()) {
-        std::array<int,64> stack{}; int count=0; stack[count++]=0;
-        while(count) {
-            const auto& node=quantizedNodes[stack[--count]]; ++stats.boxTests;
-            if(!decode(node).hit(ray,h.t)) continue;
-            if(node.left<0) {
-                for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
-            } else { stack[count++]=node.right; stack[count++]=node.left; }
-        }
-    } else if(!packed.empty() || !compactNodes.empty() || !tiledNodes.empty()) {
-        auto traverse=[&](const auto& tree) {
-            // At most ceil(56/3) levels, each contributes at most seven siblings.
-            struct Work { int id; double t; };
-            Work todo[160];
-            int size=1;
-            todo[0]={0,ray.lo};
-            const bool vectorize=avx && ray.d.x!=0 && ray.d.y!=0 && ray.d.z!=0;
-            Vec inv{};
-            bool useInv=false;
-            if constexpr(!std::is_same_v<std::decay_t<decltype(tree[0])>,Node8>) {
-                if(reciprocal && vectorize && ray.lo>=1e-100 && ray.lo<=1e100) {
-                    useInv=true;
-                    for(int a=0;a<3;a++)
-                        useInv &= std::abs(ray.o[a])<=1e100 && std::abs(ray.d[a])>=1e-100
-                            && std::abs(ray.d[a])<=1e100;
-                    if(useInv) inv={1/ray.d.x,1/ray.d.y,1/ray.d.z};
-                }
-            }
-            while(size) {
-                auto w=todo[--size];
-                if((nearFirst || adaptive || nearestOnly) && w.t>h.t) continue;
-                if(w.id<0) {
-                    int ref=~w.id;
-                    int first=inlineLeaves ? ref>>2 : nodes[ref].begin;
-                    int stop=inlineLeaves ? first+1+(ref&3) : nodes[ref].end;
-#ifdef RT_WITH_EMBREE
-                    if(stats.leafVisits) stats.leafVisits->push_back(first);
-#endif
-                    if(!packetByFirst.empty() && packetByFirst[first]>=0) {
-                        int count=stop-first;
-                        double distances[4];
-                        ++stats.spherePackets;
-                        stats.sphereLanes+=count;
-                        unsigned fallback=0;
-                        unsigned hits=sphereMask(sphereBlocks[packetByFirst[first]],ray,h.t,
-                                                 sphereMode==1 || sphereMode==4,sphereGuardThreshold,distances,
-                                                 sphereMode==3 || sphereMode==4 ? &fallback : nullptr)&((1u<<count)-1);
-                        fallback&=(1u<<count)-1;
-                        if(sphereMode>=2) stats.primitiveTests+=count;
-                        for(int j=0;j<count && hits;j++,hits>>=1) if(hits&1) {
-                            ++stats.sphereCandidates;
-                            int id=order[first+j];
-                            if(sphereMode==1 || sphereMode==4 || (fallback&(1u<<j))) {
-                                if(fallback&(1u<<j)) ++stats.sphereFallbacks;
-                                if(test(id) && any) return true;
-                            } else if(distances[j]<=h.t) {
-                                const auto& pr=primitives[id];
-                                h.primitive=id; h.t=distances[j]; h.p=ray.o+ray.d*h.t;
-                                h.n=(h.p-pr.p)/pr.radius;
-                                if(any) return true;
-                            }
-                        }
-                    } else for(int j=first;j<stop;j++) if(test(order[j]) && any) return true;
-                    continue;
-                }
-                const auto& n=tree[w.id];
-                stats.boxTests+=n.count;
-                double entry[8];
-                unsigned mask;
-                if constexpr(!std::is_same_v<std::decay_t<decltype(tree[0])>,Node8>) {
-                    if(useInv) mask=mask8Inv(n,ray,inv,h.t,entry);
-                    else mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
-                } else mask=vectorize ? mask8Avx(n,ray,h.t,entry) : scalar8(n,ray,h.t,entry);
-                // Any-hit rays need a blocker, not the closest primitive.
-                bool sortNear=nearFirst || (adaptive && !any && (mask & (mask-1)));
-                int start=size;
-                for(int j=n.count-1;j>=0;j--) if(mask&(1u<<j)) {
-                    int pos=size++;
-                    if(sortNear) while(pos>start && todo[pos-1].t<entry[j]) {
-                        todo[pos]=todo[pos-1]; --pos;
-                    }
-                    todo[pos]={n.child[j],entry[j]};
-                }
-                if(nearestOnly && !any && size>start+1) {
-                    int nearest=start;
-                    for(int k=start+1;k<size;k++) if(todo[k].t<todo[nearest].t) nearest=k;
-                    std::swap(todo[nearest],todo[size-1]);
-                }
-            }
-            return h.primitive>=0;
-        };
-        if(tileBvh && !tiledNodes.empty()) return traverse(tiledNodes);
-        return compactNodes.empty() ? traverse(packed) : traverse(compactNodes);
-    } else if(wide && !nodes.empty()) {
-        // Collapse two levels on traversal. No separate packed tree.
-        int stack[128],size=0;
-        ++stats.boxTests;
-        if(nodes[0].box.hit(ray,h.t)) stack[size++]=0;
-        while(size) {
-            const auto& n=nodes[stack[--size]];
-            if(n.left<0) {
-                for(int j=n.begin;j<n.end;j++) if(test(order[j]) && any) return true;
-                continue;
-            }
-            int ids[4],num=0;
-            for(int id:{n.left,n.right}) {
-                const auto& child=nodes[id];
-                if(child.left<0) ids[num++]=id;
-                else { ids[num++]=child.left; ids[num++]=child.right; }
-            }
-            stats.boxTests+=num;
-            int mask=0,i=0;
-            if(simd) for(;i+1<num;i+=2)
-                mask|=pairMask(nodes[ids[i]].box,nodes[ids[i+1]].box,ray,h.t)<<i;
-            for(;i<num;i++) if(nodes[ids[i]].box.hit(ray,h.t)) mask|=1<<i;
-            for(int j=num-1;j>=0;j--) if(mask&(1<<j)) stack[size++]=ids[j];
-        }
-    } else if(!nodes.empty()) {
-        std::array<int,64> stack{}; int count=0; stack[count++]=0;
-        while(count) {
-            const Node& node=nodes[stack[--count]]; ++stats.boxTests;
-            if(!node.box.hit(ray,h.t)) continue;
-            if(node.left<0) {
-                for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
-            } else {
-                stack[count++]=node.right; stack[count++]=node.left;
-            }
-        }
-    }
-    return h.primitive>=0;
-}
 void Scene::buildLightTree() {
     lightTree.clear();
     leafPosition.resize(lights.size());
@@ -1538,9 +1480,40 @@ void ShadowHistory::invalidateByScan(Entry* slots,size_t count) {
     }
 }
 
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission) {
-    if(opt.depthSnapshots && (s.medium.enabled || opt.terminalNee || opt.prefixDepth))
+static double smoothNormalVariance(const Primitive& p,Vec point,double radius) {
+    if(!p.hasNormals || radius<=0) return 0;
+    double uu=dot(p.u,p.u),uv=dot(p.u,p.v),vv=dot(p.v,p.v),det=uu*vv-uv*uv;
+    if(det<=1e-24) return 0;
+    Vec w=point-p.p;
+    double a=(dot(w,p.u)*vv-dot(w,p.v)*uv)/det;
+    double b=(dot(w,p.v)*uu-dot(w,p.u)*uv)/det;
+    Vec raw=p.normal0+p.normalU*a+p.normalV*b;
+    double rawLength=length(raw);
+    if(rawLength<1e-12 || !std::isfinite(rawLength)) return 0;
+    Vec n=raw/rawLength;
+    Vec da=(p.normalU-n*dot(n,p.normalU))/rawLength;
+    Vec db=(p.normalV-n*dot(n,p.normalV))/rawLength;
+    Vec ga=(p.u*vv-p.v*uv)/det,gb=(p.v*uu-p.u*uv)/det;
+    double grad2=dot(da,da)*dot(ga,ga)+dot(db,db)*dot(gb,gb)+2*dot(da,db)*dot(ga,gb);
+    return std::clamp(.25*radius*radius*std::max(0.,grad2),0.,.25);
+}
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
+    if((opt.depthSnapshots || opt.depthEnergy) && (s.medium.enabled || opt.terminalNee || opt.prefixDepth))
         throw std::invalid_argument("depth snapshots require surface transport without terminal NEE or prefix sampling");
+    if(opt.depthEnergy && !s.spectral.maxDepth)
+        throw std::invalid_argument("depth energy bins require a spectral table");
+    if(s.spectral.maxDepth && opt.maxDepth>s.spectral.maxDepth)
+        throw std::invalid_argument("trace depth exceeds the spectral table");
+    const SpectralPair* response=s.spectral.responses.empty() ? nullptr : s.spectral.responses.data();
+    if(bool(response)!=bool(secondXYZ))
+        throw std::invalid_argument("a spectral pair must have a second XYZ output");
+    if(secondXYZ) {
+        if(opt.directBudget || opt.directBound || opt.shadowRoulette || opt.rrDepth || emission ||
+           opt.depthSnapshots || opt.depthEnergy || opt.probe || opt.contributions)
+            throw std::invalid_argument("spectral pair requires fixed path sampling and two radiance outputs");
+        *secondXYZ={};
+    }
+    uint32_t spectralState=0;
     int snapshotDepth=0;
     if(emission) *emission={};
 #ifdef RT_REPLAY
@@ -1556,6 +1529,19 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         }
     };
     Vec result{}, beta{1,1,1}, previous{},previousN{};
+    auto addLight=[&](int id,Vec value,int lightDepth) {
+        if(response) {
+            *secondXYZ=*secondXYZ+value*response->second;
+            value=value*response->first;
+        }
+        if(opt.depthEnergy) {
+            auto& bin=opt.depthEnergy[lightDepth];
+            bin=bin+value;
+        }
+        record(id,value);
+        result=result+value;
+    };
+    double coneRadius=0,coneSpread=std::tan(s.fov*pi/360)/std::max(1,s.width);
     // Each camera path receives its own budget.
     double remainingBudget=opt.directBudget;
     double previousPdf=0, etaScale=1; bool previousDelta=true;
@@ -1647,9 +1633,9 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
 #endif
             Hit sh; ++stats.shadow;
 #ifdef RT_WITH_EMBREE
-            return !s.occludedToEmitter(shadow,sh,stats,opt.brute);
+            return !s.occludedToEmitter(shadow,sh,stats,opt.brute,opt.hitAttributes);
 #else
-            return !s.intersect(shadow,sh,stats,opt.brute,true);
+            return !s.intersect(shadow,sh,stats,opt.brute,true,opt.hitAttributes);
 #endif
         };
         bool visible;
@@ -1679,8 +1665,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             double tr=s.medium.transmittance(shadow,distance,&stats);
             Vec contribution=beta*factor*emittedRadiance*(s.fold ? tr*combined : tr*w/pl);
             if(survival!=1) contribution=contribution/survival;
-            record(id,contribution);
-            result=result+contribution;
+            addLight(id,contribution,depth+1);
         }
     };
     auto survive=[&](int depth,Vec p) {
@@ -1716,7 +1701,7 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             hit=h.primitive>=0;
         } else
 #endif
-        hit=s.intersect(ray,h,stats,opt.brute);
+        hit=s.intersect(ray,h,stats,opt.brute,false,opt.hitAttributes);
         double enter,exit;
         if(s.medium.segment(ray,hit ? h.t : ray.hi,enter,exit)) {
             ++stats.mediumSegments;
@@ -1741,6 +1726,19 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             break;
         }
         const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
+        coneRadius+=h.t*coneSpread;
+        if((m.kind==Kind::Diffuse || m.kind==Kind::Unlit) && (m.albedoMap>=0 || !s.albedoPixels.empty())) {
+            double lod=s.albedoLod(m.albedoMap,prim,m,coneRadius);
+            m.color=m.color*s.sampleAlbedo(m.albedoMap,h.uv[0]*m.uvScale[0]+m.uvOffset[0],h.uv[1]*m.uvScale[1]+m.uvOffset[1],lod);
+        }
+        double normalVariance=smoothNormalVariance(prim,h.p,coneRadius);
+        if(m.kind!=Kind::Light && !s.normalPixels.empty() && h.primitive>=0) {
+            Vec encoded=s.sampleNormal(h.uv[0]*m.uvScale[0]+m.uvOffset[0],h.uv[1]*m.uvScale[1]+m.uvOffset[1]);
+            Vec tangentNormal=encoded*2-Vec{1,1,1};
+            normalVariance=std::clamp(normalVariance+std::clamp(1-dot(tangentNormal,tangentNormal),0.,.25),0.,.25);
+            h.n=prim.mappedNormalAt(h.p,h.n,encoded);
+        }
+        if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
         if(m.kind==Kind::Light) {
             if(dot(h.n,-ray.d)>0) {
                 Vec emittedRadiance=s.emissionRadiance(h.primitive,-ray.d);
@@ -1748,10 +1746,13 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
                 double w=1;
                 if(!previousDelta && opt.nee)
                     w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN));
-                record(h.primitive,beta*emittedRadiance*w);
-                result=result+beta*emittedRadiance*w;
+                addLight(h.primitive,beta*emittedRadiance*w,depth);
                 if(opt.probe && depth==2) opt.probe->direct=result;
             }
+            break;
+        }
+        if(m.kind==Kind::Unlit) {
+            result=result+beta*m.color;
             break;
         }
         if(opt.depthSnapshots) {
@@ -1759,6 +1760,12 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             snapshotDepth=depth;
         }
         if(depth==opt.maxDepth) break;
+        if(m.spectralColumn!=UINT32_MAX) {
+            const auto& step=s.spectral.steps[spectralState+m.spectralColumn];
+            m.color=step.ratio;
+            spectralState=step.next;
+            if(response) response=&s.spectral.responses[spectralState/s.spectral.columns];
+        }
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
         const bool rough=m.kind==Kind::GGX;
@@ -1806,6 +1813,13 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             beta=beta*m.color;
         }
         if(!survive(depth,h.p)) break;
+        if(cosine) coneSpread=std::max(coneSpread,.25);
+        else {
+            double scale=m.kind==Kind::Glass ? std::max(m.ior,1/m.ior) : 1;
+            double curvature=prim.shape==Shape::Sphere ? 1/prim.radius : 0;
+            coneSpread=scale*(coneSpread+2*curvature*coneRadius/std::max(std::abs(dot(n,ray.d)),.05));
+            if(rough) coneSpread=std::max(coneSpread,.5*m.alpha);
+        }
         ray={offset(h.p,h.n,wi),wi}; ++stats.bounce;
     }
     if(opt.depthSnapshots)

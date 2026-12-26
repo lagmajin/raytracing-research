@@ -35,8 +35,22 @@ struct Box {
     void add(const Box& b);
     bool hit(const Ray& r, double limit) const;
 };
-enum class Kind { Diffuse, Mirror, Glass, Light, GGX };
-struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; uint32_t photometryOffset=UINT32_MAX; };
+enum class Kind { Diffuse, Mirror, Glass, Light, GGX, Unlit };
+struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; std::array<double,2> uvScale{1,1},uvOffset{0,0}; int albedoMap=-1; uint32_t spectralColumn=UINT32_MAX,photometryOffset=UINT32_MAX; };
+// Use row offsets so the inline DXR path needs no stride parameter.
+struct SpectralStep { Vec ratio; uint32_t next; };
+struct SpectralPair { Vec first,second; };
+struct SpectralTable {
+    std::vector<SpectralStep> steps;
+    // A pair stores two absolute XYZ responses for each count vector.
+    // Entry zero is the unobstructed illuminant, before any reflections.
+    std::vector<SpectralPair> responses;
+    size_t secondWavelengths=0;
+    int maxDepth=0;
+    size_t wavelengths=0, states=0, columns=0;
+    double buildMs=0;
+    std::string jsonFields() const;
+};
 enum class Shape { Sphere, Quad, Triangle };
 struct FaceData {
     Vec cr,normal;
@@ -44,6 +58,11 @@ struct FaceData {
 };
 struct Primitive {
     Shape shape; int material=0; Vec p,u,v; double radius=0;
+    std::array<double,2> uv0{0,0},uvU{1,0},uvV{0,1};
+    Vec normal0{},normalU{},normalV{}; bool hasNormals=false;
+    std::array<double,2> texcoordAt(Vec point,Vec normal) const;
+    Vec shadingNormalAt(Vec point,Vec geometricNormal) const;
+    Vec mappedNormalAt(Vec point,Vec shadingNormal,Vec tangentSample) const;
     Box bounds() const;
     Vec center() const;
     double area() const;
@@ -56,7 +75,8 @@ struct alignas(32) Sphere4 {
 };
 // FP64 four lanes. Returns possible hits in filter mode, actual hits otherwise.
 unsigned sphereMask(const Sphere4&,const Ray&,double,bool,double,double*,unsigned*);
-struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; };
+enum class HitAttributes { Full, Path };
+struct Hit { double t=INFINITY; Vec p,n; int primitive=-1; std::array<double,2> uv{}; };
 #ifdef RT_WITH_EMBREE
 enum class EmitterPolicy { All, Split, Plane };
 struct RayStream {
@@ -71,6 +91,9 @@ struct Stats {
     uint64_t cameraPackets=0,shadowPackets=0,shadowScalarFallbackCalls=0,shadowScalarFallbackRays=0,refineFallbacks=0;
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
+    uint64_t deferredHits=0,resolvedHits=0,resolvedUVs=0;
+    uint64_t packedVisits=0,packedGroups=0,prunedEntries=0;
+    uint64_t intervalMasks=0,intervalFallback=0,singleQueries=0;
     uint64_t certified=0;
     uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0,sphereFallbacks=0;
     uint64_t gridCells=0,gridJumps=0;
@@ -97,6 +120,15 @@ struct Stats {
         shadowSkipped+=b.shadowSkipped;
         boxTests+=b.boxTests;
         primitiveTests+=b.primitiveTests;
+        deferredHits+=b.deferredHits;
+        resolvedHits+=b.resolvedHits;
+        resolvedUVs+=b.resolvedUVs;
+        packedVisits+=b.packedVisits;
+        packedGroups+=b.packedGroups;
+        prunedEntries+=b.prunedEntries;
+        intervalMasks+=b.intervalMasks;
+        intervalFallback+=b.intervalFallback;
+        singleQueries+=b.singleQueries;
         certified+=b.certified;
         spherePackets+=b.spherePackets;
         sphereLanes+=b.sphereLanes;
@@ -139,6 +171,18 @@ struct Medium {
     double integrate(const Ray& ray,double a,double b,double target,double& event,Stats* stats=nullptr) const;
     double transmittance(const Ray& ray,double limit,Stats* stats=nullptr) const;
 };
+struct BvhBuildOptions {
+    int leafSize=4, sweepLimit=0;
+    double traversalCost=0;
+    bool cacheGeometry=false,longestAxis=false;
+    double packCost=-1;  // negative disables area-based wide-node packing
+};
+struct BvhBuildStats {
+    uint64_t boundsEvaluations=0, scratchBytes=0;
+    int sweepNodes=0, leaves=0, maxLeaf=0;
+    int packStack=0;
+    bool packFallback=false;
+};
 struct Node { Box box; int left=-1,right=-1,begin=0,end=0; };
 template<class T> struct alignas(32) Packed8 {
     T lo[3][8]{},hi[3][8]{};
@@ -175,6 +219,7 @@ struct ClearSegments {
     void build(const struct Scene&);
     bool clear(Vec origin,Vec target,double distance) const;
 };
+struct TextureImage { int width=0,height=0; std::vector<Vec> pixels; std::vector<std::vector<Vec>> mips; std::vector<std::array<int,2>> mipSize; };
 struct Scene {
 #ifdef RT_WITH_EMBREE
     std::shared_ptr<struct EmbreeScene> embree;
@@ -185,9 +230,10 @@ struct Scene {
     void queryBatch(const Ray*,Hit*,size_t count,unsigned width,bool coherent,bool toLight,Stats&) const;
     bool nativePacket(unsigned width) const;
     // Only for a segment ending at a sampled area light, not generic visibility.
-    bool occludedToEmitter(const Ray& ray,Hit& h,Stats& st,bool brute=false) const {
-        if(!brute && embree) return intersectEmbree(ray,h,st,true,true);
-        return intersect(ray,h,st,brute,true);
+    bool occludedToEmitter(const Ray& ray,Hit& h,Stats& st,bool brute=false,
+                           HitAttributes attributes=HitAttributes::Full) const {
+        if(!brute && embree && opacityPixels.empty()) return intersectEmbree(ray,h,st,true,true);
+        return intersect(ray,h,st,brute,true,attributes);
     }
 #endif
     int width=64,height=64;
@@ -197,7 +243,25 @@ struct Scene {
     std::vector<Vec> envPixels;
     int envWidth=0, envHeight=0;
     double envScale=1;
+    std::vector<Vec> albedoPixels;
+    int albedoWidth=0,albedoHeight=0;
+    Vec sampleAlbedo(double u,double v) const;
+    Vec sampleAlbedo(int map,double u,double v,double lod=0) const;
+    double albedoLod(int map,const Primitive& primitive,const Material& material,double coneRadius) const;
+    std::vector<std::vector<Vec>> albedoMips;
+    std::vector<std::array<int,2>> albedoMipSize;
+    std::vector<TextureImage> materialAlbedoMaps;
+    std::vector<Vec> normalPixels;
+    int normalWidth=0,normalHeight=0;
+    Vec sampleNormal(double u,double v) const;
+    std::vector<float> opacityPixels;
+    int opacityWidth=0,opacityHeight=0;
+    double opacityThreshold=.35;
+    double sampleOpacity(double u,double v) const;
     std::vector<Material> materials;
+    std::vector<std::string> materialNames;
+    SpectralTable spectral;
+    void prepareSpectral(const std::string& path,int maxDepth,const std::string& secondPath={});
     Medium medium;
     std::vector<Primitive> primitives;
     std::vector<int> lights, order;
@@ -224,6 +288,14 @@ struct Scene {
     double emitterProbability(size_t row,size_t index) const;
     int walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const;
     std::vector<int> lightIndices;
+    BvhBuildOptions bvhBuild;
+    BvhBuildStats bvhStats;
+    bool maskChildren=false,binaryNear=false,interval8=false,intervalBounds=false,single8=false;
+    unsigned leafBits=2;
+    int leafBegin(int ref) const { return inlineLeaves ? ref>>leafBits : nodes[ref].begin; }
+    int leafEnd(int ref,int first) const {
+        return inlineLeaves ? first+1+(ref&((1<<leafBits)-1)) : nodes[ref].end;
+    }
     int sahBins=16;
     bool sah=false,wide=false,simd=false;
     bool fold=false;
@@ -243,7 +315,9 @@ struct Scene {
     void makeTiledNodes();
     static bool hasAvx2();
     std::vector<Node8> packed;
+    static constexpr int stack8Capacity=160;
     int pack8(int root);
+    void packByArea();
     static bool hasSimd();
     std::vector<Node> nodes;
     std::vector<QuantizedNode> quantizedNodes;
@@ -254,9 +328,12 @@ struct Scene {
     Box decode(const QuantizedNode& node) const;
     int buildNode(int begin,int end,int depth=0);
 #ifdef RT_REPLAY
-    bool traverseRecorded(const Ray&,Hit&,Stats&,bool,bool) const;
+    bool traverseRecorded(const Ray&,Hit&,Stats&,bool,bool,HitAttributes) const;
 #endif
-    bool intersect(const Ray& ray,Hit& h,Stats& stats,bool brute=false,bool any=false) const;
+    // Full preserves the public hit record. Path computes only attributes
+    // consumed by trace(). A Path any-hit query promises only the boolean.
+    bool intersect(const Ray& ray,Hit& h,Stats& stats,bool brute=false,bool any=false,
+                   HitAttributes attributes=HitAttributes::Full) const;
     void lightProbabilities(Vec from, LightSampling mode, std::vector<double>& probabilities, Stats* stats=nullptr,Vec receiver={}) const;
     int sampleLight(Vec from, LightSampling mode, double u, double& probability,
                     std::vector<double>& scratch, Stats& stats,Vec receiver={}) const;
@@ -334,6 +411,7 @@ struct Options {
     const Hit* firstHit=nullptr;
     PendingShadows* pending=nullptr;
 #endif
+    HitAttributes hitAttributes=HitAttributes::Full;
     int prefixDepth=0, prefixCount=0;
     bool terminalNee=false; int sobolSlots=28;
     bool strataShadow=false, digitShift=false, pathSobol=false; uint32_t sampleId=0, scramble=0;
@@ -342,6 +420,9 @@ struct Options {
     // Optional maxDepth+1 outputs for surface-only, non-terminal-NEE traces.
     // Entry d equals a trace stopped at depth d with the same random stream.
     Vec* depthSnapshots=nullptr;
+    // Optional additive per-pixel bins. Entry d sums emission contributions
+    // whose complete light path has d vertices (including the light).
+    Vec* depthEnergy=nullptr;
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;
@@ -366,7 +447,7 @@ double chooseGridForView(Scene& s);
 // d points toward the surface. Below-surface VNDF reflections are null events.
 Vec visibleReflection(Vec n,Vec d,double a,Rng& rng);
 double proposalPdf(double a,double mix,Vec n,Vec d,Vec wi);
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr,Vec* emission=nullptr);
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr,Vec* emission=nullptr,Vec* secondXYZ=nullptr);
 double shadowSurvivalProbability(double bound,double tau);
 double guideSurvivalProbability(double importance,double target);
 double powerHeuristic(double a,double b);

@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "../src/texture_io.hpp"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -98,6 +99,25 @@ int main() {
             require(down.z>0.9 && down.x<0.1,"bottom half of the equirectangular map is blue (PFM flip)");
         }
 
+        {
+            std::ofstream out("environment_crlf.pfm",std::ios::binary);
+            out<<"PF\r\n1 1\r\n-2.0\r\n";
+            float rgb[3]={.125f,.25f,.5f};
+            out.write(reinterpret_cast<const char*>(rgb),sizeof(rgb));
+        }
+        {
+            std::vector<Vec> pixels; int width=0,height=0; double scale=0;
+            require(readPfm("environment_crlf.pfm",pixels,width,height,scale),"CRLF PFM loads");
+            require(width==1 && height==1 && nearVec(pixels[0],{.25,.5,1}),"CRLF and scale preserve pixel alignment");
+        }
+        {
+            std::ofstream out("environment_large.pfm",std::ios::binary);
+            out<<"PF\n2147483647 2147483647\n-1\n";
+        }
+        {
+            std::vector<Vec> pixels; int width=0,height=0; double scale=0;
+            require(!readPfm("environment_large.pfm",pixels,width,height,scale),"oversized PFM is rejected");
+        }
         std::cout<<"environment tests passed\n";
     } catch(const std::exception& e) {
         std::cerr<<"environment test failure: "<<e.what()<<"\n";
@@ -106,5 +126,7 @@ int main() {
     std::remove("environment_const.rt");
     std::remove("environment_map.rt");
     std::remove("environment_map.pfm");
+    std::remove("environment_crlf.pfm");
+    std::remove("environment_large.pfm");
     return failures;
 }

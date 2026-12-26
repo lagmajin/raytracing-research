@@ -11,6 +11,8 @@
 #include "camera2d.h"
 #include "emitter_cv.hpp"
 #include "sample_budget.hpp"
+#include "spectral_cli.hpp"
+#include "dxr_geometry.hpp"
 #include <chrono>
 #include <array>
 #include <cstring>
@@ -33,8 +35,11 @@ static void check(HRESULT hr,const char* operation) {
         throw std::runtime_error(s.str());
     }
 }
-struct GMaterial { float color[3]; uint32_t kind; float ior, alpha, invLoss; uint32_t reduced; float coeff[8]; };
-struct GQuad { float p[3]; uint32_t material; float u[3]; uint32_t pad0; float v[3]; uint32_t pad1; };
+struct GMaterial { float color[3]; uint32_t kind; float ior, alpha, invLoss; uint32_t reduced; float coeff[8]; float uvScale[2],uvOffset[2]; uint32_t textureLayer,spectralColumn,pad[2]; };
+struct GSpectralStep { float ratio[3]; uint32_t next; };
+struct GSpectralPair { float first[3]; uint32_t next; float second[3]; uint32_t pad; };
+static_assert(sizeof(GSpectralStep)==16 && sizeof(GSpectralPair)==32);
+struct GQuad { float p[3]; uint32_t material; float u[3]; uint32_t pad0; float v[3]; uint32_t pad1; float uv0[2],uvU[2],uvV[2]; float n0[3],nU[3],nV[3]; };
 struct GSphere { float p[3],radius; uint32_t material,pad[3]; };
 // Estimate how much of the scene each sampled cluster spans, before paying for a sort.
 static double clusterSpan(const std::vector<float>& vertices) {
@@ -98,7 +103,7 @@ struct alignas(16) Params {
     float intensity[4];
     uint32_t group[4], temporal[4];
 };
-static_assert(sizeof(GMaterial)==64 && sizeof(GQuad)==48 && sizeof(GSphere)==32 && sizeof(Params)==160);
+static_assert(sizeof(GMaterial)==96 && sizeof(GQuad)==108 && sizeof(GSphere)==32 && sizeof(Params)==160);
 static void store3(float* dest,Vec v) { dest[0]=float(v.x); dest[1]=float(v.y); dest[2]=float(v.z); }
 
 struct Device {
@@ -224,7 +229,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -234,11 +239,11 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #endif
 #ifdef RT_OMM_DXR
     if(ommAlpha) path=RT_OMM_ALPHA_SHADER_PATH;
-    else if(alphaCutout) path=RT_ALPHA_SHADER_PATH;
     else if(omm) path=RT_OMM_SHADER_PATH;
 #else
-    (void)omm; (void)alphaCutout; (void)ommAlpha;
+    (void)omm; (void)ommAlpha;
 #endif
+    if(alphaCutout) path=RT_ALPHA_SHADER_PATH;
     std::string file=filter?RT_FILTER_PATH:path;
     if(spatial) file+=temporalEntry ? ".spatial.temporal" : merge ? ".spatial.merge" : ".spatial.nostats";
     else {
@@ -250,6 +255,8 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(probe) file+=".probe"+std::to_string(probe);
     if(formula) file+="."+std::to_string(formula);
     if(checker) file+=".checker";
+    if(spectrum && !spectrum->first.empty())
+        file+=spectrum->count ? ".spectraldepths" : !spectrum->second.empty() ? ".spectralpair" : ".spectral";
     std::ifstream f(file,std::ios::binary|std::ios::ate);
     if(!f) throw std::runtime_error("Cannot open compiled shader");
     auto size=f.tellg(); if(size<=0) throw std::runtime_error("Empty shader");
@@ -298,11 +305,13 @@ static uint8_t bakeOmmAlphaLevel1() {
 struct OmmAlphaTexture {
     ComPtr<ID3D12Resource> texture;
     ComPtr<ID3D12DescriptorHeap> heap;
-    explicit OmmAlphaTexture(Device& d) {
+    explicit OmmAlphaTexture(Device& d,const Scene& scene) {
+        const UINT width=scene.opacityPixels.empty()?2u:UINT(scene.opacityWidth);
+        const UINT height=scene.opacityPixels.empty()?2u:UINT(scene.opacityHeight);
         D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT;
         hp.CreationNodeMask=hp.VisibleNodeMask=1;
         D3D12_RESOURCE_DESC td{}; td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        td.Width=td.Height=2; td.DepthOrArraySize=1; td.MipLevels=1;
+        td.Width=width; td.Height=height; td.DepthOrArraySize=1; td.MipLevels=1;
         td.Format=DXGI_FORMAT_R32_FLOAT; td.SampleDesc.Count=1;
         check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,D3D12_RESOURCE_STATE_COPY_DEST,
               nullptr,IID_PPV_ARGS(&texture)),"Create OMM alpha texture");
@@ -311,9 +320,12 @@ struct OmmAlphaTexture {
         auto upload=d.buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
         void* mapped=nullptr; D3D12_RANGE empty{0,0};
         check(upload->Map(0,&empty,&mapped),"Map OMM alpha upload");
-        for(UINT y=0;y<2;++y)
+        std::vector<float> alpha(size_t(width)*height);
+        if(scene.opacityPixels.empty()) std::copy(ommAlphaValues.begin(),ommAlphaValues.end(),alpha.begin());
+        else alpha=scene.opacityPixels;
+        for(UINT y=0;y<height;++y)
             std::memcpy(static_cast<char*>(mapped)+fp.Offset+y*fp.Footprint.RowPitch,
-                        ommAlphaValues.data()+2*y,2*sizeof(float));
+                        alpha.data()+size_t(width)*y,size_t(width)*sizeof(float));
         upload->Unmap(0,nullptr);
         D3D12_TEXTURE_COPY_LOCATION dst{},src{};
         dst.pResource=texture.Get(); dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -336,56 +348,119 @@ struct OmmAlphaTexture {
     }
 };
 
-// Upload a linear 256x256 checker and its box-filtered mip chain.
+// Upload either the scene's linear PFM albedo map or the diagnostic checker.
 struct CheckerTexture {
-    ComPtr<ID3D12Resource> texture;
+    ComPtr<ID3D12Resource> texture,normalTexture,environmentTexture;
     ComPtr<ID3D12DescriptorHeap> heap;
-    explicit CheckerTexture(Device& d) {
-        D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT;
-        hp.CreationNodeMask=hp.VisibleNodeMask=1;
+    explicit CheckerTexture(Device& d,const Scene& scene,bool diagnostic) {
+        unsigned width=scene.albedoWidth>0?unsigned(scene.albedoWidth):0u;
+        unsigned height=scene.albedoHeight>0?unsigned(scene.albedoHeight):0u;
+        for(const auto& image:scene.materialAlbedoMaps) { width=std::max(width,unsigned(image.width)); height=std::max(height,unsigned(image.height)); }
+        if(!width) width=256; if(!height) height=256;
+        if(width>4096 || height>4096) throw std::runtime_error("albedo maps exceed the DXR texture-array size limit (4096)");
+        if(scene.materialAlbedoMaps.size()>=256) throw std::runtime_error("DXR supports at most 255 material albedo maps per scene");
+        UINT layerCount=UINT(scene.materialAlbedoMaps.size()+1);
+        UINT mipCount=1; for(unsigned w=width,h=height;w>1 || h>1;w=std::max(1u,w/2),h=std::max(1u,h/2)) ++mipCount;
+        D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT; hp.CreationNodeMask=hp.VisibleNodeMask=1;
         D3D12_RESOURCE_DESC td{}; td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        td.Width=td.Height=256; td.DepthOrArraySize=1; td.MipLevels=9;
-        td.Format=DXGI_FORMAT_R32_FLOAT; td.SampleDesc.Count=1;
-        check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,
-              D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&texture)),"Create checker texture");
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprints[9]{};
-        UINT rows[9]{}; UINT64 rowBytes[9]{},total=0;
-        d.device->GetCopyableFootprints(&td,0,9,0,footprints,rows,rowBytes,&total);
+        td.Width=width; td.Height=height; td.DepthOrArraySize=UINT16(layerCount); td.MipLevels=UINT16(mipCount);
+        td.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; td.SampleDesc.Count=1;
+        check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&texture)),"Create albedo texture array");
+        const UINT subCount=layerCount*mipCount;
+        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(subCount);
+        std::vector<UINT> rows(subCount); std::vector<UINT64> rowBytes(subCount); UINT64 total=0;
+        d.device->GetCopyableFootprints(&td,0,subCount,0,footprints.data(),rows.data(),rowBytes.data(),&total);
         auto upload=d.buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
-        void* mapped=nullptr; D3D12_RANGE empty{0,0};
-        check(upload->Map(0,&empty,&mapped),"Map checker upload");
-        std::vector<float> pixels(256*256);
-        for(unsigned y=0;y<256;++y) for(unsigned x=0;x<256;++x)
-            pixels[y*256+x]=((x/8+y/8)&1) ? .9f : .1f;
-        for(unsigned mip=0,size=256;mip<9;++mip,size=std::max(1u,size/2)) {
-            for(unsigned y=0;y<size;++y)
-                std::memcpy(static_cast<char*>(mapped)+footprints[mip].Offset+y*footprints[mip].Footprint.RowPitch,
-                            pixels.data()+y*size,size*sizeof(float));
-            if(size>1) {
-                std::vector<float> next((size/2)*(size/2));
-                for(unsigned y=0;y<size/2;++y) for(unsigned x=0;x<size/2;++x)
-                    next[y*(size/2)+x]=.25f*(pixels[2*y*size+2*x]+pixels[2*y*size+2*x+1]+
-                        pixels[(2*y+1)*size+2*x]+pixels[(2*y+1)*size+2*x+1]);
-                pixels.swap(next);
+        void* mapped=nullptr; D3D12_RANGE empty{0,0}; check(upload->Map(0,&empty,&mapped),"Map albedo upload");
+        for(UINT layer=0;layer<layerCount;++layer) {
+            const std::vector<Vec>* source=nullptr; unsigned sw=0,sh=0;
+            if(layer==0 && !scene.albedoPixels.empty()) { source=&scene.albedoPixels; sw=unsigned(scene.albedoWidth); sh=unsigned(scene.albedoHeight); }
+            else if(layer>0) { const auto& image=scene.materialAlbedoMaps[layer-1]; source=&image.pixels; sw=unsigned(image.width); sh=unsigned(image.height); }
+            std::vector<std::array<float,4>> pixels(size_t(width)*height);
+            if(!source) {
+                for(unsigned y=0;y<height;++y) for(unsigned x=0;x<width;++x) {
+                    float c=diagnostic ? (((x/8+y/8)&1) ? .9f : .1f) : 1.f;
+                    pixels[size_t(y)*width+x]={c,c,c,1};
+                }
+            } else for(unsigned y=0;y<height;++y) for(unsigned x=0;x<width;++x) {
+                double u=(x+.5)/width,v=(y+.5)/height,fx=u*sw-.5,fy=v*sh-.5;
+                int x0=int(std::floor(fx)),y0=int(std::floor(fy)); double tx=fx-x0,ty=fy-y0;
+                auto at=[&](int ix,int iy) { ix=(ix%int(sw)+int(sw))%int(sw); iy=(iy%int(sh)+int(sh))%int(sh); return (*source)[size_t(iy)*sw+ix]; };
+                Vec a=at(x0,y0)*(1-tx)+at(x0+1,y0)*tx,b=at(x0,y0+1)*(1-tx)+at(x0+1,y0+1)*tx,c=a*(1-ty)+b*ty;
+                pixels[size_t(y)*width+x]={float(c.x),float(c.y),float(c.z),1};
+            }
+            unsigned w=width,h=height;
+            for(UINT mip=0;mip<mipCount;++mip) {
+                UINT sub=layer*mipCount+mip;
+                for(unsigned y=0;y<h;++y) std::memcpy(static_cast<char*>(mapped)+footprints[sub].Offset+y*footprints[sub].Footprint.RowPitch,pixels.data()+size_t(y)*w,size_t(w)*sizeof(pixels[0]));
+                if(w==1 && h==1) break;
+                unsigned nw=std::max(1u,w/2),nh=std::max(1u,h/2); std::vector<std::array<float,4>> next(size_t(nw)*nh);
+                for(unsigned y=0;y<nh;++y) for(unsigned x=0;x<nw;++x) {
+                    std::array<float,4> c{}; unsigned samples=0;
+                    unsigned x0=x*w/nw,x1=(x+1)*w/nw,y0=y*h/nh,y1=(y+1)*h/nh;
+                    for(unsigned sy=y0;sy<y1;++sy) for(unsigned sx=x0;sx<x1;++sx) { for(int k=0;k<4;++k) c[k]+=pixels[size_t(sy)*w+sx][k]; ++samples; }
+                    for(float& c0:c) c0/=samples; next[size_t(y)*nw+x]=c;
+                }
+                pixels.swap(next); w=nw; h=nh;
             }
         }
         upload->Unmap(0,nullptr);
-        for(UINT mip=0;mip<9;++mip) {
-            D3D12_TEXTURE_COPY_LOCATION dst{},src{};
-            dst.pResource=texture.Get(); dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; dst.SubresourceIndex=mip;
-            src.pResource=upload.Get(); src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; src.PlacedFootprint=footprints[mip];
+        for(UINT sub=0;sub<subCount;++sub) {
+            D3D12_TEXTURE_COPY_LOCATION dst{},src{}; dst.pResource=texture.Get(); dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; dst.SubresourceIndex=sub;
+            src.pResource=upload.Get(); src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; src.PlacedFootprint=footprints[sub];
             d.list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
         }
-        D3D12_RESOURCE_BARRIER b{}; b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        b.Transition.pResource=texture.Get(); b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST; b.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        D3D12_RESOURCE_BARRIER b{}; b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; b.Transition.pResource=texture.Get();
+        b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES; b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST; b.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         d.list->ResourceBarrier(1,&b);
-        D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.NumDescriptors=1; hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        check(d.device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)),"Create checker heap");
+        D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors=3; hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        check(d.device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)),"Create albedo heap");
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{}; srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Format=DXGI_FORMAT_R32_FLOAT; srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D; srv.Texture2D.MipLevels=9;
-        d.device->CreateShaderResourceView(texture.Get(),&srv,heap->GetCPUDescriptorHandleForHeapStart());
+        srv.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+        srv.Texture2DArray.MipLevels=mipCount; srv.Texture2DArray.ArraySize=layerCount;
+        auto first=heap->GetCPUDescriptorHandleForHeapStart(); d.device->CreateShaderResourceView(texture.Get(),&srv,first);
+        unsigned nw=scene.normalPixels.empty()?1u:unsigned(scene.normalWidth),nh=scene.normalPixels.empty()?1u:unsigned(scene.normalHeight);
+        D3D12_RESOURCE_DESC nd{}; nd.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D; nd.Width=nw; nd.Height=nh; nd.DepthOrArraySize=1; nd.MipLevels=1;
+        nd.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; nd.SampleDesc.Count=1;
+        check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&nd,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&normalTexture)),"Create normal texture");
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT nf{}; UINT nr=0; UINT64 nrb=0,ntotal=0; d.device->GetCopyableFootprints(&nd,0,1,0,&nf,&nr,&nrb,&ntotal);
+        auto nupload=d.buffer(ntotal,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ); void* nmapped=nullptr;
+        check(nupload->Map(0,&empty,&nmapped),"Map normal upload");
+        std::vector<std::array<float,4>> np(size_t(nw)*nh,{.5f,.5f,1.f,1.f});
+        for(size_t i=0;i<scene.normalPixels.size();++i) { Vec c=scene.normalPixels[i]; np[i]={float(c.x),float(c.y),float(c.z),1}; }
+        for(unsigned y=0;y<nh;++y) std::memcpy(static_cast<char*>(nmapped)+nf.Offset+y*nf.Footprint.RowPitch,np.data()+size_t(y)*nw,size_t(nw)*sizeof(np[0]));
+        nupload->Unmap(0,nullptr);
+        D3D12_TEXTURE_COPY_LOCATION ndst{},nsrc{}; ndst.pResource=normalTexture.Get(); ndst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        nsrc.pResource=nupload.Get(); nsrc.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; nsrc.PlacedFootprint=nf;
+        d.list->CopyTextureRegion(&ndst,0,0,0,&nsrc,nullptr);
+        D3D12_RESOURCE_BARRIER nb{}; nb.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; nb.Transition.pResource=normalTexture.Get(); nb.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        nb.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST; nb.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; d.list->ResourceBarrier(1,&nb);
+        D3D12_CPU_DESCRIPTOR_HANDLE second=first; second.ptr+=d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D; srv.Texture2D.MipLevels=1; d.device->CreateShaderResourceView(normalTexture.Get(),&srv,second);
+        unsigned ew=scene.envPixels.empty()?1u:unsigned(scene.envWidth),eh=scene.envPixels.empty()?1u:unsigned(scene.envHeight);
+        if(ew>16384 || eh>16384) throw std::runtime_error("environment map exceeds the DXR texture size limit (16384)");
+        D3D12_RESOURCE_DESC ed{}; ed.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D; ed.Width=ew; ed.Height=eh; ed.DepthOrArraySize=1; ed.MipLevels=1;
+        ed.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; ed.SampleDesc.Count=1;
+        check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&ed,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&environmentTexture)),"Create environment texture");
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT ef{}; UINT er=0; UINT64 erb=0,etotal=0; d.device->GetCopyableFootprints(&ed,0,1,0,&ef,&er,&erb,&etotal);
+        auto eupload=d.buffer(etotal,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ); void* emapped=nullptr;
+        check(eupload->Map(0,&empty,&emapped),"Map environment upload");
+        std::vector<std::array<float,4>> ep(size_t(ew)*eh,{0,0,0,1});
+        for(size_t i=0;i<scene.envPixels.size();++i) {
+            Vec c=scene.envPixels[i]*scene.envScale;
+            if(!std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z) || maxcomp(c)>std::numeric_limits<float>::max())
+                throw std::runtime_error("environment radiance exceeds DXR float range");
+            ep[i]={float(c.x),float(c.y),float(c.z),1};
+        }
+        for(unsigned y=0;y<eh;++y) std::memcpy(static_cast<char*>(emapped)+ef.Offset+y*ef.Footprint.RowPitch,ep.data()+size_t(y)*ew,size_t(ew)*sizeof(ep[0]));
+        eupload->Unmap(0,nullptr);
+        D3D12_TEXTURE_COPY_LOCATION edst{},esrc{}; edst.pResource=environmentTexture.Get(); edst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        esrc.pResource=eupload.Get(); esrc.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; esrc.PlacedFootprint=ef;
+        d.list->CopyTextureRegion(&edst,0,0,0,&esrc,nullptr);
+        D3D12_RESOURCE_BARRIER eb{}; eb.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; eb.Transition.pResource=environmentTexture.Get(); eb.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        eb.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST; eb.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; d.list->ResourceBarrier(1,&eb);
+        D3D12_CPU_DESCRIPTOR_HANDLE third=second; third.ptr+=d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        d.device->CreateShaderResourceView(environmentTexture.Get(),&srv,third);
     }
     void bind(Device& d) {
         ID3D12DescriptorHeap* heaps[]={heap.Get()};
@@ -396,7 +471,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -404,6 +479,7 @@ int main(int argc,char** argv) {
         double viewEmpty=-1;
         int gridFactor=1; bool gridFit=false;
         std::string budgetPath;
+        SpectralInput spectrum;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
         std::string trajectory; unsigned slots=1; int recursive=0; unsigned filterKind=0; float filterSigma=0;
@@ -427,6 +503,8 @@ int main(int argc,char** argv) {
         float budget=0,roulette=0;
         std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardFraction=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false; bool staticNoStats=false,noShadowTraversal=false;
         int checkerMode=0;
+        bool compactFaces=false,indexVertices=false;
+        std::string blasPolicy="trace";
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
         UINT side=1,rows=1; bool spread=false;
         bool ptlas=false,move=false; float shift=0;
@@ -434,6 +512,7 @@ int main(int argc,char** argv) {
         bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(spectrum.consume(arg,i,argc,argv)) continue;
             if(arg=="--checker" && i+1<argc) {
                 std::string value=argv[++i];
                 if(value!="fixed" && value!="cone") throw std::runtime_error("Checker must be fixed or cone");
@@ -540,6 +619,13 @@ int main(int argc,char** argv) {
             else if(arg=="--camera-pair") cameraFlags=128|512;
             else if(arg=="--eager-shadows") eager=true;
             else if(arg=="--specialize") requestFast=true;
+            else if(arg=="--compact-faces") compactFaces=true;
+            else if(arg=="--blas-policy" && i+1<argc) {
+                blasPolicy=argv[++i];
+                if(blasPolicy!="trace" && blasPolicy!="build" && blasPolicy!="memory")
+                    throw std::runtime_error("Expected BLAS policy trace, build or memory");
+            }
+            else if(arg=="--index-vertices") indexVertices=true;
             else if(arg=="--no-stats") collect=false;
             else if(arg=="--static-no-stats") staticNoStats=true;
             else if(arg=="--ablate-no-shadow-traversal") noShadowTraversal=true;
@@ -576,6 +662,10 @@ int main(int argc,char** argv) {
             else if(arg=="--prefer-clustered") preferClusters=true;
             else throw std::runtime_error("Unknown option: "+arg);
         }
+        if(!scene.opacityPixels.empty()) {
+            if(ommAlpha || ommDemo) throw std::runtime_error("opacity-map currently supports the alpha-cutout path, not OMM modes");
+            alphaCutout=true;
+        }
         if(!std::isfinite(budget) || !std::isfinite(roulette) || budget<0 || roulette<0 ||
            (budget>0)+(roulette>0)+(bound>0)>1 || ((budget>0 || roulette>0) && !sequence.empty()))
             throw std::runtime_error("Use one shadow policy per single-frame render");
@@ -586,6 +676,23 @@ int main(int argc,char** argv) {
             throw std::runtime_error("photometric profiles currently require ordinary path tracing without CV, RIS, wavefront, or reflection-history experiments");
         uint32_t seed=uint32_t(std::stoull(argv[4]));
         if(spp<1 || depth<1 || depth>1024 || rr<0 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
+        const bool spectral=!spectrum.first.empty();
+        const bool spectralPair=!spectrum.second.empty();
+        spectrum.validate(depth,terminalNee,prefixDepth);
+        if(spectrum.count && !cameraFlags) cameraFlags=128; // reseed at each sample to match a separate render
+        if((spectralPair || spectrum.count) && (rr || budget || bound || roulette || !budgetPath.empty()))
+            throw std::runtime_error("multiple spectral outputs require fixed sampling without roulette");
+        if(spectral) {
+            if(wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport ||
+               probe || formula || checkerMode || ommDemo || alphaCutout || ommAlpha || risCandidates ||
+               spatialRis || temporalRis || raygen || requireClusters || preferClusters || requestFast ||
+               staticNoStats || noShadowTraversal || sampleLanes!=1 || mode || !trajectory.empty() ||
+               !sequence.empty() || pairedResident || !pairedTransport.empty() || emitterCV || guardCV ||
+               !grid.empty() || std::any_of(scene.primitives.begin(),scene.primitives.end(),
+                                             [](const Primitive& p){return p.hasNormals;}))
+                throw std::runtime_error("spectral transport requires the standard inline surface shader");
+            scene.prepareSpectral(spectrum.first,depth,spectrum.second);
+        }
         if(collect && double(scene.width)*scene.height*spp*depth>double(UINT32_MAX))
             throw std::runtime_error("GPU counters may overflow; reduce image size or samples, or use --no-stats");
 #ifdef RT_AGILITY_PREVIEW
@@ -651,7 +758,9 @@ int main(int argc,char** argv) {
             d.list->ResourceBarrier(1,&transfer);
         }
         std::vector<GMaterial> mats; std::vector<GQuad> quads; std::vector<GSphere> spheres;
-        std::vector<uint32_t> lights; std::vector<float> vertices;
+        if((compactFaces || indexVertices || blasPolicy!="trace") && (clustered || ptlas || ommAlpha || ommDemo))
+            throw std::runtime_error("Geometry experiments require conventional BLAS without OMM");
+        std::vector<uint32_t> lights;
         std::vector<D3D12_RAYTRACING_AABB> boxes;
         std::ostringstream fits;
         fits.precision(10);
@@ -667,19 +776,26 @@ int main(int argc,char** argv) {
             g.invLoss=float(m.invLoss);
             g.reduced=m.photometryOffset==UINT32_MAX ? uint32_t(m.reduced) : m.photometryOffset+1;
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
+            for(int k=0;k<2;k++) { g.uvScale[k]=float(m.uvScale[k]); g.uvOffset[k]=float(m.uvOffset[k]); }
+            g.spectralColumn=m.spectralColumn;
+            g.textureLayer=m.albedoMap>=0 ? uint32_t(m.albedoMap+1) : 0;
             mats.push_back(g);
         }
+        auto faceStart=std::chrono::steady_clock::now();
+        DxrFaces faces(scene.primitives,compactFaces);
+        auto& vertices=faces.positions;
+        quads.resize(faces.pairs+faces.singles);
         for(const auto& p:scene.primitives) {
             if(p.shape!=Shape::Sphere) {
                 GQuad g{}; store3(g.p,p.p); store3(g.u,p.u); store3(g.v,p.v);
                 g.material=uint32_t(p.material);
-                if(scene.materials[p.material].kind==Kind::Light) lights.push_back(uint32_t(quads.size()));
-                quads.push_back(g);
-                Vec corners[]={p.p,p.p+p.u,p.p+p.v,p.shape==Shape::Triangle ? p.p+p.u : p.p+p.u+p.v};
-                for(int i:{0,1,2,2,1,3}) {
-                    vertices.push_back(float(corners[i].x)); vertices.push_back(float(corners[i].y));
-                    vertices.push_back(float(corners[i].z));
-                }
+                for(int k=0;k<2;k++) { g.uv0[k]=float(p.uv0[k]); g.uvU[k]=float(p.uvU[k]); g.uvV[k]=float(p.uvV[k]); }
+                Vec gn=unit(cross(p.u,p.v));
+                store3(g.n0,p.hasNormals?p.normal0:gn);
+                store3(g.nU,p.hasNormals?p.normalU:Vec{}); store3(g.nV,p.hasNormals?p.normalV:Vec{});
+                auto id=faces.append(p);
+                if(scene.materials[p.material].kind==Kind::Light) lights.push_back(id);
+                quads[id]=g;
             } else {
                 GSphere g{}; store3(g.p,p.p); g.radius=float(p.radius); g.material=uint32_t(p.material);
                 spheres.push_back(g);
@@ -687,6 +803,9 @@ int main(int argc,char** argv) {
                                  float(p.p.x+p.radius),float(p.p.y+p.radius),float(p.p.z+p.radius)});
             }
         }
+        if(indexVertices) faces.indexVertices();
+        const double geometryMs=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-faceStart).count();
         if((ommDemo || ommAlpha) && quads.empty()) throw std::runtime_error("OMM modes need at least one quad or triangle");
 #ifdef RT_AGILITY_PREVIEW
         if (clustered && quads.empty()) {
@@ -898,9 +1017,37 @@ int main(int argc,char** argv) {
         if(reprojectMovingSphere && (!changePreviousSphere || previousSphereShift==0))
             throw std::runtime_error("Moving sphere reprojection requires a nonzero previous sphere shift");
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
-        std::vector<float> profileData=scene.photometryData;
-        if(profileData.empty()) profileData.push_back(0.0f);
+        // Sharing this buffer keeps the root constants at 40 DWORDs.
+        // The first four floats are constant environment RGB and the map flag.
+        if(scene.photometryData.size()>UINT32_MAX-4u)
+            throw std::runtime_error("Photometry table is too large for the DXR header");
+        std::vector<float> profileData(4);
+        store3(profileData.data(),scene.envPixels.empty()?scene.envColor:Vec{});
+        profileData[3]=scene.envPixels.empty()?0.f:1.f;
+        profileData.insert(profileData.end(),scene.photometryData.begin(),scene.photometryData.end());
         auto photometryBuf=d.upload(profileData);
+        ComPtr<ID3D12Resource> spectralBuf;
+        if(spectralPair) {
+            const auto& table=scene.spectral;
+            // Entry 0 precedes the transition array and covers direct lamp hits.
+            std::vector<GSpectralPair> packed(1+table.steps.size());
+            for(size_t i=0;i<packed.size();++i) {
+                const auto next=i ? table.steps[i-1].next : 0;
+                const auto& colors=table.responses[next/table.columns];
+                store3(packed[i].first,colors.first);
+                store3(packed[i].second,colors.second);
+                packed[i].next=next;
+            }
+            spectralBuf=d.upload(packed);
+        } else if(spectral) {
+            const auto& steps=scene.spectral.steps;
+            std::vector<GSpectralStep> packed(std::max<size_t>(steps.size(),1));
+            for(size_t i=0;i<steps.size();++i) {
+                store3(packed[i].ratio,steps[i].ratio);
+                packed[i].next=steps[i].next;
+            }
+            spectralBuf=d.upload(packed);
+        }
         ComPtr<ID3D12Resource> previousMatBuf;
         if(changePreviousLight && previousLightScale>0 && previousLightScale!=1) {
             auto previousMats=mats;
@@ -946,10 +1093,13 @@ int main(int argc,char** argv) {
             D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS in{};
             in.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
             in.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; in.NumDescs=1; in.pGeometryDescs=&geom;
-            in.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+            in.Flags=blasPolicy=="build" ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD :
+                     blasPolicy=="memory" ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_MINIMIZE_MEMORY :
+                                            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
             return d.buildAS(in);
         };
-        uint64_t ommArrayBytes=0;
+        uint64_t ommArrayBytes=0,triangleBlasBytes=0,sphereBlasBytes=0;
+        double triangleUploadMs=0;
 #ifdef RT_OMM_DXR
         ComPtr<ID3D12Resource> ommArray;
         if(ommDemo || ommAlpha) {
@@ -983,6 +1133,7 @@ int main(int argc,char** argv) {
         }
 #endif
         if(!quads.empty()) {
+            auto uploadStart=Timer::now();
             auto vb=d.upload(vertices);
 #ifdef RT_AGILITY_PREVIEW
             if (clustered) {
@@ -994,6 +1145,14 @@ int main(int argc,char** argv) {
             g.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
             g.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
             g.Triangles.VertexCount=UINT(vertices.size()/3);
+            if(indexVertices) {
+                const bool shortIndex=!faces.indices16.empty();
+                auto ib=shortIndex ? d.upload(faces.indices16) : d.upload(faces.indices32);
+                g.Triangles.IndexFormat=shortIndex ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
+                g.Triangles.IndexCount=3*faces.triangles();
+                g.Triangles.IndexBuffer=ib->GetGPUVirtualAddress();
+            }
+            triangleUploadMs=std::chrono::duration<double,std::milli>(Timer::now()-uploadStart).count();
             g.Triangles.VertexBuffer.StartAddress=vb->GetGPUVirtualAddress(); g.Triangles.VertexBuffer.StrideInBytes=12;
 #ifdef RT_OMM_DXR
             g.Flags=(alphaCutout || ommAlpha) ? D3D12_RAYTRACING_GEOMETRY_FLAG_NONE : D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
@@ -1013,7 +1172,11 @@ int main(int argc,char** argv) {
                 addInstance(blas(ommGeometry),0);
             } else
 #endif
-            addInstance(blas(g),0);
+            {
+                auto as=blas(g);
+                triangleBlasBytes=as->GetDesc().Width;
+                addInstance(as,faces.instanceId);
+            }
             }
         }
         if(!spheres.empty()) {
@@ -1022,6 +1185,7 @@ int main(int argc,char** argv) {
             g.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE; g.AABBs.AABBCount=boxes.size();
             g.AABBs.AABBs.StartAddress=ab->GetGPUVirtualAddress(); g.AABBs.AABBs.StrideInBytes=sizeof(D3D12_RAYTRACING_AABB);
             auto prototype=blas(g);
+            sphereBlasBytes=prototype->GetDesc().Width;
             for(UINT j=0;j<side*side;++j) {
                 addInstance(prototype,1);
                 instances.back().Transform[0][3]=((j%side+.5f)/side-.5f)*1.75f;
@@ -1104,16 +1268,21 @@ int main(int argc,char** argv) {
         d.list->ResolveQueryData(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,asTicks.Get(),0);
 
         std::unique_ptr<CheckerTexture> checker;
-        if(checkerMode) checker=std::make_unique<CheckerTexture>(d);
+        const bool imageAlbedo=!scene.albedoPixels.empty() || !scene.materialAlbedoMaps.empty();
+        const bool normalMapped=!scene.normalPixels.empty();
+        const bool environmentMapped=!scene.envPixels.empty();
+        const bool smoothNormals=std::any_of(scene.primitives.begin(),scene.primitives.end(),[](const Primitive& p){return p.hasNormals;}) &&
+            !(alphaCutout || ommAlpha || ommDemo || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident || !trajectory.empty() || risCandidates || spatialRis || temporalRis || requestFast);
+        if(checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals) checker=std::make_unique<CheckerTexture>(d,scene,checkerMode!=0);
         std::unique_ptr<OmmAlphaTexture> alphaTexture;
-        if(alphaCutout || ommAlpha) alphaTexture=std::make_unique<OmmAlphaTexture>(d);
-        const bool textureBinding=checkerMode || alphaCutout || ommAlpha;
+        if(alphaCutout || ommAlpha) alphaTexture=std::make_unique<OmmAlphaTexture>(d,scene);
+        const bool textureBinding=checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals || alphaCutout || ommAlpha;
         D3D12_ROOT_PARAMETER root[13]{};
         D3D12_DESCRIPTOR_RANGE checkerRange{}; checkerRange.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        checkerRange.NumDescriptors=1; checkerRange.BaseShaderRegister=6;
+        checkerRange.NumDescriptors=(checkerMode || imageAlbedo || normalMapped || smoothNormals || environmentMapped) ? 3 : 1; checkerRange.BaseShaderRegister=6;
         root[11].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         root[11].DescriptorTable.NumDescriptorRanges=1; root[11].DescriptorTable.pDescriptorRanges=&checkerRange;
-        root[12].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[12].Descriptor.ShaderRegister=7;
+        root[12].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[12].Descriptor.ShaderRegister=9;
         root[9].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[9].Descriptor.ShaderRegister=2;
         root[10].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[10].Descriptor.ShaderRegister=3;
         root[8].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[8].Descriptor.ShaderRegister=5;
@@ -1129,7 +1298,7 @@ int main(int argc,char** argv) {
         checkerSampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;
         checkerSampler.AddressU=checkerSampler.AddressV=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
         checkerSampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        if(alphaCutout || ommAlpha) checkerSampler.AddressU=checkerSampler.AddressV=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        if((alphaCutout || ommAlpha) && scene.opacityPixels.empty()) checkerSampler.AddressU=checkerSampler.AddressV=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         checkerSampler.MaxLOD=D3D12_FLOAT32_MAX; checkerSampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;
         if(wavefrontCompact || wavefrontBounce || wavefrontTransport) {
             root[10].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[10].Descriptor.ShaderRegister=3;
@@ -1164,6 +1333,8 @@ int main(int argc,char** argv) {
            terminalNee || mode || temporal || recursive || emitter!="uniform" || bound || budget || roulette ||
            eager || clearSegments || auditClear || emitterCV || guardCV || deviceLights || pathMode!="off"))
             throw std::runtime_error("Checker requires ordinary inline surface and --no-stats --static-no-stats");
+        if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || alphaCutout || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident || !trajectory.empty()))
+            throw std::runtime_error("albedo-map currently requires the standard inline surface shader");
         if(risCandidates && (temporal || mode || recursive || med.enabled || raygen || clustered ||
            formula || probe || requestFast || sampleLanes!=1 || pairedResident ||
            baselineMask || !trajectory.empty() || emitter!="uniform" || bound || budget || roulette ||
@@ -1195,7 +1366,7 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
-        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0,ommDemo,alphaCutout,ommAlpha); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         size_t wavefrontTraceShaderBytes=0;
@@ -1277,7 +1448,7 @@ int main(int argc,char** argv) {
         const bool capture=mode==18;
         if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
             throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
-        const uint64_t extraAovBytes=probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
+        const uint64_t extraAovBytes=spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
         const uint64_t imageBytes=bytes*(frames+2*unsigned(capture))+extraAovBytes;
         bytes*=frames+capacity+2*unsigned(capture);
         auto output=d.buffer(bytes+extraAovBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -1339,7 +1510,8 @@ int main(int argc,char** argv) {
         };
         Params params{}; Vec f=unit(scene.target-scene.eye), r=unit(cross(f,scene.up)), u=cross(r,f);
         if(checkerMode) params.intensity[1]=checkerMode==2 ? 1.f : 0.f;
-        params.temporal[3]=risCandidates;
+        else if(imageAlbedo) params.intensity[1]=-1.f;
+        params.temporal[3]=spectrum.count ? spectrum.packedDepths() : risCandidates;
         if(temporalRis) {
             params.intensity[0]=risCameraShift;
             params.intensity[1]=invalidateTemporalHistory ? -1.f : 0.f;
@@ -1357,20 +1529,25 @@ int main(int argc,char** argv) {
         // Negative signed threshold selects the stateless shadow strata.
         params.lens[3]=strataShadow ? -roulette : roulette;
         if(ser) params.control[2]|=16;
-        d.list->SetComputeRootSignature(rootSig.Get());
-        if(checker) checker->bind(d);
-        else if(alphaTexture) alphaTexture->bind(d);
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
-        for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
-        if(med.enabled) d.list->SetComputeRootShaderResourceView(8,gridBuf->GetGPUVirtualAddress());
-        d.list->SetComputeRootShaderResourceView(12,photometryBuf->GetGPUVirtualAddress());
-        d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
-        d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
-        if(wavefrontPrimary) d.list->SetComputeRootUnorderedAccessView(9,wavefrontRays->GetGPUVirtualAddress());
-        if(wavefrontCompact || wavefrontBounce || wavefrontTransport) d.list->SetComputeRootUnorderedAccessView(10,wavefrontQueue->GetGPUVirtualAddress());
-        if(spatialRis) d.list->SetComputeRootUnorderedAccessView(9,spatialRecords->GetGPUVirtualAddress());
-        if(temporalRis) d.list->SetComputeRootUnorderedAccessView(10,
-            (risHistory ? risHistory : spatialRecords)->GetGPUVirtualAddress());
+        // Reset clears all root bindings, including the spectral SRV at t5.
+        auto bindTraceResources=[&]() {
+            d.list->SetComputeRootSignature(rootSig.Get());
+            if(checker) checker->bind(d);
+            else if(alphaTexture) alphaTexture->bind(d);
+            for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
+            if(med.enabled) d.list->SetComputeRootShaderResourceView(8,gridBuf->GetGPUVirtualAddress());
+            d.list->SetComputeRootShaderResourceView(12,photometryBuf->GetGPUVirtualAddress());
+            if(spectral) d.list->SetComputeRootShaderResourceView(8,spectralBuf->GetGPUVirtualAddress());
+            d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
+            d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
+            if(wavefrontPrimary) d.list->SetComputeRootUnorderedAccessView(9,wavefrontRays->GetGPUVirtualAddress());
+            if(wavefrontCompact || wavefrontBounce || wavefrontTransport) d.list->SetComputeRootUnorderedAccessView(10,wavefrontQueue->GetGPUVirtualAddress());
+            if(spatialRis) d.list->SetComputeRootUnorderedAccessView(9,spatialRecords->GetGPUVirtualAddress());
+            if(temporalRis) d.list->SetComputeRootUnorderedAccessView(10,
+                (risHistory ? risHistory : spatialRecords)->GetGPUVirtualAddress());
+        };
+        bindTraceResources();
         std::ifstream levels;
         if(temporal) levels.open(sequence);
         std::ostringstream ranks,priors;
@@ -1621,15 +1798,7 @@ int main(int argc,char** argv) {
             }
             check(d.allocator->Reset(),"Reset allocator");
             check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase) ? referencePSO.Get() : pipeline.Get()),"Reset list");
-            d.list->SetComputeRootSignature(rootSig.Get());
-            if(checker) checker->bind(d);
-            else if(alphaTexture) alphaTexture->bind(d);
-            for(UINT i=0;i<5;++i) d.list->SetComputeRootShaderResourceView(i,inputs[i]->GetGPUVirtualAddress());
-            d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
-            d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
-            if(spatialRis) d.list->SetComputeRootUnorderedAccessView(9,spatialRecords->GetGPUVirtualAddress());
-            if(temporalRis) d.list->SetComputeRootUnorderedAccessView(10,
-                (risHistory ? risHistory : spatialRecords)->GetGPUVirtualAddress());
+            bindTraceResources();
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&dispatch,0);
             std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
             d.list->ResourceBarrier(1,&barrier);
@@ -1732,6 +1901,12 @@ int main(int argc,char** argv) {
             writePfm(temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]),
                      scene.width,scene.height,pixels);
         }
+        for(unsigned j=0;j<(spectralPair ? 1u : spectrum.count);++j) {
+            auto values=data+(j+1)*pixels.size()*4;
+            for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
+            auto path=spectralPair ? std::string(argv[2])+".second.pfm" : spectrum.outputPath(argv[2],j);
+            writePfm(path,scene.width,scene.height,pixels);
+        }
         if(wavefrontPrimary || probe==5 || probe==6 || probe==7 || probe==8 || probe==9 || probe==10) {
             std::ofstream aov(std::string(argv[2])+".aov.raw",std::ios::binary);
             aov.exceptions(std::ios::failbit|std::ios::badbit);
@@ -1750,8 +1925,14 @@ int main(int argc,char** argv) {
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(wavefrontIndirect?"DXR wavefront depth-3 indirect terminal emission":wavefrontTransportTwoBounce?"DXR wavefront depth-3 terminal emission":wavefrontTransport?"DXR wavefront two-bounce emission transport":wavefrontBounce?"DXR wavefront two-bounce mirror probe":wavefrontCompact?"DXR wavefront compact primary AOV":wavefrontPrimary?"DXR wavefront primary AOV":ommAlpha?"DXR 1.2 OMM alpha cutout":ommDemo?"DXR 1.2 OMM demo":alphaCutout?"DXR alpha-cutout baseline":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
-             <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth
+             <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
              <<", \"probe_effective_spp\": "<<((wavefrontPrimary || probe==5 || probe==6 || probe==8 || probe==9 || probe==10)?1:spp)
+             <<", \"compact_faces\": "<<(compactFaces?"true":"false")<<", \"index_vertices\": "<<(indexVertices?"true":"false")
+             <<", \"face_records\": "<<quads.size()<<", \"input_triangles\": "<<faces.triangles()
+             <<", \"input_vertices\": "<<vertices.size()/3<<", \"vertex_bytes\": "<<vertices.size()*sizeof(float)
+             <<", \"index_bytes\": "<<faces.indexBytes()<<", \"geometry_ms\": "<<geometryMs
+             <<", \"triangle_blas_alloc_bytes\": "<<triangleBlasBytes<<", \"triangle_upload_ms\": "<<triangleUploadMs
+             <<", \"sphere_blas_alloc_bytes\": "<<sphereBlasBytes<<", \"blas_policy\": \""<<blasPolicy<<"\""
              <<", \"span\": "<<span<<", \"ggx_fits\": ["<<fits.str()<<"]"<<", \"sorted\": "<<(morton?"true":"false")
              <<", \"morton_ms\": "<<sortingMs
              <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<med.emptyBricks

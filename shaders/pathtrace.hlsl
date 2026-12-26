@@ -2,15 +2,16 @@
 #define RT_FORMULA 0
 #endif
 // DXR 1.1 inline ray tracing, Shader Model 6.5.
-struct Material { float3 color; uint kind; float ior, alpha, invLoss; uint reduced; float4 lo, hi; };
-struct Quad { float3 p; uint material; float3 u; uint pad0; float3 v; uint pad1; };
+struct Material { float3 color; uint kind; float ior, alpha, invLoss; uint reduced; float4 lo, hi; float2 uvScale,uvOffset; uint textureLayer; uint spectralColumn; uint2 texturePad; };
+struct Quad { float3 p; uint material; float3 u; uint pad0; float3 v; uint pad1; float2 uv0,uvU,uvV; float3 n0,nU,nV; };
 struct Sphere { float3 p; float radius; uint material; uint3 pad; };
 RaytracingAccelerationStructure world : register(t0);
 StructuredBuffer<Material> materials : register(t1);
 StructuredBuffer<Quad> quads : register(t2);
 StructuredBuffer<Sphere> spheres : register(t3);
 StructuredBuffer<uint> lights : register(t4);
-StructuredBuffer<float> photometryProfile : register(t7);
+// Four header floats (environment RGB, texture flag), then photometry samples.
+StructuredBuffer<float> photometryProfile : register(t9);
 #ifdef RT_WAVEFRONT_PRIMARY
 struct WavefrontRay { float4 originMin; float4 directionMax; };
 RWStructuredBuffer<WavefrontRay> wavefrontRays : register(u2);
@@ -19,8 +20,13 @@ RWStructuredBuffer<uint> wavefrontQueue : register(u3);
 RWByteAddressBuffer wavefrontDispatchArgs : register(u4);
 #endif
 #endif
-#if defined(RT_CHECKER) || defined(RT_ALPHA_CUTOUT)
-Texture2D<float> checkerTexture : register(t6);
+#ifdef RT_ALPHA_CUTOUT
+Texture2D<float4> checkerTexture : register(t6);
+SamplerState checkerSampler : register(s0);
+#elif defined(RT_CHECKER)
+Texture2DArray<float4> checkerTexture : register(t6);
+Texture2D<float4> normalTexture : register(t7);
+Texture2D<float4> environmentTexture : register(t8);
 SamplerState checkerSampler : register(s0);
 #endif
 RWStructuredBuffer<float4> outputImage : register(u0);
@@ -49,6 +55,9 @@ cbuffer Params : register(b0) {
     uint4 groups;
     uint4 temporal; // frame, active rank, historical path count, reserved
 };
+#ifdef RT_SPECTRAL
+#include "spectral.hlsli"
+#endif
 #ifdef RT_NO_STATS
 // Preserve transport options while making counter collection and wave reduction unreachable.
 #define control uint4(control.xy,control.z & ~6u,control.w)
@@ -75,14 +84,31 @@ float photometricScale(Quad q,float3 outgoing) {
     uint c0=((uint)floor(c))%360, c1=(c0+1)%360;
     uint g0=min((uint)floor(gamma),89u), g1=g0+1;
     float tc=c-floor(c), tg=gamma-g0;
-    uint offset=(encodedOffset-1)+(c0*91+g0);
+    uint offset=(encodedOffset+3)+(c0*91+g0);
     float a=lerp(photometryProfile[offset],photometryProfile[offset+1],tg);
-    offset=(encodedOffset-1)+(c1*91+g0);
+    offset=(encodedOffset+3)+(c1*91+g0);
     float b=lerp(photometryProfile[offset],photometryProfile[offset+1],tg);
     return lerp(a,b,tc);
 }
 float3 emitterRadiance(Quad q,float3 outgoing) {
     return materials[q.material].color*photometricScale(q,outgoing);
+}
+float3 environmentRadiance(float3 direction) {
+#ifdef RT_CHECKER
+    if(photometryProfile[3]>0) {
+        uint width,height; environmentTexture.GetDimensions(width,height);
+        float u=.5+atan2(direction.z,direction.x)/(2*PI);
+        float v=acos(clamp(direction.y,-1,1))/PI;
+        float2 p=float2(u*width,v*height)-.5;
+        int2 base=int2(floor(p)); float2 f=frac(p);
+        int x0=(base.x%int(width)+int(width))%int(width),x1=(x0+1)%int(width);
+        int y0=clamp(base.y,0,int(height)-1),y1=clamp(base.y+1,0,int(height)-1);
+        float3 a=lerp(environmentTexture.Load(int3(x0,y0,0)).rgb,environmentTexture.Load(int3(x1,y0,0)).rgb,f.x);
+        float3 b=lerp(environmentTexture.Load(int3(x0,y1,0)).rgb,environmentTexture.Load(int3(x1,y1,0)).rgb,f.x);
+        return lerp(a,b,f.y);
+    }
+#endif
+    return float3(photometryProfile[0],photometryProfile[1],photometryProfile[2]);
 }
 uint hash(uint x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15;
@@ -108,12 +134,20 @@ float sphereHit(float3 o, float3 d, Sphere s, float lo, float hi) {
     float t=t0>=lo ? t0 : t1;
     return t>=lo && t<=hi ? t : -1;
 }
-struct Hit { float t; float3 n; uint material; uint quadIndex; uint primitive; uint instance; bool found;
+struct Hit { float t; float3 n; float2 uv; uint material; uint quadIndex; uint primitive; uint instance; bool found;
 #ifdef RT_CHECKER
     float curvature;
 #endif
 };
 struct PathGuide { float3 normal; float viewZ; float roughness; uint kind; float diffuseHitDistance; float specularHitDistance; };
+// Preserve the two virtual slots used by face attributes and UV decoding.
+// ID 0 is a fully paired BLAS. IDs 2+ encode the number of paired quads.
+// After the paired prefix every real triangle occupies an even virtual slot.
+uint faceSlot(uint instanceId, uint primitive) {
+    if(instanceId<2) return primitive;
+    uint firstSingle=2*(instanceId-2);
+    return primitive+(primitive-min(primitive,firstSingle));
+}
 Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     RayDesc ray;
     ray.Origin=o; ray.Direction=d; ray.TMin=lo; ray.TMax=hi;
@@ -131,8 +165,13 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     while(q.Proceed()) {
 #ifdef RT_ALPHA_CUTOUT
         if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
-            float2 uv=q.CandidateTriangleBarycentrics();
-            float alpha=checkerTexture.SampleLevel(checkerSampler,uv,0);
+            uint primitive=faceSlot(q.CandidateInstanceID(),q.CandidatePrimitiveIndex()), qi=primitive/2;
+            float2 bary=q.CandidateTriangleBarycentrics();
+            float2 coord=primitive%2==0 ? bary : float2(bary.x+bary.y,1-bary.x);
+            Quad candidate=quads[qi];
+            float2 uv=candidate.uv0+coord.x*candidate.uvU+coord.y*candidate.uvV;
+            Material cm=materials[candidate.material]; uv=uv*cm.uvScale+cm.uvOffset;
+            float alpha=checkerTexture.SampleLevel(checkerSampler,uv,0).r;
             if(alpha>=.35) q.CommitNonOpaqueTriangleHit();
         }
 #endif
@@ -149,18 +188,26 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
     h.t=q.CommittedRayT();
     h.instance=q.CommittedInstanceIndex();
     uint i=q.CommittedPrimitiveIndex();
-    if(q.CommittedInstanceID()==0) {
+    if(q.CommittedInstanceID()!=1) {
 #ifdef RT_CLUSTERED
         uint qi=q.CommittedGeometryIndex();
 #else
+        i=faceSlot(q.CommittedInstanceID(),i);
         uint qi=i/2;
 #endif
         Quad quad=quads[qi];
-        h.n=normalize(cross(quad.u,quad.v)); h.material=quad.material; h.quadIndex=qi;
+        float3 geometric=normalize(cross(quad.u,quad.v)); h.material=quad.material; h.quadIndex=qi;
+        float2 bary=q.CommittedTriangleBarycentrics();
+        float2 uvCoord=bary;
+        if(i%2==1) uvCoord=float2(bary.x+bary.y,1-bary.x);
+        h.uv=quad.uv0+uvCoord.x*quad.uvU+uvCoord.y*quad.uvV;
+        h.n=normalize(quad.n0+uvCoord.x*quad.nU+uvCoord.y*quad.nV);
+        if(dot(h.n,geometric)<0) h.n=-h.n;
         h.primitive=qi;
     } else {
         Sphere s=spheres[i];
         h.n=(q.CommittedObjectRayOrigin()+q.CommittedObjectRayDirection()*h.t-s.p)/s.radius; h.material=s.material; h.quadIndex=0xffffffffu;
+        h.uv=float2(atan2(h.n.z,h.n.x)/(2*PI)+.5,asin(clamp(h.n.y,-1,1))/PI+.5);
         h.primitive=0x80000000u|i;
 #ifdef RT_CHECKER
         h.curvature=1/max(s.radius,1e-6);
@@ -328,6 +375,43 @@ float2 checkerUv(float3 p,float3 n) {
     float3 a=abs(n);
     return .5*(a.x>=a.y && a.x>=a.z ? p.yz : a.y>=a.z ? p.xz : p.xy);
 }
+float smoothNormalVariance(Hit h,float3 p,float radius) {
+    if(h.quadIndex==0xffffffffu || radius<=0) return 0;
+    Quad q=quads[h.quadIndex];
+    float uu=dot(q.u,q.u),uv=dot(q.u,q.v),vv=dot(q.v,q.v),det=uu*vv-uv*uv;
+    if(det<=1e-12) return 0;
+    float3 w=p-q.p;
+    float a=(dot(w,q.u)*vv-dot(w,q.v)*uv)/det;
+    float b=(dot(w,q.v)*uu-dot(w,q.u)*uv)/det;
+    float3 raw=q.n0+a*q.nU+b*q.nV;
+    float rawLength=length(raw);
+    if(rawLength<1e-6) return 0;
+    float3 n=raw/rawLength;
+    float3 geometric=normalize(cross(q.u,q.v));
+    if(dot(n,geometric)<0) n=-n;
+    float3 da=(q.nU-n*dot(n,q.nU))/rawLength;
+    float3 db=(q.nV-n*dot(n,q.nV))/rawLength;
+    float3 ga=(q.u*vv-q.v*uv)/det,gb=(q.v*uu-q.u*uv)/det;
+    float grad2=dot(da,da)*dot(ga,ga)+dot(db,db)*dot(gb,gb)+2*dot(da,db)*dot(ga,gb);
+    return clamp(.25*radius*radius*max(0,grad2),0,.25);
+}
+float albedoLod(Hit h,Material m,float radius) {
+    uint width,height,layers,mips; checkerTexture.GetDimensions(0,width,height,layers,mips);
+    float density=0;
+    if(h.quadIndex!=0xffffffffu) {
+        Quad q=quads[h.quadIndex];
+        float det=q.uvU.x*q.uvV.y-q.uvU.y*q.uvV.x;
+        if(abs(det)>1e-8) {
+            float3 du=(q.u*q.uvV.y-q.v*q.uvU.y)/det;
+            float3 dv=(q.v*q.uvU.x-q.u*q.uvV.x)/det;
+            density=max(width*abs(m.uvScale.x)/max(length(du),1e-8),height*abs(m.uvScale.y)/max(length(dv),1e-8));
+        }
+    } else {
+        Sphere s=spheres[h.primitive&0x7fffffffu];
+        density=max(width*abs(m.uvScale.x)/(2*PI*s.radius),height*abs(m.uvScale.y)/(PI*s.radius));
+    }
+    return clamp(log2(max(1,2*radius*density)),0,float(max(1,mips)-1));
+}
 #endif
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex
 #if RT_PROBE == 7
@@ -344,6 +428,17 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     float previousPdf=0, etaScale=1;
 #ifdef RT_CHECKER
     float coneRadius=0, coneSpread=lens.x/dimensions.x;
+#endif
+#ifdef RT_SPECTRAL
+    uint spectralState=0;
+#endif
+#ifdef RT_SPECTRAL_PAIR
+    SpectralPair response=spectralPairs[0];
+    float3 secondResult=0;
+#endif
+#ifdef RT_SPECTRAL_DEPTHS
+    uint lastRecorded=0;
+    uint4 cutoffs=spectralCutoffs();
 #endif
     bool delta=true;
     for(uint depth=1;depth<=dimensions.w;++depth) {
@@ -365,7 +460,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             continue;
         }
 #endif
-        if(!h.found) break;
+        if(!h.found) { result+=beta*environmentRadiance(d); break; }
         float3 p=o+d*h.t;
 #if RT_PROBE == 7
         if(depth==1) {
@@ -386,9 +481,31 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         Material m=materials[h.material];
 #ifdef RT_CHECKER
         coneRadius+=h.t*coneSpread;
+        float normalVariance=smoothNormalVariance(h,p,coneRadius);
+        if(m.kind!=3 && h.quadIndex!=0xffffffffu) {
+            Quad nq=quads[h.quadIndex];
+            float det=nq.uvU.x*nq.uvV.y-nq.uvU.y*nq.uvV.x;
+            if(abs(det)>1e-8) {
+                float3 tangent=(nq.u*nq.uvV.y-nq.v*nq.uvU.y)/det;
+                float3 derivativeB=(nq.v*nq.uvU.x-nq.u*nq.uvV.x)/det;
+                tangent=normalize(tangent-h.n*dot(tangent,h.n));
+                float hand=dot(cross(h.n,tangent),derivativeB)<0 ? -1 : 1;
+                float3 bitangent=cross(h.n,tangent)*hand;
+                float2 materialUv=h.uv*m.uvScale+m.uvOffset;
+                float3 local=normalTexture.SampleLevel(checkerSampler,materialUv,0).xyz*2-1;
+                normalVariance=clamp(normalVariance+clamp(1-dot(local,local),0,.25),0,.25);
+                float localLength2=dot(local,local);
+                local=localLength2>1e-12 ? local*rsqrt(localLength2) : float3(0,0,1);
+                h.n=normalize(tangent*local.x+bitangent*local.y+h.n*local.z);
+            }
+        }
+        if(m.kind==4 && normalVariance>0) m.alpha=sqrt(min(1,m.alpha*m.alpha+normalVariance));
+#endif
+#ifdef RT_CHECKER
         if(m.kind==0) {
-            float lod=intensity.y>0 ? checkerLod(p,h.n,d,coneRadius) : 0;
-            m.color*=checkerTexture.SampleLevel(checkerSampler,checkerUv(p,h.n),lod);
+            float lod=intensity.y>0 ? checkerLod(p,h.n,d,coneRadius) : intensity.y<0 ? albedoLod(h,m,coneRadius) : 0;
+            float2 texcoord=intensity.y<0 ? h.uv*m.uvScale+m.uvOffset : checkerUv(p,h.n);
+            m.color*=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
         }
 #endif
 #ifdef RT_RIS_SPATIAL
@@ -404,11 +521,52 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         bins[groups[l]]+=c;
                         result+=c*intensity[l];
                     }
-                } else result+=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
+                } else {
+#ifdef RT_SPECTRAL_PAIR
+                    float3 emission=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
+                    result+=emission*response.first;
+                    secondResult+=emission*response.second;
+#else
+                    float3 emitted=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
+                    result+=emitted;
+#ifdef RT_SPECTRAL_DEPTHS
+                    addTail(bins,emitted,depth);
+#endif
+#endif
+                }
             }
             break;
         }
+        if(m.kind==5) {
+            float3 color=m.color;
+#ifdef RT_CHECKER
+            if(intensity.y<0) color*=checkerTexture.SampleLevel(checkerSampler,float3(h.uv*m.uvScale+m.uvOffset,m.textureLayer),albedoLod(h,m,coneRadius)).rgb;
+#endif
+            result+=beta*color;
+            break;
+        }
+#ifdef RT_SPECTRAL_DEPTHS
+        // A shorter path stops before direct lighting at this surface.
+        // Emitter hits at the requested depth must still be included.
+        if(!spectralTails()) {
+            [unroll] for(uint t=0;t<4;++t) if(depth==cutoffs[t]) bins[t]+=result;
+        }
+        lastRecorded=depth;
+#endif
         if(depth==dimensions.w) break;
+#ifdef RT_SPECTRAL
+        if(m.spectralColumn!=0xffffffffu) {
+#ifdef RT_SPECTRAL_PAIR
+            response=spectralPairs[1+spectralState+m.spectralColumn];
+            spectralState=response.next;
+            m.color=1;
+#else
+            SpectralStep transition=spectralSteps[spectralState+m.spectralColumn];
+            m.color=transition.ratio;
+            spectralState=transition.next;
+#endif
+        }
+#endif
         bool front=dot(d,h.n)<0;
         float3 n=front ? h.n : -h.n;
         // GGX, separable Smith and unit Fresnel, cosine proposal.
@@ -581,8 +739,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     #ifdef RT_RIS_SPATIAL
                                     if(depth==1 && !rough) spatialRecords[pixelIndex].direct=float4(c*risScale,0);
                                     #endif
+                                    #elif defined(RT_SPECTRAL_PAIR)
+                                    result+=c*response.first;
+                                    secondResult+=c*response.second;
                                     #else
                                     result+=c;
+                                    #ifdef RT_SPECTRAL_DEPTHS
+                                    addTail(bins,c,depth+1);
+                                    #endif
                                     #endif
                                 }
                             }
@@ -665,6 +829,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         o=offsetPoint(p,h.n,wi); d=wi; ++counts.w;
     }
+#ifdef RT_SPECTRAL_PAIR
+    // Temporal light bins are unused by the paired, single-frame shader.
+    bins[0]+=secondResult;
+#elif defined(RT_SPECTRAL_DEPTHS)
+    // A miss, emitter or terminated direction also ends all longer prefixes.
+    if(!spectralTails()) {
+        [unroll] for(uint t=0;t<4;++t) if(cutoffs[t]>lastRecorded) bins[t]+=result;
+    }
+#endif
     return result;
 }
 #include "mirror_history.hlsli"
@@ -928,6 +1101,12 @@ void main(uint3 id : SV_DispatchThreadID) {
         sum+=Le*(asfloat(lights[cvIndex+3])*pixelSpp-float(covered));
     }
     uint stride=dimensions.x*dimensions.y;
+#ifdef RT_SPECTRAL_PAIR
+    outputImage[stride+pixel]=float4(bins[0]/float(pixelSpp),1);
+#elif defined(RT_SPECTRAL_DEPTHS)
+    [unroll] for(uint t=0;t<4;++t) if(spectralCutoffs()[t]!=0)
+        outputImage[(1+t)*stride+pixel]=float4(bins[t]/float(pixelSpp),1);
+#endif
     if(control.z & 8u) {
         float4 gains=0;
         [unroll] for(uint j=0;j<4;j++) gains[groups[j]]=intensity[j];
