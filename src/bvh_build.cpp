@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "bvh_primitives.hpp"
 
 #include <stdexcept>
 #include <utility>
@@ -58,6 +59,9 @@ class Builder {
     std::vector<Geometry> cache;
     std::vector<int> sorted;
     std::vector<double> prefix;
+    // An axis is completely partitioned before descending to either child.
+    // The occupancy mask below guards the bins left over from a previous axis.
+    Bin occupied[32];
 
     Vec center(int id) const {
         return cache.empty() ? s.primitives[id].center() : cache[id].center;
@@ -70,6 +74,41 @@ class Builder {
             double x=center(a)[axis],y=center(b)[axis];
             return x==y ? a<b : x<y;
         };
+    }
+
+    template<int N,class Bucket>
+    void sparse(int begin,int end,int axis,Bucket bin,Cut& cut) {
+        unsigned mask=0;
+        for(int i=begin;i<end;++i) {
+            int id=s.order[i],j=bin(id,axis);
+            unsigned bit=1u<<j;
+            if(mask&bit) {
+                occupied[j].box.add(bounds(id));
+                ++occupied[j].count;
+            } else {
+                occupied[j]={bounds(id),1};
+                mask|=bit;
+            }
+        }
+        // The dense search visits boundaries from high to low. An empty
+        // bin repeats the previous partition, which cannot win a strict tie.
+        int active[N],n=0;
+        while(mask) {
+            int j=detail::highestLane(mask);
+            active[n++]=j;
+            mask^=1u<<j;
+        }
+        stats.binCandidates+=n-1;
+        double before[N];
+        Bin left,right;
+        for(int j=n-1;j>0;--j) {
+            left.merge(occupied[active[j]]);
+            before[j-1]=left.cost();
+        }
+        for(int j=0;j+1<n;++j) {
+            right.merge(occupied[active[j]]);
+            cut.offer(axis,active[j],before[j]+right.cost());
+        }
     }
 
     template<int N>
@@ -89,8 +128,25 @@ class Builder {
         for(int a=first;a<last;a++) {
             double span=centers.hi[a]-centers.lo[a];
             if(!(span>0 && std::isfinite(span))) continue;
-            Bin bins[N],left[N],right;
             if(cache.empty()) stats.boundsEvaluations+=end-begin;
+            if(options.sparseBins) {
+                if(end-begin==2) {
+                    // Every separating axis gives the same two singleton
+                    // boxes. Preserve the ordering on the first valid axis.
+                    int& x=s.order[begin];
+                    int& y=s.order[begin+1];
+                    double cost=area(bounds(x))+area(bounds(y));
+                    ++stats.pairCuts;
+                    ++stats.binCandidates;
+                    if(!std::isfinite(cost)) return {};
+                    if(center(x)[a]>center(y)[a]) std::swap(x,y);
+                    return {cost,a,begin+1};
+                }
+                sparse<N>(begin,end,a,bin,cut);
+                continue;
+            }
+            Bin bins[N],left[N],right;
+            stats.binCandidates+=N-1;
             for(int i=begin;i<end;++i) {
                 int id=s.order[i];
                 auto& item=bins[bin(id,a)];
@@ -154,10 +210,13 @@ public:
         : s(scene),stats(s.bvhStats),options(s.bvhBuild) {
         if(options.leafSize<1 || options.leafSize>8 || options.sweepLimit<0 ||
            !std::isfinite(options.traversalCost) || options.traversalCost<0 ||
-           (!s.sah && (options.sweepLimit || options.traversalCost>0 || options.longestAxis)) ||
+           (!s.sah && (options.sweepLimit || options.traversalCost>0 || options.longestAxis || options.sparseBins)) ||
+           (options.streamPack && (options.packCost<0 || !s.compact)) ||
            !std::isfinite(options.packCost) || (options.packCost>=0 && !s.eight))
             throw std::invalid_argument("invalid BVH build parameters");
         stats={};
+        if(options.sparseBins && options.leafSize==1 && count>0)
+            s.nodes.reserve(s.nodes.size()+2*size_t(count)-1);
         if(options.cacheGeometry) {
             cache.reserve(s.primitives.size());
             for(const auto& p:s.primitives) cache.push_back({p.bounds(),p.center()});

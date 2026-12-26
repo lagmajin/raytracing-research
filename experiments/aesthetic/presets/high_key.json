@@ -1,0 +1,13 @@
+{
+  "preset": "high_key",
+  "exposure_ev": 0.35,
+  "lighting": {
+    "key_scale": 1.15,
+    "fill_scale": 1.8,
+    "key_tilt_deg": 0.0
+  },
+  "camera": {
+    "fov_delta_deg": 0.0
+  },
+  "notes": "Broad, bright fill with a modest exposure lift."
+}

@@ -15,9 +15,9 @@ float treeScore(uint i,float3 p,uint level) {
 }
 float spatialScore(uint qi,float3 p) {
     Quad q=quads[qi];
-    float3 d=p-q.p-.5*(q.u+q.v);
+    float3 d=p-q.p-emitterOffset(q);
     float d2=dot(d,d);
-    return d2>0 ? asfloat(q.pad1)*max(0.,dot(normalize(cross(q.u,q.v)),d))/(d2*sqrt(d2)) : 0;
+    return d2>0 ? asfloat(q.pad1&0x7fffffffu)*max(0.,dot(normalize(cross(q.u,q.v)),d))/(d2*sqrt(d2)) : 0;
 }
 // target=~0 draws; a real quad index requests its MIS probability.
 uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
@@ -76,7 +76,7 @@ uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
             }
             target=lights[lo];
         }
-        pdf=asfloat(quads[target].pad1);
+        pdf=asfloat(quads[target].pad1&0x7fffffffu);
         return target;
     }
     if(control.z & 262144u) {

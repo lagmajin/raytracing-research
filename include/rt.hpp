@@ -84,6 +84,13 @@ struct RayStream {
 };
 #endif
 struct Stats {
+    // Populated only while recording dependencies for a fixed swept BVH.
+    // This is local to one worker and is reset at each pixel.
+    const uint32_t* movingPrimitives=nullptr;
+    bool touchedMoving=false;
+    void tested(int id) {
+        if(movingPrimitives && movingPrimitives[id]) touchedMoving=true;
+    }
     uint64_t sobolPackets=0,sobolUsedLanes=0;
 #ifdef RT_WITH_EMBREE
     RayStream* stream=nullptr;
@@ -180,9 +187,11 @@ struct BvhBuildOptions {
     double traversalCost=0;
     bool cacheGeometry=false,longestAxis=false;
     double packCost=-1;  // negative disables area-based wide-node packing
+    bool sparseBins=false,streamPack=false;
 };
 struct BvhBuildStats {
     uint64_t boundsEvaluations=0, scratchBytes=0;
+    uint64_t binCandidates=0, pairCuts=0, packPlanBytes=0, packTransitions=0;
     int sweepNodes=0, leaves=0, maxLeaf=0;
     int packStack=0;
     bool packFallback=false;
@@ -292,6 +301,7 @@ struct Scene {
     double emitterProbability(size_t row,size_t index) const;
     int walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) const;
     std::vector<int> lightIndices;
+    uint64_t buildRevision=0;
     BvhBuildOptions bvhBuild;
     BvhBuildStats bvhStats;
     bool maskChildren=false,binaryNear=false,interval8=false,intervalBounds=false,single8=false;

@@ -413,7 +413,7 @@ struct CheckerTexture {
         D3D12_RESOURCE_BARRIER b{}; b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; b.Transition.pResource=texture.Get();
         b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES; b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST; b.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         d.list->ResourceBarrier(1,&b);
-        D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors=3; hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors=4; hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         check(d.device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)),"Create albedo heap");
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{}; srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srv.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
@@ -471,7 +471,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -482,7 +482,7 @@ int main(int argc,char** argv) {
         SpectralInput spectrum;
         int spp=std::stoi(argv[3]), depth=std::stoi(argv[5]), rr=0;
         std::string sequence,policy,previous;
-        std::string trajectory; unsigned slots=1; int recursive=0; unsigned filterKind=0; float filterSigma=0;
+        std::string trajectory,streamTlas; unsigned slots=1; int recursive=0; unsigned filterKind=0; float filterSigma=0;
         bool strataShadow=false, digitShift=false;
         int sampleLanes=1;
         unsigned risCandidates=0;
@@ -506,7 +506,7 @@ int main(int argc,char** argv) {
         bool compactFaces=false,indexVertices=false,compactMesh=false;
         std::string blasPolicy="trace";
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
-        UINT side=1,rows=1; bool spread=false;
+        UINT side=1,rows=1; bool spread=false,sphereProjection=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false,wavefrontTransportGrouped=false,wavefrontTransportTwoBounce=false,wavefrontIndirect=false;
         bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
@@ -570,6 +570,11 @@ int main(int argc,char** argv) {
             else if(arg=="--direct-bound" && i+1<argc) bound=std::stod(argv[++i]);
             else if(arg=="--direct-budget" && i+1<argc) budget=std::stof(argv[++i]);
             else if(arg=="--shadow-roulette" && i+1<argc) roulette=std::stof(argv[++i]);
+            else if(arg=="--stream-tlas" && i+1<argc) {
+                streamTlas=argv[++i];
+                if(streamTlas!="rebuild" && streamTlas!="allow" && streamTlas!="update")
+                    throw std::runtime_error("--stream-tlas expects rebuild, allow or update");
+            }
             else if(arg=="--stream" && i+3<argc) {
                 trajectory=argv[++i]; slots=std::stoi(argv[++i]); recursive=std::stoi(argv[++i]);
             }
@@ -650,6 +655,7 @@ int main(int argc,char** argv) {
             else if(arg=="--grid-view") viewGrid=true;
             else if(arg=="--grid-auto") autoGrid=true;
             else if(arg=="--spread") spread=true;
+            else if(arg=="--sphere-projection") sphereProjection=true;
             else if(arg=="--sphere-grid" && i+2<argc) {
                 int n=std::stoi(argv[++i]),m=std::stoi(argv[++i]);
                 if(n<2 || n>512 || m<1 || m>n) throw std::runtime_error("Invalid grid dimensions");
@@ -672,7 +678,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Use one shadow policy per single-frame render");
         if(!scene.photometryData.empty() &&
            (emitterCV || guardCV || risCandidates || spatialRis || temporalRis || mode || recursive ||
-            !sequence.empty() || !trajectory.empty() || wavefrontPrimary || wavefrontCompact ||
+            !sequence.empty() || wavefrontPrimary || wavefrontCompact ||
             wavefrontBounce || wavefrontTransport || raygen || probe))
             throw std::runtime_error("photometric profiles currently require ordinary path tracing without CV, RIS, wavefront, or reflection-history experiments");
         uint32_t seed=uint32_t(std::stoull(argv[4]));
@@ -705,6 +711,8 @@ int main(int argc,char** argv) {
 #endif
         if(int(ommDemo)+int(alphaCutout)+int(ommAlpha)>1)
             throw std::runtime_error("Choose only one OMM or alpha-cutout mode");
+        if(sphereProjection && raygen)
+            throw std::runtime_error("--sphere-projection requires inline ray queries");
         if(wavefrontPrimary && (spp!=1 || depth!=(wavefrontTransportTwoBounce?3:wavefrontBounce?2:1) || probe || formula || checkerMode || ommDemo || alphaCutout || ommAlpha ||
            risCandidates || spatialRis || temporalRis || scene.medium.enabled || raygen || requireClusters || preferClusters || requestFast ||
            noShadowTraversal || sampleLanes!=1 || move || ptlas || !sequence.empty() || !trajectory.empty() || mode ||
@@ -868,7 +876,9 @@ int main(int argc,char** argv) {
         bool blendStream=(recursive==5 || recursive==6 || recursive==7 ||
                           (recursive>=12 && recursive<=16)) && spp==4;
         bool edgeStream=recursive>=19 && recursive<=31 && cameraFlags==(128|256) && (spp==4 || spp==9 || spp==16 || spp==25);
-        if(!trajectory.empty() && (mode || measures || side!=1 || (recursive!=0 && recursive!=1 && !blendStream && !edgeStream) ||
+        if(!streamTlas.empty() && trajectory.empty()) throw std::runtime_error("--stream-tlas requires --stream");
+        if(streamTlas.empty()) streamTlas="rebuild";
+        if(!trajectory.empty() && (mode || measures || (side!=1 && recursive) || (recursive!=0 && recursive!=1 && !blendStream && !edgeStream) ||
                (recursive && (spheres.size()!=1 || depth<2))))
             throw std::runtime_error("Invalid stream configuration");
         if((!trajectory.empty() || measures || mode) && (temporal || raygen || med.enabled || clustered || ptlas || move))
@@ -1026,6 +1036,13 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Previous sphere shift requires ordinary temporal RIS");
         if(reprojectMovingSphere && (!changePreviousSphere || previousSphereShift==0))
             throw std::runtime_error("Moving sphere reprojection requires a nonzero previous sphere shift");
+        // Emission probability/power is nonnegative. Store shape in its sign
+        // bit after the selected light policy fills in the per-face payload.
+        // lights[] follows scene.lights even after face reordering.
+        for(size_t j=0;j<lights.size();++j) {
+            if(scene.primitives[scene.lights[j]].shape==Shape::Triangle)
+                quads[lights[j]].pad1|=0x80000000u;
+        }
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         // Sharing this buffer keeps the root constants at 40 DWORDs.
         // The first four floats are constant environment RGB and the map flag.
@@ -1213,16 +1230,17 @@ int main(int argc,char** argv) {
         ti.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; ti.NumDescs=UINT(instances.size());
         ti.InstanceDescs=ib->GetGPUVirtualAddress();
         ti.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+        if(streamTlas!="rebuild") ti.Flags|=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE;
         if((move || ptlas) && (instances.size()!=1+side*side || !std::isfinite(shift)))
             throw std::runtime_error("Expected surfaces and spheres with finite translation");
-        if(spread && (!move || side<2 || (side&(side-1))))
+        if(spread && ((!move && trajectory.empty()) || side<2 || (side&(side-1))))
             throw std::runtime_error("--spread needs a moving power-of-two grid");
         std::vector<UINT> changes;
         UINT partitionsTouched=0,lastPartition=UINT_MAX;
-        if(move) for(UINT j=0;j<side*side;++j) {
+        if(move || (!trajectory.empty() && !spheres.empty())) for(UINT j=0;j<side*side;++j) {
             // An odd multiplier permutes the columns for power-of-two grids.
             if((spread ? ((j%side)*97)%side : j/side)>=rows) continue;
-            changes.push_back(j+1);
+            changes.push_back(UINT(instances.size())-side*side+j);
             if(lastPartition!=j/64) { ++partitionsTouched; lastPartition=j/64; }
         }
         auto top=[&](ComPtr<ID3D12Resource> previous) {
@@ -1285,16 +1303,25 @@ int main(int argc,char** argv) {
         const bool normalMapped=!scene.normalPixels.empty();
         const bool environmentMapped=!scene.envPixels.empty();
         const bool smoothNormals=std::any_of(scene.primitives.begin(),scene.primitives.end(),[](const Primitive& p){return p.hasNormals;}) &&
-            !(alphaCutout || ommAlpha || ommDemo || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident || !trajectory.empty() || risCandidates || spatialRis || temporalRis || requestFast);
+            !(alphaCutout || ommAlpha || ommDemo || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident || risCandidates || spatialRis || temporalRis || requestFast);
         if(checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals) checker=std::make_unique<CheckerTexture>(d,scene,checkerMode!=0);
         std::unique_ptr<OmmAlphaTexture> alphaTexture;
         if(alphaCutout || ommAlpha) alphaTexture=std::make_unique<OmmAlphaTexture>(d,scene);
+        if(checker && alphaCutout) {
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv{}; srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srv.Format=DXGI_FORMAT_R32_FLOAT; srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D; srv.Texture2D.MipLevels=1;
+            auto slot=checker->heap->GetCPUDescriptorHandleForHeapStart();
+            slot.ptr+=3*d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            d.device->CreateShaderResourceView(alphaTexture->texture.Get(),&srv,slot);
+        }
         const bool textureBinding=checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals || alphaCutout || ommAlpha;
         D3D12_ROOT_PARAMETER root[13]{};
-        D3D12_DESCRIPTOR_RANGE checkerRange{}; checkerRange.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        checkerRange.NumDescriptors=(checkerMode || imageAlbedo || normalMapped || smoothNormals || environmentMapped) ? 3 : 1; checkerRange.BaseShaderRegister=6;
+        D3D12_DESCRIPTOR_RANGE checkerRange[2]{}; checkerRange[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        checkerRange[0].NumDescriptors=checker ? 3 : 1; checkerRange[0].BaseShaderRegister=6;
+        checkerRange[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV; checkerRange[1].NumDescriptors=1;
+        checkerRange[1].BaseShaderRegister=10; checkerRange[1].OffsetInDescriptorsFromTableStart=3;
         root[11].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        root[11].DescriptorTable.NumDescriptorRanges=1; root[11].DescriptorTable.pDescriptorRanges=&checkerRange;
+        root[11].DescriptorTable.NumDescriptorRanges=checker && alphaCutout ? 2 : 1; root[11].DescriptorTable.pDescriptorRanges=checkerRange;
         root[12].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV; root[12].Descriptor.ShaderRegister=9;
         root[9].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[9].Descriptor.ShaderRegister=2;
         root[10].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV; root[10].Descriptor.ShaderRegister=3;
@@ -1346,7 +1373,7 @@ int main(int argc,char** argv) {
            terminalNee || mode || temporal || recursive || emitter!="uniform" || bound || budget || roulette ||
            eager || clearSegments || auditClear || emitterCV || guardCV || deviceLights || pathMode!="off"))
             throw std::runtime_error("Checker requires ordinary inline surface and --no-stats --static-no-stats");
-        if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || alphaCutout || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident || !trajectory.empty()))
+        if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident))
             throw std::runtime_error("albedo-map currently requires the standard inline surface shader");
         if(risCandidates && (temporal || mode || recursive || med.enabled || raygen || clustered ||
            formula || probe || requestFast || sampleLanes!=1 || pairedResident ||
@@ -1531,6 +1558,7 @@ int main(int argc,char** argv) {
             if(movingSphere!=UINT_MAX) params.intensity[2]=float(movingSphere+1);
             if(reprojectMovingSphere) params.intensity[3]=previousSphereShift;
         }
+        params.eye[3]=sphereProjection?1.f:0.f;
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
         params.dimensions[2]=spp; params.dimensions[3]=depth;
@@ -1763,6 +1791,13 @@ int main(int argc,char** argv) {
 #endif
         d.submit();
         UINT64 frequency=0; check(d.queue->GetTimestampFrequency(&frequency),"GetTimestampFrequency");
+        void* ptr=nullptr;
+        D3D12_RANGE asRange{0,24};
+        check(asTicks->Map(0,&asRange,&ptr),"Map AS timestamps");
+        auto ats=static_cast<const uint64_t*>(ptr);
+        double asMs=1000.0*double(ats[1]-ats[0])/double(frequency);
+        double updateMs=1000.0*double(ats[2]-ats[1])/double(frequency);
+        asTicks->Unmap(0,nullptr);
         if(!trajectory.empty()) {
             ComPtr<ID3D12PipelineState> spatial;
             if(filterKind) {
@@ -1773,10 +1808,11 @@ int main(int argc,char** argv) {
                 check(d.device->CreateComputePipelineState(&desc,IID_PPV_ARGS(&spatial)),"mirror filter");
             }
             streamFrames(d,pipeline.Get(),rootSig.Get(),inputs,params,trajectory,argv[2],slots,
-                         recursive,spatial.Get(),filterKind,filterSigma,instances,ti,frequency);
+                         recursive,spatial.Get(),filterKind,filterSigma,instances,ti,frequency,
+                         streamTlas,changes,asMs,photometryBuf.Get(),checker ? checker->heap.Get() : nullptr);
             return 0;
         }
-        void* ptr=nullptr; D3D12_RANGE tickRange{0,16};
+        D3D12_RANGE tickRange{0,16};
         check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
@@ -1892,12 +1928,6 @@ int main(int argc,char** argv) {
             if(iteration>=0) (compare?baseline:samples)<<(iteration?",":"")<<"["<<elapsed<<","<<wall<<"]";
         }
           }
-        D3D12_RANGE asRange{0,24};
-        check(asTicks->Map(0,&asRange,&ptr),"Map AS timestamps");
-        auto ats=static_cast<const uint64_t*>(ptr);
-        double asMs=1000.0*double(ats[1]-ats[0])/double(frequency);
-        double updateMs=1000.0*double(ats[2]-ats[1])/double(frequency);
-        asTicks->Unmap(0,nullptr);
         if(capture) features.close();
         D3D12_RANGE counterRange{0,24};
         check(counterRead->Map(0,&counterRange,&ptr),"Map counters");
@@ -1940,6 +1970,7 @@ int main(int argc,char** argv) {
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
              <<", \"probe_effective_spp\": "<<((wavefrontPrimary || probe==5 || probe==6 || probe==8 || probe==9 || probe==10)?1:spp)
+             <<", \"sphere_projection\": "<<(sphereProjection?"true":"false")
              <<", \"compact_mesh\": "<<(compactMesh?"true":"false")<<", \"triangle_blas_policy\": \""<<(meshPolicy?"memory":blasPolicy)<<"\""
              <<", \"compact_faces\": "<<(compactFaces?"true":"false")<<", \"index_vertices\": "<<(indexVertices?"true":"false")
              <<", \"face_records\": "<<quads.size()<<", \"input_triangles\": "<<faces.triangles()

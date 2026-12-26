@@ -20,13 +20,16 @@ RWStructuredBuffer<uint> wavefrontQueue : register(u3);
 RWByteAddressBuffer wavefrontDispatchArgs : register(u4);
 #endif
 #endif
-#ifdef RT_ALPHA_CUTOUT
+#if defined(RT_ALPHA_CUTOUT) && !defined(RT_CHECKER)
 Texture2D<float4> checkerTexture : register(t6);
 SamplerState checkerSampler : register(s0);
 #elif defined(RT_CHECKER)
 Texture2DArray<float4> checkerTexture : register(t6);
 Texture2D<float4> normalTexture : register(t7);
 Texture2D<float4> environmentTexture : register(t8);
+#ifdef RT_ALPHA_CUTOUT
+Texture2D<float4> alphaTexture : register(t10);
+#endif
 SamplerState checkerSampler : register(s0);
 #endif
 RWStructuredBuffer<float4> outputImage : register(u0);
@@ -44,7 +47,7 @@ RWStructuredBuffer<SpatialRecord> spatialRecords : register(u2);
 RWStructuredBuffer<SpatialRecord> historyRecords : register(u3);
 #endif
 cbuffer Params : register(b0) {
-    float4 eye;
+    float4 eye; // w selects the closest-approach sphere intersection.
     float4 forward;
     float4 right;
     float4 up;
@@ -125,6 +128,19 @@ float3 offsetPoint(float3 p, float3 n, float3 d) {
 float sphereHit(float3 o, float3 d, Sphere s, float lo, float hi) {
     float3 oc = o-s.p;
     float a=dot(d,d), b=dot(oc,d), c=dot(oc,oc)-s.radius*s.radius;
+    // Avoid the difference of two distance-squared terms when r << |oc|.
+    // Keep the original quadratic as a separate control for close / inside rays.
+    if(eye.w!=0) {
+        if(!(a>0)) return -1;
+        precise float mid=-b/a;
+        precise float3 radial=mad(mid,d,oc);
+        precise float h2=s.radius*s.radius-dot(radial,radial);
+        if(!(h2>=0)) return -1;
+        float dt=sqrt(h2/a);
+        float nearT=mid-dt;
+        float pick=nearT>=lo ? nearT : mid+dt;
+        return pick>=lo && pick<=hi ? pick : -1;
+    }
     float disc=b*b-a*c;
     if(disc<0 || a==0) return -1;
     float root=sqrt(disc);
@@ -171,7 +187,11 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
             Quad candidate=quads[qi];
             float2 uv=candidate.uv0+coord.x*candidate.uvU+coord.y*candidate.uvV;
             Material cm=materials[candidate.material]; uv=uv*cm.uvScale+cm.uvOffset;
+#ifdef RT_CHECKER
+            float alpha=alphaTexture.SampleLevel(checkerSampler,uv,0).r;
+#else
             float alpha=checkerTexture.SampleLevel(checkerSampler,uv,0).r;
+#endif
             if(alpha>=.35) q.CommitNonOpaqueTriangleHit();
         }
 #endif
@@ -179,7 +199,16 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
             uint i=q.CandidatePrimitiveIndex();
             float limit=q.CommittedStatus()==COMMITTED_NOTHING ? hi : q.CommittedRayT();
             float t=sphereHit(q.CandidateObjectRayOrigin(),q.CandidateObjectRayDirection(),spheres[i],lo,limit);
-            if(t>=0) q.CommitProceduralPrimitiveHit(t);
+            if(t>=0) {
+                // Multiple translated instances can produce the same FP32 t.
+                // Prefer the lower stable (instance, primitive) pair at a tie.
+                if(eye.w!=0 && !shadow && t==limit &&
+                   q.CommittedStatus()==COMMITTED_PROCEDURAL_PRIMITIVE_HIT) {
+                    uint nextId=q.CandidateInstanceIndex(), oldId=q.CommittedInstanceIndex();
+                    if(nextId>oldId || (nextId==oldId && i>=q.CommittedPrimitiveIndex())) continue;
+                }
+                q.CommitProceduralPrimitiveHit(t);
+            }
         }
     }
     Hit h=(Hit)0;
@@ -206,7 +235,13 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
         h.primitive=qi;
     } else {
         Sphere s=spheres[i];
-        h.n=(q.CommittedObjectRayOrigin()+q.CommittedObjectRayDirection()*h.t-s.p)/s.radius; h.material=s.material; h.quadIndex=0xffffffffu;
+        float3 origin=q.CommittedObjectRayOrigin(), direction=q.CommittedObjectRayDirection();
+        h.n=(origin+direction*h.t-s.p)/s.radius;
+        if(eye.w!=0) {
+            precise float3 n=mad(h.t,direction,origin-s.p);
+            h.n=dot(n,n)>0 ? normalize(n) : -normalize(direction);
+        }
+        h.material=s.material; h.quadIndex=0xffffffffu;
         h.uv=float2(atan2(h.n.z,h.n.x)/(2*PI)+.5,asin(clamp(h.n.y,-1,1))/PI+.5);
         h.primitive=0x80000000u|i;
 #ifdef RT_CHECKER
@@ -234,6 +269,23 @@ float powerWeight(float a,float b) {
     float r=b/a; return 1/(1+r*r);
 #endif
 }
+// pad1 also carries a nonnegative power / PDF. The upper bit tags
+// triangle emitters without increasing the per-face buffer stride.
+bool triangleEmitter(Quad q) { return (q.pad1&0x80000000u)!=0; }
+float3 emitterAreaVector(Quad q) {
+    return cross(q.u,q.v)*(triangleEmitter(q) ? .5 : 1.);
+}
+float3 emitterOffset(Quad q) {
+    return (q.u+q.v)*(triangleEmitter(q) ? 1./3. : .5);
+}
+float3 sampleEmitter(Quad q,float a,float b) {
+    if(triangleEmitter(q)) {
+        float r=sqrt(a);
+        a=r*(1-b);
+        b=r*b;
+    }
+    return q.p+q.u*a+q.v*b;
+}
 #include "light_tree.hlsli"
 float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
     float3 d=p-from; float d2=dot(d,d);
@@ -243,13 +295,13 @@ float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
     float probability;
     selectEmitter(from,receiver,qi,0,probability);
 #ifdef RT_DAG
-    float projected=auto_area(cross(q.u,q.v),-d*rsqrt(d2));
+    float projected=auto_area(emitterAreaVector(q),-d*rsqrt(d2));
     return projected>0 ? probability*d2/projected : 0;
 #elif RT_FORMULA & 1
-    float projected=dot(cross(q.u,q.v),-d*rsqrt(d2));
+    float projected=dot(emitterAreaVector(q),-d*rsqrt(d2));
     return projected>0 ? probability*d2/projected : 0;
 #else
-    return c>0 ? probability*d2/(length(cross(q.u,q.v))*c) : 0;
+    return c>0 ? probability*d2/(length(emitterAreaVector(q))*c) : 0;
 #endif
 }
 #include "../include/camera2d.h"
@@ -297,10 +349,10 @@ float lightingMix(float3 p,float3 d,float3 n,float a) {
     float3 r=reflect(d,n);
     for(uint i=0;i<control.w;++i) {
         Quad q=quads[lights[i]];
-        float3 to=q.p+(q.u+q.v)*.5-p;
+        float3 to=q.p+emitterOffset(q)-p;
         float d2=max(1e-10,dot(to,to));
         float3 l=to*rsqrt(d2);
-        float omega=max(0.,-dot(cross(q.u,q.v),l))/d2;
+        float omega=max(0.,-dot(emitterAreaVector(q),l))/d2;
         float3 c=emitterRadiance(q,-l);
         float w=omega*saturate(dot(n,l))*max(c.x,max(c.y,c.z));
         sum+=w;
@@ -592,7 +644,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             uint qi=selectEmitter(p,n,0xffffffffu,lightU,probability);
             Quad q=quads[qi];
             float a=drawPath(rng,depth,1,sampleId,pixelKey), b=drawPath(rng,depth,2,sampleId,pixelKey);
-            float3 lp=q.p+q.u*a+q.v*b, v=lp-p;
+            float3 lp=sampleEmitter(q,a,b), v=lp-p;
 #ifdef RT_RIS
             // Independent weighted reservoir over area-light proposals.
             // The target is the luminance of the unoccluded MIS contribution
@@ -619,7 +671,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         cq=selectEmitter(p,n,0xffffffffu,random(risRng),cp);
                         Quad light=quads[cq];
                         float u=random(risRng),v2=random(risRng);
-                        cpnt=light.p+light.u*u+light.v*v2;
+                        cpnt=sampleEmitter(light,u,v2);
                     }
                     Quad light=quads[cq];
                     float3 deltaP=cpnt-p;
@@ -627,7 +679,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     if(dist2>0 && cp>0) {
                         float3 dir=deltaP*rsqrt(dist2);
                         float cs=max(0.,dot(n,dir));
-                        float projected=max(0.,dot(cross(light.u,light.v),-dir));
+                        float projected=max(0.,dot(emitterAreaVector(light),-dir));
                         if(cs>0 && projected>0) {
                             float pl=cp*dist2/projected;
                             float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,dir);
@@ -668,12 +720,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float3 wi=v*rsqrt(d2);
                 float cs=max(0.0,dot(n,wi));
 #ifdef RT_DAG
-                float projected=auto_area(cross(q.u,q.v),-wi);
+                float projected=auto_area(emitterAreaVector(q),-wi);
 #elif RT_FORMULA & 1
-                float projected=dot(cross(q.u,q.v),-wi);
+                float projected=dot(emitterAreaVector(q),-wi);
 #else
                 float cl=max(0.0,dot(normalize(cross(q.u,q.v)),-wi));
-                float projected=length(cross(q.u,q.v))*cl;
+                float projected=length(emitterAreaVector(q))*cl;
 #endif
                 float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,wi);
                 float3 tint=rough ? m.color*ggxWeight(m,n,d,wi) : m.color;
@@ -1236,7 +1288,7 @@ float3 spatialContribution(SpatialRecord receiver,uint qi,float3 lp,out float ta
     if(d2<=0) return 0;
     float3 wi=v*rsqrt(d2);
     float cs=max(0.,dot(receiver.normalTarget.xyz,wi));
-    float projected=max(0.,dot(cross(q.u,q.v),-wi));
+    float projected=max(0.,dot(emitterAreaVector(q),-wi));
     if(cs<=0 || projected<=0) return 0;
     float pl=(1./control.w)*d2/projected, pb=cs/PI;
     float3 c=receiver.albedoSum.xyz*emitterRadiance(q,-wi)*(cs/(PI*pl)*powerWeight(pl,pb));

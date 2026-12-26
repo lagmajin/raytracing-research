@@ -63,7 +63,8 @@ def exercise(exe, root, gpu):
         variants = ["--compact-faces", "--compact-faces --index-vertices", "--compact-mesh"]
     else:
         variants = ["--brute", "--sah --binary-near --reciprocal --defer-hit", "--single8",
-                    "--single8 --guard-faces --interval8", "--sah --leaf-size 8 --sah-sweep 64 "
+                    "--single8 --guard-faces --interval8 --sah-sparse --stream-pack",
+                    "--sah --leaf-size 8 --sah-sweep 64 "
                     "--bvh8 --compact8 --near-auto --mask-children --sah-pack 1 --defer-hit"]
     for flags in variants:
         image, info = draw("", flags)
@@ -75,6 +76,7 @@ def exercise(exe, root, gpu):
                 assert info["blas_policy"] == "trace" and info["triangle_blas_policy"] == "memory"
         elif "--guard-faces" in flags:
             assert info["face_outside"] and info["face_inside"]
+            assert info["sah_sparse"] and info["stream_pack"] and info["pack_transitions"] > 0
             if info["avx2"]:
                 assert info["interval_masks"] and info["single_queries"]
 
@@ -87,7 +89,8 @@ def exercise(exe, root, gpu):
             assert not stats["deferred_hits"]
     if not gpu:
         for flags in ("--leaf-size 9", "--sah-stop nan", "--single8 --leaf-size 4",
-                      "--interval8 --bvh8", "--sah-pack 1", "--binary-near --avx2"):
+                      "--interval8 --bvh8", "--sah-pack 1", "--binary-near --avx2",
+                      "--stream-pack", "--avx2 --sah-pack 0 --stream-pack"):
             result = subprocess.run([exe, scene, frame, "1", "5", "5", *flags.split()],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             assert result.returncode == 1 and result.stderr, flags

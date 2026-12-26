@@ -4,7 +4,9 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
     ID3D12Resource** inputs,Params base,const std::string& path,const std::string& out,
     unsigned depth,int reuse,ID3D12PipelineState* spatial,unsigned filterKind,float sigma,
     const std::vector<D3D12_RAYTRACING_INSTANCE_DESC>& instances,
-    D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS ti,UINT64 frequency) {
+    D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS ti,UINT64 frequency,
+    const std::string& policy,const std::vector<UINT>& changes,double initialAsMs,
+    ID3D12Resource* profile,ID3D12DescriptorHeap* textures) {
     using Clock=std::chrono::steady_clock;
     struct Pose { float eye, sphere; };
     std::ifstream poses(path);
@@ -26,7 +28,11 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
     if(bytes*n>1024ull*1024*1024) throw std::runtime_error("Stream output exceeds 1 GiB");
     bool moving=false;
     for(auto f:frame) moving|=f.sphere!=0;
-    if(moving && (instances.size()!=2 || instances[1].InstanceID!=1)) throw std::runtime_error("Motion requires one sphere instance");
+    if(moving && changes.empty()) throw std::runtime_error("Motion requires sphere instances");
+    for(unsigned id:changes)
+        if(id>=instances.size() || instances[id].InstanceID!=1)
+            throw std::runtime_error("Invalid sphere motion index");
+    const bool update=policy=="update";
     auto buf=[&](size_t size) {
         return d.buffer(size,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
@@ -37,13 +43,17 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
     UINT queries=passes?5:4;
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
     d.device->GetRaytracingAccelerationStructurePrebuildInfo(&ti,&info);
-    auto scratch=buf(moving?info.ScratchDataSizeInBytes:4);
+    const auto scratchBytes=update?info.UpdateScratchDataSizeInBytes:info.ScratchDataSizeInBytes;
+    if(moving && !scratchBytes) throw std::runtime_error("Invalid stream acceleration structure scratch size");
+    ComPtr<ID3D12Resource> scratch;
+    if(moving) scratch=buf(scratchBytes);
     struct Slot {
         ComPtr<ID3D12CommandAllocator> alloc;
         ComPtr<ID3D12GraphicsCommandList4> cmd;
         ComPtr<ID3D12Resource> read,times,desc;
         ComPtr<ID3D12QueryHeap> queries;
         UINT64 value=0;
+        float storedShift=0;
         unsigned index=0;
         Clock::time_point start;
     };
@@ -54,7 +64,7 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
         check(s.cmd->Close(),"close");
         s.read=d.buffer(bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         s.times=d.buffer(queries*8,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-        s.desc=d.upload(instances);
+        if(moving) s.desc=d.upload(instances);
         D3D12_QUERY_HEAP_DESC q{}; q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; q.Count=queries;
         check(d.device->CreateQueryHeap(&q,IID_PPV_ARGS(&s.queries)),"stream queries");
     }
@@ -80,6 +90,10 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
         s.times->Unmap(0,nullptr);
         s.value=0;
     };
+    // Slots hold independent upload buffers, but the direct queue sees one
+    // shared TLAS. Neither state resets when warm-up rolls into measurement.
+    float currentShift=0;
+    std::vector<unsigned> changed(n),written(n);
     auto run=[&](unsigned count) {
         auto start=Clock::now();
         for(unsigned i=0;i<count;++i) {
@@ -99,7 +113,7 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
             if(adaptive) p.group[3]=0;
             if(reuse && !adaptive && i>0 && i%8!=0) p.control[2]|=1024u;
             p.intensity[0]=frame[i?i-1:0].eye-frame[i].eye;
-            p.intensity[1]=p.intensity[2]=0;
+            if(reuse) p.intensity[1]=p.intensity[2]=0;
             p.intensity[3]=frame[i?i-1:0].sphere;
             auto stamp=[&](unsigned j){l->EndQuery(s.queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,j);};
             auto order=[&](ID3D12Resource* res) {
@@ -107,23 +121,41 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
                 b.UAV.pResource=res; l->ResourceBarrier(1,&b);
             };
             stamp(0);
-            if(moving && (!i || frame[i].sphere!=frame[i-1].sphere)) {
-                D3D12_RANGE empty{0,0}; void* ptr=nullptr;
-                check(s.desc->Map(0,&empty,&ptr),"stream instance");
-                auto inst=instances[1]; inst.Transform[0][3]=frame[i].sphere;
-                std::memcpy(static_cast<char*>(ptr)+sizeof(inst),&inst,sizeof(inst));
-                s.desc->Unmap(0,nullptr);
+            changed[i]=written[i]=0;
+            float shift=frame[i].sphere;
+            if(shift!=currentShift) {
+                if(s.storedShift!=shift) {
+                    D3D12_RANGE empty{0,0}; void* ptr=nullptr;
+                    check(s.desc->Map(0,&empty,&ptr),"stream instance");
+                    auto dst=static_cast<D3D12_RAYTRACING_INSTANCE_DESC*>(ptr);
+                    for(unsigned id:changes)
+                        dst[id].Transform[0][3]=instances[id].Transform[0][3]+shift;
+                    s.desc->Unmap(0,nullptr);
+                    s.storedShift=shift;
+                    written[i]=unsigned(changes.size());
+                }
                 D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC build{};
                 build.Inputs=ti; build.Inputs.InstanceDescs=s.desc->GetGPUVirtualAddress();
                 build.DestAccelerationStructureData=inputs[0]->GetGPUVirtualAddress();
+                if(update) {
+                    build.Inputs.Flags|=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE;
+                    build.SourceAccelerationStructureData=build.DestAccelerationStructureData;
+                }
                 build.ScratchAccelerationStructureData=scratch->GetGPUVirtualAddress();
                 order(inputs[0]); order(scratch.Get());
                 l->BuildRaytracingAccelerationStructure(&build,0,nullptr);
                 order(inputs[0]);
+                currentShift=shift;
+                changed[i]=1;
             }
             stamp(1);
             l->SetComputeRootSignature(root);
+            if(textures) {
+                l->SetDescriptorHeaps(1,&textures);
+                l->SetComputeRootDescriptorTable(11,textures->GetGPUDescriptorHandleForHeapStart());
+            }
             for(UINT j=0;j<5;++j) l->SetComputeRootShaderResourceView(j,inputs[j]->GetGPUVirtualAddress());
+            l->SetComputeRootShaderResourceView(12,profile->GetGPUVirtualAddress());
             l->SetComputeRootUnorderedAccessView(5,image->GetGPUVirtualAddress());
             l->SetComputeRootUnorderedAccessView(6,history->GetGPUVirtualAddress());
             l->SetComputeRoot32BitConstants(7,sizeof(p)/4,&p,0);
@@ -174,12 +206,22 @@ static void streamFrames(Device& d,ID3D12PipelineState* pso,ID3D12RootSignature*
     if(!raw.write(reinterpret_cast<char*>(result.data()),result.size()*4)) throw std::runtime_error("Stream write failed");
     std::ofstream report(out+".json");
     report<<std::setprecision(10)<<"{\"slots\":"<<depth<<",\"camera_sampler\":\""<<cameraName(base.control[2],base.dimensions[2])<<"\",\"frames\":"<<n<<",\"wall_ms\":"<<total
+          <<",\"adapter\":\""<<d.adapterName<<"\",\"tlas_policy\":\""<<policy<<"\""
+          <<",\"sphere_projection\":"<<(base.eye[3]!=0?"true":"false")
+          <<",\"instances\":"<<instances.size()<<",\"moving_instances\":"<<(moving?changes.size():0)
+          <<",\"initial_as_ms\":"<<initialAsMs<<",\"tlas_bytes\":"<<inputs[0]->GetDesc().Width
+          <<",\"stream_scratch_bytes\":"<<(moving?scratchBytes:0)
+          <<",\"descriptor_bytes\":"<<(moving?depth*instances.size()*sizeof(instances[0]):0)
           <<",\"history_bytes\":"<<(reuse&&!adaptive?bytes:0)
           <<",\"pilot_bytes\":"<<(adaptive?bytes:0)<<",\"readback_bytes\":"<<depth*(bytes+queries*8)
           <<",\"reuse_mode\":"<<reuse<<",\"filter_kind\":"<<filterKind<<",\"filter_passes\":"<<passes
           <<",\"filter_sigma\":"<<sigma<<",\"filter_scratch_bytes\":"<<(passes?bytes:0)
           <<",\"filter_ms\":[";
     for(unsigned i=0;i<n;++i) report<<(i?",":"")<<stats[i].filter;
+    report<<"],\"tlas_changed\":[";
+    for(unsigned i=0;i<n;++i) report<<(i?",":"")<<changed[i];
+    report<<"],\"translations_written\":[";
+    for(unsigned i=0;i<n;++i) report<<(i?",":"")<<written[i];
     report<<"],\"timings\":[";
     for(unsigned i=0;i<n;++i) {
         auto t=stats[i];

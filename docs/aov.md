@@ -1,0 +1,83 @@
+# CPU 補助画像出力
+
+`rt_aov` は `.rt` シーンを読み、画素ごとにカメラからのレイを1本だけ画素中心へ飛ばして補助画像を出力する。サンプル数、乱数シード、積分深度の設定はなく、これは経路追跡レンダーや OIDN のノイズガイド生成とは目的が異なる。静止したシーンの可視面属性を確認・後処理するための画像である。
+
+```text
+rt_aov scene.rt output/frame
+# prefixに既存ファイルがある場合、明示的に置き換える
+rt_aov scene.rt output/frame --overwrite
+```
+
+出力先の親ディレクトリは必要に応じて作られる。既定では、出力セットのいずれかがすでに存在すると書き込み前に停止し既存ファイルを保護する。置き換えが意図された場合だけ `--overwrite` を指定する。次のファイルが作られる。
+
+成功時の標準出力には画像寸法、ヒット画素数、ミス画素数を表示する。ヒットとミスの合計が全画素数になるので、空画像や想定外のカメラ範囲をすぐ確認できる。
+
+| ファイル | 内容 |
+| --- | --- |
+| `frame.material.u32le` | 可視面の材質配列インデックス |
+| `frame.primitive.u32le` | 可視面のプリミティブ配列インデックス |
+| `frame.depth.pfm` | カメラレイ上の交差距離 |
+| `frame.position.pfm` | world 空間の交差位置 XYZ |
+| `frame.normal.pfm` | 補間されたシェーディング法線 XYZ |
+| `frame.geometric_normal.pfm` | 補間前の向き付き幾何法線 XYZ |
+| `frame.albedo.pfm` | 線形空間の材質色とアルベドテクスチャの積 |
+| `frame.uv.pfm` | プリミティブ UV を R,G に格納し B は0 |
+| `frame.json` | 画像寸法と値の規約 |
+
+## ID の読み方
+
+2つの ID ファイルはヘッダーなしの row-major 配列で、画素あたり little-endian の符号なし32-bit整数を1個格納する。値は `.rt` 読み込み後の配列添字である。したがって有効なプリミティブ ID は `scene.primitives` の添字、材質 ID はそのプリミティブの `material` 添字を表す。ID 0 は有効な最初の要素としてそのまま保存する。ミスは `0xffffffff` なので0と衝突しない。JSON の `materials` 配列には材質 ID と同じ順序で名前を格納する。寸法と規約も JSON に記載される。
+
+## 連続値の読み方
+
+PFM は RGB float32 で、行は PFM 規約どおり下から格納される。深度は画素中心から交差点までのレイパラメータ `t`。カメラレイは単位長なので、これはシーン単位でのカメラからの距離であり、カメラ前方軸への投影深度ではない。ミスは0である。PFMに変換する各AOV値が有限float32で表現できない（overflowまたはfloat32変換で0に丸められる非ゼロ値）場合は、部分出力を作らずエラーにする。非ゼロのsubnormal値は保持する。AOV画素バッファはfloat32で保持し、doubleの中間配列より小さくする。6枚のRGB値と2枚のIDだけを数える理論上のメモリは、画素あたり152 byteから80 byteへ減る（約47%減）。Scene/BVHなどのメモリはこの比較に含まない。書き出しはPFMの行とIDのチャンク単位で行うため、高解像度時も画素ごとの小さなファイル書き込みを避ける。320×240の場合、ファイル書き込み呼び出し数は従来の614,400回（PFM 6面とID 2面を画素単位）から、理論上1,478回（PFMの行1,440回とIDチャンク38回）に減る。これは呼び出し数の算術比較であり、処理時間の高速化率を示す実測ではない。ファイル形式とrow orderは変わらない。
+
+法線は交差時のシェーディング法線で、三角形メッシュの頂点法線がある場合は補間され、単位長に正規化される。幾何法線と区別すること。UV はプリミティブが返す生 UV であり、材質の UV scale/offset やテクスチャ変換を適用する前の値である。ミス画素の法線と UV は `(0,0,0)`。
+
+位置は world 空間のヒット点をシーン単位の XYZ で記録する。幾何法線は球面の外向き法線、または面の頂点・平滑法線を補間する前の向き付き面法線である。アルベドは線形 float RGB の `Material.color` と、拡散・unlit 材質で有効な albedo map の積。テクスチャは通常の mip 0、コアと同じ材質 UV scale/offset を使う。map がない場合は色をそのまま保存する。ミス画素の3チャンネルはすべて `(0,0,0)`。
+
+交差にはコアの full-hit クエリを使う。このため不透明度テクスチャのカットアウトを適用した後の最初の可視面を記録し、UV とスムーズ法線も hit payload から得る。ボリューム有効シーンは対象外としてエラーにする。出力は画素中心の決定的な primary-hit 属性であり、二次レイ、材質色、ライティング、アンチエイリアス、被写界深度サンプリングを含まない。
+
+標準ライブラリだけの CLI smoke test はビルド済み実行ファイルを第1引数に渡す。
+
+```text
+python tests/aov_cli.py path/to/rt_aov
+```
+
+## PNG プレビュー
+
+`tools/preview_aov.py` は AOV の prefix と JSON に書かれた寸法・ファイル規約を読み、チャンネルごとの PNG と一覧シートを作る。既定の出力先は `<prefix>_preview`。numpy と Pillow が必要。
+
+```text
+python tools/preview_aov.py out/solids/aov
+python tools/preview_aov.py out/solids/aov --depth-scale log --output-dir out/solids/aov_preview_log
+python tools/preview_aov.py out/frame_001 --depth-scale log --depth-range 0.1 20 --position-range -2 2 -1 3 -4 4 --output-dir out/frame_001_preview
+python tools/preview_aov.py out/solids/aov --output-dir out/solids/aov_preview --overwrite
+```
+
+既定ではPNGセット内に既存ファイルがひとつでもあると、どのファイルも書き換えず停止する。置き換えが意図された場合だけ `--overwrite` を指定する。
+
+`material.png` と `primitive.png` は ID ごとの決定的な疑似色で、ミスは黒、ID 0 は明るい赤で表示する。`depth.png` は既定では画像内ヒット深度の最小値から最大値を表示範囲にする。`--depth-scale log` では `log1p(depth)` を使う。複数画像を同じ尺度で比べる場合は `--depth-range NEAR FAR` でシーン単位の固定範囲を指定でき、シートの深度ラベルにも範囲を表示する。ミスは黒、固定範囲で全ヒットが同距離ならその値に対応する灰色、自動範囲で全ヒットが同距離なら中間灰色になる。`normal.png` と `geometric_normal.png` は法線成分を `[-1,1]` から `[0,1]` に写し、ミスを黒にする。`position.png` は既定ではヒット座標の各軸をその画像内の最小・最大で `[0,1]` に写す。複数画像の位置色を比較する場合は `--position-range XMIN XMAX YMIN YMAX ZMIN ZMAX` で共通world-space範囲を指定できる。シートの位置ラベルにも X/Y/Z の指定範囲を表示する。この指定は位置・幾何法線・アルベドの3チャンネルセットを持つメタデータでのみ使える。一定軸の自動表示は中間値、固定範囲外の値は端へクランプ、ミスは黒。`albedo.png` は線形 albedo を IEC sRGB transfer function で表示し、0から1にクランプする。`uv.png` は U,V の小数部を R,G に表示し、繰り返し UV をタイルとして見せる。`sheet.png` は利用可能なチャンネルをラベル付きで3列に並べ、下部に材質IDの疑似色・名前・可視画素数の凡例を付ける。旧形式の5チャンネルメタデータもその5枚と材質凡例で表示できる。
+
+プレビュー時は PFM の bottom-up 行を top-down に直し、各 PFM と ID 配列の寸法が JSON と一致することを確認する。PFM に NaN や無限値がある場合は、チャンネル名を示して PNG 作成前に停止する。材質名一覧が明示されている場合は visible material ID が一覧の範囲内か検証し、`material_count` がある場合は JSON整数であること、名前一覧があればその長さと一致すること、visible ID が範囲内であることを確認する。`primitive_count` があるメタデータでは、visible primitive ID がその範囲内か検証する。個数キーがない旧メタデータは引き続き読み込める。JSON寸法とmiss IDは整数型であることも検証し、`8.0` のような小数表現を丸めて受理しない。実行例として `python tests/preview_aov_cli.py path/to/rt_aov` が一時 `.rt` シーンを生成して CLI を検証する。numpy または Pillow がない環境では終了コード77でスキップする。
+
+## ID から白黒マットを作る
+
+`tools/id_matte.py` は材質名、材質 ID、またはプリミティブ ID をひとつ以上選び、該当画素を白、その他を黒にした8-bit grayscale PNGを出力する。selection option は同じ種類を繰り返して複数IDを指定する。出力先は既定で `<prefix>.matte.png` だが、`--output` で変更できる。既存ファイルへの上書きは拒否する。
+
+```text
+python tools/id_matte.py out/solids/aov --material-name floor --output out/solids/floor.png
+python tools/id_matte.py out/solids/aov --material-id 0 --material-id 2 --invert
+python tools/id_matte.py out/solids/aov --primitive-id 3 --primitive-id 7
+python tools/id_matte.py out/solids/aov --material-name floor --overlay out/solids/beauty.png --outline-color "#00ff00" --output out/solids/floor-outline.png
+```
+
+材質名は AOV JSON の `materials`（互換名 `material_names` も受理）と照合する。名前が重複して選択名が曖昧になる場合、未知の名前や範囲外 ID、不正なメタデータ・IDファイルはエラーにする。寸法や件数は小数・真偽値を数値へ丸めず、JSON整数としてのみ受理する。材質IDの範囲はメタデータの材質名一覧または `material_count` で確認し、両方がある場合は件数と名前数の一致も検査する。現行 `rt_aov` の JSON は `primitive_count` を記録し、プリミティブ ID の範囲を正確に検査する。総数の記録がない旧形式は、primitive ID のuint32範囲とmiss予約値を検査する。旧形式ではシーン総数を得られないため、未可視の有効なIDを空マットとして受理する場合がある。
+
+選択結果は miss を除くヒットIDとの完全一致で作るため、ID 0 は有効な最初のIDとして背景ミスと区別される。`--invert` は画像全体のマットを反転するので、選択外に miss 画素も含めて白くする。標準出力には選択条件に合った画素数、出力で白い画素数、画像総画素数を表示する。これは画素中心を1回ずつ判定したアンチエイリアスなしの可視性マットであり、部分被覆率は表さない。numpy または Pillow がない環境では終了コード77でスキップする。
+
+`--overlay existing.png` を付けると、選択マットの白領域の内側境界を色付きで重ねたPNGを出力する。既定色は赤 `#FF3030`。`--outline-color` は `#RRGGBB` または `R,G,B` を受け付け、各チャンネルは0から255。既定の出力名は `<prefix>.matte-outline.png`。元PNGの寸法が AOV と一致しない場合は拒否し、入力PNGは変更しない。RGBA入力では通常画素のalphaを保ち、輪郭画素だけalphaを255にして透明背景上でも見えるようにする。輪郭画素数も出力する。マットの白黒PNGを作る場合は `--overlay` を省略する。
+
+```text
+python tests/id_matte_cli.py path/to/rt_aov
+```

@@ -1,0 +1,26 @@
+# Outdoor evaluation scene: a small color study beneath a broad sky panel.
+size 640 400
+camera 5.4 3.0 8.5   0 1.25 0   0 1 0   43
+
+material ground diffuse 0.17 0.27 0.16
+material distant diffuse 0.22 0.36 0.52
+material stone diffuse 0.34 0.37 0.40
+material ochre ggx 0.72 0.34 0.10 0.28
+material blue ggx 0.10 0.30 0.62 0.24
+material pale diffuse 0.80 0.77 0.68
+material sun light 17 12 7
+material skyfill light 2.5 4.2 7.0
+
+# Ground, distant blue horizon wall, and low stone platform.
+quad ground -24 0 18   48 0 0   0 0 -42
+box distant 0 10 -20   60 20 1
+box stone 0.0 0.34 -0.15   3.4 0.68 2.25
+
+# Three simple forms with a quiet silhouette and open sky around them.
+cylinder ochre -0.55 1.12 -0.10   0.57 0.88 32
+sphere blue 0.65 1.58 -0.10   0.58
+sphere pale 1.75 0.40 0.78   0.40
+
+# Broad warm sun and cool fill panels stand in for a deliberately simple sky rig.
+quad sun -3.1 6.2 -2.5   2.7 0 0   0 0 2.3
+quad skyfill 1.0 5.0 3.6   -2.2 0 0   0 1.6 0

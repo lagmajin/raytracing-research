@@ -1,0 +1,10 @@
+size 320 240
+camera 4 3 7  0 0.5 0  0 1 0  42
+material box diffuse 0.72 0.24 0.12
+material metal ggx 0.78 0.82 0.9 0.24
+material floor diffuse 0.62 0.65 0.68
+material lamp light 12 10 8
+quad floor -5 -1 5  10 0 0  0 0 -10
+box box -1 0 0  1.6 2 1.6
+cylinder metal 1 0 0  0.75 2 24
+quad lamp -1 4 -1  2 0 0  0 0 2

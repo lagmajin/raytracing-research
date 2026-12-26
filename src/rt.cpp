@@ -4,9 +4,12 @@
 #include "rt.hpp"
 #include "texture_io.hpp"
 #include "bvh_interval.hpp"
+#include "bvh_compact.hpp"
 #include "camera2d.h"
+#include "scene_solids.hpp"
 #include <fstream>
 #include <filesystem>
+#include <memory>
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <intrin.h>
 #endif
@@ -462,7 +465,13 @@ static Vec affineVector(const std::array<double,12>& a,Vec v) {
     return {a[0]*v.x+a[1]*v.y+a[2]*v.z,a[3]*v.x+a[4]*v.y+a[5]*v.z,a[6]*v.x+a[7]*v.y+a[8]*v.z};
 }
 static Vec affinePoint(const std::array<double,12>& a,Vec v) { return affineVector(a,v)+Vec{a[9],a[10],a[11]}; }
-static void transformObjRange(Scene& scene,size_t first,size_t end,const std::array<double,12>& a) {
+static void transformObjRange(Scene& scene,size_t first,size_t end,const std::array<double,12>& rowMajor) {
+    // Input is a row-major 3x4 affine matrix; the helpers below use a packed
+    // 3x3 linear part followed by the translation vector.
+    const std::array<double,12> a={rowMajor[0],rowMajor[1],rowMajor[2],
+                                  rowMajor[4],rowMajor[5],rowMajor[6],
+                                  rowMajor[8],rowMajor[9],rowMajor[10],
+                                  rowMajor[3],rowMajor[7],rowMajor[11]};
     double det=a[0]*(a[4]*a[8]-a[5]*a[7])-a[1]*(a[3]*a[8]-a[5]*a[6])+a[2]*(a[3]*a[7]-a[4]*a[6]);
     if(!std::isfinite(det) || std::abs(det)<1e-15) throw std::runtime_error("singular OBJ instance transform");
     // Inverse transpose, used for authored vertex normals.
@@ -479,10 +488,20 @@ static void transformObjRange(Scene& scene,size_t first,size_t end,const std::ar
     }
 }
 void Scene::load(const std::string& path) {
+    ++buildRevision;
 #ifdef RT_WITH_EMBREE
     embree.reset();
 #endif
-    std::ifstream f(path); if(!f) throw std::runtime_error("cannot open scene: "+path);
+    struct SceneSource {
+        fs::path file,identity;
+        std::ifstream input;
+        int line=0;
+        explicit SceneSource(fs::path p):file(std::move(p)),identity(fs::weakly_canonical(file)),input(file) {
+            if(!input) throw std::runtime_error("cannot open scene: "+file.string());
+        }
+    };
+    std::vector<std::unique_ptr<SceneSource>> sources;
+    sources.push_back(std::make_unique<SceneSource>(fs::path(path)));
     materialNames.clear(); spectral={};
     photometryData.clear();
     materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
@@ -491,12 +510,30 @@ void Scene::load(const std::string& path) {
     normalPixels.clear(); normalWidth=normalHeight=0;
     opacityPixels.clear(); opacityWidth=opacityHeight=0; opacityThreshold=.35;
     std::unordered_map<std::string,int> names;
-    std::string line; int lineNo=0; bool camera=false, size=false;
-    while(std::getline(f,line)) {
-        ++lineNo; auto comment=line.find('#'); if(comment!=std::string::npos) line.resize(comment);
+    std::string line; bool camera=false, size=false;
+    while(!sources.empty()) {
+        auto& source=*sources.back();
+        if(!std::getline(source.input,line)) {
+            if(!source.input.eof()) throw std::runtime_error("error reading scene: "+source.file.string());
+            sources.pop_back();
+            continue;
+        }
+        int lineNo=++source.line;
+        std::string currentPath=source.file.string();
+        auto comment=line.find('#'); if(comment!=std::string::npos) line.resize(comment);
         std::istringstream in(line); std::string op; if(!(in>>op)) continue;
         try {
-            if(op=="size") {
+            if(op=="include") {
+                std::string includeFile,extra;
+                if(!(in>>includeFile) || (in>>extra)) throw std::runtime_error("include requires one file path");
+                if(sources.size()>=64) throw std::runtime_error("scene include depth exceeds 64 files");
+                fs::path child=includeFile;
+                if(child.is_relative()) child=fs::path(currentPath).parent_path()/child;
+                auto next=std::make_unique<SceneSource>(child);
+                for(const auto& active:sources)
+                    if(active->identity==next->identity) throw std::runtime_error("scene include cycle: "+child.string());
+                sources.push_back(std::move(next));
+            } else if(op=="size") {
                 if(!(in>>width>>height) || width<=0 || height<=0 || width>16384 || height>16384)
                     throw std::runtime_error("invalid size");
                 size=true;
@@ -537,7 +574,7 @@ void Scene::load(const std::string& path) {
                     std::string file,node;
                     if(!(in>>file>>node)) throw std::runtime_error("materialx requires a document path and node name");
                     std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
-                    m=readMtlxMaterial(file,node,fs::path(path).parent_path().string());
+                    m=readMtlxMaterial(file,node,fs::path(currentPath).parent_path().string());
                     names[name]=int(materials.size()); materials.push_back(m);
                     continue;
                 }
@@ -566,7 +603,7 @@ void Scene::load(const std::string& path) {
                 if(material.kind!=Kind::Light || material.photometryOffset!=UINT32_MAX)
                     throw std::runtime_error("photometry requires a light material with no previous profile");
                 fs::path full=file;
-                if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                if(full.is_relative()) full=fs::path(currentPath).parent_path()/full;
                 std::ifstream profile(full,std::ios::binary);
                 if(!profile) throw std::runtime_error("cannot open photometry profile: "+file);
                 const char expected[8]={'R','T','P','H','O','T','1','\0'};
@@ -592,6 +629,22 @@ void Scene::load(const std::string& path) {
                    !std::isfinite(m.uvScale[0]) || !std::isfinite(m.uvScale[1]) ||
                    !std::isfinite(m.uvOffset[0]) || !std::isfinite(m.uvOffset[1]) ||
                    m.uvScale[0]==0 || m.uvScale[1]==0) throw std::runtime_error("invalid uv-transform");
+            } else if(op=="box" || op=="cylinder") {
+                std::string name;
+                if(!(in>>name) || !names.count(name)) throw std::runtime_error("unknown material");
+                int mat=names.at(name);
+                Vec center=readVec(in);
+                std::vector<Primitive> generated;
+                if(op=="box") generated=scene_solids::box(mat,center,readVec(in));
+                else {
+                    double radius=0,height=0; int segments=0;
+                    if(!(in>>radius>>height>>segments)) throw std::runtime_error("cylinder requires radius, height and segment count");
+                    generated=scene_solids::cylinder(mat,center,radius,height,segments);
+                }
+                for(auto& p:generated) {
+                    if(materials[mat].kind==Kind::Light) lights.push_back(int(primitives.size()));
+                    primitives.push_back(std::move(p));
+                }
             } else if(op=="sphere" || op=="quad" || op=="triangle") {
                 std::string name; if(!(in>>name) || !names.count(name)) throw std::runtime_error("unknown material");
                 Primitive p; p.material=names.at(name); p.p=readVec(in);
@@ -611,7 +664,7 @@ void Scene::load(const std::string& path) {
                     throw std::runtime_error("obj requires a known material and a file path");
                 int mat=names.at(name);
                 size_t first=primitives.size();
-                appendObjMesh(*this,mat,names,objFile,fs::path(path).parent_path().string());
+                appendObjMesh(*this,mat,names,objFile,fs::path(currentPath).parent_path().string());
                 std::string firstTransform;
                 if(in>>firstTransform) {
                     std::array<double,12> transform{}; size_t pos=0;
@@ -625,7 +678,7 @@ void Scene::load(const std::string& path) {
                 int target=-1;
                 if(names.count(first)) { target=names.at(first); if(!(in>>file)) throw std::runtime_error("material albedo-map requires a PFM path"); }
                 else file=first;
-                fs::path full=file; if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                fs::path full=file; if(full.is_relative()) full=fs::path(currentPath).parent_path()/full;
                 std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
                 if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale)) throw std::runtime_error("cannot read albedo map: "+file);
                 for(Vec& texel:pixels) {
@@ -637,7 +690,7 @@ void Scene::load(const std::string& path) {
                 std::string file;
                 if(!(in>>file)) throw std::runtime_error("normal-map requires a PFM path");
                 fs::path full=file;
-                if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                if(full.is_relative()) full=fs::path(currentPath).parent_path()/full;
                 std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
                 if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale))
                     throw std::runtime_error("cannot read normal map: "+file);
@@ -650,7 +703,7 @@ void Scene::load(const std::string& path) {
                 std::string file;
                 if(!(in>>file)) throw std::runtime_error("opacity-map requires a PFM path");
                 fs::path full=file;
-                if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                if(full.is_relative()) full=fs::path(currentPath).parent_path()/full;
                 std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
                 if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale))
                     throw std::runtime_error("cannot read opacity map: "+file);
@@ -677,7 +730,7 @@ void Scene::load(const std::string& path) {
                         throw std::runtime_error("invalid envmap scale");
                 }
                 fs::path full=file;
-                if(full.is_relative()) full=fs::path(path).parent_path()/full;
+                if(full.is_relative()) full=fs::path(currentPath).parent_path()/full;
                 std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
                 if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale))
                     throw std::runtime_error("cannot read envmap: "+file);
@@ -688,7 +741,7 @@ void Scene::load(const std::string& path) {
             } else throw std::runtime_error("unknown command");
             std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
         } catch(const std::exception& e) {
-            throw std::runtime_error(path+":"+std::to_string(lineNo)+": "+e.what());
+            throw std::runtime_error(currentPath+":"+std::to_string(lineNo)+": "+e.what());
         }
     }
     materialNames.resize(materials.size());
@@ -730,6 +783,7 @@ Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
 }
 
 void Scene::build() {
+    ++buildRevision;
 #ifdef RT_WITH_EMBREE
     embree.reset();
 #endif
@@ -765,29 +819,23 @@ void Scene::build() {
             else pack8(0);
             if(inlineLeaves) std::vector<Node>().swap(nodes);
             if(compact) {
-                // Directed rounding in storage; traversal stays FP64.
-                compactNodes.resize(packed.size());
-                auto outward=[](double x,bool lower) {
-                    if(!std::isfinite(x) || std::abs(x)>std::numeric_limits<float>::max())
-                        throw std::runtime_error("Bounds outside FP32 range");
-                    float y=float(x);
-                    if(lower ? y>x : y<x)
-                        y=std::nextafter(y,lower ? -std::numeric_limits<float>::infinity()
-                                               : std::numeric_limits<float>::infinity());
-                    return y;
-                };
-                for(size_t i=0;i<packed.size();i++) {
-                    auto& dst=compactNodes[i]; const auto& src=packed[i];
-                    dst.count=src.count;
-                    for(int j=0;j<src.count;j++) {
-                        dst.child[j]=src.child[j];
-                        for(int a=0;a<3;a++) {
-                            dst.lo[a][j]=outward(src.lo[a][j],true);
-                            dst.hi[a][j]=outward(src.hi[a][j],false);
+                // Streaming packing already wrote compact nodes. The
+                // reference builder and stack fallback still use Node8.
+                if(!packed.empty()) {
+                    compactNodes.resize(packed.size());
+                    for(size_t i=0;i<packed.size();i++) {
+                        auto& dst=compactNodes[i]; const auto& src=packed[i];
+                        dst.count=src.count;
+                        for(int j=0;j<src.count;j++) {
+                            dst.child[j]=src.child[j];
+                            for(int a=0;a<3;a++) {
+                                dst.lo[a][j]=detail::outward(src.lo[a][j],true);
+                                dst.hi[a][j]=detail::outward(src.hi[a][j],false);
+                            }
                         }
                     }
+                    std::vector<Node8>().swap(packed);
                 }
-                std::vector<Node8>().swap(packed);
                 if(tileBvh) {
                     makeTiledNodes();
                     std::vector<Small8>().swap(compactNodes);

@@ -1,0 +1,13 @@
+{
+  "preset": "backlight",
+  "exposure_ev": 0.0,
+  "lighting": {
+    "key_scale": 1.2,
+    "fill_scale": 0.16,
+    "key_tilt_deg": 35.0
+  },
+  "camera": {
+    "fov_delta_deg": 0.0
+  },
+  "notes": "Tilt the rear key toward the subject and reduce camera-side fill."
+}

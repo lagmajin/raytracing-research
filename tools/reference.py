@@ -7,10 +7,42 @@ import time
 
 import numpy as np
 
+if __package__:
+    from .pfm import read_pfm
+else:
+    from pfm import read_pfm
+
+
+def append_solid_triangle(scene, name, p, b, c):
+    points = np.asarray((p, b, c), dtype=np.float64)
+    cross = np.cross(points[1] - points[0], points[2] - points[0])
+    if not np.all(np.isfinite(points)) or not np.all(np.isfinite(cross)) or not np.any(cross != 0):
+        raise ValueError("solid dimensions collapse or overflow at this center")
+    scene["shapes"].append(("triangle", name,
+                            np.concatenate((points[0], points[1]-points[0], points[2]-points[0])).tolist()))
+
+
+def scene_lines(path, active=()):
+    """Expand nested .rt includes, resolving each path from its source file."""
+    path = Path(path).resolve()
+    if path in active:
+        raise ValueError(f"scene include cycle: {path}")
+    if len(active) >= 64:
+        raise ValueError("scene include depth exceeds 64 files")
+    active = (*active, path)
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        fields = line.split("#", 1)[0].split()
+        if fields and fields[0] == "include":
+            if len(fields) != 2:
+                raise ValueError(f"{path}: include requires one file path")
+            yield from scene_lines(path.parent / fields[1], active)
+        else:
+            yield line
+
 
 def read_scene(path):
     scene = {"materials": {}, "shapes": []}
-    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+    for line in scene_lines(path):
         w = line.split("#", 1)[0].split()
         if not w:
             continue
@@ -26,6 +58,43 @@ def read_scene(path):
         elif op == "medium":
             v = list(map(float, a))
             scene["medium"] = (v[0], v[1], v[2], v[3:6], v[6:9])
+        elif op == "box":
+            if len(a) != 7:
+                raise ValueError("box requires material, center and size")
+            name = a[0]
+            center, size = np.asarray(list(map(float, a[1:4]))), np.asarray(list(map(float, a[4:7])))
+            if not np.all(np.isfinite(center)) or not np.all(np.isfinite(size)) or np.any(size <= 0):
+                raise ValueError("box requires finite center and positive finite size")
+            h = size * .5
+            v = [center + h*np.array(q) for q in [(-1,-1,-1),(1,-1,-1),(1,1,-1),(-1,1,-1),
+                                                   (-1,-1,1),(1,-1,1),(1,1,1),(-1,1,1)]]
+            for f in ((0,3,2,1),(4,5,6,7),(0,1,5,4),(3,7,6,2),(0,4,7,3),(1,2,6,5)):
+                for ids in ((f[0],f[1],f[2]),(f[0],f[2],f[3])):
+                    p, b, c = (v[j] for j in ids)
+                    append_solid_triangle(scene, name, p, b, c)
+        elif op == "cylinder":
+            if len(a) != 7:
+                raise ValueError("cylinder requires material, center, radius, height and segments")
+            name = a[0]
+            vals = list(map(float, a[1:7]))
+            if not np.all(np.isfinite(vals)):
+                raise ValueError("cylinder requires finite center, radius and height, plus segments")
+            center = np.asarray(vals[:3]); radius, height = vals[3:5]
+            if radius <= 0 or height <= 0 or not vals[5].is_integer() or not 3 <= vals[5] <= 512:
+                raise ValueError("invalid cylinder radius, height or segment count")
+            segments = int(vals[5]); y0, y1 = center[1]-height/2, center[1]+height/2
+            def point(i, y):
+                if i == segments:
+                    return np.array((center[0]+radius, y, center[2]))
+                angle = 2*math.pi*i/segments
+                return np.array((center[0]+radius*math.cos(angle), y, center[2]+radius*math.sin(angle)))
+            def add(p, b, c):
+                append_solid_triangle(scene, name, p, b, c)
+            for i in range(segments):
+                b0,t0,b1,t1 = point(i,y0),point(i,y1),point(i+1,y0),point(i+1,y1)
+                add(b0,t0,b1); add(b1,t0,t1)
+                cb,ct = np.array((center[0],y0,center[2])),np.array((center[0],y1,center[2]))
+                add(cb,b0,b1); add(ct,t1,t0)
         elif op in ("sphere", "quad", "triangle"):
             scene["shapes"].append((op, a[0], list(map(float, a[1:]))))
         else:
@@ -107,7 +176,7 @@ def mitsuba_scene(scene, mi, max_depth, batch_triangles=False, *, spectra=None, 
             props = mi.Properties()
             props["bsdf"] = mi.load_dict(bsdf)
             if kind == "light":
-                raise ValueError("emissive triangles are unsupported")
+                props["emitter"] = mi.load_dict({"type": "area", "radiance": value})
             vertices = np.asarray(groups.pop(name, [values])).reshape(-1, 3, 3)
             vertices[:, 1:] += vertices[:, :1]
             count = len(vertices)
@@ -177,16 +246,6 @@ def write_pfm(path, image):
     with path.open("wb") as f:
         f.write(f"PF\n{image.shape[1]} {image.shape[0]}\n-1.0\n".encode("ascii"))
         f.write(image[::-1].tobytes())
-
-
-def read_pfm(path):
-    with Path(path).open("rb") as f:
-        if f.readline().strip() != b"PF":
-            raise ValueError("Expected RGB PFM")
-        w, h = map(int, f.readline().split())
-        scale = float(f.readline())
-        data = np.fromfile(f, dtype="<f4" if scale < 0 else ">f4")
-    return data.reshape(h, w, 3)[::-1].astype(np.float64) * abs(scale)
 
 
 def metrics(image, ref):

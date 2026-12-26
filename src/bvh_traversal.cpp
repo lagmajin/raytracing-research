@@ -178,6 +178,7 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
         return true;
     };
     auto test=[&](int i) {
+        stats.tested(i);
         ++stats.primitiveTests;
 #ifdef RT_REPLAY
         if(pass==SkipShape) return shapes.read(h);

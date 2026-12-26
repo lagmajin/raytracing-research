@@ -98,7 +98,7 @@ float3 volumeDirect(float3 p,float3 d,inout uint rng,inout uint4 counts) {
     uint qi=lights[min(uint(random(rng)*control.w),control.w-1)];
     Quad q=quads[qi];
     float a=random(rng),b=random(rng);
-    float3 delta=q.p+a*q.u+b*q.v-p;
+    float3 delta=sampleEmitter(q,a,b)-p;
     float dist=length(delta);
     if(dist<=2e-5) return 0;
     float3 wi=delta/dist;

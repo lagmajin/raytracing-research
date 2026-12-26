@@ -1,0 +1,30 @@
+# Quiet product studio: a warm orbit over a deep blue plinth.
+size 640 400
+camera 4.5 3.2 8.2   0.15 1.13 0   0 1 0   41
+
+material floor diffuse 0.13 0.15 0.19
+material backdrop diffuse 0.075 0.095 0.14
+material plinth ggx 0.11 0.2 0.31 0.34
+material teal ggx 0.07 0.36 0.39 0.29
+material gold ggx 0.95 0.48 0.16 0.22
+material coral diffuse 0.82 0.16 0.085
+material porcelain diffuse 0.8 0.83 0.86
+material key light 21 17 12
+material fill light 4.5 6.5 10
+
+# Seamless corner sweep and matte floor.
+quad floor -30 0 20   60 0 0   0 0 -40
+box backdrop 0 15 -7   50 30 1
+
+# Low gallery plinth, a short teal drum, and a polished warm focal sphere.
+box plinth 0.65 0.38 -0.15   3.1 0.76 2.05
+cylinder teal 0.65 1.14 -0.15   0.66 0.76 32
+sphere gold 0.65 2.04 -0.15   0.52
+
+# A small coral counterpoint sits forward-left, leaving the upper-left quiet.
+sphere coral -1.55 0.43 0.65   0.43
+sphere porcelain 1.63 0.34 1.30   0.34
+
+# Broad overhead key and a restrained camera-side fill.
+quad key 0.15 3.95 -1.85   2.8 0 0   0 0 2.5
+quad fill 1.6 6.2 3.6   -2.8 0 0   0 1.8 0

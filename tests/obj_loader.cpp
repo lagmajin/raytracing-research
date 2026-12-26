@@ -74,6 +74,38 @@ int main() {
         check(nearVec(t2.p,{0,0,0}) && nearVec(t2.u,{1,1,0}) && nearVec(t2.v,{0,1,0}),
               "quad fan triangle 2 / negative indices");
 
+        // The OBJ instance syntax is a row-major 3x4 affine matrix, with
+        // translation in the fourth column. Check nonuniform and reflected
+        // transforms as well as the inverse-transpose normal transform.
+        const std::string transformObj="rt_obj_transform_test.obj";
+        const std::string transformRt="rt_obj_transform_test.rt";
+        writeText(transformObj,
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 1 1 0\nf 1//1 2//1 3//1\n");
+        writeText(transformRt,
+            "size 8 8\ncamera 0 0 10 0 0 0 0 1 0 40\n"
+            "material white diffuse 0.8 0.8 0.8\n"
+            "obj white "+transformObj+" 1 0 0 7 0 1 0 8 0 0 1 9\n"
+            "obj white "+transformObj+" -2 0 0 3 0 1 0 4 0 0 .5 5\n"
+            "obj white "+transformObj+" 0 -2 0 3 1 0 0 4 0 0 .5 5\n");
+        Scene transformed;
+        transformed.load(transformRt);
+        check(transformed.primitives.size()==3,"all OBJ instances loaded");
+        const Primitive& translated=transformed.primitives[0];
+        check(nearVec(translated.p,{7,8,9}) && nearVec(translated.u,{1,0,0}) && nearVec(translated.v,{0,1,0}),
+              "row-major OBJ translation");
+        const Primitive& reflected=transformed.primitives[1];
+        check(nearVec(reflected.p,{3,4,5}) && nearVec(reflected.u,{-2,0,0}) && nearVec(reflected.v,{0,1,0}),
+              "row-major OBJ reflected nonuniform scale");
+        check(reflected.hasNormals && nearVec(reflected.normal0,{-1/std::sqrt(5.0),2/std::sqrt(5.0),0}),
+              "OBJ normals use inverse transpose for reflected nonuniform scale");
+        const Primitive& rotated=transformed.primitives[2];
+        check(nearVec(rotated.p,{3,4,5}) && nearVec(rotated.u,{0,1,0}) && nearVec(rotated.v,{-2,0,0}),
+              "row-major OBJ off-diagonal coefficients");
+        check(rotated.hasNormals && nearVec(rotated.normal0,{-1/std::sqrt(5.0),2/std::sqrt(5.0),0}),
+              "OBJ normals use inverse transpose for rotation and nonuniform scale");
+        std::remove(transformObj.c_str());
+        std::remove(transformRt.c_str());
+
         // Error paths.
         check(loadThrows("rt_obj_err_material.rt",
             "size 8 8\ncamera 0 0 1 0 0 0 0 1 0 40\nobj missing "+obj+"\n"),

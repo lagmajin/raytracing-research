@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "3ab7a96991ef42d52338fe13f24a0c712ed7eec4",
+      "commit": "d2e678d776d2d04799c41a0a78409b5933fbe801",
       "topics": [
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
@@ -24,7 +24,14 @@
         "montecarlo/372-eta-shape",
         "quadrature/113-multidim",
         "quadrature/114-adaptive-simpson",
-        "experiments/quadrature/162-duffy-term-budget/note.md"
+        "experiments/quadrature/162-duffy-term-budget/note.md",
+        "experiments/rendering/259-shadow-cache-64/note.md",
+        "experiments/rendering/274-shadow-exactness-recheck/note.md",
+        "experiments/montecarlo/392-ess-resampling-skip/note.md",
+        "experiments/signal-processing/01-parseval-tail-certificate/note.md",
+        "experiments/quadrature/164-duffy-shared-moments/note.md",
+        "experiments/montecarlo/393-jackknife-mean-skip-bootstrap/note.md",
+        "experiments/signal-processing/02-block-parseval-budget/note.md"
       ]
     },
     {
@@ -90,7 +97,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "main",
-      "commit": "cc555bf674d2123b8e970da19f1c638f33a9b5c5",
+      "commit": "e916822585f254350bd495a15a9c63b1cfd02833",
       "topics": [
         "experiments/181-replicated-seedbase-ci/README.md",
         "experiments/153-window-efficiency-harness/README.md",
@@ -113,7 +120,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "79809ddde3af4310cb917ec43805cc61c2ec5a65",
+      "commit": "51d0efd7713180e226174577e0cee02b24ba502f",
       "topics": [
         "experiments/neyman_optimal_allocation.jl",
         "experiments/antithetic_box.jl",
@@ -127,7 +134,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "b5363af57aeda934cc2786f0ecb36d2913569b23",
+      "commit": "ea75e5850bfe793610121b9b2fe77729c854442f",
       "topics": [
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",

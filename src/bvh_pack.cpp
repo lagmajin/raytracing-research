@@ -1,4 +1,6 @@
 #include "rt.hpp"
+#include "bvh_compact.hpp"
+#include <type_traits>
 
 namespace rt {
 namespace {
@@ -12,6 +14,9 @@ void copyBox(Node8& result,int j,const Node& n) {
         result.hi[a][j]=n.box.hi[a];
     }
 }
+void copyBox(Small8& result,int j,const Node& n) {
+    detail::setBounds(result,j,n.box);
+}
 
 // Cost[k] for k >= 2 excludes the current node, and is the minimum cost
 // of exposing k children to a wide parent. Cost[1] materializes a node
@@ -21,19 +26,34 @@ struct Plan {
     double cost[9];
     unsigned char left[9]{},best=1;
     Plan() { std::fill_n(cost,9,INFINITY); }
+    int split(int k) const { return left[k]; }
 };
 
+// The parent is the sole consumer of a subtree's costs. Only the
+// reconstruction choices survive the return from that subtree.
+struct Choices {
+    unsigned char left[7]{},best=1;
+    int split(int k) const { return left[k-2]; }
+};
+
+struct Costs {
+    double value[9];
+    int nodes[9],limit;
+};
+
+template<bool stream>
 struct WideBuilder {
+    using Entry=std::conditional_t<stream,Choices,Plan>;
     Scene& scene;
-    std::vector<Plan> plans;
+    std::vector<Entry> plans;
 
     explicit WideBuilder(Scene& s) : scene(s),plans(s.nodes.size()) {
         // The temporary geometry/sweep buffers no longer exist here.
-        s.bvhStats.scratchBytes=std::max(s.bvhStats.scratchBytes,
-            uint64_t(plans.capacity()*sizeof(Plan)));
+        s.bvhStats.packPlanBytes=plans.capacity()*sizeof(Entry);
+        s.bvhStats.scratchBytes=std::max(s.bvhStats.scratchBytes,s.bvhStats.packPlanBytes);
     }
 
-    bool plan() {
+    bool planAll() {
         // All children follow their parents in the binary tree.
         for(int id=int(plans.size())-1;id>=0;--id) {
             const auto& n=scene.nodes[id];
@@ -43,6 +63,7 @@ struct WideBuilder {
             const auto& r=plans[n.right];
             auto d=n.box.hi-n.box.lo;
             const double area=d.x*d.y+d.y*d.z+d.z*d.x;
+            scene.bvhStats.packTransitions+=28;
             for(int k=2;k<=8;++k) {
                 for(int i=1;i<k;++i) {
                     double v=l.cost[i]+r.cost[k-i];
@@ -63,15 +84,63 @@ struct WideBuilder {
         return true;
     }
 
+    bool planSubtree(int id,Costs& out) {
+        const auto& n=scene.nodes[id];
+        if(n.left<0) {
+            out.value[1]=0;
+            out.nodes[1]=0;
+            out.limit=1;
+            return true;
+        }
+        Costs l,r;
+        if(!planSubtree(n.left,l) || !planSubtree(n.right,r)) return false;
+        auto& choices=plans[id];
+        auto d=n.box.hi-n.box.lo;
+        const double area=d.x*d.y+d.y*d.z+d.z*d.x;
+        out.value[1]=INFINITY;
+        // Only states exposing at most the number of descendant leaves
+        // can be reached. Iterate valid partitions in the original tie order.
+        out.limit=std::min(8,l.limit+r.limit);
+        for(int k=2;k<=out.limit;++k) {
+            int first=std::max(1,k-r.limit),last=std::min(k-1,l.limit);
+            scene.bvhStats.packTransitions+=last-first+1;
+            double best=INFINITY;
+            for(int i=first;i<=last;++i) {
+                double v=l.value[i]+r.value[k-i];
+                if(v<best) {
+                    best=v;
+                    choices.left[k-2]=static_cast<unsigned char>(i);
+                }
+            }
+            out.value[k]=best;
+            int split=choices.split(k);
+            out.nodes[k]=split ? l.nodes[split]+r.nodes[k-split] : 0;
+            double cost=best+area*(k>4 ? 1+scene.bvhBuild.packCost : 1);
+            if(cost<out.value[1]) {
+                out.value[1]=cost;
+                choices.best=static_cast<unsigned char>(k);
+            }
+        }
+        if(!std::isfinite(out.value[1])) return false;
+        out.nodes[1]=1+out.nodes[choices.best];
+        return true;
+    }
+
+    auto& destination() {
+        if constexpr(stream) return scene.compactNodes;
+        else return scene.packed;
+    }
+
     int write(int root,int& capacity) {
-        int index=int(scene.packed.size());
-        scene.packed.emplace_back();
-        Node8 dst;
+        auto& result=destination();
+        int index=int(result.size());
+        result.emplace_back();
+        std::conditional_t<stream,Small8,Node8> dst;
         int maxChild=1;
         auto emit=[&](auto&& self,int id,int k)->void {
             const auto& n=scene.nodes[id];
             if(k>1) {
-                int left=plans[id].left[k];
+                int left=plans[id].split(k);
                 self(self,n.left,left);
                 self(self,n.right,k-left);
                 return;
@@ -88,19 +157,28 @@ struct WideBuilder {
         emit(emit,root,plans[root].best);
         // A near-first permutation can leave every sibling on the stack.
         capacity=dst.count-1+maxChild;
-        scene.packed[index]=dst;
+        result[index]=dst;
         return index;
+    }
+
+    bool build() {
+        if constexpr(stream) {
+            Costs root;
+            if(!planSubtree(0,root)) return false;
+            // Count actual materialized nodes in the winning plan. A tree
+            // consisting of just one leaf still needs a root for traversal.
+            destination().reserve(std::max(1,root.nodes[1]));
+        } else if(!planAll()) return false;
+        write(0,scene.bvhStats.packStack);
+        if(scene.bvhStats.packStack<=Scene::stack8Capacity) return true;
+        destination().clear();
+        return false;
     }
 };
 } // namespace
 
 void Scene::packByArea() {
-    WideBuilder builder(*this);
-    if(builder.plan()) {
-        builder.write(0,bvhStats.packStack);
-        if(bvhStats.packStack<=stack8Capacity) return;
-        packed.clear();
-    }
+    if(bvhBuild.streamPack ? WideBuilder<true>(*this).build() : WideBuilder<false>(*this).build()) return;
     bvhStats.packFallback=true;
     pack8(0);
 }

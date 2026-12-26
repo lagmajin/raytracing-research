@@ -8,6 +8,12 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [CPU の BVH 走査と DXR の三角形入力の削減](docs/core-bvh.md)・[所有リポジトリの研究と採否](docs/source-review-2026-12-26.md)・[CPU/DXRでの分光輸送と2照明の経路共有](docs/spectral-transport.md)・[波長の削減と層化](docs/spectral-sampling.md)
 
+[動く形状の BVH 更新と経路再利用](docs/motion-refit.md)
+
+[参照研究の追加差分と採否](docs/source-delta-2026-12-26.md)
+
+[美的レイトレ研究](docs/aesthetic/README.md)
+
 ## ビルド
 
 CMake 3.20 以上と C++17 コンパイラを使用する。DXR 版は Windows、DXR 1.1 対応 GPU、Windows SDK、`dxc` が必要。
@@ -38,18 +44,37 @@ Linux では C++ 版をビルドできる。Python の実行ファイルは仮�
 PFM は線形 RGB で、ヘッダーのscale絶対値を画素値へ適用する。比較はトーンマップ前の値を使う。各出力の `.json` に条件と統計を保存する。
 CPU と GPU は乱数生成器が異なるため、両者の画素値は統計的に比較する。
 
+単体プレビュー、AOV付き EXR、カメラ連番から PNG 連番までの短い例:
+
+```powershell
+$dir = "out/walkthrough"
+New-Item -ItemType Directory -Force $dir | Out-Null
+.\build\rt_render.exe scenes/cornell.rt "$dir\still.pfm" 8 42 6
+.\.venv\Scripts\python.exe tools/preview.py "$dir\still.pfm" --output "$dir\still.png" --tone-map reinhard
+.\build\rt_aov.exe scenes/cornell.rt "$dir\aov"
+.\.venv\Scripts\python.exe tools/export_exr.py "$dir\still.pfm" "$dir\still.exr" --aov-prefix "$dir\aov"
+.\.venv\Scripts\python.exe tools/turntable.py scenes/cornell.rt --exe build/rt_render.exe --out-dir "$dir\turntable" --frames 2 --spp 1 --seed 50 --depth 2
+.\.venv\Scripts\python.exe tools/sequence_png.py "$dir\turntable" --count 2 --output-dir "$dir\turntable-png" --tone-map reinhard
+```
+
+`rt_aov` は深度・法線・UVなどの補助 PFM を prefix 付きで出し、`export_exr.py --aov-prefix` がそれらを名前付きチャンネルとして beauty と同じ float32 EXR にまとめる。連番はまず PFM を作り、PNG 変換時に全フレームで同じ露出と階調変換を使う。
+
 OBJ メッシュの `vt` は UV として、面ごとの `vn` は補間法線として CPU/DXR の交差結果へ引き継ぐ。OBJ に UV がない面は三角形のローカル座標を使い、球は緯度経度 UV を使う。
 
 `albedo-map image.pfm` はシーン共通、`albedo-map material image.pfm` は材質別のベースカラー画像を指定する。DXRでは共通マップをレイヤー0、材質別マップを追加レイヤーにしたテクスチャ配列で引く。`normal-map image.pfm` はタンジェント空間法線、`opacity-map image.pfm` は赤チャンネルの不透明度を指定する。`uv-transform material sx sy ox oy` は材質ごとにUVを変換する。PFMの色/不透明度は `[0,1]`、normal mapは `[0,1]` に符号化したタンジェント法線を想定する。UVはwrap。CPU/DXRともベースカラーにボックス生成ミップとray-coneによるLODを使う。法線マップとOBJ補間法線のray-cone footprint内変動を分散として推定し、GGXの粗さへ加えるspecular AAをCPU/DXRで行う（float PFMのため量子化床は引かない）。法線マップは三角形・四角形で有効、球では無効。Opacity maskはしきい値0.35でCPU/DXRの交差候補を棄却する。
 
-OBJ行は `obj material mesh.obj` に続けて任意の行優先3x4アフィン行列12値を指定でき、同じOBJを異なる変換で複数配置できる。行列の平行移動は各行の4列目。
+OBJ行は `obj material mesh.obj` に続けて任意の行優先3x4アフィン行列12値を指定でき、同じOBJを異なる変換で複数配置できる。行列の平行移動は各行の4列目（例: `1 0 0 tx  0 1 0 ty  0 0 1 tz`）。以前の実装は文書と異なり先頭9値を3x3、最後の3値を平行移動と解釈していたため、その挙動に合わせた既存ファイルは値を並べ直す必要がある。
+
+シーンは `include file.rt` で分割できる。インクルードとアセットの相対パスは、その行があるファイルを基準に解決する。[使い方と対応範囲](docs/scene-includes.md)・[画像のPFM変換](docs/image-to-pfm.md)・[シーン入力診断](docs/scene-check.md)
+
+外部形式は変換して取り込める。[glTF / GLB](docs/gltf-to-rt.md)・[OBJ / MTL](docs/obj-mtl-to-rt.md)・[3MF](docs/3mf-to-rt.md)・[VTK POLYDATA](docs/vtk-to-rt.md)・[STL](docs/stl-to-rt.md)・[OFF / COFF / NOFF](docs/off-to-rt.md)・[PLY](docs/ply-to-rt.md)・[Mitsuba 3 XML](docs/mitsuba-to-rt.md)。各形式には未対応の材質や構文があるため、リンク先の対応範囲を参照。
 
 `material name materialx file.mtlx nodeName` は MaterialX のliteral `constant`、`add`、`subtract`、`multiply`、`divide`、`power`、`min`、`max`、`absval`、`sqrt`、`floor`、`ceil`、`mix`、`clamp` color/vector3ノードをunlit色として評価する。`mix` の補間係数はliteral float `[0,1]`。`standard_surface` はliteral `base_color`、`specular_roughness`、`metalness` を扱い、非金属GGXへ変換する。省略時のbase_colorは0.8、roughnessは0.2。roughnessは `alpha=clamp(roughness²,0.125,1)` に変換する。metalnessは0だけ対応。接続入力や他のstandard_surface入力は明示的にエラーにする。
 
 CPU は球、平行四辺形、三角形、拡散、理想鏡面、誘電体、面光源、均質・不均質 HG 媒質を扱う。
 光源と BSDF の MIS、任意のロシアンルーレット、BVH、媒質の自由行程サンプリングに対応。
 `env r g b` の定数環境色と緯度経度 `envmap` はCPU/DXRのmissと後続反射へ加算する。環境マップは水平wrap・極方向clampのバイリニア補間で参照する。環境光の重要度サンプリングは未対応。
-DXR は表面と [不均質 HG 媒質](docs/heterogeneous.md) の単一画像に対応。球は手続き的交差、面と三角形はハードウェア三角形交差を使う。分光と実用的なメッシュ読み込みは未対応。
+DXR は表面と [不均質 HG 媒質](docs/heterogeneous.md) の単一画像に対応。球は手続き的交差、面と三角形はハードウェア三角形交差を使う。OBJ と上記の変換経路からのメッシュ、および対応範囲を限定した分光描画を扱う。
 
 ## DXR 2.0 プレビュー
 

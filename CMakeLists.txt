@@ -4,7 +4,7 @@ find_package(Threads REQUIRED)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-add_library(rtcore src/rt.cpp src/bvh_build.cpp src/bvh_pack.cpp src/bvh_traversal.cpp src/bvh_single.cpp src/spectral.cpp src/texture_io.cpp src/medium_grid.cpp src/bvh8.cpp src/sobol_packet.cpp)
+add_library(rtcore src/rt.cpp src/bvh_build.cpp src/bvh_pack.cpp src/bvh_refit.cpp src/bvh_traversal.cpp src/bvh_single.cpp src/spectral.cpp src/texture_io.cpp src/medium_grid.cpp src/bvh8.cpp src/sobol_packet.cpp)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
   if(MSVC)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
@@ -29,6 +29,12 @@ else()
 endif()
 add_executable(rt_render src/main.cpp)
 target_link_libraries(rt_render PRIVATE rtcore Threads::Threads)
+add_executable(rt_aov tools/rt_aov.cpp)
+target_link_libraries(rt_aov PRIVATE rtcore)
+add_executable(rt_beam_scene_probe tools/beam_scene_probe.cpp)
+target_link_libraries(rt_beam_scene_probe PRIVATE rtcore)
+add_executable(rt_scene_transport_matrix tools/scene_transport_matrix.cpp)
+target_link_libraries(rt_scene_transport_matrix PRIVATE rtcore)
 add_executable(oidn_guides EXCLUDE_FROM_ALL tools/oidn_guides.cpp)
 target_link_libraries(oidn_guides PRIVATE rtcore)
 add_executable(oidn_emission EXCLUDE_FROM_ALL tools/oidn_emission.cpp)
@@ -167,6 +173,9 @@ if(WIN32)
       set(ALPHA_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_alpha.dxil")
       add_custom_command(OUTPUT "${ALPHA_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_ALPHA_CUTOUT=1 -Fo "${ALPHA_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      add_custom_command(OUTPUT "${ALPHA_SHADER}.checker"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_ALPHA_CUTOUT=1 -D RT_CHECKER=1 -Fo "${ALPHA_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       set(NOSTATS_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.nostats")
       set(RIS_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.ris")
@@ -312,7 +321,7 @@ if(WIN32)
       add_custom_command(OUTPUT "${MIRROR_FILTER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${MIRROR_FILTER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mirror_filter.hlsl"
         DEPENDS shaders/mirror_filter.hlsl VERBATIM)
-      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${DXR_SHADER}.checker" "${DXR_SHADER}.spectral" "${DXR_SHADER}.spectralpair" "${DXR_SHADER}.spectraldepths" "${ALPHA_SHADER}" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" "${WAVEFRONT_GENERATE_SHADER}" "${WAVEFRONT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_GENERATE_SHADER}" "${WAVEFRONT_COMPACT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_SHADE_SHADER}" "${WAVEFRONT_BOUNCE_INTERSECT_SHADER}" "${WAVEFRONT_BOUNCE_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DEPTH3_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_SECOND_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DISPATCH_ARGS_SHADER}" ${formula_variants})
+      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${DXR_SHADER}.checker" "${DXR_SHADER}.spectral" "${DXR_SHADER}.spectralpair" "${DXR_SHADER}.spectraldepths" "${ALPHA_SHADER}" "${ALPHA_SHADER}.checker" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" "${WAVEFRONT_GENERATE_SHADER}" "${WAVEFRONT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_GENERATE_SHADER}" "${WAVEFRONT_COMPACT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_SHADE_SHADER}" "${WAVEFRONT_BOUNCE_INTERSECT_SHADER}" "${WAVEFRONT_BOUNCE_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DEPTH3_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_SECOND_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DISPATCH_ARGS_SHADER}" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
@@ -399,6 +408,10 @@ if(WIN32)
 endif()
 include(CTest)
 if(BUILD_TESTING)
+  add_test(NAME beam_scene_cornell COMMAND rt_beam_scene_probe
+    "${CMAKE_CURRENT_SOURCE_DIR}/scenes/cornell.rt" --median 211)
+  add_test(NAME beam_scene_solids COMMAND rt_beam_scene_probe
+    "${CMAKE_CURRENT_SOURCE_DIR}/scenes/solids.rt" --fallback 307)
   add_executable(rt_sobol_packet_tests tests/sobol_packet.cpp)
   target_link_libraries(rt_sobol_packet_tests PRIVATE rtcore)
   add_test(NAME sobol_packet COMMAND rt_sobol_packet_tests)
@@ -416,6 +429,9 @@ if(BUILD_TESTING)
   add_executable(rt_bvh_core_tests tests/bvh_core.cpp)
   target_link_libraries(rt_bvh_core_tests PRIVATE rtcore)
   add_test(NAME bvh_core COMMAND rt_bvh_core_tests)
+  add_executable(rt_bvh_build_tests tests/bvh_build.cpp)
+  target_link_libraries(rt_bvh_build_tests PRIVATE rtcore)
+  add_test(NAME bvh_build COMMAND rt_bvh_build_tests)
   add_executable(rt_dxr_geometry_tests tests/dxr_geometry.cpp)
   target_link_libraries(rt_dxr_geometry_tests PRIVATE rtcore)
   add_test(NAME dxr_geometry COMMAND rt_dxr_geometry_tests)
@@ -428,6 +444,13 @@ if(BUILD_TESTING)
   add_executable(rt_obj_tests tests/obj_loader.cpp)
   target_link_libraries(rt_obj_tests PRIVATE rtcore)
   add_test(NAME obj_loader COMMAND rt_obj_tests)
+  add_executable(rt_refit_tests tests/bvh_refit.cpp)
+  target_link_libraries(rt_refit_tests PRIVATE rtcore)
+  add_test(NAME bvh_refit COMMAND rt_refit_tests)
+  add_executable(rt_solid_tests tests/scene_solids.cpp)
+  target_link_libraries(rt_solid_tests PRIVATE rtcore)
+  add_test(NAME scene_solids COMMAND rt_solid_tests)
+  add_test(NAME example_solids COMMAND rt_solid_tests "${CMAKE_CURRENT_SOURCE_DIR}/scenes/solids.rt")
   add_executable(rt_dof_tests tests/dof.cpp)
   target_link_libraries(rt_dof_tests PRIVATE rtcore)
   add_test(NAME dof COMMAND rt_dof_tests)
@@ -440,6 +463,71 @@ if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   option(RT_TEST_DXR "Run DXR hardware integration tests on a compatible adapter" OFF)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME motion_cli COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/motion_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME turntable_cli COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/turntable_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME aov_cli COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/aov_cli.py" "$<TARGET_FILE:rt_aov>")
+    add_test(NAME check_rt_scene_cli COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_rt_scene_cli.py")
+    add_test(NAME scene_include_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_include_cli.py" "$<TARGET_FILE:rt_render>")
+    if(Python3_VERSION VERSION_GREATER_EQUAL "3.10")
+      add_test(NAME transport_multigrid_probe COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/transport_multigrid_probe.py")
+      add_test(NAME lowrank_transport_probe COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/lowrank_transport_probe.py")
+      add_test(NAME scene_transport_matrix COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_transport_matrix.py" "$<TARGET_FILE:rt_scene_transport_matrix>")
+      add_test(NAME aesthetic_research COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/aesthetic_research.py")
+      add_test(NAME scene_include_reference COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_include_reference.py")
+      add_test(NAME image_to_pfm_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/image_to_pfm_cli.py")
+      add_test(NAME texture_input_cpu COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_input_cli.py" "$<TARGET_FILE:rt_render>")
+      set_tests_properties(aesthetic_research PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+      add_test(NAME preview_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/preview_cli.py")
+      add_test(NAME export_exr_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/export_exr_cli.py")
+      add_test(NAME preview_aov_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/preview_aov_cli.py" "$<TARGET_FILE:rt_aov>")
+      add_test(NAME id_matte_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/id_matte_cli.py" "$<TARGET_FILE:rt_aov>")
+      add_test(NAME merge_films_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/merge_films_cli.py")
+      add_test(NAME progressive_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/progressive_cli.py" "$<TARGET_FILE:rt_render>")
+      add_test(NAME sequence_png_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/sequence_png_cli.py")
+      add_test(NAME scene_parity_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_parity_cli.py" "$<TARGET_FILE:rt_render>")
+      set_tests_properties(texture_input_cpu image_to_pfm_cli scene_include_reference aesthetic_research transport_multigrid_probe lowrank_transport_probe scene_transport_matrix preview_cli export_exr_cli preview_aov_cli id_matte_cli
+        merge_films_cli progressive_cli sequence_png_cli scene_parity_cli PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+    add_test(NAME ply_to_rt_cli COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/ply_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME stl_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/stl_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME off_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/off_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME vtk_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/vtk_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME three_mf_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/three_mf_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME obj_mtl_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/obj_mtl_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    set_tests_properties(obj_mtl_to_rt_cpu PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME mitsuba_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/mitsuba_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME gltf_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/gltf_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    set_tests_properties(gltf_to_rt_cpu PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME solid_emitters_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/solid_emitters_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME core_geometry_cpu COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_geometry_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME spectral_cli COMMAND "${Python3_EXECUTABLE}"
@@ -450,6 +538,38 @@ if(BUILD_TESTING)
       set_tests_properties(spectral_math PROPERTIES SKIP_RETURN_CODE 77)
     endif()
     if(RT_TEST_DXR AND TARGET rt_dxr)
+      add_test(NAME stl_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stl_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>")
+      add_test(NAME off_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/off_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>")
+      add_test(NAME vtk_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/vtk_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>")
+      add_test(NAME three_mf_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/three_mf_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      add_test(NAME obj_mtl_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/obj_mtl_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      add_test(NAME mitsuba_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/mitsuba_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      add_test(NAME gltf_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/gltf_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      set_tests_properties(stl_to_rt_dxr off_to_rt_dxr vtk_to_rt_dxr three_mf_to_rt_dxr obj_mtl_to_rt_dxr mitsuba_to_rt_dxr gltf_to_rt_dxr PROPERTIES RESOURCE_LOCK dxr)
+      set_tests_properties(gltf_to_rt_dxr obj_mtl_to_rt_dxr PROPERTIES SKIP_RETURN_CODE 77)
+      add_test(NAME ply_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ply_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>" "$<TARGET_FILE:rt_aov>")
+      set_tests_properties(ply_to_rt_dxr PROPERTIES RESOURCE_LOCK dxr)
+      if(Python3_VERSION VERSION_GREATER_EQUAL "3.10")
+        add_test(NAME texture_input_dxr COMMAND "${Python3_EXECUTABLE}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/texture_input_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+        set_tests_properties(texture_input_dxr PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK dxr)
+      endif()
+      add_test(NAME scene_include_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_include_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      set_tests_properties(scene_include_dxr PROPERTIES RESOURCE_LOCK dxr)
+      add_test(NAME stream_geometry_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stream_geometry_cli.py" "$<TARGET_FILE:rt_dxr>")
+      add_test(NAME solid_emitters_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/solid_emitters_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      set_tests_properties(stream_geometry_dxr solid_emitters_dxr PROPERTIES RESOURCE_LOCK dxr)
       add_test(NAME core_geometry_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_geometry_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
       set_tests_properties(core_geometry_dxr PROPERTIES RESOURCE_LOCK dxr)
@@ -500,7 +620,7 @@ if(BUILD_TESTING)
   add_test(NAME grid_rays COMMAND rt_grid_rays)
 endif()
 # Separate binary keeps replay hooks out of normal renderer measurements.
-add_executable(rt_replay src/main.cpp src/rt.cpp src/bvh_build.cpp src/bvh_pack.cpp src/bvh_traversal.cpp src/bvh_single.cpp src/spectral.cpp src/texture_io.cpp src/bvh8.cpp src/medium_grid.cpp src/sobol_packet.cpp)
+add_executable(rt_replay src/main.cpp src/rt.cpp src/bvh_build.cpp src/bvh_pack.cpp src/bvh_refit.cpp src/bvh_traversal.cpp src/bvh_single.cpp src/spectral.cpp src/texture_io.cpp src/bvh8.cpp src/medium_grid.cpp src/sobol_packet.cpp)
 target_include_directories(rt_replay PRIVATE include)
 target_link_libraries(rt_replay PRIVATE Threads::Threads)
 target_compile_definitions(rt_replay PRIVATE RT_REPLAY)
@@ -521,7 +641,7 @@ endif()
 option(RT_ENABLE_EMBREE "Build separate Intel Embree 4 comparison binaries" OFF)
 if(RT_ENABLE_EMBREE)
   find_package(embree 4 CONFIG REQUIRED)
-  add_library(rt_embree_core src/rt.cpp src/bvh_build.cpp src/bvh_pack.cpp src/bvh_traversal.cpp src/bvh_single.cpp src/spectral.cpp src/texture_io.cpp src/bvh8.cpp src/medium_grid.cpp src/sobol_packet.cpp src/embree.cpp)
+  add_library(rt_embree_core src/rt.cpp src/bvh_build.cpp src/bvh_pack.cpp src/bvh_refit.cpp src/bvh_traversal.cpp src/bvh_single.cpp src/spectral.cpp src/texture_io.cpp src/bvh8.cpp src/medium_grid.cpp src/sobol_packet.cpp src/embree.cpp)
   target_compile_definitions(rt_embree_core PUBLIC RT_WITH_EMBREE=1)
   target_include_directories(rt_embree_core PUBLIC include)
   target_link_libraries(rt_embree_core PUBLIC embree)

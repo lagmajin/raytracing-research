@@ -21,7 +21,11 @@ BASE = AVX + " --sphere4 full 3"
 PATH = " --defer-hit --mask-children --cache-build"
 ONE = AVX + PATH + " --leaf-size 1"
 PACK = ONE + " --sah-pack 0"
+STATIC = "--single8 --interval8 --guard-faces"
 SUITES = {
+    "construct": {"base": STATIC, "sparse": STATIC + " --sah-sparse",
+                  "stream": STATIC + " --stream-pack",
+                  "both": STATIC + " --sah-sparse --stream-pack"},
     "dxr": {"base": "", "compact": "--compact-faces",
             "indexed": "--compact-faces --index-vertices",
             "build": "--compact-faces --blas-policy build",
@@ -54,7 +58,8 @@ DXR_FIELDS = ("adapter geometry_ms triangle_upload_ms input_triangles input_vert
               "gpu_dispatch_ms").split()
 CPU_FIELDS = ("custom_build_ms build_ms node_count packed_count bvh_active_bytes reserved_bytes "
               "build_scratch_bytes sphere_bytes face_bytes bounds_evaluations bvh_leaves bvh_max_leaf "
-              "pack_fallback pack_stack box_tests primitive_tests primary_rays bounce_rays shadow_rays "
+              "pack_fallback pack_stack bin_candidates pair_cuts pack_plan_bytes pack_transitions "
+              "box_tests primitive_tests primary_rays bounce_rays shadow_rays "
               "packed_groups packed_visits pruned_entries deferred_hits resolved_hits resolved_uvs "
               "interval_masks interval_fallback single_queries face_inside face_outside face_divided").split()
 

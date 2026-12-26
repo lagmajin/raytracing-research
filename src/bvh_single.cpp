@@ -74,6 +74,7 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
 #endif
             {
                 int id=s.order[first];
+                stats.tested(id);
                 const Primitive& p=s.primitives[id];
                 if(p.shape==Shape::Sphere) found=detail::sphereDistance(p,r,h.t);
                 else {

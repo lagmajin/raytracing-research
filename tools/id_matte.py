@@ -1,0 +1,211 @@
+"""Export a binary PNG matte for selected rt_aov material or primitive IDs."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError as exc:
+    print(f"id_matte requires numpy and Pillow: {exc}", file=sys.stderr)
+    raise SystemExit(77)
+
+if __package__:
+    from .preview_aov import _read_ids
+else:
+    from preview_aov import _read_ids
+
+
+def parse_color(value):
+    text = value.strip()
+    try:
+        if text.startswith("#"):
+            if len(text) != 7:
+                raise ValueError
+            rgb = tuple(int(text[i:i + 2], 16) for i in (1, 3, 5))
+        else:
+            fields = text.split(",")
+            if len(fields) != 3:
+                raise ValueError
+            rgb = tuple(int(field.strip(), 10) for field in fields)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("color must be #RRGGBB or R,G,B") from exc
+    if any(channel < 0 or channel > 255 for channel in rgb):
+        raise argparse.ArgumentTypeError("RGB channels must be in [0, 255]")
+    return rgb
+
+
+def make_matte(prefix, selector, values, invert=False, output=None, overlay=None,
+               outline_color=(255, 48, 48)):
+    prefix = Path(prefix)
+    metadata_path = Path(str(prefix) + ".json")
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot read AOV metadata {metadata_path}: {exc}") from exc
+    if not isinstance(metadata, dict):
+        raise ValueError(f"{metadata_path}: root must be an object")
+
+    def metadata_integer(key, default=None):
+        if key not in metadata:
+            if default is not None:
+                return default
+            raise ValueError(f"{metadata_path}: missing {key}")
+        value = metadata[key]
+        if type(value) is not int:
+            raise ValueError(f"{metadata_path}: {key} must be a JSON integer")
+        return value
+
+    try:
+        width, height = metadata_integer("width"), metadata_integer("height")
+        miss = metadata_integer("miss_id")
+        files = metadata["files"]
+        id_format = metadata["id_format"]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"{metadata_path}: missing or invalid AOV fields") from exc
+    if width <= 0 or height <= 0 or miss != 0xFFFFFFFF:
+        raise ValueError(f"{metadata_path}: invalid dimensions or unsupported miss ID")
+    if id_format != "uint32 little-endian, headerless, row-major top-to-bottom":
+        raise ValueError(f"{metadata_path}: unsupported ID format")
+    if not isinstance(files, dict):
+        raise ValueError(f"{metadata_path}: files must be an object")
+    names = metadata.get("materials", metadata.get("material_names"))
+    if names is not None and (not isinstance(names, list) or any(not isinstance(n, str) for n in names)):
+        raise ValueError(f"{metadata_path}: materials must be an array of names")
+
+    domain = "material" if selector.startswith("material") else "primitive"
+    suffix = {"material": ".material.u32le", "primitive": ".primitive.u32le"}[domain]
+    key = domain + "_id"
+    if files.get(key) != f"<prefix>{suffix}":
+        raise ValueError(f"{metadata_path}: missing or invalid {key} filename")
+    id_path = prefix.with_name(prefix.name + suffix)
+    ids = _read_ids(id_path, width, height)
+    other_key = "primitive_id" if domain == "material" else "material_id"
+    other_suffix = ".primitive.u32le" if domain == "material" else ".material.u32le"
+    if files.get(other_key) != f"<prefix>{other_suffix}":
+        raise ValueError(f"{metadata_path}: missing or invalid {other_key} filename")
+    other_ids = _read_ids(prefix.with_name(prefix.name + other_suffix), width, height)
+    miss_mask = ids == miss
+    if not np.array_equal(miss_mask, other_ids == miss):
+        raise ValueError("material and primitive miss masks differ")
+    material_data = ids if domain == "material" else other_ids
+    primitive_data = other_ids if domain == "material" else ids
+    material_hit_ids = material_data[material_data != miss]
+    primitive_hit_ids = primitive_data[primitive_data != miss]
+    if names is not None and material_hit_ids.size and int(material_hit_ids.max()) >= len(names):
+        raise ValueError("material ID data is outside the metadata material range")
+    material_count = (metadata_integer("material_count") if "material_count" in metadata else
+                      len(names) if names is not None else None)
+    if material_count is not None:
+        if type(material_count) is not int:
+            raise ValueError(f"{metadata_path}: material_count must be a JSON integer")
+        if names is not None and material_count != len(names):
+            raise ValueError(f"{metadata_path}: material_count does not match material names")
+        if material_count < 0 or (material_hit_ids.size and int(material_hit_ids.max()) >= material_count):
+            raise ValueError("material ID data is outside the metadata material range")
+    primitive_count = metadata_integer("primitive_count", None) if "primitive_count" in metadata else None
+    if primitive_count is not None:
+        if type(primitive_count) is not int:
+            raise ValueError(f"{metadata_path}: primitive_count must be a JSON integer")
+        if primitive_count < 0 or (primitive_hit_ids.size and int(primitive_hit_ids.max()) >= primitive_count):
+            raise ValueError("primitive ID data is outside the metadata primitive range")
+
+    if domain == "material":
+        if selector == "material_name":
+            if names is None:
+                raise ValueError("material names are unavailable in this metadata")
+            selected = set()
+            for name in values:
+                matches = [index for index, candidate in enumerate(names) if candidate == name]
+                if not matches:
+                    raise ValueError(f"unknown material name: {name}")
+                if len(matches) != 1:
+                    raise ValueError(f"ambiguous material name {name!r}: found IDs {matches}")
+                selected.add(matches[0])
+        else:
+            if material_count is None:
+                raise ValueError("material IDs cannot be range-checked without a material list/count")
+            if any(i < 0 or i >= int(material_count) or i == miss for i in values):
+                raise ValueError(f"material ID must be in [0, {int(material_count) - 1}]")
+            selected = set(values)
+    else:
+        if any(i < 0 or i >= miss for i in values):
+            raise ValueError(f"primitive ID must be in uint32 range [0, {miss - 1}]")
+        if primitive_count is not None:
+            if any(i >= primitive_count for i in values):
+                raise ValueError(f"primitive ID must be in [0, {primitive_count - 1}]")
+        selected = set(values)
+
+    matched = (~miss_mask) & np.isin(ids, np.fromiter(selected, dtype=np.uint32))
+    mask = ~matched if invert else matched
+    overlay_path = Path(overlay) if overlay is not None else None
+    base = prefix.name + (".matte-outline.png" if overlay_path is not None else ".matte.png")
+    result_path = Path(output) if output is not None else prefix.with_name(base)
+    if result_path.suffix.lower() != ".png":
+        raise ValueError("matte output filename must end in .png")
+    protected = {metadata_path.resolve(), id_path.resolve(),
+                 prefix.with_name(prefix.name + other_suffix).resolve()}
+    if overlay_path is not None:
+        protected.add(overlay_path.resolve())
+    if result_path.resolve() in protected:
+        raise ValueError("matte output must not overwrite an AOV input")
+    if result_path.exists():
+        raise ValueError(f"refusing to overwrite existing output: {result_path}")
+    result_path.parent.mkdir(parents=True, exist_ok=True)
+    outline_count = 0
+    if overlay_path is None:
+        pixels = np.where(mask, 255, 0).astype(np.uint8)
+        Image.fromarray(pixels, mode="L").save(result_path, format="PNG")
+    else:
+        with Image.open(overlay_path) as source:
+            if source.size != (width, height):
+                raise ValueError(f"overlay dimensions {source.size} do not match AOV {width}x{height}")
+            has_alpha = "A" in source.getbands() or "transparency" in source.info
+            pixels = np.asarray(source.convert("RGBA" if has_alpha else "RGB")).copy()
+        up = np.zeros_like(mask); up[1:, :] = mask[:-1, :]
+        down = np.zeros_like(mask); down[:-1, :] = mask[1:, :]
+        left = np.zeros_like(mask); left[:, 1:] = mask[:, :-1]
+        right = np.zeros_like(mask); right[:, :-1] = mask[:, 1:]
+        edge = mask & ~(up & down & left & right)
+        pixels[edge, :3] = outline_color
+        if pixels.shape[2] == 4:
+            pixels[edge, 3] = 255
+        outline_count = int(edge.sum())
+        Image.fromarray(pixels, mode="RGBA" if pixels.shape[2] == 4 else "RGB").save(result_path, format="PNG")
+    return result_path, int(matched.sum()), int(mask.sum()), width * height, outline_count
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("prefix", help="rt_aov output prefix")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--material-name", action="append", dest="material_names",
+                       help="material name to include; repeat for a set")
+    group.add_argument("--material-id", type=int, action="append", dest="material_ids",
+                       help="material ID to include; repeat for a set")
+    group.add_argument("--primitive-id", type=int, action="append", dest="primitive_ids",
+                       help="primitive ID to include; repeat for a set")
+    parser.add_argument("--invert", action="store_true", help="invert the resulting full-image mask")
+    parser.add_argument("--output", help="output PNG (default: <prefix>.matte.png)")
+    parser.add_argument("--overlay", help="optional existing PNG; draw the matte's inside outline over it")
+    parser.add_argument("--outline-color", type=parse_color, default=(255, 48, 48), metavar="COLOR",
+                        help="overlay border color as #RRGGBB or R,G,B (default: #FF3030)")
+    args = parser.parse_args(argv)
+    selector, values = (("material_name", args.material_names) if args.material_names is not None else
+                        ("material_id", args.material_ids) if args.material_ids is not None else
+                        ("primitive_id", args.primitive_ids))
+    try:
+        path, matched, white, total, outline = make_matte(
+            args.prefix, selector, values, args.invert, args.output, args.overlay, args.outline_color)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    message = f"wrote {path}; matched_pixels={matched}, white_pixels={white}, total_pixels={total}"
+    if args.overlay:
+        message += f", outline_pixels={outline}"
+    print(message)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

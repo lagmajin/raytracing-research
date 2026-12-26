@@ -1,0 +1,13 @@
+{
+  "preset": "low_key",
+  "exposure_ev": -0.45,
+  "lighting": {
+    "key_scale": 0.7,
+    "fill_scale": 0.22,
+    "key_tilt_deg": 0.0
+  },
+  "camera": {
+    "fov_delta_deg": 0.0
+  },
+  "notes": "Reduced key and restrained fill to deepen shadows."
+}
