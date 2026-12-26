@@ -261,6 +261,7 @@ struct Scene {
     int albedoWidth=0,albedoHeight=0;
     Vec sampleAlbedo(double u,double v) const;
     Vec sampleAlbedo(int map,double u,double v,double lod=0) const;
+    Vec sampleAlbedoStochastic(int map,double u,double v,double lod,double levelSample,double xSample,double ySample) const;
     double albedoLod(int map,const Primitive& primitive,const Material& material,double coneRadius) const;
     std::vector<std::vector<Vec>> albedoMips;
     std::vector<std::array<int,2>> albedoMipSize;
@@ -441,6 +442,7 @@ struct Options {
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;
+    bool stochasticAlbedo=false;
     const EnvironmentDistribution* environmentDistribution=nullptr;
     LightSampling lightSampling=LightSampling::Uniform;
     double directBound=0;

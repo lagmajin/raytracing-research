@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "738514169bbe92487158473c314cb44f82c2dfbd",
+      "commit": "8f8316d5de82319e50902726ba6060ac09e9f3f4",
       "topics": [
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
@@ -120,7 +120,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "3b93c73015dfb17893d8e300b7876d8063868616",
+      "commit": "db7be0128268a00ec55e5191ba8ba63f7d44f0e9",
       "topics": [
         "experiments/neyman_optimal_allocation.jl",
         "experiments/antithetic_box.jl",

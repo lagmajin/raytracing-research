@@ -884,7 +884,25 @@ Vec Scene::sampleAlbedo(int map,double u,double v,double lod) const {
         return a*(1-fy)+b*fy;
     };
     lod=std::clamp(lod,0.,double(mips->size()-1)); int lo=int(std::floor(lod));
+    // At an exact mip level the second bilinear footprint has zero weight.
+    // For finite mip values this removes an unused bilinear footprint.
+    if(lod==lo) return level(lo);
     return level(lo)*(1-(lod-lo))+level(lo+1)*(lod-lo);
+}
+Vec Scene::sampleAlbedoStochastic(int map,double u,double v,double lod,double levelSample,double xSample,double ySample) const {
+    const std::vector<std::vector<Vec>>* mips=&albedoMips;
+    const std::vector<std::array<int,2>>* sizes=&albedoMipSize;
+    if(map>=0 && size_t(map)<materialAlbedoMaps.size()) { mips=&materialAlbedoMaps[map].mips; sizes=&materialAlbedoMaps[map].mipSize; }
+    if(mips->empty()) return {1,1,1};
+    lod=std::clamp(lod,0.,double(mips->size()-1));
+    int lo=int(std::floor(lod));
+    int li=std::min(lo+int(levelSample<lod-lo),int(mips->size()-1));
+    const int width=(*sizes)[li][0],height=(*sizes)[li][1];
+    double x=(u-std::floor(u))*width-.5,y=(v-std::floor(v))*height-.5;
+    const int x0=int(std::floor(x)),y0=int(std::floor(y));
+    int ix=x0+int(xSample<x-x0),iy=y0+int(ySample<y-y0);
+    ix=(ix%width+width)%width; iy=(iy%height+height)%height;
+    return (*mips)[li][size_t(iy)*width+ix];
 }
 double Scene::albedoLod(int map,const Primitive& primitive,const Material& material,double coneRadius) const {
     int width=albedoWidth,height=albedoHeight;
@@ -1768,7 +1786,11 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         coneRadius+=h.t*coneSpread;
         if((m.kind==Kind::Diffuse || m.kind==Kind::Unlit) && (m.albedoMap>=0 || !s.albedoPixels.empty())) {
             double lod=s.albedoLod(m.albedoMap,prim,m,coneRadius);
-            m.color=m.color*s.sampleAlbedo(m.albedoMap,h.uv[0]*m.uvScale[0]+m.uvOffset[0],h.uv[1]*m.uvScale[1]+m.uvOffset[1],lod);
+            double u=h.uv[0]*m.uvScale[0]+m.uvOffset[0],v=h.uv[1]*m.uvScale[1]+m.uvOffset[1];
+            if(opt.stochasticAlbedo) {
+                const double a=rng.uniform(),b=rng.uniform(),c=rng.uniform();
+                m.color=m.color*s.sampleAlbedoStochastic(m.albedoMap,u,v,lod,a,b,c);
+            } else m.color=m.color*s.sampleAlbedo(m.albedoMap,u,v,lod);
         }
         double normalVariance=smoothNormalVariance(prim,h.p,coneRadius);
         if(m.kind!=Kind::Light && !s.normalPixels.empty() && h.primitive>=0) {
