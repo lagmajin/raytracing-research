@@ -51,6 +51,7 @@ def main():
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         assert metadata["primitive_count"] == 3
         assert metadata["primitive_objects"] == ["left", "right", "left"]
+        assert metadata["primitive_materials"] == [0, 1, 1]
         assert metadata["object_coverage"]["samples_per_pixel"] == 16
         material_ids = _read_ids(Path(str(prefix) + ".material.u32le"), metadata["width"], metadata["height"])
         primitive_ids = _read_ids(Path(str(prefix) + ".primitive.u32le"), metadata["width"], metadata["height"])
@@ -85,6 +86,14 @@ def main():
         coverage_pixels = np.array(Image.open(coverage_matte).convert("L"))
         np.testing.assert_array_equal(coverage_pixels, expected_coverage)
         assert np.any((coverage_pixels > 0) & (coverage_pixels < 255)), "fixture should include fractional edge coverage"
+        material_coverage = root / "base-coverage.png"
+        by_material_coverage = run(prefix, "--material-name", "base", "--coverage", "--output", material_coverage)
+        assert by_material_coverage.returncode == 0, by_material_coverage.stderr
+        expected_material_coverage = np.zeros(metadata["width"] * metadata["height"], dtype=np.uint32)
+        material_records = records[:, 1] == 0
+        np.add.at(expected_material_coverage, records[material_records, 0], records[material_records, 2])
+        expected_material_coverage = np.rint(expected_material_coverage.reshape((metadata["height"], metadata["width"])) / 16 * 255).astype(np.uint8)
+        np.testing.assert_array_equal(np.array(Image.open(material_coverage).convert("L")), expected_material_coverage)
 
         overlay = root / "source.png"
         Image.new("RGB", (metadata["width"], metadata["height"]), (20, 80, 140)).save(overlay)

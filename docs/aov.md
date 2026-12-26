@@ -38,11 +38,11 @@ rt_aov scene.rt output/frame_coverage --object-coverage-grid 4
 | `frame.albedo.pfm` | 線形空間の材質色とアルベドテクスチャの積 |
 | `frame.uv.pfm` | プリミティブ UV を R,G に格納し B は0 |
 | `frame.object_coverage.u32le` | オプション。画素/プリミティブごとのヒット数を持つ疎な3×uint32レコード |
-| `frame.json` | 画像寸法と値の規約 |
+| `frame.json` | 画像寸法、材質/プリミティブ名と primitive-material 対応、値の規約 |
 
 ## ID の読み方
 
-2つの ID ファイルはヘッダーなしの row-major 配列で、画素あたり little-endian の符号なし32-bit整数を1個格納する。値は `.rt` 読み込み後の配列添字である。したがって有効なプリミティブ ID は `scene.primitives` の添字、材質 ID はそのプリミティブの `material` 添字を表す。ID 0 は有効な最初の要素としてそのまま保存する。ミスは `0xffffffff` なので0と衝突しない。JSON の `materials` 配列には材質 ID と同じ順序で名前を、`primitive_objects` 配列にはプリミティブ ID と同じ順序で `object` 名を格納する。object 名が未指定のプリミティブは空文字列。寸法と規約も JSON に記載される。
+2つの ID ファイルはヘッダーなしの row-major 配列で、画素あたり little-endian の符号なし32-bit整数を1個格納する。値は `.rt` 読み込み後の配列添字である。したがって有効なプリミティブ ID は `scene.primitives` の添字、材質 ID はそのプリミティブの `material` 添字を表す。ID 0 は有効な最初の要素としてそのまま保存する。ミスは `0xffffffff` なので0と衝突しない。JSON の `materials` 配列には材質 ID と同じ順序で名前を、`primitive_objects` 配列にはプリミティブ ID と同じ順序で `object` 名を格納する。`primitive_materials` はプリミティブ ID ごとの材質 ID。object 名が未指定のプリミティブは空文字列。寸法と規約も JSON に記載される。
 
 `--object-coverage-grid N` は各画素を N×N の等間隔セルに分け、セル中央の決定的なカメラレイで可視プリミティブを数える。N は1〜16。`.object_coverage.u32le` はヘッダーなしの little-endian uint32 3個（top-down row-major pixel index、primitive ID、sample count）を1レコードとし、ミスと0件レコードを省略し、各 pixel/primitive 組を一度だけ記録する。`frame.json` の `object_coverage.samples_per_pixel` は N²。無効な alpha-cutout を通過した最初の面が数えられる。これは規則格子による被覆近似であり、ランダムまたは unbiased な面積積分ではない。
 
@@ -89,12 +89,13 @@ python tools/id_matte.py out/solids/aov --material-id 0 --material-id 2 --invert
 python tools/id_matte.py out/solids/aov --primitive-id 3 --primitive-id 7
 python tools/id_matte.py out/solids/aov --object-name chair --object-name table
 python tools/id_matte.py out/frame_coverage --object-name chair --coverage --output out/chair-coverage.png
+python tools/id_matte.py out/frame_coverage --material-name painted-metal --coverage --output out/metal-coverage.png
 python tools/id_matte.py out/solids/aov --material-name floor --overlay out/solids/beauty.png --outline-color "#00ff00" --output out/solids/floor-outline.png
 ```
 
 材質名は AOV JSON の `materials`（互換名 `material_names` も受理）、object 名は `primitive_objects` と照合する。`--object-name` は同名 object に属する全プリミティブを選ぶ。材質名が重複して曖昧な場合、未知の名前や範囲外 ID、不正なメタデータ・IDファイルはエラーにする。寸法や件数は小数・真偽値を数値へ丸めず、JSON整数としてのみ受理する。材質IDの範囲はメタデータの材質名一覧または `material_count` で確認し、両方がある場合は件数と名前数の一致も検査する。現行 `rt_aov` の JSON は `primitive_count` を記録し、プリミティブ ID の範囲を正確に検査する。総数の記録がない旧形式は、primitive ID のuint32範囲とmiss予約値を検査する。旧形式ではシーン総数を得られないため、未可視の有効なIDを空マットとして受理する場合がある。
 
-選択結果は miss を除くヒットIDとの完全一致で作るため、ID 0 は有効な最初のIDとして背景ミスと区別される。`--invert` は画像全体のマットを反転するので、選択外に miss 画素も含めて白くする。`--coverage` を `--object-name` と併用すると、事前に `rt_aov --object-coverage-grid N` が作った標本数を N² で割り、部分値を0〜255のグレースケールPNGへ丸める。格子標本の追加交差は N²×width×height 本で、N=4なら既存AOVの中心レイに対し追加16本/画素。疎レコードはヒットした pixel/primitive 組ごとに12 byteを使うため、重なりや高いNで増え、最悪では全標本が異なるプリミティブに当たると画素あたり12×N² byteになる。規則格子は細い形状や斜め境界に対してエイリアスし、サンプル数を増やしても位置に応じた誤差が残る。透過材質の層、DOF、モーションブラーは未対応で、Cryptomatte の代わりではない。Arnold の Cryptomatte は透明度・被写界深度・モーションブラーを含む matte と複数 ID 層を出力する（[公式資料](https://help.autodesk.com/cloudhelp/ENU/AR-Core/files/ac-shading/arnold_user_guide_ac_shading_ac_cryptomatte_shader_html.html)）。サンプル位置が異なる beauty のシルエットと完全一致する保証もない。DXR の統計 JSON にも primitive object 名表を記録するが、この CLI は `rt_aov` の ID 画像を使い、DXR の per-pixel ID 出力は別機能として未実装。numpy または Pillow がない環境では終了コード77でスキップする。
+選択結果は miss を除くヒットIDとの完全一致で作るため、ID 0 は有効な最初のIDとして背景ミスと区別される。`--invert` は画像全体のマットを反転するので、選択外に miss 画素も含めて白くする。`--coverage` を `--object-name` または `--material-name` と併用すると、事前に `rt_aov --object-coverage-grid N` が作った標本数を N² で割り、部分値を0〜255のグレースケールPNGへ丸める。材質 coverage は `primitive_materials` を介して同じ primitive sample 記録を集約するため、追加交差はない。格子標本の追加交差は N²×width×height 本で、N=4なら既存AOVの中心レイに対し追加16本/画素。疎レコードはヒットした pixel/primitive 組ごとに12 byteを使うため、重なりや高いNで増え、最悪では全標本が異なるプリミティブに当たると画素あたり12×N² byteになる。規則格子は細い形状や斜め境界に対してエイリアスし、サンプル数を増やしても位置に応じた誤差が残る。透過材質の層、DOF、モーションブラーは未対応で、Cryptomatte の代わりではない。Arnold の Cryptomatte は透明度・被写界深度・モーションブラーを含む matte と複数 ID 層を出力する（[公式資料](https://help.autodesk.com/cloudhelp/ENU/AR-Core/files/ac-shading/arnold_user_guide_ac_shading_ac_cryptomatte_shader_html.html)）。サンプル位置が異なる beauty のシルエットと完全一致する保証もない。DXR の統計 JSON にも primitive object 名表を記録するが、この CLI は `rt_aov` の ID 画像を使い、DXR の per-pixel ID 出力は別機能として未実装。numpy または Pillow がない環境では終了コード77でスキップする。
 
 `--overlay existing.png` を付けると、選択マットの白領域の内側境界を色付きで重ねたPNGを出力する。既定色は赤 `#FF3030`。`--outline-color` は `#RRGGBB` または `R,G,B` を受け付け、各チャンネルは0から255。既定の出力名は `<prefix>.matte-outline.png`。元PNGの寸法が AOV と一致しない場合は拒否し、入力PNGは変更しない。RGBA入力では通常画素のalphaを保ち、輪郭画素だけalphaを255にして透明背景上でも見えるようにする。輪郭画素数も出力する。マットの白黒PNGを作る場合は `--overlay` を省略する。
 

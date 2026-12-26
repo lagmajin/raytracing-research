@@ -63,6 +63,7 @@ def main():
         assert metadata["materials"] == ["base", "alpha"]
         assert metadata["primitive_count"] == 2
         assert metadata["primitive_objects"] == ["foreground_layer", "background_sphere"]
+        assert metadata["primitive_materials"] == [0, 1]
         assert metadata["object_coverage"] is None
 
         def ids(suffix):

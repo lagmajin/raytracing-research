@@ -152,10 +152,20 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
                 raise ValueError(f"primitive ID must be in [0, {primitive_count - 1}]")
             selected = set(values)
     if coverage:
-        if selector != "primitive_name":
-            raise ValueError("--coverage requires --object-name")
+        if selector not in ("primitive_name", "material_name"):
+            raise ValueError("--coverage requires --object-name or --material-name")
         if overlay is not None:
             raise ValueError("--coverage cannot be combined with --overlay")
+        selected_primitives = selected
+        if selector == "material_name":
+            primitive_materials = metadata.get("primitive_materials")
+            if (primitive_materials is None or primitive_count is None or
+                    not isinstance(primitive_materials, list) or len(primitive_materials) != primitive_count or
+                    any(type(material_id) is not int or material_id < 0 or material_id >= material_count
+                        for material_id in primitive_materials)):
+                raise ValueError("primitive material mapping is unavailable or invalid in this metadata")
+            selected_primitives = {primitive_id for primitive_id, material_id in enumerate(primitive_materials)
+                                   if material_id in selected}
         coverage_info = metadata.get("object_coverage")
         if not isinstance(coverage_info, dict):
             raise ValueError("object coverage data is unavailable; rerun rt_aov with --object-coverage-grid N")
@@ -188,7 +198,7 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
             pair_keys = records[:, 0].astype(np.uint64) * max(1, primitive_count or 1) + records[:, 1]
             if np.unique(pair_keys).size != pair_keys.size:
                 raise ValueError("object coverage contains duplicate pixel/primitive records")
-            keep = np.isin(records[:, 1], np.fromiter(selected, dtype=np.uint32))
+            keep = np.isin(records[:, 1], np.fromiter(selected_primitives, dtype=np.uint32))
             np.add.at(coverage_counts, records[keep, 0], records[keep, 2])
         if coverage_counts.size and int(coverage_counts.max()) > samples:
             raise ValueError("selected object coverage exceeds samples_per_pixel")
@@ -254,7 +264,7 @@ def main(argv=None):
     group.add_argument("--object-name", action="append", dest="object_names",
                        help="scene object name to include; selects all of its primitive IDs; repeat for a set")
     parser.add_argument("--coverage", action="store_true",
-                        help="write fractional object coverage; requires --object-name and rt_aov --object-coverage-grid")
+                        help="write fractional object or material coverage; requires --object-name/--material-name and rt_aov --object-coverage-grid")
     parser.add_argument("--invert", action="store_true", help="invert the resulting full-image mask")
     parser.add_argument("--output", help="output PNG (default: <prefix>.matte.png)")
     parser.add_argument("--overlay", help="optional existing PNG; draw the matte's inside outline over it")

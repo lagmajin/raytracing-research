@@ -164,6 +164,12 @@ void writeMetadata(const std::string& path, const Scene& scene, int coverageGrid
         out << '"';
     }
     out << "],\n"
+        << "  \"primitive_materials\": [";
+    for (size_t i = 0; i < scene.primitives.size(); ++i) {
+        if (i) out << ", ";
+        out << scene.primitives[i].material;
+    }
+    out << "],\n"
         << "  \"primitive_count\": " << scene.primitives.size() << ",\n"
         << "  \"object_coverage\": ";
     if (coverageGrid > 0) {
