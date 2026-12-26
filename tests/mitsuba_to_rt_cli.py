@@ -73,6 +73,23 @@ def main():
         flags = ["--no-stats", "--compact-mesh"] if dxr else ["--single8"]
         run(renderer, scene, image, "2", "42", "3", *flags)
         assert image.read_bytes().startswith(b"PF\n24 24\n")
+        focal_xml = XML.replace('<float name="fov" value="38"/>', '<string name="focal_length" value="50mm"/>')
+        focal_input = folder / 'focal.xml'
+        focal_input.write_text(focal_xml, encoding='utf-8')
+        focal_scene = folder / 'out' / 'focal.rt'
+        run(sys.executable, TOOL, focal_input, focal_scene)
+        focal_angle = float(next(line.split()[-1] for line in focal_scene.read_text().splitlines() if line.startswith('camera ')))
+        if mi is not None:
+            focal_native = mi.load_file(str(focal_input))
+            assert abs(focal_angle-float(mi.traverse(focal_native.sensors()[0])['x_fov'])) < 1e-4
+        equivalent = folder / 'equivalent.xml'
+        equivalent.write_text(XML.replace('name="fov" value="38"', f'name="fov" value="{focal_angle:.17g}"'), encoding='utf-8')
+        equivalent_scene = folder / 'out' / 'equivalent.rt'
+        run(sys.executable, TOOL, equivalent, equivalent_scene)
+        focal_img, equivalent_img = folder / 'focal.pfm', folder / 'equivalent.pfm'
+        run(renderer, focal_scene, focal_img, '2', '42', '3', *flags)
+        run(renderer, equivalent_scene, equivalent_img, '2', '42', '3', *flags)
+        assert focal_img.read_bytes() == equivalent_img.read_bytes()
         depths = folder / 'depths.xml'
         depths.write_text(XML.replace('<integrator type="path"/>', '<integrator type="path"><integer name="max_depth" value="8"/><integer name="rr_depth" value="4"/></integrator>'), encoding='utf-8')
         if mi is not None:
@@ -194,7 +211,7 @@ def main():
         run(sys.executable, TOOL, xml, scene, ok=False)
         for bad in (
             XML.replace('<shape type="sphere">', '<shape type="cube">'),
-            XML.replace('name="fov" value="38"', 'name="focal_length" value="50mm"'),
+            XML.replace('name="fov" value="38"', 'name="unsupported" value="38"'),
             XML.replace('<scale value="2"/>', '<scale x="2"/>'),
             XML.replace('<ref id="red"/>', '<ref id="missing"/>', 1),
             XML.replace('<rfilter type="box"/>', ''),

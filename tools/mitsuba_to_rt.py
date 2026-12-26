@@ -2,6 +2,7 @@
 import argparse
 import math
 import os
+import re
 from pathlib import Path
 import tempfile
 import xml.etree.ElementTree as ET
@@ -202,11 +203,22 @@ def convert(source, output):
              direction[0]*up[1]-direction[1]*up[0]]
     if not all(math.isfinite(v) for v in direction+cross) or not any(direction) or not any(cross):
         fail("lookat origin, target and up do not define a camera frame")
-    fov = one(sensor, "float", "fov", True)
-    attrs(fov, ("name", "value"), ("name", "value"))
-    angle = finite(fov.get("value"))
-    if not 0 < angle < 179:
-        fail("invalid fov")
+    fov = one(sensor, "float", "fov")
+    focal = one(sensor, "string", "focal_length")
+    if (fov is None) == (focal is None):
+        fail("specify exactly one fov or focal_length")
+    if fov is not None:
+        attrs(fov, ("name", "value"), ("name", "value"))
+        angle = finite(fov.get("value"))
+        if not 0 < angle < 179:
+            fail("invalid fov")
+    else:
+        attrs(focal, ("name", "value"), ("name", "value"))
+        match = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*mm\s*", focal.get("value"))
+        if match is None or finite(match.group(1)) <= 0:
+            fail("focal_length requires a positive millimeter value")
+        focal_mm = finite(match.group(1))
+        angle = 0
     axis = one(sensor, "string", "fov_axis")
     axis_value = "x"
     if axis is not None:
@@ -214,8 +226,10 @@ def convert(source, output):
         axis_value = axis.get("value")
         if axis_value not in ("x", "y", "diagonal", "smaller", "larger"):
             fail("unsupported fov_axis")
+        if focal is not None:
+            fail("fov_axis cannot be combined with focal_length")
     for child in sensor:
-        if child.tag in ("float", "string") and child not in (fov, axis):
+        if child.tag in ("float", "string") and child not in (fov, focal, axis):
             fail(f"unsupported sensor parameter {child.get('name')}")
         if child.tag == "transform" and child is not tr:
             fail("multiple or unsupported sensor transforms")
@@ -236,6 +250,8 @@ def convert(source, output):
         fail("invalid film size")
     if not 1 <= w <= 16384 or not 1 <= h <= 16384:
         fail("film size out of range")
+    if focal is not None:
+        angle = math.degrees(2*math.atan(math.hypot(36, 24)*w/(2*focal_mm*math.hypot(w, h))))
     if axis_value == "y" or (axis_value == "smaller" and w > h) or (axis_value == "larger" and w < h):
         angle = math.degrees(2*math.atan(math.tan(math.radians(angle)/2)*w/h))
     elif axis_value == "diagonal":

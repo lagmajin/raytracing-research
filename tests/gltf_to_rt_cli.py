@@ -166,9 +166,16 @@ def main():
         assert (d/'camera-import/scene.rt').read_bytes() == (d/'external/scene.rt').read_bytes()
         multi = json.loads(json.dumps(doc))
         multi['nodes'].append({'mesh': 0})
-        multi['scenes'].append({'nodes': [2]})
+        multi['scenes'].append({'nodes': [2], 'name': 'alternate'})
         (d/'multi.gltf').write_text(json.dumps(multi))
         run(d/'multi.gltf', d/'second-scene', '--scene', '1')
+        run(d/'multi.gltf', d/'named-scene', '--scene-name', 'alternate')
+        assert (d/'named-scene/scene.rt').read_bytes() == (d/'second-scene/scene.rt').read_bytes()
+        run(d/'multi.gltf', d/'missing-name', '--scene-name', 'missing', ok=False)
+        run(d/'multi.gltf', d/'both', '--scene', '1', '--scene-name', 'alternate', ok=False)
+        multi['scenes'][0]['name'] = 'alternate'
+        (d/'duplicate.gltf').write_text(json.dumps(multi))
+        run(d/'duplicate.gltf', d/'duplicate-name', '--scene-name', 'alternate', ok=False)
         run(d/'multi.gltf', d/'bad-scene', '--scene', '2', ok=False)
         before = (d/'external/scene.rt').read_bytes()
         run(d/'external.gltf', d/'external', ok=False)
@@ -213,12 +220,13 @@ def main():
         (d/'second-expected.rt').write_text(common+'material m diffuse .25 .5 .75\nobj m second-expected.obj\n')
         # Compare selected scene with manually authored identity-transformed geometry.
         second_images = []
-        for name in ('second', 'second-expected'):
+        (d/'named.rt').write_text(common+'include named-scene/scene.rt\n')
+        for name in ('second', 'second-expected', 'named'):
             out = d/(name+'.pfm')
             result = subprocess.run([renderer, d/(name+'.rt'), out, '3', '9023', '3', *flags], capture_output=True, text=True)
             assert result.returncode == 0, result.stderr
             second_images.append(out.read_bytes())
-        assert second_images[0] == second_images[1]
+        assert second_images[0] == second_images[1] == second_images[2]
         # The same textured material is imported from an external image, data URI and GLB bufferView.
         image = Image.new('RGBA', (2, 2))
         image.putdata([(255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255), (255, 255, 255, 255)])
