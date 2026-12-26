@@ -29,6 +29,8 @@ else()
 endif()
 add_executable(rt_render src/main.cpp)
 target_link_libraries(rt_render PRIVATE rtcore Threads::Threads)
+add_executable(rt_light_mix tools/light_mix_render.cpp)
+target_link_libraries(rt_light_mix PRIVATE rtcore)
 add_executable(rt_aov tools/rt_aov.cpp)
 target_link_libraries(rt_aov PRIVATE rtcore)
 add_executable(rt_beam_scene_probe tools/beam_scene_probe.cpp)
@@ -198,6 +200,40 @@ if(WIN32)
       add_custom_command(OUTPUT "${DXR_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -Fo "${DXR_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      foreach(link_variant normal checker nostats nostats_checker)
+        set(link_args -D RT_LIGHT_LINK=1)
+        set(link_output "${DXR_SHADER}")
+        if(link_variant MATCHES "^nostats")
+          list(APPEND link_args -D RT_NO_STATS=1)
+          string(APPEND link_output ".nostats")
+        endif()
+        if(link_variant MATCHES "checker$")
+          list(APPEND link_args -D RT_CHECKER=1)
+          string(APPEND link_output ".checker")
+        endif()
+        string(APPEND link_output ".link")
+        add_custom_command(OUTPUT "${link_output}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${link_args} -Fo "${link_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        list(APPEND formula_variants "${link_output}")
+      endforeach()
+      foreach(mix_variant normal checker link checker_link)
+        set(mix_args -D RT_NO_STATS=1 -D RT_LIGHT_MIX=1)
+        set(mix_output "${DXR_SHADER}.nostats")
+        if(mix_variant MATCHES "checker")
+          list(APPEND mix_args -D RT_CHECKER=1)
+          string(APPEND mix_output ".checker")
+        endif()
+        if(mix_variant MATCHES "link")
+          list(APPEND mix_args -D RT_LIGHT_LINK=1)
+          string(APPEND mix_output ".link")
+        endif()
+        string(APPEND mix_output ".mix")
+        add_custom_command(OUTPUT "${mix_output}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${mix_args} -Fo "${mix_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        list(APPEND formula_variants "${mix_output}")
+      endforeach()
       set(ALPHA_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_alpha.dxil")
       add_custom_command(OUTPUT "${ALPHA_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_ALPHA_CUTOUT=1 -Fo "${ALPHA_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
@@ -444,6 +480,9 @@ if(WIN32)
 endif()
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(rt_linking_visibility_tests tests/linking_visibility_modes.cpp)
+  target_link_libraries(rt_linking_visibility_tests PRIVATE rtcore)
+  add_test(NAME linking_visibility COMMAND rt_linking_visibility_tests)
   add_test(NAME stochastic_texture_probe COMMAND rt_stochastic_texture_probe 5000 2801)
   foreach(probe framegraph normal_cone portal_pvs ray_prediction screen_reflection shadow_split_renderer hit_update_renderer)
     add_test(NAME game_${probe}_probe COMMAND rt_game_${probe}_probe)
@@ -514,6 +553,13 @@ if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   option(RT_TEST_DXR "Run DXR hardware integration tests on a compatible adapter" OFF)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME light_mix_compose COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_compose.py")
+    add_test(NAME light_mix_render COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_render.py" "$<TARGET_FILE:rt_light_mix>" "$<TARGET_FILE:rt_render>")
+    add_test(NAME linking_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/linking_cli.py" "$<TARGET_FILE:rt_render>"
+      --light-mix "$<TARGET_FILE:rt_light_mix>" --compose "${CMAKE_CURRENT_SOURCE_DIR}/tools/light_mix_compose.py")
     add_test(NAME stochastic_albedo_render COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/stochastic_albedo_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME stochastic_normal_cpu COMMAND "${Python3_EXECUTABLE}"
@@ -648,6 +694,13 @@ if(BUILD_TESTING)
       add_test(NAME stochastic_normal_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stochastic_normal.py" "$<TARGET_FILE:rt_dxr>" --dxr)
       set_tests_properties(stochastic_normal_dxr PROPERTIES RESOURCE_LOCK dxr)
+      add_test(NAME linking_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/linking_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr
+        --light-mix "$<TARGET_FILE:rt_dxr>" --compose "${CMAKE_CURRENT_SOURCE_DIR}/tools/light_mix_compose.py")
+      set_tests_properties(linking_dxr PROPERTIES RESOURCE_LOCK dxr)
+      add_test(NAME linking_sequence_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/linking_sequence_dxr.py" "$<TARGET_FILE:rt_dxr>")
+      set_tests_properties(linking_sequence_dxr PROPERTIES RESOURCE_LOCK dxr)
       add_test(NAME scene_include_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_include_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
       set_tests_properties(scene_include_dxr PROPERTIES RESOURCE_LOCK dxr)

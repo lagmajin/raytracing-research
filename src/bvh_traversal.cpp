@@ -149,8 +149,14 @@ bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any,Hit
     return result;
 }
 
-template<bool defer>
-bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
+bool Scene::linkedOccluded(const Ray& ray,int light,Stats& stats,bool brute) const {
+    Hit hit;
+    return opacityPixels.empty() ? intersectGeometry<true,true>(ray,hit,stats,brute,true,light)
+                                 : intersectGeometry<false,true>(ray,hit,stats,brute,true,light);
+}
+
+template<bool defer,bool linked>
+bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any,int light) const {
     h.t=ray.hi; h.primitive=-1;
     auto faceCache=[&](int i) -> const FaceData* {
         int face=brute || faceIndex.empty() ? -1 : faceIndex[i];
@@ -178,6 +184,7 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
         return true;
     };
     auto test=[&](int i) {
+        if constexpr(linked) if(!linkedShadow(light,i)) return false;
         stats.tested(i);
         ++stats.primitiveTests;
 #ifdef RT_REPLAY
@@ -255,7 +262,7 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
                 useInv=!useInterval && reciprocal && vectorize && detail::rayInverse(ray,inv);
             }
             if constexpr(std::is_same_v<std::decay_t<decltype(tree[0])>,Small8>) {
-                if(single8 && defer && adaptive && bvhStats.maxLeaf==1 && (useInterval || useInv)) {
+                if(!linked && single8 && defer && adaptive && bvhStats.maxLeaf==1 && (useInterval || useInv)) {
                     walkSingle8(*this,ray,h,stats,any,inv,useInterval ? &interval : nullptr);
                     return finish();
                 }
@@ -273,7 +280,7 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
 #ifdef RT_WITH_EMBREE
                     if(stats.leafVisits) stats.leafVisits->push_back(first);
 #endif
-                    if(!packetByFirst.empty() && packetByFirst[first]>=0) {
+                    if(!linked && !packetByFirst.empty() && packetByFirst[first]>=0) {
                         int count=stop-first;
                         double distances[4];
                         ++stats.spherePackets;

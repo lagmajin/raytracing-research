@@ -1,0 +1,24 @@
+size 320 240
+camera 0 2.2 7  0 1 0  0 1 0  35
+material floor diffuse .65 .65 .65
+material red diffuse .8 .15 .12
+material blue diffuse .12 .25 .8
+material blocker diffuse .3 .3 .3
+material key light 18 8 5
+material fill light 3 6 14
+
+object floor
+quad floor -4 0 -3  8 0 0  0 0 6
+object hero
+sphere red -1 1 0 1
+object prop
+sphere blue 1 1 0 1
+object blocker
+box blocker 0 2.1 0  .35 .12 .45
+object key_light
+quad key -1.6 4 -1  .8 0 0  0 0 .8
+object fill_light
+quad fill .8 4 -1  .8 0 0  0 0 .8
+
+light-link key_light include hero
+shadow-link fill_light exclude blocker

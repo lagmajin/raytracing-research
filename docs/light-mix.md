@@ -1,0 +1,54 @@
+# Light Mix: 光源別レイヤーとキーフレーム
+
+`rt_light_mix` は光源別の寄与を1回のCPU描画で保持し、`light_mix_compose.py` は描画後の強度・RGB色・キーフレームを線形のまま合成する。通常レンダラーの既定経路とは別プログラム。光源ごとにunit white `(1,1,1)` を使って表面パスを描き、各光源へ到達した寄与（直接照明と経路上の発光ヒット）を分ける。発光材質の元RGBは別に保存するため、元が黒い色成分にも後から値を与えられる。環境光とunlit材質の寄与は `remainder.pfm` に含める。
+
+DXRも1回の描画で同形式のレイヤーを出力でき、同じ合成ツールを使える。`--light-mix` では出力引数にまだ存在しないディレクトリを渡す。現状DXRは最大4発光primitiveで、複数面からなる1光源も面ごとに数える。
+
+```powershell
+cmake --build build --target rt_dxr
+build/rt_dxr.exe scenes/cornell.rt out/my-dxr-light-mix 64 217 6 --light-mix
+python tools/light_mix_compose.py out/my-dxr-light-mix out/dxr-original.pfm
+```
+
+```powershell
+cmake --build build --target rt_light_mix
+build/rt_light_mix.exe scenes/cornell.rt out/my-light-mix 64 217 6
+python tools/light_mix_compose.py out/my-light-mix out/original.pfm
+```
+
+出力ディレクトリは存在しないものを指定する。`manifest.json` は光源primitiveの順序、object名、元の絶対RGB、各 `light_0000.pfm` 等への相対パスを記録する。`beauty.pfm` は元RGBによる合成、`remainder.pfm` は光源レイヤー以外。出力と入力layerは線形RGB float32 PFMで、各レイヤーは1光源の単位白色に対する応答。元のRGBを掛けてから合成するので、単なる倍率ではなく**発光の絶対RGB**を設定する。1つのobject名を持つ複数primitiveをまとめる場合、次の `objects` を使える。
+
+```json
+{
+  "objects": {
+    "key_light": [12, 8, 5],
+    "fill_light": [2, 4, 9]
+  },
+  "remainder": [1, 1, 1]
+}
+```
+
+`remainder` は元の環境光およびその他の残余に掛けるRGB倍率。`lights` に光源primitive順の全RGB配列を与えることもでき、両方があれば `objects` の指定を優先する。名前のない光源はインデックス配列で設定する。
+
+```powershell
+python tools/light_mix_compose.py out/my-light-mix out/edited.pfm --config mix.json
+```
+
+時間の指定は秒で、キーフレーム間は各RGB成分を線形補間し、前後は端点に固定する。各キーフレームで未指定の光源は元RGBに戻る。
+
+```json
+{
+  "keyframes": [
+    {"time": 0, "objects": {"key_light": [12, 8, 5]}},
+    {"time": 2, "objects": {"key_light": [2, 3, 8]}}
+  ]
+}
+```
+
+```powershell
+python tools/light_mix_compose.py out/my-light-mix out/frame --config animation.json --frames 49 --fps 24
+```
+
+`out/frame_0000.pfm` から連番を作る。入力や既存出力を上書きしない。レンダリング時の Light/Shadow Linking を使用する場合、その固定された設定の寄与がレイヤーに反映される。リンク、光源位置、カメラ、物体・材質・遮蔽を後から変更するには再描画が必要。
+
+この実装はRGB、有限の表面パスを対象にし、ボリュームは拒否する。CPUは単一スレッド、光源別レイヤーは面光源primitive単位で、RGB配列が画素数×光源数に比例する。CPUの確保上限は512 MiB、DXRの出力・readbackなどの作業領域上限は1 GiB。DXRのLight Mixは最大4発光面で、現在alpha map、photometry、スペクトル、RIS、履歴やモーションなどとの併用を拒否する。光源分離と白色基底は同じ標本集合を色で線形合成するためのRGBモデルであり、スペクトル依存の色変化・蛍光や光源自身のテクスチャを一般には再現しない。モーションブラーや変更後の影・GIを新規計算しない。数値の足し合わせ順とfloat32保存による丸め、元の光源強度での別途レンダリングの乱数ノイズには差があり得る。

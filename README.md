@@ -145,6 +145,8 @@ Codex 端末に結果を ANSI 色付きで表示する。既存の Issue や PR 
 
 [複数光源の寄与分離・低ランク履歴・影レイ削減](docs/multilight.md)
 
+[Light Linking / Shadow Linking](docs/light-linking.md) · [Light Mix とキーフレーム](docs/light-mix.md)
+
 [不均質ボリュームの省略・求積と間接光の低ランク制御変量](docs/grid-and-cv.md)
 
 [直接光の非遮蔽和を使う残差補正](docs/visibility-cv.md)

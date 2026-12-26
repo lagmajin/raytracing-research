@@ -1,0 +1,124 @@
+"""Recompose unit-white Light Mix PFM layers, optionally using keyframes."""
+import argparse
+import json
+import math
+from pathlib import Path
+import sys
+
+import numpy as np
+
+from pfm import read_pfm
+
+
+def rgb(value,label):
+    if not isinstance(value,list) or len(value)!=3 or any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or x<0 for x in value):
+        raise ValueError(f'{label} must be three finite nonnegative numbers')
+    return np.asarray(value,dtype=np.float64)
+
+
+def prepare(folder):
+    manifest=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
+    if not isinstance(manifest,dict) or manifest.get('format')!='rt-light-mix-v1': raise ValueError('unsupported Light Mix manifest')
+    w,h=manifest.get('width'),manifest.get('height')
+    lights=manifest.get('lights')
+    if type(w) is not int or type(h) is not int or w<1 or h<1 or not isinstance(lights,list):
+        raise ValueError('invalid Light Mix dimensions or lights')
+    def load(filename):
+        if not isinstance(filename,str) or Path(filename).name!=filename:
+            raise ValueError('layer must be a simple filename')
+        pixels=read_pfm(folder/filename)
+        if pixels.shape!=(h,w,3): raise ValueError('Light Mix layer dimensions differ')
+        return pixels
+    rest=load(manifest.get('remainder'))
+    layers=[]; defaults=[]; objects=[]
+    for i,light in enumerate(lights):
+        if not isinstance(light,dict) or light.get('index')!=i: raise ValueError('invalid light index')
+        layers.append(load(light.get('file')))
+        defaults.append(rgb(light.get('rgb'),f'light {i} RGB'))
+        name=light.get('object','')
+        if not isinstance(name,str): raise ValueError('invalid light object name')
+        objects.append(name)
+    return rest,layers,np.asarray(defaults,dtype=np.float64).reshape(-1,3),objects
+
+
+def parse_state(obj,defaults,objects):
+    if not isinstance(obj,dict): raise ValueError('mix state must be an object')
+    unknown=set(obj)-{'time','lights','objects','remainder'}
+    if unknown: raise ValueError(f'unknown state fields: {sorted(unknown)}')
+    if 'lights' in obj:
+        values=obj['lights']
+        if not isinstance(values,list) or len(values)!=len(defaults): raise ValueError('lights must contain one RGB per layer')
+        lights=np.asarray([rgb(v,f'light {i} RGB') for i,v in enumerate(values)]).reshape(-1,3)
+    else: lights=defaults.copy()
+    if 'objects' in obj:
+        groups=obj['objects']
+        if not isinstance(groups,dict): raise ValueError('objects must map names to RGB')
+        for name,color in groups.items():
+            if not name or name not in objects: raise ValueError(f'unknown light object {name!r}')
+            value=rgb(color,f'object {name} RGB')
+            for i,object_name in enumerate(objects):
+                if object_name==name: lights[i]=value
+    rest=rgb(obj.get('remainder',[1,1,1]),'remainder')
+    return lights,rest
+
+
+def settings(config,defaults,objects,when):
+    if config is None: return defaults,np.ones(3)
+    if not isinstance(config,dict): raise ValueError('mix config must be an object')
+    if 'keyframes' not in config: return parse_state(config,defaults,objects)
+    if set(config)!={'keyframes'}: raise ValueError('keyframes config cannot contain other fields')
+    frames=config['keyframes']
+    if not isinstance(frames,list) or not frames: raise ValueError('keyframes must be nonempty')
+    states=[]
+    for frame in frames:
+        if not isinstance(frame,dict) or isinstance(frame.get('time'),bool) or not isinstance(frame.get('time'),(int,float)) or not math.isfinite(frame['time']):
+            raise ValueError('keyframe time must be finite')
+        state=parse_state(frame,defaults,objects)
+        if states and frame['time']<=states[-1][0]: raise ValueError('keyframe times must increase')
+        states.append((float(frame['time']),*state))
+    if when<=states[0][0]: return states[0][1:]
+    if when>=states[-1][0]: return states[-1][1:]
+    for left,right in zip(states,states[1:]):
+        if left[0]<=when<=right[0]:
+            t=(when-left[0])/(right[0]-left[0])
+            return left[1]*(1-t)+right[1]*t,left[2]*(1-t)+right[2]*t
+    raise RuntimeError('keyframe interval not found')
+
+
+def write(path,image):
+    if not np.isfinite(image).all() or np.any(np.abs(image)>np.finfo(np.float32).max):
+        raise ValueError('output exceeds finite float32')
+    h,w=image.shape[:2]
+    with path.open('xb') as f:
+        f.write(f'PF\n{w} {h}\n-1.0\n'.encode('ascii'))
+        f.write(np.ascontiguousarray(image[::-1],dtype='<f4').tobytes())
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory',type=Path)
+    parser.add_argument('output',type=Path,help='PFM path, or output prefix with --frames')
+    parser.add_argument('--config',type=Path)
+    parser.add_argument('--time',type=float,default=0)
+    parser.add_argument('--frames',type=int,default=1)
+    parser.add_argument('--fps',type=float,default=24)
+    args=parser.parse_args()
+    if not math.isfinite(args.time) or not math.isfinite(args.fps) or args.fps<=0 or not 1<=args.frames<=100000:
+        parser.error('time/fps/frames invalid')
+    rest,layers,defaults,objects=prepare(args.directory)
+    config=json.loads(args.config.read_text(encoding='utf-8')) if args.config else None
+    outputs=[args.output] if args.frames==1 else [Path(str(args.output)+f'_{i:04d}.pfm') for i in range(args.frames)]
+    if any(p.exists() for p in outputs): raise ValueError('output exists; choose a new path')
+    for i,path in enumerate(outputs):
+        colors,rest_scale=settings(config,defaults,objects,args.time+i/args.fps)
+        image=rest*rest_scale
+        for layer,color in zip(layers,colors): image=image+layer*color
+        write(path,image)
+    print(f'wrote {len(outputs)} image(s)')
+
+
+if __name__=='__main__':
+    try: main()
+    except (OSError,ValueError,TypeError,KeyError,json.JSONDecodeError) as exc:
+        print(f'light_mix_compose: {exc}',file=sys.stderr)
+        raise SystemExit(1)

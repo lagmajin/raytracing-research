@@ -36,6 +36,11 @@ def check_scene(scene_path):
     root_dir = scene_path.parent
     diagnostics = []
     material_names = set()
+    material_kinds = {}
+    current_object = ''
+    object_names = set()
+    light_objects = set()
+    pending_links = []
     saw_size = saw_camera = saw_geometry = False
 
     def add(severity, code, file_path, line, message, reference=""):
@@ -128,7 +133,14 @@ def check_scene(scene_path):
                 add("error", "invalid_number", file_path, line, f"{label} must contain finite numbers")
             return parsed
 
-        if op == "size":
+        if op == "object":
+            if exact(1): current_object=args[0]
+        elif op in ("light-link", "shadow-link"):
+            if exact(3):
+                if args[1] not in ("include", "exclude"):
+                    add("error", "invalid_link", file_path, line, "link mode must be include or exclude")
+                else: pending_links.append((file_path,line,args[0],args[2]))
+        elif op == "size":
             if exact(2):
                 try:
                     width, height = (int(value, 10) for value in args)
@@ -177,6 +189,7 @@ def check_scene(scene_path):
                     continue
                 asset(args[2], file_path, line, "MaterialX document")
                 material_names.add(name)
+                material_kinds[name] = "materialx"
                 continue
             kind, separator, proposal = token.partition(":")
             if separator and (not kind.startswith("ggx") or proposal not in ("v", "mix", "pick", "lit")):
@@ -198,6 +211,7 @@ def check_scene(scene_path):
                 if kind == "glass" and values[3] <= 1:
                     add("error", "invalid_material", file_path, line, "glass IOR must be greater than 1")
             material_names.add(name)
+            material_kinds[name] = kind
         elif op == "photometry":
             if exact(2):
                 require_material(args[0], file_path, line)
@@ -233,6 +247,10 @@ def check_scene(scene_path):
                             if sum(value * value for value in cross) <= 1e-24:
                                 add("error", "invalid_geometry", file_path, line, f"degenerate {op}")
                 saw_geometry = True
+                if current_object:
+                    object_names.add(current_object)
+                    if material_kinds.get(args[0]) in ("light", "materialx"):
+                        light_objects.add(current_object)
         elif op == "obj":
             if len(args) not in (2, 14):
                 add("error", "invalid_row", file_path, line,
@@ -244,6 +262,9 @@ def check_scene(scene_path):
                     add("warning", "transform_unverified", file_path, line,
                         "OBJ transform syntax is valid; singularity is not checked here")
                 saw_geometry = True
+                if current_object:
+                    object_names.add(current_object)
+                    light_objects.add(current_object)  # OBJ may contain emissive materials.
         elif op in ("albedo-map", "normal-map", "opacity-map", "envmap"):
             max_args = 2 if op in ("albedo-map", "envmap") else 1
             if not 1 <= len(args) <= max_args:
@@ -274,6 +295,11 @@ def check_scene(scene_path):
         else:
             add("error", "unknown_command", file_path, line, f"unknown scene command {op!r}", op)
 
+    for file_path,line,light,target in pending_links:
+        if light not in light_objects:
+            add("error", "unresolved_light_object", file_path, line, f"unknown named light object {light!r}", light)
+        if target not in object_names:
+            add("error", "unresolved_link_object", file_path, line, f"unknown linked object {target!r}", target)
     for required, code, label in ((saw_size, "missing_size", "size"),
                                   (saw_camera, "missing_camera", "camera"),
                                   (saw_geometry, "missing_geometry", "geometry")):

@@ -41,6 +41,8 @@ struct GSpectralPair { float first[3]; uint32_t next; float second[3]; uint32_t 
 static_assert(sizeof(GSpectralStep)==16 && sizeof(GSpectralPair)==32);
 struct GQuad { float p[3]; uint32_t material; float u[3]; uint32_t pad0; float v[3]; uint32_t pad1; float uv0[2],uvU[2],uvV[2]; float n0[3],nU[3],nV[3]; };
 struct GSphere { float p[3],radius; uint32_t material,pad[3]; };
+struct GLinkRecord { uint32_t receive[2],shadow[2],light[2]; };
+static_assert(sizeof(GLinkRecord)==24);
 // Estimate how much of the scene each sampled cluster spans, before paying for a sort.
 static double clusterSpan(const std::vector<float>& vertices) {
     const size_t count=vertices.size()/18, clusters=(count+41)/42;
@@ -105,6 +107,15 @@ struct alignas(16) Params {
 };
 static_assert(sizeof(GMaterial)==96 && sizeof(GQuad)==108 && sizeof(GSphere)==32 && sizeof(Params)==160);
 static void store3(float* dest,Vec v) { dest[0]=float(v.x); dest[1]=float(v.y); dest[2]=float(v.z); }
+static std::string jsonQuote(const std::string& input) {
+    std::ostringstream out; out<<'"';
+    for(unsigned char c:input) {
+        if(c=='"' || c=='\\') out<<'\\'<<char(c);
+        else if(c<0x20) out<<"\\u00"<<std::hex<<std::setw(2)<<std::setfill('0')<<unsigned(c)<<std::dec;
+        else out<<char(c);
+    }
+    out<<'"'; return out.str();
+}
 
 struct Device {
     ComPtr<ID3D12Device5> device;
@@ -229,7 +240,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false,bool linked=false,bool lightMix=false) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -257,6 +268,8 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(checker) file+=".checker";
     if(stochasticAlbedo) file+=".stochastic";
     if(stochasticNormal) file+=".stochastic-normal";
+    if(linked) file+=".link";
+    if(lightMix) file+=".mix";
     if(spectrum && !spectrum->first.empty())
         file+=spectrum->count ? ".spectraldepths" : !spectrum->second.empty() ? ".spectralpair" : ".spectral";
     std::ifstream f(file,std::ios::binary|std::ios::ate);
@@ -473,7 +486,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
-        std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats)\n";
+        std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
@@ -505,7 +518,7 @@ int main(int argc,char** argv) {
         float tau=0;
         float budget=0,roulette=0;
         std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardFraction=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false; bool staticNoStats=false,noShadowTraversal=false;
-        int checkerMode=0; bool stochasticAlbedo=false,stochasticNormal=false;
+        int checkerMode=0; bool stochasticAlbedo=false,stochasticNormal=false,lightMix=false;
         bool compactFaces=false,indexVertices=false,compactMesh=false;
         std::string blasPolicy="trace";
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
@@ -516,7 +529,8 @@ int main(int argc,char** argv) {
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
             if(spectrum.consume(arg,i,argc,argv)) continue;
-            if(arg=="--stochastic-albedo") stochasticAlbedo=true;
+            if(arg=="--light-mix") { lightMix=true; collect=false; staticNoStats=true; }
+            else if(arg=="--stochastic-albedo") stochasticAlbedo=true;
             else if(arg=="--stochastic-normal") stochasticNormal=true;
             else if(arg=="--checker" && i+1<argc) {
                 std::string value=argv[++i];
@@ -690,6 +704,26 @@ int main(int argc,char** argv) {
         if(spp<1 || depth<1 || depth>1024 || rr<0 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
         const bool spectral=!spectrum.first.empty();
         const bool spectralPair=!spectrum.second.empty();
+        if(lightMix && (scene.medium.enabled || spectral || !scene.opacityPixels.empty() || !scene.photometryData.empty() ||
+           scene.lights.size()>4 || std::filesystem::exists(argv[2]) ||
+           uint64_t(scene.width)*uint64_t(scene.height)*(uint64_t(5*16*2)+uint64_t(scene.lights.size()+3)*sizeof(Vec))>1024ull*1024*1024 ||
+           checkerMode || alphaCutout || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
+           wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||
+           formula || probe || mode || recursive || pairedResident || !pairedTransport.empty() || !trajectory.empty() ||
+           move || side!=1 || autoCluster || morton || noShadowTraversal || emitter!="uniform" || pathMode!="off" ||
+           !budgetPath.empty() || emitterCV || guardCV || clearSegments || auditClear || deviceLights ||
+           bound || budget || roulette || eager || prefixDepth || digitShift || strataShadow || sampleLanes!=1 ||
+           stochasticAlbedo || stochasticNormal || !sequence.empty() || measures || terminalNee || rr || wave))
+            throw std::runtime_error("--light-mix needs a new output directory, at most four lights, <=1 GiB output/readback working set and ordinary inline RGB surfaces");
+        if(scene.hasLinks() && (spectral || scene.medium.enabled || !scene.opacityPixels.empty() ||
+           checkerMode || alphaCutout || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
+           wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||
+           formula || probe || mode || recursive || pairedResident || !pairedTransport.empty() || !trajectory.empty() ||
+           move || side!=1 || autoCluster || morton || noShadowTraversal || emitter!="uniform" || pathMode!="off" ||
+           !budgetPath.empty() || emitterCV || guardCV || clearSegments || auditClear || deviceLights ||
+           bound || budget || roulette || eager || prefixDepth || digitShift || strataShadow || sampleLanes!=1 ||
+           stochasticAlbedo || stochasticNormal || (!sequence.empty() && policy!="full" && policy!="fresh")))
+            throw std::runtime_error("light/shadow links require ordinary inline RGB surface tracing; sequence supports full or fresh");
         spectrum.validate(depth,terminalNee,prefixDepth);
         if(spectrum.count && !cameraFlags) cameraFlags=128; // reseed at each sample to match a separate render
         if((spectralPair || spectrum.count) && (rr || budget || bound || roulette || !budgetPath.empty()))
@@ -790,7 +824,7 @@ int main(int argc,char** argv) {
                 for(double c:m.coeff) fits<<","<<c;
                 fits<<"]";
             }
-            GMaterial g{}; store3(g.color,m.color); g.kind=uint32_t(m.kind); g.ior=float(m.kind==Kind::GGX ? m.visible : m.ior); g.alpha=float(m.alpha);
+            GMaterial g{}; store3(g.color,lightMix && m.kind==Kind::Light ? Vec{1,1,1} : m.color); g.kind=uint32_t(m.kind); g.ior=float(m.kind==Kind::GGX ? m.visible : m.ior); g.alpha=float(m.alpha);
             if(m.alpha<.25 && g.alpha==.25f) g.alpha=std::nextafter(.25f,0.f);
             g.invLoss=float(m.invLoss);
             g.reduced=m.photometryOffset==UINT32_MAX ? uint32_t(m.reduced) : m.photometryOffset+1;
@@ -804,6 +838,16 @@ int main(int argc,char** argv) {
         DxrFaces faces(scene.primitives,compactFaces);
         auto& vertices=faces.positions;
         quads.resize(faces.pairs+faces.singles);
+        std::vector<GLinkRecord> linkRecords(scene.hasLinks()?scene.primitives.size():0);
+        auto fillLink=[&](size_t target,size_t source) {
+            if(!scene.hasLinks()) return;
+            auto pack=[](uint32_t (&dst)[2],uint64_t value) { dst[0]=uint32_t(value); dst[1]=uint32_t(value>>32); };
+            auto& record=linkRecords.at(target);
+            pack(record.receive,scene.lightLinkMasks.at(source));
+            pack(record.shadow,scene.shadowLinkMasks.at(source));
+            pack(record.light,scene.lightLinkBits.at(source));
+        };
+        size_t originalPrimitive=0;
         for(const auto& p:scene.primitives) {
             if(p.shape!=Shape::Sphere) {
                 GQuad g{}; store3(g.p,p.p); store3(g.u,p.u); store3(g.v,p.v);
@@ -813,14 +857,17 @@ int main(int argc,char** argv) {
                 store3(g.n0,p.hasNormals?p.normal0:gn);
                 store3(g.nU,p.hasNormals?p.normalU:Vec{}); store3(g.nV,p.hasNormals?p.normalV:Vec{});
                 auto id=faces.append(p);
+                fillLink(id,originalPrimitive);
                 if(scene.materials[p.material].kind==Kind::Light) lights.push_back(id);
                 quads[id]=g;
             } else {
                 GSphere g{}; store3(g.p,p.p); g.radius=float(p.radius); g.material=uint32_t(p.material);
+                if(scene.hasLinks()) { g.pad[0]=uint32_t(quads.size()+spheres.size()); fillLink(g.pad[0],originalPrimitive); }
                 spheres.push_back(g);
                 boxes.push_back({float(p.p.x-p.radius),float(p.p.y-p.radius),float(p.p.z-p.radius),
                                  float(p.p.x+p.radius),float(p.p.y+p.radius),float(p.p.z+p.radius)});
             }
+            ++originalPrimitive;
         }
         const bool meshPolicy=compactMesh && faces.singles;
         if(meshPolicy || indexVertices) {
@@ -1049,6 +1096,8 @@ int main(int argc,char** argv) {
                 quads[lights[j]].pad1|=0x80000000u;
         }
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
+        ComPtr<ID3D12Resource> linkBuf;
+        if(scene.hasLinks()) linkBuf=d.upload(linkRecords);
         // Sharing this buffer keeps the root constants at 40 DWORDs.
         // The first four floats are constant environment RGB and the map flag.
         if(scene.photometryData.size()>UINT32_MAX-4u)
@@ -1178,7 +1227,7 @@ int main(int argc,char** argv) {
             {
             D3D12_RAYTRACING_GEOMETRY_DESC g{}; g.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
             // Inline alpha tests need candidates even when the SDK has no OMM support.
-            g.Flags=(alphaCutout || ommAlpha) ? D3D12_RAYTRACING_GEOMETRY_FLAG_NONE : D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
+            g.Flags=(alphaCutout || ommAlpha || scene.hasLinks()) ? D3D12_RAYTRACING_GEOMETRY_FLAG_NONE : D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
             g.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
             g.Triangles.VertexCount=UINT(vertices.size()/3);
             if(indexVertices) {
@@ -1419,7 +1468,7 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
-        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         size_t wavefrontTraceShaderBytes=0;
@@ -1501,7 +1550,7 @@ int main(int argc,char** argv) {
         const bool capture=mode==18;
         if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
             throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
-        const uint64_t extraAovBytes=spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
+        const uint64_t extraAovBytes=lightMix ? bytes*4 : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
         const uint64_t imageBytes=bytes*(frames+2*unsigned(capture))+extraAovBytes;
         bytes*=frames+capacity+2*unsigned(capture);
         auto output=d.buffer(bytes+extraAovBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -1577,6 +1626,7 @@ int main(int argc,char** argv) {
         params.dimensions[2]=spp; params.dimensions[3]=depth;
         params.lens[0]=float(std::tan(scene.fov*pi/360)); params.lens[1]=float(scene.width)/scene.height; params.lens[2]=float(bound);
         params.control[0]=seed; params.control[1]=rr; params.control[2]=cameraFlags|(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
+        if(lightMix) { params.control[2]|=8u; for(unsigned j=0;j<4;++j) { params.intensity[j]=1; params.group[j]=j; } }
         if(raygen) d.list->SetPipelineState1(state.Get());
         else d.list->SetPipelineState(pipeline.Get());
         if(budget>0) { params.control[2]|=64; params.lens[2]=budget; }
@@ -1593,6 +1643,7 @@ int main(int argc,char** argv) {
             if(med.enabled) d.list->SetComputeRootShaderResourceView(8,gridBuf->GetGPUVirtualAddress());
             d.list->SetComputeRootShaderResourceView(12,photometryBuf->GetGPUVirtualAddress());
             if(spectral) d.list->SetComputeRootShaderResourceView(8,spectralBuf->GetGPUVirtualAddress());
+            if(scene.hasLinks()) d.list->SetComputeRootShaderResourceView(8,linkBuf->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(5,output->GetGPUVirtualAddress());
             d.list->SetComputeRootUnorderedAccessView(6,counter->GetGPUVirtualAddress());
             if(wavefrontPrimary) d.list->SetComputeRootUnorderedAccessView(9,wavefrontRays->GetGPUVirtualAddress());
@@ -1606,7 +1657,7 @@ int main(int argc,char** argv) {
         if(temporal) levels.open(sequence);
         std::ostringstream ranks,priors;
         unsigned rank=policy=="full" ? 4 : capacity ? 1 : 0, prior=0;
-        for(unsigned j=0;j<4;++j) params.group[j]=policy=="full" ? j : 0;
+        for(unsigned j=0;j<4;++j) params.group[j]=(lightMix || policy=="full") ? j : 0;
         std::vector<Params> commands;
         if(emitterCV) params.group[2]=cvStart | (pixelBudget.empty()?0u:0x80000000u);
         if(segmentStart) { params.group[3]=segmentStart; params.group[1]=auditClear; }
@@ -1951,7 +2002,53 @@ int main(int argc,char** argv) {
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
-        for(unsigned frame=0;frame<frames;++frame) {
+        if(lightMix) {
+            constexpr double maxFloat=std::numeric_limits<float>::max();
+            auto valid=[&](Vec v) {
+                return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
+                       std::abs(v.x)<=maxFloat && std::abs(v.y)<=maxFloat && std::abs(v.z)<=maxFloat;
+            };
+            const size_t n=pixels.size();
+            std::vector<Vec> remainder(n),beauty(n);
+            std::vector<std::vector<Vec>> layers(scene.lights.size(),std::vector<Vec>(n));
+            for(size_t i=0;i<n;++i) {
+                remainder[i]={data[4*i],data[4*i+1],data[4*i+2]};
+                beauty[i]=remainder[i];
+                if(!valid(remainder[i])) throw std::runtime_error("non-finite Light Mix remainder");
+                for(size_t l=0;l<layers.size();++l) {
+                    const float* src=data+4*((l+1)*n+i);
+                    Vec value{src[0],src[1],src[2]};
+                    if(!valid(value)) throw std::runtime_error("non-finite Light Mix layer");
+                    layers[l][i]=value;
+                    const auto& light=scene.primitives.at(size_t(scene.lights[l]));
+                    beauty[i]=beauty[i]+value*scene.materials.at(size_t(light.material)).color;
+                }
+                if(!valid(beauty[i])) throw std::runtime_error("Light Mix beauty exceeds finite float32");
+            }
+            const std::filesystem::path dir=argv[2];
+            if(!std::filesystem::create_directories(dir)) throw std::runtime_error("Light Mix output directory already exists");
+            writePfm((dir/"beauty.pfm").string(),scene.width,scene.height,beauty);
+            writePfm((dir/"remainder.pfm").string(),scene.width,scene.height,remainder);
+            std::ofstream manifest(dir/"manifest.json");
+            if(!manifest) throw std::runtime_error("cannot write Light Mix manifest");
+            manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v1\",\n  \"width\": "<<scene.width
+                    <<", \"height\": "<<scene.height<<", \"spp\": "<<spp<<", \"seed\": "<<seed
+                    <<", \"max_depth\": "<<depth<<",\n  \"remainder\": \"remainder.pfm\",\n  \"lights\": [\n";
+            for(size_t l=0;l<layers.size();++l) {
+                std::ostringstream filename;
+                filename<<"light_"<<std::setw(4)<<std::setfill('0')<<l<<".pfm";
+                writePfm((dir/filename.str()).string(),scene.width,scene.height,layers[l]);
+                const int primitive=scene.lights[l];
+                const auto& light=scene.primitives.at(size_t(primitive));
+                const Vec original=scene.materials.at(size_t(light.material)).color;
+                const std::string name=size_t(primitive)<scene.primitiveObjects.size()?scene.primitiveObjects[primitive]:"";
+                manifest<<"    {\"index\": "<<l<<", \"primitive\": "<<primitive<<", \"object\": "<<jsonQuote(name)<<", \"file\": \""<<filename.str()
+                        <<"\", \"rgb\": ["<<original.x<<", "<<original.y<<", "<<original.z<<"]}"
+                        <<(l+1<layers.size()?",":"")<<'\n';
+            }
+            manifest<<"  ]\n}\n";
+            if(!manifest) throw std::runtime_error("failed writing Light Mix manifest");
+        } else for(unsigned frame=0;frame<frames;++frame) {
             auto values=data+frame*pixels.size()*4;
             for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
             writePfm(temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]),
@@ -1977,10 +2074,12 @@ int main(int argc,char** argv) {
             }
         }
         readback->Unmap(0,nullptr);
-        std::ofstream stats(std::string(argv[2])+".json");
+        std::ofstream stats(lightMix ? (std::filesystem::path(argv[2])/"render.json").string() : std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(wavefrontIndirect?"DXR wavefront depth-3 indirect terminal emission":wavefrontTransportTwoBounce?"DXR wavefront depth-3 terminal emission":wavefrontTransport?"DXR wavefront two-bounce emission transport":wavefrontBounce?"DXR wavefront two-bounce mirror probe":wavefrontCompact?"DXR wavefront compact primary AOV":wavefrontPrimary?"DXR wavefront primary AOV":ommAlpha?"DXR 1.2 OMM alpha cutout":ommDemo?"DXR 1.2 OMM demo":alphaCutout?"DXR alpha-cutout baseline":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
+             <<", \"light_shadow_linking\": "<<(scene.hasLinks()?"true":"false")
+             <<", \"light_mix\": "<<(lightMix?"true":"false")
              <<", \"stochastic_albedo\": "<<(stochasticAlbedo?"true":"false")
              <<", \"stochastic_normal\": "<<(stochasticNormal?"true":"false")
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth<<scene.spectral.jsonFields()<<spectrum.jsonFields()

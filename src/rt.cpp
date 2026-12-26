@@ -504,6 +504,7 @@ void Scene::load(const std::string& path) {
     std::vector<std::unique_ptr<SceneSource>> sources;
     sources.push_back(std::make_unique<SceneSource>(fs::path(path)));
     materialNames.clear(); spectral={};
+    primitiveObjects.clear(); lightLinkMasks.clear(); shadowLinkMasks.clear(); lightLinkBits.clear();
     photometryData.clear();
     materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     envColor=Vec{}; envPixels.clear(); envWidth=envHeight=0; envScale=1;
@@ -511,7 +512,9 @@ void Scene::load(const std::string& path) {
     normalPixels.clear(); normalWidth=normalHeight=0;
     opacityPixels.clear(); opacityWidth=opacityHeight=0; opacityThreshold=.35;
     std::unordered_map<std::string,int> names;
-    std::string line; bool camera=false, size=false;
+    struct LinkRule { std::string light,object; bool include,shadow; };
+    std::vector<LinkRule> linkRules;
+    std::string currentObject,line; bool camera=false, size=false;
     while(!sources.empty()) {
         auto& source=*sources.back();
         if(!std::getline(source.input,line)) {
@@ -524,7 +527,16 @@ void Scene::load(const std::string& path) {
         auto comment=line.find('#'); if(comment!=std::string::npos) line.resize(comment);
         std::istringstream in(line); std::string op; if(!(in>>op)) continue;
         try {
-            if(op=="include") {
+            if(op=="object") {
+                primitiveObjects.resize(primitives.size());
+                if(!(in>>currentObject) || currentObject.empty()) throw std::runtime_error("object requires a name");
+            } else if(op=="light-link" || op=="shadow-link") {
+                LinkRule rule; std::string mode;
+                if(!(in>>rule.light>>mode>>rule.object) || (mode!="include" && mode!="exclude"))
+                    throw std::runtime_error("link requires LIGHT include|exclude OBJECT");
+                rule.include=mode=="include"; rule.shadow=op=="shadow-link";
+                linkRules.push_back(std::move(rule));
+            } else if(op=="include") {
                 std::string includeFile,extra;
                 if(!(in>>includeFile) || (in>>extra)) throw std::runtime_error("include requires one file path");
                 if(sources.size()>=64) throw std::runtime_error("scene include depth exceeds 64 files");
@@ -741,6 +753,9 @@ void Scene::load(const std::string& path) {
                 envColor=Vec{};
             } else throw std::runtime_error("unknown command");
             std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
+            // Legacy unnamed scenes need no per-primitive strings. If an
+            // object name appears later, backfill earlier primitives first.
+            if(!currentObject.empty() || !primitiveObjects.empty()) primitiveObjects.resize(primitives.size(),currentObject);
         } catch(const std::exception& e) {
             throw std::runtime_error(currentPath+":"+std::to_string(lineNo)+": "+e.what());
         }
@@ -748,12 +763,49 @@ void Scene::load(const std::string& path) {
     materialNames.resize(materials.size());
     for(const auto& entry:names) materialNames.at(entry.second)=entry.first;
     if(!camera || !size || primitives.empty()) throw std::runtime_error("scene needs camera, size and geometry");
+    if(!linkRules.empty()) {
+        if(medium.enabled) throw std::runtime_error("light/shadow linking currently requires surface-only scenes");
+        std::unordered_map<std::string,unsigned> lightGroups;
+        lightLinkBits.resize(primitives.size());
+        unsigned groupCount=0;
+        for(int id:lights) {
+            const std::string& name=primitiveObjects.at(size_t(id));
+            unsigned group;
+            auto found=name.empty()?lightGroups.end():lightGroups.find(name);
+            if(found==lightGroups.end()) {
+                if(groupCount==64) throw std::runtime_error("linking supports at most 64 light groups");
+                group=groupCount++;
+                if(!name.empty()) lightGroups.emplace(name,group);
+            } else group=found->second;
+            lightLinkBits[size_t(id)]=uint64_t(1)<<group;
+        }
+        lightLinkMasks.assign(primitives.size(),~uint64_t(0));
+        shadowLinkMasks.assign(primitives.size(),~uint64_t(0));
+        for(const auto& rule:linkRules) {
+            auto light=lightGroups.find(rule.light);
+            if(light==lightGroups.end()) throw std::runtime_error("unknown named light object: "+rule.light);
+            if(std::find(primitiveObjects.begin(),primitiveObjects.end(),rule.object)==primitiveObjects.end())
+                throw std::runtime_error("unknown linked object: "+rule.object);
+            if(rule.include) {
+                auto& masks=rule.shadow?shadowLinkMasks:lightLinkMasks;
+                for(auto& mask:masks) mask&=~(uint64_t(1)<<light->second);
+            }
+        }
+        for(bool include:{true,false}) for(const auto& rule:linkRules) if(rule.include==include) {
+            uint64_t bit=uint64_t(1)<<lightGroups.at(rule.light);
+            auto& masks=rule.shadow?shadowLinkMasks:lightLinkMasks;
+            for(size_t i=0;i<primitives.size();++i) if(primitiveObjects[i]==rule.object) {
+                if(include) masks[i]|=bit; else masks[i]&=~bit;
+            }
+        }
+    }
     for(int id:lights) {
         const auto& p=primitives[id];
         if(materials[p.material].photometryOffset!=UINT32_MAX && p.shape!=Shape::Quad)
             throw std::runtime_error("photometric light profiles require quad emitters");
     }
 }
+
 
 Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
     const auto& p=primitives.at(size_t(primitive));
@@ -1550,6 +1602,12 @@ static double smoothNormalVariance(const Primitive& p,Vec point,double radius) {
 }
 template<bool environmentEnabled>
 static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
+    if(s.hasLinks() && (!opt.nee || s.medium.enabled || opt.history || s.spectral.maxDepth))
+        throw std::invalid_argument("light/shadow links require NEE and ordinary surface paths");
+#ifdef RT_WITH_EMBREE
+    if(s.hasLinks() && (opt.pending || opt.firstHit))
+        throw std::invalid_argument("light/shadow links do not support deferred or packet tracing");
+#endif
     if((opt.depthSnapshots || opt.depthEnergy) && (s.medium.enabled || opt.terminalNee || opt.prefixDepth))
         throw std::invalid_argument("depth snapshots require surface transport without terminal NEE or prefix sampling");
     if(opt.depthEnergy && !s.spectral.maxDepth)
@@ -1614,10 +1672,11 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                   : camera2d::pathSobol(opt.sampleId,dim,opt.scramble);
         return (bits+.5)/8388608.;
     };
-    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr) {
+    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr,int receiver=-1) {
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
         int id=s.sampleLight(p,opt.lightSampling,sample(depth,0),selectionPdf,lightScratch,stats,n);
+        if(s.hasLinks() && !phase && !s.linkedLight(id,receiver)) return;
         const auto& light=s.primitives[id];
         double areaR1,areaR2;
         if(opt.pathSobol) { areaR1=sample(depth,1); areaR2=sample(depth,2); }
@@ -1651,7 +1710,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) :
                 rough ? proposalPdf(rough->alpha,rough->visible,n,forward,wi) : cs/pi;
             // No BSDF competitor when the next vertex could only emit.
-            if(opt.terminalNee && !phase && !rough && depth+1==opt.maxDepth) pb=0;
+            if(s.hasLinks() || (opt.terminalNee && !phase && !rough && depth+1==opt.maxDepth)) pb=0;
             if(s.fold) combined=1/(pl+pb*(pb/pl));
             else w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
@@ -1691,6 +1750,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(stats.stream) stats.stream->shadow.push_back(shadow);
 #endif
             Hit sh; ++stats.shadow;
+            if(s.hasLinks()) return !s.linkedOccluded(shadow,id,stats,opt.brute);
 #ifdef RT_WITH_EMBREE
             return !s.occludedToEmitter(shadow,sh,stats,opt.brute,opt.hitAttributes);
 #else
@@ -1815,6 +1875,10 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
         if(m.kind==Kind::Light) {
+            // Shadow links change NEE visibility. Use the NEE-only estimator
+            // for non-delta emitter hits so the two techniques do not use
+            // inconsistent visibility in MIS; camera and delta hits remain.
+            if(s.hasLinks() && !previousDelta) break;
             if(dot(h.n,-ray.d)>0) {
                 Vec emittedRadiance=s.emissionRadiance(h.primitive,-ray.d);
                 if(emission && depth==1) *emission=emittedRadiance;
@@ -1846,7 +1910,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         const bool rough=m.kind==Kind::GGX;
         if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;
-        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr);
+        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr,h.primitive);
         if constexpr(environmentEnabled) {
           previousEnvironmentNee=false;
           if(cosine && opt.nee) {

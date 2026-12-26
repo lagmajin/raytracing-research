@@ -12,6 +12,22 @@ StructuredBuffer<Sphere> spheres : register(t3);
 StructuredBuffer<uint> lights : register(t4);
 // Four header floats (environment RGB, texture flag), then photometry samples.
 StructuredBuffer<float> photometryProfile : register(t9);
+#ifdef RT_LIGHT_LINK
+// Packed in DXR face/sphere order; each mask is split into low/high 32 bits.
+struct LinkRecord { uint2 receiveMask; uint2 shadowMask; uint2 lightBit; };
+// t5 is shared with medium/spectral buffers; those modes are incompatible.
+StructuredBuffer<LinkRecord> linkRecords : register(t5);
+bool linkOverlaps(uint2 a,uint2 b) { return any((a & b)!=0); }
+uint linkRecordIndex(uint primitive) {
+    return (primitive&0x80000000u)!=0 ? spheres[primitive&0x7fffffffu].pad.x : primitive;
+}
+bool receivesLight(uint lightQuad,uint primitive) {
+    return linkOverlaps(linkRecords[lightQuad].lightBit,linkRecords[linkRecordIndex(primitive)].receiveMask);
+}
+bool castsLinkedShadow(uint recordIndex,uint2 lightBit) {
+    return linkOverlaps(linkRecords[recordIndex].shadowMask,lightBit);
+}
+#endif
 #ifdef RT_WAVEFRONT_PRIMARY
 struct WavefrontRay { float4 originMin; float4 directionMax; };
 RWStructuredBuffer<WavefrontRay> wavefrontRays : register(u2);
@@ -170,12 +186,12 @@ uint faceSlot(uint instanceId, uint primitive) {
     uint firstSingle=2*(instanceId-2);
     return primitive+(primitive-min(primitive,firstSingle));
 }
-Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
+Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 lightBit) {
     RayDesc ray;
     ray.Origin=o; ray.Direction=d; ray.TMin=lo; ray.TMax=hi;
 #ifdef RT_OMM
     RayQuery<RAY_FLAG_NONE, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> q;
-#elif defined(RT_ALPHA_CUTOUT)
+#elif defined(RT_ALPHA_CUTOUT) || defined(RT_LIGHT_LINK)
     RayQuery<RAY_FLAG_NONE> q;
 #elif defined(RT_CLUSTERED)
     // Preview DXC does not yet declare the HLSL constant from the specification.
@@ -185,6 +201,12 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
 #endif
     q.TraceRayInline(world, shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE, 0xff, ray);
     while(q.Proceed()) {
+#ifdef RT_LIGHT_LINK
+        if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
+            uint primitive=faceSlot(q.CandidateInstanceID(),q.CandidatePrimitiveIndex()), qi=primitive/2;
+            if(!shadow || castsLinkedShadow(qi,lightBit)) q.CommitNonOpaqueTriangleHit();
+        }
+#endif
 #ifdef RT_ALPHA_CUTOUT
         if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
             uint primitive=faceSlot(q.CandidateInstanceID(),q.CandidatePrimitiveIndex()), qi=primitive/2;
@@ -203,6 +225,9 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
 #endif
         if(q.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
             uint i=q.CandidatePrimitiveIndex();
+#ifdef RT_LIGHT_LINK
+            if(shadow && !castsLinkedShadow(spheres[i].pad.x,lightBit)) continue;
+#endif
             float limit=q.CommittedStatus()==COMMITTED_NOTHING ? hi : q.CommittedRayT();
             float t=sphereHit(q.CandidateObjectRayOrigin(),q.CandidateObjectRayDirection(),spheres[i],lo,limit);
             if(t>=0) {
@@ -255,6 +280,9 @@ Hit intersect(float3 o, float3 d, float lo, float hi, bool shadow) {
 #endif
     }
     return h;
+}
+Hit intersect(float3 o,float3 d,float lo,float hi,bool shadow) {
+    return intersectLinked(o,d,lo,hi,shadow,uint2(0,0));
 }
 #ifdef RT_DAG
 #include "auto_transport.hlsli"
@@ -565,8 +593,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
 #ifdef RT_CHECKER
         if(m.kind==0) {
+#ifdef RT_LIGHT_MIX
+            // The intensity vector carries light coefficients in this variant;
+            // do not interpret it as the checker/albedo mode selector.
+            float lod=albedoLod(h,m,coneRadius);
+            float2 texcoord=h.uv*m.uvScale+m.uvOffset;
+#else
             float lod=intensity.y>0 ? checkerLod(p,h.n,d,coneRadius) : intensity.y<0 ? albedoLod(h,m,coneRadius) : 0;
             float2 texcoord=intensity.y<0 ? h.uv*m.uvScale+m.uvOffset : checkerUv(p,h.n);
+#endif
 #ifdef RT_STOCHASTIC_ALBEDO
             m.color*=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,rng);
 #else
@@ -579,13 +614,20 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(temporal.y==1 && depth==1 && m.kind!=0) return 0;
 #endif
         if(m.kind==3) {
+#ifdef RT_LIGHT_LINK
+            // At non-delta surfaces NEE is the sole direct-light estimator.
+            // Delta continuations and camera-visible emitters remain visible.
+            if(depth>1 && !delta) break;
+#endif
             if(dot(h.n,-d)>0) {
                 float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
                 if(control.z & 8u) {
-                    [unroll] for(uint l=0;l<4;l++) if(lights[l]==h.quadIndex) {
-                        float3 c=beta*w;
-                        bins[groups[l]]+=c;
-                        result+=c*intensity[l];
+                    [unroll] for(uint l=0;l<4;l++) if(l<control.w) {
+                        if(lights[l]==h.quadIndex) {
+                            float3 c=beta*w;
+                            bins[groups[l]]+=c;
+                            result+=c*intensity[l];
+                        }
                     }
                 } else {
 #ifdef RT_SPECTRAL_PAIR
@@ -606,7 +648,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(m.kind==5) {
             float3 color=m.color;
 #ifdef RT_CHECKER
+#ifdef RT_LIGHT_MIX
+            if(true) {
+#else
             if(intensity.y<0) {
+#endif
 #ifdef RT_STOCHASTIC_ALBEDO
                 color*=sampleStochasticAlbedo(h.uv*m.uvScale+m.uvOffset,m.textureLayer,albedoLod(h,m,coneRadius),rng);
 #else
@@ -736,7 +782,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
 #endif
             float d2=dot(v,v);
-            if(d2>0) {
+#ifdef RT_LIGHT_LINK
+            bool linkedReceiver=receivesLight(qi,h.primitive);
+#else
+            bool linkedReceiver=true;
+#endif
+            if(linkedReceiver && d2>0) {
                 float3 wi=v*rsqrt(d2);
                 float cs=max(0.0,dot(n,wi));
 #ifdef RT_DAG
@@ -748,6 +799,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float projected=length(emitterAreaVector(q))*cl;
 #endif
                 float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,wi);
+#ifdef RT_LIGHT_LINK
+                // NEE-only direct lighting avoids mismatched visibility PDFs
+                // when selected blockers are invisible only to shadow rays.
+                pdf=0;
+#endif
                 float3 tint=rough ? m.color*ggxWeight(m,n,d,wi) : m.color;
                 bool contributes=cs>0 && projected>0;
                 bool skip=false;
@@ -793,7 +849,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             [branch] if(control.z & 33554432u) certified=clearSegment(so,lp,dist);
                             [branch] if(!certified || groups.y!=0) {
                                 ++counts.x;
+#ifdef RT_LIGHT_LINK
+                                visible=!intersectLinked(so,sd/dist,1e-6,dist-2e-5,true,linkRecords[qi].lightBit).found;
+#else
                                 visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
+#endif
                                 if(certified && !visible) InterlockedOr(counters[5],1u);
                             }
 #endif
@@ -1038,7 +1098,9 @@ void main(uint3 id : SV_DispatchThreadID) {
                 jitter=(float2(s%side,s/side)+u)/side;
             else jitter=u;
         }
+#ifndef RT_LIGHT_MIX
         else if((control.z & 8u) && (s & 1u)) jitter=1-jitter;
+#endif
         else { jitter.x=random(rng); jitter.y=random(rng); }
 #if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9 || RT_PROBE == 10
         jitter=.5;
@@ -1173,6 +1235,17 @@ void main(uint3 id : SV_DispatchThreadID) {
         sum+=Le*(asfloat(lights[cvIndex+3])*pixelSpp-float(covered));
     }
     uint stride=dimensions.x*dimensions.y;
+#ifdef RT_LIGHT_MIX
+    // Dedicated output: residual plus one unit-white contribution per light.
+    // Keep the emission-independent remainder, including environment/unlit.
+    float3 separated=0;
+    [unroll] for(uint light=0;light<4;++light) {
+        separated+=bins[light];
+        outputImage[(light+1)*stride+pixel]=float4(bins[light]/float(pixelSpp),1);
+    }
+    outputImage[pixel]=float4((sum-separated)/float(pixelSpp),1);
+    return;
+#endif
 #ifdef RT_SPECTRAL_PAIR
     outputImage[stride+pixel]=float4(bins[0]/float(pixelSpp),1);
 #elif defined(RT_SPECTRAL_DEPTHS)

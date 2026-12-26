@@ -280,6 +280,16 @@ struct Scene {
     void prepareSpectral(const std::string& path,int maxDepth,const std::string& secondPath={});
     Medium medium;
     std::vector<Primitive> primitives;
+    std::vector<std::string> primitiveObjects;
+    std::vector<uint64_t> lightLinkMasks,shadowLinkMasks,lightLinkBits;
+    bool hasLinks() const { return !lightLinkBits.empty(); }
+    bool linkedLight(int light,int receiver) const {
+        return !hasLinks() || (lightLinkBits.at(size_t(light)) & lightLinkMasks.at(size_t(receiver)))!=0;
+    }
+    bool linkedShadow(int light,int caster) const {
+        return !hasLinks() || (lightLinkBits.at(size_t(light)) & shadowLinkMasks.at(size_t(caster)))!=0;
+    }
+    bool linkedOccluded(const Ray&,int light,Stats&,bool brute=false) const;
     std::vector<int> lights, order;
     std::vector<float> photometryData;
     std::vector<double> lightPowers;
@@ -345,7 +355,7 @@ struct Scene {
     Box decode(const QuantizedNode& node) const;
     int buildNode(int begin,int end,int depth=0);
 private:
-    template<bool defer> bool intersectGeometry(const Ray&,Hit&,Stats&,bool brute,bool any) const;
+    template<bool defer,bool linked=false> bool intersectGeometry(const Ray&,Hit&,Stats&,bool brute,bool any,int light=-1) const;
 public:
     // Full preserves the public hit record. Path computes only attributes
     // consumed by trace(). A Path any-hit query promises only the boolean.

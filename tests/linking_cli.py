@@ -1,0 +1,291 @@
+"""CPU/DXR direct-light and shadow-link integration tests.
+
+The one-pixel fixture keeps camera visibility separate from shadow visibility:
+the receiver is at the origin, the lamp is off-axis, and one or two blockers
+lie on the receiver-to-lamp segment while missing the primary camera ray.
+"""
+import argparse
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+HEADER='''size 1 1
+camera 0 0 4 0 0 0 0 1 0 .1
+material matte diffuse .8 .8 .8
+material lamp light 10 10 10
+material dark diffuse .5 .5 .5
+'''
+RECEIVER='quad matte -2 -2 0 4 0 0 0 4 0\n'
+LAMP='quad lamp 1.8 .2 2 .4 0 0 0 -.4 0\n'
+OCCLUDER='quad dark .6 -.4 1 .8 0 0 0 .8 0\n'
+SECOND='quad dark .9 -.4 1.25 .8 0 0 0 .8 0\n'
+# Same material as receiver: links must use object identity, not material ID.
+OTHER='sphere matte 20 0 0 .2\n'
+
+
+def make_scene(*,names=True,blockers=0,rule=''):
+    text=HEADER
+    text+=('object receiver\n' if names else '')+RECEIVER
+    text+=('object key\n' if names else '')+LAMP
+    text+=('object other\n' if names else '')+OTHER
+    if blockers:
+        text+=('object blocker\n' if names else '')+OCCLUDER
+    if blockers>1:
+        text+=('object blocker2\n' if names else '')+SECOND
+    return text+rule
+
+
+def read_pixel(path):
+    header=path.read_bytes().split(b'\n',3)
+    if len(header)!=4 or header[0]!=b'PF' or header[1]!=b'1 1':
+        raise AssertionError('expected 1x1 RGB PFM')
+    endian='<' if float(header[2])<0 else '>'
+    return struct.unpack(endian+'3f',header[3])
+
+
+def render(exe,folder,name,scene,dxr,*,expect_ok=True,spp=8192,extra=()):
+    source=folder/(name+'.rt'); output=folder/(name+'.pfm')
+    source.write_text(scene,encoding='utf-8')
+    flags=['--camera-iid']
+    if dxr: flags+=['--no-stats']
+    cmd=[str(exe),str(source),str(output),str(spp),'3421','2',*flags,*extra]
+    p=subprocess.run(cmd,capture_output=True,text=True)
+    if expect_ok:
+        if p.returncode:
+            raise AssertionError(f'{name}: {p.stderr}')
+        return read_pixel(output),output.read_bytes()
+    if p.returncode==0:
+        raise AssertionError(f'{name}: invalid scene accepted')
+    return p.stderr
+
+
+def near(a,b,rtol=.035,atol=.00015):
+    return all(abs(x-y)<=atol+rtol*abs(y) for x,y in zip(a,b))
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('renderer',type=Path)
+    parser.add_argument('--dxr',action='store_true')
+    parser.add_argument('--light-mix',type=Path,help='optional CPU Light Mix renderer')
+    parser.add_argument('--compose',type=Path,help='Light Mix compositor script')
+    args=parser.parse_args()
+    exe=args.renderer.resolve()
+    with tempfile.TemporaryDirectory() as tmp:
+        d=Path(tmp)
+        legacy,legacy_bytes=render(exe,d,'legacy',make_scene(names=False),args.dxr)
+        named,named_bytes=render(exe,d,'named',make_scene(),args.dxr)
+        assert legacy_bytes==named_bytes,('unlinked naming changed legacy result',legacy,named)
+        assert min(named)>.005,('light fixture is unexpectedly dark',named)
+
+        include,_=render(exe,d,'included',make_scene(rule='light-link key include receiver\n'),args.dxr)
+        irrelevant,_=render(exe,d,'exclude-other',make_scene(rule='light-link key exclude other\n'),args.dxr)
+        excluded,_=render(exe,d,'excluded',make_scene(rule='light-link key exclude receiver\n'),args.dxr)
+        allow_other,_=render(exe,d,'only-other',make_scene(rule='light-link key include other\n'),args.dxr)
+        include_both,_=render(exe,d,'include-both',make_scene(rule='light-link key include receiver\nlight-link key include other\n'),args.dxr)
+        conflicting,_=render(exe,d,'include-then-exclude',make_scene(rule='light-link key include receiver\nlight-link key exclude receiver\n'),args.dxr)
+        assert near(include,named) and near(irrelevant,named),(named,include,irrelevant)
+        # An unnamed primitive before the first object must be backfilled
+        # without stealing the receiver's subsequent group name.
+        late=HEADER+'sphere matte 30 0 0 1\n'+make_scene()[len(HEADER):]+'light-link key include receiver\n'
+        late_image,_=render(exe,d,'late-object',late,args.dxr)
+        assert near(late_image,include),(late_image,include)
+        assert near(include_both,named),include_both
+        assert max(abs(x) for x in excluded)<1e-7,excluded
+        assert max(abs(x) for x in allow_other)<1e-7,allow_other
+        assert max(abs(x) for x in conflicting)<1e-7,conflicting
+
+        blocked,_=render(exe,d,'blocked',make_scene(blockers=1),args.dxr)
+        no_shadow,_=render(exe,d,'shadow-excluded',make_scene(blockers=1,rule='shadow-link key exclude blocker\n'),args.dxr)
+        keep_shadow,_=render(exe,d,'shadow-irrelevant',make_scene(blockers=1,rule='shadow-link key exclude other\n'),args.dxr)
+        whitelist,_=render(exe,d,'shadow-include',make_scene(blockers=1,rule='shadow-link key include blocker\n'),args.dxr)
+        assert max(abs(x) for x in blocked)<1e-7,blocked
+        assert near(no_shadow,named),('excluded occluder still blocks light',named,no_shadow)
+        assert max(abs(x) for x in keep_shadow)<1e-7,keep_shadow
+        assert max(abs(x) for x in whitelist)<1e-7,whitelist
+
+        seen=make_scene(blockers=1).replace('camera 0 0 4 0 0 0 0 1 0 .1','camera 1 0 4 1 0 0 0 1 0 .1')
+        seen_baseline,_=render(exe,d,'visible-blocker',seen,args.dxr)
+        seen_linked,_=render(exe,d,'visible-blocker-no-shadow',seen+'shadow-link key exclude blocker\n',args.dxr)
+        assert min(seen_baseline)>.005 and near(seen_linked,seen_baseline),(seen_baseline,seen_linked)
+
+        # Linking a light away from a receiver must not hide it from the camera.
+        visible_light=make_scene().replace('camera 0 0 4 0 0 0 0 1 0 .1','camera 2 0 4 2 0 2 0 1 0 .1')
+        visible_light=visible_light.replace(LAMP,'quad lamp 1.8 -.2 2 .4 0 0 0 .4 0\n')
+        lamp_view,_=render(exe,d,'lamp-view',visible_light+'light-link key exclude receiver\n',args.dxr,spp=32)
+        assert min(lamp_view)>9.9,lamp_view
+
+        # The initial feature is direct-light linking; ideal mirror paths
+        # remain visible even if the mirror object is excluded from NEE.
+        mirror='''size 1 1
+camera 0 0 4 0 0 0 0 1 0 .01
+material mirror mirror .9 .9 .9
+material lamp light 10 10 10
+object receiver
+quad mirror -.9238795325 -1 .3826834324 1.847759065 0 -.7653668648 0 2 0
+object key
+quad lamp 1.8 .2 2 .4 0 0 0 -.4 0
+'''
+        mirror_base,_=render(exe,d,'mirror-base',mirror,args.dxr,spp=128)
+        mirror_linked,_=render(exe,d,'mirror-linked',mirror+'light-link key exclude receiver\n',args.dxr,spp=128)
+        assert min(mirror_base)>5 and near(mirror_linked,mirror_base),('mirror path lost',mirror_base,mirror_linked)
+
+        two,_=render(exe,d,'two-blockers',make_scene(blockers=2,rule='shadow-link key exclude blocker\n'),args.dxr)
+        both,_=render(exe,d,'no-blockers',make_scene(blockers=2,rule='shadow-link key exclude blocker\nshadow-link key exclude blocker2\n'),args.dxr)
+        assert max(abs(x) for x in two)<1e-7,('excluding one object disabled other shadows',two)
+        assert near(both,named),('both excluded objects should be transparent to shadow rays',both,named)
+
+        # Two lights and a blocker of only the red one: links are per light,
+        # not a global material/geometry visibility switch.
+        two_lights='''size 1 1
+camera 0 0 4 0 0 0 0 1 0 .1
+material matte diffuse .8 .8 .8
+material red light 10 0 0
+material green light 0 10 0
+material dark diffuse .5 .5 .5
+object receiver
+quad matte -2 -2 0 4 0 0 0 4 0
+object red_key
+quad red 1.8 .2 2 .4 0 0 0 -.4 0
+object green_key
+quad green -2.2 .2 2 .4 0 0 0 -.4 0
+object blocker
+quad dark .6 -.4 1 .8 0 0 0 .8 0
+'''
+        green_only,_=render(exe,d,'per-light-green',two_lights+'shadow-link green_key exclude blocker\n',args.dxr)
+        both_colors,_=render(exe,d,'per-light-both',two_lights+'shadow-link red_key exclude blocker\n',args.dxr)
+        red_only,_=render(exe,d,'per-light-red',two_lights+'shadow-link red_key exclude blocker\nlight-link green_key exclude receiver\n',args.dxr)
+        assert abs(green_only[0])<1e-7 and green_only[1]>.005,green_only
+        assert both_colors[0]>.005 and both_colors[1]>.005,both_colors
+        assert red_only[0]>.005 and abs(red_only[1])<1e-7,red_only
+
+        # Put the only luminous source in bit 32 of the 64-bit light table.
+        # The other 32 are named but dark, exercising the upper uint32 half in
+        # the GPU link record and identical object grouping on the CPU.
+        many=HEADER+'material zero light 0 0 0\nobject receiver\n'+RECEIVER
+        for i in range(32):
+            many+=f'object dark{i}\nquad zero {20+i} .2 2 .4 0 0 0 -.4 0\n'
+        many+='object key\n'+LAMP+'light-link key include receiver\n'
+        high_enabled,_=render(exe,d,'high-bit-enabled',many,args.dxr)
+        high_disabled,_=render(exe,d,'high-bit-disabled',many+'light-link key exclude receiver\n',args.dxr)
+        assert min(high_enabled)>.002 and max(abs(x) for x in high_disabled)<1e-7,(high_enabled,high_disabled)
+
+        render(exe,d,'bad-light',make_scene(rule='light-link missing exclude receiver\n'),args.dxr,expect_ok=False,spp=1)
+        render(exe,d,'bad-object',make_scene(rule='shadow-link key exclude missing\n'),args.dxr,expect_ok=False,spp=1)
+        render(exe,d,'bad-mode',make_scene(rule='light-link key maybe receiver\n'),args.dxr,expect_ok=False,spp=1)
+
+        if args.light_mix:
+            if not args.compose:
+                raise AssertionError('--light-mix requires --compose')
+            mix_renderer=args.light_mix.resolve()
+            mix_flags=['--light-mix'] if args.dxr else []
+            mixed_scene=make_scene(blockers=1,rule='shadow-link key exclude blocker\n')
+            mixed_scene=mixed_scene.replace('material lamp light 10 10 10','material lamp light 10 0 0')
+            source=d/'mix.rt'; source.write_text(mixed_scene,encoding='utf-8')
+            mix_dir=d/'mix'
+            p=subprocess.run([str(mix_renderer),str(source),str(mix_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('Light Mix render failed: '+p.stderr)
+            manifest=json.loads((mix_dir/'manifest.json').read_text(encoding='utf-8'))
+            assert len(manifest['lights'])==1,manifest
+            beauty=read_pixel(mix_dir/'beauty.pfm')
+            compose=d/'mix-composed.pfm'
+            p=subprocess.run([sys.executable,str(args.compose.resolve()),str(mix_dir),str(compose)],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('Light Mix composition failed: '+p.stderr)
+            rebuilt=read_pixel(compose)
+            assert near(rebuilt,beauty,rtol=1e-5,atol=1e-7),(beauty,rebuilt)
+            assert beauty[0]>.005 and abs(beauty[1])<1e-7 and abs(beauty[2])<1e-7,beauty
+            direct=d/'mix-direct.pfm'
+            p=subprocess.run([str(exe),str(source),str(direct),'8192','3421','2'],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('direct linked render failed: '+p.stderr)
+            direct_pixel=read_pixel(direct)
+            assert near(beauty,direct_pixel,rtol=.015 if args.dxr else 1e-5,atol=1e-7),(beauty,direct_pixel)
+            animation=d/'keyframes.json'
+            animation.write_text(json.dumps({'keyframes':[
+                {'time':0,'lights':[[10,0,0]]},
+                {'time':1,'lights':[[0,0,10]]}]}),encoding='utf-8')
+            middle=d/'mix-middle.pfm'
+            p=subprocess.run([sys.executable,str(args.compose.resolve()),str(mix_dir),str(middle),
+                              '--config',str(animation),'--time','.5'],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('Light Mix animation failed: '+p.stderr)
+            midpoint=read_pixel(middle)
+            assert near(midpoint,(beauty[0]/2,0,beauty[0]/2),rtol=1e-5,atol=1e-7),(beauty,midpoint)
+
+            excluded_scene=mixed_scene+'light-link key exclude receiver\n'
+            source2=d/'mix-excluded.rt'; source2.write_text(excluded_scene,encoding='utf-8')
+            excluded_dir=d/'mix-excluded'
+            p=subprocess.run([str(mix_renderer),str(source2),str(excluded_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('linked Light Mix render failed: '+p.stderr)
+            excluded_beauty=read_pixel(excluded_dir/'beauty.pfm')
+            excluded_layer=read_pixel(excluded_dir/'light_0000.pfm')
+            assert max(abs(x) for x in excluded_beauty)<1e-7,excluded_beauty
+            assert max(abs(x) for x in excluded_layer)<1e-7,excluded_layer
+
+            grouped=two_lights+'shadow-link red_key exclude blocker\nlight-link green_key exclude receiver\n'
+            grouped_source=d/'grouped.rt'; grouped_source.write_text(grouped,encoding='utf-8')
+            grouped_dir=d/'mix-grouped'
+            p=subprocess.run([str(mix_renderer),str(grouped_source),str(grouped_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('two-light linked Light Mix render failed: '+p.stderr)
+            grouped_meta=json.loads((grouped_dir/'manifest.json').read_text(encoding='utf-8'))
+            assert len(grouped_meta['lights'])==2,grouped_meta
+            grouped_red=read_pixel(grouped_dir/'light_0000.pfm')
+            grouped_green=read_pixel(grouped_dir/'light_0001.pfm')
+            grouped_beauty=read_pixel(grouped_dir/'beauty.pfm')
+            assert min(grouped_red)>.0001 and max(abs(x) for x in grouped_green)<1e-7,(grouped_red,grouped_green)
+            assert grouped_beauty[0]>.005 and abs(grouped_beauty[1])<1e-7,grouped_beauty
+
+            # Constant RGB texture exercises checker.link.mix and checks
+            # independent RGB modulation of the white-light layer.
+            (d/'albedo.pfm').write_bytes(b'PF\n1 1\n-1.0\n'+struct.pack('<3f',.5,.25,.75))
+            textured_source=d/'textured.rt'
+            textured_source.write_text(mixed_scene+'albedo-map matte albedo.pfm\n',encoding='utf-8')
+            textured_dir=d/'mix-textured'
+            p=subprocess.run([str(mix_renderer),str(textured_source),str(textured_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('textured linked Light Mix render failed: '+p.stderr)
+            textured_layer=read_pixel(textured_dir/'light_0000.pfm')
+            base_layer=read_pixel(mix_dir/'light_0000.pfm')
+            expected=tuple(x*y for x,y in zip(base_layer,(.5,.25,.75)))
+            assert near(textured_layer,expected,rtol=.015,atol=1e-7),(textured_layer,expected)
+            textured_direct=d/'textured-direct.pfm'
+            p=subprocess.run([str(exe),str(textured_source),str(textured_direct),'8192','3421','2'],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('textured direct render failed: '+p.stderr)
+            textured_beauty=read_pixel(textured_dir/'beauty.pfm')
+            assert near(textured_beauty,read_pixel(textured_direct),rtol=.015 if args.dxr else 1e-5,atol=1e-7)
+
+            if args.dxr:
+                # Unsupported modes must fail before creating output or doing
+                # expensive GPU work. A 1x1 alpha map is deliberately opaque.
+                (d/'opaque.pfm').write_bytes(b'Pf\n1 1\n-1.0\n'+struct.pack('<f',1))
+                alpha_source=d/'alpha-mix.rt'
+                alpha_source.write_text(mixed_scene+'opacity-map opaque.pfm\n',encoding='utf-8')
+                p=subprocess.run([str(mix_renderer),str(alpha_source),str(d/'alpha-output'),'1','3','2',*mix_flags],capture_output=True,text=True)
+                assert p.returncode and not (d/'alpha-output').exists(),p.stderr
+
+                # Four primitive lights are accepted; five must be rejected.
+                header='''size 1 1
+camera 0 0 4 0 0 0 0 1 0 .1
+material matte diffuse .8 .8 .8
+material lamp light 10 10 10
+object receiver
+quad matte -2 -2 0 4 0 0 0 4 0
+'''
+                for count in (4,5):
+                    fixture=header
+                    for i in range(count):
+                        fixture+=f'object light{i}\nquad lamp {1.8+i*.6} .2 2 .4 0 0 0 -.4 0\n'
+                    src=d/f'{count}-lights.rt'; src.write_text(fixture,encoding='utf-8')
+                    output=d/f'{count}-lights-mix'
+                    p=subprocess.run([str(mix_renderer),str(src),str(output),'8','3','2',*mix_flags],capture_output=True,text=True)
+                    if count==4:
+                        assert p.returncode==0,p.stderr
+                        meta=json.loads((output/'manifest.json').read_text(encoding='utf-8'))
+                        assert len(meta['lights'])==4,meta
+                    else:
+                        assert p.returncode and not output.exists(),p.stderr
+        print(('DXR' if args.dxr else 'CPU'),'light and shadow links pass; unlinked=',named,'blocked=',blocked,'shadow-excluded=',no_shadow)
+
+
+if __name__=='__main__': main()

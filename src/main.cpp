@@ -281,6 +281,17 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
+        if(scene.hasLinks() && (!opt.nee || emitterCV || guardCV || clearSegments || auditClear ||
+           edgePilot || rounds || repeats || tileRounds || !budgetPath.empty() || !motionPath.empty() ||
+           !spectrum.first.empty()))
+            throw std::runtime_error("light/shadow linking requires NEE and ordinary surface rendering");
+#ifdef RT_WITH_EMBREE
+        if(scene.hasLinks() && (primaryPacket || shadowPacket || shadowRow))
+            throw std::runtime_error("light/shadow linking requires scalar tracing");
+#endif
+#ifdef RT_REPLAY
+        if(scene.hasLinks()) throw std::runtime_error("light/shadow linking is unavailable for replay");
+#endif
         if(opt.stochasticAlbedo && opt.stochasticNormal)
             throw std::runtime_error("--stochastic-albedo and --stochastic-normal cannot yet share correlated texture samples");
         if((opt.stochasticAlbedo || opt.stochasticNormal) && (environmentNee || opt.pathSobol || opt.prefixDepth || edgePilot ||
@@ -911,6 +922,7 @@ int main(int argc,char** argv) {
             <<", \"environment_nee\": "<<(environmentNee?"true":"false")
             <<", \"environment_distribution_ms\": "<<environmentDistributionMs
             <<", \"environment_distribution_bytes\": "<<environmentDistributionBytes
+            <<", \"light_shadow_linking\": "<<(scene.hasLinks()?"true":"false")
             <<", \"stochastic_albedo\": "<<(opt.stochasticAlbedo?"true":"false")
             <<", \"stochastic_normal\": "<<(opt.stochasticNormal?"true":"false")
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce

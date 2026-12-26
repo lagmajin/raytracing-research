@@ -1,0 +1,110 @@
+// Independent CPU Light Mix renderer. Each light is rendered as unit white
+// so the stored RGB coefficients can be changed even from an original zero.
+#include "rt.hpp"
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace rt;
+namespace fs=std::filesystem;
+
+static std::string jsonQuote(const std::string& input) {
+    std::ostringstream out; out<<'"';
+    for(unsigned char c:input) {
+        if(c=='"' || c=='\\') out<<'\\'<<char(c);
+        else if(c<0x20) out<<"\\u00"<<std::hex<<std::setw(2)<<std::setfill('0')<<unsigned(c)<<std::dec;
+        else out<<char(c);
+    }
+    out<<'"'; return out.str();
+}
+
+int main(int argc,char** argv) try {
+    if(argc!=6) {
+        std::cerr<<"usage: rt_light_mix scene.rt new_output_directory spp seed max_depth\n";
+        return 2;
+    }
+    const int spp=std::stoi(argv[3]),depth=std::stoi(argv[5]);
+    const uint64_t seed=std::stoull(argv[4]);
+    if(spp<1 || depth<1 || depth>1024) throw std::runtime_error("invalid spp or max_depth");
+    const fs::path dir=argv[2];
+    if(fs::exists(dir)) throw std::runtime_error("output directory already exists");
+    Scene scene; scene.load(argv[1]);
+    if(scene.medium.enabled) throw std::runtime_error("Light Mix currently supports surface scenes only");
+    const size_t pixels=size_t(scene.width)*size_t(scene.height),count=scene.lights.size();
+    constexpr size_t maxBytes=512u*1024u*1024u;
+    if(pixels==0 || count>4096 || pixels>maxBytes/sizeof(Vec)/(count+2))
+        throw std::runtime_error("Light Mix image and layers exceed 512 MiB limit");
+    std::vector<Vec> original; original.reserve(count);
+    for(int id:scene.lights) original.push_back(scene.materials.at(scene.primitives.at(id).material).color);
+    // All emitter surfaces become white; their original RGB is restored by
+    // multiplying the independent linear contribution layers below.
+    for(auto& material:scene.materials) if(material.kind==Kind::Light) material.color={1,1,1};
+    scene.build();
+    std::vector<std::vector<Vec>> layers(count,std::vector<Vec>(pixels));
+    std::vector<Vec> remainder(pixels),beauty(pixels),bins(count);
+    Options options; options.maxDepth=depth; options.contributions=&bins;
+    Stats stats;
+    const CameraFrame camera=makeCameraFrame(scene);
+    for(size_t i=0;i<pixels;++i) {
+        Rng rng(seed^((uint64_t(i)+1)*0xd2b74407b1ce6e93ULL));
+        Vec total{};
+        std::fill(bins.begin(),bins.end(),Vec{});
+        for(int k=0;k<spp;++k) {
+            const double u=rng.uniform(),v=rng.uniform();
+            double lensU=-1,lensV=-1;
+            if(scene.aperture>0) { lensU=rng.uniform(); lensV=rng.uniform(); }
+            const Ray ray=cameraRay(camera,double(i%scene.width)+u,double(i/scene.width)+v,lensU,lensV);
+            total=total+trace(scene,ray,rng,options,stats);
+        }
+        Vec separated{};
+        for(size_t l=0;l<count;++l) {
+            layers[l][i]=bins[l]/spp;
+            separated=separated+layers[l][i];
+            beauty[i]=beauty[i]+layers[l][i]*original[l];
+        }
+        remainder[i]=total/spp-separated;
+        beauty[i]=beauty[i]+remainder[i];
+    }
+    // PFM stores float32; reject overflow before creating any output files.
+    auto checkFinite=[](const Vec& v) {
+        constexpr double limit=std::numeric_limits<float>::max();
+        if(!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
+           std::abs(v.x)>limit || std::abs(v.y)>limit || std::abs(v.z)>limit)
+            throw std::runtime_error("Light Mix layer exceeds finite float32");
+    };
+    for(const Vec& v:beauty) checkFinite(v);
+    for(const Vec& v:remainder) checkFinite(v);
+    for(const auto& layer:layers) for(const Vec& v:layer) checkFinite(v);
+    if(!fs::create_directories(dir)) throw std::runtime_error("cannot create output directory");
+    writePfm((dir/"beauty.pfm").string(),scene.width,scene.height,beauty);
+    writePfm((dir/"remainder.pfm").string(),scene.width,scene.height,remainder);
+    std::ofstream manifest(dir/"manifest.json");
+    if(!manifest) throw std::runtime_error("cannot write manifest");
+    manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v1\",\n  \"width\": "<<scene.width
+            <<", \"height\": "<<scene.height<<", \"spp\": "<<spp<<", \"seed\": "<<seed
+            <<", \"max_depth\": "<<depth<<",\n  \"remainder\": \"remainder.pfm\",\n  \"lights\": [\n";
+    for(size_t l=0;l<count;++l) {
+        std::ostringstream filename;
+        filename<<"light_"<<std::setw(4)<<std::setfill('0')<<l<<".pfm";
+        writePfm((dir/filename.str()).string(),scene.width,scene.height,layers[l]);
+        const int primitive=scene.lights[l];
+        const std::string name=size_t(primitive)<scene.primitiveObjects.size()?scene.primitiveObjects[primitive]:"";
+        manifest<<"    {\"index\": "<<l<<", \"primitive\": "<<primitive<<", \"object\": "<<jsonQuote(name)<<", \"file\": \""<<filename.str()
+                <<"\", \"rgb\": ["<<original[l].x<<", "<<original[l].y<<", "<<original[l].z<<"]}"
+                <<(l+1<count?",":"")<<'\n';
+    }
+    manifest<<"  ]\n}\n";
+    if(!manifest) throw std::runtime_error("failed writing manifest");
+    std::cout<<"lights="<<count<<" size="<<scene.width<<"x"<<scene.height<<" spp="<<spp<<'\n';
+} catch(const std::exception& e) {
+    std::cerr<<"rt_light_mix: "<<e.what()<<'\n';
+    return 1;
+}

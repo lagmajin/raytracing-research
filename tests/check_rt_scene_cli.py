@@ -73,6 +73,20 @@ def main():
         included_result = run(included_scene)
         assert included_result.returncode == 0, included_result.stdout + included_result.stderr
 
+        linked = scene_dir / "linked.rt"
+        linked.write_text("\n".join((
+            "size 8 8", "camera 0 0 3 0 0 0 0 1 0 45",
+            "material base diffuse .5 .5 .5", "material lamp light 1 1 1",
+            "object receiver", "sphere base 0 0 0 1", "object key",
+            "quad lamp 0 2 0 1 0 0 0 0 1", "light-link key include receiver",
+            "shadow-link key exclude receiver", "")), encoding="utf-8")
+        linked_result = run(linked, "--json")
+        assert linked_result.returncode == 0, linked_result.stdout + linked_result.stderr
+        linked.write_text(linked.read_text(encoding="utf-8") + "shadow-link missing exclude nowhere\n", encoding="utf-8")
+        linked_result = run(linked, "--json")
+        linked_codes = {item['code'] for item in json.loads(linked_result.stdout)['diagnostics']}
+        assert linked_result.returncode == 1 and {'unresolved_light_object','unresolved_link_object'} <= linked_codes
+
         bad_include = sub / "bad-defs.rt"
         bad_include.write_text("sphere not-yet-defined 0 0 0 1\n", encoding="utf-8")
         included_bad_scene = scene_dir / "included-bad.rt"
