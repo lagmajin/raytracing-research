@@ -518,6 +518,7 @@ void Scene::load(const std::string& path) {
     struct LinkRule { std::string light,object; bool include,shadow; };
     std::vector<LinkRule> linkRules;
     std::unordered_map<std::string,std::unordered_set<std::string>> objectSets;
+    std::unordered_map<std::string,std::string> objectSetPrefixes;
     std::string currentObject,line; bool camera=false, size=false;
     while(!sources.empty()) {
         auto& source=*sources.back();
@@ -543,6 +544,13 @@ void Scene::load(const std::string& path) {
                 if(members.empty()) throw std::runtime_error("object-set requires at least one object");
                 if(!objectSets.emplace(name,std::move(members)).second)
                     throw std::runtime_error("duplicate object-set: "+name);
+            } else if(op=="object-set-prefix") {
+                std::string name,prefix;
+                if(!(in>>name>>prefix) || name.empty() || name[0]=='@' || prefix.empty())
+                    throw std::runtime_error("object-set-prefix requires a name without @ and a nonempty prefix");
+                if(!objectSets.emplace(name,std::unordered_set<std::string>{}).second)
+                    throw std::runtime_error("duplicate object-set: "+name);
+                objectSetPrefixes.emplace(std::move(name),std::move(prefix));
             } else if(op=="light-link" || op=="shadow-link") {
                 LinkRule rule; std::string mode;
                 if(!(in>>rule.light>>mode>>rule.object) || (mode!="include" && mode!="exclude"))
@@ -782,6 +790,15 @@ void Scene::load(const std::string& path) {
     // Resolve nested sets once, before assigning light groups.  Bound both
     // depth and total cached memberships to avoid a pathological input DAG.
     constexpr size_t maxSetDepth=64,maxSetMemberships=4u*1024u*1024u;
+    size_t prefixMemberships=0;
+    for(const auto& entry:objectSetPrefixes) {
+        auto& members=objectSets.at(entry.first);
+        for(const auto& object:sceneObjects) if(!object.empty() && object.compare(0,entry.second.size(),entry.second)==0) {
+            if(++prefixMemberships>maxSetMemberships) throw std::runtime_error("object-set expansion exceeds membership limit");
+            members.insert(object);
+        }
+        if(members.empty()) throw std::runtime_error("object-set-prefix matches no objects: "+entry.first);
+    }
     size_t setMemberships=0;
     std::unordered_map<std::string,unsigned> setState;
     std::unordered_map<std::string,size_t> setHeights;
@@ -1732,7 +1749,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         throw std::invalid_argument("a spectral pair must have a second XYZ output");
     if(secondXYZ) {
         if(opt.directBudget || opt.directBound || opt.shadowRoulette || opt.rrDepth || emission ||
-           opt.depthSnapshots || opt.depthEnergy || opt.probe || opt.contributions)
+           opt.depthSnapshots || opt.depthEnergy || opt.probe || opt.contributions || opt.environmentContribution || opt.remainderContribution)
             throw std::invalid_argument("spectral pair requires fixed path sampling and two radiance outputs");
         *secondXYZ={};
     }
@@ -1752,6 +1769,10 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
     };
     Vec result{}, beta{1,1,1}, previous{},previousN{};
+    auto addEnvironment=[&](Vec value) {
+        result=result+value;
+        if(opt.environmentContribution) *opt.environmentContribution=*opt.environmentContribution+value;
+    };
     auto addLight=[&](int id,Vec value,int lightDepth) {
         if(response) {
             *secondXYZ=*secondXYZ+value*response->second;
@@ -1894,7 +1915,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(s.segments.audit && !cast()) throw std::runtime_error("clear segment occluded");
 #ifdef RT_WITH_EMBREE
         } else if(opt.pending && contributes) {
-            if(s.medium.enabled || opt.history || opt.probe || opt.contributions || stats.stream)
+            if(s.medium.enabled || opt.history || opt.probe || opt.contributions || opt.environmentContribution || opt.remainderContribution || stats.stream)
                 throw std::runtime_error("deferred visibility requires ordinary surface radiance");
             Vec value=beta*factor*emittedRadiance*(s.fold ? combined : w/pl);
             if(survival!=1) value=value/survival;
@@ -1976,8 +1997,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     double weight=1;
                     if(previousEnvironmentNee && !previousDelta)
                         weight=powerHeuristic(previousPdf,opt.environmentDistribution->pdf({ray.d.x,ray.d.y,ray.d.z}));
-                    result=result+beta*s.envRadiance(ray.d)*weight;
-                } else result=result+beta*s.envRadiance(ray.d);
+                    addEnvironment(beta*s.envRadiance(ray.d)*weight);
+                } else addEnvironment(beta*s.envRadiance(ray.d));
             }
             break;
         }
@@ -2021,7 +2042,9 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             break;
         }
         if(m.kind==Kind::Unlit) {
-            result=result+beta*m.color;
+            Vec value=beta*m.color;
+            result=result+value;
+            if(opt.remainderContribution) *opt.remainderContribution=*opt.remainderContribution+value;
             break;
         }
         if(opt.depthSnapshots) {
@@ -2055,7 +2078,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 if(!s.intersect(shadow,sh,stats,opt.brute,true,opt.hitAttributes)) {
                     Vec factor=m.color*(cs/pi);
                     if(rough) factor=factor*ggxWeight(m,n,ray.d,wi);
-                    result=result+beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf);
+                    addEnvironment(beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf));
                 }
             }
               previousEnvironmentNee=true;

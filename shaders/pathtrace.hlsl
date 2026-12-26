@@ -562,7 +562,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             continue;
         }
 #endif
-        if(!h.found) { result+=beta*environmentRadiance(d); break; }
+        if(!h.found) {
+            float3 environment=beta*environmentRadiance(d);
+#ifdef RT_LIGHT_MIX
+            bins[1]+=environment;
+#endif
+            result+=environment;
+            break;
+        }
         float3 p=o+d*h.t;
 #if RT_PROBE == 7
         if(depth==1) {
@@ -686,7 +693,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
             }
 #endif
-            result+=beta*color;
+            float3 unlit=beta*color;
+#ifdef RT_LIGHT_MIX
+            bins[2]+=unlit;
+#endif
+            result+=unlit;
             break;
         }
 #ifdef RT_SPECTRAL_DEPTHS
@@ -1290,13 +1301,15 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
     uint stride=dimensions.x*dimensions.y;
 #ifdef RT_LIGHT_MIX
-    // Dedicated output: residual plus one unit-white contribution per light.
-    // Keep the emission-independent remainder, including environment/unlit.
+    // Dedicated output: unlit remainder, one unit-white contribution per
+    // light, and the environment contribution. Accumulate the latter two
+    // non-light terms directly to avoid cancellation against bright lights.
     [loop] for(uint light=0;light<control.w;++light) {
         uint layer=(light+1)*stride+pixel;
         outputImage[layer]=float4(outputImage[layer].xyz/float(pixelSpp),1);
     }
-    outputImage[pixel]=float4((sum-bins[0])/float(pixelSpp),1);
+    outputImage[pixel]=float4(bins[2]/float(pixelSpp),1);
+    outputImage[(control.w+1)*stride+pixel]=float4(bins[1]/float(pixelSpp),1);
     return;
 #endif
 #ifdef RT_SPECTRAL_PAIR

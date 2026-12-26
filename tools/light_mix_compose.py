@@ -18,7 +18,7 @@ def rgb(value,label):
 
 def prepare(folder,stream=False):
     manifest=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
-    if not isinstance(manifest,dict) or manifest.get('format')!='rt-light-mix-v1': raise ValueError('unsupported Light Mix manifest')
+    if not isinstance(manifest,dict) or manifest.get('format') not in ('rt-light-mix-v1','rt-light-mix-v2'): raise ValueError('unsupported Light Mix manifest')
     w,h=manifest.get('width'),manifest.get('height')
     lights=manifest.get('lights')
     if type(w) is not int or type(h) is not int or w<1 or h<1 or not isinstance(lights,list):
@@ -30,6 +30,7 @@ def prepare(folder,stream=False):
         if pixels.shape!=(h,w,3): raise ValueError('Light Mix layer dimensions differ')
         return pixels
     rest=load(manifest.get('remainder'))
+    environment=load(manifest.get('environment')) if manifest['format']=='rt-light-mix-v2' else None
     layers=[]; defaults=[]; objects=[]
     for i,light in enumerate(lights):
         if not isinstance(light,dict) or light.get('index')!=i: raise ValueError('invalid light index')
@@ -39,7 +40,7 @@ def prepare(folder,stream=False):
         name=light.get('object','')
         if not isinstance(name,str): raise ValueError('invalid light object name')
         objects.append(name)
-    return rest,layers,np.asarray(defaults,dtype=np.float64).reshape(-1,3),objects
+    return rest,environment,layers,np.asarray(defaults,dtype=np.float64).reshape(-1,3),objects
 
 
 def scalar(value,label,nonnegative=False):
@@ -60,9 +61,9 @@ def sparse_indices(values,count,label):
         yield index,value
 
 
-def parse_components(obj,defaults,objects):
+def parse_components(obj,defaults,objects,has_environment):
     if not isinstance(obj,dict): raise ValueError('mix state must be an object')
-    unknown=set(obj)-{'time','lights','objects','light_overrides','remainder','light_intensity','light_intensity_overrides','object_intensity','light_tint','object_tint','exposure_ev','solo_objects','solo_lights','mute_objects','mute_lights'}
+    unknown=set(obj)-{'time','lights','objects','light_overrides','remainder','environment','light_intensity','light_intensity_overrides','object_intensity','light_tint','light_tint_overrides','object_tint','exposure_ev','solo_objects','solo_lights','mute_objects','mute_lights'}
     if unknown: raise ValueError(f'unknown state fields: {sorted(unknown)}')
     if 'lights' in obj:
         values=obj['lights']
@@ -80,6 +81,8 @@ def parse_components(obj,defaults,objects):
     for index,value in sparse_indices(obj.get('light_overrides',{}),len(defaults),'light_overrides'):
         lights[index]=rgb(value,f'light {index} override RGB')
     rest=rgb(obj.get('remainder',[1,1,1]),'remainder')
+    if 'environment' in obj and not has_environment: raise ValueError('environment requires a v2 Light Mix manifest')
+    environment=rgb(obj['environment'],'environment') if 'environment' in obj else rest.copy()
     intensity=np.ones(len(defaults),dtype=np.float64)
     if 'light_intensity' in obj:
         values=obj['light_intensity']
@@ -101,6 +104,8 @@ def parse_components(obj,defaults,objects):
         values=obj['light_tint']
         if not isinstance(values,list) or len(values)!=len(defaults): raise ValueError('light_tint must contain one RGB multiplier per layer')
         tint=np.asarray([rgb(v,f'light {i} tint') for i,v in enumerate(values)]).reshape(-1,3)
+    for index,value in sparse_indices(obj.get('light_tint_overrides',{}),len(defaults),'light_tint_overrides'):
+        tint[index]=rgb(value,f'light {index} tint override')
     group_tint=np.ones((len(defaults),3),dtype=np.float64)
     if 'object_tint' in obj:
         groups=obj['object_tint']
@@ -123,27 +128,28 @@ def parse_components(obj,defaults,objects):
     enabled=np.asarray([float((not solo or i in solo) and i not in muted) for i in range(len(defaults))])
     exposure=scalar(obj.get('exposure_ev',0),'exposure_ev')
     if not -1022<=exposure<=1023: raise ValueError('exposure_ev must be between -1022 and 1023')
-    return lights,rest,intensity,group_intensity,tint,group_tint,enabled,exposure
+    return lights,rest,environment,intensity,group_intensity,tint,group_tint,enabled,exposure
 
 
 def evaluate(components):
-    lights,rest,intensity,group_intensity,tint,group_tint,enabled,exposure=components
+    lights,rest,environment,intensity,group_intensity,tint,group_tint,enabled,exposure=components
     with np.errstate(over='ignore',invalid='ignore'):
         scale=math.exp2(exposure)
         lights=lights*intensity[:,None]*group_intensity[:,None]*tint*group_tint*enabled[:,None]*scale
         rest=rest*scale
-    if not np.isfinite(lights).all() or not np.isfinite(rest).all(): raise ValueError('mix settings exceed finite range')
-    return lights,rest
+        environment=environment*scale
+    if not np.isfinite(lights).all() or not np.isfinite(rest).all() or not np.isfinite(environment).all(): raise ValueError('mix settings exceed finite range')
+    return lights,rest,environment
 
 
-def parse_state(obj,defaults,objects):
-    return evaluate(parse_components(obj,defaults,objects))
+def parse_state(obj,defaults,objects,has_environment):
+    return evaluate(parse_components(obj,defaults,objects,has_environment))
 
 
-def settings(config,defaults,objects,when):
-    if config is None: return defaults,np.ones(3)
+def settings(config,defaults,objects,when,has_environment):
+    if config is None: return defaults,np.ones(3),np.ones(3)
     if not isinstance(config,dict): raise ValueError('mix config must be an object')
-    if 'keyframes' not in config: return parse_state(config,defaults,objects)
+    if 'keyframes' not in config: return parse_state(config,defaults,objects,has_environment)
     if set(config)!={'keyframes'}: raise ValueError('keyframes config cannot contain other fields')
     frames=config['keyframes']
     if not isinstance(frames,list) or not frames: raise ValueError('keyframes must be nonempty')
@@ -151,7 +157,7 @@ def settings(config,defaults,objects,when):
     for frame in frames:
         if not isinstance(frame,dict) or isinstance(frame.get('time'),bool) or not isinstance(frame.get('time'),(int,float)) or not math.isfinite(frame['time']):
             raise ValueError('keyframe time must be finite')
-        state=parse_components(frame,defaults,objects)
+        state=parse_components(frame,defaults,objects,has_environment)
         if states and frame['time']<=states[-1][0]: raise ValueError('keyframe times must increase')
         states.append((float(frame['time']),*state))
     if when<=states[0][0]: return evaluate(states[0][1:])
@@ -184,13 +190,14 @@ def main():
     args=parser.parse_args()
     if not math.isfinite(args.time) or not math.isfinite(args.fps) or args.fps<=0 or not 1<=args.frames<=100000:
         parser.error('time/fps/frames invalid')
-    rest,layers,defaults,objects=prepare(args.directory,args.stream)
+    rest,environment,layers,defaults,objects=prepare(args.directory,args.stream)
     config=json.loads(args.config.read_text(encoding='utf-8')) if args.config else None
     outputs=[args.output] if args.frames==1 else [Path(str(args.output)+f'_{i:04d}.pfm') for i in range(args.frames)]
     if any(p.exists() for p in outputs): raise ValueError('output exists; choose a new path')
     for i,path in enumerate(outputs):
-        colors,rest_scale=settings(config,defaults,objects,args.time+i/args.fps)
+        colors,rest_scale,environment_scale=settings(config,defaults,objects,args.time+i/args.fps,environment is not None)
         image=rest*rest_scale
+        if environment is not None: image=image+environment*environment_scale
         for layer,color in zip(layers,colors):
             if args.stream:
                 if not np.any(color):

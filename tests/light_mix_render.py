@@ -66,7 +66,7 @@ def main():
         # Turning both emitters off preserves the independently stored environment.
         cfg.write_text(json.dumps({'objects':{'light_a':[0,0,0],'light_b':[0,0,0]}}))
         run([sys.executable,composer,out,d/'env.pfm','--config',cfg])
-        np.testing.assert_allclose(read_pfm(d/'env.pfm'),read_pfm(out/'remainder.pfm'),atol=1e-7,rtol=1e-7)
+        np.testing.assert_allclose(read_pfm(d/'env.pfm'),read_pfm(out/'remainder.pfm')+read_pfm(out/'environment.pfm'),atol=1e-7,rtol=1e-7)
         assert np.max(read_pfm(d/'env.pfm'))>.001
         # Multiple bounces matter: a depth-2-only result differs from the
         # depth-5 reconstruction; the same scene is exercised for both.

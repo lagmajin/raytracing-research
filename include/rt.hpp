@@ -476,6 +476,11 @@ struct Options {
     DirectionProbe* probe=nullptr;
     // Optional additive per-emitter radiance, indexed in Scene::lights order.
     std::vector<Vec>* contributions=nullptr;
+    // Optional additive environment radiance, including environment NEE and
+    // escape contributions. The caller owns and clears the accumulator.
+    Vec* environmentContribution=nullptr;
+    // Optional additive non-light remainder, currently unlit surface radiance.
+    Vec* remainderContribution=nullptr;
 };
 enum class QualityPolicy { Custom, Reference, Fast };
 QualityPolicy parseQualityPolicy(const std::string&);

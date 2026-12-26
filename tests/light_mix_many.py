@@ -113,7 +113,7 @@ def main():
         manifest, layers = inspect(grouped, 8)
         assert [x['object'] for x in manifest['lights'][:2]] == ['cluster', 'cluster']
         assert all(min(layer) > 0 for layer in layers), layers
-        rest = pixel(grouped / 'remainder.pfm')
+        rest = add(pixel(grouped / 'remainder.pfm'),pixel(grouped / 'environment.pfm'))
         assert min(rest) > 0, rest
         beauty = pixel(grouped / 'beauty.pfm')
         close(pixel(compose(grouped, 'default')), beauty)

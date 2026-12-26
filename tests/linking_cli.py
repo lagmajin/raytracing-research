@@ -252,6 +252,28 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
         nested_include=nested_sets.replace('object-set right_lamp green_key\nobject-set red_leaf red_key\n','include nested-sets.rt\n')
         nested_across_include,_=render(exe,d,'nested-sets-include',two_lights+nested_include,args.dxr)
         assert near(nested_across_include,expanded_red),(nested_across_include,expanded_red)
+        # Prefix selectors are resolved after all geometry and included files.
+        # Different case is deliberately a non-light to detect accidental
+        # case-insensitive matching on the light side.
+        prefix_scene=two_lights.replace('object red_key','object key_red').replace('object green_key','object key_green')
+        prefix_scene+='object Key_unlit\nsphere matte 30 0 0 .2\n'
+        (d/'prefix-sets.rt').write_text('object-set-prefix lamp_leaves key_\nobject-set-prefix receiver_leaves receiv\nobject-set-prefix shadow_leaves block\n',encoding='utf-8')
+        prefix_rules=('light-link @prefix_lamps include @prefix_receivers\n'
+                      'shadow-link @prefix_lamps exclude @prefix_blockers\n'
+                      'light-link key_green exclude receiver\n'
+                      'object-set prefix_lamps @lamp_leaves\n'
+                      'object-set prefix_receivers @receiver_leaves\n'
+                      'object-set prefix_blockers @shadow_leaves\n'
+                      'include prefix-sets.rt\n')
+        prefix_red,_=render(exe,d,'prefix-light-and-object-sets',prefix_scene+prefix_rules,args.dxr)
+        assert near(prefix_red,expanded_red),(prefix_red,expanded_red)
+        for case,rule in (
+            ('prefix-no-match','object-set-prefix missing absent_\n'),
+            ('prefix-case-sensitive','object-set-prefix missing Receiver\n'),
+            ('prefix-non-light','object-set-prefix mixed receiv\nlight-link @mixed include receiver\n'),
+            ('prefix-duplicate','object-set-prefix selected receiv\nobject-set selected receiver\n'),
+        ):
+            render(exe,d,case,two_lights+rule,args.dxr,expect_ok=False,spp=1)
         def chain(depth):
             return ''.join(f'object-set level{i} '+(f'@level{i+1}' if i+1<depth else 'receiver')+'\n' for i in range(depth))
         depth64,_=render(exe,d,'nested-depth-64',make_scene(rule=chain(64)+'light-link key include @level0\n'),args.dxr)
@@ -417,6 +439,15 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
             set_green=read_pixel(set_grouped_dir/'light_0001.pfm')
             assert near(set_red,grouped_red,rtol=.015,atol=1e-7),(set_red,grouped_red)
             assert max(abs(x) for x in set_green)<1e-7,set_green
+            prefix_source=d/'grouped-prefix-sets.rt'
+            prefix_source.write_text(prefix_scene+prefix_rules,encoding='utf-8')
+            prefix_dir=d/'mix-grouped-prefix-sets'
+            p=subprocess.run([str(mix_renderer),str(prefix_source),str(prefix_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('prefix-set Light Mix render failed: '+p.stderr)
+            prefix_layer=read_pixel(prefix_dir/'light_0000.pfm')
+            prefix_green=read_pixel(prefix_dir/'light_0001.pfm')
+            assert near(prefix_layer,grouped_red,rtol=.015,atol=1e-7),(prefix_layer,grouped_red)
+            assert max(abs(x) for x in prefix_green)<1e-7,prefix_green
             nested_grouped_source=d/'grouped-nested-sets.rt'
             nested_grouped_source.write_text(two_lights+nested_sets,encoding='utf-8')
             nested_grouped_dir=d/'mix-grouped-nested-sets'

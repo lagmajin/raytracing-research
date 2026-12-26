@@ -42,6 +42,7 @@ def check_scene(scene_path):
     light_objects = set()
     pending_links = []
     object_sets = {}
+    object_set_prefixes = {}
     saw_size = saw_camera = saw_geometry = False
 
     def add(severity, code, file_path, line, message, reference=""):
@@ -147,6 +148,15 @@ def check_scene(scene_path):
                     f"duplicate member of object-set {args[0]!r}", args[0])
             else:
                 object_sets[args[0]] = (file_path,line,args[1:])
+        elif op == "object-set-prefix":
+            if exact(2):
+                if args[0].startswith('@'):
+                    add("error", "invalid_object_set", file_path, line, "object-set-prefix requires a name without @ prefix")
+                elif args[0] in object_sets:
+                    add("error", "duplicate_object_set", file_path, line, f"duplicate object-set {args[0]!r}", args[0])
+                else:
+                    object_sets[args[0]] = (file_path,line,[])
+                    object_set_prefixes[args[0]] = args[1]
         elif op in ("light-link", "shadow-link"):
             if exact(3):
                 if args[1] not in ("include", "exclude"):
@@ -306,6 +316,19 @@ def check_scene(scene_path):
                     add("error", "invalid_number", file_path, line, "environment color must be nonnegative")
         else:
             add("error", "unknown_command", file_path, line, f"unknown scene command {op!r}", op)
+
+    # Resolve prefixes after all included geometry has been read, like the renderer.
+    prefix_membership_count = 0
+    for name,prefix in object_set_prefixes.items():
+        file_path,line,_ = object_sets[name]
+        matches = [item for item in object_names if item.startswith(prefix)]
+        prefix_membership_count += len(matches)
+        if prefix_membership_count > 4 * 1024 * 1024:
+            add("error", "object_set_size", file_path, line, "object-set expansion exceeds membership limit", name)
+            break
+        if not matches:
+            add("error", "empty_object_set_prefix", file_path, line, f"object-set-prefix {name!r} matches no objects", name)
+        object_sets[name] = (file_path,line,matches)
 
     # Match the renderer's bounded recursive expansion and @-name ambiguity.
     resolved_sets = {}

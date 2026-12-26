@@ -114,6 +114,24 @@ def main():
         set_scene.write_text(nested,encoding='utf-8')
         nested_result=run(set_scene,'--json')
         assert nested_result.returncode==0,nested_result.stdout+nested_result.stderr
+        (sub/'prefix-sets.rt').write_text('object-set-prefix pref_lamps key\nobject-set-prefix pref_receivers receiv\n',encoding='utf-8')
+        prefixes=(two_sided+'include sub/prefix-sets.rt\n'
+                  'light-link @all_prefix_lamps include @pref_receivers\n'
+                  'object-set all_prefix_lamps @pref_lamps\n')
+        set_scene.write_text(prefixes,encoding='utf-8')
+        prefix_result=run(set_scene,'--json')
+        assert prefix_result.returncode==0,prefix_result.stdout+prefix_result.stderr
+        for suffix,code in (
+            ('object-set-prefix empty no_such_prefix\n','empty_object_set_prefix'),
+            ('object-set-prefix empty Receiver\n','empty_object_set_prefix'),
+            ('object-set-prefix mixed receiv\nlight-link @mixed include receiver\n','non_light_object_set_member'),
+            ('object-set-prefix selection receiv\n','duplicate_object_set'),
+            ('object-set-prefix broken\n','invalid_row'),
+        ):
+            set_scene.write_text(two_sided+suffix,encoding='utf-8')
+            invalid=run(set_scene,'--json')
+            assert invalid.returncode==1,(suffix,invalid.stdout,invalid.stderr)
+            assert any(item['code']==code for item in json.loads(invalid.stdout)['diagnostics']),invalid.stdout
         def chain(depth):
             return ''.join(f'object-set level{i} '+(f'@level{i+1}' if i+1<depth else 'receiver')+'\n' for i in range(depth))
         set_scene.write_text(set_valid+chain(64)+'light-link key include @level0\n',encoding='utf-8')

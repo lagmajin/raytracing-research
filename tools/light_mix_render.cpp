@@ -40,7 +40,7 @@ int main(int argc,char** argv) try {
     if(scene.medium.enabled) throw std::runtime_error("Light Mix currently supports surface scenes only");
     const size_t pixels=size_t(scene.width)*size_t(scene.height),count=scene.lights.size();
     constexpr size_t maxBytes=512u*1024u*1024u;
-    if(pixels==0 || count>4096 || pixels>maxBytes/sizeof(Vec)/(count+2))
+    if(pixels==0 || count>4096 || pixels>maxBytes/sizeof(Vec)/(count+3))
         throw std::runtime_error("Light Mix image and layers exceed 512 MiB limit");
     std::vector<Vec> original; original.reserve(count);
     for(int id:scene.lights) original.push_back(scene.materials.at(scene.primitives.at(id).material).color);
@@ -49,29 +49,31 @@ int main(int argc,char** argv) try {
     for(auto& material:scene.materials) if(material.kind==Kind::Light) material.color={1,1,1};
     scene.build();
     std::vector<std::vector<Vec>> layers(count,std::vector<Vec>(pixels));
-    std::vector<Vec> remainder(pixels),beauty(pixels),bins(count);
+    std::vector<Vec> remainder(pixels),environment(pixels),beauty(pixels),bins(count);
     Options options; options.maxDepth=depth; options.contributions=&bins;
+    Vec environmentSum{},remainderSum{};
+    options.environmentContribution=&environmentSum;
+    options.remainderContribution=&remainderSum;
     Stats stats;
     const CameraFrame camera=makeCameraFrame(scene);
     for(size_t i=0;i<pixels;++i) {
         Rng rng(seed^((uint64_t(i)+1)*0xd2b74407b1ce6e93ULL));
-        Vec total{};
+        environmentSum={}; remainderSum={};
         std::fill(bins.begin(),bins.end(),Vec{});
         for(int k=0;k<spp;++k) {
             const double u=rng.uniform(),v=rng.uniform();
             double lensU=-1,lensV=-1;
             if(scene.aperture>0) { lensU=rng.uniform(); lensV=rng.uniform(); }
             const Ray ray=cameraRay(camera,double(i%scene.width)+u,double(i/scene.width)+v,lensU,lensV);
-            total=total+trace(scene,ray,rng,options,stats);
+            trace(scene,ray,rng,options,stats);
         }
-        Vec separated{};
         for(size_t l=0;l<count;++l) {
             layers[l][i]=bins[l]/spp;
-            separated=separated+layers[l][i];
             beauty[i]=beauty[i]+layers[l][i]*original[l];
         }
-        remainder[i]=total/spp-separated;
-        beauty[i]=beauty[i]+remainder[i];
+        environment[i]=environmentSum/spp;
+        remainder[i]=remainderSum/spp;
+        beauty[i]=beauty[i]+remainder[i]+environment[i];
     }
     // PFM stores float32; reject overflow before creating any output files.
     auto checkFinite=[](const Vec& v) {
@@ -82,15 +84,17 @@ int main(int argc,char** argv) try {
     };
     for(const Vec& v:beauty) checkFinite(v);
     for(const Vec& v:remainder) checkFinite(v);
+    for(const Vec& v:environment) checkFinite(v);
     for(const auto& layer:layers) for(const Vec& v:layer) checkFinite(v);
     if(!fs::create_directories(dir)) throw std::runtime_error("cannot create output directory");
     writePfm((dir/"beauty.pfm").string(),scene.width,scene.height,beauty);
     writePfm((dir/"remainder.pfm").string(),scene.width,scene.height,remainder);
+    writePfm((dir/"environment.pfm").string(),scene.width,scene.height,environment);
     std::ofstream manifest(dir/"manifest.json");
     if(!manifest) throw std::runtime_error("cannot write manifest");
-    manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v1\",\n  \"width\": "<<scene.width
+    manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v2\",\n  \"width\": "<<scene.width
             <<", \"height\": "<<scene.height<<", \"spp\": "<<spp<<", \"seed\": "<<seed
-            <<", \"max_depth\": "<<depth<<",\n  \"remainder\": \"remainder.pfm\",\n  \"lights\": [\n";
+            <<", \"max_depth\": "<<depth<<",\n  \"remainder\": \"remainder.pfm\",\n  \"environment\": \"environment.pfm\",\n  \"lights\": [\n";
     for(size_t l=0;l<count;++l) {
         std::ostringstream filename;
         filename<<"light_"<<std::setw(4)<<std::setfill('0')<<l<<".pfm";

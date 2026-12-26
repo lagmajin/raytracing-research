@@ -59,6 +59,20 @@ def main():
         np.testing.assert_allclose(read_pfm(tint_out)[0,0],[3.25,10.5,10],rtol=1e-6,atol=1e-6)
         tint_stream=d/'tint_stream.pfm'; call(layers,tint_stream,'--config',str(config),'--stream')
         np.testing.assert_array_equal(read_pfm(tint_out),read_pfm(tint_stream))
+        # A sparse tint overrides the corresponding full-array entry, but
+        # still multiplies the independent object tint and intensity.
+        sparse_tint={'lights':[[2,1,3],[1,4,2]], 'light_tint':[[9,9,9],[1,.5,1]],
+                     'light_tint_overrides':{'0':[.5,1,1]},
+                     'object_tint':{'lamp':[1,2,.5]}, 'object_intensity':{'lamp':2}}
+        config.write_text(json.dumps(sparse_tint),encoding='utf-8')
+        sparse_tint_out=d/'sparse-tint.pfm'; call(layers,sparse_tint_out,'--config',str(config))
+        np.testing.assert_array_equal(read_pfm(sparse_tint_out),read_pfm(tint_out))
+        sparse_tint_stream=d/'sparse-tint-stream.pfm'; call(layers,sparse_tint_stream,'--config',str(config),'--stream')
+        np.testing.assert_array_equal(read_pfm(sparse_tint_out),read_pfm(sparse_tint_stream))
+        config.write_text(json.dumps({'keyframes':[{'time':0,'light_tint_overrides':{'0':[0,1,1]}},
+                                                   {'time':2,'light_tint_overrides':{'0':[2,1,1]}}]}),encoding='utf-8')
+        sparse_tint_mid=d/'sparse-tint-mid.pfm'; call(layers,sparse_tint_mid,'--config',str(config),'--time','1')
+        np.testing.assert_array_equal(read_pfm(sparse_tint_mid),read_pfm(default))
         config.write_text(json.dumps({'keyframes':[{'time':0,'object_tint':{'lamp':[0,1,1]}},
                                                    {'time':2,'object_tint':{'lamp':[2,1,1]}}]}),encoding='utf-8')
         tint_mid=d/'tint_mid.pfm'; call(layers,tint_mid,'--config',str(config),'--time','1')
@@ -116,7 +130,10 @@ def main():
                     {'mute_lights':[2]}, {'solo_lights':'0'}, {'light_overrides':[]},
                     {'light_overrides':{'01':[1,1,1]}}, {'light_overrides':{'-1':[1,1,1]}},
                     {'light_overrides':{'2':[1,1,1]}}, {'light_overrides':{'0':[1,1,-1]}},
-                    {'light_intensity_overrides':{'1':-1}}, {'light_intensity_overrides':{'0':True}}):
+                    {'light_intensity_overrides':{'1':-1}}, {'light_intensity_overrides':{'0':True}},
+                    {'light_tint_overrides':[]}, {'light_tint_overrides':{'01':[1,1,1]}},
+                    {'light_tint_overrides':{'2':[1,1,1]}}, {'light_tint_overrides':{'0':[1,-1,1]}},
+                    {'light_tint_overrides':{'0':[1,True,1]}}):
             config.write_text(json.dumps(bad),encoding='utf-8')
             call(layers,d/'invalid.pfm','--config',str(config),ok=False)
             assert not (d/'invalid.pfm').exists()

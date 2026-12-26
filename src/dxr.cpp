@@ -706,7 +706,7 @@ int main(int argc,char** argv) {
         const bool spectral=!spectrum.first.empty();
         const bool spectralPair=!spectrum.second.empty();
         const uint64_t mixPixels=uint64_t(scene.width)*uint64_t(scene.height);
-        const uint64_t mixLayers=uint64_t(scene.lights.size())+1;
+        const uint64_t mixLayers=uint64_t(scene.lights.size())+2;
         // HLSL indexes the structured output with uint. Check before multiplying,
         // then include GPU output, readback and the peak host layer vectors.
         const bool mixTooLarge=lightMix && (mixPixels==0 || mixLayers>UINT32_MAX/mixPixels ||
@@ -1569,7 +1569,7 @@ int main(int argc,char** argv) {
         const bool capture=mode==18;
         if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
             throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
-        const uint64_t extraAovBytes=lightMix ? bytes*scene.lights.size() : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
+        const uint64_t extraAovBytes=lightMix ? bytes*(scene.lights.size()+1) : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
         const uint64_t imageBytes=bytes*(frames+2*unsigned(capture))+extraAovBytes;
         bytes*=frames+capacity+2*unsigned(capture);
         auto output=d.buffer(bytes+extraAovBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -2027,12 +2027,15 @@ int main(int argc,char** argv) {
                        std::abs(v.x)<=maxFloat && std::abs(v.y)<=maxFloat && std::abs(v.z)<=maxFloat;
             };
             const size_t n=pixels.size();
-            std::vector<Vec> remainder(n),beauty(n);
+            std::vector<Vec> remainder(n),environment(n),beauty(n);
             std::vector<std::vector<Vec>> layers(scene.lights.size(),std::vector<Vec>(n));
             for(size_t i=0;i<n;++i) {
                 remainder[i]={data[4*i],data[4*i+1],data[4*i+2]};
-                beauty[i]=remainder[i];
                 if(!valid(remainder[i])) throw std::runtime_error("non-finite Light Mix remainder");
+                const float* env=data+4*((layers.size()+1)*n+i);
+                environment[i]={env[0],env[1],env[2]};
+                if(!valid(environment[i])) throw std::runtime_error("non-finite Light Mix environment");
+                beauty[i]=remainder[i]+environment[i];
                 for(size_t l=0;l<layers.size();++l) {
                     const float* src=data+4*((l+1)*n+i);
                     Vec value{src[0],src[1],src[2]};
@@ -2047,11 +2050,12 @@ int main(int argc,char** argv) {
             if(!std::filesystem::create_directories(dir)) throw std::runtime_error("Light Mix output directory already exists");
             writePfm((dir/"beauty.pfm").string(),scene.width,scene.height,beauty);
             writePfm((dir/"remainder.pfm").string(),scene.width,scene.height,remainder);
+            writePfm((dir/"environment.pfm").string(),scene.width,scene.height,environment);
             std::ofstream manifest(dir/"manifest.json");
             if(!manifest) throw std::runtime_error("cannot write Light Mix manifest");
-            manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v1\",\n  \"width\": "<<scene.width
+            manifest<<std::setprecision(17)<<"{\n  \"format\": \"rt-light-mix-v2\",\n  \"width\": "<<scene.width
                     <<", \"height\": "<<scene.height<<", \"spp\": "<<spp<<", \"seed\": "<<seed
-                    <<", \"max_depth\": "<<depth<<",\n  \"remainder\": \"remainder.pfm\",\n  \"lights\": [\n";
+                    <<", \"max_depth\": "<<depth<<",\n  \"remainder\": \"remainder.pfm\",\n  \"environment\": \"environment.pfm\",\n  \"lights\": [\n";
             for(size_t l=0;l<layers.size();++l) {
                 std::ostringstream filename;
                 filename<<"light_"<<std::setw(4)<<std::setfill('0')<<l<<".pfm";
