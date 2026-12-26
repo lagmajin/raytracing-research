@@ -163,12 +163,12 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
         assert both_colors[0]>.005 and both_colors[1]>.005,both_colors
         assert red_only[0]>.005 and abs(red_only[1])<1e-7,red_only
 
-        # Put the only luminous source in bit 32 of the 64-bit light table.
-        # The other 32 are named but dark, exercising the upper uint32 half in
-        # the GPU link record and identical object grouping on the CPU.
+        # Only explicitly linked groups consume bits; assign 32 dark groups
+        # first so the luminous source exercises the upper uint32 mask half.
         many=HEADER+'material zero light 0 0 0\nobject receiver\n'+RECEIVER
         for i in range(32):
             many+=f'object dark{i}\nquad zero {20+i} .2 2 .4 0 0 0 -.4 0\n'
+            many+=f'light-link dark{i} include receiver\n'
         many+='object key\n'+LAMP+'light-link key include receiver\n'
         high_enabled,_=render(exe,d,'high-bit-enabled',many,args.dxr)
         high_disabled,_=render(exe,d,'high-bit-disabled',many+'light-link key exclude receiver\n',args.dxr)
@@ -264,7 +264,7 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
                 p=subprocess.run([str(mix_renderer),str(alpha_source),str(d/'alpha-output'),'1','3','2',*mix_flags],capture_output=True,text=True)
                 assert p.returncode and not (d/'alpha-output').exists(),p.stderr
 
-                # Four primitive lights are accepted; five must be rejected.
+                # Both four and five primitive lights must produce layers.
                 header='''size 1 1
 camera 0 0 4 0 0 0 0 1 0 .1
 material matte diffuse .8 .8 .8
@@ -279,12 +279,9 @@ quad matte -2 -2 0 4 0 0 0 4 0
                     src=d/f'{count}-lights.rt'; src.write_text(fixture,encoding='utf-8')
                     output=d/f'{count}-lights-mix'
                     p=subprocess.run([str(mix_renderer),str(src),str(output),'8','3','2',*mix_flags],capture_output=True,text=True)
-                    if count==4:
-                        assert p.returncode==0,p.stderr
-                        meta=json.loads((output/'manifest.json').read_text(encoding='utf-8'))
-                        assert len(meta['lights'])==4,meta
-                    else:
-                        assert p.returncode and not output.exists(),p.stderr
+                    assert p.returncode==0,p.stderr
+                    meta=json.loads((output/'manifest.json').read_text(encoding='utf-8'))
+                    assert len(meta['lights'])==count,meta
         print(('DXR' if args.dxr else 'CPU'),'light and shadow links pass; unlinked=',named,'blocked=',blocked,'shadow-excluded=',no_shadow)
 
 

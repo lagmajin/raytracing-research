@@ -704,9 +704,14 @@ int main(int argc,char** argv) {
         if(spp<1 || depth<1 || depth>1024 || rr<0 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
         const bool spectral=!spectrum.first.empty();
         const bool spectralPair=!spectrum.second.empty();
+        const uint64_t mixPixels=uint64_t(scene.width)*uint64_t(scene.height);
+        const uint64_t mixLayers=uint64_t(scene.lights.size())+1;
+        // HLSL indexes the structured output with uint. Check before multiplying,
+        // then include GPU output, readback and the peak host layer vectors.
+        const bool mixTooLarge=lightMix && (mixPixels==0 || mixLayers>UINT32_MAX/mixPixels ||
+            mixPixels*(mixLayers*32+(mixLayers+3)*sizeof(Vec))>1024ull*1024*1024);
         if(lightMix && (scene.medium.enabled || spectral || !scene.opacityPixels.empty() || !scene.photometryData.empty() ||
-           scene.lights.size()>4 || std::filesystem::exists(argv[2]) ||
-           uint64_t(scene.width)*uint64_t(scene.height)*(uint64_t(5*16*2)+uint64_t(scene.lights.size()+3)*sizeof(Vec))>1024ull*1024*1024 ||
+           mixTooLarge || std::filesystem::exists(argv[2]) ||
            checkerMode || alphaCutout || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
            wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||
            formula || probe || mode || recursive || pairedResident || !pairedTransport.empty() || !trajectory.empty() ||
@@ -714,7 +719,7 @@ int main(int argc,char** argv) {
            !budgetPath.empty() || emitterCV || guardCV || clearSegments || auditClear || deviceLights ||
            bound || budget || roulette || eager || prefixDepth || digitShift || strataShadow || sampleLanes!=1 ||
            stochasticAlbedo || stochasticNormal || !sequence.empty() || measures || terminalNee || rr || wave))
-            throw std::runtime_error("--light-mix needs a new output directory, at most four lights, <=1 GiB output/readback working set and ordinary inline RGB surfaces");
+            throw std::runtime_error("--light-mix needs a new output directory, 32-bit layer indices, <=1 GiB working set and ordinary inline RGB surfaces");
         if(scene.hasLinks() && (spectral || scene.medium.enabled || !scene.opacityPixels.empty() ||
            checkerMode || alphaCutout || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis ||
            wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || ptlas ||
@@ -949,6 +954,9 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown or incompatible paired transport baseline");
         }
         auto packedLights=lights;
+        // Uniform sampling leaves pad0 unused. Encode the light index plus one
+        // so a camera/delta emitter hit can find its layer in constant time.
+        if(lightMix) for(size_t j=0;j<lights.size();++j) quads[lights[j]].pad0=uint32_t(j+1);
         using Timer=std::chrono::steady_clock;
         auto startTree=Timer::now();
         if(emitter!="uniform") {
@@ -1546,11 +1554,11 @@ int main(int argc,char** argv) {
         const uint64_t wavefrontQueueRecordBytes=wavefrontTransport ? 44 : wavefrontBounce ? 28 : wavefrontCompact ? 20 : 0;
         const uint64_t wavefrontQueueBytes=wavefrontQueueRecordBytes ? uint64_t(scene.width)*scene.height*wavefrontQueueRecordBytes*(wavefrontTransportTwoBounce?2:1) : 0;
         const unsigned frames=temporal ? 6 : 1;
-        const unsigned capacity=(policy=="adaptive" || policy=="partial") ? 3 : policy=="full" ? 4 : 0;
+        const unsigned capacity=lightMix ? 0 : (policy=="adaptive" || policy=="partial") ? 3 : policy=="full" ? 4 : 0;
         const bool capture=mode==18;
         if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
             throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
-        const uint64_t extraAovBytes=lightMix ? bytes*4 : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
+        const uint64_t extraAovBytes=lightMix ? bytes*scene.lights.size() : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
         const uint64_t imageBytes=bytes*(frames+2*unsigned(capture))+extraAovBytes;
         bytes*=frames+capacity+2*unsigned(capture);
         auto output=d.buffer(bytes+extraAovBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -1626,7 +1634,6 @@ int main(int argc,char** argv) {
         params.dimensions[2]=spp; params.dimensions[3]=depth;
         params.lens[0]=float(std::tan(scene.fov*pi/360)); params.lens[1]=float(scene.width)/scene.height; params.lens[2]=float(bound);
         params.control[0]=seed; params.control[1]=rr; params.control[2]=cameraFlags|(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
-        if(lightMix) { params.control[2]|=8u; for(unsigned j=0;j<4;++j) { params.intensity[j]=1; params.group[j]=j; } }
         if(raygen) d.list->SetPipelineState1(state.Get());
         else d.list->SetPipelineState(pipeline.Get());
         if(budget>0) { params.control[2]|=64; params.lens[2]=budget; }

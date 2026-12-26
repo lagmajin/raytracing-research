@@ -284,10 +284,10 @@ struct Scene {
     std::vector<uint64_t> lightLinkMasks,shadowLinkMasks,lightLinkBits;
     bool hasLinks() const { return !lightLinkBits.empty(); }
     bool linkedLight(int light,int receiver) const {
-        return !hasLinks() || (lightLinkBits.at(size_t(light)) & lightLinkMasks.at(size_t(receiver)))!=0;
+        return !hasLinks() || lightLinkBits.at(size_t(light))==0 || (lightLinkBits.at(size_t(light)) & lightLinkMasks.at(size_t(receiver)))!=0;
     }
     bool linkedShadow(int light,int caster) const {
-        return !hasLinks() || (lightLinkBits.at(size_t(light)) & shadowLinkMasks.at(size_t(caster)))!=0;
+        return !hasLinks() || lightLinkBits.at(size_t(light))==0 || (lightLinkBits.at(size_t(light)) & shadowLinkMasks.at(size_t(caster)))!=0;
     }
     bool linkedOccluded(const Ray&,int light,Stats&,bool brute=false) const;
     std::vector<int> lights, order;

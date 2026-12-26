@@ -16,7 +16,7 @@ def rgb(value,label):
     return np.asarray(value,dtype=np.float64)
 
 
-def prepare(folder):
+def prepare(folder,stream=False):
     manifest=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
     if not isinstance(manifest,dict) or manifest.get('format')!='rt-light-mix-v1': raise ValueError('unsupported Light Mix manifest')
     w,h=manifest.get('width'),manifest.get('height')
@@ -33,7 +33,8 @@ def prepare(folder):
     layers=[]; defaults=[]; objects=[]
     for i,light in enumerate(lights):
         if not isinstance(light,dict) or light.get('index')!=i: raise ValueError('invalid light index')
-        layers.append(load(light.get('file')))
+        pixels=load(light.get('file'))
+        layers.append(folder/light['file'] if stream else pixels)
         defaults.append(rgb(light.get('rgb'),f'light {i} RGB'))
         name=light.get('object','')
         if not isinstance(name,str): raise ValueError('invalid light object name')
@@ -41,9 +42,15 @@ def prepare(folder):
     return rest,layers,np.asarray(defaults,dtype=np.float64).reshape(-1,3),objects
 
 
-def parse_state(obj,defaults,objects):
+def scalar(value,label,nonnegative=False):
+    if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or (nonnegative and value<0):
+        raise ValueError(f'{label} must be a finite'+(' nonnegative' if nonnegative else '')+' number')
+    return float(value)
+
+
+def parse_components(obj,defaults,objects):
     if not isinstance(obj,dict): raise ValueError('mix state must be an object')
-    unknown=set(obj)-{'time','lights','objects','remainder'}
+    unknown=set(obj)-{'time','lights','objects','remainder','light_intensity','object_intensity','exposure_ev'}
     if unknown: raise ValueError(f'unknown state fields: {sorted(unknown)}')
     if 'lights' in obj:
         values=obj['lights']
@@ -59,7 +66,37 @@ def parse_state(obj,defaults,objects):
             for i,object_name in enumerate(objects):
                 if object_name==name: lights[i]=value
     rest=rgb(obj.get('remainder',[1,1,1]),'remainder')
+    intensity=np.ones(len(defaults),dtype=np.float64)
+    if 'light_intensity' in obj:
+        values=obj['light_intensity']
+        if not isinstance(values,list) or len(values)!=len(defaults): raise ValueError('light_intensity must contain one number per layer')
+        intensity=np.asarray([scalar(v,f'light {i} intensity',True) for i,v in enumerate(values)])
+    group_intensity=np.ones(len(defaults),dtype=np.float64)
+    if 'object_intensity' in obj:
+        groups=obj['object_intensity']
+        if not isinstance(groups,dict): raise ValueError('object_intensity must map names to numbers')
+        for name,value in groups.items():
+            if not name or name not in objects: raise ValueError(f'unknown light object {name!r}')
+            value=scalar(value,f'object {name} intensity',True)
+            for i,object_name in enumerate(objects):
+                if object_name==name: group_intensity[i]=value
+    exposure=scalar(obj.get('exposure_ev',0),'exposure_ev')
+    if not -1022<=exposure<=1023: raise ValueError('exposure_ev must be between -1022 and 1023')
+    return lights,rest,intensity,group_intensity,exposure
+
+
+def evaluate(components):
+    lights,rest,intensity,group_intensity,exposure=components
+    with np.errstate(over='ignore',invalid='ignore'):
+        scale=math.exp2(exposure)
+        lights=lights*intensity[:,None]*group_intensity[:,None]*scale
+        rest=rest*scale
+    if not np.isfinite(lights).all() or not np.isfinite(rest).all(): raise ValueError('mix settings exceed finite range')
     return lights,rest
+
+
+def parse_state(obj,defaults,objects):
+    return evaluate(parse_components(obj,defaults,objects))
 
 
 def settings(config,defaults,objects,when):
@@ -73,15 +110,15 @@ def settings(config,defaults,objects,when):
     for frame in frames:
         if not isinstance(frame,dict) or isinstance(frame.get('time'),bool) or not isinstance(frame.get('time'),(int,float)) or not math.isfinite(frame['time']):
             raise ValueError('keyframe time must be finite')
-        state=parse_state(frame,defaults,objects)
+        state=parse_components(frame,defaults,objects)
         if states and frame['time']<=states[-1][0]: raise ValueError('keyframe times must increase')
         states.append((float(frame['time']),*state))
-    if when<=states[0][0]: return states[0][1:]
-    if when>=states[-1][0]: return states[-1][1:]
+    if when<=states[0][0]: return evaluate(states[0][1:])
+    if when>=states[-1][0]: return evaluate(states[-1][1:])
     for left,right in zip(states,states[1:]):
         if left[0]<=when<=right[0]:
             t=(when-left[0])/(right[0]-left[0])
-            return left[1]*(1-t)+right[1]*t,left[2]*(1-t)+right[2]*t
+            return evaluate(tuple(a*(1-t)+b*t for a,b in zip(left[1:],right[1:])))
     raise RuntimeError('keyframe interval not found')
 
 
@@ -102,17 +139,22 @@ def main():
     parser.add_argument('--time',type=float,default=0)
     parser.add_argument('--frames',type=int,default=1)
     parser.add_argument('--fps',type=float,default=24)
+    parser.add_argument('--stream',action='store_true',help='read one light layer at a time to reduce memory use')
     args=parser.parse_args()
     if not math.isfinite(args.time) or not math.isfinite(args.fps) or args.fps<=0 or not 1<=args.frames<=100000:
         parser.error('time/fps/frames invalid')
-    rest,layers,defaults,objects=prepare(args.directory)
+    rest,layers,defaults,objects=prepare(args.directory,args.stream)
     config=json.loads(args.config.read_text(encoding='utf-8')) if args.config else None
     outputs=[args.output] if args.frames==1 else [Path(str(args.output)+f'_{i:04d}.pfm') for i in range(args.frames)]
     if any(p.exists() for p in outputs): raise ValueError('output exists; choose a new path')
     for i,path in enumerate(outputs):
         colors,rest_scale=settings(config,defaults,objects,args.time+i/args.fps)
         image=rest*rest_scale
-        for layer,color in zip(layers,colors): image=image+layer*color
+        for layer,color in zip(layers,colors):
+            if args.stream:
+                layer=read_pfm(layer)
+                if layer.shape!=rest.shape: raise ValueError('Light Mix layer dimensions differ')
+            image=image+layer*color
         write(path,image)
     print(f'wrote {len(outputs)} image(s)')
 

@@ -18,6 +18,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <cstring>
 #include <cctype>
 #include <initializer_list>
@@ -767,17 +768,23 @@ void Scene::load(const std::string& path) {
         if(medium.enabled) throw std::runtime_error("light/shadow linking currently requires surface-only scenes");
         std::unordered_map<std::string,unsigned> lightGroups;
         lightLinkBits.resize(primitives.size());
-        unsigned groupCount=0;
+        // Unreferenced lights always illuminate and cast shadows, so they do
+        // not need a bit. This keeps large scenes with a few link rules from
+        // exhausting the mask merely because they contain many emitters.
+        std::unordered_set<std::string> namedLights;
+        for(int id:lights) if(!primitiveObjects.at(size_t(id)).empty())
+            namedLights.insert(primitiveObjects.at(size_t(id)));
+        for(const auto& rule:linkRules) {
+            if(namedLights.find(rule.light)==namedLights.end())
+                throw std::runtime_error("unknown named light object: "+rule.light);
+            if(lightGroups.find(rule.light)==lightGroups.end()) {
+                if(lightGroups.size()==64) throw std::runtime_error("linking supports at most 64 explicitly linked light groups");
+                lightGroups.emplace(rule.light,unsigned(lightGroups.size()));
+            }
+        }
         for(int id:lights) {
-            const std::string& name=primitiveObjects.at(size_t(id));
-            unsigned group;
-            auto found=name.empty()?lightGroups.end():lightGroups.find(name);
-            if(found==lightGroups.end()) {
-                if(groupCount==64) throw std::runtime_error("linking supports at most 64 light groups");
-                group=groupCount++;
-                if(!name.empty()) lightGroups.emplace(name,group);
-            } else group=found->second;
-            lightLinkBits[size_t(id)]=uint64_t(1)<<group;
+            auto group=lightGroups.find(primitiveObjects.at(size_t(id)));
+            if(group!=lightGroups.end()) lightLinkBits[size_t(id)]=uint64_t(1)<<group->second;
         }
         lightLinkMasks.assign(primitives.size(),~uint64_t(0));
         shadowLinkMasks.assign(primitives.size(),~uint64_t(0));

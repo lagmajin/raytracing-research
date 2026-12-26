@@ -42,6 +42,28 @@ def main():
         np.testing.assert_allclose(read_pfm(output)[0,0],[1.75,5,10.125],rtol=1e-6,atol=1e-6)
         prefix=d/'animation'; call(layers,prefix,'--config',str(config),'--frames','3','--fps','1')
         np.testing.assert_allclose(read_pfm(d/'animation_0001.pfm'),read_pfm(output),rtol=0,atol=0)
+        # The primitive and object intensities multiply; exposure also affects remainder.
+        config.write_text(json.dumps({'objects':{'lamp':[2,1,0]},'light_intensity':[2,.5],
+                                      'object_intensity':{'lamp':3},'exposure_ev':-1}),encoding='utf-8')
+        edited=d/'edited.pfm'; call(layers,edited,'--config',str(config))
+        np.testing.assert_allclose(read_pfm(edited)[0,0],[6.875,6.4375,.375],rtol=1e-6,atol=1e-6)
+        streamed=d/'streamed.pfm'; call(layers,streamed,'--config',str(config),'--stream')
+        np.testing.assert_array_equal(read_pfm(streamed),read_pfm(edited))
+        # Interpolate the controls separately before multiplying, including exposure in stops.
+        config.write_text(json.dumps({'keyframes':[
+            {'time':0,'objects':{'lamp':[0,0,0]},'object_intensity':{'lamp':0},'exposure_ev':0},
+            {'time':2,'objects':{'lamp':[2,4,6]},'object_intensity':{'lamp':2},'exposure_ev':2}]}),encoding='utf-8')
+        animated=d/'controls.pfm'; call(layers,animated,'--config',str(config),'--time','1')
+        np.testing.assert_allclose(read_pfm(animated)[0,0],[3.5,10,20.25],rtol=1e-6,atol=1e-6)
+        streaming_prefix=d/'streaming_animation'
+        call(layers,streaming_prefix,'--config',str(config),'--frames','3','--fps','1','--stream')
+        np.testing.assert_array_equal(read_pfm(d/'streaming_animation_0001.pfm'),read_pfm(animated))
+        for bad in ({'light_intensity':[1]}, {'light_intensity':[1,-1]},
+                    {'object_intensity':{'missing':1}}, {'object_intensity':{'lamp':True}},
+                    {'exposure_ev':1024}, {'exposure_ev':float('nan')}):
+            config.write_text(json.dumps(bad),encoding='utf-8')
+            call(layers,d/'invalid.pfm','--config',str(config),ok=False)
+            assert not (d/'invalid.pfm').exists()
         config.write_text('{"objects":{"missing":[1,1,1]}}',encoding='utf-8')
         call(layers,d/'invalid.pfm','--config',str(config),ok=False)
         assert not (d/'invalid.pfm').exists()

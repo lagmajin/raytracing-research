@@ -22,10 +22,11 @@ uint linkRecordIndex(uint primitive) {
     return (primitive&0x80000000u)!=0 ? spheres[primitive&0x7fffffffu].pad.x : primitive;
 }
 bool receivesLight(uint lightQuad,uint primitive) {
-    return linkOverlaps(linkRecords[lightQuad].lightBit,linkRecords[linkRecordIndex(primitive)].receiveMask);
+    uint2 bit=linkRecords[lightQuad].lightBit;
+    return !any(bit) || linkOverlaps(bit,linkRecords[linkRecordIndex(primitive)].receiveMask);
 }
 bool castsLinkedShadow(uint recordIndex,uint2 lightBit) {
-    return linkOverlaps(linkRecords[recordIndex].shadowMask,lightBit);
+    return !any(lightBit) || linkOverlaps(linkRecords[recordIndex].shadowMask,lightBit);
 }
 #endif
 #ifdef RT_WAVEFRONT_PRIMARY
@@ -499,6 +500,14 @@ float albedoLod(Hit h,Material m,float radius) {
     return clamp(log2(max(1,2*radius*density)),0,float(max(1,mips)-1));
 }
 #endif
+#ifdef RT_LIGHT_MIX
+// Each dispatch thread owns one pixel across every layer, so these UAV
+// read-modify-writes never overlap another thread's addresses.
+void accumulateLightMix(uint light,uint pixel,float3 contribution) {
+    uint index=(light+1)*dimensions.x*dimensions.y+pixel;
+    outputImage[index]=float4(outputImage[index].xyz+contribution,0);
+}
+#endif
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex
 #if RT_PROBE == 7
              ,out PathGuide guide
@@ -621,6 +630,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
             if(dot(h.n,-d)>0) {
                 float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
+#ifdef RT_LIGHT_MIX
+                uint lightIndex=quads[h.quadIndex].pad0;
+                if(lightIndex>0 && lightIndex<=control.w) {
+                    float3 c=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
+                    accumulateLightMix(lightIndex-1,pixelIndex,c);
+                    bins[0]+=c;
+                    result+=c;
+                }
+#else
                 if(control.z & 8u) {
                     [unroll] for(uint l=0;l<4;l++) if(l<control.w) {
                         if(lights[l]==h.quadIndex) {
@@ -642,6 +660,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
 #endif
                 }
+#endif
             }
             break;
         }
@@ -858,6 +877,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             }
 #endif
                             if(visible) {
+#ifdef RT_LIGHT_MIX
+                                float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
+                                accumulateLightMix(li,pixelIndex,c);
+                                bins[0]+=c;
+                                result+=c;
+#else
                                 if(control.z & 8u) {
                                     bins[groups[li]]+=unitValue/qKeep;
                                     result+=unitValue*(intensity[li]/qKeep);
@@ -881,6 +906,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     #endif
                                     #endif
                                 }
+#endif
                             }
                         }
                     }
@@ -1046,6 +1072,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
 #endif
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
+#ifdef RT_LIGHT_MIX
+    uint mixStride=dimensions.x*dimensions.y;
+    [loop] for(uint light=0;light<control.w;++light)
+        outputImage[(light+1)*mixStride+pixel]=0;
+#endif
     uint shadowRng=hash(rng^0xa0761d64u);
     // Zero means no partial quad at this pixel. Coordinates are local
     // to the pixel; the clipped area uses the same half-planes.
@@ -1238,12 +1269,11 @@ void main(uint3 id : SV_DispatchThreadID) {
 #ifdef RT_LIGHT_MIX
     // Dedicated output: residual plus one unit-white contribution per light.
     // Keep the emission-independent remainder, including environment/unlit.
-    float3 separated=0;
-    [unroll] for(uint light=0;light<4;++light) {
-        separated+=bins[light];
-        outputImage[(light+1)*stride+pixel]=float4(bins[light]/float(pixelSpp),1);
+    [loop] for(uint light=0;light<control.w;++light) {
+        uint layer=(light+1)*stride+pixel;
+        outputImage[layer]=float4(outputImage[layer].xyz/float(pixelSpp),1);
     }
-    outputImage[pixel]=float4((sum-separated)/float(pixelSpp),1);
+    outputImage[pixel]=float4((sum-bins[0])/float(pixelSpp),1);
     return;
 #endif
 #ifdef RT_SPECTRAL_PAIR
