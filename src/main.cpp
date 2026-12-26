@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 
@@ -37,12 +38,13 @@ int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
         std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
-        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]\n";
+        std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee\n";
         return 2;
     }
     try {
         int workers=1,edgePilot=0,tile=0;
         bool sobolProfile=false;
+        bool environmentNee=false;
         int sahBins=16; bool skipCustom=false;
         BvhBuildOptions bvhBuild;
         bool maskChildren=false,binaryNear=false,interval8=false,single8=false,explicitLeaf=false,guardFaces=false;
@@ -69,7 +71,8 @@ int main(int argc,char** argv) {
         for(int i=6;i<argc;++i) {
             std::string a=argv[i];
             if(spectrum.consume(a,i,argc,argv)) continue;
-            if(a=="--antithetic-camera") paired=true;
+            if(a=="--env-nee") environmentNee=true;
+            else if(a=="--antithetic-camera") paired=true;
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
             else if(a=="--embree-emitters" && i+1<argc) emitterMode=argv[++i];
@@ -276,6 +279,34 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
+        std::unique_ptr<EnvironmentDistribution> environmentDistribution;
+        double environmentDistributionMs=0;
+        uint64_t environmentDistributionBytes=0;
+        if(environmentNee) {
+            if(!opt.nee || scene.medium.enabled || !spectrum.first.empty() || opt.prefixDepth ||
+               opt.directBound || opt.directBudget || opt.shadowRoulette || opt.pathSobol ||
+               opt.strataShadow || opt.digitShift || emitterCV || guardCV || edgePilot ||
+               !emissionPath.empty() || !motionPath.empty() || !budgetPath.empty() ||
+               clearSegments || auditClear || rounds || repeats || tileRounds)
+                throw std::runtime_error("--env-nee requires ordinary RGB surface tracing without advanced sampling modes");
+#ifdef RT_WITH_EMBREE
+            if(primaryPacket || shadowPacket || shadowRow)
+                throw std::runtime_error("--env-nee requires scalar tracing");
+#endif
+#ifdef RT_REPLAY
+            throw std::runtime_error("--env-nee is unavailable for replay");
+#endif
+            if(!scene.hasEnv()) throw std::runtime_error("--env-nee requires an environment");
+            const auto distributionStart=clock::now();
+            std::vector<double> rgb;
+            if(scene.envPixels.empty()) rgb={scene.envColor.x,scene.envColor.y,scene.envColor.z};
+            else for(Vec pixel:scene.envPixels) { rgb.push_back(pixel.x); rgb.push_back(pixel.y); rgb.push_back(pixel.z); }
+            environmentDistribution=std::make_unique<EnvironmentDistribution>(scene.envPixels.empty()?1:scene.envWidth,
+                scene.envPixels.empty()?1:scene.envHeight,rgb);
+            environmentDistributionMs=ms(distributionStart,clock::now());
+            environmentDistributionBytes=uint64_t(rgb.size()/3)*2*sizeof(double);
+            opt.environmentDistribution=environmentDistribution.get();
+        }
         if(!scene.photometryData.empty() && emitterCV)
             throw std::runtime_error("photometric profiles currently require direct area-light sampling without emitter CV");
         const bool spectralPair=!spectrum.second.empty();
@@ -364,7 +395,7 @@ int main(int argc,char** argv) {
             if(!file.read(reinterpret_cast<char*>(rho.data()),rho.size()*sizeof(float)) || file.peek()!=EOF)
                 throw std::runtime_error("expected 33^3 float32 density nodes");
         }
-        if(opt.terminalNee && (!opt.nee || scene.medium.enabled || scene.lights.empty()))
+        if(opt.terminalNee && (!opt.nee || scene.medium.enabled || (scene.lights.empty() && !environmentNee)))
             throw std::runtime_error("terminal NEE requires surface transport with emitters and NEE");
         if(opt.pathSobol) {
             if(camera!=6 || spp>256 || scene.medium.enabled)
@@ -862,6 +893,9 @@ int main(int argc,char** argv) {
             <<", \"resident_tile_ms\": ["<<(tileRounds ? tileTimings.str().substr(1) : "")<<"]"
 #endif
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
+            <<", \"environment_nee\": "<<(environmentNee?"true":"false")
+            <<", \"environment_distribution_ms\": "<<environmentDistributionMs
+            <<", \"environment_distribution_bytes\": "<<environmentDistributionBytes
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
             <<", \"defer_hit\": "<<(opt.hitAttributes==HitAttributes::Path?"true":"false")

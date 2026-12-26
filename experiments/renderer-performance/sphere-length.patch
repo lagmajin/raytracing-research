@@ -1,0 +1,53 @@
+diff --git a/src/bvh_primitives.hpp b/src/bvh_primitives.hpp
+index cadfa14..935dee2 100644
+--- a/src/bvh_primitives.hpp
++++ b/src/bvh_primitives.hpp
+@@ -21,9 +21,9 @@ inline int highestLane(unsigned mask) {
+
+ // The distance predicates are shared by the full and deferred payloads.
+ // Preserve the operation order and inclusive endpoints of the scalar solver.
+-inline bool sphereDistance(const Primitive& p,const Ray& r,double& t) {
++inline bool sphereDistance(const Primitive& p,const Ray& r,double& t,double a) {
+     Vec oc=r.o-p.p;
+-    double a=dot(r.d,r.d), b=dot(oc,r.d), c=dot(oc,oc)-p.radius*p.radius;
++    double b=dot(oc,r.d), c=dot(oc,oc)-p.radius*p.radius;
+     double disc=b*b-a*c;
+     if(disc<0 || a==0) return false;
+     double q=-b-std::copysign(std::sqrt(disc),b);
+@@ -34,6 +34,9 @@ inline bool sphereDistance(const Primitive& p,const Ray& r,double& t) {
+     t=d;
+     return true;
+ }
++inline bool sphereDistance(const Primitive& p,const Ray& r,double& t) {
++    return sphereDistance(p,r,t,dot(r.d,r.d));
++}
+
+ struct FaceCoordinates {
+     double s,q,det;
+diff --git a/src/bvh_traversal.cpp b/src/bvh_traversal.cpp
+index 9894a9b..6d339e8 100644
+--- a/src/bvh_traversal.cpp
++++ b/src/bvh_traversal.cpp
+@@ -152,6 +152,8 @@ bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any,Hit
+ template<bool defer>
+ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
+     h.t=ray.hi; h.primitive=-1;
++    double sphereRayLength2=0;
++    bool sphereRayLengthReady=false;
+     auto faceCache=[&](int i) -> const FaceData* {
+         int face=brute || faceIndex.empty() ? -1 : faceIndex[i];
+         return face>=0 ? &faceData[face] : nullptr;
+@@ -187,8 +189,11 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
+         Vec n;
+         double t=h.t;
+         detail::FaceCoordinates coords;
+-        bool found=p.shape==Shape::Sphere ? sphereDistance(p,ray,t)
+-                   : faceDistance(p,ray,t,faceCache(i),defer ? nullptr : &n,
++        bool found;
++        if(p.shape==Shape::Sphere) {
++            if(!sphereRayLengthReady) { sphereRayLength2=dot(ray.d,ray.d); sphereRayLengthReady=true; }
++            found=sphereDistance(p,ray,t,sphereRayLength2);
++        } else found=faceDistance(p,ray,t,faceCache(i),defer ? nullptr : &n,
+                                   defer ? nullptr : &coords,guardFaces && !brute ? &stats : nullptr);
+         if(found) {
+             if(defer) {

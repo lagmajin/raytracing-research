@@ -408,6 +408,9 @@ if(WIN32)
 endif()
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(rt_environment_distribution_tests tests/environment_distribution_standalone.cpp)
+  target_include_directories(rt_environment_distribution_tests PRIVATE include)
+  add_test(NAME environment_distribution COMMAND rt_environment_distribution_tests)
   add_test(NAME beam_scene_cornell COMMAND rt_beam_scene_probe
     "${CMAKE_CURRENT_SOURCE_DIR}/scenes/cornell.rt" --median 211)
   add_test(NAME beam_scene_solids COMMAND rt_beam_scene_probe
@@ -463,6 +466,11 @@ if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   option(RT_TEST_DXR "Run DXR hardware integration tests on a compatible adapter" OFF)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME environment_nee COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment_nee_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME environment_nee_mitsuba COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment_nee_mitsuba.py" "$<TARGET_FILE:rt_render>")
+    set_tests_properties(environment_nee_mitsuba PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME motion_cli COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/motion_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME turntable_cli COMMAND "${Python3_EXECUTABLE}"

@@ -1,0 +1,1069 @@
+{
+  "cpu": {
+    "processor": "Intel Core i7-13700KF",
+    "build": "clang++ Release -O3",
+    "conditions": {
+      "resolution": "96x96",
+      "spp": 4,
+      "depth": 5,
+      "workers": 1,
+      "resident_repeats": 5,
+      "seeds": [
+        1709,
+        1877,
+        2027,
+        2357,
+        2593
+      ],
+      "affinity": "not pinned"
+    },
+    "rows": [
+      {
+        "scene": "layers",
+        "method": "before",
+        "seed": 1709,
+        "rank": 0,
+        "ms": 299.107,
+        "resident_ms": [
+          306.067,
+          308.614,
+          291.138,
+          297.725,
+          299.107
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105018,
+        "shadow_rays": 57492,
+        "primitive_tests": 3017340,
+        "box_tests": 9815857
+      },
+      {
+        "scene": "layers",
+        "method": "default",
+        "seed": 1709,
+        "rank": 1,
+        "ms": 290.502,
+        "resident_ms": [
+          311.583,
+          298.549,
+          290.502,
+          284.506,
+          281.795
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105018,
+        "shadow_rays": 57492,
+        "primitive_tests": 3017340,
+        "box_tests": 9815857
+      },
+      {
+        "scene": "layers",
+        "method": "before",
+        "seed": 1877,
+        "rank": 0,
+        "ms": 285.452,
+        "resident_ms": [
+          271.825,
+          277.882,
+          285.452,
+          305.862,
+          292.539
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105333,
+        "shadow_rays": 57629,
+        "primitive_tests": 3030078,
+        "box_tests": 9847062
+      },
+      {
+        "scene": "layers",
+        "method": "default",
+        "seed": 1877,
+        "rank": 1,
+        "ms": 288.135,
+        "resident_ms": [
+          279.048,
+          288.135,
+          301.188,
+          282.765,
+          295.457
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105333,
+        "shadow_rays": 57629,
+        "primitive_tests": 3030078,
+        "box_tests": 9847062
+      },
+      {
+        "scene": "layers",
+        "method": "before",
+        "seed": 2027,
+        "rank": 0,
+        "ms": 287.191,
+        "resident_ms": [
+          289.953,
+          295.21,
+          279.539,
+          283.985,
+          287.191
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105460,
+        "shadow_rays": 57758,
+        "primitive_tests": 3035432,
+        "box_tests": 9867869
+      },
+      {
+        "scene": "layers",
+        "method": "default",
+        "seed": 2027,
+        "rank": 1,
+        "ms": 301.801,
+        "resident_ms": [
+          305.987,
+          293.527,
+          291.434,
+          306.216,
+          301.801
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105460,
+        "shadow_rays": 57758,
+        "primitive_tests": 3035432,
+        "box_tests": 9867869
+      },
+      {
+        "scene": "layers",
+        "method": "default",
+        "seed": 2357,
+        "rank": 0,
+        "ms": 297.609,
+        "resident_ms": [
+          288.035,
+          297.609,
+          332.272,
+          330.588,
+          295.893
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105354,
+        "shadow_rays": 57535,
+        "primitive_tests": 3021060,
+        "box_tests": 9831355
+      },
+      {
+        "scene": "layers",
+        "method": "before",
+        "seed": 2357,
+        "rank": 1,
+        "ms": 280.291,
+        "resident_ms": [
+          276.714,
+          294.85,
+          280.291,
+          274.497,
+          285.588
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105354,
+        "shadow_rays": 57535,
+        "primitive_tests": 3021060,
+        "box_tests": 9831355
+      },
+      {
+        "scene": "layers",
+        "method": "default",
+        "seed": 2593,
+        "rank": 0,
+        "ms": 278.235,
+        "resident_ms": [
+          282.494,
+          275.198,
+          268.978,
+          278.235,
+          281.136
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105477,
+        "shadow_rays": 57628,
+        "primitive_tests": 3025032,
+        "box_tests": 9854149
+      },
+      {
+        "scene": "layers",
+        "method": "before",
+        "seed": 2593,
+        "rank": 1,
+        "ms": 282.163,
+        "resident_ms": [
+          282.163,
+          274.857,
+          288.519,
+          285.141,
+          273.014
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105477,
+        "shadow_rays": 57628,
+        "primitive_tests": 3025032,
+        "box_tests": 9854149
+      },
+      {
+        "scene": "grid",
+        "method": "before",
+        "seed": 1709,
+        "rank": 0,
+        "ms": 225.466,
+        "resident_ms": [
+          211.659,
+          225.466,
+          230.312,
+          238.087,
+          217.861
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106119,
+        "shadow_rays": 84584,
+        "primitive_tests": 2700772,
+        "box_tests": 9401933
+      },
+      {
+        "scene": "grid",
+        "method": "default",
+        "seed": 1709,
+        "rank": 1,
+        "ms": 237.385,
+        "resident_ms": [
+          237.385,
+          239.761,
+          232.804,
+          237.964,
+          236.725
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106119,
+        "shadow_rays": 84584,
+        "primitive_tests": 2700772,
+        "box_tests": 9401933
+      },
+      {
+        "scene": "grid",
+        "method": "before",
+        "seed": 1877,
+        "rank": 0,
+        "ms": 231.192,
+        "resident_ms": [
+          230.92,
+          232.319,
+          229.026,
+          241.118,
+          231.192
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106188,
+        "shadow_rays": 84559,
+        "primitive_tests": 2700653,
+        "box_tests": 9407779
+      },
+      {
+        "scene": "grid",
+        "method": "default",
+        "seed": 1877,
+        "rank": 1,
+        "ms": 223.318,
+        "resident_ms": [
+          221.088,
+          228.666,
+          223.318,
+          219.673,
+          230.899
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106188,
+        "shadow_rays": 84559,
+        "primitive_tests": 2700653,
+        "box_tests": 9407779
+      },
+      {
+        "scene": "grid",
+        "method": "before",
+        "seed": 2027,
+        "rank": 0,
+        "ms": 227.021,
+        "resident_ms": [
+          228.832,
+          227.021,
+          220.941,
+          234.58,
+          225.702
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106312,
+        "shadow_rays": 84752,
+        "primitive_tests": 2705113,
+        "box_tests": 9421562
+      },
+      {
+        "scene": "grid",
+        "method": "default",
+        "seed": 2027,
+        "rank": 1,
+        "ms": 233.404,
+        "resident_ms": [
+          239.879,
+          230.742,
+          233.353,
+          233.404,
+          239.264
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106312,
+        "shadow_rays": 84752,
+        "primitive_tests": 2705113,
+        "box_tests": 9421562
+      },
+      {
+        "scene": "grid",
+        "method": "default",
+        "seed": 2357,
+        "rank": 0,
+        "ms": 240.994,
+        "resident_ms": [
+          240.994,
+          273.02,
+          237.489,
+          238.879,
+          241.055
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106477,
+        "shadow_rays": 84852,
+        "primitive_tests": 2705686,
+        "box_tests": 9426952
+      },
+      {
+        "scene": "grid",
+        "method": "before",
+        "seed": 2357,
+        "rank": 1,
+        "ms": 243.359,
+        "resident_ms": [
+          231.922,
+          244.328,
+          243.359,
+          231.841,
+          244.872
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106477,
+        "shadow_rays": 84852,
+        "primitive_tests": 2705686,
+        "box_tests": 9426952
+      },
+      {
+        "scene": "grid",
+        "method": "default",
+        "seed": 2593,
+        "rank": 0,
+        "ms": 238.952,
+        "resident_ms": [
+          232.725,
+          239.303,
+          237.529,
+          240.085,
+          238.952
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106461,
+        "shadow_rays": 84775,
+        "primitive_tests": 2708371,
+        "box_tests": 9433359
+      },
+      {
+        "scene": "grid",
+        "method": "before",
+        "seed": 2593,
+        "rank": 1,
+        "ms": 229.164,
+        "resident_ms": [
+          235.16,
+          224.211,
+          233.587,
+          224.626,
+          229.164
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 106461,
+        "shadow_rays": 84775,
+        "primitive_tests": 2708371,
+        "box_tests": 9433359
+      },
+      {
+        "scene": "scatter",
+        "method": "before",
+        "seed": 1709,
+        "rank": 0,
+        "ms": 288.461,
+        "resident_ms": [
+          283.625,
+          289.85,
+          293.817,
+          287.126,
+          288.461
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109119,
+        "shadow_rays": 75881,
+        "primitive_tests": 3755988,
+        "box_tests": 10438922
+      },
+      {
+        "scene": "scatter",
+        "method": "default",
+        "seed": 1709,
+        "rank": 1,
+        "ms": 289.787,
+        "resident_ms": [
+          302.869,
+          307.504,
+          289.787,
+          279.766,
+          280.831
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109119,
+        "shadow_rays": 75881,
+        "primitive_tests": 3755988,
+        "box_tests": 10438922
+      },
+      {
+        "scene": "scatter",
+        "method": "before",
+        "seed": 1877,
+        "rank": 0,
+        "ms": 281.962,
+        "resident_ms": [
+          281.257,
+          293.608,
+          281.962,
+          289.188,
+          272.262
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109013,
+        "shadow_rays": 75631,
+        "primitive_tests": 3750976,
+        "box_tests": 10411631
+      },
+      {
+        "scene": "scatter",
+        "method": "default",
+        "seed": 1877,
+        "rank": 1,
+        "ms": 280.106,
+        "resident_ms": [
+          285.31,
+          280.106,
+          278.172,
+          284.67,
+          265.289
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109013,
+        "shadow_rays": 75631,
+        "primitive_tests": 3750976,
+        "box_tests": 10411631
+      },
+      {
+        "scene": "scatter",
+        "method": "before",
+        "seed": 2027,
+        "rank": 0,
+        "ms": 279.736,
+        "resident_ms": [
+          283.822,
+          279.736,
+          281.853,
+          271.597,
+          278.327
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109164,
+        "shadow_rays": 75704,
+        "primitive_tests": 3757436,
+        "box_tests": 10437173
+      },
+      {
+        "scene": "scatter",
+        "method": "default",
+        "seed": 2027,
+        "rank": 1,
+        "ms": 294.718,
+        "resident_ms": [
+          287.068,
+          291.55,
+          294.718,
+          301.069,
+          325.441
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109164,
+        "shadow_rays": 75704,
+        "primitive_tests": 3757436,
+        "box_tests": 10437173
+      },
+      {
+        "scene": "scatter",
+        "method": "default",
+        "seed": 2357,
+        "rank": 0,
+        "ms": 304.442,
+        "resident_ms": [
+          311.348,
+          296.793,
+          298.536,
+          305.546,
+          304.442
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109053,
+        "shadow_rays": 75743,
+        "primitive_tests": 3746142,
+        "box_tests": 10406871
+      },
+      {
+        "scene": "scatter",
+        "method": "before",
+        "seed": 2357,
+        "rank": 1,
+        "ms": 298.06,
+        "resident_ms": [
+          297.189,
+          299.625,
+          310.637,
+          298.06,
+          291.844
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109053,
+        "shadow_rays": 75743,
+        "primitive_tests": 3746142,
+        "box_tests": 10406871
+      },
+      {
+        "scene": "scatter",
+        "method": "default",
+        "seed": 2593,
+        "rank": 0,
+        "ms": 289.087,
+        "resident_ms": [
+          295.737,
+          280.212,
+          275.538,
+          289.087,
+          289.292
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109137,
+        "shadow_rays": 75779,
+        "primitive_tests": 3751167,
+        "box_tests": 10427743
+      },
+      {
+        "scene": "scatter",
+        "method": "before",
+        "seed": 2593,
+        "rank": 1,
+        "ms": 293.717,
+        "resident_ms": [
+          288.279,
+          291.215,
+          293.717,
+          298.312,
+          296.695
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 109137,
+        "shadow_rays": 75779,
+        "primitive_tests": 3751167,
+        "box_tests": 10427743
+      },
+      {
+        "scene": "mesh",
+        "method": "before",
+        "seed": 1709,
+        "rank": 0,
+        "ms": 368.862,
+        "resident_ms": [
+          389.958,
+          374.602,
+          359.676,
+          362.56,
+          368.862
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105249,
+        "shadow_rays": 82947,
+        "primitive_tests": 2134874,
+        "box_tests": 15898544
+      },
+      {
+        "scene": "mesh",
+        "method": "default",
+        "seed": 1709,
+        "rank": 1,
+        "ms": 375.575,
+        "resident_ms": [
+          385.831,
+          372.927,
+          385.065,
+          360.619,
+          375.575
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105249,
+        "shadow_rays": 82947,
+        "primitive_tests": 2134874,
+        "box_tests": 15898544
+      },
+      {
+        "scene": "mesh",
+        "method": "before",
+        "seed": 1877,
+        "rank": 0,
+        "ms": 382.618,
+        "resident_ms": [
+          382.618,
+          393.032,
+          388.835,
+          378.539,
+          375.598
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105370,
+        "shadow_rays": 83086,
+        "primitive_tests": 2139195,
+        "box_tests": 15936636
+      },
+      {
+        "scene": "mesh",
+        "method": "default",
+        "seed": 1877,
+        "rank": 1,
+        "ms": 402.164,
+        "resident_ms": [
+          397.158,
+          416.24,
+          406.001,
+          402.164,
+          396.41
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105370,
+        "shadow_rays": 83086,
+        "primitive_tests": 2139195,
+        "box_tests": 15936636
+      },
+      {
+        "scene": "mesh",
+        "method": "before",
+        "seed": 2027,
+        "rank": 0,
+        "ms": 391.084,
+        "resident_ms": [
+          399.455,
+          395.0,
+          390.191,
+          391.084,
+          387.517
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105377,
+        "shadow_rays": 82981,
+        "primitive_tests": 2144587,
+        "box_tests": 15963411
+      },
+      {
+        "scene": "mesh",
+        "method": "default",
+        "seed": 2027,
+        "rank": 1,
+        "ms": 373.398,
+        "resident_ms": [
+          387.74,
+          394.031,
+          371.694,
+          369.866,
+          373.398
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105377,
+        "shadow_rays": 82981,
+        "primitive_tests": 2144587,
+        "box_tests": 15963411
+      },
+      {
+        "scene": "mesh",
+        "method": "default",
+        "seed": 2357,
+        "rank": 0,
+        "ms": 372.064,
+        "resident_ms": [
+          367.113,
+          376.987,
+          367.174,
+          381.257,
+          372.064
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105804,
+        "shadow_rays": 83419,
+        "primitive_tests": 2143931,
+        "box_tests": 15977052
+      },
+      {
+        "scene": "mesh",
+        "method": "before",
+        "seed": 2357,
+        "rank": 1,
+        "ms": 376.236,
+        "resident_ms": [
+          376.236,
+          390.449,
+          373.018,
+          375.749,
+          377.509
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105804,
+        "shadow_rays": 83419,
+        "primitive_tests": 2143931,
+        "box_tests": 15977052
+      },
+      {
+        "scene": "mesh",
+        "method": "default",
+        "seed": 2593,
+        "rank": 0,
+        "ms": 381.83,
+        "resident_ms": [
+          387.81,
+          371.059,
+          381.83,
+          376.227,
+          392.691
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105417,
+        "shadow_rays": 83093,
+        "primitive_tests": 2141875,
+        "box_tests": 15945284
+      },
+      {
+        "scene": "mesh",
+        "method": "before",
+        "seed": 2593,
+        "rank": 1,
+        "ms": 375.545,
+        "resident_ms": [
+          374.207,
+          375.545,
+          370.005,
+          390.836,
+          397.111
+        ],
+        "same_file": true,
+        "changed": 0,
+        "max_abs": 0.0,
+        "primary_rays": 36864,
+        "bounce_rays": 105417,
+        "shadow_rays": 83093,
+        "primitive_tests": 2141875,
+        "box_tests": 15945284
+      }
+    ]
+  },
+  "gpu": {
+    "device": "NVIDIA GeForce RTX 4070 Ti",
+    "driver": "32.0.16.2147",
+    "shader": "DXC cs_6_5 -O3",
+    "conditions": {
+      "scene": "many_lights",
+      "resolution": "128x128",
+      "spp": 16,
+      "depth": 5,
+      "resident_repeats": 7,
+      "light_sampling": "tree",
+      "stats": "off"
+    },
+    "rows": [
+      {
+        "seed": 1709,
+        "mode": "after",
+        "ms": 0.52224,
+        "all_ms": [
+          0.520192,
+          0.520192,
+          0.52224,
+          0.520192,
+          0.524288,
+          0.524288,
+          0.524288
+        ],
+        "image_sha256": "99801f31217fece05382363eafe456ab482683f985df11440af9820e9ff77340"
+      },
+      {
+        "seed": 1709,
+        "mode": "before",
+        "ms": 0.520192,
+        "all_ms": [
+          0.518144,
+          0.519552,
+          0.524512,
+          0.523488,
+          0.520192,
+          0.520192,
+          0.521504
+        ],
+        "image_sha256": "99801f31217fece05382363eafe456ab482683f985df11440af9820e9ff77340"
+      },
+      {
+        "seed": 1877,
+        "mode": "after",
+        "ms": 0.513376,
+        "all_ms": [
+          0.513024,
+          0.513024,
+          0.516032,
+          0.513376,
+          0.514048,
+          0.518688,
+          0.513216
+        ],
+        "image_sha256": "144f02ba37c69953be62dc19e770b9f98c5f101549cbdf840d4d0ff75c75a87c"
+      },
+      {
+        "seed": 1877,
+        "mode": "before",
+        "ms": 0.512,
+        "all_ms": [
+          0.513024,
+          0.512,
+          0.512,
+          0.515072,
+          0.513024,
+          0.510976,
+          0.510976
+        ],
+        "image_sha256": "144f02ba37c69953be62dc19e770b9f98c5f101549cbdf840d4d0ff75c75a87c"
+      },
+      {
+        "seed": 2027,
+        "mode": "after",
+        "ms": 0.51712,
+        "all_ms": [
+          0.519872,
+          0.515488,
+          0.51712,
+          0.51712,
+          0.521856,
+          0.516096,
+          0.516288
+        ],
+        "image_sha256": "81d5111c584ec6f1155aa49be6b41c795cd444b3ff4c882b7d221c280579215b"
+      },
+      {
+        "seed": 2027,
+        "mode": "before",
+        "ms": 0.516096,
+        "all_ms": [
+          0.518144,
+          0.516096,
+          0.516096,
+          0.515072,
+          0.51712,
+          0.51712,
+          0.515072
+        ],
+        "image_sha256": "81d5111c584ec6f1155aa49be6b41c795cd444b3ff4c882b7d221c280579215b"
+      },
+      {
+        "seed": 2357,
+        "mode": "before",
+        "ms": 0.513024,
+        "all_ms": [
+          0.513024,
+          0.512,
+          0.513024,
+          0.512,
+          0.513024,
+          0.513024,
+          0.514048
+        ],
+        "image_sha256": "73b652b8c66c137664529f902c3668f181f513b218aee1232168e54fc0128f47"
+      },
+      {
+        "seed": 2357,
+        "mode": "after",
+        "ms": 0.51264,
+        "all_ms": [
+          0.510912,
+          0.51264,
+          0.51168,
+          0.513024,
+          0.513024,
+          0.51168,
+          0.513568
+        ],
+        "image_sha256": "73b652b8c66c137664529f902c3668f181f513b218aee1232168e54fc0128f47"
+      },
+      {
+        "seed": 2593,
+        "mode": "before",
+        "ms": 0.509952,
+        "all_ms": [
+          0.509952,
+          0.509952,
+          0.507904,
+          0.510976,
+          0.509952,
+          0.510976,
+          0.509952
+        ],
+        "image_sha256": "e2cf16e34546f56a46d4e97d7d177f43832e8f71a69792c22057ea6c40119234"
+      },
+      {
+        "seed": 2593,
+        "mode": "after",
+        "ms": 0.508288,
+        "all_ms": [
+          0.50752,
+          0.513984,
+          0.512128,
+          0.50992,
+          0.508288,
+          0.50816,
+          0.508256
+        ],
+        "image_sha256": "e2cf16e34546f56a46d4e97d7d177f43832e8f71a69792c22057ea6c40119234"
+      }
+    ]
+  }
+}

@@ -14,6 +14,7 @@
 #include <intrin.h>
 #endif
 #include <numeric>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
@@ -1520,7 +1521,8 @@ static double smoothNormalVariance(const Primitive& p,Vec point,double radius) {
     double grad2=dot(da,da)*dot(ga,ga)+dot(db,db)*dot(gb,gb)+2*dot(da,db)*dot(ga,gb);
     return std::clamp(.25*radius*radius*std::max(0.,grad2),0.,.25);
 }
-Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
+template<bool environmentEnabled>
+static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
     if((opt.depthSnapshots || opt.depthEnergy) && (s.medium.enabled || opt.terminalNee || opt.prefixDepth))
         throw std::invalid_argument("depth snapshots require surface transport without terminal NEE or prefix sampling");
     if(opt.depthEnergy && !s.spectral.maxDepth)
@@ -1568,6 +1570,13 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
     // Each camera path receives its own budget.
     double remainingBudget=opt.directBudget;
     double previousPdf=0, etaScale=1; bool previousDelta=true;
+    bool previousEnvironmentNee=false;
+    std::optional<Rng> environmentRng;
+    if constexpr(environmentEnabled) {
+        const uint64_t high=rng.next();
+        const uint64_t low=rng.next();
+        environmentRng.emplace((high<<32)|low);
+    }
     std::vector<double> lightScratch;
     auto sample=[&](int depth,int slot) {
         double independent=rng.uniform();
@@ -1745,7 +1754,14 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
             }
         }
         if(!hit) {
-            if(s.hasEnv()) result=result+beta*s.envRadiance(ray.d);
+            if(s.hasEnv()) {
+                if constexpr(environmentEnabled) {
+                    double weight=1;
+                    if(previousEnvironmentNee && !previousDelta)
+                        weight=powerHeuristic(previousPdf,opt.environmentDistribution->pdf({ray.d.x,ray.d.y,ray.d.z}));
+                    result=result+beta*s.envRadiance(ray.d)*weight;
+                } else result=result+beta*s.envRadiance(ray.d);
+            }
             break;
         }
         const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
@@ -1795,6 +1811,26 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
         if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;
         if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr);
+        if constexpr(environmentEnabled) {
+          previousEnvironmentNee=false;
+          if(cosine && opt.nee) {
+            auto envSample=opt.environmentDistribution->sample(environmentRng->uniform(),environmentRng->uniform(),environmentRng->uniform());
+            Vec wi{envSample.direction.x,envSample.direction.y,envSample.direction.z};
+            double cs=std::max(0.0,dot(n,wi));
+            if(cs>0) {
+                double bsdfPdf=rough ? proposalPdf(m.alpha,m.visible,n,ray.d,wi) : cs/pi;
+                if(opt.terminalNee && !rough && depth+1==opt.maxDepth) bsdfPdf=0;
+                Ray shadow{offset(h.p,h.n,wi),wi};
+                Hit sh; ++stats.shadow;
+                if(!s.intersect(shadow,sh,stats,opt.brute,true,opt.hitAttributes)) {
+                    Vec factor=m.color*(cs/pi);
+                    if(rough) factor=factor*ggxWeight(m,n,ray.d,wi);
+                    result=result+beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf);
+                }
+            }
+              previousEnvironmentNee=true;
+          }
+        }
         if(opt.terminalNee && m.kind==Kind::Diffuse && depth+1==opt.maxDepth) break;
         // Early contributions use all samples. Estimate only the tail
         // with the first half of the randomized Sobol sequence.
@@ -1851,6 +1887,11 @@ Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* s
     if(pass==Capture) traces.record(result);
 #endif
     return result;
+}
+Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
+    if(opt.environmentDistribution)
+        return traceImpl<true>(s,ray,rng,opt,stats,shadowRng,emission,secondXYZ);
+    return traceImpl<false>(s,ray,rng,opt,stats,shadowRng,emission,secondXYZ);
 }
 void writePfm(const std::string& path,int width,int height,const std::vector<Vec>& pixels) {
     std::ofstream f(path,std::ios::binary); if(!f) throw std::runtime_error("cannot write "+path);

@@ -9,6 +9,7 @@
 #endif
 #include <string>
 #include <vector>
+#include "environment_distribution.hpp"
 
 namespace rt {
 constexpr double pi = 3.14159265358979323846;
@@ -440,6 +441,7 @@ struct Options {
     ShadowHistory* history=nullptr;
     int maxDepth=8, rrDepth=0;
     bool brute=false,eagerShadows=false,nee=true,quantized=false;
+    const EnvironmentDistribution* environmentDistribution=nullptr;
     LightSampling lightSampling=LightSampling::Uniform;
     double directBound=0;
     double directBudget=0;

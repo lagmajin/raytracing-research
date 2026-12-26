@@ -1,0 +1,15 @@
+diff --git a/shaders/light_tree.hlsli b/shaders/light_tree.hlsli
+index 5e6881f..6cbc207 100644
+--- a/shaders/light_tree.hlsli
++++ b/shaders/light_tree.hlsli
+@@ -61,7 +61,9 @@ uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
+             level++;
+             float q=a+b>0 && isfinite(a+b) ? .05+.90*a/(a+b) : .5;
+             bool left=sampleLight ? u<q : pos<lights[k+10];
+-            u=left ? u/q : (u-q)/(1-q);
++            // The inverse-CDF state is only needed while drawing a light.
++            // MIS probability queries follow the known target instead.
++            if(sampleLight) u=left ? u/q : (u-q)/(1-q);
+             pdf*=left ? q : 1-q;
+             id=left ? l : r;
+         }

@@ -8,6 +8,8 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [CPU の BVH 走査と DXR の三角形入力の削減](docs/core-bvh.md)・[所有リポジトリの研究と採否](docs/source-review-2026-12-26.md)・[CPU/DXRでの分光輸送と2照明の経路共有](docs/spectral-transport.md)・[波長の削減と層化](docs/spectral-sampling.md)
 
+[性能候補の比較と見送り](docs/renderer-performance-2026-12-26.md)・[環境マップの重点サンプリング](docs/environment-importance.md)
+
 [動く形状の BVH 更新と経路再利用](docs/motion-refit.md)
 
 [参照研究の追加差分と採否](docs/source-delta-2026-12-26.md)
