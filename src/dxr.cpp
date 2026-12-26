@@ -2216,7 +2216,27 @@ int main(int argc,char** argv) {
         readback->Unmap(0,nullptr);
         std::ofstream stats(lightMix ? (std::filesystem::path(argv[2])/"render.json").string() : std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(wavefrontIndirect?"DXR wavefront depth-3 indirect terminal emission":wavefrontTransportTwoBounce?"DXR wavefront depth-3 terminal emission":wavefrontTransport?"DXR wavefront two-bounce emission transport":wavefrontBounce?"DXR wavefront two-bounce mirror probe":wavefrontCompact?"DXR wavefront compact primary AOV":wavefrontPrimary?"DXR wavefront primary AOV":ommAlpha?"DXR 1.2 OMM alpha cutout":ommDemo?"DXR 1.2 OMM demo":alphaCutout?"DXR alpha-cutout baseline":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
-             <<"\", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
+             <<"\", \"primitive_count\": "<<scene.primitives.size()<<", \"primitive_objects\": [";
+        for(size_t i=0;i<scene.primitives.size();++i) {
+            if(i) stats<<", ";
+            const std::string name=i<scene.primitiveObjects.size()?scene.primitiveObjects[i]:std::string{};
+            stats<<'"';
+            for(unsigned char c:name) {
+                switch(c) {
+                case '"': stats<<"\\\""; break;
+                case '\\': stats<<"\\\\"; break;
+                case '\n': stats<<"\\n"; break;
+                case '\r': stats<<"\\r"; break;
+                case '\t': stats<<"\\t"; break;
+                default:
+                    if(c<0x20) { static constexpr char hex[]="0123456789abcdef"; stats<<"\\u00"<<hex[c>>4]<<hex[c&15]; }
+                    else stats<<static_cast<char>(c);
+                }
+            }
+            stats<<'"';
+        }
+        stats<<"]"
+             <<", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
              <<", \"light_shadow_linking\": "<<(scene.hasLinks()?"true":"false")
              <<", \"light_mix\": "<<(lightMix?"true":"false")

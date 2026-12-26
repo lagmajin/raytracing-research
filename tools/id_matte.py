@@ -1,4 +1,4 @@
-"""Export a binary PNG matte for selected rt_aov material or primitive IDs."""
+"""Export a binary PNG matte for material IDs/names or primitive IDs/object names."""
 import argparse
 import json
 from pathlib import Path
@@ -105,6 +105,10 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
         if material_count < 0 or (material_hit_ids.size and int(material_hit_ids.max()) >= material_count):
             raise ValueError("material ID data is outside the metadata material range")
     primitive_count = metadata_integer("primitive_count", None) if "primitive_count" in metadata else None
+    primitive_names = metadata.get("primitive_objects")
+    if primitive_names is not None and (not isinstance(primitive_names, list) or
+                                        any(not isinstance(name, str) for name in primitive_names)):
+        raise ValueError(f"{metadata_path}: primitive_objects must be an array of names")
     if primitive_count is not None:
         if type(primitive_count) is not int:
             raise ValueError(f"{metadata_path}: primitive_count must be a JSON integer")
@@ -130,13 +134,23 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
                 raise ValueError(f"material ID must be in [0, {int(material_count) - 1}]")
             selected = set(values)
     else:
-        if any(i < 0 or i >= miss for i in values):
-            raise ValueError(f"primitive ID must be in uint32 range [0, {miss - 1}]")
-        if primitive_count is not None:
-            if any(i >= primitive_count for i in values):
+        if selector == "primitive_name":
+            if primitive_names is None or primitive_count is None:
+                raise ValueError("primitive names are unavailable in this metadata")
+            if len(primitive_names) != primitive_count:
+                raise ValueError("primitive object names do not match primitive count")
+            selected = set()
+            for name in values:
+                matches = [index for index, candidate in enumerate(primitive_names) if candidate == name]
+                if not matches:
+                    raise ValueError(f"unknown primitive object name: {name}")
+                selected.update(matches)
+        else:
+            if any(i < 0 or i >= miss for i in values):
+                raise ValueError(f"primitive ID must be in uint32 range [0, {miss - 1}]")
+            if primitive_count is not None and any(i >= primitive_count for i in values):
                 raise ValueError(f"primitive ID must be in [0, {primitive_count - 1}]")
-        selected = set(values)
-
+            selected = set(values)
     matched = (~miss_mask) & np.isin(ids, np.fromiter(selected, dtype=np.uint32))
     mask = ~matched if invert else matched
     overlay_path = Path(overlay) if overlay is not None else None
@@ -186,6 +200,8 @@ def main(argv=None):
                        help="material ID to include; repeat for a set")
     group.add_argument("--primitive-id", type=int, action="append", dest="primitive_ids",
                        help="primitive ID to include; repeat for a set")
+    group.add_argument("--object-name", action="append", dest="object_names",
+                       help="scene object name to include; selects all of its primitive IDs; repeat for a set")
     parser.add_argument("--invert", action="store_true", help="invert the resulting full-image mask")
     parser.add_argument("--output", help="output PNG (default: <prefix>.matte.png)")
     parser.add_argument("--overlay", help="optional existing PNG; draw the matte's inside outline over it")
@@ -194,7 +210,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     selector, values = (("material_name", args.material_names) if args.material_names is not None else
                         ("material_id", args.material_ids) if args.material_ids is not None else
-                        ("primitive_id", args.primitive_ids))
+                        ("primitive_id", args.primitive_ids) if args.primitive_ids is not None else
+                        ("primitive_name", args.object_names))
     try:
         path, matched, white, total, outline = make_matte(
             args.prefix, selector, values, args.invert, args.output, args.overlay, args.outline_color)

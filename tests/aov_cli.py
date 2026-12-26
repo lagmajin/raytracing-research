@@ -40,9 +40,11 @@ def main():
             "camera 0 0 3  0 0 0  0 1 0  40",
             "material base diffuse 0.7 0.7 0.7",
             "material alpha diffuse 0.7 0.7 0.7",
+            'object foreground_layer',
             f"albedo-map base {albedo.name}",
             f"opacity-map {opacity.name}",
             "sphere base 0 0.35 0 0.65",
+            'object background_sphere',
             "quad alpha -1 0.3 1  2 0 0  0 1 0",
             "")), encoding="utf-8")
         opacity.write_bytes(b"PF\n1 1\n-1.0\n" + struct.pack("<3f", 0.0, 0.0, 0.0))
@@ -60,6 +62,7 @@ def main():
         assert metadata["id_format"].startswith("uint32 little-endian")
         assert metadata["materials"] == ["base", "alpha"]
         assert metadata["primitive_count"] == 2
+        assert metadata["primitive_objects"] == ["foreground_layer", "background_sphere"]
 
         def ids(suffix):
             data = Path(str(prefix) + suffix).read_bytes()

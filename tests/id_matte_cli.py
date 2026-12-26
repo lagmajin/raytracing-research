@@ -38,14 +38,18 @@ def main():
             "material base diffuse 0.7 0.7 0.7",
             "material other diffuse 0.4 0.4 0.4",
             f"opacity-map {opacity.name}",
+            "object left",
             "sphere base -0.45 0.1 0 0.55",
+            "object right",
             "sphere other 0.55 0.1 0 0.55",
+            "object left",
             "quad other -1.1 0 1  1.0 0 0  0 1.1 0",
             "")), encoding="utf-8")
         subprocess.run([str(exe), str(scene), str(prefix)], check=True, capture_output=True, text=True)
         metadata_path = Path(str(prefix) + ".json")
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         assert metadata["primitive_count"] == 3
+        assert metadata["primitive_objects"] == ["left", "right", "left"]
         material_ids = _read_ids(Path(str(prefix) + ".material.u32le"), metadata["width"], metadata["height"])
         primitive_ids = _read_ids(Path(str(prefix) + ".primitive.u32le"), metadata["width"], metadata["height"])
         miss = metadata["miss_id"]
@@ -59,6 +63,12 @@ def main():
         assert "matched_pixels=" in result.stdout and "white_pixels=" in result.stdout
         name_pixels = np.array(Image.open(by_name).convert("L"))
         np.testing.assert_array_equal(name_pixels == 255, material_ids == 0)
+
+        object_matte = root / "object-left.png"
+        by_object = run(prefix, "--object-name", "left", "--output", object_matte)
+        assert by_object.returncode == 0, by_object.stderr
+        object_pixels = np.array(Image.open(object_matte).convert("L")) == 255
+        np.testing.assert_array_equal(object_pixels, np.isin(primitive_ids, [0, 2]))
 
         overlay = root / "source.png"
         Image.new("RGB", (metadata["width"], metadata["height"]), (20, 80, 140)).save(overlay)

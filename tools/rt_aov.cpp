@@ -98,6 +98,28 @@ void writeMetadata(const std::string& path, const Scene& scene) {
         out << '"';
     }
     out << "],\n"
+        << "  \"primitive_objects\": [";
+    for (size_t i = 0; i < scene.primitives.size(); ++i) {
+        if (i) out << ", ";
+        const std::string name = i < scene.primitiveObjects.size() ? scene.primitiveObjects[i] : std::string{};
+        out << '"';
+        for (unsigned char c : name) {
+            switch (c) {
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
+            case '\n': out << "\\n"; break;
+            case '\r': out << "\\r"; break;
+            case '\t': out << "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    static constexpr char hex[] = "0123456789abcdef";
+                    out << "\\u00" << hex[c >> 4] << hex[c & 15];
+                } else out << static_cast<char>(c);
+            }
+        }
+        out << '"';
+    }
+    out << "],\n"
         << "  \"primitive_count\": " << scene.primitives.size() << ",\n"
         << "  \"depth\": \"ray parameter t in scene units; camera rays are unit length, so this is camera-to-hit distance; miss is 0\",\n"
         << "  \"position\": \"PFM RGB world-space hit position in scene units; miss is (0,0,0)\",\n"

@@ -39,7 +39,7 @@ rt_aov scene.rt output/frame --overwrite
 
 ## ID の読み方
 
-2つの ID ファイルはヘッダーなしの row-major 配列で、画素あたり little-endian の符号なし32-bit整数を1個格納する。値は `.rt` 読み込み後の配列添字である。したがって有効なプリミティブ ID は `scene.primitives` の添字、材質 ID はそのプリミティブの `material` 添字を表す。ID 0 は有効な最初の要素としてそのまま保存する。ミスは `0xffffffff` なので0と衝突しない。JSON の `materials` 配列には材質 ID と同じ順序で名前を格納する。寸法と規約も JSON に記載される。
+2つの ID ファイルはヘッダーなしの row-major 配列で、画素あたり little-endian の符号なし32-bit整数を1個格納する。値は `.rt` 読み込み後の配列添字である。したがって有効なプリミティブ ID は `scene.primitives` の添字、材質 ID はそのプリミティブの `material` 添字を表す。ID 0 は有効な最初の要素としてそのまま保存する。ミスは `0xffffffff` なので0と衝突しない。JSON の `materials` 配列には材質 ID と同じ順序で名前を、`primitive_objects` 配列にはプリミティブ ID と同じ順序で `object` 名を格納する。object 名が未指定のプリミティブは空文字列。寸法と規約も JSON に記載される。
 
 ## 連続値の読み方
 
@@ -82,12 +82,13 @@ python tools/preview_aov.py out/solids/aov --output-dir out/solids/aov_preview -
 python tools/id_matte.py out/solids/aov --material-name floor --output out/solids/floor.png
 python tools/id_matte.py out/solids/aov --material-id 0 --material-id 2 --invert
 python tools/id_matte.py out/solids/aov --primitive-id 3 --primitive-id 7
+python tools/id_matte.py out/solids/aov --object-name chair --object-name table
 python tools/id_matte.py out/solids/aov --material-name floor --overlay out/solids/beauty.png --outline-color "#00ff00" --output out/solids/floor-outline.png
 ```
 
-材質名は AOV JSON の `materials`（互換名 `material_names` も受理）と照合する。名前が重複して選択名が曖昧になる場合、未知の名前や範囲外 ID、不正なメタデータ・IDファイルはエラーにする。寸法や件数は小数・真偽値を数値へ丸めず、JSON整数としてのみ受理する。材質IDの範囲はメタデータの材質名一覧または `material_count` で確認し、両方がある場合は件数と名前数の一致も検査する。現行 `rt_aov` の JSON は `primitive_count` を記録し、プリミティブ ID の範囲を正確に検査する。総数の記録がない旧形式は、primitive ID のuint32範囲とmiss予約値を検査する。旧形式ではシーン総数を得られないため、未可視の有効なIDを空マットとして受理する場合がある。
+材質名は AOV JSON の `materials`（互換名 `material_names` も受理）、object 名は `primitive_objects` と照合する。`--object-name` は同名 object に属する全プリミティブを選ぶ。材質名が重複して曖昧な場合、未知の名前や範囲外 ID、不正なメタデータ・IDファイルはエラーにする。寸法や件数は小数・真偽値を数値へ丸めず、JSON整数としてのみ受理する。材質IDの範囲はメタデータの材質名一覧または `material_count` で確認し、両方がある場合は件数と名前数の一致も検査する。現行 `rt_aov` の JSON は `primitive_count` を記録し、プリミティブ ID の範囲を正確に検査する。総数の記録がない旧形式は、primitive ID のuint32範囲とmiss予約値を検査する。旧形式ではシーン総数を得られないため、未可視の有効なIDを空マットとして受理する場合がある。
 
-選択結果は miss を除くヒットIDとの完全一致で作るため、ID 0 は有効な最初のIDとして背景ミスと区別される。`--invert` は画像全体のマットを反転するので、選択外に miss 画素も含めて白くする。標準出力には選択条件に合った画素数、出力で白い画素数、画像総画素数を表示する。これは画素中心を1回ずつ判定したアンチエイリアスなしの可視性マットであり、部分被覆率は表さない。numpy または Pillow がない環境では終了コード77でスキップする。
+選択結果は miss を除くヒットIDとの完全一致で作るため、ID 0 は有効な最初のIDとして背景ミスと区別される。`--invert` は画像全体のマットを反転するので、選択外に miss 画素も含めて白くする。標準出力には選択条件に合った画素数、出力で白い画素数、画像総画素数を表示する。これは画素中心を1回ずつ判定したアンチエイリアスなしの可視性マットであり、部分被覆率や Cryptomatte のような複数物体の寄与率を表さない。サンプル位置が異なる beauty のシルエットと完全一致する保証もない。DXR の統計 JSON にも primitive object 名表を記録するが、この CLI は `rt_aov` の ID 画像を使い、DXR の per-pixel ID 出力は別機能として未実装。numpy または Pillow がない環境では終了コード77でスキップする。
 
 `--overlay existing.png` を付けると、選択マットの白領域の内側境界を色付きで重ねたPNGを出力する。既定色は赤 `#FF3030`。`--outline-color` は `#RRGGBB` または `R,G,B` を受け付け、各チャンネルは0から255。既定の出力名は `<prefix>.matte-outline.png`。元PNGの寸法が AOV と一致しない場合は拒否し、入力PNGは変更しない。RGBA入力では通常画素のalphaを保ち、輪郭画素だけalphaを255にして透明背景上でも見えるようにする。輪郭画素数も出力する。マットの白黒PNGを作る場合は `--overlay` を省略する。
 
