@@ -35,7 +35,41 @@ inline bool sphereDistance(const Primitive& p,const Ray& r,double& t) {
     return true;
 }
 
-inline bool faceDistance(const Primitive& prim,const Ray& r,double& t,const FaceData* data,Vec* normal) {
+struct FaceCoordinates {
+    double s,q,det;
+
+    std::array<double,2> uv(const Primitive& p) const {
+        if(std::abs(det)<1e-30) return p.uv0;
+        return {p.uv0[0]+s*p.uvU[0]+q*p.uvV[0],p.uv0[1]+s*p.uvU[1]+q*p.uvV[1]};
+    }
+    Vec shadingNormal(const Primitive& p,Vec geometric) const {
+        if(!p.hasNormals || std::abs(det)<1e-30) return geometric;
+        Vec n=unit(p.normal0+p.normalU*s+p.normalV*q);
+        return dot(n,geometric)<0 ? -n : n;
+    }
+};
+
+// Classify relative to the rounded scalar quotients, not to an exact
+// intersection of a real-valued triangle. Never use a sign alone to reject
+// a tiny negative numerator: division can turn it into an accepted -0.
+enum class FaceClass { Outside, Inside, Divide };
+inline FaceClass classifyFace(double u,double v,double det,bool triangle) {
+    if(!(det>=1.e-100 && det<=1.e100)) return FaceClass::Divide;
+    constexpr double e=8*std::numeric_limits<double>::epsilon();
+    const double upper=det*(1+e);
+    if(u < -1.e-200 || v < -1.e-200 || u>upper || v>upper)
+        return FaceClass::Outside;
+    if(!(u>=0 && v>=0)) return FaceClass::Divide;
+    if(triangle) {
+        double sum=u+v;
+        if(sum>upper) return FaceClass::Outside;
+        if(sum<=det*(1-e)) return FaceClass::Inside;
+    } else if(u<=det && v<=det) return FaceClass::Inside;
+    return FaceClass::Divide;
+}
+
+inline bool faceDistance(const Primitive& prim,const Ray& r,double& t,const FaceData* data,
+                         Vec* normal,FaceCoordinates* coords=nullptr,Stats* guard=nullptr) {
     const auto& u=prim.u;
     const auto& v=prim.v;
     Vec cr=data ? data->cr : cross(u,v);
@@ -47,11 +81,26 @@ inline bool faceDistance(const Primitive& prim,const Ray& r,double& t,const Face
     double uu=data ? data->uu : dot(u,u), uv=data ? data->uv : dot(u,v);
     double vv=data ? data->vv : dot(v,v), wu=dot(w,u), wv=dot(w,v);
     double det=data ? data->det : uu*vv-uv*uv;
-    double s=(wu*vv-wv*uv)/det, q=(wv*uu-wu*uv)/det;
+    double numU=wu*vv-wv*uv,numV=wv*uu-wu*uv;
+    if(guard) {
+        FaceClass state=classifyFace(numU,numV,det,prim.shape==Shape::Triangle);
+        if(state==FaceClass::Outside) {
+            ++guard->faceOutside;
+            return false;
+        }
+        if(state==FaceClass::Inside && !normal && !coords) {
+            ++guard->faceInside;
+            t=d;
+            return true;
+        }
+        ++guard->faceDivided;
+    }
+    double s=numU/det,q=numV/det;
     if(s<0 || s>1 || q<0 || q>1) return false;
     if(prim.shape==Shape::Triangle && s+q>1) return false;
     t=d;
     if(normal) *normal=data ? data->normal : cr/std::sqrt(dot(cr,cr));
+    if(coords) *coords={s,q,det};
     return true;
 }
 } // namespace rt::detail

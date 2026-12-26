@@ -3,7 +3,6 @@
 #endif
 #include "rt.hpp"
 #include "texture_io.hpp"
-#include "bvh_bounds.hpp"
 #include "bvh_interval.hpp"
 #include "camera2d.h"
 #include <fstream>
@@ -134,11 +133,6 @@ static double ggxWeight(const Material& m,Vec n,Vec forward,Vec wi) {
     return single+m.invLoss*(1-albedo(m,v))*(1-albedo(m,l));
 }
 
-void Box::add(Vec p) {
-    lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
-    hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
-}
-void Box::add(const Box& b) { add(b.lo); add(b.hi); }
 bool Medium::segment(const Ray& r,double limit,double& enter,double& exit) const {
     if(!enabled || extinction()==0) return false;
     enter=0; exit=std::min(r.hi,limit);
@@ -158,25 +152,6 @@ double Medium::transmittance(const Ray& ray,double limit,Stats* stats) const {
     if(!segment(ray,limit,a,b)) return 1;
     double event;
     return std::exp(-extinction()*(density.empty() ? b-a : integrate(ray,a,b,INFINITY,event,stats)));
-}
-bool Box::hit(const Ray& r,double limit) const {
-    double entry;
-    return detail::boxEntry(*this,r,limit,entry);
-}
-Box Primitive::bounds() const {
-    Box b;
-    if(shape==Shape::Sphere) {
-        Vec r{radius,radius,radius}; b.add(p-r); b.add(p+r);
-    } else {
-        b.add(p); b.add(p+u); b.add(p+v);
-        if(shape==Shape::Quad) b.add(p+u+v);
-    }
-    // Zero-thickness quads need a nonzero box in finite precision.
-    Vec e{1e-8,1e-8,1e-8}; b.lo=b.lo-e; b.hi=b.hi+e;
-    return b;
-}
-Vec Primitive::center() const {
-    return shape==Shape::Sphere ? p : p+(u+v)*(shape==Shape::Triangle ? 1.0/3 : 0.5);
 }
 Vec Primitive::shadingNormalAt(Vec point,Vec geometricNormal) const {
     if(!hasNormals || shape==Shape::Sphere) return geometricNormal;

@@ -16,6 +16,11 @@ using detail::highestLane;
 using detail::faceDistance;
 using detail::sphereDistance;
 
+bool Box::hit(const Ray& r,double limit) const {
+    double entry;
+    return detail::boxEntry(*this,r,limit,entry);
+}
+
 bool Primitive::intersect(const Ray& r,double& t,Vec& n) const {
     if(shape!=Shape::Sphere) return faceDistance(*this,r,t,nullptr,&n);
     if(!sphereDistance(*this,r,t)) return false;
@@ -132,15 +137,21 @@ bool Scene::intersect(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any,Hit
         h.t=ray.hi; h.primitive=-1;
         return queries.read(h);
     }
-    bool result=traverseRecorded(ray,h,stats,brute,any,attributes);
-    return pass==Capture ? queries.record(result,h) : result;
-}
-bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any,HitAttributes attributes) const {
 #endif
+    // Alpha tests need the complete hit payload before a candidate can win.
+    // Dispatch once per ray so that the full path keeps a branch-free payload.
+    bool result=attributes==HitAttributes::Path && opacityPixels.empty()
+        ? intersectGeometry<true>(ray,h,stats,brute,any)
+        : intersectGeometry<false>(ray,h,stats,brute,any);
+#ifdef RT_REPLAY
+    if(pass==Capture) return queries.record(result,h);
+#endif
+    return result;
+}
+
+template<bool defer>
+bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any) const {
     h.t=ray.hi; h.primitive=-1;
-    // Alpha-tested faces need UVs before we can accept a candidate. Keep
-    // their normal hit path so a transparent foreground never masks a hit.
-    const bool defer=attributes==HitAttributes::Path && opacityPixels.empty();
     auto faceCache=[&](int i) -> const FaceData* {
         int face=brute || faceIndex.empty() ? -1 : faceIndex[i];
         return face>=0 ? &faceData[face] : nullptr;
@@ -174,8 +185,10 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
         const auto& p=primitives[i];
         Vec n;
         double t=h.t;
+        detail::FaceCoordinates coords;
         bool found=p.shape==Shape::Sphere ? sphereDistance(p,ray,t)
-                   : faceDistance(p,ray,t,faceCache(i),defer ? nullptr : &n);
+                   : faceDistance(p,ray,t,faceCache(i),defer ? nullptr : &n,
+                                  defer ? nullptr : &coords,guardFaces && !brute ? &stats : nullptr);
         if(found) {
             if(defer) {
                 ++stats.deferredHits;
@@ -184,14 +197,17 @@ bool Scene::traverseRecorded(const Ray& ray,Hit& h,Stats& stats,bool brute,bool 
             } else {
                 Vec point=ray.o+ray.d*t;
                 if(p.shape==Shape::Sphere) n=(point-p.p)/p.radius;
-                auto uv=p.texcoordAt(point,n);
+                // Use the same barycentric weights as the face test. UVs
+                // and smooth normals must not solve the system again.
+                auto uv=p.shape==Shape::Sphere ? p.texcoordAt(point,n) : coords.uv(p);
                 if(!opacityPixels.empty() && p.shape!=Shape::Sphere) {
                     const auto& m=materials[p.material];
                     if(sampleOpacity(uv[0]*m.uvScale[0]+m.uvOffset[0],uv[1]*m.uvScale[1]+m.uvOffset[1])<opacityThreshold)
                         found=false;
                 }
                 if(found) {
-                    h.t=t; h.n=p.shadingNormalAt(point,n); h.p=point; h.primitive=i; h.uv=uv;
+                    h.t=t; h.n=p.shape==Shape::Sphere ? n : coords.shadingNormal(p,n);
+                    h.p=point; h.primitive=i; h.uv=uv;
                 }
             }
         }

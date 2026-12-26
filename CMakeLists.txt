@@ -440,6 +440,8 @@ if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   option(RT_TEST_DXR "Run DXR hardware integration tests on a compatible adapter" OFF)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME core_geometry_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_geometry_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME spectral_cli COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/spectral_cli.py" "$<TARGET_FILE:rt_render>")
     if(Python3_VERSION VERSION_GREATER_EQUAL "3.10")
@@ -448,8 +450,12 @@ if(BUILD_TESTING)
       set_tests_properties(spectral_math PROPERTIES SKIP_RETURN_CODE 77)
     endif()
     if(RT_TEST_DXR AND TARGET rt_dxr)
+      add_test(NAME core_geometry_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_geometry_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
+      set_tests_properties(core_geometry_dxr PROPERTIES RESOURCE_LOCK dxr)
       add_test(NAME spectral_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/spectral_cli.py" "$<TARGET_FILE:rt_dxr>")
+      set_tests_properties(spectral_dxr PROPERTIES RESOURCE_LOCK dxr)
     endif()
   endif()
   add_executable(rt_environment_tests tests/environment.cpp)

@@ -61,6 +61,16 @@ int main() try {
     Primitive s{Shape::Sphere,3,{1,2,4},{},{},.25};
     verify({}); verify({s}); verify({a}); verify({quad}); verify({a,b});
     verify({a,quad,b,s,b,quad,a});
+    for(bool shared:{true,false}) {
+        Primitive far=b; far.p=a.p; // one reused point just pays for six 16-bit indices
+        DxrFaces probe({a,b},true);
+        probe.append(a);
+        probe.append(shared ? b : far);
+        auto raw=probe.positions;
+        probe.indexVertices(true);
+        if(shared) require(probe.indexBytes()==12,"missed an indexed saving");
+        else require(!probe.indexBytes() && probe.positions==raw,"unprofitable index stream");
+    }
     for(unsigned count:{65535,65536,65537}) {
         DxrFaces faces({},true);
         for(unsigned i=0;i<count;++i) {

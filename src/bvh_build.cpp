@@ -4,6 +4,27 @@
 #include <utility>
 
 namespace rt {
+void Box::add(Vec p) {
+    lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+    hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+}
+void Box::add(const Box& b) { add(b.lo); add(b.hi); }
+Box Primitive::bounds() const {
+    Box b;
+    if(shape==Shape::Sphere) {
+        Vec r{radius,radius,radius}; b.add(p-r); b.add(p+r);
+    } else {
+        b.add(p); b.add(p+u); b.add(p+v);
+        if(shape==Shape::Quad) b.add(p+u+v);
+    }
+    // Zero-thickness quads need a nonzero box in finite precision.
+    Vec e{1e-8,1e-8,1e-8}; b.lo=b.lo-e; b.hi=b.hi+e;
+    return b;
+}
+Vec Primitive::center() const {
+    return shape==Shape::Sphere ? p : p+(u+v)*(shape==Shape::Triangle ? 1.0/3 : 0.5);
+}
+
 namespace {
 
 // The factor two in the surface area cancels in the SAH comparison.

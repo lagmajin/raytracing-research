@@ -35,7 +35,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-pack C] [--mask-children] [--single8] [--interval8] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-pack C] [--mask-children] [--single8] [--interval8] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]\n";
         return 2;
     }
@@ -44,7 +44,7 @@ int main(int argc,char** argv) {
         bool sobolProfile=false;
         int sahBins=16; bool skipCustom=false;
         BvhBuildOptions bvhBuild;
-        bool maskChildren=false,binaryNear=false,interval8=false,single8=false,explicitLeaf=false;
+        bool maskChildren=false,binaryNear=false,interval8=false,single8=false,explicitLeaf=false,guardFaces=false;
         int gridFactor=1; bool gridFit=false;
         std::string budgetPath,emissionPath;
         SpectralInput spectrum;
@@ -196,6 +196,7 @@ int main(int argc,char** argv) {
             else if(a=="--guard-cv") guardCV=emitterCV=true;
             else if(a=="--emitter-cv") emitterCV=true;
             else if(a=="--cache-faces") cacheFaces=true;
+            else if(a=="--guard-faces") guardFaces=true;
             else if(a=="--cache-light-geometry") cacheLightGeometry=true;
             else if(a=="--cache-camera-frame") cacheCameraFrame=true;
             else if(a=="--profile-pack") profilePack=true;
@@ -316,6 +317,8 @@ int main(int argc,char** argv) {
         scene.bvhBuild=bvhBuild;
         scene.tileBvh=tileBvh;
         scene.reciprocal=reciprocal;
+        if(guardFaces && opt.brute) throw std::runtime_error("--guard-faces requires a BVH");
+        scene.guardFaces=guardFaces;
         scene.cacheFaces=cacheFaces;
         scene.cacheLightGeometry=cacheLightGeometry;
         scene.sphereMode=sphereMode; scene.minLanes=minLanes;
@@ -826,6 +829,8 @@ int main(int argc,char** argv) {
             <<", \"bounds_evaluations\": "<<scene.bvhStats.boundsEvaluations
             <<", \"sweep_nodes\": "<<scene.bvhStats.sweepNodes<<", \"bvh_leaves\": "<<scene.bvhStats.leaves
             <<", \"bvh_max_leaf\": "<<scene.bvhStats.maxLeaf<<", \"build_scratch_bytes\": "<<scene.bvhStats.scratchBytes
+            <<", \"guard_faces\": "<<(scene.guardFaces?"true":"false")<<", \"face_inside\": "<<stats.faceInside
+            <<", \"face_outside\": "<<stats.faceOutside<<", \"face_divided\": "<<stats.faceDivided
             <<", \"single8\": "<<(single8?"true":"false")<<", \"single_queries\": "<<stats.singleQueries
             <<", \"interval8\": "<<(interval8?"true":"false")<<", \"interval_masks\": "<<stats.intervalMasks
             <<", \"interval_fallback\": "<<stats.intervalFallback

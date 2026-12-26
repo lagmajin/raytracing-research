@@ -78,7 +78,8 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
                 if(p.shape==Shape::Sphere) found=detail::sphereDistance(p,r,h.t);
                 else {
                     int face=s.faceIndex.empty() ? -1 : s.faceIndex[id];
-                    found=detail::faceDistance(p,r,h.t,face>=0 ? &s.faceData[face] : nullptr,nullptr);
+                    found=detail::faceDistance(p,r,h.t,face>=0 ? &s.faceData[face] : nullptr,
+                                               nullptr,nullptr,s.guardFaces ? &stats : nullptr);
                 }
                 if(found) {
                     ++stats.deferredHits;

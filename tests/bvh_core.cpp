@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "../src/bvh_primitives.hpp"
 
 #include <iostream>
 #include <numeric>
@@ -82,6 +83,35 @@ void builders() {
           "empty rebuild");
 }
 
+void faceGuard() {
+    using detail::FaceClass;
+    using detail::classifyFace;
+    check(classifyFace(-1.e-220,.2,1.e100,false)==FaceClass::Divide,"rounded zero sign");
+    check(classifyFace(.5,.5,1,true)==FaceClass::Divide,"closed edge needs exact order");
+    check(classifyFace(.2,.4,1,true)==FaceClass::Inside,"interior not recognized");
+    check(classifyFace(.7,.7,1,true)==FaceClass::Outside,"exterior not recognized");
+    check(classifyFace(1.,1.,0.,true)==FaceClass::Divide,"degenerate face");
+    check(classifyFace(1.,1.,-1.,true)==FaceClass::Divide,"negative determinant");
+    std::mt19937_64 gen(304);
+    std::uniform_real_distribution<double> u(-.1,1.1);
+    int fallback=0,inside=0,outside=0;
+    for(int j=0;j<250000;++j) {
+        double det=std::ldexp(1.+.5*u(gen),int(gen()%663)-331);
+        double a=u(gen)*det,b=u(gen)*det;
+        bool tri=(j&1)!=0;
+        if(j%3==0) b=std::nextafter(tri ? det-a : det,(gen()%2 ? 0. : INFINITY));
+        if(j%17==0) a=-std::numeric_limits<double>::denorm_min();
+        double x=a/det,y=b/det;
+        bool ref=!(x<0 || x>1 || y<0 || y>1 || (tri && x+y>1));
+        auto outcome=classifyFace(a,b,det,tri);
+        if(outcome==FaceClass::Divide) ++fallback;
+        else if(outcome==FaceClass::Inside) { ++inside; check(ref,"guard accepted a miss"); }
+        else { ++outside; check(!ref,"guard rejected a hit"); }
+    }
+    check(inside && outside && fallback,"incomplete face coverage");
+    std::cout<<"face inside="<<inside<<" outside="<<outside<<" divided="<<fallback<<"\n";
+}
+
 void payloads() {
     Scene s;
     s.materials.push_back({Kind::Diffuse,{.5,.5,.5}});
@@ -92,6 +122,7 @@ void payloads() {
     s.primitives={tri,{Shape::Sphere,0,{.2,.3,0},{},{},.25}};
     s.sah=s.eight=s.compact=s.avx=s.maskChildren=s.adaptive=s.interval8=true;
     s.single8=true;
+    s.guardFaces=true;
     s.bvhBuild.leafSize=1;
     s.bvhBuild.packCost=.25;
     Ray r{{.2,.3,3},{0.,0.,-1}};
@@ -170,6 +201,7 @@ void rayCorpus() {
         s.tileBvh=mode==9;
         s.interval8=(mode==10 || mode==11 || mode==13);
         s.single8=mode>=12;
+        s.guardFaces=(mode%2==1 || mode==12);
         s.sphereMode=mode==8 ? 2 : mode==11 ? 3 : 0;
         s.build();
         if(mode==3 || mode==4) s.quantize();
@@ -207,6 +239,7 @@ void rayCorpus() {
 
 int main() try {
     builders();
+    faceGuard();
     payloads();
     rayCorpus();
     return 0;

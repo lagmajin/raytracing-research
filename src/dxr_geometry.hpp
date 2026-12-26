@@ -57,7 +57,7 @@ struct DxrFaces {
     // Only identical FP32 bit patterns share a vertex. UVs, normals and
     // materials remain in the original per-face records. The table stores
     // indices into the already compacted prefix, never into unread input.
-    void indexVertices() {
+    void indexVertices(bool keepSmaller=false) {
         if(positions.empty()) return;
         size_t count=positions.size()/3,capacity=1;
         while(capacity<count+count/2) capacity*=2;
@@ -84,6 +84,17 @@ struct DxrFaces {
                 slot=(slot+1)&(capacity-1);
             }
             indices32[i]=table[slot];
+        }
+        const size_t indexWidth=unique<=65536 ? 2 : 4;
+        if(keepSmaller && size_t(unique)*12+count*indexWidth>=count*12) {
+            // No saving on disconnected geometry. Each source index is at
+            // most its destination, so reverse expansion preserves the prefix.
+            for(size_t i=count;i-->0;) {
+                if(indices32[i]!=i)
+                    std::memcpy(positions.data()+3*i,positions.data()+3*size_t(indices32[i]),12);
+            }
+            std::vector<uint32_t>().swap(indices32);
+            return;
         }
         positions.resize(size_t(unique)*3);
         if(unique<=65536) {

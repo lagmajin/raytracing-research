@@ -94,6 +94,7 @@ struct Stats {
     uint64_t deferredHits=0,resolvedHits=0,resolvedUVs=0;
     uint64_t packedVisits=0,packedGroups=0,prunedEntries=0;
     uint64_t intervalMasks=0,intervalFallback=0,singleQueries=0;
+    uint64_t faceInside=0,faceOutside=0,faceDivided=0;
     uint64_t certified=0;
     uint64_t spherePackets=0,sphereLanes=0,sphereCandidates=0,sphereFallbacks=0;
     uint64_t gridCells=0,gridJumps=0;
@@ -129,6 +130,9 @@ struct Stats {
         intervalMasks+=b.intervalMasks;
         intervalFallback+=b.intervalFallback;
         singleQueries+=b.singleQueries;
+        faceInside+=b.faceInside;
+        faceOutside+=b.faceOutside;
+        faceDivided+=b.faceDivided;
         certified+=b.certified;
         spherePackets+=b.spherePackets;
         sphereLanes+=b.sphereLanes;
@@ -300,7 +304,7 @@ struct Scene {
     bool sah=false,wide=false,simd=false;
     bool fold=false;
     bool eight=false,avx=false,nearFirst=false;
-    bool reciprocal=false,cacheFaces=false;
+    bool reciprocal=false,cacheFaces=false,guardFaces=false;
     std::vector<int> faceIndex;
     std::vector<FaceData> faceData;
     int sphereMode=0, minLanes=2;
@@ -327,9 +331,9 @@ struct Scene {
     void quantize();
     Box decode(const QuantizedNode& node) const;
     int buildNode(int begin,int end,int depth=0);
-#ifdef RT_REPLAY
-    bool traverseRecorded(const Ray&,Hit&,Stats&,bool,bool,HitAttributes) const;
-#endif
+private:
+    template<bool defer> bool intersectGeometry(const Ray&,Hit&,Stats&,bool brute,bool any) const;
+public:
     // Full preserves the public hit record. Path computes only attributes
     // consumed by trace(). A Path any-hit query promises only the boolean.
     bool intersect(const Ray& ray,Hit& h,Stats& stats,bool brute=false,bool any=false,
