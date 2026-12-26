@@ -1,0 +1,31 @@
+{
+  "scene": "scenes/cornell_256.rt",
+  "resolution": 256,
+  "spp": 4,
+  "depth": 5,
+  "seed": 149,
+  "repeats": 5,
+  "flags": [
+    "--camera-strata",
+    "--sah",
+    "--avx2",
+    "--compact8",
+    "--near-auto"
+  ],
+  "pfm_exact": true,
+  "summary": [
+    {"mode":"row","workers":1,"render_median_ms":244.16,"wall_median_ms":262.1502},
+    {"mode":"row","workers":4,"render_median_ms":65.8683,"wall_median_ms":81.3219},
+    {"mode":"row","workers":8,"render_median_ms":42.9716,"wall_median_ms":57.1108},
+    {"mode":"row","workers":16,"render_median_ms":27.6231,"wall_median_ms":42.0855},
+    {"mode":"tile16","workers":1,"render_median_ms":235.405,"wall_median_ms":249.3593},
+    {"mode":"tile16","workers":4,"render_median_ms":61.1345,"wall_median_ms":75.0643},
+    {"mode":"tile16","workers":8,"render_median_ms":39.2589,"wall_median_ms":54.0120},
+    {"mode":"tile16","workers":16,"render_median_ms":27.0458,"wall_median_ms":42.0117},
+    {"mode":"tile32","workers":1,"render_median_ms":232.958,"wall_median_ms":247.7707},
+    {"mode":"tile32","workers":4,"render_median_ms":67.7954,"wall_median_ms":82.2165},
+    {"mode":"tile32","workers":8,"render_median_ms":39.4033,"wall_median_ms":54.5365},
+    {"mode":"tile32","workers":16,"render_median_ms":29.3481,"wall_median_ms":43.4001}
+  ],
+  "notes": "Five shuffled fresh-process runs per mode and worker count. All PFM bytes matched. Tile16 render median was 7.2%, 8.6%, and 2.1% below row at 4, 8, and 16 workers respectively. Single-host pilot; no default change."
+}

@@ -27,6 +27,10 @@ Row scheduling scales from 204.55 to 23.15 ms on Cornell (8.84×) and 309.77 to 
 
 There is no tile size that wins across both scenes and all worker counts. Keep row scheduling as the default. Tile 16 can help high-worker Cornell renders in this sample, while terrain gains are negligible and tile 32 is mixed or slower. These are three-run medians on one CPU; the gains do not justify changing the default.
 
+### Cornell scheduling follow-up
+
+A five-run follow-up on Cornell 256², 4 spp and depth 5 used shuffled fresh processes with the same camera-stratified, SAH, AVX2, compact8 and near-auto settings. The PFM bytes matched for every schedule. At 4, 8 and 16 workers, tile16 render medians were 61.13, 39.26 and 27.05 ms versus 65.87, 42.97 and 27.62 ms for row scheduling. Tile32 was slower than row at 4 and 16 workers. This confirms tile16 as a useful scene-specific CLI option in this pilot; the 2.1% difference at 16 workers is small and needs more scenes and hardware before broader conclusions. Row remains the default. Full medians are in [cpu-tile-cornell-followup.json](measurements/cpu-tile-cornell-followup.json).
+
 ## Reproduction
 
 Generate the terrain input first if needed, then run:
