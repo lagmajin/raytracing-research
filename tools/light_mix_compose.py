@@ -50,7 +50,7 @@ def scalar(value,label,nonnegative=False):
 
 def parse_components(obj,defaults,objects):
     if not isinstance(obj,dict): raise ValueError('mix state must be an object')
-    unknown=set(obj)-{'time','lights','objects','remainder','light_intensity','object_intensity','exposure_ev'}
+    unknown=set(obj)-{'time','lights','objects','remainder','light_intensity','object_intensity','light_tint','object_tint','exposure_ev'}
     if unknown: raise ValueError(f'unknown state fields: {sorted(unknown)}')
     if 'lights' in obj:
         values=obj['lights']
@@ -80,16 +80,30 @@ def parse_components(obj,defaults,objects):
             value=scalar(value,f'object {name} intensity',True)
             for i,object_name in enumerate(objects):
                 if object_name==name: group_intensity[i]=value
+    tint=np.ones((len(defaults),3),dtype=np.float64)
+    if 'light_tint' in obj:
+        values=obj['light_tint']
+        if not isinstance(values,list) or len(values)!=len(defaults): raise ValueError('light_tint must contain one RGB multiplier per layer')
+        tint=np.asarray([rgb(v,f'light {i} tint') for i,v in enumerate(values)]).reshape(-1,3)
+    group_tint=np.ones((len(defaults),3),dtype=np.float64)
+    if 'object_tint' in obj:
+        groups=obj['object_tint']
+        if not isinstance(groups,dict): raise ValueError('object_tint must map names to RGB multipliers')
+        for name,value in groups.items():
+            if not name or name not in objects: raise ValueError(f'unknown light object {name!r}')
+            value=rgb(value,f'object {name} tint')
+            for i,object_name in enumerate(objects):
+                if object_name==name: group_tint[i]=value
     exposure=scalar(obj.get('exposure_ev',0),'exposure_ev')
     if not -1022<=exposure<=1023: raise ValueError('exposure_ev must be between -1022 and 1023')
-    return lights,rest,intensity,group_intensity,exposure
+    return lights,rest,intensity,group_intensity,tint,group_tint,exposure
 
 
 def evaluate(components):
-    lights,rest,intensity,group_intensity,exposure=components
+    lights,rest,intensity,group_intensity,tint,group_tint,exposure=components
     with np.errstate(over='ignore',invalid='ignore'):
         scale=math.exp2(exposure)
-        lights=lights*intensity[:,None]*group_intensity[:,None]*scale
+        lights=lights*intensity[:,None]*group_intensity[:,None]*tint*group_tint*scale
         rest=rest*scale
     if not np.isfinite(lights).all() or not np.isfinite(rest).all(): raise ValueError('mix settings exceed finite range')
     return lights,rest

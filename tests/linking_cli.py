@@ -99,6 +99,20 @@ def main():
         assert max(abs(x) for x in allow_other)<1e-7,allow_other
         assert max(abs(x) for x in conflicting)<1e-7,conflicting
 
+        # Sets can be declared after the rule and after their member objects.
+        # Their result must match explicit object rules on both backends.
+        set_rule='light-link key include @receivers\nobject-set receivers receiver other\n'
+        set_include,_=render(exe,d,'set-include',make_scene(rule=set_rule),args.dxr)
+        set_exclude,_=render(exe,d,'set-exclude',make_scene(rule=set_rule+'light-link key exclude receiver\n'),args.dxr)
+        assert near(set_include,include_both),(set_include,include_both)
+        assert max(abs(x) for x in set_exclude)<1e-7,set_exclude
+        # A set defined in an included file can also contain an object whose
+        # geometry appears later in the parent file.
+        (d/'sets.rt').write_text('object-set receivers receiver other\n',encoding='utf-8')
+        set_included=HEADER+'include sets.rt\n'+make_scene()[len(HEADER):]+'light-link key include @receivers\n'
+        include_file,_=render(exe,d,'set-in-include',set_included,args.dxr)
+        assert near(include_file,include_both),(include_file,include_both)
+
         blocked,_=render(exe,d,'blocked',make_scene(blockers=1),args.dxr)
         no_shadow,_=render(exe,d,'shadow-excluded',make_scene(blockers=1,rule='shadow-link key exclude blocker\n'),args.dxr)
         keep_shadow,_=render(exe,d,'shadow-irrelevant',make_scene(blockers=1,rule='shadow-link key exclude other\n'),args.dxr)
@@ -138,6 +152,11 @@ quad lamp 1.8 .2 2 .4 0 0 0 -.4 0
         both,_=render(exe,d,'no-blockers',make_scene(blockers=2,rule='shadow-link key exclude blocker\nshadow-link key exclude blocker2\n'),args.dxr)
         assert max(abs(x) for x in two)<1e-7,('excluding one object disabled other shadows',two)
         assert near(both,named),('both excluded objects should be transparent to shadow rays',both,named)
+        set_shadows=('shadow-link key include @obstacles\n'
+                     'shadow-link key exclude @obstacles\n'
+                     'object-set obstacles blocker blocker2\n')
+        both_set,_=render(exe,d,'set-shadow-excluded',make_scene(blockers=2,rule=set_shadows),args.dxr)
+        assert near(both_set,both),(both_set,both)
 
         # Two lights and a blocker of only the red one: links are per light,
         # not a global material/geometry visibility switch.
@@ -177,6 +196,15 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
         render(exe,d,'bad-light',make_scene(rule='light-link missing exclude receiver\n'),args.dxr,expect_ok=False,spp=1)
         render(exe,d,'bad-object',make_scene(rule='shadow-link key exclude missing\n'),args.dxr,expect_ok=False,spp=1)
         render(exe,d,'bad-mode',make_scene(rule='light-link key maybe receiver\n'),args.dxr,expect_ok=False,spp=1)
+        for name,rule in (
+            ('missing-set','light-link key include @missing\n'),
+            ('unknown-member','object-set selected receiver missing\nlight-link key include @selected\n'),
+            ('empty-set','object-set selected\nlight-link key include @selected\n'),
+            ('duplicate-set','object-set selected receiver\nobject-set selected other\nlight-link key include @selected\n'),
+            ('duplicate-member','object-set selected receiver receiver\nlight-link key include @selected\n'),
+            ('ambiguous-set','object @selected\nsphere matte 30 0 0 1\nobject-set selected receiver\nlight-link key include @selected\n'),
+        ):
+            render(exe,d,name,make_scene(rule=rule),args.dxr,expect_ok=False,spp=1)
 
         if args.light_mix:
             if not args.compose:
@@ -197,6 +225,30 @@ quad dark .6 -.4 1 .8 0 0 0 .8 0
             if p.returncode: raise AssertionError('Light Mix composition failed: '+p.stderr)
             rebuilt=read_pixel(compose)
             assert near(rebuilt,beauty,rtol=1e-5,atol=1e-7),(beauty,rebuilt)
+            set_mix_scene=make_scene(blockers=1,rule='shadow-link key exclude @blockers\nobject-set blockers blocker other\n')
+            set_mix_scene=set_mix_scene.replace('material lamp light 10 10 10','material lamp light 10 0 0')
+            set_source=d/'set-mix.rt'; set_source.write_text(set_mix_scene,encoding='utf-8')
+            set_dir=d/'set-mix'
+            p=subprocess.run([str(mix_renderer),str(set_source),str(set_dir),'8192','3421','2',*mix_flags],capture_output=True,text=True)
+            if p.returncode: raise AssertionError('object set Light Mix render failed: '+p.stderr)
+            assert near(read_pixel(set_dir/'beauty.pfm'),beauty,rtol=1e-5,atol=1e-7)
+            assert near(read_pixel(set_dir/'light_0000.pfm'),read_pixel(mix_dir/'light_0000.pfm'),rtol=1e-5,atol=1e-7)
+            # Recolour a linked, real-rendered layer using the new relative
+            # object tint and compare against the independently read PFM
+            # layer and remainder. Run the same case with --stream too.
+            tint_config=d/'set-tint.json'
+            tint_config.write_text(json.dumps({'objects':{'key':[10,4,2]},
+                                               'object_tint':{'key':[.5,.25,2]},
+                                               'object_intensity':{'key':2}}),encoding='utf-8')
+            basis=read_pixel(set_dir/'light_0000.pfm')
+            remainder=read_pixel(set_dir/'remainder.pfm')
+            expected_tint=tuple(r+b*c for r,b,c in zip(remainder,basis,(10,2,8)))
+            for mode in ((),('--stream',)):
+                tinted=d/('set-tint-stream.pfm' if mode else 'set-tint.pfm')
+                p=subprocess.run([sys.executable,str(args.compose.resolve()),str(set_dir),str(tinted),
+                                  '--config',str(tint_config),*mode],capture_output=True,text=True)
+                if p.returncode: raise AssertionError('linked object tint composition failed: '+p.stderr)
+                assert near(read_pixel(tinted),expected_tint,rtol=1e-5,atol=1e-7),(read_pixel(tinted),expected_tint)
             assert beauty[0]>.005 and abs(beauty[1])<1e-7 and abs(beauty[2])<1e-7,beauty
             direct=d/'mix-direct.pfm'
             p=subprocess.run([str(exe),str(source),str(direct),'8192','3421','2'],capture_output=True,text=True)

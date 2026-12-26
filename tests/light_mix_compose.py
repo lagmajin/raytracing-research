@@ -51,6 +51,18 @@ def main():
         np.testing.assert_allclose(read_pfm(edited)[0,0],[6.875,6.4375,.375],rtol=1e-6,atol=1e-6)
         streamed=d/'streamed.pfm'; call(layers,streamed,'--config',str(config),'--stream')
         np.testing.assert_array_equal(read_pfm(streamed),read_pfm(edited))
+        # Relative tint retains each primitive's independent absolute colour.
+        tinted={'lights':[[2,1,3],[1,4,2]], 'light_tint':[[.5,1,1],[1,.5,1]],
+                'object_tint':{'lamp':[1,2,.5]}, 'object_intensity':{'lamp':2}}
+        config.write_text(json.dumps(tinted),encoding='utf-8')
+        tint_out=d/'tint.pfm'; call(layers,tint_out,'--config',str(config))
+        np.testing.assert_allclose(read_pfm(tint_out)[0,0],[3.25,10.5,10],rtol=1e-6,atol=1e-6)
+        tint_stream=d/'tint_stream.pfm'; call(layers,tint_stream,'--config',str(config),'--stream')
+        np.testing.assert_array_equal(read_pfm(tint_out),read_pfm(tint_stream))
+        config.write_text(json.dumps({'keyframes':[{'time':0,'object_tint':{'lamp':[0,1,1]}},
+                                                   {'time':2,'object_tint':{'lamp':[2,1,1]}}]}),encoding='utf-8')
+        tint_mid=d/'tint_mid.pfm'; call(layers,tint_mid,'--config',str(config),'--time','1')
+        np.testing.assert_array_equal(read_pfm(tint_mid),read_pfm(default))
         config.write_text(json.dumps({'light_intensity':[0,1]}),encoding='utf-8')
         with mock.patch.object(composer,'read_pfm',wraps=read_pfm) as reads:
             with mock.patch.object(sys,'argv',['light_mix_compose.py',str(layers),str(d/'zero.pfm'),
@@ -70,7 +82,9 @@ def main():
         np.testing.assert_array_equal(read_pfm(d/'streaming_animation_0001.pfm'),read_pfm(animated))
         for bad in ({'light_intensity':[1]}, {'light_intensity':[1,-1]},
                     {'object_intensity':{'missing':1}}, {'object_intensity':{'lamp':True}},
-                    {'exposure_ev':1024}, {'exposure_ev':float('nan')}):
+                    {'exposure_ev':1024}, {'exposure_ev':float('nan')},
+                    {'light_tint':[[1,1,1]]}, {'light_tint':[[1,1,1],[-1,1,1]]},
+                    {'object_tint':{'missing':[1,1,1]}}, {'object_tint':{'lamp':[1,float('inf'),1]}}):
             config.write_text(json.dumps(bad),encoding='utf-8')
             call(layers,d/'invalid.pfm','--config',str(config),ok=False)
             assert not (d/'invalid.pfm').exists()

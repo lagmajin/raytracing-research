@@ -516,6 +516,7 @@ void Scene::load(const std::string& path) {
     std::unordered_map<std::string,int> names;
     struct LinkRule { std::string light,object; bool include,shadow; };
     std::vector<LinkRule> linkRules;
+    std::unordered_map<std::string,std::unordered_set<std::string>> objectSets;
     std::string currentObject,line; bool camera=false, size=false;
     while(!sources.empty()) {
         auto& source=*sources.back();
@@ -532,6 +533,15 @@ void Scene::load(const std::string& path) {
             if(op=="object") {
                 primitiveObjects.resize(primitives.size());
                 if(!(in>>currentObject) || currentObject.empty()) throw std::runtime_error("object requires a name");
+            } else if(op=="object-set") {
+                std::string name,member;
+                if(!(in>>name) || name.empty() || name[0]=='@') throw std::runtime_error("object-set requires a name without @ prefix");
+                std::unordered_set<std::string> members;
+                while(in>>member) if(!members.insert(member).second)
+                    throw std::runtime_error("duplicate object-set member: "+member);
+                if(members.empty()) throw std::runtime_error("object-set requires at least one object");
+                if(!objectSets.emplace(name,std::move(members)).second)
+                    throw std::runtime_error("duplicate object-set: "+name);
             } else if(op=="light-link" || op=="shadow-link") {
                 LinkRule rule; std::string mode;
                 if(!(in>>rule.light>>mode>>rule.object) || (mode!="include" && mode!="exclude"))
@@ -765,6 +775,12 @@ void Scene::load(const std::string& path) {
     materialNames.resize(materials.size());
     for(const auto& entry:names) materialNames.at(entry.second)=entry.first;
     if(!camera || !size || primitives.empty()) throw std::runtime_error("scene needs camera, size and geometry");
+    std::unordered_set<std::string> sceneObjects;
+    if(!linkRules.empty() || !objectSets.empty())
+        sceneObjects.insert(primitiveObjects.begin(),primitiveObjects.end());
+    for(const auto& set:objectSets) for(const auto& member:set.second)
+        if(sceneObjects.find(member)==sceneObjects.end())
+            throw std::runtime_error("unknown object in object-set "+set.first+": "+member);
     if(!linkRules.empty()) {
         if(medium.enabled) throw std::runtime_error("light/shadow linking currently requires surface-only scenes");
         std::unordered_map<std::string,unsigned> lightGroups;
@@ -803,8 +819,15 @@ void Scene::load(const std::string& path) {
         for(const auto& rule:linkRules) {
             auto light=lightGroups.find(rule.light);
             if(light==lightGroups.end()) throw std::runtime_error("unknown named light object: "+rule.light);
-            if(std::find(primitiveObjects.begin(),primitiveObjects.end(),rule.object)==primitiveObjects.end())
-                throw std::runtime_error("unknown linked object: "+rule.object);
+            if(!rule.object.empty() && rule.object[0]=='@' &&
+               sceneObjects.find(rule.object)!=sceneObjects.end() && objectSets.find(rule.object.substr(1))!=objectSets.end())
+                throw std::runtime_error("ambiguous linked object and object-set: "+rule.object);
+            if(sceneObjects.find(rule.object)==sceneObjects.end()) {
+                if(rule.object.empty() || rule.object[0]!='@')
+                    throw std::runtime_error("unknown linked object: "+rule.object);
+                if(objectSets.find(rule.object.substr(1))==objectSets.end())
+                    throw std::runtime_error("unknown linked object-set: "+rule.object);
+            }
             if(rule.include) {
                 auto& words=rule.shadow?shadowLinkWords:lightLinkWords;
                 uint64_t bit=uint64_t(1)<<(light->second%64);
@@ -815,7 +838,9 @@ void Scene::load(const std::string& path) {
             unsigned group=lightGroups.at(rule.light);
             uint64_t bit=uint64_t(1)<<(group%64);
             auto& words=rule.shadow?shadowLinkWords:lightLinkWords;
-            for(size_t i=0;i<primitives.size();++i) if(primitiveObjects[i]==rule.object) {
+            const auto direct=sceneObjects.find(rule.object)!=sceneObjects.end();
+            const auto* members=direct?nullptr:&objectSets.at(rule.object.substr(1));
+            for(size_t i=0;i<primitives.size();++i) if(direct ? primitiveObjects[i]==rule.object : members->count(primitiveObjects[i])!=0) {
                 auto& word=words[i*linkWordCount+group/64];
                 if(include) word|=bit; else word&=~bit;
             }

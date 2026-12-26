@@ -41,6 +41,7 @@ def check_scene(scene_path):
     object_names = set()
     light_objects = set()
     pending_links = []
+    object_sets = {}
     saw_size = saw_camera = saw_geometry = False
 
     def add(severity, code, file_path, line, message, reference=""):
@@ -135,6 +136,17 @@ def check_scene(scene_path):
 
         if op == "object":
             if exact(1): current_object=args[0]
+        elif op == "object-set":
+            if len(args) < 2 or args[0].startswith('@'):
+                add("error", "invalid_object_set", file_path, line,
+                    "object-set requires a name without @ prefix and at least one object")
+            elif args[0] in object_sets:
+                add("error", "duplicate_object_set", file_path, line, f"duplicate object-set {args[0]!r}", args[0])
+            elif len(set(args[1:])) != len(args[1:]):
+                add("error", "duplicate_object_set_member", file_path, line,
+                    f"duplicate member of object-set {args[0]!r}", args[0])
+            else:
+                object_sets[args[0]] = (file_path,line,args[1:])
         elif op in ("light-link", "shadow-link"):
             if exact(3):
                 if args[1] not in ("include", "exclude"):
@@ -295,11 +307,23 @@ def check_scene(scene_path):
         else:
             add("error", "unknown_command", file_path, line, f"unknown scene command {op!r}", op)
 
+    for name,(file_path,line,members) in object_sets.items():
+        for member in members:
+            if member not in object_names:
+                add("error", "unresolved_object_set_member", file_path, line,
+                    f"unknown object {member!r} in object-set {name!r}", member)
     for file_path,line,light,target in pending_links:
         if light not in light_objects:
             add("error", "unresolved_light_object", file_path, line, f"unknown named light object {light!r}", light)
-        if target not in object_names:
-            add("error", "unresolved_link_object", file_path, line, f"unknown linked object {target!r}", target)
+        direct = target in object_names
+        group = target.startswith('@') and target[1:] in object_sets
+        if direct and group:
+            add("error", "ambiguous_link_object", file_path, line, f"ambiguous linked object and object-set {target!r}", target)
+        elif not direct and not group:
+            if target.startswith('@'):
+                add("error", "unresolved_object_set", file_path, line, f"unknown linked object-set {target!r}", target)
+            else:
+                add("error", "unresolved_link_object", file_path, line, f"unknown linked object {target!r}", target)
     for required, code, label in ((saw_size, "missing_size", "size"),
                                   (saw_camera, "missing_camera", "camera"),
                                   (saw_geometry, "missing_geometry", "geometry")):

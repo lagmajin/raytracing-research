@@ -87,6 +87,30 @@ def main():
         linked_codes = {item['code'] for item in json.loads(linked_result.stdout)['diagnostics']}
         assert linked_result.returncode == 1 and {'unresolved_light_object','unresolved_link_object'} <= linked_codes
 
+        # A set can be referenced before its definition, including across an
+        # include boundary; its members can be defined later in the main file.
+        (sub / 'link-sets.rt').write_text('object-set selection receiver other\n', encoding='utf-8')
+        set_scene = scene_dir / 'set-linked.rt'
+        set_valid = '\n'.join((
+            'size 8 8', 'camera 0 0 3 0 0 0 0 1 0 45',
+            'material base diffuse .5 .5 .5', 'material lamp light 1 1 1',
+            'light-link key include @selection', 'include sub/link-sets.rt',
+            'object receiver', 'sphere base 0 0 0 1',
+            'object other', 'sphere base 2 0 0 1',
+            'object key', 'quad lamp 0 2 0 1 0 0 0 0 1', ''))
+        set_scene.write_text(set_valid,encoding='utf-8')
+        valid_result=run(set_scene,'--json')
+        assert valid_result.returncode==0,valid_result.stdout+valid_result.stderr
+        for suffix in ('light-link key include @missing\n',
+                       'object-set broken receiver missing\n',
+                       'object-set empty\n',
+                       'object-set selection receiver\n',
+                       'object-set duplicate receiver receiver\n',
+                       'object @selection\nsphere base 3 0 0 1\n'):
+            set_scene.write_text(set_valid+suffix,encoding='utf-8')
+            invalid_result=run(set_scene,'--json')
+            assert invalid_result.returncode==1,(suffix,invalid_result.stdout,invalid_result.stderr)
+
         bad_include = sub / "bad-defs.rt"
         bad_include.write_text("sphere not-yet-defined 0 0 0 1\n", encoding="utf-8")
         included_bad_scene = scene_dir / "included-bad.rt"
