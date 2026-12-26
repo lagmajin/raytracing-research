@@ -65,8 +65,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('renderer', type=Path)
     parser.add_argument('--dxr', action='store_true')
+    parser.add_argument('--direct-renderer', type=Path,
+                        help='ordinary CPU renderer (DXR uses renderer itself)')
     args = parser.parse_args()
     renderer = args.renderer.resolve()
+    direct_renderer = (renderer if args.dxr else
+                       (args.direct_renderer.resolve() if args.direct_renderer else
+                        renderer.with_name('rt_render' + renderer.suffix)))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
 
@@ -87,6 +92,14 @@ def main():
                 cmd += ['--config', cfg]
             invoke([*cmd, *extra], ok)
             return output
+
+        def render_direct(name, source):
+            path = root / (name + '.rt')
+            output = root / (name + '.pfm')
+            path.write_text(source, encoding='utf-8')
+            invoke([direct_renderer, path, output, 32768, 3421, 2,
+                    *(['--no-stats'] if args.dxr else [])])
+            return pixel(output)
 
         def inspect(folder, count):
             manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
@@ -168,6 +181,60 @@ quad mirror -.9238795325 -1 .3826834324 1.847759065 0 -.7653668648 0 2 0
         big_blocked = render('unlinked-65-blocked', scene(65, blockers=True) + rule)
         _, blocked_layers = inspect(big_blocked, 65)
         assert max(abs(x) for x in blocked_layers[64]) < 1e-7, blocked_layers[64]
+
+        # Explicitly link 130 distinct groups so both word boundaries are
+        # exercised. light129 has two emitter primitives sharing one object.
+        # Include then exclude checks precedence on both sides of each boundary.
+        wide_base = scene(130) + 'object light129\n' + LAMP
+        wide_rules = ''.join(f'light-link light{i} include receiver\n' for i in range(130))
+        disabled = (62, 64, 127, 129)
+        wide_rules += ''.join(f'light-link light{i} exclude receiver\n' for i in disabled)
+        wide = render('explicit-130', wide_base + wide_rules, spp=32768)
+        wide_manifest, wl = inspect(wide, 131)
+        for index in (62, 63, 64, 65, 126, 127, 128, 129, 130):
+            should_be_zero = index in disabled or index == 130
+            if should_be_zero:
+                assert max(abs(x) for x in wl[index]) < 1e-7, (index, wl[index])
+            else:
+                assert min(wl[index]) > 0, (index, wl[index])
+        assert [x['object'] for x in wide_manifest['lights'][-2:]] == ['light129', 'light129']
+        close(pixel(compose(wide, 'explicit-130-compose')), pixel(wide / 'beauty.pfm'))
+
+        # Keep all receivers enabled, and selectively ignore two blockers for
+        # groups straddling both 64-bit words. Other groups remain shadowed.
+        wide_shadow_base = scene(130, blockers=True) + 'object light129\n' + LAMP
+        wide_shadow_rules = ''.join(f'light-link light{i} include receiver\n' for i in range(130))
+        unshadowed = (63, 64, 65, 127, 128, 129)
+        wide_shadow_rules += ''.join(
+            f'shadow-link light{i} include blocker\n'
+            f'shadow-link light{i} include blocker2\n'
+            f'shadow-link light{i} exclude blocker\n'
+            f'shadow-link light{i} exclude blocker2\n' for i in unshadowed)
+        wide_shadow = render('explicit-130-shadow', wide_shadow_base + wide_shadow_rules, spp=32768)
+        _, ws = inspect(wide_shadow, 131)
+        for index in (62, 63, 64, 65, 66, 126, 127, 128, 129, 130):
+            if index in unshadowed or index == 130:
+                assert min(ws[index]) > 0, (index, ws[index])
+            else:
+                assert max(abs(x) for x in ws[index]) < 1e-7, (index, ws[index])
+        close(pixel(compose(wide_shadow, 'explicit-130-shadow-compose')),
+              pixel(wide_shadow / 'beauty.pfm'))
+
+        # Exercise the normal renderers independently of Light Mix, isolating
+        # the first light after bit 63. All 130 groups remain explicitly linked.
+        only_64 = ''.join(f'light-link light{i} include receiver\n' for i in range(130))
+        only_64 += ''.join(f'light-link light{i} exclude receiver\n' for i in range(130) if i != 64)
+        direct_lit = render_direct('direct-130-lit', wide_base + only_64)
+        direct_off = render_direct('direct-130-off', wide_base + only_64 +
+                                   'light-link light64 exclude receiver\n')
+        direct_blocked = render_direct('direct-130-blocked', wide_shadow_base + only_64)
+        direct_unshadowed = render_direct('direct-130-unshadowed', wide_shadow_base + only_64 +
+                                          'shadow-link light64 exclude blocker\n'
+                                          'shadow-link light64 exclude blocker2\n')
+        assert direct_lit[0] > .005, direct_lit
+        assert max(abs(x) for x in direct_off) < 1e-7, direct_off
+        assert max(abs(x) for x in direct_blocked) < 1e-7, direct_blocked
+        assert direct_unshadowed[0] > .005, direct_unshadowed
 
         compose(grouped, 'bad-object', {'objects': {'missing': [1, 1, 1]}}, ok=False)
         compose(grouped, 'bad-count', {'lights': [[1, 1, 1]]}, ok=False)

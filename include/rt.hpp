@@ -282,11 +282,24 @@ struct Scene {
     std::vector<Primitive> primitives;
     std::vector<std::string> primitiveObjects;
     std::vector<uint64_t> lightLinkMasks,shadowLinkMasks,lightLinkBits;
+    // Dense bitsets indexed by primitive then 64-bit group word. A group of
+    // UINT32_MAX means the light has no explicit rules and is unrestricted.
+    size_t linkWordCount=0;
+    std::vector<uint32_t> lightLinkGroup;
+    std::vector<uint64_t> lightLinkWords,shadowLinkWords;
     bool hasLinks() const { return !lightLinkBits.empty(); }
     bool linkedLight(int light,int receiver) const {
+        if(linkWordCount) {
+            uint32_t group=lightLinkGroup.at(size_t(light));
+            return group==UINT32_MAX || (lightLinkWords.at(size_t(receiver)*linkWordCount+group/64) & (uint64_t(1)<<(group%64)))!=0;
+        }
         return !hasLinks() || lightLinkBits.at(size_t(light))==0 || (lightLinkBits.at(size_t(light)) & lightLinkMasks.at(size_t(receiver)))!=0;
     }
     bool linkedShadow(int light,int caster) const {
+        if(linkWordCount) {
+            uint32_t group=lightLinkGroup.at(size_t(light));
+            return group==UINT32_MAX || (shadowLinkWords.at(size_t(caster)*linkWordCount+group/64) & (uint64_t(1)<<(group%64)))!=0;
+        }
         return !hasLinks() || lightLinkBits.at(size_t(light))==0 || (lightLinkBits.at(size_t(light)) & shadowLinkMasks.at(size_t(caster)))!=0;
     }
     bool linkedOccluded(const Ray&,int light,Stats&,bool brute=false) const;

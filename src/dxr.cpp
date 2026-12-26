@@ -843,14 +843,23 @@ int main(int argc,char** argv) {
         DxrFaces faces(scene.primitives,compactFaces);
         auto& vertices=faces.positions;
         quads.resize(faces.pairs+faces.singles);
-        std::vector<GLinkRecord> linkRecords(scene.hasLinks()?scene.primitives.size():0);
+        const size_t linkPrimitives=scene.primitives.size();
+        if(scene.hasLinks() && (linkPrimitives>UINT32_MAX || scene.linkWordCount>UINT32_MAX/linkPrimitives ||
+           uint64_t(linkPrimitives)*scene.linkWordCount>uint64_t(512)*1024*1024/sizeof(GLinkRecord)))
+            throw std::runtime_error("DXR link table exceeds 32-bit indices or 512 MiB");
+        std::vector<GLinkRecord> linkRecords(scene.hasLinks()?linkPrimitives*scene.linkWordCount:0);
         auto fillLink=[&](size_t target,size_t source) {
             if(!scene.hasLinks()) return;
             auto pack=[](uint32_t (&dst)[2],uint64_t value) { dst[0]=uint32_t(value); dst[1]=uint32_t(value>>32); };
+            for(size_t word=0;word<scene.linkWordCount;++word) {
+                auto& record=linkRecords.at(word*linkPrimitives+target);
+                pack(record.receive,scene.lightLinkWords.at(source*scene.linkWordCount+word));
+                pack(record.shadow,scene.shadowLinkWords.at(source*scene.linkWordCount+word));
+            }
             auto& record=linkRecords.at(target);
-            pack(record.receive,scene.lightLinkMasks.at(source));
-            pack(record.shadow,scene.shadowLinkMasks.at(source));
-            pack(record.light,scene.lightLinkBits.at(source));
+            const uint32_t group=scene.lightLinkGroup.at(source);
+            record.light[0]=group==UINT32_MAX ? 0 : group+1;
+            record.light[1]=uint32_t(linkPrimitives);
         };
         size_t originalPrimitive=0;
         for(const auto& p:scene.primitives) {

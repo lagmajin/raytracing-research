@@ -506,6 +506,7 @@ void Scene::load(const std::string& path) {
     sources.push_back(std::make_unique<SceneSource>(fs::path(path)));
     materialNames.clear(); spectral={};
     primitiveObjects.clear(); lightLinkMasks.clear(); shadowLinkMasks.clear(); lightLinkBits.clear();
+    linkWordCount=0; lightLinkGroup.clear(); lightLinkWords.clear(); shadowLinkWords.clear();
     photometryData.clear();
     materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     envColor=Vec{}; envPixels.clear(); envWidth=envHeight=0; envScale=1;
@@ -778,13 +779,24 @@ void Scene::load(const std::string& path) {
             if(namedLights.find(rule.light)==namedLights.end())
                 throw std::runtime_error("unknown named light object: "+rule.light);
             if(lightGroups.find(rule.light)==lightGroups.end()) {
-                if(lightGroups.size()==64) throw std::runtime_error("linking supports at most 64 explicitly linked light groups");
+                if(lightGroups.size()>=UINT32_MAX-1u) throw std::runtime_error("too many linked light groups");
                 lightGroups.emplace(rule.light,unsigned(lightGroups.size()));
             }
         }
+        linkWordCount=(lightGroups.size()+63)/64;
+        // Both CPU bitsets together are bounded before multiplication.
+        constexpr size_t maxLinkBytes=size_t(1024)*1024*1024;
+        if(linkWordCount && primitives.size()>maxLinkBytes/(2*sizeof(uint64_t))/linkWordCount)
+            throw std::runtime_error("light linking masks exceed 1 GiB");
+        lightLinkGroup.assign(primitives.size(),UINT32_MAX);
+        lightLinkWords.assign(primitives.size()*linkWordCount,~uint64_t(0));
+        shadowLinkWords.assign(primitives.size()*linkWordCount,~uint64_t(0));
         for(int id:lights) {
             auto group=lightGroups.find(primitiveObjects.at(size_t(id)));
-            if(group!=lightGroups.end()) lightLinkBits[size_t(id)]=uint64_t(1)<<group->second;
+            if(group!=lightGroups.end()) {
+                lightLinkGroup[size_t(id)]=group->second;
+                if(group->second<64) lightLinkBits[size_t(id)]=uint64_t(1)<<group->second;
+            }
         }
         lightLinkMasks.assign(primitives.size(),~uint64_t(0));
         shadowLinkMasks.assign(primitives.size(),~uint64_t(0));
@@ -794,16 +806,23 @@ void Scene::load(const std::string& path) {
             if(std::find(primitiveObjects.begin(),primitiveObjects.end(),rule.object)==primitiveObjects.end())
                 throw std::runtime_error("unknown linked object: "+rule.object);
             if(rule.include) {
-                auto& masks=rule.shadow?shadowLinkMasks:lightLinkMasks;
-                for(auto& mask:masks) mask&=~(uint64_t(1)<<light->second);
+                auto& words=rule.shadow?shadowLinkWords:lightLinkWords;
+                uint64_t bit=uint64_t(1)<<(light->second%64);
+                for(size_t i=0;i<primitives.size();++i) words[i*linkWordCount+light->second/64]&=~bit;
             }
         }
         for(bool include:{true,false}) for(const auto& rule:linkRules) if(rule.include==include) {
-            uint64_t bit=uint64_t(1)<<lightGroups.at(rule.light);
-            auto& masks=rule.shadow?shadowLinkMasks:lightLinkMasks;
+            unsigned group=lightGroups.at(rule.light);
+            uint64_t bit=uint64_t(1)<<(group%64);
+            auto& words=rule.shadow?shadowLinkWords:lightLinkWords;
             for(size_t i=0;i<primitives.size();++i) if(primitiveObjects[i]==rule.object) {
-                if(include) masks[i]|=bit; else masks[i]&=~bit;
+                auto& word=words[i*linkWordCount+group/64];
+                if(include) word|=bit; else word&=~bit;
             }
+        }
+        for(size_t i=0;i<primitives.size();++i) {
+            lightLinkMasks[i]=lightLinkWords[i*linkWordCount];
+            shadowLinkMasks[i]=shadowLinkWords[i*linkWordCount];
         }
     }
     for(int id:lights) {

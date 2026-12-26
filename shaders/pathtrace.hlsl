@@ -13,20 +13,26 @@ StructuredBuffer<uint> lights : register(t4);
 // Four header floats (environment RGB, texture flag), then photometry samples.
 StructuredBuffer<float> photometryProfile : register(t9);
 #ifdef RT_LIGHT_LINK
-// Packed in DXR face/sphere order; each mask is split into low/high 32 bits.
+// Word-major [64-bit group word][DXR primitive]. The first word's lightBit
+// holds group index + 1 (zero means unrestricted) and primitive count.
 struct LinkRecord { uint2 receiveMask; uint2 shadowMask; uint2 lightBit; };
 // t5 is shared with medium/spectral buffers; those modes are incompatible.
 StructuredBuffer<LinkRecord> linkRecords : register(t5);
-bool linkOverlaps(uint2 a,uint2 b) { return any((a & b)!=0); }
 uint linkRecordIndex(uint primitive) {
     return (primitive&0x80000000u)!=0 ? spheres[primitive&0x7fffffffu].pad.x : primitive;
 }
 bool receivesLight(uint lightQuad,uint primitive) {
-    uint2 bit=linkRecords[lightQuad].lightBit;
-    return !any(bit) || linkOverlaps(bit,linkRecords[linkRecordIndex(primitive)].receiveMask);
+    uint2 light=linkRecords[lightQuad].lightBit;
+    if(light.x==0) return true;
+    uint group=light.x-1;
+    uint2 mask=linkRecords[(group>>6)*light.y+linkRecordIndex(primitive)].receiveMask;
+    return (mask[(group>>5)&1] & (1u<<(group&31)))!=0;
 }
-bool castsLinkedShadow(uint recordIndex,uint2 lightBit) {
-    return !any(lightBit) || linkOverlaps(linkRecords[recordIndex].shadowMask,lightBit);
+bool castsLinkedShadow(uint recordIndex,uint2 light) {
+    if(light.x==0) return true;
+    uint group=light.x-1;
+    uint2 mask=linkRecords[(group>>6)*light.y+recordIndex].shadowMask;
+    return (mask[(group>>5)&1] & (1u<<(group&31)))!=0;
 }
 #endif
 #ifdef RT_WAVEFRONT_PRIMARY

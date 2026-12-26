@@ -152,6 +152,9 @@ def main():
         image=rest*rest_scale
         for layer,color in zip(layers,colors):
             if args.stream:
+                if not np.any(color):
+                    if not layer.is_file(): raise ValueError(f'missing Light Mix layer: {layer}')
+                    continue
                 layer=read_pfm(layer)
                 if layer.shape!=rest.shape: raise ValueError('Light Mix layer dimensions differ')
             image=image+layer*color

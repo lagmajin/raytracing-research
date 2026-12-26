@@ -558,7 +558,7 @@ if(BUILD_TESTING)
     add_test(NAME light_mix_render COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_render.py" "$<TARGET_FILE:rt_light_mix>" "$<TARGET_FILE:rt_render>")
     add_test(NAME light_mix_many_cpu COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_many.py" "$<TARGET_FILE:rt_light_mix>")
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_many.py" "$<TARGET_FILE:rt_light_mix>" --direct-renderer "$<TARGET_FILE:rt_render>")
     add_test(NAME linking_cpu COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/linking_cli.py" "$<TARGET_FILE:rt_render>"
       --light-mix "$<TARGET_FILE:rt_light_mix>" --compose "${CMAKE_CURRENT_SOURCE_DIR}/tools/light_mix_compose.py")

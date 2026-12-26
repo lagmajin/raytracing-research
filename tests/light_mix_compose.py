@@ -4,12 +4,14 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 import numpy as np
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 from pfm import read_pfm
+import light_mix_compose as composer
 
 
 def pfm(path,value):
@@ -49,6 +51,14 @@ def main():
         np.testing.assert_allclose(read_pfm(edited)[0,0],[6.875,6.4375,.375],rtol=1e-6,atol=1e-6)
         streamed=d/'streamed.pfm'; call(layers,streamed,'--config',str(config),'--stream')
         np.testing.assert_array_equal(read_pfm(streamed),read_pfm(edited))
+        config.write_text(json.dumps({'light_intensity':[0,1]}),encoding='utf-8')
+        with mock.patch.object(composer,'read_pfm',wraps=read_pfm) as reads:
+            with mock.patch.object(sys,'argv',['light_mix_compose.py',str(layers),str(d/'zero.pfm'),
+                                              '--config',str(config),'--stream']):
+                composer.main()
+            assert [Path(c.args[0]).name for c in reads.call_args_list]==['rest.pfm','a.pfm','b.pfm','b.pfm']
+        call(layers,d/'zero_cached.pfm','--config',str(config))
+        np.testing.assert_array_equal(read_pfm(d/'zero.pfm'),read_pfm(d/'zero_cached.pfm'))
         # Interpolate the controls separately before multiplying, including exposure in stops.
         config.write_text(json.dumps({'keyframes':[
             {'time':0,'objects':{'lamp':[0,0,0]},'object_intensity':{'lamp':0},'exposure_ev':0},
