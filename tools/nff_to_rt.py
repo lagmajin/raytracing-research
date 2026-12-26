@@ -23,7 +23,7 @@ def nums(words, count, context):
     return result
 
 
-def import_nff(path, light_size, light_radiance):
+def import_nff(path, light_size, light_radiance, cone_segments):
     need(path.stat().st_size <= LIMIT, 'input exceeds 64 MiB')
     rows = []
     with path.open(encoding='utf-8-sig') as source:
@@ -120,6 +120,38 @@ def import_nff(path, light_size, light_radiance):
                     need(math.isfinite(area) and area > 1e-12, 'polygon triangle is too small for the renderer')
                 for warning in dxr_precision_info(triangles): warnings.add('DXR: '+warning)
                 shapes.extend(('triangle', material, t) for t in triangles)
+            elif op == 'c':
+                need(material is not None and not args and i+2 <= len(rows), 'cone needs a preceding fill and two coordinate lines')
+                base = nums(rows[i][1], 4, 'cone base')
+                apex = nums(rows[i+1][1], 4, 'cone apex')
+                i += 2
+                rb, ra = base[3], apex[3]
+                need(rb >= 0 and ra >= 0 and (rb > 0 or ra > 0), 'negative or zero cone radii are unsupported')
+                axis = tuple(apex[k]-base[k] for k in range(3))
+                length = math.hypot(*axis)
+                need(math.isfinite(length) and length > 0, 'cone axis must be finite and nonzero')
+                w = tuple(x/length for x in axis)
+                ref = (1., 0., 0.) if abs(w[0]) < .9 else (0., 1., 0.)
+                u = (w[1]*ref[2]-w[2]*ref[1], w[2]*ref[0]-w[0]*ref[2], w[0]*ref[1]-w[1]*ref[0])
+                n = math.hypot(*u)
+                u = tuple(x/n for x in u)
+                v = (w[1]*u[2]-w[2]*u[1], w[2]*u[0]-w[0]*u[2], w[0]*u[1]-w[1]*u[0])
+                def ring(center, radius, j):
+                    phi = 2*math.pi*j/cone_segments
+                    return tuple(center[k]+radius*(math.cos(phi)*u[k]+math.sin(phi)*v[k]) for k in range(3))
+                triangles = []
+                for j in range(cone_segments):
+                    b0, b1 = ring(base, rb, j), ring(base, rb, (j+1)%cone_segments)
+                    a0, a1 = ring(apex, ra, j), ring(apex, ra, (j+1)%cone_segments)
+                    if rb > 0: triangles.append((b0, b1, a1))
+                    if ra > 0: triangles.append((b0, a1, a0))
+                for a, b, c in triangles:
+                    du, dv = tuple(b[k]-a[k] for k in range(3)), tuple(c[k]-a[k] for k in range(3))
+                    area = math.hypot(du[1]*dv[2]-du[2]*dv[1], du[2]*dv[0]-du[0]*dv[2], du[0]*dv[1]-du[1]*dv[0])
+                    need(math.isfinite(area) and area > 1e-12, 'cone triangle is degenerate or too small for the renderer')
+                for warning in dxr_precision_info(triangles): warnings.add('DXR: '+warning)
+                shapes.extend(('triangle', material, t) for t in triangles)
+                warnings.add(f'cones and cylinders use {cone_segments} flat-sided segments')
             else:
                 raise ValueError(f'unsupported NFF directive: {op}')
             need(len(shapes) <= 500_000, 'too many shapes')
@@ -152,12 +184,14 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--light-size', type=float, default=.05, help='side length of approximate area lights')
     parser.add_argument('--light-radiance', type=float, default=20., help='radiance multiplier for approximate area lights')
+    parser.add_argument('--cone-segments', type=int, default=32, help='cone and cylinder circumferential segments (3–512)')
     parser.add_argument('--force', action='store_true')
     args = parser.parse_args()
     try:
         need(math.isfinite(args.light_size) and math.isfinite(args.light_size*args.light_size) and args.light_size*args.light_size > 1e-12 and math.isfinite(args.light_radiance) and args.light_radiance >= 0, 'invalid light options or degenerate light size')
+        need(3 <= args.cone_segments <= 512, 'cone segments must be between 3 and 512')
         need(args.input.resolve() != args.output.resolve(), 'output must differ from input')
-        content, warnings = import_nff(args.input, args.light_size, args.light_radiance)
+        content, warnings = import_nff(args.input, args.light_size, args.light_radiance, args.cone_segments)
         write_output(args.output.resolve(), content, args.force)
         for warning in warnings:
             print('nff_to_rt: warning: '+warning, file=sys.stderr)

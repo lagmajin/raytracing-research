@@ -520,6 +520,10 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/dxf_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME vrml_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/vrml_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME gts_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/gts_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME medit_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/medit_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME nff_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/nff_to_rt_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME three_mf_to_rt_cpu COMMAND "${Python3_EXECUTABLE}"
@@ -554,6 +558,10 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/dxf_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>")
       add_test(NAME vrml_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/vrml_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>")
+      add_test(NAME gts_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/gts_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>")
+      add_test(NAME medit_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/medit_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>")
       add_test(NAME nff_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/nff_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
       add_test(NAME three_mf_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
@@ -564,7 +572,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/mitsuba_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
       add_test(NAME gltf_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/gltf_to_rt_cli.py" "$<TARGET_FILE:rt_dxr>" --dxr)
-      set_tests_properties(stl_to_rt_dxr off_to_rt_dxr vtk_to_rt_dxr dxf_to_rt_dxr vrml_to_rt_dxr nff_to_rt_dxr three_mf_to_rt_dxr obj_mtl_to_rt_dxr mitsuba_to_rt_dxr gltf_to_rt_dxr PROPERTIES RESOURCE_LOCK dxr)
+      set_tests_properties(stl_to_rt_dxr off_to_rt_dxr vtk_to_rt_dxr dxf_to_rt_dxr vrml_to_rt_dxr gts_to_rt_dxr medit_to_rt_dxr nff_to_rt_dxr three_mf_to_rt_dxr obj_mtl_to_rt_dxr mitsuba_to_rt_dxr gltf_to_rt_dxr PROPERTIES RESOURCE_LOCK dxr)
       set_tests_properties(gltf_to_rt_dxr obj_mtl_to_rt_dxr PROPERTIES SKIP_RETURN_CODE 77)
       add_test(NAME ply_to_rt_dxr COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ply_to_rt_cli.py" "$<TARGET_FILE:rt_render>" "$<TARGET_FILE:rt_dxr>" "$<TARGET_FILE:rt_aov>")

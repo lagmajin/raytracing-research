@@ -12,7 +12,7 @@ python tools/mitsuba_to_rt.py scene.xml converted/scene.rt
 
 対応範囲:
 
-- `perspective` カメラ: `to_world` は単一の `lookat`、画角は明示的な `fov` または `focal_length`（例 `50mm`）。焦点距離はMitsubaの35mm判対角に基づいて水平画角へ変換します。`fov_axis` は `x`、`y`、`diagonal`、`smaller`、`larger` に対応し、画像縦横比に基づいて `.rt` の水平画角へ変換します。film はサイズと `box` フィルタを明示した `hdrfilm`。サンプラーは `independent` に対応します。
+- `perspective` カメラ: `to_world` は単一の `lookat`、画角は `fov` または `focal_length`（例 `50mm`）。どちらも省略した場合はMitsubaの既定値 `50mm` を使います。焦点距離はMitsubaの35mm判対角に基づいて水平画角へ変換します。`fov_axis` は `x`、`y`、`diagonal`、`smaller`、`larger` に対応し、画像縦横比に基づいて `.rt` の水平画角へ変換します。film はサイズと `box` フィルタを明示した `hdrfilm`。サンプラーは `independent` に対応します。
 - `sphere`、`rectangle`、`cube`、`obj`。形状変換は `translate`、`scale`、`rotate`、行優先の affine `matrix`。球は一様スケールと直交変換に限ります。立方体は6つの平行四辺形に変換し、特異または左右反転の変換は拒否します。
 - 定数値の `diffuse` BSDF、単一の `diffuse` を含む `twosided` BSDF、共有 BSDF の `ref`、面の定数放射 `area` emitter、定数環境光。球の emitter は変換先が未対応です。`twosided` に二つの異なるBSDFを指定する形式は未対応です。
 - `path` integrator の `max_depth` と `rr_depth` は整数として検証しますが、出力に引き継がれません。independent sampler の `sample_count` も同様です。サンプル数や最大深度は出力後のレンダラーコマンドで指定します。

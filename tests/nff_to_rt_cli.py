@@ -93,6 +93,21 @@ sphere b 0 0 -1 .25
         ref = root/'manual.pfm'
         run(renderer, manual, ref, 4, 42, 3, *flags)
         assert ref.read_bytes() == output.read_bytes()
+        source.write_text(NFF+'c\n0 -0.5 0 0.3\n0 0.5 0 0.3\nc\n0 -0.5 -1 0.3\n0 0.5 -1 0\n')
+        cone_scene = root/'cones.rt'
+        cone_result = run(sys.executable, TOOL, source, cone_scene, '--cone-segments', '4')
+        assert '4 flat-sided segments' in cone_result.stderr
+        # One input triangle, 8 side triangles for the cylinder, 4 for the cone; no caps.
+        assert cone_scene.read_text().count('triangle ') == 13
+        cone_image = root/'cones.pfm'
+        run(renderer, cone_scene, cone_image, 4, 42, 3, *flags)
+        assert cone_image.read_bytes() != output.read_bytes()
+        for extra in ('c\n0 0 0 -1\n0 1 0 -1\n', 'c\n0 0 0 1\n0 0 0 0\n', 'c\n0 0 0 1e-14\n0 1 0 0\n'):
+            source.write_text(NFF+extra)
+            run(sys.executable, TOOL, source, root/'bad-cone.rt', ok=False)
+            assert not (root/'bad-cone.rt').exists()
+        source.write_text(NFF)
+        run(sys.executable, TOOL, source, root/'bad-segments.rt', '--cone-segments', '2', ok=False)
 
 
 if __name__ == '__main__': main()

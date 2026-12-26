@@ -90,6 +90,16 @@ def main():
         run(renderer, focal_scene, focal_img, '2', '42', '3', *flags)
         run(renderer, equivalent_scene, equivalent_img, '2', '42', '3', *flags)
         assert focal_img.read_bytes() == equivalent_img.read_bytes()
+        default_input = folder / 'default-fov.xml'
+        default_input.write_text(XML.replace('<float name="fov" value="38"/>', ''), encoding='utf-8')
+        default_scene, default_img = folder / 'out' / 'default-fov.rt', folder / 'default-fov.pfm'
+        run(sys.executable, TOOL, default_input, default_scene)
+        assert default_scene.read_bytes() == focal_scene.read_bytes()
+        if mi is not None:
+            default_native = mi.load_file(str(default_input))
+            assert abs(focal_angle-float(mi.traverse(default_native.sensors()[0])['x_fov'])) < 1e-4
+        run(renderer, default_scene, default_img, '2', '42', '3', *flags)
+        assert default_img.read_bytes() == focal_img.read_bytes()
         depths = folder / 'depths.xml'
         depths.write_text(XML.replace('<integrator type="path"/>', '<integrator type="path"><integer name="max_depth" value="8"/><integer name="rr_depth" value="4"/></integrator>'), encoding='utf-8')
         if mi is not None:

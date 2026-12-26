@@ -205,20 +205,23 @@ def convert(source, output):
         fail("lookat origin, target and up do not define a camera frame")
     fov = one(sensor, "float", "fov")
     focal = one(sensor, "string", "focal_length")
-    if (fov is None) == (focal is None):
-        fail("specify exactly one fov or focal_length")
+    if fov is not None and focal is not None:
+        fail("fov and focal_length cannot be combined")
     if fov is not None:
         attrs(fov, ("name", "value"), ("name", "value"))
         angle = finite(fov.get("value"))
         if not 0 < angle < 179:
             fail("invalid fov")
-    else:
+    elif focal is not None:
         attrs(focal, ("name", "value"), ("name", "value"))
         match = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]*)?|\.[0-9]+)\s*mm\s*", focal.get("value"))
         if match is None or finite(match.group(1)) <= 0:
             fail("focal_length requires a positive millimeter value")
         focal_mm = finite(match.group(1))
         angle = 0
+    else:
+        # Mitsuba's perspective sensor defaults to a 50 mm focal length.
+        focal_mm, angle = 50., 0
     axis = one(sensor, "string", "fov_axis")
     axis_value = "x"
     if axis is not None:
@@ -226,7 +229,7 @@ def convert(source, output):
         axis_value = axis.get("value")
         if axis_value not in ("x", "y", "diagonal", "smaller", "larger"):
             fail("unsupported fov_axis")
-        if focal is not None:
+        if fov is None:
             fail("fov_axis cannot be combined with focal_length")
     for child in sensor:
         if child.tag in ("float", "string") and child not in (fov, focal, axis):
@@ -250,7 +253,7 @@ def convert(source, output):
         fail("invalid film size")
     if not 1 <= w <= 16384 or not 1 <= h <= 16384:
         fail("film size out of range")
-    if focal is not None:
+    if fov is None:
         angle = math.degrees(2*math.atan(math.hypot(36, 24)*w/(2*focal_mm*math.hypot(w, h))))
     if axis_value == "y" or (axis_value == "smaller" and w > h) or (axis_value == "larger" and w < h):
         angle = math.degrees(2*math.atan(math.tan(math.radians(angle)/2)*w/h))
