@@ -1797,7 +1797,13 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         const uint64_t low=rng.next();
         environmentRng.emplace((high<<32)|low);
     }
+    // Reuse the probability buffer across bounces. Resizing it per direct-light
+    // query can otherwise allocate once for every vertex on every camera path.
     std::vector<double> lightScratch;
+    if(opt.nee && opt.lightSampling!=LightSampling::Uniform &&
+       opt.lightSampling!=LightSampling::Power && opt.lightSampling!=LightSampling::Grid &&
+       opt.lightSampling!=LightSampling::Tree)
+        lightScratch.reserve(s.lights.size());
     auto sample=[&](int depth,int slot) {
         double independent=rng.uniform();
         if(!opt.pathSobol || depth>4 || (depth-1)*7+slot>=opt.sobolSlots) return independent;
