@@ -1,5 +1,15 @@
 # 遮蔽による枝の重み付けと Sobol 次元・光源選択の自動化
 
+## 商用 adaptive sampling との差分と pilot budget 試作
+
+Arnold の公式資料では画素間の標本値の変動に応じて camera samples を配分し、最低・最大 SPP と閾値を使う。Redshift も unified sampling を用い、画素の視覚的重要度に応じて各効果の標本数を調整する。既存の `--sample-budget` は CPU/DXR の両方にあるが、CPU は guard CV と camera/path Sobol が必須で、GPU 側も guard CV と Sobol が必須。よって通常の IID path tracing に使える自動 adaptive sampling とは異なる。
+
+`tools/adaptive_budget_render.py` は二つの低 SPP pilot 画像の画素差を雑音の粗い代理として budget を作り、同じ平均 SPP で既存 budget renderer を呼ぶ試作である。CPU は Cornell 64²、target mean 8 SPP、pilot 2 SPP、2/14 SPP の map を作り、4096画素に各予算を半分ずつ割り当てた。DXR の同じ guard CV/Sobol 条件では fixed 8 SPP dispatch 0.175–0.179 ms に対し、可変 map は 0.279–0.284 ms。5 seed 全てで遅く、pilot 2回の費用も追加される。二画像差は較正された分散推定ではなく、明るい小領域や複雑な反射を取りこぼし得る。この試作は既定には採用しない。
+
+per-pixel SPP が異なれば同じ seed でも系列と画素値が変わるため、fixed と adaptive の直接差は画質の正解ではない。Mitsuba 等の独立高 SPP 参照による画質評価、pilot cost を含む equal-time comparison、複数シーン、spatial smoothing / tile aggregation、停止基準と最小・最大予算の効果を調べる必要がある。これは Arnold / Redshift の adaptive sampler を実装できたという結果ではなく、budget format へつなぐ実験の入口である。
+
+再現: `python tools/adaptive_budget_render.py scenes/cornell.rt out/adaptive.pfm --backend dxr --renderer build/rt_dxr.exe --spp 8 --pilot-spp 2 --depth 4 --min-spp 2 --max-spp 14 --tile 1`。ツールは既存の pilot / output / budget path に上書きしない。
+
 [前回](transport-sampling.md)からの変更。DXR 1.1 inline、RTX 4070 Ti、Release、64²、深さ 6、16 spp、RR なし。特殊化有効、統計なし。Mitsuba 3 scalar_rgb 2048 spp × 2（632,914）の平均に対する線形 RGB 相対 L2 誤差をシード間で平均した。参照画像にもノイズは残る。
 
 ## 1. 遮蔽を考慮した木
