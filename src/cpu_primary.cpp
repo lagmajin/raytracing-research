@@ -37,7 +37,6 @@ bool supported(const Scene& s,std::string* reason,const std::vector<int>* select
     auto check=[&](const Primitive& p) {
         if(p.shape!=Shape::Triangle && p.shape!=Shape::Quad && p.shape!=Shape::Sphere)
             return reject("scene contains unsupported primitive geometry");
-        if(p.hasNormals) return reject("smooth vertex normals are unsupported");
         if(p.material<0 || size_t(p.material)>=s.materials.size())
             return reject("primitive material index is invalid");
         const Kind kind=s.materials[p.material].kind;
