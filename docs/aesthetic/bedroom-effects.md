@@ -277,3 +277,62 @@ With a fresh output folder per mode, compare previous --felt shell with --felt w
 | walk indexed | 3.026 | 1547674 | 29749008 | 83677568 |
 
 The initial unpaired walk dispatch took 4.04 s. Do not infer a cross-build speedup over the previous 2.92 s result. Last-pass bounce counts include cloth queries and dropped from 96934861 to 96175279 with the walk. Indexed geometry preparation averaged 148 ms vs 105 ms paired, GPU AS build 21 vs 92 ms. Different AS layouts can change traversal and edge ties. Indexed vs paired linear MAE 0.000111, max 0.560, 55853 pixels changed. Display MAE 0.0176/255. Full unthinned walk vs shell display MAE 0.045/255. Compact layouts remain opt-in.
+
+## Indirect and visibility budgets (#75)
+
+RTX 4070 Ti, DXR 1.2 inline, Release, Bedroom walk indexed, 1920x1080,
+12 passes of 32 spp (42..53), depth 8. Run from the repository root with
+a generated walk scene and fresh output directories:
+
+```
+python experiments/aesthetic/benchmark_bedroom_budgets.py build-hybrid-preview-dxr/Release/rt_dxr.exe results/aesthetic/bedroom-dxr-walk/variant.rt out/room-budgets
+python experiments/aesthetic/test_bedroom_analysis.py
+```
+
+All rows use RR from depth 3 and coherent selection. Compare raw linear
+RGB against a same-spp unthinned run without RR, not ground truth.
+Each row reproduced its PFM values in reverse order.
+
+| indirect | shadow | forward / reverse GPU dispatch ms |
+|---|---|---:|
+| half | all | 3434.52 / 3153.02 |
+| half | cost | 4198.05 / 3022.78 |
+| half | tiled cost | 4056.44 / 3097.79 |
+| quarter | all | 3553.05 / 2223.75 |
+| quarter | cost | 3520.27 / 2876.44 |
+| quarter | tiled cost | 3586.62 / 2219.45 |
+
+With full shadows, --quarter-indirect retains one in four eligible
+continuations with weight four. Last-pass bounce rays fell from 96,178,006
+to 61,871,477 and shadow rays from 105,010,952 to 78,867,118. Mean time
+fell 12.3% but the forward run regressed. RGB RMSE rose from 0.05806 to
+0.06873. After OIDN and camera processing, mean absolute display change
+was 0.719/255, peak 55/255. Keep this opt-in.
+
+Adding --cost-shadow --shadow-tiles shares a scrambled decision variate
+per 16x16 tile at each depth. Shadow rays fell further to 54,695,473 but
+mean time rose from 2888 to 2903 ms. RMSE was 0.06874. Neighboring
+luminance error jumps at tile boundaries averaged 1.00144 times interior
+jumps. This cannot exclude spatial artifacts in other views.
+
+## One window as a lighting control (#52)
+
+Following led-research experiment 149 (32d7785), vary lamp70 only.
+Keep the other emitters, directions, spectrum, geometry and seeds fixed.
+
+```
+python experiments/aesthetic/bedroom_emitter_sweep.py build-hybrid-preview-dxr/Release/rt_dxr.exe results/aesthetic/bedroom-dxr-walk-indexed/variant.rt results/aesthetic/bedroom-dxr-witness --verify
+python experiments/aesthetic/bedroom_photometry.py results/aesthetic/bedroom-dxr-walk-quarter out/edge-review --roi 1550 963 80 42 --axis y
+```
+
+Interpolate linear endpoint PFMs before tone mapping. This includes
+indirect illumination. At 50% a separate render gave RGB MAE 1.60e-8,
+max 1.91e-6. Two endpoints suffice for five settings here (three renders
+including validation). Changing the sampling distribution may prevent
+samplewise agreement. Relative D65 Y ratios for two 80x14 patches under
+the right cabinet (x=1550, y=1008 vs 967) were 1.633, 3.556, 4.401,
+4.876, 5.180 at 25% steps. These are image contrasts, not lux.
+The strongest raw vertical gradient moved from y=1001.5 to 988.5 when
+switching half to quarter, while both processed images gave 1001.5.
+Noise can change which peak wins. Do not infer shadow motion from that
+single statistic. No new Mitsuba or CPU timing comparison in this sweep.

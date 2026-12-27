@@ -1,0 +1,76 @@
+"""Reproduce paired Bedroom dispatch timing and check spatial sampling errors.
+
+Pass the walk variant.rt. The full reference has the same primary sample
+count, not a converged ground truth. Cache each first result for replay.
+"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+
+import numpy as np
+
+from bedroom_effects import read_pfm
+
+
+def compare(reference, sample):
+    if not np.isfinite(sample).all() or reference.shape != sample.shape:
+        raise ValueError("invalid image or mismatched dimensions")
+    diff = sample-reference
+    y = diff @ np.array([.2126, .7152, .0722])
+    h, w = np.array(y.shape)//16
+    if min(h, w) < 2:
+        raise ValueError("expected at least two tiles per dimension")
+    means = y[:16*h, :16*w].reshape(h, 16, w, 16).mean((1, 3))
+    seam, interior = [], []
+    for axis in range(2):
+        gradient = np.abs(np.diff(y, axis=axis)).swapaxes(0, axis)
+        edges = np.arange(1, y.shape[axis]) % 16 == 0
+        seam.append(gradient[edges].mean())
+        interior.append(gradient[~edges].mean())
+    return dict(rgb_mean_delta=float(diff.mean()), rgb_rmse=float(np.sqrt((diff*diff).mean())),
+                tile_mean_rms=float(np.sqrt((means*means).mean())),
+                boundary_mae=float(np.mean(seam)), interior_mae=float(np.mean(interior)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("renderer", type=Path)
+    parser.add_argument("scene", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True)
+    settings = [(n, mode) for n in ("half", "quarter") for mode in ("all", "iid", "tile")]
+
+    def render(name, options):
+        path = args.output/(name+".pfm")
+        subprocess.run([args.renderer, args.scene, path, "32", "42", "8", "--batch-passes",
+                        "12", "--compact-mesh", *options], check=True, stdout=subprocess.DEVNULL)
+        meta = json.loads(path.with_suffix(".pfm.json").read_text())
+        if meta["batch_passes"] != 12 or not meta["compact_mesh"]:
+            raise ValueError("unexpected render configuration")
+        return read_pfm(path), meta
+
+    reference, _ = render("reference", [])
+    records = []
+    for i, (fraction, shadow) in enumerate(settings+settings[::-1]):
+        name = fraction+"-"+shadow
+        options = ["--rr-depth", "3", "--"+fraction+"-indirect", "--coherent-pairs"]
+        if shadow != "all":
+            options.append("--cost-shadow")
+        if shadow == "tile":
+            options.append("--shadow-tiles")
+        repeat = i >= len(settings)
+        sample, meta = render(name+("-repeat" if repeat else ""), options)
+        if repeat:
+            np.testing.assert_array_equal(sample, read_pfm(args.output/(name+".pfm")))
+        row = dict(mode=name, dispatch_ms=meta["gpu_dispatch_ms"],
+                   last_shadow=meta["shadow_rays"], last_bounce=meta["bounce_rays"],
+                   **compare(reference, sample))
+        records.append(row)
+        print(json.dumps(row), flush=True)
+    (args.output/"report.json").write_text(json.dumps(records, indent=2))
+
+
+if __name__ == "__main__":
+    main()

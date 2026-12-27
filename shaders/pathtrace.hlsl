@@ -647,6 +647,10 @@ void accumulateLightMix(uint light,uint pixel,float3 contribution) {
     outputImage[index]=float4(outputImage[index].xyz+contribution,0);
 }
 #endif
+uint samplingTile(uint pixelIndex) {
+    return ((pixelIndex%dimensions.x)>>4)+((pixelIndex/dimensions.x)>>4)*((dimensions.x+15)>>4);
+}
+
 float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
     float u=dot(cross(pos-f.p,f.v),n);
     float v=dot(cross(f.u,pos-f.p),n);
@@ -1317,7 +1321,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                 shadowRng=shadowShift(sampleId,depth,pixelKey)<<9;
                             } else {
                                 qKeep=max(1.0,ceil(saturate(peak/lens.w)*16777216.0))/16777216.0;
-                                shadowRng=hash(shadowRng+0x9e3779b9u);
+                                if(control.y&0x08000000u) {
+                                    // Same scramble within the tile, one stratum per sample.
+                                    // Key by depth, never by the number of earlier shadow hits.
+                                    uint scramble=hash(samplingTile(pixelIndex)^hash(control.x+0x91a2837du)^hash(depth));
+                                    shadowRng=reversebits(sampleId)^scramble;
+                                } else shadowRng=hash(shadowRng+0x9e3779b9u);
                             }
                         }
                         if(float(shadowRng>>8)<qKeep*16777216.0) {
@@ -1387,18 +1396,20 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         if(terminal) break;
         // Split the indirect budget independently of the observed path.
-        // Each adjacent pair has one continuation. Leave emission, first
+        // Each pair or quartet has one eligible index. Leave emission, first
         // direct lighting and specular chains at their full sampling rate.
         if(depth==1 && m.kind==0 && (control.y & 0x80000000u)) {
             // Adjacent pixels can share the coin without sharing ray
             // directions. Group on 16x16 tiles to reduce divergent tails.
             uint key=pixelIndex;
             if(control.y&0x20000000u)
-                key=((pixelIndex%dimensions.x)>>4)+((pixelIndex/dimensions.x)>>4)*((dimensions.x+15)>>4);
-            uint keep=hash(key ^ hash(control.x+0xc581a2bdu) ^ hash(sampleId>>1)) & 1u;
-            if((sampleId&1u)!=keep) break;
-            beta*=2;
-            etaScale*=.5; // remove this estimator weight from later roulette
+                key=samplingTile(pixelIndex);
+            uint bits=(control.y&0x10000000u) ? 2u : 1u;
+            uint mask=(1u<<bits)-1;
+            uint keep=hash(key ^ hash(control.x+0xc581a2bdu) ^ hash(sampleId>>bits)) & mask;
+            if((sampleId&mask)!=keep) break;
+            beta*=float(mask+1);
+            etaScale/=float(mask+1); // remove this estimator weight from later roulette
         }
         if(depth==((control.z>>27)&3u)) {
             if(sampleId>=pixelSpp/2) break;
@@ -1454,7 +1465,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x1fffffffu;
+        uint rrDepth=control.y&0x07ffffffu;
         if(rrDepth>0 && depth>=rrDepth) {
             float q=min(0.95,peak*etaScale);
             if(drawPath(rng,depth,6,sampleId,pixelKey)>=q) break;

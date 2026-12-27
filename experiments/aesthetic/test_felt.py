@@ -126,6 +126,15 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         assert abs(a.mean()-b.mean()) < .03*a.mean()
         fast = render("felt-local", flags+["--half-indirect", "--coherent-pairs", "--cost-shadow"])
         assert abs(a.mean()-fast.mean()) < .03*a.mean()
+        tiled = render("felt-local", flags+["--quarter-indirect", "--coherent-pairs",
+                                            "--cost-shadow", "--shadow-tiles"])
+        assert abs(a.mean()-tiled.mean()) < .03*a.mean()
+        for spp, invalid in (("30", ["--quarter-indirect"]),
+                             ("32", ["--quarter-indirect", "--half-indirect"]),
+                             ("32", ["--shadow-tiles"])):
+            result = subprocess.run([renderer, src, out, spp, "42", "2", *flags, *invalid],
+                                    capture_output=True, text=True)
+            assert result.returncode and invalid[0] in result.stderr, result.stderr
         (folder/"split.obj").write_text("\n".join(vertices+faces)+"\n")
         for option in ("--compact-faces", "--compact-mesh"):
             packed = render("felt-walk", [option, *flags], scene=split)
