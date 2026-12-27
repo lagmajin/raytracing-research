@@ -60,3 +60,37 @@ GPU dispatch 合計はOFF 6.05秒、ON 6.69秒。再起動・読込・平均化�
 切り分けには transport.pfm と final.pfm を同じ表示変換で比較する。
 160×90、2 sppで各効果単独の画素変化を確認。4 spp、seed 0の全OFFは従来のDXR出力とPFMバイト一致。
 均質箱および全1格子内で、定数色テクスチャと吸収の積が解析値に一致することも確認した。
+
+## 質感の再調整版
+
+`--refined` は既存の9系統を保ったまま、床、壁、窓光、空気、光学、センサーの応答を切り替える。
+Python の opencv-python が必要。デノイズは独立したオプションで、全効果0のときは元画像をそのまま返す。
+
+```powershell
+./tools/get_oidn.ps1
+python experiments/aesthetic/bedroom_effects.py out/bedroom-hd/bedroom/bedroom.rt --dxr build-hybrid-preview-dxr/Release/rt_dxr.exe --output results/aesthetic/refined-full --refined --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe --all .5 --seed 42 --spp 32 --passes 12 --tone-map aces
+python experiments/aesthetic/test_bedroom_refined.py
+```
+
+- 床はMesh060のUV範囲に合わせて木目を2×4回展開する。長短2スケールの方向性のある反射率変化と、壁際から18 cmの距離で1/eに減衰する埃を重ねた。UVと床の寸法はこの配布版専用。家具周囲の掃除履歴は含まない。テクスチャ拡大でメモリと変換費用が増える。
+- 窓はRGBごとの増減を対にして合計を保つ。空気の散乱係数の上限は0.002/m、壁の青反射率の減少は最大5.5%。
+- 線形平均後のHDR画像にOIDN 2.5.1をCPUで適用し、狭い散乱と広い散乱を元画像と混合する。周辺減光は半径の二乗から計算し、撮影ノイズは分散の94%を色間で共有。測定した実機の特性ではない。
+- 1920×1080、DXR、384 spp、seed 42〜53、50%で比較。8ビットACES表示の左上の壁（x=70〜249、y=90〜199）で水平方向の隣接RGB差のRMSを測定。従来5.40、従来に同じOIDNを加えると0.88、再調整版＋OIDNは0.50。撮影前・デノイズ前は5.28→5.07。局所的な滑らかさの指標で、収束誤差や嗜好評価ではない。細かい木目を平滑化する可能性がある。
+- 計測時は前回のOFFを再利用。再調整版の準備0.46秒、DXR実行12回と平均40.15秒、OIDN起動・入出力込み0.95秒、撮影処理0.78秒。上記コマンドではOFFも描き直す。
+
+## 家具の角、木と布の反射、窓の表示（#69、#70、#73、#75）
+
+個別に切り替える追加実験。元の OBJ と通常のベンチマークは変更しない。面取りの準備だけ Python 3.11、bpy 4.3.0、NumPy 1.x の別環境を使用。出力先は新しいディレクトリを指定する。
+
+```powershell
+out/bevel-env/Scripts/python.exe experiments/aesthetic/bedroom_bevel.py out/bedroom-hd/bedroom/bedroom.rt out/bedroom-rounded-v5
+python -u experiments/aesthetic/bedroom_effects.py out/bedroom-hd/bedroom/bedroom.rt --dxr build-hybrid-preview-dxr/Release/rt_dxr.exe --output results/aesthetic/bedroom-dxr-hd-studio --all .5 --refined --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe --spp 32 --passes 12 --seed 42 --tone-map aces --bevel-dir out/bedroom-rounded-v5 --finishes --highlight-rolloff
+python experiments/aesthetic/test_finishes.py build/rt_render.exe build-hybrid-preview-dxr/Release/rt_dxr.exe
+```
+
+- `--bevel-dir` は木製家具の既存の斜面に 0.6 mm 幅、3 分割の丸みを加える。加工後の頂点から元の表面までの最近距離が幅を超える場合は周囲の辺を除いて再試行する。7 メッシュ中 5 個の 596 辺を採用。Mesh006 は長い突起、Mesh007 は対象辺なしで元形状を使用。頂点の検査では面の自己交差を完全には排除できない。
+- `--finishes` は通常の CPU と DXR パストレース用。シーン構文は `material name varnish R G B alpha`（中性 F0=0.04 の GGX と拡散、床 0.29、家具 0.21）、`material name fabric R G B strength`（拡散と斜め方向の光沢、0.30〜0.55）。末尾の値は共に 0.125〜1。簡易モデルで、実測 BRDF や厳密なエネルギー保存の検証は未実施。Vulkan と特殊な分割パスは対象外。
+- `--highlight-rolloff` は表示直前に RGB 最大値の 2.5 超過分 x を 3x/(3+x) に圧縮し、RGB 比を維持する。線形 PFM は保存時に圧縮しない。均一発光の窓に屋外の情報はない。
+- [camera-research の円盤フィルタ](https://github.com/lagmajin/camera-research/blob/bf13eae9e3fbd4946d68b7cc3346d36acc5c2a5d/experiments/pwm_rolling_shutter/pwm.cpp) を `--refined --defocus-px 1` で試せる。線形 RGB に画素中心の円盤カーネルと端複製を適用する。半径 0〜16 px。深度一定の近似で、半径 1 でも細い柄が甘くなったため既定は 0。一定色、中央の点、半径ゼロを検査した。
+
+RTX 4070 Ti、Release DXR、1920×1080、32 spp × 12、深度 8、seed 42〜53、9 項目 50%、OIDN、ACES。前回の refined と比較。追加版は半径 1 で試した後、同じ再構成済み HDR から半径 0 で仕上げた。右窓内 x=1700〜1799、y=300〜699 の平均 RGB は (248,248,248) から (233,233,234)、全画面の RGB 中央値は 146 から 147。元画像も最大 254 で 255 へのクリップはなかった。各変更の単独寄与は未分離。追加版の描画と平均は 39.81 秒、OIDN は 0.90 秒。CPU と DXR の Bedroom 160×90、32 spp、seed 42 の線形 RGB 平均はそれぞれ (2.277,2.130,2.083)、(2.287,2.140,2.093)。画像一致や Mitsuba 3 との精度比較は未検証。

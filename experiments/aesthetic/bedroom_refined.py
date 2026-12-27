@@ -1,0 +1,78 @@
+"""Bedroom-specific material masks and linear camera response for the refined preset."""
+import cv2
+import numpy as np
+
+
+def field(shape, cells, seed, stream):
+    rng = np.random.default_rng([seed, stream])
+    h, w = shape
+    samples = rng.uniform(-1, 1, cells).astype(np.float32)
+    return np.clip(cv2.resize(samples, (w, h), interpolation=cv2.INTER_CUBIC), -1, 1)
+
+
+def floor_atlas(tile, surface, dust, seed):
+    # Mesh060 spans [-.3597,1.3597] x [-1.1396,2.1396]. Reproduce the
+    # repeated wood, but give the overlay a unique UV domain over the room.
+    h, w = tile.shape[:2]
+    wood = np.tile(tile.astype(np.float32), (4, 2, 1))
+    shift = h + h//2
+    wood = np.roll(wood, (shift, w//2), axis=(0, 1))
+    shape = wood.shape[:2]
+    if surface:
+        grain = .7*field(shape, (440, 22), seed, 10)+.3*field(shape, (42, 6), seed, 11)
+        wood *= 1 + .12*surface*(grain-grain.mean())[..., None]
+    mask = None
+    if dust:
+        y, x = np.ogrid[:4*h, :2*w]
+        u = (x+.5)/w-.5
+        v = (y+.5-shift)/h
+        # Perpendicular distance to the nearest floor edge in scene metres.
+        distance = np.minimum((.8597-abs(u-.5))*5.061238/1.7194,
+                              (1.6396-abs(v-.5))*6.834559/3.2792)
+        edge = np.exp(-np.maximum(distance, 0)/.18)
+        patches = .55+.3*field(shape, (28, 20), seed, 12)+.15*field(shape, (128, 96), seed, 13)
+        mask = (.025+.975*edge)*patches
+        wood += (.22*dust*mask[..., None])*(np.array([.52, .47, .4], np.float32)-wood)
+    return np.clip(wood, 0, 1), mask, (w//2/(2*w), shift/(4*h))
+
+
+def defocus_disk(rgb, radius):
+    # camera-research, pwm.cpp, defocus_disk_blur (integer aperture samples).
+    if not 0 <= radius <= 16:
+        raise ValueError("disk radius outside [0,16]")
+    n = int(radius)
+    if not n:
+        return rgb
+    y, x = np.ogrid[-n:n+1, -n:n+1]
+    disk = (x*x+y*y <= radius*radius+1e-9).astype(np.float32)
+    return cv2.filter2D(rgb, -1, disk/disk.sum(), borderType=cv2.BORDER_REPLICATE)
+
+
+def rolloff(rgb):
+    peak = rgb.max(axis=-1, keepdims=True)
+    excess = np.maximum(peak-2.5, 0)
+    return rgb*np.where(excess > 0, (2.5+3*excess/(3+excess))/np.maximum(peak, 2.5), 1)
+
+
+def finish(raw, levels, seed, defocus_px=0):
+    rgb = raw.copy()
+    if levels["optics"]:
+        h, w = rgb.shape[:2]
+        y, x = np.ogrid[:h, :w]
+        r2 = ((x-(w-1)/2)**2+(y-(h-1)/2)**2)/(.25*(w*w+h*h))
+        # Normalized narrow and wide scattering lobes, applied before display.
+        small = cv2.GaussianBlur(rgb, (0, 0), max(.5, w*.0018))
+        wide = cv2.GaussianBlur(rgb, (0, 0), max(.5, w*.009))
+        strength = levels["optics"]
+        rgb += strength*(.012*(small-rgb)+.004*(wide-rgb))
+    rgb = defocus_disk(rgb, defocus_px)
+    if levels["optics"]:
+        rgb *= (1+.11*strength*r2[..., None])**-2
+    if levels["sensor"]:
+        rng = np.random.default_rng([seed, 4])
+        # Correlated grain keeps neutral walls from acquiring RGB speckles.
+        shared = rng.standard_normal((*rgb.shape[:2], 1))
+        grain = np.sqrt(.94)*shared+np.sqrt(.06)*rng.standard_normal(rgb.shape)
+        rgb += levels["sensor"]*grain*np.sqrt(np.maximum(rgb, 0)/32768+.00025**2)
+        np.maximum(rgb, 0, out=rgb)
+    return rgb

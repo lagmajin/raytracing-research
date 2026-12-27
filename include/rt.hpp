@@ -37,7 +37,8 @@ struct Box {
     bool hit(const Ray& r, double limit) const;
 };
 enum class Kind { Diffuse, Mirror, Glass, Light, GGX, Unlit };
-struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; std::array<double,2> uvScale{1,1},uvOffset{0,0}; int albedoMap=-1; uint32_t spectralColumn=UINT32_MAX,photometryOffset=UINT32_MAX; };
+enum class Finish : uint32_t { Plain, Varnish, Fabric };
+struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; std::array<double,2> uvScale{1,1},uvOffset{0,0}; int albedoMap=-1; uint32_t spectralColumn=UINT32_MAX,photometryOffset=UINT32_MAX; Finish finish=Finish::Plain; };
 // Use row offsets so the inline DXR path needs no stride parameter.
 struct SpectralStep { Vec ratio; uint32_t next; };
 struct SpectralPair { Vec first,second; };

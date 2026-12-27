@@ -2,6 +2,12 @@
   "reviewed_utc": "2026-12-27",
   "repositories": [
     {
+      "name": "lagmajin/camera-research",
+      "branch": "main",
+      "commit": "bf13eae9e3fbd4946d68b7cc3346d36acc5c2a5d",
+      "topics": ["experiments/pwm_rolling_shutter/pwm.cpp"]
+    },
+    {
       "name": "lagmajin/provable-skips",
       "branch": "main",
       "commit": "f912d50167826a857c5004f5beabd051a9dde9ca",

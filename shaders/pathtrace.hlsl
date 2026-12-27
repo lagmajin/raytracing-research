@@ -476,6 +476,15 @@ float ggxWeight(Material m,float3 n,float3 d,float3 wi) {
     if(m.invLoss==0) return singleWeight;
     return singleWeight+m.invLoss*(1-directional(m,v))*(1-directional(m,l));
 }
+// RGB base reflectance plus a neutral dielectric coat or grazing fabric sheen.
+float3 finishTint(Material m, float3 n, float3 d, float3 wi) {
+    if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
+    float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
+    float edge=x*x*x*x*x;
+    if(m.texturePad.x==2) return m.color*.94+edge*m.alpha;
+    float f=.04+.96*edge;
+    return m.color*((1-f)*.96)+f*ggxWeight(m,n,d,wi);
+}
 // Same XZ occupancy proof as ClearSegments::clear. No closest-hit query
 // depends on this table; uncertain shadow segments always use the AS.
 bool clearSegment(float3 a,float3 b,float distance) {
@@ -854,7 +863,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float3 shadowOrigin=offsetPoint(p,h.n,envDirection);
                 ++counts.x;
                 if(!intersect(shadowOrigin,envDirection,1e-6,1e30,true).found) {
-                    float3 tint=rough ? m.color*ggxWeight(m,n,d,envDirection) : m.color;
+                    float3 tint=rough ? finishTint(m,n,d,envDirection) : m.color;
                     float3 environment=beta*tint*environmentRadiance(envDirection)*(cs/(PI*envPdf))*powerWeight(envPdf,bsdfPdf);
                     result+=environment;
 #ifdef RT_LIGHT_MIX
@@ -927,7 +936,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         if(cs>0 && projected>0) {
                             float pl=cp*dist2/projected;
                             float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,dir);
-                            float3 tint=rough ? m.color*ggxWeight(m,n,d,dir) : m.color;
+                            float3 tint=rough ? finishTint(m,n,d,dir) : m.color;
                             float3 contribution=beta*tint*emitterRadiance(light,-dir)*
                                 DIRECT_TERM(pl,pdf,powerWeight(pl,pdf));
                             weight=dot(contribution,float3(.2126,.7152,.0722));
@@ -982,7 +991,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 // when selected blockers are invisible only to shadow rays.
                 pdf=0;
 #endif
-                float3 tint=rough ? m.color*ggxWeight(m,n,d,wi) : m.color;
+                float3 tint=rough ? finishTint(m,n,d,wi) : m.color;
                 bool contributes=cs>0 && projected>0;
                 bool skip=false;
                 if(contributes && lens.z>0) {
@@ -1102,21 +1111,25 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float l=dot(n,wi);
             if(!(l>0)) break;
             previousPdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
-            beta*=m.color;
-            if(rough) {
+            if(rough && m.texturePad.x!=0) {
+                beta*=finishTint(m,n,d,wi)*(l/(PI*previousPdf));
+            } else {
+                beta*=m.color;
+                if(rough) {
 #if RT_FORMULA & 4
-                if(mixWeight==1 && m.invLoss==0) {
-                    float a2=m.alpha*m.alpha;
-                    float nl=saturate(l);
-                    float g1=2*nl/(nl+sqrt(a2+(1-a2)*nl*nl));
+                    if(mixWeight==1 && m.invLoss==0) {
+                        float a2=m.alpha*m.alpha;
+                        float nl=saturate(l);
+                        float g1=2*nl/(nl+sqrt(a2+(1-a2)*nl*nl));
 #ifdef RT_DAG
-                    beta*=auto_weight(g1);
+                        beta*=auto_weight(g1);
 #else
-                    beta*=g1;
+                        beta*=g1;
 #endif
-                } else
+                    } else
 #endif
-                beta*=ggxWeight(m,n,d,wi)*l/(PI*previousPdf);
+                    beta*=ggxWeight(m,n,d,wi)*l/(PI*previousPdf);
+                }
             }
         } else if(m.kind==1) {
             wi=normalize(d-2*dot(d,n)*n); beta*=m.color;

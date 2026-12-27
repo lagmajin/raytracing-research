@@ -142,6 +142,17 @@ static double ggxWeight(const Material& m,Vec n,Vec forward,Vec wi) {
     return single+m.invLoss*(1-albedo(m,v))*(1-albedo(m,l));
 }
 
+// pi times BRDF. Use the same lobe mixture for NEE and continuation.
+static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi) {
+    if(m.finish==Finish::Plain) return m.color*ggxWeight(m,n,d,wi);
+    double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
+    double edge=x*x*x*x*x;
+    if(m.finish==Finish::Fabric)
+        return m.color*.94+Vec{1,1,1}*(edge*m.alpha);
+    double f=.04+.96*edge;
+    return m.color*((1-f)*.96)+Vec{1,1,1}*(f*ggxWeight(m,n,d,wi));
+}
+
 bool Medium::segment(const Ray& r,double limit,double& enter,double& exit) const {
     if(!enabled || extinction()==0) return false;
     enter=0; exit=std::min(r.hi,limit);
@@ -650,6 +661,11 @@ void Scene::load(const std::string& path) {
                         throw std::runtime_error("invalid GGX proposal");
                     pick=option=="pick";
                     m.visible=option=="lit" ? -1 : option=="v" ? 1 : .75;
+                }
+                if(kind=="varnish" || kind=="fabric") {
+                    m.finish=kind=="varnish" ? Finish::Varnish : Finish::Fabric;
+                    m.visible=m.finish==Finish::Varnish ? .25 : 0;
+                    kind="ggx";
                 }
                 if(kind=="diffuse") m.kind=Kind::Diffuse;
                 else if(kind=="materialx") {
@@ -1967,7 +1983,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(s.fold) combined=1/(pl+pb*(pb/pl));
             else w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
-            if(rough) factor=factor*ggxWeight(*rough,n,forward,wi);
+            if(rough) factor=finishTint(*rough,n,forward,wi)*(cs/pi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
             if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
                 double bound=maxcomp(beta*factor*emittedRadiance)*(s.fold ? combined : w/pl);
@@ -2220,7 +2236,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 Hit sh; ++stats.shadow;
                 if(!s.intersect(shadow,sh,stats,opt.brute,true,opt.hitAttributes)) {
                     Vec factor=m.color*(cs/pi);
-                    if(rough) factor=factor*ggxWeight(m,n,ray.d,wi);
+                    if(rough) factor=finishTint(m,n,ray.d,wi)*(cs/pi);
                     addEnvironment(beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf));
                 }
             }
@@ -2248,11 +2264,15 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             double l=dot(n,wi);
             if(!(l>0)) break;
             previousPdf=proposalPdf(m.alpha,m.visible,n,ray.d,wi);
-            beta=beta*m.color;
-            if(rough && s.fold && m.visible==1 && m.invLoss==0) {
-                double a2=m.alpha*m.alpha,nl=std::min(l,1.);
-                beta=beta*(2*nl/(nl+std::sqrt(a2+(1-a2)*nl*nl)));
-            } else if(rough) beta=beta*(ggxWeight(m,n,ray.d,wi)*l/(pi*previousPdf));
+            if(rough && m.finish!=Finish::Plain) {
+                beta=beta*finishTint(m,n,ray.d,wi)*(l/(pi*previousPdf));
+            } else {
+                beta=beta*m.color;
+                if(rough && s.fold && m.visible==1 && m.invLoss==0) {
+                    double a2=m.alpha*m.alpha,nl=std::min(l,1.);
+                    beta=beta*(2*nl/(nl+std::sqrt(a2+(1-a2)*nl*nl)));
+                } else if(rough) beta=beta*(ggxWeight(m,n,ray.d,wi)*l/(pi*previousPdf));
+            }
         } else if(m.kind==Kind::Mirror) {
             wi=unit(ray.d-n*(2*dot(ray.d,n))); beta=beta*m.color;
         } else {
