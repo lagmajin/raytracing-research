@@ -34,12 +34,17 @@ def scene_at_size(source: Path, target: Path, width: int, height: int) -> None:
     raise RuntimeError(f"scene has no size directive: {source}")
 
 
-def visibility(path: Path) -> dict[tuple[int, int], int]:
-    result: dict[tuple[int, int], int] = {}
+def visibility(path: Path) -> dict[tuple[int, ...], int]:
+    result: dict[tuple[int, ...], int] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         fields = line.split()
         if len(fields) == 3 and fields[0].isdigit():
             result[(int(fields[0]), int(fields[1]))] = int(fields[2])
+        elif len(fields) == 7 and fields[0].isdigit():
+            key = (int(fields[0]), int(fields[1]), int(fields[2]))
+            if key in result:
+                raise RuntimeError(f"duplicate per-light visibility row {key} in {path}")
+            result[key] = int(fields[3])
     return result
 
 
@@ -122,6 +127,8 @@ def main() -> int:
         hybrid_image, full_image = read_pfm(str(hybrid_pfm)), read_pfm(str(full_pfm))
         image_difference = np.abs(hybrid_image - full_image)
         hybrid_mask, full_mask = visibility(hybrid_tsv), visibility(full_tsv)
+        if not hybrid_mask or not full_mask:
+            raise RuntimeError("visibility output is empty; refusing to count parity as success")
         mask_mismatches = sum(hybrid_mask.get(key) != value for key, value in full_mask.items())
         mask_mismatches += sum(key not in full_mask for key in hybrid_mask)
         paired_ratios = [full / hybrid for hybrid, full in zip(times["raster-hybrid"], times["full-primary"])]

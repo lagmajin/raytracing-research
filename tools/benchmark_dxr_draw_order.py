@@ -25,12 +25,17 @@ def run(command: list[str]) -> str:
     return output
 
 
-def visibility(path: Path) -> dict[tuple[int, int], int]:
-    result: dict[tuple[int, int], int] = {}
+def visibility(path: Path) -> dict[tuple[int, ...], int]:
+    result: dict[tuple[int, ...], int] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         fields = line.split()
         if len(fields) == 3 and fields[0].isdigit():
             result[(int(fields[0]), int(fields[1]))] = int(fields[2])
+        elif len(fields) == 7 and fields[0].isdigit():
+            key = (int(fields[0]), int(fields[1]), int(fields[2]))
+            if key in result:
+                raise RuntimeError(f"duplicate per-light visibility row {key} in {path}")
+            result[key] = int(fields[3])
     return result
 
 
@@ -99,6 +104,8 @@ def main() -> int:
 
     front_pfm, front_tsv = final_outputs["front-to-back"]
     back_pfm, back_tsv = final_outputs["back-to-front"]
+    if not times["front-to-back"] or not times["back-to-front"]:
+        raise RuntimeError("no successful timing samples")
     difference = np.abs(read_pfm(str(front_pfm)) - read_pfm(str(back_pfm)))
     front_mask, back_mask = visibility(front_tsv), visibility(back_tsv)
     mask_mismatches = sum(front_mask.get(key) != value for key, value in back_mask.items())

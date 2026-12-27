@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -132,17 +133,21 @@ struct Device {
 struct Vertex { float p[3]; uint32_t primitive,material; float n[3]; };
 struct alignas(16) TriangleInfo { uint32_t ids[4]; float normal[4],a[4],b[4],c[4]; uint32_t neighbors[4]; };
 struct alignas(16) MaterialData { float color[4]; uint32_t kind,pad[3]; };
-static_assert(sizeof(TriangleInfo)==96 && sizeof(MaterialData)==32);
+struct alignas(16) LightData { float positionArea[4],normal[4],emission[4]; uint32_t ids[4]; };
+struct alignas(16) ShadowRecord {
+    uint32_t lightPrimitive,sourcePrimitive,visible,blockerPrimitive;
+    float blockerT; uint32_t pad[3];
+};
+static_assert(sizeof(TriangleInfo)==96 && sizeof(MaterialData)==32 && sizeof(LightData)==64 && sizeof(ShadowRecord)==32);
 struct alignas(16) CameraConstants {
     float eye[4],forward[4],right[4],up[4],projection[4],screen[4];
 };
 static_assert(sizeof(CameraConstants)==96);
 struct alignas(16) ShadowConstants {
     float eye[4],forward[4],right[4],up[4],projection[4];
-    float lightPositionArea[4],lightNormal[4],lightEmission[4];
     uint32_t meta[4];
 };
-static_assert(sizeof(ShadowConstants)==144);
+static_assert(sizeof(ShadowConstants)==96);
 
 ComPtr<ID3D12Resource> colorTexture(ID3D12Device* device,UINT width,UINT height,DXGI_FORMAT format,
                                     D3D12_RESOURCE_STATES state) {
@@ -183,6 +188,11 @@ ComPtr<ID3D12Resource> uavTexture(ID3D12Device* device,UINT width,UINT height,DX
     return resource;
 }
 
+ComPtr<ID3D12Resource> uavBuffer(Device& device,uint64_t bytes) {
+    return device.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+}
+
 struct Readback {
     ComPtr<ID3D12Resource> buffer;
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
@@ -202,19 +212,27 @@ Readback readbackFor(Device& d,ID3D12Resource* texture) {
     return out;
 }
 
+Readback readbackBufferFor(Device& d,ID3D12Resource* source,uint64_t bytes) {
+    Readback out; out.totalBytes=bytes;
+    out.buffer=d.buffer(bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+    d.list->CopyBufferRegion(out.buffer.Get(),0,source,0,bytes);
+    return out;
+}
+
 } // namespace
 
 int main(int argc,char** argv) {
     try {
-        bool fullPrimary=false; std::string outputPrefix,drawOrder="scene",shadowSegment="original";
+        bool fullPrimary=false,noVisibility=false; std::string outputPrefix,drawOrder="scene",shadowSegment="original";
         for(int i=5;i<argc;++i) {
             const std::string option=argv[i];
             if(option=="--full-primary") fullPrimary=true;
+            else if(option=="--no-visibility") noVisibility=true;
             else if(option=="--output-prefix" && i+1<argc) outputPrefix=argv[++i];
             else if(option=="--draw-order" && i+1<argc) drawOrder=argv[++i];
             else if(option=="--shadow-segment" && i+1<argc) shadowSegment=argv[++i];
             else {
-                std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--output-prefix prefix]\n";
+                std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--no-visibility] [--output-prefix prefix]\n";
                 return 2;
             }
         }
@@ -227,9 +245,10 @@ int main(int argc,char** argv) {
             return 2;
         }
         if(argc<5) {
-            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--output-prefix prefix]\n";
+            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--no-visibility] [--output-prefix prefix]\n";
             return 2;
         }
+        const bool visibilityEnabled=!noVisibility;
         Scene scene; scene.load(argv[1]); scene.build();
         if(scene.width<=0 || scene.height<=0) throw std::runtime_error("invalid scene dimensions");
         std::vector<Vertex> vertices;
@@ -286,18 +305,36 @@ int main(int argc,char** argv) {
         }
         if(vertices.empty()) throw std::runtime_error("scene has no rasterizable triangles");
         if(scene.hasLinks()) throw std::runtime_error("hybrid direct probe does not support light linking");
-        if(scene.lights.size()!=1) throw std::runtime_error("hybrid direct probe requires exactly one area light");
-        const int lightPrimitive=scene.lights.front();
-        const auto& light=scene.primitives.at(size_t(lightPrimitive));
-        if(light.shape!=Shape::Quad) throw std::runtime_error("hybrid direct probe requires a quad area light");
+        auto store=[&](float* dst,Vec v) { dst[0]=float(v.x); dst[1]=float(v.y); dst[2]=float(v.z); dst[3]=0; };
+        if(scene.lights.empty()) throw std::runtime_error("hybrid direct probe requires at least one area light");
+        std::vector<LightData> lights; lights.reserve(scene.lights.size());
+        for(int lightPrimitive:scene.lights) {
+            const auto& light=scene.primitives.at(size_t(lightPrimitive));
+            if(light.shape!=Shape::Quad) throw std::runtime_error("hybrid direct probe requires quad area lights");
+            LightData data{};
+            const Vec center=light.p+(light.u+light.v)*.5;
+            store(data.positionArea,center); data.positionArea[3]=float(light.area());
+            store(data.normal,unit(cross(light.u,light.v)));
+            store(data.emission,scene.materials[size_t(light.material)].color);
+            data.ids[0]=uint32_t(lightPrimitive); data.ids[1]=uint32_t(light.material);
+            lights.push_back(data);
+        }
+        if(scene.width<=0 || scene.height<=0) throw std::runtime_error("invalid hybrid probe image dimensions");
+        if(lights.size()>std::numeric_limits<uint32_t>::max()) throw std::runtime_error("too many area lights for hybrid probe");
+        const UINT width=UINT(scene.width),height=UINT(scene.height);
+        const uint64_t pixelCount=uint64_t(width)*height;
+        if(pixelCount>std::numeric_limits<uint64_t>::max()/lights.size()) throw std::runtime_error("visibility record count overflow");
+        const uint64_t visibilityRecordCount=pixelCount*lights.size();
+        constexpr uint64_t visibilityByteLimit=128ull*1024ull*1024ull;
+        if(!noVisibility && visibilityRecordCount>visibilityByteLimit/sizeof(ShadowRecord))
+            throw std::runtime_error("visibility table exceeds 128 MiB; use --no-visibility for image-only output");
+        const uint64_t visibilityBytes=noVisibility?sizeof(ShadowRecord):visibilityRecordCount*sizeof(ShadowRecord);
         for(const auto& material:scene.materials)
             if(material.kind!=Kind::Diffuse && material.kind!=Kind::Light && material.kind!=Kind::Unlit)
                 throw std::runtime_error("hybrid direct probe supports diffuse, light, and unlit materials only");
         Device d;
-        const UINT width=UINT(scene.width),height=UINT(scene.height);
         const auto frame=makeCameraFrame(scene);
         CameraConstants camera{};
-        auto store=[&](float* dst,Vec v) { dst[0]=float(v.x); dst[1]=float(v.y); dst[2]=float(v.z); dst[3]=0; };
         store(camera.eye,frame.eye); store(camera.forward,frame.forward); store(camera.right,frame.right); store(camera.up,frame.up);
         camera.projection[0]=float(frame.scale); camera.projection[1]=float(width)/height;
         camera.projection[2]=0.01f; camera.projection[3]=10000.f;
@@ -349,6 +386,9 @@ int main(int argc,char** argv) {
         auto materialBuffer=d.buffer(materialData.size()*sizeof(MaterialData),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
         mapped=nullptr; check(materialBuffer->Map(0,&noRead,&mapped),"Map material buffer");
         std::memcpy(mapped,materialData.data(),materialData.size()*sizeof(MaterialData)); materialBuffer->Unmap(0,nullptr);
+        auto lightBuffer=d.buffer(lights.size()*sizeof(LightData),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        mapped=nullptr; check(lightBuffer->Map(0,&noRead,&mapped),"Map light buffer");
+        std::memcpy(mapped,lights.data(),lights.size()*sizeof(LightData)); lightBuffer->Unmap(0,nullptr);
 
         D3D12_RAYTRACING_GEOMETRY_DESC geometry{}; geometry.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
         geometry.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
@@ -379,7 +419,7 @@ int main(int argc,char** argv) {
         auto normalTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto materialTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_UINT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto hybridOutput=uavTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT);
-        auto visibilityOutput=uavTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_UINT);
+        auto visibilityOutput=uavBuffer(d,visibilityBytes);
         auto depthBuffer=depthTexture(d.device.Get(),width,height);
         D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{}; rtvDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV; rtvDesc.NumDescriptors=5;
         ComPtr<ID3D12DescriptorHeap> rtvHeap; check(d.device->CreateDescriptorHeap(&rtvDesc,IID_PPV_ARGS(&rtvHeap)),"Create RTV heap");
@@ -423,7 +463,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12PipelineState> pipeline; check(d.device->CreateGraphicsPipelineState(&pso,IID_PPV_ARGS(&pipeline)),"Create raster PSO");
 
         D3D12_DESCRIPTOR_HEAP_DESC shaderHeapDesc{}; shaderHeapDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        shaderHeapDesc.NumDescriptors=9; shaderHeapDesc.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        shaderHeapDesc.NumDescriptors=10; shaderHeapDesc.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         ComPtr<ID3D12DescriptorHeap> shaderHeap;
         check(d.device->CreateDescriptorHeap(&shaderHeapDesc,IID_PPV_ARGS(&shaderHeap)),"Create hybrid descriptor heap");
         const UINT shaderStride=d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -449,13 +489,17 @@ int main(int argc,char** argv) {
         };
         bufferView(triangleBuffer.Get(),UINT(triangleInfos.size()),sizeof(TriangleInfo));
         bufferView(materialBuffer.Get(),UINT(materialData.size()),sizeof(MaterialData));
+        bufferView(lightBuffer.Get(),UINT(lights.size()),sizeof(LightData));
         D3D12_UNORDERED_ACCESS_VIEW_DESC uav{}; uav.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;
         uav.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; d.device->CreateUnorderedAccessView(hybridOutput.Get(),nullptr,&uav,shaderCpu);
-        shaderCpu.ptr+=shaderStride; uav.Format=DXGI_FORMAT_R32_UINT;
-        d.device->CreateUnorderedAccessView(visibilityOutput.Get(),nullptr,&uav,shaderCpu);
+        shaderCpu.ptr+=shaderStride;
+        D3D12_UNORDERED_ACCESS_VIEW_DESC visibilityUav{}; visibilityUav.ViewDimension=D3D12_UAV_DIMENSION_BUFFER;
+        visibilityUav.Format=DXGI_FORMAT_UNKNOWN; visibilityUav.Buffer.NumElements=UINT(visibilityBytes/sizeof(ShadowRecord));
+        visibilityUav.Buffer.StructureByteStride=sizeof(ShadowRecord);
+        d.device->CreateUnorderedAccessView(visibilityOutput.Get(),nullptr,&visibilityUav,shaderCpu);
 
         D3D12_DESCRIPTOR_RANGE ranges[2]{};
-        ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV; ranges[0].NumDescriptors=7;
+        ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV; ranges[0].NumDescriptors=8;
         ranges[0].BaseShaderRegister=0; ranges[0].RegisterSpace=0; ranges[0].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV; ranges[1].NumDescriptors=2;
         ranges[1].BaseShaderRegister=0; ranges[1].RegisterSpace=0; ranges[1].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
@@ -465,7 +509,7 @@ int main(int argc,char** argv) {
         computeParams[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         computeParams[1].DescriptorTable={1,&ranges[1]}; computeParams[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
         computeParams[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        computeParams[2].Constants.ShaderRegister=0; computeParams[2].Constants.Num32BitValues=36;
+        computeParams[2].Constants.ShaderRegister=0; computeParams[2].Constants.Num32BitValues=24;
         computeParams[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
         D3D12_ROOT_SIGNATURE_DESC computeRootDesc{}; computeRootDesc.NumParameters=3; computeRootDesc.pParameters=computeParams;
         ComPtr<ID3DBlob> computeRootBlob,computeErrors;
@@ -488,12 +532,8 @@ int main(int argc,char** argv) {
         std::copy_n(camera.right,4,shadow.right); std::copy_n(camera.up,4,shadow.up);
         shadow.projection[0]=float(frame.scale); shadow.projection[1]=float(width)/height;
         shadow.projection[2]=float(width); shadow.projection[3]=float(height);
-        Vec lightCenter=light.p+(light.u+light.v)*.5;
-        store(shadow.lightPositionArea,lightCenter); shadow.lightPositionArea[3]=float(light.area());
-        store(shadow.lightNormal,unit(cross(light.u,light.v)));
-        store(shadow.lightEmission,scene.materials[size_t(light.material)].color);
-        shadow.meta[0]=uint32_t(lightPrimitive); shadow.meta[1]=width; shadow.meta[2]=height;
-        shadow.meta[3]=(fullPrimary?1u:0u)|(shadowSegment=="offset-origin"?2u:0u);
+        shadow.meta[0]=uint32_t(lights.size()); shadow.meta[1]=width; shadow.meta[2]=height;
+        shadow.meta[3]=(fullPrimary?1u:0u)|(shadowSegment=="offset-origin"?2u:0u)|(noVisibility?4u:0u);
 
         const float clearDepth=0.f;
         float clearMiss[4]{};
@@ -530,33 +570,43 @@ int main(int argc,char** argv) {
         d.list->SetComputeRootSignature(computeRoot.Get());
         auto heapGpu=shaderHeap->GetGPUDescriptorHandleForHeapStart();
         d.list->SetComputeRootDescriptorTable(0,heapGpu);
-        heapGpu.ptr+=size_t(shaderStride)*7;
+        heapGpu.ptr+=size_t(shaderStride)*8;
         d.list->SetComputeRootDescriptorTable(1,heapGpu);
-        d.list->SetComputeRoot32BitConstants(2,36,&shadow,0);
+        d.list->SetComputeRoot32BitConstants(2,24,&shadow,0);
         d.list->Dispatch((width+7)/8,(height+7)/8,1);
         d.list->EndQuery(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
         d.list->ResolveQueryData(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,timestampReadback.Get(),0);
         D3D12_RESOURCE_BARRIER uavBarriers[2]{};
         uavBarriers[0].Type=uavBarriers[1].Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
         uavBarriers[0].UAV.pResource=hybridOutput.Get(); uavBarriers[1].UAV.pResource=visibilityOutput.Get();
-        d.list->ResourceBarrier(2,uavBarriers);
-        D3D12_RESOURCE_BARRIER copyBarriers[7]{};
-        for(int i=0;i<7;++i) { copyBarriers[i].Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            copyBarriers[i].Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-            if(i<5) {
-                copyBarriers[i].Transition.pResource=targets[i];
-                copyBarriers[i].Transition.StateBefore=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-            } else {
-                copyBarriers[i].Transition.pResource=i==5?hybridOutput.Get():visibilityOutput.Get();
-                copyBarriers[i].Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-            }
-            copyBarriers[i].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+        d.list->ResourceBarrier(visibilityEnabled?2:1,uavBarriers);
+        D3D12_RESOURCE_BARRIER copyBarriers[7]{}; UINT copyBarrierCount=0;
+        for(int i=0;i<5;++i) {
+            auto& barrier=copyBarriers[copyBarrierCount++]; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            barrier.Transition.pResource=targets[i];
+            barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
         }
-        d.list->ResourceBarrier(7,copyBarriers);
+        auto& outputBarrier=copyBarriers[copyBarrierCount++]; outputBarrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        outputBarrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        outputBarrier.Transition.pResource=hybridOutput.Get();
+        outputBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        outputBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+        if(visibilityEnabled) {
+            auto& visibilityBarrier=copyBarriers[copyBarrierCount++]; visibilityBarrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            visibilityBarrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            visibilityBarrier.Transition.pResource=visibilityOutput.Get();
+            visibilityBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            visibilityBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+        }
+        d.list->ResourceBarrier(copyBarrierCount,copyBarriers);
         auto idsRead=readbackFor(d,primitiveTarget.Get()); auto depthRead=readbackFor(d,depthOutput.Get());
         auto positionRead=readbackFor(d,positionTarget.Get()); auto normalRead=readbackFor(d,normalTarget.Get());
         auto materialRead=readbackFor(d,materialTarget.Get());
-        auto outputRead=readbackFor(d,hybridOutput.Get()); auto visibilityRead=readbackFor(d,visibilityOutput.Get());
+        auto outputRead=readbackFor(d,hybridOutput.Get());
+        Readback visibilityRead;
+        if(visibilityEnabled) visibilityRead=readbackBufferFor(d,visibilityOutput.Get(),visibilityBytes);
         d.submit();
         D3D12_RANGE timestampRange{0,2*sizeof(uint64_t)}; void* timestampMapped=nullptr;
         check(timestampReadback->Map(0,&timestampRange,&timestampMapped),"Map timestamp readback");
@@ -581,9 +631,12 @@ int main(int argc,char** argv) {
         D3D12_RANGE outputRange{0,SIZE_T(outputRead.totalBytes)}; void* outputMapped=nullptr;
         check(outputRead.buffer->Map(0,&outputRange,&outputMapped),"Map hybrid output readback");
         const auto* outputPixels=static_cast<const uint8_t*>(outputMapped);
-        D3D12_RANGE visibilityRange{0,SIZE_T(visibilityRead.totalBytes)}; void* visibilityMapped=nullptr;
-        check(visibilityRead.buffer->Map(0,&visibilityRange,&visibilityMapped),"Map visibility readback");
-        const auto* visibilityPixels=static_cast<const uint8_t*>(visibilityMapped);
+        void* visibilityMapped=nullptr;
+        if(visibilityEnabled) {
+            D3D12_RANGE visibilityRange{0,SIZE_T(visibilityRead.totalBytes)};
+            check(visibilityRead.buffer->Map(0,&visibilityRange,&visibilityMapped),"Map visibility readback");
+        }
+        const auto* visibilityRecords=static_cast<const ShadowRecord*>(visibilityMapped);
 
         if(!outputPrefix.empty()) {
             std::ofstream pfm(outputPrefix+".pfm",std::ios::binary);
@@ -595,20 +648,29 @@ int main(int argc,char** argv) {
                 pfm.write(reinterpret_cast<const char*>(color),3*sizeof(float));
             }
             if(!pfm) throw std::runtime_error("failed writing output PFM");
-            std::ofstream visibility(outputPrefix+".visibility.tsv");
-            if(!visibility) throw std::runtime_error("cannot create visibility TSV");
-            visibility<<"RT_DXR_HYBRID_VISIBILITY 1\n"<<width<<' '<<height<<"\n";
-            for(UINT y=0;y<height;++y) for(UINT x=0;x<width;++x) {
-                uint32_t value;
-                std::memcpy(&value,visibilityPixels+visibilityRead.footprint.Offset+size_t(y)*visibilityRead.footprint.Footprint.RowPitch+size_t(x)*4,4);
-                visibility<<x<<'\t'<<y<<'\t'<<value<<'\n';
+            if(visibilityEnabled) {
+                std::ofstream visibility(outputPrefix+".visibility.tsv");
+                if(!visibility) throw std::runtime_error("cannot create visibility TSV");
+                visibility<<"RT_SHADOW_VISIBILITY 1\nsize "<<width<<' '<<height
+                          <<"\nsample_area 0.5 0.5\ncolumns x y light_primitive_id visible blocker_primitive_id blocker_t source_primitive_id\n"
+                          <<std::setprecision(std::numeric_limits<float>::max_digits10);
+                for(UINT y=0;y<height;++y) for(UINT x=0;x<width;++x) {
+                    const size_t pixelIndex=size_t(y)*width+x;
+                    for(size_t lightIndex=0;lightIndex<lights.size();++lightIndex) {
+                        const auto& record=visibilityRecords[lightIndex*pixelCount+pixelIndex];
+                        if(record.visible==0) continue;
+                        visibility<<x<<'\t'<<y<<'\t'<<record.lightPrimitive<<'\t'<<(record.visible==1?1:0)<<'\t'
+                                  <<record.blockerPrimitive<<'\t'<<record.blockerT<<'\t'<<record.sourcePrimitive<<'\n';
+                    }
+                }
+                if(!visibility) throw std::runtime_error("failed writing visibility TSV");
             }
-            if(!visibility) throw std::runtime_error("failed writing visibility TSV");
         }
 
         uint64_t cpuHits=0,gpuHits=0,edgePixels=0,idMismatches=0,depthOverTolerance=0,positionOverTolerance=0,normalOverTolerance=0,materialMismatches=0;
-        uint64_t visibilityMismatches=0,colorOverTolerance=0,cpuVisible=0,cpuBlocked=0,gpuVisible=0,gpuBlocked=0;
-        double maxDepthError=0,maxPositionError=0,maxNormalError=0,maxColorError=0;
+        uint64_t visibilityRows=0,visibilityMismatches=0,blockerIdMismatches=0,blockerTOverTolerance=0;
+        uint64_t colorOverTolerance=0,cpuVisible=0,cpuBlocked=0,gpuVisible=0,gpuBlocked=0;
+        double maxDepthError=0,maxPositionError=0,maxNormalError=0,maxColorError=0,maxBlockerTError=0;
         Stats stats;
         for(UINT y=0;y<height;++y) for(UINT x=0;x<width;++x) {
             const size_t index=size_t(y)*width+x;
@@ -620,48 +682,64 @@ int main(int argc,char** argv) {
             Hit hit; const bool cpuHit=scene.intersect(ray,hit,stats,false);
             const uint32_t cpuId=cpuHit?uint32_t(hit.primitive):missId;
             cpuHits+=cpuHit; gpuHits+=gpuId!=missId && gpuId!=edgeId;
-            uint32_t gpuVisibility=0; float gpuColor[4];
-            std::memcpy(&gpuVisibility,visibilityPixels+visibilityRead.footprint.Offset+size_t(y)*visibilityRead.footprint.Footprint.RowPitch+size_t(x)*4,4);
+            float gpuColor[4];
             std::memcpy(gpuColor,outputPixels+outputRead.footprint.Offset+size_t(y)*outputRead.footprint.Footprint.RowPitch+size_t(x)*16,16);
-            Vec expectedColor{}; uint32_t expectedVisibility=0;
+            Vec expectedColor{};
             if(cpuHit) {
                 const auto& receiver=scene.materials[size_t(scene.primitives[size_t(hit.primitive)].material)];
                 if(receiver.kind==Kind::Light || receiver.kind==Kind::Unlit) expectedColor=receiver.color;
-                else {
-                    Vec toLight=lightCenter-hit.p; double distanceToLight=length(toLight);
-                    if(distanceToLight>1e-7) {
-                        Vec wi=toLight/distanceToLight;
-                        double cosineSurface=std::max(0.0,dot(hit.n,wi));
-                        double cosineLight=std::max(0.0,dot(unit(cross(light.u,light.v)),-wi));
-                        if(cosineSurface>0 && cosineLight>0) {
-                            const double selfTolerance=1e-5;
-                            const Vec shadowOrigin=hit.p+hit.n*1e-7;
-                            const Vec queryDelta=shadowSegment=="offset-origin"?lightCenter-shadowOrigin:toLight;
-                            const double queryDistance=length(queryDelta);
-                            const Vec queryDirection=shadowSegment=="offset-origin"?queryDelta/queryDistance:wi;
-                            const double endpointTolerance=std::max(1e-5,queryDistance*1e-6);
-                            Ray shadow{shadowOrigin,queryDirection,1e-7,queryDistance-2e-7};
-                            bool blocked=false;
-                            for(size_t primitiveId=0;primitiveId<scene.primitives.size();++primitiveId) {
-                                double t=shadow.hi; Vec n;
-                                if(!scene.primitives[primitiveId].intersect(shadow,t,n)) continue;
-                                if(int(primitiveId)==hit.primitive && t<selfTolerance) continue;
-                                if(int(primitiveId)==lightPrimitive && queryDistance-t<=endpointTolerance) continue;
-                                blocked=true; break;
-                            }
-                            expectedVisibility=blocked?2u:1u;
-                            if(blocked) ++cpuBlocked;
-                            else {
-                                ++cpuVisible;
-                                expectedColor=receiver.color*scene.materials[size_t(light.material)].color
-                                    *(cosineSurface*cosineLight*light.area()/(pi*distanceToLight*distanceToLight));
-                            }
+                else for(size_t lightIndex=0;lightIndex<scene.lights.size();++lightIndex) {
+                    const int lightPrimitive=scene.lights[lightIndex];
+                    const auto& light=scene.primitives[size_t(lightPrimitive)];
+                    const Vec lightCenter=light.p+(light.u+light.v)*.5;
+                    const Vec toLight=lightCenter-hit.p;
+                    const double distanceToLight=length(toLight);
+                    if(!(distanceToLight>1e-7)) continue;
+                    const Vec wi=toLight/distanceToLight;
+                    const double cosineSurface=std::max(0.0,dot(hit.n,wi));
+                    const double cosineLight=std::max(0.0,dot(unit(cross(light.u,light.v)),-wi));
+                    if(cosineSurface==0 || cosineLight==0) continue;
+
+                    ++visibilityRows;
+                    const double selfTolerance=1e-5;
+                    const Vec shadowOrigin=hit.p+hit.n*1e-7;
+                    const Vec queryDelta=shadowSegment=="offset-origin"?lightCenter-shadowOrigin:toLight;
+                    const double queryDistance=length(queryDelta);
+                    const Vec queryDirection=shadowSegment=="offset-origin"?queryDelta/queryDistance:wi;
+                    const double endpointTolerance=std::max(1e-5,queryDistance*1e-6);
+                    Ray shadow{shadowOrigin,queryDirection,1e-7,queryDistance-2e-7};
+                    bool blocked=false; uint32_t blockerPrimitive=missId;
+                    double blockerT=std::numeric_limits<double>::infinity();
+                    for(size_t primitiveId=0;primitiveId<scene.primitives.size();++primitiveId) {
+                        double t=shadow.hi; Vec n;
+                        if(!scene.primitives[primitiveId].intersect(shadow,t,n)) continue;
+                        if(int(primitiveId)==hit.primitive && t<selfTolerance) continue;
+                        if(int(primitiveId)==lightPrimitive && queryDistance-t<=endpointTolerance) continue;
+                        if(t<blockerT) { blocked=true; blockerT=t; blockerPrimitive=uint32_t(primitiveId); }
+                    }
+                    const uint32_t expectedVisibility=blocked?2u:1u;
+                    if(blocked) ++cpuBlocked;
+                    else {
+                        ++cpuVisible;
+                        expectedColor=expectedColor+receiver.color*scene.materials[size_t(light.material)].color
+                            *(cosineSurface*cosineLight*light.area()/(pi*distanceToLight*distanceToLight));
+                    }
+                    if(visibilityEnabled) {
+                        const auto& gpuRecord=visibilityRecords[lightIndex*pixelCount+index];
+                        gpuVisible+=gpuRecord.visible==1; gpuBlocked+=gpuRecord.visible==2;
+                        if(gpuRecord.lightPrimitive!=uint32_t(lightPrimitive) ||
+                           gpuRecord.sourcePrimitive!=uint32_t(hit.primitive) || gpuRecord.visible!=expectedVisibility)
+                            ++visibilityMismatches;
+                        const uint32_t expectedBlocker=blocked?blockerPrimitive:missId;
+                        if(gpuRecord.blockerPrimitive!=expectedBlocker) ++blockerIdMismatches;
+                        if(blocked) {
+                            const double blockerTError=std::abs(double(gpuRecord.blockerT)-blockerT);
+                            maxBlockerTError=std::max(maxBlockerTError,blockerTError);
+                            if(blockerTError>3e-5) ++blockerTOverTolerance;
                         }
                     }
                 }
             }
-            gpuVisible+=gpuVisibility==1; gpuBlocked+=gpuVisibility==2;
-            if(gpuVisibility!=expectedVisibility) ++visibilityMismatches;
             Vec gpuRgb{gpuColor[0],gpuColor[1],gpuColor[2]};
             double colorError=std::max({std::abs(gpuRgb.x-expectedColor.x),std::abs(gpuRgb.y-expectedColor.y),std::abs(gpuRgb.z-expectedColor.z)});
             maxColorError=std::max(maxColorError,colorError);
@@ -689,9 +767,11 @@ int main(int argc,char** argv) {
         }
         idsRead.buffer->Unmap(0,nullptr); depthRead.buffer->Unmap(0,nullptr);
         positionRead.buffer->Unmap(0,nullptr); normalRead.buffer->Unmap(0,nullptr); materialRead.buffer->Unmap(0,nullptr);
+        if(visibilityEnabled) visibilityRead.buffer->Unmap(0,nullptr);
         std::cout<<"adapter="<<d.adapterName<<" size="<<width<<'x'<<height
                  <<" primary_mode="<<(fullPrimary?"full-dxr":"raster-hybrid")<<" draw_order="<<drawOrder
                  <<" shadow_segment="<<shadowSegment
+                 <<" lights="<<lights.size()
                  <<" gpu_primary_shadow_ms="<<gpuMilliseconds;
         if(fullPrimary) std::cout<<" cpu_reference_hits="<<cpuHits;
         else std::cout<<" cpu_hits="<<cpuHits<<" gpu_hits="<<gpuHits<<" edge_fallback="<<edgePixels
@@ -699,12 +779,17 @@ int main(int argc,char** argv) {
                       <<" max_ray_distance_error="<<maxDepthError<<" distance_over_3e-5="<<depthOverTolerance
                       <<" max_position_error="<<maxPositionError<<" position_over_3e-5="<<positionOverTolerance
                       <<" max_normal_error="<<maxNormalError<<" normal_over_3e-5="<<normalOverTolerance;
-        std::cout<<" visibility(cpu/gpu)="<<cpuVisible<<'/'<<gpuVisible
-                 <<" visible_blocked="<<cpuBlocked<<'/'<<gpuBlocked<<" visibility_mismatches="<<visibilityMismatches
-                 <<" max_direct_color_error="<<maxColorError<<" color_over_5e-5="<<colorOverTolerance<<"\n";
-        outputRead.buffer->Unmap(0,nullptr); visibilityRead.buffer->Unmap(0,nullptr);
+        if(visibilityEnabled) std::cout<<" shadow_rows="<<visibilityRows
+                 <<" visibility(cpu/gpu)="<<cpuVisible<<'/'<<gpuVisible
+                 <<" visible_blocked="<<cpuBlocked<<'/'<<gpuBlocked
+                 <<" visibility_mismatches="<<visibilityMismatches
+                 <<" blocker_id_mismatches="<<blockerIdMismatches
+                 <<" max_blocker_t_error="<<maxBlockerTError<<" blocker_t_over_3e-5="<<blockerTOverTolerance;
+        else std::cout<<" visibility=disabled expected_shadow_rows="<<visibilityRows;
+        std::cout<<" max_direct_color_error="<<maxColorError<<" color_over_5e-5="<<colorOverTolerance<<"\n";
+        outputRead.buffer->Unmap(0,nullptr);
         if(idMismatches || materialMismatches || depthOverTolerance || positionOverTolerance || normalOverTolerance ||
-           visibilityMismatches || colorOverTolerance) return 1;
+           (visibilityEnabled && (visibilityMismatches || blockerIdMismatches || blockerTOverTolerance)) || colorOverTolerance) return 1;
         return 0;
     } catch(const std::exception& e) { std::cerr<<"error: "<<e.what()<<'\n'; return 1; }
 }
