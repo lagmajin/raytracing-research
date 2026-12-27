@@ -604,7 +604,7 @@ if(WIN32)
       add_custom_command(OUTPUT "${MIRROR_FILTER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${MIRROR_FILTER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mirror_filter.hlsl"
         DEPENDS shaders/mirror_filter.hlsl VERBATIM)
-      add_custom_target(dxr_shader DEPENDS "${MIRROR_FILTER}" "${DXR_SHADER}" "${DXR_SHADER}.checker" "${DXR_SHADER}.spectral" "${DXR_SHADER}.spectralpair" "${DXR_SHADER}.spectraldepths" "${ALPHA_SHADER}" "${ALPHA_SHADER}.checker" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" "${WAVEFRONT_GENERATE_SHADER}" "${WAVEFRONT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_GENERATE_SHADER}" "${WAVEFRONT_COMPACT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_SHADE_SHADER}" "${WAVEFRONT_BOUNCE_INTERSECT_SHADER}" "${WAVEFRONT_BOUNCE_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DEPTH3_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_SECOND_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DISPATCH_ARGS_SHADER}" ${formula_variants})
+      add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}.tiles" "${MIRROR_FILTER}" "${DXR_SHADER}" "${DXR_SHADER}.checker" "${DXR_SHADER}.spectral" "${DXR_SHADER}.spectralpair" "${DXR_SHADER}.spectraldepths" "${ALPHA_SHADER}" "${ALPHA_SHADER}.checker" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" "${WAVEFRONT_GENERATE_SHADER}" "${WAVEFRONT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_GENERATE_SHADER}" "${WAVEFRONT_COMPACT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_SHADE_SHADER}" "${WAVEFRONT_BOUNCE_INTERSECT_SHADER}" "${WAVEFRONT_BOUNCE_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DEPTH3_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_SECOND_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DISPATCH_ARGS_SHADER}" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
@@ -613,6 +613,9 @@ if(WIN32)
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -D RT_CHECKER=1
           -Fo "${VOLUME_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
+      add_custom_command(OUTPUT "${DXR_SHADER}.tiles"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}.tiles" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/indirect_tiles.hlsl"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/indirect_tiles.hlsl" VERBATIM)
       add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}" "${VOLUME_SHADER}.checker")
       add_executable(rt_dxr src/dxr.cpp)
       target_link_libraries(rt_dxr PRIVATE rtcore d3d12 dxgi dxguid)

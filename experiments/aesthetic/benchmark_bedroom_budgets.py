@@ -7,6 +7,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import time
 
 import numpy as np
 
@@ -47,13 +48,17 @@ def main():
     parser.add_argument("--albedo", action="store_true", help="compare quarter and albedo budgets with full shadows")
     parser.add_argument("--albedo-passes", type=int, default=12, choices=range(2, 13))
     parser.add_argument("--indirect-tiles", type=Path)
+    parser.add_argument("--gpu-tiles", action="store_true")
     parser.add_argument("--reference", type=Path, help="external linear reference PFM")
     parser.add_argument("--guided-passes", type=int, default=12, choices=range(2, 13))
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    if args.guided_passes != 12 and not args.indirect_tiles:
-        parser.error("--guided-passes requires --indirect-tiles")
-    if args.indirect_tiles and args.albedo:
+    guided = args.indirect_tiles or args.gpu_tiles
+    if args.gpu_tiles and args.indirect_tiles:
+        parser.error("choose GPU or file tiles")
+    if args.guided_passes != 12 and not guided:
+        parser.error("--guided-passes requires --indirect-tiles or --gpu-tiles")
+    if guided and args.albedo:
         parser.error("choose one budget experiment")
     if args.albedo_passes != 12 and not args.albedo:
         parser.error("--albedo-passes requires --albedo")
@@ -63,17 +68,19 @@ def main():
     if args.albedo:
         settings = [("quarter", "all"), ("albedo", "all")]
 
-    if args.indirect_tiles:
+    if guided:
         settings = [("quarter", "all"), ("guided", "all")]
 
     def render(name, options, passes=12):
         path = args.output/(name+".pfm")
+        start = time.perf_counter()
         subprocess.run([args.renderer, args.scene, path, "32", str(args.seed), "8", "--batch-passes",
                         str(passes), "--compact-mesh", *options], check=True, stdout=subprocess.DEVNULL)
+        elapsed = (time.perf_counter()-start)*1000
         meta = json.loads(path.with_suffix(".pfm.json").read_text())
         if meta["batch_passes"] != passes or not meta["compact_mesh"]:
             raise ValueError("unexpected render configuration")
-        return read_pfm(path), meta
+        return read_pfm(path), meta, elapsed
 
     reference = read_pfm(args.reference) if args.reference else render("reference", [])[0]
     records = []
@@ -82,7 +89,8 @@ def main():
         flag = "--albedo-budget" if fraction == "albedo" else "--"+fraction+"-indirect"
         options = ["--rr-depth", "3", flag, "--coherent-pairs"]
         if fraction == "guided":
-            options = ["--rr-depth", "3", "--indirect-tiles", args.indirect_tiles, "--coherent-pairs"]
+            source = ["--gpu-tiles"] if args.gpu_tiles else ["--indirect-tiles", args.indirect_tiles]
+            options = ["--rr-depth", "3", *source, "--coherent-pairs"]
         if shadow != "all":
             options.append("--cost-shadow")
         if shadow == "tile":
@@ -91,17 +99,19 @@ def main():
         passes = args.albedo_passes if fraction == "albedo" else 12
         if fraction == "guided":
             passes = args.guided_passes
-        sample, meta = render(name+("-repeat" if repeat else ""), options, passes)
+        sample, meta, elapsed = render(name+("-repeat" if repeat else ""), options, passes)
+        if args.gpu_tiles and meta["gpu_tiles"] != (fraction == "guided"):
+            raise ValueError("unexpected GPU tile budget")
         if args.indirect_tiles and meta["indirect_tiles"] != (fraction == "guided"):
             raise ValueError("unexpected tile budget")
         if args.albedo and meta["albedo_budget"] != (fraction == "albedo"):
             raise ValueError("unexpected indirect budget")
         if repeat:
             np.testing.assert_array_equal(sample, read_pfm(args.output/(name+".pfm")))
-        row = dict(mode=name, seed=args.seed, reference=str(args.reference or "internal"), passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
+        row = dict(mode=name, renderer_wall_ms=elapsed, gpu_tiles=meta.get("gpu_tiles", False), seed=args.seed, reference=str(args.reference or "internal"), passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
                    last_shadow=meta["shadow_rays"], last_bounce=meta["bounce_rays"],
                    **compare(reference, sample))
-        if (args.albedo or args.indirect_tiles) and reference.shape == (1080, 1920, 3):
+        if (args.albedo or guided) and reference.shape == (1080, 1920, 3):
             # Fixed image-space probes for the Bedroom camera, not visibility labels.
             for region, y in (("shade", 967), ("edge", 994), ("lit", 1008)):
                 roi = np.s_[y:y+14, 1550:1630]

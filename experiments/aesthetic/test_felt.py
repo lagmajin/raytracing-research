@@ -135,8 +135,19 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         table.write_bytes(bytes([1, 3, 2, 2]))
         guided = render("felt-local", flags+["--indirect-tiles", table, "--coherent-pairs"])
         assert abs(a.mean()-guided.mean()) < .03*a.mean()
+        gpu = render("felt-local", flags+["--gpu-tiles", "--coherent-pairs"])
+        assert abs(a.mean()-gpu.mean()) < .03*a.mean()
+        tiny = SCENE.replace("size 64 16", "size 13 9")
+        table.write_bytes(bytes([2]))
+        # A single partial tile cannot exchange slots. It must match a
+        # constant file table exactly and must not include the pilot in RGB.
+        np.testing.assert_array_equal(
+            render("felt-local", flags+["--gpu-tiles"], tiny),
+            render("felt-local", flags+["--indirect-tiles", table], tiny))
         table.write_bytes(bytes([1, 2, 2, 2]))
         for spp, invalid in (("32", ["--indirect-tiles", table]),
+                             ("32", ["--gpu-tiles", "--quarter-indirect"]),
+                             ("28", ["--gpu-tiles"]),
                              ("28", ["--albedo-budget"]),
                              ("32", ["--albedo-budget", "--quarter-indirect"]),
                              ("30", ["--quarter-indirect"]),

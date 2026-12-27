@@ -458,3 +458,52 @@ warm Python run took median 26 ms to read the pilot and 22 ms to
 allocate (five runs after warmup). This excludes process launch,
 additional scene preparation, readback and disk writes. End-to-end
 savings remain unproven. No new CPU or Mitsuba rendering tests.
+
+## GPU-resident pilot and local slot exchange (#75)
+
+Use the same independent 3072 spp reference and Release RTX 4070 Ti DXR
+Bedroom walk scene as above. No intermediate files are needed by the
+new mode. Example with the preceding PowerShell variables:
+
+```powershell
+foreach ($seed in 42,142,242) {
+    python experiments/aesthetic/benchmark_bedroom_budgets.py $rt $scene "out/gpu-$seed" --gpu-tiles --reference out/independent96.pfm --guided-passes 11 --seed $seed
+}
+```
+
+--gpu-tiles launches a 16 spp quarter pilot (production seed with bit
+31 flipped) on the existing AS before the first pass. A compute dispatch
+reads the pilot, writing one float4 per tile beyond the beauty plane
+(130,560 extra bytes at 1920x1080). UAV barriers order both stages.
+The regular readback excludes the table. The pilot is overwritten and
+never averaged into the image. Reported dispatch time includes both
+extra stages. Ray counters still represent only the last production pass.
+
+Each group compares up to 16 tiles scattered across a 4x4 screen grid.
+Use the single-pilot score with the local upper median as scale. Start
+with two slots per tile. Moving one slot from low to high reduces the
+E/k estimate only if high > 3 low. Exclude donors whose block deviation
+exceeds 0.2 times (mean + 0.05 scale). Each tile participates once at
+most. The count is conserved even at partial groups, but actual ray
+cost and image error need not be. This differs from global CPU sorting.
+At seed 42 adjacent grouping gave cabinet edge RMSE 0.03668, scattered
+grouping 0.03794 and protecting donors 0.03128. This is scene tuning.
+
+| mean over three seeds | fixed 384 spp | GPU pilot + 352 spp |
+|---|---:|---:|
+| GPU dispatch ms |1935.9|1809.9|
+| process start through PFM and metadata ms |4899.0|4725.0|
+| linear RGB RMSE |0.08064|0.08174|
+| shade / edge / lit RMSE |0.01519 / 0.03082 / 0.03889|0.01397 / 0.03219 / 0.04171|
+
+Forward and reverse timing per seed, identical replays. At seed 42 the
+camera pipeline read the identical transport PFM. Process timing excludes
+the Python scene authoring, OIDN and optics stages. A separate ordered
+file / GPU / GPU / file comparison at 352 spp seed 42 took 7.936 / 4.686 /
+4.774 / 8.020 seconds. File runs regenerated the previous 8 spp x 2
+quarter pilot at seed 500 and ran indirect_tiles.py before launching
+the renderer again. Preparation alone took 3.196 and 3.367 seconds.
+The 40.7% saving applies to rebuilding this file workflow each time.
+Reusing an existing table avoids that cost. Against fixed sampling,
+wall time fell 3.6% with 1.4% higher whole-frame RMSE and 4.5% higher
+edge RMSE. Keep opt-in. No new CPU, Mitsuba or Vulkan comparison.

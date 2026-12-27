@@ -1417,6 +1417,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 bits=3;
                 slots=lights[control.w+samplingTile(pixelIndex)];
             }
+            if(control.y&0x01000000u) {
+                bits=3;
+                slots=uint(outputImage[dimensions.x*dimensions.y+samplingTile(pixelIndex)].x);
+            }
             uint mask=(1u<<bits)-1;
             uint keep=hash(key ^ hash(control.x+0xc581a2bdu) ^ hash(sampleId>>bits)) & mask;
             if(((sampleId*slots-keep)&mask)>=slots) break;
@@ -1478,7 +1482,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x01ffffffu;
+        uint rrDepth=control.y&0x00ffffffu;
         if(rrDepth>0 && depth>=rrDepth) {
             float q=min(0.95,peak*etaScale);
             if(drawPath(rng,depth,6,sampleId,pixelKey)>=q) break;
