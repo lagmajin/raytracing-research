@@ -18,6 +18,8 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [NRI の API 初期化とレイトレ capability probe](docs/nri-probe.md)
 
+[Carbon の小規模ビルド・相互運用実験](docs/carbon-experiment.md)
+
 [参照研究の追加差分と採否](docs/source-delta-2026-12-26.md)
 
 [美的レイトレ研究](docs/aesthetic/README.md)
