@@ -3,8 +3,10 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import time
@@ -84,6 +86,14 @@ def load_jobs(manifest_path,cpu_exe,dxr_exe,report_path,allow_existing=False):
         options=item.get('options',[])
         if not isinstance(options,list) or any(not isinstance(arg,str) or '\0' in arg for arg in options):
             raise ValueError(f'job {job_id}: options must be an array of strings without NUL bytes')
+        timeout=item.get('timeout_seconds')
+        if timeout is not None:
+            try:
+                timeout_valid=(type(timeout) in (int,float) and math.isfinite(float(timeout)) and timeout>0)
+            except OverflowError:
+                timeout_valid=False
+            if not timeout_valid:
+                raise ValueError(f'job {job_id}: timeout_seconds must be a positive finite number')
         if any(arg.split('=',1)[0] in FORBIDDEN_MULTI_OUTPUT_OPTIONS for arg in options):
             raise ValueError(f'job {job_id}: multi-output modes are not supported by this queue (light-mix/motion/sequence)')
         output_json=Path(str(output)+'.json')
@@ -96,7 +106,7 @@ def load_jobs(manifest_path,cpu_exe,dxr_exe,report_path,allow_existing=False):
                 raise ValueError(f'job {job_id}: refusing to overwrite existing output: {target}')
         planned.append({'id':job_id,'backend':backend,'scene':scene,'output':output,
             'spp':item['spp'],'seed':item['seed'],'depth':item['depth'],
-            'options':options,'exe':exes[backend]})
+            'options':options,'timeout_seconds':timeout,'exe':exes[backend]})
     if report_path.resolve() in outputs:
         raise ValueError('report path collides with a job output')
     if not allow_existing and (report_path.exists() or report_path.is_symlink()):
@@ -118,6 +128,7 @@ def load_resume_report(path,jobs,manifest_path,manifest_hash):
         if (not isinstance(entry,dict) or entry.get('id')!=job['id'] or
                 entry.get('backend')!=job['backend'] or entry.get('scene')!=str(job['scene']) or
                 entry.get('output')!=str(job['output']) or entry.get('command')!=command_for(job) or
+                entry.get('timeout_seconds')!=job['timeout_seconds'] or
                 entry.get('scene_sha256')!=sha256_file(job['scene']) or
                 entry.get('exe_sha256')!=sha256_file(job['exe'])):
             raise ValueError('resume report job configuration differs from the manifest or renderer')
@@ -142,6 +153,34 @@ def command_for(job):
             str(job['seed']),str(job['depth']),*job['options']]
 
 
+def kill_process_tree(process):
+    if process.poll() is not None:
+        return
+    try:
+        if os.name=='nt':
+            taskkill=shutil.which('taskkill.exe') or shutil.which('taskkill')
+            if not taskkill:
+                system_root=Path(os.environ.get('SystemRoot',r'C:\Windows'))
+                candidate=system_root/'System32'/'taskkill.exe'
+                if candidate.is_file():
+                    taskkill=str(candidate)
+            if taskkill:
+                subprocess.run([taskkill,'/PID',str(process.pid),'/T','/F'],capture_output=True,
+                               text=True,encoding='utf-8',errors='replace',timeout=10,check=False)
+        else:
+            process.kill()
+    except (OSError,subprocess.TimeoutExpired):
+        pass
+    finally:
+        if process.poll() is None:
+            process.kill()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
 def run_queue(jobs,manifest_path,manifest_hash,report_path,stop_on_error=False,report=None):
     resuming=report is not None
     if report is None:
@@ -149,7 +188,8 @@ def run_queue(jobs,manifest_path,manifest_hash,report_path,stop_on_error=False,r
             'started_utc':utc_now(),'updated_utc':utc_now(),'status':'running',
             'jobs':[{'id':job['id'],'backend':job['backend'],'scene':str(job['scene']),
                      'output':str(job['output']),'scene_sha256':sha256_file(job['scene']),
-                     'exe_sha256':sha256_file(job['exe']),'status':'queued','command':command_for(job)}
+                     'exe_sha256':sha256_file(job['exe']),'timeout_seconds':job['timeout_seconds'],
+                     'status':'queued','command':command_for(job)}
                     for job in jobs]}
     report['status']='running'
     if resuming:
@@ -167,21 +207,37 @@ def run_queue(jobs,manifest_path,manifest_hash,report_path,stop_on_error=False,r
         report['updated_utc']=utc_now(); write_report(report_path,report)
         start=time.perf_counter()
         try:
-            result=subprocess.run(command_for(job),cwd=ROOT,capture_output=True,
-                                  text=True,encoding='utf-8',errors='replace',check=False)
-            entry['return_code']=result.returncode
-            entry['stdout_tail']=result.stdout[-4000:]
-            entry['stderr_tail']=result.stderr[-4000:]
-            output_json=Path(str(job['output'])+'.json')
-            if result.returncode==0 and job['output'].is_file() and output_json.is_file():
-                entry['status']='completed'
-                entry['output_sha256']=sha256_file(job['output'])
-                entry['metadata_sha256']=sha256_file(output_json)
-            else:
-                entry['status']='failed'
-                if result.returncode==0:
-                    entry['error']='renderer exited successfully but output PFM or metadata JSON is missing'
+            process=subprocess.Popen(command_for(job),cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                                     text=True,encoding='utf-8',errors='replace')
+            try:
+                stdout,stderr=process.communicate(timeout=job['timeout_seconds'])
+            except subprocess.TimeoutExpired:
+                kill_process_tree(process)
+                try:
+                    stdout,stderr=process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    stdout,stderr=process.communicate()
+                entry['status']='timed_out'
+                entry['timeout_seconds']=job['timeout_seconds']
+                entry['error']=f"render exceeded timeout of {job['timeout_seconds']} seconds"
+                entry['stdout_tail']=stdout[-4000:]
+                entry['stderr_tail']=stderr[-4000:]
                 failed=True
+            else:
+                entry['return_code']=process.returncode
+                entry['stdout_tail']=stdout[-4000:]
+                entry['stderr_tail']=stderr[-4000:]
+                output_json=Path(str(job['output'])+'.json')
+                if process.returncode==0 and job['output'].is_file() and output_json.is_file():
+                    entry['status']='completed'
+                    entry['output_sha256']=sha256_file(job['output'])
+                    entry['metadata_sha256']=sha256_file(output_json)
+                else:
+                    entry['status']='failed'
+                    if process.returncode==0:
+                        entry['error']='renderer exited successfully but output PFM or metadata JSON is missing'
+                    failed=True
         except OSError as exc:
             entry['status']='failed'; entry['error']=str(exc); failed=True
         entry['finished_utc']=utc_now()
@@ -189,7 +245,7 @@ def run_queue(jobs,manifest_path,manifest_hash,report_path,stop_on_error=False,r
         report['updated_utc']=utc_now(); write_report(report_path,report)
         print(f"[{index}/{len(jobs)}] {job['id']}: {entry['status']}"
               + (f" ({entry['duration_ms']:.1f} ms)" if 'duration_ms' in entry else ''),flush=True)
-        if entry['status']=='failed':
+        if entry['status'] in ('failed','timed_out'):
             failed=True
     report['status']='failed' if failed else 'completed'
     report['finished_utc']=utc_now(); report['updated_utc']=report['finished_utc']
@@ -222,7 +278,8 @@ def main():
     except (OSError,ValueError) as exc:
         parser.error(str(exc))
     if args.dry_run:
-        print(json.dumps([{'id':job['id'],'backend':job['backend'],'command':command_for(job)}
+        print(json.dumps([{'id':job['id'],'backend':job['backend'],
+                           'timeout_seconds':job['timeout_seconds'],'command':command_for(job)}
                           for job in jobs],indent=2))
         return 0
     return run_queue(jobs,manifest,manifest_hash,report,args.stop_on_error,resume_report)
