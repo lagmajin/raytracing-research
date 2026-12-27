@@ -51,4 +51,6 @@ material blacklight light 0 0 0
 quad blacklight 0.48 1.98 -0.325 0.65 0 0 0 0 0.65
 ```
 
-白いarea emitterだけのCornellではPFM byte一致。resident timestampの中央値は0.113664→0.112640 ms、paired比中央値0.9921で、差は短いdispatchのばらつき範囲にある。したがって効果は黒色lightをuniformで選択する条件に限る。power、tree、grid、spatialのライト選択でもPFMは一致し、linked-light場面とLight Mixの出力PFMも全ファイル一致した。これらは選択・出力契約の確認であり、別方式の速度効果は測っていない。
+白いarea emitterだけのCornellではPFM byte一致。resident timestampの中央値は0.113664→0.112640 ms、paired比中央値0.9921で、差は短いdispatchのばらつき範囲にある。したがって効果は黒色lightをuniformで選択する通常経路に限る。power、tree、grid、spatialのライト選択でもPFMは一致し、linked-light場面とLight Mixの出力PFMも全ファイル一致した。これらは選択・出力契約の確認であり、別方式の速度効果は測っていない。
+
+`--sequence` の temporal unit-light path も早期終了の対象外にした。この経路は直接寄与を `unitValue * intensity[lightGroup]` で集計するため、material RGB が0でもシーケンス光量からの可視性寄与が残り得る。8×8、4個の黒色 emitter、拡散受光面と遮蔽物、4 spp、depth 2、6フレームの `full` sequence では、誤った上位bit適用で影レイ 808→0、`zero_skipped` 0→808となり、6枚すべてのPFMが変わった。`!temporal` guardを加えた結果はフラグなし基準と6/6枚 byte一致し、両方で影レイ808・zero skip 0だった。これは出力契約の回帰検査であり、性能比較ではない。

@@ -1249,8 +1249,8 @@ int main(int argc,char** argv) {
                 quads[lights[j]].pad1|=0x80000000u;
             const auto& color=scene.materials.at(size_t(quads[lights[j]].material)).color;
             // pad0's high bit tags zero-radiance lights after their CDF/index payloads are written.
-            // Light Mix keeps pad0 exclusively for its one-based layer ID.
-            if(!lightMix && color.x==0 && color.y==0 && color.z==0)
+            // Light Mix and temporal groups keep pad0 or unit-white intensity semantics.
+            if(!lightMix && !temporal && color.x==0 && color.y==0 && color.z==0)
                 quads[lights[j]].pad0|=0x80000000u;
         }
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
