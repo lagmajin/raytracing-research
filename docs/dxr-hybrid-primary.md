@@ -47,4 +47,32 @@ Before the center-ray plane solve, interpolated position/depth on the 64×64 sce
 
 ## Scope and limitations
 
-The probe rejects spheres and supports triangles and quads. It requires exactly one quad area light, supports diffuse, light, and unlit materials, and rejects light linking. Its direct-light equation is a small validation model; it does not implement the renderer's full MIS, textures, stochastic sampling, or general material system. The CPU visibility reference and DXR query use narrowly scoped self-hit and sampled-emitter endpoint filters; other intersections remain blockers. This demonstrates a same-device raster-to-DXR direct-light experiment, not a production hybrid renderer. No GPU-time comparison has been made.
+The probe rejects spheres and supports triangles and quads. It requires exactly one quad area light, supports diffuse, light, and unlit materials, and rejects light linking. Its direct-light equation is a small validation model; it does not implement the renderer's full MIS, textures, stochastic sampling, or general material system. This demonstrates a same-device raster-to-DXR direct-light experiment, not a production hybrid renderer.
+
+### Layered overdraw and raster submission order
+
+`tools/generate_hybrid_primary_fixture.py` creates the shared opaque layered fixture used by CPU, Vulkan, and DXR probes. Recreate the 64×64 and 512×384 workloads with:
+
+```powershell
+python tools/generate_hybrid_primary_fixture.py $env:TEMP\dxr-layered-64.rt --size 64 64 --layers 64 --spacing 0.01
+python tools/generate_hybrid_primary_fixture.py $env:TEMP\dxr-layered-512x384.rt --size 512 384 --layers 64 --spacing 0.01
+```
+
+The fixture has 64 full-frame opaque receiver quads, one blocker quad, and one area-light quad (132 triangles total). It has no textures or UVs. On an RTX 4070 Ti, the repeated full-primary versus raster-hybrid comparison used the same geometry, AS, material, and fixed light sample, with one warm-up and seven alternating process pairs. At 64×64, full-primary was 0.009216 ms median and raster-hybrid 0.035840 ms. At 512×384, full-primary was 0.100352 ms and raster-hybrid 2.64909 ms median. Visibility TSVs were byte-identical between GPU modes and the direct-only PFM outputs were identical. These timestamp intervals exclude AS/PSO setup and readback. The hybrid path reduced primary DXR queries from 4096 to 56 at 64×64 and from 196608 to 318 at 512×384 (98.63% and 99.84% fewer, respectively), but rasterization was substantially slower in this deliberately high-overdraw case. Query reduction alone therefore did not predict speed. Raw paired samples and parity summaries are in [the layered measurement JSON](measurements/dxr-hybrid-primary-layered-64-512.json).
+
+The raster draw-order experiment keeps AS input and primitive IDs in scene order, and sorts only a separate raster vertex buffer. The pixel shader has no `discard` and does not write `SV_Depth`; the PSO enables depth writes with `LESS`. Seven alternating pairs on the same layered fixture produced these results:
+
+| Resolution | Front-to-back median | Back-to-front median | Median paired back/front | Visibility rows compared | Visibility mismatches | PFM max difference |
+|---:|---:|---:|---:|---:|---:|---:|
+| 64×64 | 0.017408 ms | 0.038912 ms | 2.375× | 4096 pixels | 0 | 0 |
+| 512×384 | 0.048128 ms | 0.774144 ms | 15.383× | 196608 pixels | 0 | 0 |
+
+The order effect is large for this stacked, fully overlapping geometry and grows with pixel count. The timestamp excludes CPU sorting, raster vertex-buffer creation/upload, and other setup, so it does not establish an end-to-end win for a dynamic scene. It is evidence for this fixture's early depth rejection behavior, not a general scene-ordering guarantee. Equal-depth candidates are a separate limitation: [the coplanar overlap fixture](../tests/data/dxr_coplanar_overlap_tie.rt) deliberately gives two different-material quads identical depth over part of the image. CPU/BVH, raster depth ownership, and full-primary DXR query resolve the tie differently. At 64×64, each raster order reports 1406 ID mismatches and 244 visibility mismatches; full-primary also reports 244 visibility mismatches. The probe exits nonzero for all four modes. This is a retained counterexample, not a passing parity result; no fixed ID tie rule is claimed.
+
+Raw order timing and output comparisons are in [the 64×64 measurement JSON](measurements/dxr-hybrid-draw-order-64.json) and [the 512×384 measurement JSON](measurements/dxr-hybrid-draw-order-512-384.json). `tools/benchmark_dxr_draw_order.py` rejects any ID, material, depth, position, normal, visibility, or direct-color mismatch before accepting a timed sample.
+
+### Shadow segment endpoint arithmetic
+
+The direct-shadow TSV has 3616 valid shadow rows in the 64×64 layered fixture; that count is distinct from the 4096 total pixel rows in the GPU visibility output. Comparing the GPU visibility output against CPU `rt_hybrid_primary --dump-direct` on exactly those valid rows, the old probe segment formula differed at `(0,63)` and `(63,63)`. CPU reported primitive 65, the sampled lamp itself, at `t=3.6167340248769939`, only `9.30e-10` before its computed `tMax`. These were endpoint self-hits, not intervening occluders.
+
+With `--shadow-segment offset-origin`, both CPU and DXR use a probe-only segment recomputed from `origin = p + normal * 1e-7`, with `tMin=1e-7` and `tMax=distance(origin, lightSample)-2e-7`. CPU and DXR then agree on all 3616 valid shadow rows: 3390 visible and 226 blocked. The old segment mode retains the two-pixel counterexample. The probe's constants differ from production `Scene::direct`, which also recomputes from the offset origin but currently uses `tMin=1e-6` and a `2e-5` endpoint margin; do not read these probe results as a production threshold comparison. A distinct blocker just before the sampled light remains blocked in both segment modes.

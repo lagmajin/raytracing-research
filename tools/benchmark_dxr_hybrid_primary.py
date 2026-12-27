@@ -62,6 +62,7 @@ def main() -> int:
     parser.add_argument("--scene", type=Path, default=ROOT / "scenes/triangles.rt")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--iterations", type=int, default=7)
+    parser.add_argument("--sizes", nargs="+", choices=("64x64", "512x384"), default=("64x64", "512x384"))
     args = parser.parse_args()
     if args.iterations < 3:
         parser.error("--iterations must be at least 3")
@@ -77,8 +78,8 @@ def main() -> int:
         "sizes": {},
     }
 
-    for width, height in ((64, 64), (512, 384)):
-        tag = f"{width}x{height}"
+    for tag in args.sizes:
+        width, height = (int(value) for value in tag.split("x"))
         scene_path = output_dir / f"triangles-{tag}.rt"
         scene_at_size(args.scene, scene_path, width, height)
         times: dict[str, list[float]] = {"raster-hybrid": [], "full-primary": []}

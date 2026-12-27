@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "6b56abe5b2ad8d5727daa8dc159d59f7d913222b",
+      "commit": "f912d50167826a857c5004f5beabd051a9dde9ca",
       "topics": [
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
@@ -56,7 +56,12 @@
         "experiments/rendering/392-pilot/note.md",
         "experiments/rendering/396-reprice/note.md",
         "experiments/rendering/398-hybrid/note.md",
-        "experiments/rendering/402-switch/note.md"
+        "experiments/rendering/402-switch/note.md",
+        "experiments/rendering/402-switch/bounded/check.py",
+        "experiments/rendering/402-switch/bounded/cpu-plan.json",
+        "experiments/rendering/402-switch/bounded/plan.cpp",
+        "experiments/rendering/402-switch/bounded/plan.md",
+        "experiments/rendering/402-switch/bounded/plan_cpu.py"
       ]
     },
     {
@@ -159,7 +164,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "4c3316df8cb4da636b65f0fca03719347815a35c",
+      "commit": "c35174339040e897dd7a4683744e47a3770386bc",
       "topics": [
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",
@@ -189,7 +194,17 @@
         "experiments/oled/114-independent-test/note.md",
         "experiments/oled/115-independent-test/note.md",
         "renderer/halogen122_curved.md",
-        "renderer/mercury125.html"
+        "renderer/mercury125.html",
+        "JOURNAL.md",
+        "README.md",
+        "experiments/combustion/128-candle-study/check.py",
+        "experiments/combustion/128-candle-study/note.md",
+        "experiments/discharge/128-uv-fluorescence/check.py",
+        "experiments/discharge/128-uv-fluorescence/note.md",
+        "experiments/discharge/128-uv-fluorescence/response.csv",
+        "renderer/flame128.py",
+        "renderer/flame128_table.py",
+        "renderer/flame128_test.py"
       ]
     },
     {

@@ -206,18 +206,28 @@ Readback readbackFor(Device& d,ID3D12Resource* texture) {
 
 int main(int argc,char** argv) {
     try {
-        bool fullPrimary=false; std::string outputPrefix;
+        bool fullPrimary=false; std::string outputPrefix,drawOrder="scene",shadowSegment="original";
         for(int i=5;i<argc;++i) {
             const std::string option=argv[i];
             if(option=="--full-primary") fullPrimary=true;
             else if(option=="--output-prefix" && i+1<argc) outputPrefix=argv[++i];
+            else if(option=="--draw-order" && i+1<argc) drawOrder=argv[++i];
+            else if(option=="--shadow-segment" && i+1<argc) shadowSegment=argv[++i];
             else {
-                std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--output-prefix prefix]\n";
+                std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--output-prefix prefix]\n";
                 return 2;
             }
         }
+        if(drawOrder!="scene" && drawOrder!="front-to-back" && drawOrder!="back-to-front") {
+            std::cerr<<"draw order must be scene, front-to-back, or back-to-front\n";
+            return 2;
+        }
+        if(shadowSegment!="original" && shadowSegment!="offset-origin") {
+            std::cerr<<"shadow segment must be original or offset-origin\n";
+            return 2;
+        }
         if(argc<5) {
-            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--output-prefix prefix]\n";
+            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--output-prefix prefix]\n";
             return 2;
         }
         Scene scene; scene.load(argv[1]); scene.build();
@@ -293,10 +303,39 @@ int main(int argc,char** argv) {
         camera.projection[2]=0.01f; camera.projection[3]=10000.f;
         camera.screen[0]=float(width); camera.screen[1]=float(height);
 
+        std::vector<Vertex> rasterVertices=vertices;
+        if(drawOrder!="scene") {
+            struct RasterTriangle { std::array<Vertex,3> vertices; double depth; size_t original; };
+            std::vector<RasterTriangle> triangles;
+            triangles.reserve(vertices.size()/3);
+            for(size_t base=0;base<vertices.size();base+=3) {
+                Vec center{};
+                for(size_t corner=0;corner<3;++corner)
+                    center=center+Vec{vertices[base+corner].p[0],vertices[base+corner].p[1],vertices[base+corner].p[2]}/3.0;
+                RasterTriangle triangle{};
+                std::copy_n(vertices.begin()+static_cast<std::ptrdiff_t>(base),3,triangle.vertices.begin());
+                triangle.depth=dot(center-frame.eye,frame.forward);
+                triangle.original=base/3;
+                triangles.push_back(triangle);
+            }
+            std::stable_sort(triangles.begin(),triangles.end(),[&](const RasterTriangle& a,const RasterTriangle& b) {
+                if(a.depth==b.depth) return a.original<b.original;
+                return drawOrder=="front-to-back" ? a.depth<b.depth : a.depth>b.depth;
+            });
+            rasterVertices.clear(); rasterVertices.reserve(vertices.size());
+            for(const auto& triangle:triangles)
+                rasterVertices.insert(rasterVertices.end(),triangle.vertices.begin(),triangle.vertices.end());
+        }
+
         auto vb=d.buffer(vertices.size()*sizeof(Vertex),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
         void* mapped=nullptr; D3D12_RANGE noRead{0,0};
         check(vb->Map(0,&noRead,&mapped),"Map vertex buffer");
         std::memcpy(mapped,vertices.data(),vertices.size()*sizeof(Vertex)); vb->Unmap(0,nullptr);
+        auto rasterVb=drawOrder=="scene"?vb:d.buffer(rasterVertices.size()*sizeof(Vertex),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        if(drawOrder!="scene") {
+            mapped=nullptr; check(rasterVb->Map(0,&noRead,&mapped),"Map raster vertex buffer");
+            std::memcpy(mapped,rasterVertices.data(),rasterVertices.size()*sizeof(Vertex)); rasterVb->Unmap(0,nullptr);
+        }
 
         auto triangleBuffer=d.buffer(triangleInfos.size()*sizeof(TriangleInfo),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
         mapped=nullptr; check(triangleBuffer->Map(0,&noRead,&mapped),"Map triangle info buffer");
@@ -454,7 +493,7 @@ int main(int argc,char** argv) {
         store(shadow.lightNormal,unit(cross(light.u,light.v)));
         store(shadow.lightEmission,scene.materials[size_t(light.material)].color);
         shadow.meta[0]=uint32_t(lightPrimitive); shadow.meta[1]=width; shadow.meta[2]=height;
-        shadow.meta[3]=fullPrimary?1u:0u;
+        shadow.meta[3]=(fullPrimary?1u:0u)|(shadowSegment=="offset-origin"?2u:0u);
 
         const float clearDepth=0.f;
         float clearMiss[4]{};
@@ -471,7 +510,7 @@ int main(int argc,char** argv) {
             d.list->RSSetViewports(1,&viewport); d.list->RSSetScissorRects(1,&scissor);
             d.list->SetPipelineState(pipeline.Get()); d.list->SetGraphicsRootSignature(root.Get());
             d.list->SetGraphicsRoot32BitConstants(0,24,&camera,0);
-            D3D12_VERTEX_BUFFER_VIEW view{vb->GetGPUVirtualAddress(),UINT(vertices.size()*sizeof(Vertex)),sizeof(Vertex)};
+            D3D12_VERTEX_BUFFER_VIEW view{rasterVb->GetGPUVirtualAddress(),UINT(rasterVertices.size()*sizeof(Vertex)),sizeof(Vertex)};
             d.list->IASetVertexBuffers(0,1,&view); d.list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             d.list->DrawInstanced(UINT(vertices.size()),1,0,0);
         }
@@ -596,14 +635,18 @@ int main(int argc,char** argv) {
                         double cosineLight=std::max(0.0,dot(unit(cross(light.u,light.v)),-wi));
                         if(cosineSurface>0 && cosineLight>0) {
                             const double selfTolerance=1e-5;
-                            const double endpointTolerance=std::max(1e-5,distanceToLight*1e-6);
-                            Ray shadow{hit.p+hit.n*1e-7,wi,1e-7,distanceToLight-2e-7};
+                            const Vec shadowOrigin=hit.p+hit.n*1e-7;
+                            const Vec queryDelta=shadowSegment=="offset-origin"?lightCenter-shadowOrigin:toLight;
+                            const double queryDistance=length(queryDelta);
+                            const Vec queryDirection=shadowSegment=="offset-origin"?queryDelta/queryDistance:wi;
+                            const double endpointTolerance=std::max(1e-5,queryDistance*1e-6);
+                            Ray shadow{shadowOrigin,queryDirection,1e-7,queryDistance-2e-7};
                             bool blocked=false;
                             for(size_t primitiveId=0;primitiveId<scene.primitives.size();++primitiveId) {
                                 double t=shadow.hi; Vec n;
                                 if(!scene.primitives[primitiveId].intersect(shadow,t,n)) continue;
                                 if(int(primitiveId)==hit.primitive && t<selfTolerance) continue;
-                                if(int(primitiveId)==lightPrimitive && distanceToLight-t<=endpointTolerance) continue;
+                                if(int(primitiveId)==lightPrimitive && queryDistance-t<=endpointTolerance) continue;
                                 blocked=true; break;
                             }
                             expectedVisibility=blocked?2u:1u;
@@ -647,7 +690,9 @@ int main(int argc,char** argv) {
         idsRead.buffer->Unmap(0,nullptr); depthRead.buffer->Unmap(0,nullptr);
         positionRead.buffer->Unmap(0,nullptr); normalRead.buffer->Unmap(0,nullptr); materialRead.buffer->Unmap(0,nullptr);
         std::cout<<"adapter="<<d.adapterName<<" size="<<width<<'x'<<height
-                 <<" primary_mode="<<(fullPrimary?"full-dxr":"raster-hybrid")<<" gpu_primary_shadow_ms="<<gpuMilliseconds;
+                 <<" primary_mode="<<(fullPrimary?"full-dxr":"raster-hybrid")<<" draw_order="<<drawOrder
+                 <<" shadow_segment="<<shadowSegment
+                 <<" gpu_primary_shadow_ms="<<gpuMilliseconds;
         if(fullPrimary) std::cout<<" cpu_reference_hits="<<cpuHits;
         else std::cout<<" cpu_hits="<<cpuHits<<" gpu_hits="<<gpuHits<<" edge_fallback="<<edgePixels
                       <<" id_mismatches="<<idMismatches<<" material_mismatches="<<materialMismatches

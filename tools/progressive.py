@@ -159,8 +159,8 @@ def validate_part(part, sidecar, index, spp, seed, depth, camera_sampler="iid"):
         raster = camera_sampler == "shared-jitter-raster"
         if renderer_json.get("cpu_primary_raster_requested") is not raster:
             raise ValueError(f"part {index} renderer metadata does not match its raster sampler")
-        if raster and renderer_json.get("cpu_primary_raster_used") is not True:
-            raise ValueError(f"part {index} did not use the requested raster primary path")
+        if raster and not isinstance(renderer_json.get("cpu_primary_raster_used"), bool):
+            raise ValueError(f"part {index} is missing its raster fallback metadata")
     if info[0] is not None and (image.shape[1] != info[0] or image.shape[0] != info[1]):
         raise ValueError(f"part {index} PFM dimensions disagree with renderer metadata")
     return image, sha256(part), sha256(sidecar)

@@ -1,0 +1,53 @@
+{
+  "device_timing": "D3D12 timestamp query; AS/PSO setup, readback, and output files excluded",
+  "processes": "one process per sample; AS input/IDs remain in scene order while only raster vertices are sorted",
+  "order": "one warm-up per mode, then alternating front-to-back/back-to-front process order",
+  "iterations": 7,
+  "adapter": "NVIDIA GeForce RTX 4070 Ti",
+  "front_to_back_gpu_ms": [
+    0.053248,
+    0.048128,
+    0.052224,
+    0.048128,
+    0.048128,
+    0.049152,
+    0.048128
+  ],
+  "back_to_front_gpu_ms": [
+    0.8192,
+    0.774144,
+    0.77824,
+    0.736256,
+    0.775168,
+    0.740352,
+    0.740352
+  ],
+  "front_to_back_summary": {
+    "samples": 7,
+    "median_ms": 0.048128,
+    "mean_ms": 0.049590857142857145,
+    "min_ms": 0.048128,
+    "max_ms": 0.053248
+  },
+  "back_to_front_summary": {
+    "samples": 7,
+    "median_ms": 0.774144,
+    "mean_ms": 0.7662445714285715,
+    "min_ms": 0.736256,
+    "max_ms": 0.8192
+  },
+  "paired_back_over_front_samples": [
+    15.384615384615387,
+    16.085106382978726,
+    14.901960784313726,
+    15.297872340425533,
+    16.106382978723406,
+    15.0625,
+    15.382978723404257
+  ],
+  "paired_back_over_front_median": 15.382978723404257,
+  "visibility_rows": 196608,
+  "visibility_mismatches": 0,
+  "pfm_max_abs": 0.0,
+  "pfm_mean_abs": 0.0
+}

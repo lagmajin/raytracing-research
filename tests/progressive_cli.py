@@ -330,8 +330,36 @@ def main():
         all_raster = subprocess.run(shared_command(raster_all, 3, "shared-jitter-raster"),
                                     capture_output=True, text=True)
         assert all_raster.returncode == 0, all_raster.stdout + all_raster.stderr
+        raster_manifest = json.loads((raster_all / ".progressive.json").read_text(encoding="utf-8"))
+        raster_sidecar = json.loads((raster_all / (raster_manifest["completed"][0]["part"]
+                                                  + ".json")).read_text(encoding="utf-8"))
+        assert raster_sidecar["cpu_primary_raster_used"] is True
         np.testing.assert_array_equal(read_pfm(raster_all / "preview.pfm"),
                                       read_pfm(shared_all / "preview.pfm"))
+
+        fallback_scene = root / "inside-sphere.rt"
+        fallback_scene.write_text("size 16 16\n"
+                                  "camera 0 0 0 0 0 -1 0 1 0 45\n"
+                                  "material s diffuse 0.8 0.7 0.6\n"
+                                  "sphere s 0 0 0 1\n", encoding="ascii")
+        fallback_split = root / "fallback-split"
+        fallback_first = subprocess.run(command(exe, fallback_scene, fallback_split, 1,
+                                                "--camera-sampler", "shared-jitter-raster"),
+                                        capture_output=True, text=True)
+        assert fallback_first.returncode == 0, fallback_first.stdout + fallback_first.stderr
+        fallback_meta = json.loads((fallback_split / "part_0000.pfm.json").read_text(encoding="utf-8"))
+        assert fallback_meta["cpu_primary_raster_requested"] is True
+        assert fallback_meta["cpu_primary_raster_used"] is False
+        fallback_resume = subprocess.run(command(exe, fallback_scene, fallback_split, 2,
+                                                 "--camera-sampler", "shared-jitter-raster", "--resume"),
+                                         capture_output=True, text=True)
+        assert fallback_resume.returncode == 0, fallback_resume.stdout + fallback_resume.stderr
+        fallback_all = root / "fallback-all"
+        fallback_one_shot = subprocess.run(command(exe, fallback_scene, fallback_all, 2,
+                                                   "--camera-sampler", "shared-jitter-raster"),
+                                           capture_output=True, text=True)
+        assert fallback_one_shot.returncode == 0, fallback_one_shot.stdout + fallback_one_shot.stderr
+        assert (fallback_split / "preview.pfm").read_bytes() == (fallback_all / "preview.pfm").read_bytes()
 
         changed_sampler = subprocess.run(
             shared_command(shared_split, 3, "shared-jitter-raster", "--resume"),

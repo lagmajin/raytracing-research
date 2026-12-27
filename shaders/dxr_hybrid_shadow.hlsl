@@ -104,7 +104,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
 
     uint sourcePrimitive=0xffffffffu,materialId=0;
     float3 position=0,normal=0;
-    if(meta.w!=0) {
+    if((meta.w&1u)!=0) {
         if(!tracePrimary(pixel,sourcePrimitive,materialId,position,normal)) {
             outputImage[pixel]=float4(0,0,0,1);
             outputVisibility[pixel]=0;
@@ -162,9 +162,14 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
     }
 
     float selfTolerance=1.0e-5;
-    float endpointTolerance=max(1.0e-5,distanceToLight*1.0e-6);
-    RayDesc shadowDesc; shadowDesc.Origin=position+normal*1.0e-7; shadowDesc.Direction=wi;
-    shadowDesc.TMin=1.0e-7; shadowDesc.TMax=distanceToLight-2.0e-7;
+    float3 shadowOrigin=position+normal*1.0e-7;
+    bool offsetOriginSegment=(meta.w&2u)!=0;
+    float3 shadowDelta=offsetOriginSegment ? lightPositionArea.xyz-shadowOrigin : delta;
+    float shadowDistance=length(shadowDelta);
+    float3 shadowDirection=offsetOriginSegment ? shadowDelta/shadowDistance : wi;
+    float endpointTolerance=max(1.0e-5,shadowDistance*1.0e-6);
+    RayDesc shadowDesc; shadowDesc.Origin=shadowOrigin; shadowDesc.Direction=shadowDirection;
+    shadowDesc.TMin=1.0e-7; shadowDesc.TMax=shadowDistance-2.0e-7;
     RayQuery<RAY_FLAG_NONE> shadow;
     shadow.TraceRayInline(sceneAS,RAY_FLAG_NONE,0xff,shadowDesc);
     while(shadow.Proceed()) {
@@ -173,7 +178,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
         TriangleInfo info=triangles[triangleId];
         float t=shadow.CandidateTriangleRayT();
         bool sourceSelf=info.ids.x==sourcePrimitive && t<selfTolerance;
-        bool sampledEmitter=info.ids.x==meta.x && distanceToLight-t<=endpointTolerance;
+        bool sampledEmitter=info.ids.x==meta.x && shadowDistance-t<=endpointTolerance;
         if(!sourceSelf && !sampledEmitter) shadow.CommitNonOpaqueTriangleHit();
     }
     bool visible=shadow.CommittedStatus()!=COMMITTED_TRIANGLE_HIT;
