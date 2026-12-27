@@ -15,12 +15,12 @@ except ImportError as exc:
     raise SystemExit(77)
 
 import merge_films
+from rt_scene_assets import referenced_assets, scene_commands
 
 
 MANIFEST = ".progressive.json"
 PREVIEW = "preview.pfm"
 VERSION = 1
-MAX_SCENE_INCLUDE_FILES = 64
 
 
 def sha256(path):
@@ -29,80 +29,6 @@ def sha256(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def scene_commands(scene_path):
-    """Yield commands with include expansion, shared materials and source paths."""
-    material_names = set()
-    active = []
-
-    def visit(path):
-        path = Path(path).resolve()
-        if path in active:
-            chain = " -> ".join(str(item) for item in (*active, path))
-            raise ValueError(f"cyclic scene include: {chain}")
-        if len(active) >= MAX_SCENE_INCLUDE_FILES:
-            raise ValueError(f"scene include depth exceeds {MAX_SCENE_INCLUDE_FILES} open files")
-        if not path.is_file():
-            raise ValueError(f"scene include not found: {path}")
-        active.append(path)
-        try:
-            yield path, 0, None, material_names
-            for line_number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-                fields = line.split("#", 1)[0].split()
-                if not fields:
-                    continue
-                if fields[0] == "include":
-                    if len(fields) != 2:
-                        raise ValueError(f"{path}:{line_number}: include requires one path")
-                    child = Path(fields[1])
-                    if not child.is_absolute():
-                        child = path.parent / child
-                    yield from visit(child)
-                else:
-                    yield path, line_number, fields, material_names
-                    if fields[0] == "material" and len(fields) >= 2:
-                        material_names.add(fields[1])
-        finally:
-            active.pop()
-
-    yield from visit(scene_path)
-
-
-def referenced_assets(scene_path):
-    """Hash all recursively included scenes and their relative file references."""
-    names = set()
-    scene_files, paths = set(), set()
-    for current_scene, _line_number, fields, material_names in scene_commands(scene_path):
-        scene_files.add(current_scene)
-        if fields is None:
-            continue
-        names = material_names
-        op = fields[0]
-        asset = None
-        if op == "material" and len(fields) >= 4:
-            names.add(fields[1])
-            if fields[2] == "materialx":
-                asset = fields[3]
-        elif op == "material" and len(fields) >= 2:
-            names.add(fields[1])
-        elif op in ("obj", "photometry") and len(fields) >= 3:
-            asset = fields[2]
-        elif op in ("normal-map", "opacity-map", "envmap") and len(fields) >= 2:
-            asset = fields[1]
-        elif op == "albedo-map" and len(fields) >= 2:
-            asset = fields[2] if fields[1] in names and len(fields) >= 3 else fields[1]
-        if asset:
-            path = Path(asset)
-            if not path.is_absolute():
-                path = current_scene.parent / path
-            paths.add(path.resolve())
-    result = {str(path): sha256(path) for path in sorted(scene_files, key=str)}
-    for path in sorted(paths, key=str):
-        if not path.is_file():
-            raise ValueError(f"scene asset not found: {path}")
-        result[str(path)] = sha256(path)
-    return result
 
 
 def selected_dxr_shader(scene_path):
