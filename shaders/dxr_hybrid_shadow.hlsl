@@ -33,7 +33,7 @@ cbuffer Parameters : register(b0) {
     float4 lightPositionArea;
     float4 lightNormal;
     float4 lightEmission;
-    uint4 meta; // sampled light primitive, width, height, unused
+    uint4 meta; // sampled light primitive, width, height, full-primary-ray mode
 };
 
 bool intersectTriangle(TriangleInfo tri,float3 ray,out float t,out float3 barycentrics) {
@@ -59,60 +59,74 @@ bool intersectTriangle(TriangleInfo tri,float3 ray,out float t,out float3 baryce
     return all(barycentrics>=float3(-2.0e-6,-2.0e-6,-2.0e-6));
 }
 
+bool tracePrimary(uint2 pixel,out uint sourcePrimitive,out uint materialId,out float3 position,out float3 normal) {
+    sourcePrimitive=0xffffffffu; materialId=0; position=0; normal=0;
+    float2 ndc=float2(2.0*(float(pixel.x)+0.5)/projection.z-1.0,
+                      1.0-2.0*(float(pixel.y)+0.5)/projection.w);
+    float3 primaryRay=normalize(forward.xyz+right.xyz*(ndc.x*projection.x)
+                              +up.xyz*(ndc.y*projection.x/projection.y));
+    RayDesc primaryDesc; primaryDesc.Origin=eye.xyz; primaryDesc.Direction=primaryRay;
+    primaryDesc.TMin=1.0e-6; primaryDesc.TMax=1.0e30;
+    RayQuery<RAY_FLAG_NONE> primary;
+    primary.TraceRayInline(sceneAS,RAY_FLAG_NONE,0xff,primaryDesc);
+    while(primary.Proceed()) {
+        if(primary.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE)
+            primary.CommitNonOpaqueTriangleHit();
+    }
+    if(primary.CommittedStatus()!=COMMITTED_TRIANGLE_HIT) return false;
+    uint selectedTriangle=primary.CommittedPrimitiveIndex();
+    TriangleInfo info=triangles[selectedTriangle];
+    float primaryT=primary.CommittedRayT();
+    for(uint edge=0;edge<3;edge++) {
+        uint neighbor=info.neighbors[edge];
+        if(neighbor==0xffffffffu) continue;
+        TriangleInfo candidate=triangles[neighbor];
+        float candidateT; float3 barycentrics;
+        if(!intersectTriangle(candidate,primaryRay,candidateT,barycentrics)) continue;
+        float tieTolerance=4.0*1.1920928955078125e-7*max(1.0,max(abs(primaryT),abs(candidateT)));
+        if(abs(candidateT-primaryT)<=tieTolerance && candidate.ids.x>info.ids.x) {
+            selectedTriangle=neighbor;
+            info=candidate;
+            primaryT=candidateT;
+        }
+    }
+    sourcePrimitive=info.ids.x;
+    materialId=info.ids.y+1u;
+    position=eye.xyz+primaryRay*primaryT;
+    normal=normalize(info.normal.xyz);
+    return true;
+}
+
 [numthreads(8,8,1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
     uint2 pixel=dispatchId.xy;
     if(pixel.x>=meta.y || pixel.y>=meta.z) return;
 
-    float4 rasterPosition=gPosition.Load(int3(pixel,0));
-    if(rasterPosition.w==0.0) {
-        outputImage[pixel]=float4(0,0,0,1);
-        outputVisibility[pixel]=0;
-        return;
-    }
-    uint encodedSourcePrimitive=gPrimitive.Load(int3(pixel,0));
-    uint sourcePrimitive=encodedSourcePrimitive==0 ? 0xffffffffu : encodedSourcePrimitive-1u;
-    uint materialId=gMaterial.Load(int3(pixel,0));
-    float3 position=rasterPosition.xyz;
-    float3 normal=normalize(gNormal.Load(int3(pixel,0)).xyz);
-    if(rasterPosition.w>1.5) {
-        float2 ndc=float2(2.0*(float(pixel.x)+0.5)/projection.z-1.0,
-                          1.0-2.0*(float(pixel.y)+0.5)/projection.w);
-        float3 primaryRay=normalize(forward.xyz+right.xyz*(ndc.x*projection.x)
-                                  +up.xyz*(ndc.y*projection.x/projection.y));
-        RayDesc primaryDesc; primaryDesc.Origin=eye.xyz; primaryDesc.Direction=primaryRay;
-        primaryDesc.TMin=1.0e-6; primaryDesc.TMax=1.0e30;
-        RayQuery<RAY_FLAG_NONE> primary;
-        primary.TraceRayInline(sceneAS,RAY_FLAG_NONE,0xff,primaryDesc);
-        while(primary.Proceed()) {
-            if(primary.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE)
-                primary.CommitNonOpaqueTriangleHit();
-        }
-        if(primary.CommittedStatus()!=COMMITTED_TRIANGLE_HIT) {
+    uint sourcePrimitive=0xffffffffu,materialId=0;
+    float3 position=0,normal=0;
+    if(meta.w!=0) {
+        if(!tracePrimary(pixel,sourcePrimitive,materialId,position,normal)) {
             outputImage[pixel]=float4(0,0,0,1);
             outputVisibility[pixel]=0;
             return;
         }
-        uint selectedTriangle=primary.CommittedPrimitiveIndex();
-        TriangleInfo info=triangles[selectedTriangle];
-        float primaryT=primary.CommittedRayT();
-        for(uint edge=0;edge<3;edge++) {
-            uint neighbor=info.neighbors[edge];
-            if(neighbor==0xffffffffu) continue;
-            TriangleInfo candidate=triangles[neighbor];
-            float candidateT; float3 barycentrics;
-            if(!intersectTriangle(candidate,primaryRay,candidateT,barycentrics)) continue;
-            float tieTolerance=4.0*1.1920928955078125e-7*max(1.0,max(abs(primaryT),abs(candidateT)));
-            if(abs(candidateT-primaryT)<=tieTolerance && candidate.ids.x>info.ids.x) {
-                selectedTriangle=neighbor;
-                info=candidate;
-                primaryT=candidateT;
-            }
+    } else {
+        float4 rasterPosition=gPosition.Load(int3(pixel,0));
+        if(rasterPosition.w==0.0) {
+            outputImage[pixel]=float4(0,0,0,1);
+            outputVisibility[pixel]=0;
+            return;
         }
-        sourcePrimitive=info.ids.x;
-        materialId=info.ids.y+1u;
-        position=eye.xyz+primaryRay*primaryT;
-        normal=normalize(info.normal.xyz);
+        uint encodedSourcePrimitive=gPrimitive.Load(int3(pixel,0));
+        sourcePrimitive=encodedSourcePrimitive==0 ? 0xffffffffu : encodedSourcePrimitive-1u;
+        materialId=gMaterial.Load(int3(pixel,0));
+        position=rasterPosition.xyz;
+        normal=normalize(gNormal.Load(int3(pixel,0)).xyz);
+        if(rasterPosition.w>1.5 && !tracePrimary(pixel,sourcePrimitive,materialId,position,normal)) {
+            outputImage[pixel]=float4(0,0,0,1);
+            outputVisibility[pixel]=0;
+            return;
+        }
     }
     if(materialId==0) {
         outputImage[pixel]=float4(0,0,0,1);

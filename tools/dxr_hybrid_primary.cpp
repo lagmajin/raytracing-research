@@ -206,8 +206,18 @@ Readback readbackFor(Device& d,ID3D12Resource* texture) {
 
 int main(int argc,char** argv) {
     try {
-        if(argc!=5) {
-            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil\n";
+        bool fullPrimary=false; std::string outputPrefix;
+        for(int i=5;i<argc;++i) {
+            const std::string option=argv[i];
+            if(option=="--full-primary") fullPrimary=true;
+            else if(option=="--output-prefix" && i+1<argc) outputPrefix=argv[++i];
+            else {
+                std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--output-prefix prefix]\n";
+                return 2;
+            }
+        }
+        if(argc<5) {
+            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--output-prefix prefix]\n";
             return 2;
         }
         Scene scene; scene.load(argv[1]); scene.build();
@@ -427,6 +437,12 @@ int main(int argc,char** argv) {
         computeDesc.CS={cs.data(),cs.size()};
         ComPtr<ID3D12PipelineState> computePipeline;
         check(d.device->CreateComputePipelineState(&computeDesc,IID_PPV_ARGS(&computePipeline)),"Create hybrid compute PSO");
+        D3D12_QUERY_HEAP_DESC timestampDesc{}; timestampDesc.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; timestampDesc.Count=2;
+        ComPtr<ID3D12QueryHeap> timestampHeap;
+        check(d.device->CreateQueryHeap(&timestampDesc,IID_PPV_ARGS(&timestampHeap)),"Create timestamp query heap");
+        auto timestampReadback=d.buffer(2*sizeof(uint64_t),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        uint64_t timestampFrequency=0; check(d.queue->GetTimestampFrequency(&timestampFrequency),"GetTimestampFrequency");
+        if(!timestampFrequency) throw std::runtime_error("timestamp frequency is zero");
 
         ShadowConstants shadow{};
         std::copy_n(camera.eye,4,shadow.eye); std::copy_n(camera.forward,4,shadow.forward);
@@ -438,23 +454,27 @@ int main(int argc,char** argv) {
         store(shadow.lightNormal,unit(cross(light.u,light.v)));
         store(shadow.lightEmission,scene.materials[size_t(light.material)].color);
         shadow.meta[0]=uint32_t(lightPrimitive); shadow.meta[1]=width; shadow.meta[2]=height;
+        shadow.meta[3]=fullPrimary?1u:0u;
 
         const float clearDepth=0.f;
         float clearMiss[4]{};
-        rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart();
-        for(int i=0;i<5;++i) { d.list->ClearRenderTargetView(rtv,clearMiss,0,nullptr); rtv.ptr+=rtvStride; }
-        d.list->ClearDepthStencilView(dsvHeap->GetCPUDescriptorHandleForHeapStart(),D3D12_CLEAR_FLAG_DEPTH,1.f,0,0,nullptr);
-        rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart(); D3D12_CPU_DESCRIPTOR_HANDLE rtvs[5];
-        for(auto& handle:rtvs) { handle=rtv; rtv.ptr+=rtvStride; }
-        auto dsvHandle=dsvHeap->GetCPUDescriptorHandleForHeapStart();
-        d.list->OMSetRenderTargets(5,rtvs,FALSE,&dsvHandle);
-        D3D12_VIEWPORT viewport{0,0,float(width),float(height),0,1}; D3D12_RECT scissor{0,0,LONG(width),LONG(height)};
-        d.list->RSSetViewports(1,&viewport); d.list->RSSetScissorRects(1,&scissor);
-        d.list->SetPipelineState(pipeline.Get()); d.list->SetGraphicsRootSignature(root.Get());
-        d.list->SetGraphicsRoot32BitConstants(0,24,&camera,0);
-        D3D12_VERTEX_BUFFER_VIEW view{vb->GetGPUVirtualAddress(),UINT(vertices.size()*sizeof(Vertex)),sizeof(Vertex)};
-        d.list->IASetVertexBuffers(0,1,&view); d.list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        d.list->DrawInstanced(UINT(vertices.size()),1,0,0);
+        if(!fullPrimary) d.list->EndQuery(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+        if(!fullPrimary) {
+            rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart();
+            for(int i=0;i<5;++i) { d.list->ClearRenderTargetView(rtv,clearMiss,0,nullptr); rtv.ptr+=rtvStride; }
+            d.list->ClearDepthStencilView(dsvHeap->GetCPUDescriptorHandleForHeapStart(),D3D12_CLEAR_FLAG_DEPTH,1.f,0,0,nullptr);
+            rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart(); D3D12_CPU_DESCRIPTOR_HANDLE rtvs[5];
+            for(auto& handle:rtvs) { handle=rtv; rtv.ptr+=rtvStride; }
+            auto dsvHandle=dsvHeap->GetCPUDescriptorHandleForHeapStart();
+            d.list->OMSetRenderTargets(5,rtvs,FALSE,&dsvHandle);
+            D3D12_VIEWPORT viewport{0,0,float(width),float(height),0,1}; D3D12_RECT scissor{0,0,LONG(width),LONG(height)};
+            d.list->RSSetViewports(1,&viewport); d.list->RSSetScissorRects(1,&scissor);
+            d.list->SetPipelineState(pipeline.Get()); d.list->SetGraphicsRootSignature(root.Get());
+            d.list->SetGraphicsRoot32BitConstants(0,24,&camera,0);
+            D3D12_VERTEX_BUFFER_VIEW view{vb->GetGPUVirtualAddress(),UINT(vertices.size()*sizeof(Vertex)),sizeof(Vertex)};
+            d.list->IASetVertexBuffers(0,1,&view); d.list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            d.list->DrawInstanced(UINT(vertices.size()),1,0,0);
+        }
 
         ID3D12Resource* targets[]={primitiveTarget.Get(),depthOutput.Get(),positionTarget.Get(),normalTarget.Get(),materialTarget.Get()};
         D3D12_RESOURCE_BARRIER barriers[5]{};
@@ -465,6 +485,7 @@ int main(int argc,char** argv) {
             barriers[i].Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; }
         d.list->ResourceBarrier(5,barriers);
 
+        if(fullPrimary) d.list->EndQuery(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
         ID3D12DescriptorHeap* computeHeaps[]={shaderHeap.Get()};
         d.list->SetDescriptorHeaps(1,computeHeaps); d.list->SetPipelineState(computePipeline.Get());
         d.list->SetComputeRootSignature(computeRoot.Get());
@@ -474,6 +495,8 @@ int main(int argc,char** argv) {
         d.list->SetComputeRootDescriptorTable(1,heapGpu);
         d.list->SetComputeRoot32BitConstants(2,36,&shadow,0);
         d.list->Dispatch((width+7)/8,(height+7)/8,1);
+        d.list->EndQuery(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+        d.list->ResolveQueryData(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,timestampReadback.Get(),0);
         D3D12_RESOURCE_BARRIER uavBarriers[2]{};
         uavBarriers[0].Type=uavBarriers[1].Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
         uavBarriers[0].UAV.pResource=hybridOutput.Get(); uavBarriers[1].UAV.pResource=visibilityOutput.Get();
@@ -496,6 +519,11 @@ int main(int argc,char** argv) {
         auto materialRead=readbackFor(d,materialTarget.Get());
         auto outputRead=readbackFor(d,hybridOutput.Get()); auto visibilityRead=readbackFor(d,visibilityOutput.Get());
         d.submit();
+        D3D12_RANGE timestampRange{0,2*sizeof(uint64_t)}; void* timestampMapped=nullptr;
+        check(timestampReadback->Map(0,&timestampRange,&timestampMapped),"Map timestamp readback");
+        const auto* timestamps=static_cast<const uint64_t*>(timestampMapped);
+        const double gpuMilliseconds=double(timestamps[1]-timestamps[0])*1000.0/double(timestampFrequency);
+        timestampReadback->Unmap(0,nullptr);
         D3D12_RANGE readRange{0,SIZE_T(idsRead.totalBytes)}; void* idMapped=nullptr;
         check(idsRead.buffer->Map(0,&readRange,&idMapped),"Map ID readback");
         const auto* idPixels=static_cast<const uint8_t*>(idMapped);
@@ -517,6 +545,27 @@ int main(int argc,char** argv) {
         D3D12_RANGE visibilityRange{0,SIZE_T(visibilityRead.totalBytes)}; void* visibilityMapped=nullptr;
         check(visibilityRead.buffer->Map(0,&visibilityRange,&visibilityMapped),"Map visibility readback");
         const auto* visibilityPixels=static_cast<const uint8_t*>(visibilityMapped);
+
+        if(!outputPrefix.empty()) {
+            std::ofstream pfm(outputPrefix+".pfm",std::ios::binary);
+            if(!pfm) throw std::runtime_error("cannot create output PFM");
+            pfm<<"PF\n"<<width<<' '<<height<<"\n-1.0\n";
+            for(UINT row=height;row>0;--row) for(UINT x=0;x<width;++x) {
+                float color[4];
+                std::memcpy(color,outputPixels+outputRead.footprint.Offset+size_t(row-1)*outputRead.footprint.Footprint.RowPitch+size_t(x)*16,16);
+                pfm.write(reinterpret_cast<const char*>(color),3*sizeof(float));
+            }
+            if(!pfm) throw std::runtime_error("failed writing output PFM");
+            std::ofstream visibility(outputPrefix+".visibility.tsv");
+            if(!visibility) throw std::runtime_error("cannot create visibility TSV");
+            visibility<<"RT_DXR_HYBRID_VISIBILITY 1\n"<<width<<' '<<height<<"\n";
+            for(UINT y=0;y<height;++y) for(UINT x=0;x<width;++x) {
+                uint32_t value;
+                std::memcpy(&value,visibilityPixels+visibilityRead.footprint.Offset+size_t(y)*visibilityRead.footprint.Footprint.RowPitch+size_t(x)*4,4);
+                visibility<<x<<'\t'<<y<<'\t'<<value<<'\n';
+            }
+            if(!visibility) throw std::runtime_error("failed writing visibility TSV");
+        }
 
         uint64_t cpuHits=0,gpuHits=0,edgePixels=0,idMismatches=0,depthOverTolerance=0,positionOverTolerance=0,normalOverTolerance=0,materialMismatches=0;
         uint64_t visibilityMismatches=0,colorOverTolerance=0,cpuVisible=0,cpuBlocked=0,gpuVisible=0,gpuBlocked=0;
@@ -574,6 +623,7 @@ int main(int argc,char** argv) {
             double colorError=std::max({std::abs(gpuRgb.x-expectedColor.x),std::abs(gpuRgb.y-expectedColor.y),std::abs(gpuRgb.z-expectedColor.z)});
             maxColorError=std::max(maxColorError,colorError);
             if(colorError>5e-5) ++colorOverTolerance;
+            if(fullPrimary) continue;
             if(gpuId==edgeId) { ++edgePixels; continue; }
             if(gpuId!=cpuId) { ++idMismatches; continue; }
             if(!cpuHit) continue;
@@ -596,12 +646,15 @@ int main(int argc,char** argv) {
         }
         idsRead.buffer->Unmap(0,nullptr); depthRead.buffer->Unmap(0,nullptr);
         positionRead.buffer->Unmap(0,nullptr); normalRead.buffer->Unmap(0,nullptr); materialRead.buffer->Unmap(0,nullptr);
-        std::cout<<"adapter="<<d.adapterName<<" size="<<width<<'x'<<height<<" cpu_hits="<<cpuHits
-                 <<" gpu_hits="<<gpuHits<<" edge_fallback="<<edgePixels<<" id_mismatches="<<idMismatches
-                 <<" material_mismatches="<<materialMismatches<<" max_ray_distance_error="<<maxDepthError
-                 <<" distance_over_3e-5="<<depthOverTolerance<<" max_position_error="<<maxPositionError
-                 <<" position_over_3e-5="<<positionOverTolerance<<" max_normal_error="<<maxNormalError
-                 <<" normal_over_3e-5="<<normalOverTolerance<<" visibility(cpu/gpu)="<<cpuVisible<<'/'<<gpuVisible
+        std::cout<<"adapter="<<d.adapterName<<" size="<<width<<'x'<<height
+                 <<" primary_mode="<<(fullPrimary?"full-dxr":"raster-hybrid")<<" gpu_primary_shadow_ms="<<gpuMilliseconds;
+        if(fullPrimary) std::cout<<" cpu_reference_hits="<<cpuHits;
+        else std::cout<<" cpu_hits="<<cpuHits<<" gpu_hits="<<gpuHits<<" edge_fallback="<<edgePixels
+                      <<" id_mismatches="<<idMismatches<<" material_mismatches="<<materialMismatches
+                      <<" max_ray_distance_error="<<maxDepthError<<" distance_over_3e-5="<<depthOverTolerance
+                      <<" max_position_error="<<maxPositionError<<" position_over_3e-5="<<positionOverTolerance
+                      <<" max_normal_error="<<maxNormalError<<" normal_over_3e-5="<<normalOverTolerance;
+        std::cout<<" visibility(cpu/gpu)="<<cpuVisible<<'/'<<gpuVisible
                  <<" visible_blocked="<<cpuBlocked<<'/'<<gpuBlocked<<" visibility_mismatches="<<visibilityMismatches
                  <<" max_direct_color_error="<<maxColorError<<" color_over_5e-5="<<colorOverTolerance<<"\n";
         outputRead.buffer->Unmap(0,nullptr); visibilityRead.buffer->Unmap(0,nullptr);

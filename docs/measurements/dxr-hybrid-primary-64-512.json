@@ -1,0 +1,104 @@
+{
+  "device_timing": "D3D12 timestamp query; AS build, PSO setup, host readback, and file output excluded",
+  "order": "one warm-up per mode, then alternating raster-hybrid/full-primary process order",
+  "iterations_per_mode": 7,
+  "adapter": "NVIDIA GeForce RTX 4070 Ti",
+  "sizes": {
+    "64x64": {
+      "raster_hybrid": {
+        "samples": 7,
+        "median_ms": 0.01024,
+        "mean_ms": 0.010678857142857143,
+        "min_ms": 0.01024,
+        "max_ms": 0.011264
+      },
+      "full_primary": {
+        "samples": 7,
+        "median_ms": 0.008192,
+        "mean_ms": 0.007753142857142857,
+        "min_ms": 0.007168,
+        "max_ms": 0.008192
+      },
+      "raster_hybrid_gpu_ms_samples": [
+        0.011264,
+        0.011264,
+        0.01024,
+        0.011264,
+        0.01024,
+        0.01024,
+        0.01024
+      ],
+      "full_primary_gpu_ms_samples": [
+        0.008192,
+        0.008192,
+        0.008192,
+        0.007168,
+        0.008192,
+        0.007168,
+        0.007168
+      ],
+      "paired_full_over_hybrid_samples": [
+        0.7272727272727273,
+        0.7272727272727273,
+        0.7999999999999999,
+        0.6363636363636364,
+        0.7999999999999999,
+        0.7,
+        0.7
+      ],
+      "paired_full_over_hybrid_median": 0.7272727272727273,
+      "visibility_rows": 4096,
+      "visibility_mismatches": 0,
+      "pfm_max_abs": 2.980232238769531e-07,
+      "pfm_mean_abs": 1.0490111890248954e-08
+    },
+    "512x384": {
+      "raster_hybrid": {
+        "samples": 7,
+        "median_ms": 0.032768,
+        "mean_ms": 0.03569371428571429,
+        "min_ms": 0.031744,
+        "max_ms": 0.053248
+      },
+      "full_primary": {
+        "samples": 7,
+        "median_ms": 0.03072,
+        "mean_ms": 0.031158857142857144,
+        "min_ms": 0.03072,
+        "max_ms": 0.031744
+      },
+      "raster_hybrid_gpu_ms_samples": [
+        0.053248,
+        0.032768,
+        0.032768,
+        0.032768,
+        0.033792,
+        0.032768,
+        0.031744
+      ],
+      "full_primary_gpu_ms_samples": [
+        0.03072,
+        0.03072,
+        0.03072,
+        0.031744,
+        0.031744,
+        0.031744,
+        0.03072
+      ],
+      "paired_full_over_hybrid_samples": [
+        0.576923076923077,
+        0.9375000000000001,
+        0.9375000000000001,
+        0.9687500000000001,
+        0.9393939393939393,
+        0.9687500000000001,
+        0.967741935483871
+      ],
+      "paired_full_over_hybrid_median": 0.9393939393939393,
+      "visibility_rows": 196608,
+      "visibility_mismatches": 0,
+      "pfm_max_abs": 3.5762786865234375e-07,
+      "pfm_mean_abs": 1.1084845633983301e-08
+    }
+  }
+}
