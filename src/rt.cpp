@@ -1112,12 +1112,17 @@ Vec Scene::sampleNormal(double u,double v) const {
     u-=std::floor(u); v-=std::floor(v);
     double x=u*normalWidth-.5,y=v*normalHeight-.5;
     int x0=int(std::floor(x)),y0=int(std::floor(y)); double fx=x-x0,fy=y-y0;
-    auto texel=[&](int ix,int iy) {
-        ix=(ix%normalWidth+normalWidth)%normalWidth; iy=(iy%normalHeight+normalHeight)%normalHeight;
-        return normalPixels[size_t(iy)*size_t(normalWidth)+size_t(ix)];
-    };
-    Vec a=texel(x0,y0)*(1-fx)+texel(x0+1,y0)*fx;
-    Vec b=texel(x0,y0+1)*(1-fx)+texel(x0+1,y0+1)*fx;
+    // u and v are in [0,1), so each bilinear footprint crosses at most one
+    // repeat seam. Wrap the two indices per axis once, then reuse them for
+    // all four texels.
+    const int x0w=x0<0 ? normalWidth-1 : x0;
+    const int x1w=x0+1>=normalWidth ? 0 : x0+1;
+    const int y0w=y0<0 ? normalHeight-1 : y0;
+    const int y1w=y0+1>=normalHeight ? 0 : y0+1;
+    Vec a=normalPixels[size_t(y0w)*size_t(normalWidth)+size_t(x0w)]*(1-fx)+
+          normalPixels[size_t(y0w)*size_t(normalWidth)+size_t(x1w)]*fx;
+    Vec b=normalPixels[size_t(y1w)*size_t(normalWidth)+size_t(x0w)]*(1-fx)+
+          normalPixels[size_t(y1w)*size_t(normalWidth)+size_t(x1w)]*fx;
     return a*(1-fy)+b*fy;
 }
 Vec Scene::sampleNormalStochastic(double u,double v,double xSample,double ySample) const {
@@ -1134,12 +1139,14 @@ double Scene::sampleOpacity(double u,double v) const {
     u-=std::floor(u); v-=std::floor(v);
     double x=u*opacityWidth-.5,y=v*opacityHeight-.5;
     int x0=int(std::floor(x)),y0=int(std::floor(y)); double fx=x-x0,fy=y-y0;
-    auto texel=[&](int ix,int iy) {
-        ix=(ix%opacityWidth+opacityWidth)%opacityWidth; iy=(iy%opacityHeight+opacityHeight)%opacityHeight;
-        return double(opacityPixels[size_t(iy)*size_t(opacityWidth)+size_t(ix)]);
-    };
-    double a=texel(x0,y0)*(1-fx)+texel(x0+1,y0)*fx;
-    double b=texel(x0,y0+1)*(1-fx)+texel(x0+1,y0+1)*fx;
+    const int x0w=x0<0 ? opacityWidth-1 : x0;
+    const int x1w=x0+1>=opacityWidth ? 0 : x0+1;
+    const int y0w=y0<0 ? opacityHeight-1 : y0;
+    const int y1w=y0+1>=opacityHeight ? 0 : y0+1;
+    double a=double(opacityPixels[size_t(y0w)*size_t(opacityWidth)+size_t(x0w)])*(1-fx)+
+             double(opacityPixels[size_t(y0w)*size_t(opacityWidth)+size_t(x1w)])*fx;
+    double b=double(opacityPixels[size_t(y1w)*size_t(opacityWidth)+size_t(x0w)])*(1-fx)+
+             double(opacityPixels[size_t(y1w)*size_t(opacityWidth)+size_t(x1w)])*fx;
     return a*(1-fy)+b*fy;
 }
 bool Scene::hasEnv() const {
