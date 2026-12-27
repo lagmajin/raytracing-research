@@ -22,11 +22,11 @@ struct Counts {
     uint64_t primaryRays=0, fallbackRays=0, shadowRays=0;
 };
 
-struct ShadowVisibilityRecord { int x,y,lightPrimitive; bool visible; uint32_t blockerPrimitive; double blockerT; };
+struct ShadowVisibilityRecord { int x,y,lightPrimitive; bool visible; uint32_t blockerPrimitive; double blockerT; int sourcePrimitive; };
 
 Vec shade(const Scene& s,int primitive,Vec point,Vec normal,Counts& counts,
           std::vector<ShadowVisibilityRecord>* visibility=nullptr,int pixelX=-1,int pixelY=-1,
-          bool offsetOriginSegment=false) {
+          bool offsetOriginSegment=false,int sourcePrimitive=-1) {
     const Material& m=s.materials[s.primitives[primitive].material];
     if(m.kind==Kind::Unlit) return m.color;
     if(m.kind==Kind::Light) return s.emissionRadiance(primitive,-normal);
@@ -52,7 +52,8 @@ Vec shade(const Scene& s,int primitive,Vec point,Vec normal,Counts& counts,
         ++counts.shadowRays;
         const bool blocked=s.intersect(shadow,obstruction,stats,false,true,HitAttributes::Path);
         if(visibility) visibility->push_back({pixelX,pixelY,li,!blocked,
-            blocked?uint32_t(obstruction.primitive):std::numeric_limits<uint32_t>::max(),blocked?obstruction.t:0.0});
+            blocked?uint32_t(obstruction.primitive):std::numeric_limits<uint32_t>::max(),blocked?obstruction.t:0.0,
+            sourcePrimitive});
         if(blocked) continue;
         const Vec le=s.emissionRadiance(li,-wi);
         result=result+(m.color*le)*(c0*c1*light.area()/(pi*dist*dist));
@@ -83,7 +84,7 @@ void dumpDirect(const Scene& s,const std::string& pfmPath,const std::string& mas
         ++counts.primaryRays;
         if(s.intersect(ray,h,st,false,false,HitAttributes::Full))
             image[size_t(y)*s.width+x]=shade(s,h.primitive,h.p,h.n,counts,&visibility,x,y,
-                                               shadowSegment=="offset-origin");
+                                               shadowSegment=="offset-origin",h.primitive);
     }
     {
         std::ofstream out(pfmPath,std::ios::binary);
@@ -102,10 +103,11 @@ void dumpDirect(const Scene& s,const std::string& pfmPath,const std::string& mas
         out<<"RT_SHADOW_VISIBILITY 1\nsize "<<s.width<<" "<<s.height
            <<"\npixel_center 0.5 0.5\nrow_order top_down\n"
            <<"shadow_ray mode="<<shadowSegment<<" origin_offset=1e-7 t_min=1e-7 t_max=segment_distance-2e-7\n"
-           <<"sample_area 0.5 0.5\ncolumns x y light_primitive_id visible blocker_primitive_id blocker_t\n";
+           <<"sample_area 0.5 0.5\ncolumns x y light_primitive_id visible blocker_primitive_id blocker_t source_primitive_id\n";
         for(const auto& r:visibility)
             out<<r.x<<" "<<r.y<<" "<<r.lightPrimitive<<" "<<(r.visible?1:0)<<" "
-               <<r.blockerPrimitive<<" "<<std::setprecision(std::numeric_limits<double>::max_digits10)<<r.blockerT<<"\n";
+               <<r.blockerPrimitive<<" "<<std::setprecision(std::numeric_limits<double>::max_digits10)<<r.blockerT
+               <<" "<<r.sourcePrimitive<<"\n";
         if(!out) throw std::runtime_error("failed writing visibility TSV: "+maskPath);
     }
     std::cout<<"direct_reference="<<pfmPath<<" shadow_visibility="<<maskPath

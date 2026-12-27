@@ -16,9 +16,9 @@ def run(exe: pathlib.Path, scene: pathlib.Path, work: pathlib.Path, tag: str, mo
     rows = {}
     for line in tsv.read_text(encoding="ascii").splitlines():
         fields = line.split()
-        if len(fields) == 6 and fields[0].isdigit():
-            x, y, light, visible, blocker, distance = fields
-            rows[(int(x), int(y))] = (int(light), int(visible), int(blocker), float(distance))
+        if len(fields) == 7 and fields[0].isdigit():
+            x, y, light, visible, blocker, distance, source = fields
+            rows[(int(x), int(y))] = (int(light), int(visible), int(blocker), float(distance), int(source))
     return rows
 
 
