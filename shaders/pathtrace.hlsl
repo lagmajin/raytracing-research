@@ -1085,16 +1085,23 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(roomStyle==16 || roomStyle==17) m.texturePad.y=roomStyle;
         float3 localPoint=p;
         uint entryFace=h.quadIndex;
-        if((m.texturePad.y==14 || m.texturePad.y==15) && h.quadIndex!=0xffffffffu) {
+        // Surface fallback to isotropic shading does not disable transport.
+        bool shell=roomStyle==15 || roomStyle==18;
+        if((roomStyle==14 || shell) && h.quadIndex!=0xffffffffu) {
             float draw=random(rng);
             if(draw<.32) {
                 Quad face=quads[h.quadIndex];
                 float3 ng=normalize(cross(face.u,face.v)), t=normalize(face.u);
                 float phi=2*PI*random(rng);
                 float sigma=sigmaUm==0 ? .002 : float(sigmaUm)/1000000.;
+                bool yarnAxes=m.texturePad.y!=6;
+                if(!yarnAxes && crossSigma!=0) {
+                    float a=float(sigmaUm==0 ? 2000u : sigmaUm), b=float(crossSigma);
+                    sigma=sqrt(.5*(a*a+b*b))/1000000.;
+                }
                 float radius=sigma*sqrt(-2*log(max(1e-7,1-draw/.32)));
                 float aspect=1;
-                if(crossSigma!=0) {
+                if(yarnAxes && crossSigma!=0) {
                     float3 du=face.u*face.uvV.y-face.v*face.uvU.y;
                     if(dot(du,du)>1e-20) {
                         t=normalize(du);
@@ -1102,7 +1109,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     }
                 }
                 float3 across=cross(ng,t);
-                if(useUvAxes) {
+                if(yarnAxes && useUvAxes) {
                     float3 dv=face.v*face.uvU.x-face.u*face.uvV.x;
                     if(dot(dv,dv)>1e-20) across=normalize(dv);
                 }
@@ -1123,7 +1130,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         weft=clothRotate(weft,ng,t,finalN,finalT);
                     }
                 }
-                else if(m.texturePad.y==15 && face.pad1!=0) {
+                else if(shell && face.pad1!=0) {
                     float3 start=entry+ng*.002;
                     ++counts.w;
                     Hit nearby=intersect(start,-ng,1e-6,.004,false);
@@ -1145,7 +1152,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         }
                     }
                 }
-            } else if(m.texturePad.y==15 && draw<.56 && !singleSidedCloth) {
+            } else if(shell && draw<.56 && !singleSidedCloth) {
                 Quad face=quads[h.quadIndex];
                 float3 ng=normalize(cross(face.u,face.v));
                 float limitT=min(.03,-log(max(1e-7,(draw-.32)/.24))/200);

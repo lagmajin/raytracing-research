@@ -102,6 +102,32 @@ def check(renderer, folder, preview=None):
                                reference[:,33:36].mean((0,1)), atol=.0001)
     assert ratios[0]>1.8 and ratios[1]<.6 and ratios[2]<.005
     np.testing.assert_array_equal(local_dye, render("felt-walk", scene=dyed+"cloth-albedo sheet local\n"))
+    # A collapsed chart still has geometry and two distinct dye samples.
+    # RMS(1400,3400) = 2600 um preserves E[distance^2] without a yarn axis.
+    def collapsed(uv):
+        (folder/"split.obj").write_text(
+            "v 0 -.1 0\nv 0 .1 0\nv -.1 0 0\nv .1 0 0\n"+uv+
+            "f 1/1 2/2 3/3\nf 2/4 1/5 4/6\n")
+    collapsed("vt .25 .5\n"*3+"vt .75 .5\n"*3)
+    isotropic = render("felt-walk", scene=dyed+"cloth-sigma-um sheet 2600\n")
+    no_axis = dyed+"cloth-sigma-um sheet 1400 3400\ncloth-axes sheet uv\n"
+    fallback = render("felt-walk", scene=no_axis)
+    np.testing.assert_array_equal(isotropic, fallback)
+    assert fallback[:,33:36].mean() > .001
+    paired = render("felt-walk", scene=no_axis+"cloth-albedo sheet paired\n")
+    print("collapsed UV", fallback[:,33:36].mean(), paired[:,33:36].mean(), flush=True)
+    assert paired[:,33:36,2].mean() < .01*fallback[:,33:36,2].mean()
+    # Collinear UVs have nonzero derivatives but no invertible chart.
+    collapsed("vt 0 0\nvt .5 .5\nvt 1 1\n"*2)
+    collinear = render("felt-walk", scene=split+"cloth-sigma-um sheet 2600\n")
+    np.testing.assert_array_equal(collinear, render("felt-walk", scene=split+
+                                  "cloth-sigma-um sheet 3400 1400\ncloth-axes sheet uv\n"))
+    assert collinear[:,33:36].mean() > .001
+    assert render("felt-shell", scene=split)[:,33:36].mean() > .001
+    # Diffusion stays on a single face, even when its UVs are constant.
+    (folder/"split.obj").write_text(
+        "v -.1 -.1 0\nv .1 -.1 0\nv 0 .1 0\nvt .5 .5\nf 1/1 2/1 3/1\n")
+    assert render("felt-diffusion", scene=split)[:,33:36].mean() > .001
     # Rotate the UV chart but leave the blocker and the triangle positions fixed.
     axis_rows = []
     def oriented(rotate, widths, shear=0, axes="orthogonal"):

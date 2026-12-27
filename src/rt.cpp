@@ -2520,16 +2520,23 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         if(roomStyle==16 || roomStyle==17) m.detail=roomStyle;
         Vec localPoint=h.p;
         int entryFace=h.primitive;
-        if((m.detail==14 || m.detail==15) && prim.shape!=Shape::Sphere) {
+        // A collapsed UV chart loses its yarn axes, not its geometric connectivity.
+        const bool shell=roomStyle==15 || roomStyle==18;
+        if((roomStyle==14 || shell) && prim.shape!=Shape::Sphere) {
             // Backward transport: camera sees the exit, illumination enters
             // at a sampled point. Shell mode also admits adjacent triangles.
             double draw=rng.uniform();
             if(draw<.32) {
                 Vec ng=unit(cross(prim.u,prim.v)), t=unit(prim.u);
                 double phi=2*pi*rng.uniform();
-                double radius=(m.clothSigmaUm/1000000.)*std::sqrt(-2*std::log(1-draw/.32));
+                double sigma=m.clothSigmaUm;
+                if(m.detail==6 && m.clothSigmaUm!=m.clothCrossSigmaUm) {
+                    double other=m.clothCrossSigmaUm;
+                    sigma=std::sqrt(.5*(sigma*sigma+other*other));
+                }
+                double radius=(sigma/1000000.)*std::sqrt(-2*std::log(1-draw/.32));
                 double aspect=1;
-                if(m.clothUvAxes || m.clothSigmaUm!=m.clothCrossSigmaUm) {
+                if(m.detail!=6 && (m.clothUvAxes || m.clothSigmaUm!=m.clothCrossSigmaUm)) {
                     // Use the geometric tangent plane, not the perturbed shading normal.
                     Vec du=prim.u*prim.uvV[1]-prim.v*prim.uvU[1];
                     if(dot(du,du)>1e-20) {
@@ -2538,7 +2545,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     }
                 }
                 Vec across=cross(ng,t);
-                if(m.clothUvAxes) {
+                if(m.detail!=6 && m.clothUvAxes) {
                     Vec dv=prim.v*prim.uvU[0]-prim.u*prim.uvV[0];
                     if(dot(dv,dv)>1e-20) across=unit(dv);
                 }
@@ -2559,7 +2566,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                         weft=frame.from(initial,weft);
                     }
                 }
-                else if(m.detail==15 && prim.shape==Shape::Triangle) {
+                else if(shell && prim.shape==Shape::Triangle) {
                     Hit next;
                     ++stats.bounce;
                     if(s.intersect({point+ng*.002,ng*(-1),1e-6,.004},next,stats,opt.brute,false,opt.hitAttributes)) {
@@ -2575,7 +2582,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                         }
                     }
                 }
-            } else if(m.detail==15 && draw<.56 &&
+            } else if(shell && draw<.56 &&
                       (size_t(prim.material)>=s.clothNormalMask.size() || !s.clothNormalMask[prim.material])) {
                 // Invert the Beer survival test before tracing. A boundary
                 // farther than this free path cannot supply a transmission.

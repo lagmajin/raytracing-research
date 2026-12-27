@@ -1438,3 +1438,32 @@ RMSE 0.001617. Mean dispatch increased from 2436.81 to 2488.28 ms
 (+2.11%, three slower pairs). Mean bounces and shadows fell by 3676.5
 and 3044 due to changed path weights, not a traversal optimization.
 No new Mitsuba comparison. GraphicsLab and provable-skips unchanged.
+
+### Preserve cloth transport on collapsed UV charts
+
+Before this fix the isotropic surface fallback overwrote the detail code
+used to enable diffusion, shell and mesh walks. Use the requested mode for
+transport while retaining isotropic surface shading on invalid charts.
+For independent yarn displacements of widths a,b along unit vectors,
+E[distance²] = a²+b² even for oblique axes. Use sqrt((a²+b²)/2) on each
+geometric tangent axis when no yarn frame exists. This preserves the
+unclipped second moment, not directional structure or boundary acceptance.
+It also changes RNG consumption on affected paths. No new scene setting.
+
+Release CPU and DXR test_felt.py, 64×16, 512 spp, seed 42. Constant UVs
+on two adjoining triangles previously produced zero in the shadow test.
+With local dye, columns 33–35 now average 0.027611 CPU and 0.027300 DXR.
+Paired dye gives 0.012276 and 0.012142. On each backend the 1400/3400 µm
+fallback matched a 2600 µm isotropic render exactly. Collinear UVs with
+reversed widths also matched. Single-face diffusion, shell, walk and
+obj_loader checks passed.
+
+Bedroom DXR Release RTX 4070 Ti, 1920×1080 12×32 spp, seed 42, same
+follow + paired settings as above, 65° folds, UV axes 4/12 mm. Of 89,584
+bedsheet triangles, 1,112 in loft-Mesh041.obj had absolute UV determinant
+at most 1e-12 using the OBJ text in double precision. This is not a count
+of FP32 shader invocations. Compared to 3b7725a, linear RMSE 0.004372,
+231,566 displayed pixels changed, channel MAE 0.0472 and peak 15/255.
+The restored work added 59,820 batch bounces and 8,947 shadows. Runs
+overlapped other tests, so no timing claim. No new Mitsuba comparison.
+GraphicsLab and provable-skips unchanged.
