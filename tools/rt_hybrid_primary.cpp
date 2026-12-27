@@ -61,6 +61,54 @@ Vec shade(const Scene& s,int primitive,Vec point,Vec normal,Counts& counts,
     return result;
 }
 
+Vec shadeAttributeDirect(const Scene& s,int primitive,Vec point,Vec shadingNormal,Vec viewDirection,
+                         Counts& counts,std::vector<ShadowVisibilityRecord>* visibility=nullptr,
+                         int pixelX=-1,int pixelY=-1,bool offsetOriginSegment=false) {
+    const Primitive& receiver=s.primitives[primitive];
+    Material material=s.materials[receiver.material];
+    const Vec geometricNormal=receiver.shape==Shape::Sphere ? unit(point-receiver.p) : unit(cross(receiver.u,receiver.v));
+    if(dot(shadingNormal,geometricNormal)<0) shadingNormal=-shadingNormal;
+    if((material.kind==Kind::Diffuse || material.kind==Kind::Unlit) &&
+       (material.albedoMap>=0 || !s.albedoPixels.empty())) {
+        const auto uv=receiver.texcoordAt(point,geometricNormal);
+        const double u=uv[0]*material.uvScale[0]+material.uvOffset[0];
+        const double v=uv[1]*material.uvScale[1]+material.uvOffset[1];
+        material.color=material.color*s.sampleAlbedo(material.albedoMap,u,v,0);
+    }
+    if(material.kind==Kind::Unlit) return material.color;
+    if(material.kind==Kind::Light) return s.emissionRadiance(primitive,-viewDirection);
+    Vec result{};
+    for(int li:s.lights) {
+        const Primitive& light=s.primitives[li];
+        const Vec ln=unit(cross(light.u,light.v));
+        const Vec lp=light.sampleArea(.5,.5);
+        const Vec delta=lp-point;
+        const double dist=length(delta);
+        if(!(dist>1e-8)) continue;
+        const Vec wi=delta/dist;
+        const double c0=std::max(0.0,dot(shadingNormal,wi));
+        const double c1=std::max(0.0,dot(ln,-wi));
+        if(c0==0 || c1==0) continue;
+        const double sign=dot(geometricNormal,wi)>=0 ? 1.0 : -1.0;
+        const Vec origin=point+geometricNormal*(sign*1e-7);
+        const Vec shadowDelta=offsetOriginSegment?lp-origin:delta;
+        const double shadowDistance=offsetOriginSegment?length(shadowDelta):dist;
+        if(!(shadowDistance>2e-7)) continue;
+        const Vec shadowDirection=offsetOriginSegment?shadowDelta/shadowDistance:wi;
+        Ray shadow{origin,shadowDirection,1e-7,shadowDistance-2e-7};
+        Hit obstruction; Stats stats;
+        ++counts.shadowRays;
+        const bool blocked=s.intersect(shadow,obstruction,stats,false,true,HitAttributes::Path);
+        if(visibility) visibility->push_back({pixelX,pixelY,li,!blocked,
+            blocked?uint32_t(obstruction.primitive):std::numeric_limits<uint32_t>::max(),blocked?obstruction.t:0.0,
+            primitive});
+        if(blocked) continue;
+        const Vec le=s.emissionRadiance(li,-wi);
+        result=result+(material.color*le)*(c0*c1*light.area()/(pi*dist*dist));
+    }
+    return result;
+}
+
 std::vector<Vec> renderFull(const Scene& s,Counts& counts) {
     std::vector<Vec> image(size_t(s.width)*size_t(s.height));
     for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
@@ -111,6 +159,56 @@ void dumpDirect(const Scene& s,const std::string& pfmPath,const std::string& mas
         if(!out) throw std::runtime_error("failed writing visibility TSV: "+maskPath);
     }
     std::cout<<"direct_reference="<<pfmPath<<" shadow_visibility="<<maskPath
+             <<" primary_rays="<<counts.primaryRays<<" shadow_rays="<<counts.shadowRays
+             <<" visibility_records="<<visibility.size()<<" shadow_segment="<<shadowSegment<<"\n";
+}
+
+void dumpDirectAttributes(const Scene& s,const std::string& pfmPath,const std::string& maskPath,
+                          const std::string& shadowSegment) {
+    if(s.aperture!=0 || s.medium.enabled || s.hasEnv() || !s.opacityPixels.empty() || !s.normalPixels.empty())
+        throw std::runtime_error("attribute direct reference requires a pinhole scene without media, environment, opacity, or normal maps");
+    for(const Material& m:s.materials)
+        if(m.kind!=Kind::Diffuse && m.kind!=Kind::Light && m.kind!=Kind::Unlit)
+            throw std::runtime_error("attribute direct reference supports diffuse, light, and unlit materials only");
+    Counts counts;
+    std::vector<ShadowVisibilityRecord> visibility;
+    std::vector<Vec> image(size_t(s.width)*size_t(s.height));
+    for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
+        const Ray ray=cameraRay(s,x+.5,y+.5);
+        Hit h; Stats st;
+        ++counts.primaryRays;
+        if(s.intersect(ray,h,st,false,false,HitAttributes::Full))
+            image[size_t(y)*s.width+x]=shadeAttributeDirect(s,h.primitive,h.p,h.n,ray.d,counts,
+                &visibility,x,y,shadowSegment=="offset-origin");
+    }
+    {
+        std::ofstream out(pfmPath,std::ios::binary);
+        if(!out) throw std::runtime_error("cannot write PFM: "+pfmPath);
+        out<<"PF\n"<<s.width<<" "<<s.height<<"\n-1.0\n";
+        for(int y=s.height-1;y>=0;y--) for(int x=0;x<s.width;x++) {
+            const Vec& c=image[size_t(y)*s.width+x];
+            const float rgb[3]={float(c.x),float(c.y),float(c.z)};
+            out.write(reinterpret_cast<const char*>(rgb),sizeof(rgb));
+        }
+        if(!out) throw std::runtime_error("failed writing PFM: "+pfmPath);
+    }
+    {
+        std::ofstream out(maskPath);
+        if(!out) throw std::runtime_error("cannot write visibility TSV: "+maskPath);
+        out<<"RT_SHADOW_VISIBILITY 1\nsize "<<s.width<<" "<<s.height
+           <<"\npixel_center 0.5 0.5\nrow_order top_down\n"
+           <<"direct_model one_center_area_sample_per_emitter_lambertian_no_mis_no_indirect\n"
+           <<"shadow_ray mode="<<shadowSegment<<" origin_offset=geometric_signed_1e-7 t_min=1e-7 t_max=segment_distance-2e-7\n"
+           <<"sample_area 0.5 0.5\nlight_samples_per_emitter 1\n"
+           <<"albedo_space linear_pfm repeat_bilinear_lod0 uv=material-transformed\n"
+           <<"columns x y light_primitive_id visible blocker_primitive_id blocker_t source_primitive_id\n";
+        for(const auto& r:visibility)
+            out<<r.x<<" "<<r.y<<" "<<r.lightPrimitive<<" "<<(r.visible?1:0)<<" "
+               <<r.blockerPrimitive<<" "<<std::setprecision(std::numeric_limits<double>::max_digits10)<<r.blockerT
+               <<" "<<r.sourcePrimitive<<"\n";
+        if(!out) throw std::runtime_error("failed writing visibility TSV: "+maskPath);
+    }
+    std::cout<<"attribute_direct_reference="<<pfmPath<<" shadow_visibility="<<maskPath
              <<" primary_rays="<<counts.primaryRays<<" shadow_rays="<<counts.shadowRays
              <<" visibility_records="<<visibility.size()<<" shadow_segment="<<shadowSegment<<"\n";
 }
@@ -545,8 +643,20 @@ int main(int argc,char** argv) {
             Scene s; s.load(argv[1]); s.build();
             dumpDirect(s,argv[3],argv[4],shadowSegment);
         }
+        else if((argc==5 || argc==7) && std::string(argv[2])=="--dump-direct-attributes") {
+            std::string shadowSegment="original";
+            if(argc==7) {
+                if(std::string(argv[5])!="--shadow-segment")
+                    throw std::runtime_error("--dump-direct-attributes optional argument must be --shadow-segment original|offset-origin");
+                shadowSegment=argv[6];
+            }
+            if(shadowSegment!="original" && shadowSegment!="offset-origin")
+                throw std::runtime_error("shadow segment must be original or offset-origin");
+            Scene s; s.load(argv[1]); s.build();
+            dumpDirectAttributes(s,argv[3],argv[4],shadowSegment);
+        }
         else if(argc==2) run(argv[1]);
-        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv | --dump-gbuffer-reference output.tsv | --verify-gpu gpu.tsv | --verify-cpu-region x y width height | --dump-direct linear.pfm visibility.tsv [--shadow-segment original|offset-origin]]");
+        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv | --dump-gbuffer-reference output.tsv | --verify-gpu gpu.tsv | --verify-cpu-region x y width height | --dump-direct linear.pfm visibility.tsv [--shadow-segment original|offset-origin] | --dump-direct-attributes linear.pfm visibility.tsv [--shadow-segment original|offset-origin]]");
     } catch(const std::exception& e) {
         std::cerr<<"rt_hybrid_primary: "<<e.what()<<"\n";
         return 1;
