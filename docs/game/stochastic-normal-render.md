@@ -37,3 +37,23 @@ python experiments/game/benchmark_stochastic_normal.py --backend dxr --out out/g
 `--stochastic-albedo --stochastic-normal` の併用をCPUとDXRで許可した。両方のテクスチャが同じ面で参照される場合、色側のmip選択用に一様乱数を1個、色・法線両方のtexel位置に共通の一様乱数を2個使う。個々のテクスチャではx/yの周辺乱数が独立一様なので、それぞれのbilinear footprintからのtexel選択確率を保つ。別々に引く5個から3個に減るが、2つのtexel選択間には相関を作る。両方を使う非線形BRDFでは、その相関が画像分散を増減し得るため、乱数呼出し数だけから画質改善を結論しない。
 
 色mapの該当条件と有効なnormal map面で共有する。どちらか一方しか使わない面は従来の独立経路を使う。mipレベルは色mapのみで抽選し、normal mapはbase level固定という既存挙動を維持する。実素材での品質・時間測定は未実施であり、既定設定にはしない。
+
+### 共有選択の限定ベンチマーク
+
+`experiments/game/benchmark_stochastic_texture_pair.py` で、色4点と法線4点を同じ2×2 footprintに置き、対応する4組の固定材質をそれぞれ描いた平均を目標にした。32×32、64 spp、depth 2、5 seed。参照は各組512 sppを2組独立に作って平均した。Intel Core i7-13700KF、単一CPU worker、NVIDIA RTX 4070 Ti（DXR resident 5回）で実施。CPU/DXRの有限参照組間MSEはそれぞれ `6.03e-8` / `5.58e-8`。
+
+| backend | 方式 | MSE中央値 | 描画時間中央値 | shared / filtered時間比、paired bootstrap 95% |
+|---|---|---:|---:|---:|
+| CPU | filtered | `5.575e-5` | 45.26 ms | — |
+| CPU | shared stochastic | `2.425e-6` | 39.69 ms | 0.906 `[0.835, 0.987]` |
+| DXR | filtered | `5.574e-5` | 0.300 ms | — |
+| DXR | shared stochastic | `2.379e-6` | 0.967 ms | 3.229 `[3.210, 3.244]` |
+
+5 seedのpaired MSE比平均はCPU `0.0440`、DXR `0.0432`（双方約95.7%減）。CPU時間比のbootstrap区間は1未満だったが、5 seed・32×32の小規模であり実素材への一般化はしない。DXRはMSEが下がった一方、GPU dispatchが約3.23倍になった。GPUの時間比区間も1を大きく上回り、この実験では乱数呼出しを40%減らすだけでは高価な確率テクスチャ経路のコストを相殺できなかった。ハードウェアの `SampleLevel` とtexel `Load` を含む処理全体の差であり、原因ごとの命令コスト分解はしていない。既定化せず、GPUでは速度目的に使わない。
+
+再現例:
+
+```powershell
+python experiments/game/benchmark_stochastic_texture_pair.py --backend cpu --out out/game/stochastic-texture-pair-cpu --width 32 --spp 64 --reference-spp 512 --seeds 1709 1877 2027 2357 2593
+python experiments/game/benchmark_stochastic_texture_pair.py --backend dxr --out out/game/stochastic-texture-pair-dxr --width 32 --spp 64 --reference-spp 512 --resident 5 --seeds 1709 1877 2027 2357 2593
+```
