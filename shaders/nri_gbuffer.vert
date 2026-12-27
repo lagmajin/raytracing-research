@@ -5,6 +5,7 @@ layout(location = 1) in vec3 inNormal;
 layout(location = 2) in uint inMaterialId;
 layout(location = 3) in uint inPrimitiveId;
 layout(location = 4) in vec3 inBarycentric;
+layout(location = 5) in vec3 inPlanePoint;
 
 layout(push_constant) uniform Camera {
     vec4 eyeScale;
@@ -12,6 +13,7 @@ layout(push_constant) uniform Camera {
     vec4 right;
     vec4 up;
     vec4 clip;
+    vec4 viewportMode;
 } camera;
 
 layout(location = 0) out vec3 worldPosition;
@@ -19,6 +21,7 @@ layout(location = 1) flat out vec3 worldNormal;
 layout(location = 2) flat out uint materialId;
 layout(location = 3) flat out uint primitiveId;
 layout(location = 4) out vec3 barycentric;
+layout(location = 5) flat out vec3 planePoint;
 
 void main() {
     vec3 relative = inPosition - camera.eyeScale.xyz;
@@ -37,4 +40,5 @@ void main() {
     materialId = inMaterialId;
     primitiveId = inPrimitiveId;
     barycentric = inBarycentric;
+    planePoint = inPlanePoint;
 }

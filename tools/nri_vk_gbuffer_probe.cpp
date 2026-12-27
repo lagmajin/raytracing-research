@@ -10,8 +10,10 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -22,6 +24,7 @@ using namespace rt;
 constexpr uint32_t kMissId = 0xffffffffu;
 constexpr float kNearPlane = 0.01f;
 constexpr float kFarPlane = 1000.0f;
+constexpr float kRayPlaneMinCosine = 0.1f;
 
 struct Vertex {
     float position[3];
@@ -29,6 +32,7 @@ struct Vertex {
     uint32_t material;
     uint32_t primitive;
     float barycentric[3];
+    float planePoint[3];
 };
 
 struct CameraPush {
@@ -37,6 +41,7 @@ struct CameraPush {
     float right[4];
     float up[4];
     float clip[4];
+    float viewportMode[4];
 };
 
 void vkCheck(VkResult result, const char* phase) {
@@ -235,6 +240,9 @@ std::vector<Vertex> buildVertices(const Scene& scene) {
                 vertex.material = uint32_t(primitive.material);
                 vertex.primitive = uint32_t(primitiveId);
                 std::copy(bary[i], bary[i] + 3, vertex.barycentric);
+                vertex.planePoint[0] = float(primitive.p.x);
+                vertex.planePoint[1] = float(primitive.p.y);
+                vertex.planePoint[2] = float(primitive.p.z);
                 vertices.push_back(vertex);
             }
         };
@@ -246,7 +254,7 @@ std::vector<Vertex> buildVertices(const Scene& scene) {
     return vertices;
 }
 
-CameraPush makeCameraPush(const Scene& scene) {
+CameraPush makeCameraPush(const Scene& scene, bool rayPlanePosition) {
     const CameraFrame camera = makeCameraFrame(scene);
     CameraPush push{};
     push.eyeScale[0] = float(camera.eye.x); push.eyeScale[1] = float(camera.eye.y);
@@ -256,12 +264,16 @@ CameraPush makeCameraPush(const Scene& scene) {
     push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
     push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
     push.clip[0] = kNearPlane; push.clip[1] = kFarPlane;
+    push.viewportMode[0] = float(camera.width);
+    push.viewportMode[1] = float(camera.height);
+    push.viewportMode[2] = rayPlanePosition ? 1.0f : 0.0f;
+    push.viewportMode[3] = kRayPlaneMinCosine;
     return push;
 }
 
 void render(const Scene& scene, const char* vertexPath, const char* fragmentPath,
             VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t queueFamily,
-            const char* dumpPath) {
+            const char* dumpPath, bool rayPlanePosition) {
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
     const size_t pixels = size_t(width) * height;
     const VkFormat colorFormats[] = {
@@ -376,6 +388,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         {2, 0, VK_FORMAT_R32_UINT, offsetof(Vertex, material)},
         {3, 0, VK_FORMAT_R32_UINT, offsetof(Vertex, primitive)},
         {4, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, barycentric)},
+        {5, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, planePoint)},
     };
     VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = 1;
@@ -459,7 +472,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     vkCmdSetScissor(command, 0, 1, &scissor);
     const VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(command, 0, 1, &gpu.vertices.buffer, &vertexOffset);
-    const CameraPush camera = makeCameraPush(scene);
+    const CameraPush camera = makeCameraPush(scene, rayPlanePosition);
     vkCmdPushConstants(command, gpu.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(camera), &camera);
     vkCmdDraw(command, uint32_t(vertices.size()), 1, 0, 0);
@@ -488,17 +501,23 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     if (dumpPath) {
         std::ofstream dump(dumpPath);
         if (!dump) throw std::runtime_error(std::string("cannot create G-buffer TSV: ") + dumpPath);
-        dump << "RT_GBUFFER_REFERENCE 1\nsize " << width << " " << height
-             << "\npixel_center 0.5 0.5\nrow_order top_down\ncolumns x y primitive_id edge position_x position_y position_z ray_distance\n";
+        dump << std::setprecision(std::numeric_limits<float>::max_digits10);
+        dump << "RT_GBUFFER_REFERENCE 2\nsize " << width << " " << height
+             << "\npixel_center 0.5 0.5\nrow_order top_down\nposition_mode "
+             << (rayPlanePosition ? "ray_plane" : "interpolated")
+             << "\ncolumns x y primitive_id edge plane_fallback position_x position_y position_z ray_distance\n";
         for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) {
             const size_t pixel = size_t(y) * width + x;
             const bool edge = positions[pixel * 4 + 3] == 2;
+            const bool planeFallback = positions[pixel * 4 + 3] == 3;
             dump << x << " " << y << " " << primitiveIds[pixel] << " " << (edge ? 1 : 0) << " "
+                 << (planeFallback ? 1 : 0) << " "
                  << positions[pixel * 4] << " " << positions[pixel * 4 + 1] << " "
                  << positions[pixel * 4 + 2] << " " << distances[pixel] << "\n";
         }
     }
-    uint64_t cpuHits = 0, gpuHits = 0, edgeFallback = 0, idMismatches = 0;
+    uint64_t cpuHits = 0, gpuHits = 0, edgeFallback = 0, planeFallback = 0, idMismatches = 0;
+    uint64_t strictPositionMismatches = 0, strictDistanceMismatches = 0;
     uint64_t strictValueMismatches = 0, valueMismatches = 0;
     double maxPositionError = 0, maxNormalError = 0, maxDepthError = 0;
     double maxPlaneReconstructionError = 0;
@@ -531,6 +550,10 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         const bool gpuHit = positions[pixel * 4 + 3] != 0;
         if (positions[pixel * 4 + 3] == 2) {
             ++edgeFallback;
+            continue;
+        }
+        if (positions[pixel * 4 + 3] == 3) {
+            ++planeFallback;
             continue;
         }
         gpuHits += gpuHit;
@@ -567,6 +590,8 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         maxPositionError = std::max(maxPositionError, posError);
         maxNormalError = std::max(maxNormalError, normalError);
         maxDepthError = std::max(maxDepthError, depthError);
+        if (posError > 3e-5) ++strictPositionMismatches;
+        if (depthError > 3e-5) ++strictDistanceMismatches;
         if (posError > 3e-5 || normalError > 2e-6 || depthError > 3e-5) ++strictValueMismatches;
         // Vertex positions are uploaded as float and rasterized barycentrics
         // are finite precision; the CPU reference intersects in double.
@@ -576,6 +601,11 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
               << " pixel_sample=center row_order=top_down clear_ids=0xffffffff edge_ids=0xffffffff"
               << " cpu_hits=" << cpuHits << " gpu_hits=" << gpuHits
               << " edge_fallback=" << edgeFallback << " id_mismatches=" << idMismatches
+              << " plane_fallback=" << planeFallback
+              << " position_mode=" << (rayPlanePosition ? "ray_plane" : "interpolated")
+              << " min_ray_plane_cosine=" << kRayPlaneMinCosine
+              << " strict_position_3e-5=" << strictPositionMismatches
+              << " strict_distance_3e-5=" << strictDistanceMismatches
               << " strict_3e-5_value_mismatches=" << strictValueMismatches
               << " value_mismatches=" << valueMismatches << " max_position_error=" << maxPositionError
               << " max_normal_error=" << maxNormalError << " max_ray_distance_error=" << maxDepthError << "\n";
@@ -609,13 +639,29 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 4 && argc != 6) {
-        std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv [--dump-tsv file.tsv]\n";
+    if (argc < 4) {
+        std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
+                     "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv]\n";
         return 2;
     }
-    if (argc == 6 && std::string(argv[4]) != "--dump-tsv") {
-        std::cerr << "expected --dump-tsv before output path\n";
-        return 2;
+    bool rayPlanePosition = false;
+    const char* dumpPath = nullptr;
+    for (int i = 4; i < argc;) {
+        const std::string option = argv[i++];
+        if (option == "--dump-tsv" && i < argc && !dumpPath) {
+            dumpPath = argv[i++];
+        } else if (option == "--position-mode" && i < argc) {
+            const std::string mode = argv[i++];
+            if (mode == "interpolate") rayPlanePosition = false;
+            else if (mode == "ray-plane") rayPlanePosition = true;
+            else {
+                std::cerr << "position mode must be interpolate or ray-plane\n";
+                return 2;
+            }
+        } else {
+            std::cerr << "invalid or incomplete option: " << option << "\n";
+            return 2;
+        }
     }
     nri::Device* nriDevice = nullptr;
     VkInstance instance = VK_NULL_HANDLE;
@@ -689,7 +735,7 @@ int main(int argc, char** argv) {
         VkQueue queue = VK_NULL_HANDLE;
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         render(scene, argv[2], argv[3], physical, device, queue, queueFamily,
-               argc == 6 ? argv[5] : nullptr);
+               dumpPath, rayPlanePosition);
         nri::nriDestroyDevice(nriDevice);
         vkDestroyDevice(device, nullptr);
         vkDestroyInstance(instance, nullptr);
