@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -17,6 +20,8 @@ struct GBufferPixel {
     int primitive=-1;
     Vec point{},normal{};
     bool ambiguous=false;
+    bool edgeAmbiguous=false;
+    bool sharedEdgeAmbiguous=false;
 };
 
 struct Counts {
@@ -33,6 +38,20 @@ bool supported(const Scene& s) {
         if(s.materials[p.material].albedoMap>=0) return false;
     }
     return true;
+}
+
+using EdgeKey=std::array<uint64_t,6>;
+uint64_t doubleBits(double value) {
+    if(value==0) value=0; // Treat signed zero as the same geometric coordinate.
+    uint64_t bits;
+    std::memcpy(&bits,&value,sizeof(bits));
+    return bits;
+}
+EdgeKey edgeKey(Vec a,Vec b) {
+    std::array<uint64_t,3> x{doubleBits(a.x),doubleBits(a.y),doubleBits(a.z)};
+    std::array<uint64_t,3> y{doubleBits(b.x),doubleBits(b.y),doubleBits(b.z)};
+    if(y<x) std::swap(x,y);
+    return {x[0],x[1],x[2],y[0],y[1],y[2]};
 }
 
 bool preflightProjection(const Scene& s,const CameraFrame& frame) {
@@ -53,10 +72,23 @@ bool preflightProjection(const Scene& s,const CameraFrame& frame) {
     return true;
 }
 
-bool rasterize(const Scene& s,std::vector<GBufferPixel>& g,uint64_t& sphereFallbackPixels,bool preflight) {
+bool rasterize(const Scene& s,std::vector<GBufferPixel>& g,uint64_t& sphereFallbackPixels,
+               uint64_t& edgeAmbiguousPixels,uint64_t& sharedEdgeAmbiguousPixels,bool preflight) {
     const CameraFrame frame=makeCameraFrame(s);
     if(preflight && !preflightProjection(s,frame)) return false;
     g.assign(size_t(s.width)*size_t(s.height),{});
+    std::map<EdgeKey,unsigned> edgeUse;
+    for(const Primitive& p:s.primitives) {
+        if(p.shape==Shape::Sphere) continue;
+        const int count=p.shape==Shape::Quad?2:1;
+        for(int tri=0;tri<count;tri++) {
+            Vec v[3];
+            if(p.shape==Shape::Quad && tri==1) {
+                v[0]=p.p+p.u; v[1]=p.p+p.u+p.v; v[2]=p.p+p.v;
+            } else { v[0]=p.p; v[1]=p.p+p.u; v[2]=p.p+p.v; }
+            for(int e=0;e<3;e++) ++edgeUse[edgeKey(v[e],v[(e+1)%3])];
+        }
+    }
     for(size_t pi=0;pi<s.primitives.size();++pi) {
         const Primitive& p=s.primitives[pi];
         if(p.hasNormals) return false;
@@ -100,6 +132,9 @@ bool rasterize(const Scene& s,std::vector<GBufferPixel>& g,uint64_t& sphereFallb
         } else {
             v[0]=p.p; v[1]=p.p+p.u; v[2]=p.p+p.v;
         }
+        const bool sharedEdge[3]={edgeUse[edgeKey(v[1],v[2])]>1,
+                                  edgeUse[edgeKey(v[0],v[2])]>1,
+                                  edgeUse[edgeKey(v[0],v[1])]>1};
         double sx[3],sy[3],z[3];
         bool clipped=false;
         for(int i=0;i<3;i++) {
@@ -126,7 +161,15 @@ bool rasterize(const Scene& s,std::vector<GBufferPixel>& g,uint64_t& sphereFallb
             const double edgeEps=2e-12;
             if(b[0]<-edgeEps || b[1]<-edgeEps || b[2]<-edgeEps) continue;
             GBufferPixel& dst=g[size_t(y)*s.width+x];
-            if(std::min({b[0],b[1],b[2]})<=edgeEps) { dst.ambiguous=true; continue; }
+            if(std::min({b[0],b[1],b[2]})<=edgeEps) {
+                if(!dst.edgeAmbiguous) ++edgeAmbiguousPixels;
+                if(((b[0]<=edgeEps && sharedEdge[0]) || (b[1]<=edgeEps && sharedEdge[1]) ||
+                    (b[2]<=edgeEps && sharedEdge[2])) && !dst.sharedEdgeAmbiguous) {
+                    ++sharedEdgeAmbiguousPixels;
+                    dst.sharedEdgeAmbiguous=true;
+                }
+                dst.edgeAmbiguous=true; dst.ambiguous=true; continue;
+            }
             const double q0=b[0]/z[0],q1=b[1]/z[1],q2=b[2]/z[2],q=q0+q1+q2;
             if(!(q>0)) continue;
             Vec hit=(v[0]*q0+v[1]*q1+v[2]*q2)/q;
@@ -181,10 +224,13 @@ std::vector<Vec> renderFull(const Scene& s,Counts& counts) {
     return image;
 }
 
-std::vector<Vec> renderHybrid(const Scene& s,Counts& counts,uint64_t& sphereFallbackPixels,bool preflight) {
+std::vector<Vec> renderHybrid(const Scene& s,Counts& counts,uint64_t& sphereFallbackPixels,
+                              uint64_t& edgeAmbiguousPixels,uint64_t& sharedEdgeAmbiguousPixels,
+                              bool preflight) {
     std::vector<Vec> image(size_t(s.width)*size_t(s.height));
     std::vector<GBufferPixel> g;
-    const bool canRaster=supported(s) && rasterize(s,g,sphereFallbackPixels,preflight);
+    const bool canRaster=supported(s) && rasterize(s,g,sphereFallbackPixels,edgeAmbiguousPixels,
+                                                   sharedEdgeAmbiguousPixels,preflight);
     for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
         const size_t idx=size_t(y)*s.width+x;
         const GBufferPixel* gp=canRaster?&g[idx]:nullptr;
@@ -211,14 +257,43 @@ double median(std::vector<double> values) {
     return n&1 ? values[n/2] : .5*(values[n/2-1]+values[n/2]);
 }
 
+void dumpPrimaryReference(const std::string& scenePath,const std::string& outputPath) {
+    Scene s; s.load(scenePath); s.build();
+    std::vector<GBufferPixel> raster;
+    uint64_t spherePixels=0,edgePixels=0,sharedEdgePixels=0;
+    const bool rasterSupported=supported(s) && rasterize(s,raster,spherePixels,edgePixels,sharedEdgePixels,true);
+    std::ofstream out(outputPath,std::ios::binary);
+    if(!out) throw std::runtime_error("cannot open primary reference output");
+    out<<"RT_PRIMARY_REFERENCE 1\n"
+       <<"size "<<s.width<<' '<<s.height<<"\n"
+       <<"pixel_center 0.5 0.5\n"
+       <<"depth_convention unit_camera_ray_distance\n"
+       <<"miss_id "<<std::numeric_limits<uint32_t>::max()<<"\n"
+       <<"raster_supported "<<(rasterSupported?1:0)<<"\n"
+       <<"raster_edge_ambiguous_pixels "<<edgePixels<<"\n"
+       <<"raster_shared_edge_ambiguous_pixels "<<sharedEdgePixels<<"\n"
+       <<"columns x y primitive_id ray_distance raster_edge_ambiguous\n";
+    out<<std::setprecision(std::numeric_limits<double>::max_digits10);
+    for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
+        Hit h; Stats stats;
+        const bool hit=s.intersect(cameraRay(s,x+.5,y+.5),h,stats,false,false,HitAttributes::Full);
+        out<<x<<' '<<y<<' '<<(hit?uint32_t(h.primitive):std::numeric_limits<uint32_t>::max())
+           <<' '<<(hit?h.t:0.0)<<' '
+           <<(rasterSupported && raster[size_t(y)*s.width+x].edgeAmbiguous?1:0)<<'\n';
+    }
+    if(!out) throw std::runtime_error("failed writing primary reference output");
+}
+
 void run(const std::string& path) {
     Scene s; s.load(path); s.build();
     uint64_t sphereFallbackPixels=0;
     Counts fullCounts,hybridCounts;
     const std::vector<Vec> fullImage=renderFull(s,fullCounts);
-    const std::vector<Vec> hybridImage=renderHybrid(s,hybridCounts,sphereFallbackPixels,true);
-    Counts legacyCounts; uint64_t legacySphere=0;
-    const std::vector<Vec> legacyImage=renderHybrid(s,legacyCounts,legacySphere,false);
+    uint64_t edgeAmbiguousPixels=0,sharedEdgeAmbiguousPixels=0;
+    const std::vector<Vec> hybridImage=renderHybrid(s,hybridCounts,sphereFallbackPixels,edgeAmbiguousPixels,
+                                                    sharedEdgeAmbiguousPixels,true);
+    Counts legacyCounts; uint64_t legacySphere=0,legacyEdges=0,legacySharedEdges=0;
+    const std::vector<Vec> legacyImage=renderHybrid(s,legacyCounts,legacySphere,legacyEdges,legacySharedEdges,false);
     double maxError=0,legacyMaxError=0,sumSq=0;
     for(size_t i=0;i<fullImage.size();i++) {
         const double dx=fullImage[i].x-hybridImage[i].x;
@@ -234,19 +309,20 @@ void run(const std::string& path) {
     const uint64_t hitPixels=uint64_t(s.width)*s.height-hybridCounts.fallbackRays;
 
     // Alternate path order on every pair to reduce systematic warm-cache/order bias.
-    Counts warmFull,warmHybrid,warmLegacy; uint64_t warmSphere=0,warmLegacySphere=0;
+    Counts warmFull,warmHybrid,warmLegacy; uint64_t warmSphere=0,warmLegacySphere=0,warmEdges=0,warmLegacyEdges=0;
+    uint64_t warmSharedEdges=0,warmLegacySharedEdges=0;
     const auto warmA=renderFull(s,warmFull);
-    const auto warmB=renderHybrid(s,warmHybrid,warmSphere,true);
-    const auto warmC=renderHybrid(s,warmLegacy,warmLegacySphere,false);
+    const auto warmB=renderHybrid(s,warmHybrid,warmSphere,warmEdges,warmSharedEdges,true);
+    const auto warmC=renderHybrid(s,warmLegacy,warmLegacySphere,warmLegacyEdges,warmLegacySharedEdges,false);
     volatile double sink=checksum(warmA)+checksum(warmB)+checksum(warmC);
     constexpr size_t repeats=21;
     std::vector<double> fullTimes(repeats),preflightTimes(repeats),legacyTimes(repeats);
     std::vector<double> preflightRatios(repeats),legacyRatios(repeats),variantRatios(repeats);
     size_t preflightWins=0,legacyWins=0;
     auto timed=[&](int variant) {
-        Counts c; uint64_t spherePixels=0;
+        Counts c; uint64_t spherePixels=0,edgePixels=0,sharedEdgePixels=0;
         const auto begin=std::chrono::steady_clock::now();
-        const auto image=variant==0?renderFull(s,c):renderHybrid(s,c,spherePixels,variant==1);
+        const auto image=variant==0?renderFull(s,c):renderHybrid(s,c,spherePixels,edgePixels,sharedEdgePixels,variant==1);
         const auto end=std::chrono::steady_clock::now();
         sink=sink+checksum(image);
         return std::chrono::duration<double,std::milli>(end-begin).count();
@@ -267,7 +343,8 @@ void run(const std::string& path) {
         <<"full_primary_rays="<<fullCounts.primaryRays<<" hybrid_primary_fallback_rays="<<hybridCounts.fallbackRays<<"\n"
         <<"full_shadow_rays="<<fullCounts.shadowRays<<" hybrid_shadow_rays="<<hybridCounts.shadowRays<<"\n"
         <<"raster_primary_pixels="<<hitPixels<<" fallback_pixels="<<hybridCounts.fallbackRays
-        <<" sphere_candidate_pixels="<<sphereFallbackPixels<<"\n"
+        <<" sphere_candidate_pixels="<<sphereFallbackPixels<<" raster_edge_ambiguous_pixels="<<edgeAmbiguousPixels
+        <<" raster_shared_edge_ambiguous_pixels="<<sharedEdgeAmbiguousPixels<<"\n"
         <<"rmse="<<rmse<<" max_abs_error="<<maxError<<" legacy_max_abs_error="<<legacyMaxError<<"\n"
         <<"timing_repeats="<<repeats<<" order_swapped=true"
         <<" full_ms_median="<<fullMedian<<" preflight_ms_median="<<preflightMedian
@@ -282,8 +359,10 @@ void run(const std::string& path) {
 
 int main(int argc,char** argv) {
     try {
-        if(argc!=2) throw std::runtime_error("usage: rt_hybrid_primary scene.rt");
-        run(argv[1]);
+        if(argc==4 && std::string(argv[2])=="--dump-reference")
+            dumpPrimaryReference(argv[1],argv[3]);
+        else if(argc==2) run(argv[1]);
+        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv]");
     } catch(const std::exception& e) {
         std::cerr<<"rt_hybrid_primary: "<<e.what()<<"\n";
         return 1;

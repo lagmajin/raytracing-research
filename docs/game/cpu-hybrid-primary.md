@@ -71,3 +71,15 @@ The mixed fallback scene still used all 4096 primary BVH rays. The legacy path w
 This prototype's timing is for its shared one-bounce direct-light harness, not `rt_render`'s production path tracer. It reports CPU harness time, primary/shadow ray counts, and pixel error; it does not measure GPU performance. Rasterization scans each primitive's projected bounds, so scenes with few saved primary rays can lose even when output remains exact.
 
 The output excludes stochastic camera jitter, depth of field, textured or normal-mapped shading, transparent visibility, indirect transport, and production MIS. Exact edge handling is deliberately delegated to BVH.
+
+## CPU/GPU primary reference
+
+The CPU tool can write an all-BVH per-pixel reference:
+
+```powershell
+rt_hybrid_primary.exe scenes/triangles.rt --dump-reference cpu-primary.tsv
+```
+
+`RT_PRIMARY_REFERENCE 1` records width/height, pixel center `(0.5, 0.5)`, top-down rows, and unit-camera-ray distance. Each row contains zero-based `x y`, the `Scene::primitives` index, ray distance (`Hit::t`), and a CPU raster-edge ambiguity flag. Misses use `UINT32_MAX` and distance zero. A quad keeps one scene primitive ID for both of its raster triangles. The header and render summary separately count edge-ambiguous and shared-edge-ambiguous pixels.
+
+The Vulkan comparison contract is the same pixel center, top-down row order, scene primitive ID, `UINT32_MAX` miss, and ray distance `length(worldPosition-eye)`. The latter equals CPU `Hit::t` for a normalized camera ray, subject to the GPU float tolerance. GPU edge sentinels are classified separately from misses. The CPU reference generator and format compile and emit the expected 4096 records for `scenes/triangles.rt`; a GPU image-to-reference comparison has not yet been run.
