@@ -1293,6 +1293,18 @@ int Scene::walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) 
     };
     pdf=1;
     int id=0;
+    if(lightTree[0].power==0) {
+        while(true) {
+            const auto& node=lightTree[size_t(id)];
+            if(node.index>=0) return node.index;
+            constexpr double p=.5;
+            bool left=target<0 ? u<p : leafPosition[target]<node.split;
+            if(target<0) u=left ? u/p : (u-p)/(1-p);
+            pdf*=left ? p : 1-p;
+            if(stats) stats->lightWeightEvaluations+=2;
+            id=left ? node.left : node.right;
+        }
+    }
     while(true) {
         const auto& node=lightTree.at(id);
         if(node.index>=0) return node.index;

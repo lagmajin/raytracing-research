@@ -27,6 +27,26 @@ int main() {
             used[bin]=true;
         }
     }
+    {
+        Scene black;
+        for(int i=0;i<16;i++) {
+            black.materials.push_back({Kind::Light,{0,0,0}});
+            black.primitives.push_back({Shape::Quad,i,{double(i),3.,0},{.4,0,0},{0,0,.4}});
+            black.lights.push_back(i);
+        }
+        black.prepareLights();
+        black.buildLightTree();
+        std::vector<double> probabilities,scratch;
+        black.lightProbabilities({0,0,0},LightSampling::Tree,probabilities);
+        for(double p:probabilities) verify(std::abs(p-1.0/16)<1e-12);
+        Stats stats{};
+        for(unsigned i=0;i<16;i++) {
+            double pdf=0;
+            verify(black.sampleLight({0,0,0},LightSampling::Tree,(i+.5)/16,pdf,scratch,stats)==int(i));
+            verify(std::abs(pdf-1.0/16)<1e-12);
+        }
+        verify(stats.lightWeightEvaluations==16*8);
+    }
     std::cout<<"lights,build_us,rebuild_us,method,selection_ns,mis_ns,checksum\n";
     for(int count:{1,4,17,36,100,256}) {
         Scene s;
