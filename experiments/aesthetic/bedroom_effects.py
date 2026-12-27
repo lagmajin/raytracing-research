@@ -154,9 +154,10 @@ def main():
     p.add_argument("--glazing", action="store_true", help="6 mm two-interface window reflection")
     p.add_argument("--contact", action="store_true", help="use geometric visibility at contacts")
     p.add_argument("--legacy-shading", action="store_true", help="old world weave and contact darkening")
-    p.add_argument("--felt", choices=("local", "diffusion", "shell"), help="RGL acrylic felt blend with optional lateral transport")
+    p.add_argument("--felt", choices=("local", "diffusion", "shell", "walk"), help="RGL acrylic felt blend with optional lateral transport")
     p.add_argument("--pile", action="store_true", help="layered woven cloth with curved tuft geometry")
     p.add_argument("--pads", action="store_true", help="recessed felt pads below Bedroom metal feet")
+    p.add_argument("--dxr-mesh", choices=("paired", "compact", "indexed"), default="paired")
     p.add_argument("--coherent-pairs", action="store_true", help="share indirect pair selection within each 16x16 tile")
     p.add_argument("--cost-shadow", action="store_true", help="cost-weighted DXR batch shadow roulette")
     p.add_argument("--measured-room", action="store_true", help="pine specular tint and RGL paint lobe")
@@ -231,10 +232,14 @@ def main():
 
     batch = bool(args.dxr and not args.separate_passes and 1 < args.passes <= 4096)
 
+    if args.dxr_mesh != "paired" and not args.dxr:
+        p.error("compact mesh options require DXR")
     if args.half_indirect and (not batch or args.spp%2):
         p.error("--half-indirect requires a DXR batch and even spp")
     rr = ["--rr-depth", str(args.rr_depth)] if args.rr_depth else []
 
+    if args.dxr_mesh != "paired":
+        rr.append("--compact-mesh" if args.dxr_mesh == "indexed" else "--compact-faces")
     if args.half_indirect:
         rr.append("--half-indirect")
     if args.coherent_pairs:
@@ -370,7 +375,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,

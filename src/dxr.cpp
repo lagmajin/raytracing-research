@@ -16,6 +16,7 @@
 #include "spectral_cli.hpp"
 #include "dxr_geometry.hpp"
 #include <chrono>
+#include <unordered_set>
 #include <array>
 #include <cstring>
 #include <filesystem>
@@ -564,10 +565,8 @@ int main(int argc,char** argv) {
         float previousSphereShift=0;
         bool changePreviousSphere=false, reprojectMovingSphere=false;
         int prefixDepth=0; bool halfIndirect=false;
-        const bool costShadow=std::string(argv[argc-1])=="--cost-shadow";
-        if(costShadow) --argc;
-        const bool coherentPairs=std::string(argv[argc-1])=="--coherent-pairs";
-        if(coherentPairs) --argc;
+        bool costShadow=false,coherentPairs=false,batchRequested=false,batchCompatible=true;
+        std::unordered_set<std::string> batchOptions;
         int probe=0,probeBase=0,formula=0; int batchPasses=1,measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
         float motion[3]{};
@@ -592,6 +591,10 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            bool compatible=arg=="--batch-passes" || arg=="--rr-depth" ||
+                arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" ||
+                arg=="--compact-faces" || arg=="--compact-mesh";
+            if(!compatible || !batchOptions.insert(arg).second) batchCompatible=false;
             if(spectrum.consume(arg,i,argc,argv)) continue;
             if(arg=="--require-tier" && i+1<argc && requiredTier==0) {
                 std::string tier=argv[++i];
@@ -717,15 +720,15 @@ int main(int argc,char** argv) {
             else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
             else if(arg=="--paired-resident") pairedResident=true;
             else if(arg=="--half-indirect") halfIndirect=true;
+            else if(arg=="--cost-shadow") costShadow=true;
+            else if(arg=="--coherent-pairs") coherentPairs=true;
             else if(arg=="--batch-passes" && i+1<argc) {
                 std::string count=argv[++i];
                 size_t consumed=0;
                 batchPasses=std::stoi(count,&consumed);
-                int end=argc-(std::string(argv[argc-1])=="--half-indirect" ? 1 : 0);
-                const bool batchRR=end==10 && (std::string(argv[6])=="--rr-depth" ||
-                                               std::string(argv[8])=="--rr-depth");
-                if((end!=8 && !batchRR) || consumed!=count.size() || batchPasses<1 || batchPasses>4096)
-                    throw std::runtime_error("--batch-passes expects 1..4096 and inline beauty settings with optional --rr-depth");
+                batchRequested=true;
+                if(consumed!=count.size() || batchPasses<1 || batchPasses>4096)
+                    throw std::runtime_error("--batch-passes expects 1..4096");
             }
             else if(arg=="--resident" && i+1<argc) {
                 measures=std::stoi(argv[++i]);
@@ -823,12 +826,14 @@ int main(int argc,char** argv) {
             wavefrontBounce || wavefrontTransport || raygen || probe))
             throw std::runtime_error("photometric profiles currently require ordinary path tracing without CV, RIS, wavefront, or reflection-history experiments");
         uint32_t seed=uint32_t(std::stoull(argv[4]));
+        if(batchRequested && !batchCompatible)
+            throw std::runtime_error("batch requires unique inline beauty, roulette or compact mesh options");
         if(coherentPairs && !halfIndirect)
             throw std::runtime_error("--coherent-pairs requires --half-indirect");
         if(costShadow && batchPasses<2)
-            throw std::runtime_error("--cost-shadow requires --batch-passes >= 2 and must be last");
-        if(halfIndirect && (batchPasses<2 || spp%2 || std::string(argv[argc-1])!="--half-indirect"))
-            throw std::runtime_error("--half-indirect requires even spp and a batch of two or more passes, flag last");
+            throw std::runtime_error("--cost-shadow requires --batch-passes >= 2");
+        if(halfIndirect && (batchPasses<2 || spp%2))
+            throw std::runtime_error("--half-indirect requires even spp and a batch of two or more passes");
         if(uint64_t(seed)+batchPasses-1>UINT32_MAX) throw std::runtime_error("pass seed overflow");
         if(spp<1 || depth<1 || depth>1024 || rr<0 || rr>=0x20000000 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
         const bool spectral=!spectrum.first.empty();
@@ -1059,6 +1064,8 @@ int main(int argc,char** argv) {
         quads.resize(faces.pairs+faces.singles);
         // Only ID export and Morton reordering need the inverse face map.
         const bool mapFaces=probe==7 || morton || autoCluster;
+        std::unordered_map<int,int> clothSlots;
+        clothSlots.reserve(scene.clothEdges.size());
         std::vector<uint32_t> quadSourcePrimitives(mapFaces ? quads.size() : 0),sphereSourcePrimitives;
         if(probe==7) sphereSourcePrimitives.reserve(scene.primitives.size()-quads.size());
         const size_t linkPrimitives=scene.primitives.size();
@@ -1084,6 +1091,7 @@ int main(int argc,char** argv) {
             if(p.shape!=Shape::Sphere) {
                 GQuad g{}; store3(g.p,p.p); store3(g.u,p.u); store3(g.v,p.v);
                 g.material=uint32_t(p.material);
+                if(scene.materials[p.material].detail==18 && p.shape==Shape::Triangle) g.pad1=0x80000000u;
                 if((scene.materials[p.material].detail==14 || scene.materials[p.material].detail==15) && p.shape==Shape::Triangle) g.pad1=1;
                 for(int k=0;k<2;k++) { g.uv0[k]=float(p.uv0[k]); g.uvU[k]=float(p.uvU[k]); g.uvV[k]=float(p.uvV[k]); }
                 Vec gn=unit(cross(p.u,p.v));
@@ -1091,6 +1099,8 @@ int main(int argc,char** argv) {
                 store3(g.nU,p.hasNormals?p.normalU:Vec{}); store3(g.nV,p.hasNormals?p.normalV:Vec{});
                 auto id=faces.append(p);
                 if(mapFaces) quadSourcePrimitives.at(id)=static_cast<uint32_t>(originalPrimitive);
+                if(!scene.clothEdges.empty() && scene.materials[p.material].detail==18)
+                    clothSlots.emplace(int(originalPrimitive),int(id));
                 fillLink(id,originalPrimitive);
                 if(scene.materials[p.material].kind==Kind::Light) lights.push_back(id);
                 quads[id]=g;
@@ -1130,6 +1140,25 @@ int main(int argc,char** argv) {
             }
             if(morton) mortonOrder(vertices,lights,quads,quadSourcePrimitives);
             sortingMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        }
+        // After final face ordering, reuse the two non-emitter payload words.
+        // Three signed 21-bit relative indices plus a triangle marker. A
+        // missing or out-of-range edge leaves the sample at the original hit.
+        if(!scene.clothEdges.empty()) {
+            if(morton) for(size_t i=0;i<quads.size();++i)
+                if(scene.materials[quads[i].material].detail==18)
+                    clothSlots.at(int(quadSourcePrimitives[i]))=int(i);
+            for(const auto& [primitive,edges]:scene.clothEdges) {
+                int slot=clothSlots.at(primitive);
+                uint64_t payload=uint64_t(1)<<63;
+                for(int j=0;j<3;++j) if(edges[j]) {
+                    int delta=clothSlots.at(edges[j]-1)-slot;
+                    if(delta > -1048576 && delta < 1048576)
+                        payload|=(uint64_t(delta)&0x1fffff)<<(21*j);
+                }
+                quads[slot].pad0=uint32_t(payload);
+                quads[slot].pad1=uint32_t(payload>>32);
+            }
         }
         auto policyStart=std::chrono::steady_clock::now();
         // Small sets favour near-field accuracy. Keep the expensive proxy opt-in.

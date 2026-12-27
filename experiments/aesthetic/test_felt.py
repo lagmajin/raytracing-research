@@ -76,6 +76,31 @@ f 6/2 5/1 4/4
     separated = render("felt-shell", scene=split)
     assert separated[:, 33:36].mean() < .01*across[:, 33:36].mean()
 
+    blocked = render("felt-walk", scene=split)
+    assert blocked[:, 33:36].mean() < .01*across[:, 33:36].mean()
+
+    # A one-edge probe cannot reach the illuminated half from the second
+    # strip. Reverse the ordering to exercise signed offsets in both directions.
+    vertices, faces = [], []
+    for i in range(41):
+        for y in (0, 1):
+            vertices.append(f"v {(i-20)*.0006} {y*.08-.04} 0")
+            vertices.append(f"vt {i/40} {y}")
+        if i:
+            j = 2*i-1
+            for ids in ((j, j+2, j+1), (j+1, j+2, j+3)):
+                faces.append("f "+" ".join(f"{k}/{k}" for k in ids))
+    def strips(order, style):
+        (folder/"split.obj").write_text("\n".join(vertices+order)+"\n")
+        return render(style, scene=split)
+    earlier = strips(faces, "felt-shell")
+    walked = strips(faces, "felt-walk")
+    reverse = strips(faces[::-1], "felt-walk")
+    print("multi-edge", *(image[:, 35:38].mean() for image in (earlier, walked, reverse)))
+    assert earlier[:, 35:38].mean() < .1*walked[:, 35:38].mean()
+    assert walked[:, 35:38].mean() > .001
+    assert abs(reverse[:, 35:38].mean()/walked[:, 35:38].mean()-1) < .05
+
     coat = SCENE.replace("sheet fabric", "sheet varnish")
     pine = render("pine-coat", scene=coat)
     plain = render("coat", scene=coat)
@@ -101,6 +126,10 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         assert abs(a.mean()-b.mean()) < .03*a.mean()
         fast = render("felt-local", flags+["--half-indirect", "--coherent-pairs", "--cost-shadow"])
         assert abs(a.mean()-fast.mean()) < .03*a.mean()
+        (folder/"split.obj").write_text("\n".join(vertices+faces)+"\n")
+        for option in ("--compact-faces", "--compact-mesh"):
+            packed = render("felt-walk", [option, *flags], scene=split)
+            assert abs(packed[:, 35:38].mean()/walked[:, 35:38].mean()-1) < .15
 
 
 if __name__ == "__main__":

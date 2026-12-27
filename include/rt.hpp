@@ -9,6 +9,7 @@
 #endif
 #include <string>
 #include <vector>
+#include <unordered_map>
 #include "environment_distribution.hpp"
 
 namespace rt {
@@ -281,6 +282,8 @@ struct Scene {
     void prepareSpectral(const std::string& path,int maxDepth,const std::string& secondPath={});
     Medium medium;
     std::vector<Primitive> primitives;
+    // Opposite-vertex edge slots. Zero is a boundary, otherwise primitive + 1.
+    std::unordered_map<int,std::array<int,3>> clothEdges;
     std::vector<std::string> primitiveObjects;
     std::vector<uint64_t> lightLinkMasks,shadowLinkMasks,lightLinkBits;
     // Dense bitsets indexed by primitive then 64-bit group word. A group of

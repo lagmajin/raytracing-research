@@ -258,3 +258,22 @@ RTX 4070 Ti, DXR inline tier 1.2, Release, 1920×1080, 12 × 32 spp, seeds 42–
 A uses this command, B appends --coherent-pairs and C appends --coherent-pairs --cost-shadow. B shares the continuation coin per 16×16 tile while retaining per-pixel directions. Its errors can be spatially correlated. C uses contribution divided by square root of estimated cost. The proxy uses emitter base color, cost 1 + 0.5 min(distance,8), threshold 0.20 and survival floor 1/16. Round up to the same 24-bit grid used for inverse probability weighting. No guaranteed per-pixel error bound or calibrated cost model. The earlier version with full panorama lookup and threshold 0.08 went from 3.60 to 3.90 s in one pair despite halving shadow queries.
 
 Dispatch sums A/B/C/C/B/A in ms 3465.75 / 2917.45 / 2961.56 / 2958.85 / 2931.79 / 3463.03. Some background shader compilation. Two trials per mode. B reduced mean GPU time 15.6% vs A. Last pass shadow queries B → C 105007705 → 69277012, down 34.0%, but GPU time increased 1.2%. Bounce counts equal for B/C. Keep C experimental. Display MAE A vs B 0.638/255 and B vs C 0.041/255. Linear RMSE 0.05956 and 0.00099 respectively. Repeated PFMs matched within modes. These differences include sampling noise. Issue #52 updated outdoor calibration, outside this test.
+
+## Following the cloth mesh and compacting DXR inputs (#75)
+
+    python experiments/aesthetic/bedroom_effects.py out/bedroom-hd/bedroom/bedroom.rt --refined --interior --bevel-dir out/bedroom-rounded-v5 --all .5 --aperture .028 --focus 3.2 --blades 6 --ca .0008 --k1 -.005 --pupil-shift .51 --spherical .14 --spikes .18 --ghost .35 --highlight-rolloff --tone-map aces --spp 32 --passes 12 --seed 42 --bedding --fibers --outside --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe --dxr build-hybrid-preview-dxr/Release/rt_dxr.exe --output results/aesthetic/bedroom-dxr-walk-indexed --clearcoat --weave --glazing --contact --pile --pads --final-only --felt walk --measured-room --rr-depth 3 --half-indirect --coherent-pairs --dxr-mesh indexed
+
+--felt walk keeps the shell thickness model and replaces the lateral ray probe with a directed walk over up to six edges. At load time, sort edge endpoint pairs on a 0.1 micrometre grid, match only two oppositely wound triangles of one material, and require normal dot > 0.8. Reject open, ambiguous and steep edges. At a crossing rotate the remaining displacement about the shared edge, keeping the exit shading frame. An incomplete walk returns the original hit. Close coincident parts can still weld, and animated or refitted topology needs the adjacency rebuilt. The endpoint pair idea was informed by the latest reference review in docs/sources.json.
+
+DXR packs three signed 21-bit face offsets in two existing words after final ordering. Zero means boundary and the top bit marks a triangle. Offsets outside ±1048575 are treated as boundaries. No new GPU buffer. CPU uses a sparse adjacency map. The 0.6 mm strips in test_felt.py require multiple edge crossings. Single-edge mean 0, walk CPU 0.007584 and DXR 0.007348. Reversing face order reproduced each result. Disconnected sheets remained dark. CPU 96×54, 2 spp smoke and DXR full HD tested. No Vulkan or Mitsuba walk validation.
+
+With a fresh output folder per mode, compare previous --felt shell with --felt walk and --dxr-mesh paired, compact or indexed. All four modes use the same binary, RTX 4070 Ti, Release DXR inline, 1920×1080, 32 spp × 12, depth 8, seeds 42–53, RR 3 and coherent half-indirect. Run forward then reverse. Mean GPU dispatch in seconds and allocation bytes:
+
+| mode | GPU s | input triangles | vertex + index B | triangle BLAS B |
+| --- | ---: | ---: | ---: | ---: |
+| shell paired | 3.191 | 3095144 | 111425184 | 216497664 |
+| walk paired | 3.133 | 3095144 | 111425184 | 216497664 |
+| walk compact | 3.083 | 1547674 | 55716264 | 108259584 |
+| walk indexed | 3.026 | 1547674 | 29749008 | 83677568 |
+
+The initial unpaired walk dispatch took 4.04 s. Do not infer a cross-build speedup over the previous 2.92 s result. Last-pass bounce counts include cloth queries and dropped from 96934861 to 96175279 with the walk. Indexed geometry preparation averaged 148 ms vs 105 ms paired, GPU AS build 21 vs 92 ms. Different AS layouts can change traversal and edge ties. Indexed vs paired linear MAE 0.000111, max 0.560, 55853 pixels changed. Display MAE 0.0176/255. Full unthinned walk vs shell display MAE 0.045/255. Compact layouts remain opt-in.

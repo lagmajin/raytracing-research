@@ -647,6 +647,50 @@ void accumulateLightMix(uint light,uint pixel,float3 contribution) {
     outputImage[index]=float4(outputImage[index].xyz+contribution,0);
 }
 #endif
+float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
+    float u=dot(cross(pos-f.p,f.v),n);
+    float v=dot(cross(f.u,pos-f.p),n);
+    return float3(area-u-v,u,v);
+}
+
+// Walk through adjacent faces without issuing another inline ray query.
+// If the target is unreachable, neither output is changed.
+void walkCloth(inout float3 pos,inout uint face,float3 target) {
+    uint id=face;
+    float3 start=pos;
+    [loop] for(uint stepIndex=0;stepIndex<=6;++stepIndex) {
+        Quad f=quads[id];
+        float3 n=cross(f.u,f.v);
+        float area=length(n);
+        if(!(area>1e-15)) return;
+        n/=area;
+        float3 endB=clothWeights(f,n,area,target);
+        if(all(endB>=0)) {
+            pos=target-n*dot(target-f.p,n);
+            face=id;
+            return;
+        }
+        if(stepIndex==6) return;
+        float3 startB=max(0.,clothWeights(f,n,area,start));
+        float fraction=2;
+        uint side=0;
+        [unroll] for(uint k=0;k<3;++k) if(endB[k]<0) {
+            float ratio=startB[k]/(startB[k]-endB[k]);
+            if(ratio<fraction) { side=k; fraction=ratio; }
+        }
+        uint packed=side==0 ? f.pad0 : side==1 ? ((f.pad0>>21)|(f.pad1<<11)) : (f.pad1>>10);
+        int delta=asint(packed<<11)>>11;
+        if(delta==0 || fraction>1) return;
+        id=uint(int(id)+delta);
+        Quad adj=quads[id];
+        float3 nn=normalize(cross(adj.u,adj.v));
+        if(!(dot(n,nn)>.799)) return;
+        float3 axis=cross(n,nn);
+        start+=fraction*(target-start);
+        float3 rest=target-start, turn=cross(axis,rest);
+        target=start+rest+turn+cross(axis,turn)/(1+dot(n,nn));
+    }
+}
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex
 #if RT_PROBE == 7
              ,out PathGuide guide, Hit centerHit, bool reuseCenterHit
@@ -760,6 +804,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         m.texturePad.y&=255;
         float3 warp=0,weft=0,threadSlope=0; float coverage=1;
         uint roomStyle=m.texturePad.y;
+        if(roomStyle==18) m.texturePad.y=15;
         if(roomStyle==16) m.texturePad.y=8;
         if(roomStyle==17) m.texturePad.y=3;
         if(m.texturePad.y==11 || m.texturePad.y>=12) {
@@ -991,6 +1036,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float u=dot(cross(q,face.v),ng), v=dot(cross(face.u,q),ng);
                 if(u>=0 && v>=0 && u<=area && v<=area &&
                    (face.pad1==0 || u+v<=area)) p=entry;
+                else if(roomStyle==18 && face.pad1!=0)
+                    walkCloth(p,entryFace,entry);
                 else if(m.texturePad.y==15 && face.pad1!=0) {
                     float3 start=entry+ng*.002;
                     ++counts.w;

@@ -2,6 +2,7 @@
 #include "replay.hpp"
 #endif
 #include "rt.hpp"
+#include "cloth_walk.hpp"
 #include "texture_io.hpp"
 #include "bvh_interval.hpp"
 #include "bvh_compact.hpp"
@@ -787,9 +788,9 @@ void Scene::load(const std::string& path) {
                 m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:style=="fiber"?6:style=="panorama"?7:
                          style=="coat"?8:style=="weave"?9:style=="glazing"?10:style=="woven-uv"?11:style=="woven-pile"?12:
                          style=="felt-local"?13:style=="felt-diffusion"?14:style=="felt-shell"?15:
-                         style=="pine-coat"?16:style=="measured-paint"?17:0;
+                         style=="pine-coat"?16:style=="measured-paint"?17:style=="felt-walk"?18:0;
                 if(!m.detail || (m.detail==5 || m.detail==7 || m.detail==10)!=(m.kind==Kind::Light) ||
-                   ((m.detail==6 || m.detail==9 || (m.detail>=11 && m.detail<=15) || m.detail==17) && m.finish!=Finish::Fabric) ||
+                   ((m.detail==6 || m.detail==9 || (m.detail>=11 && m.detail<=15) || m.detail==17 || m.detail==18) && m.finish!=Finish::Fabric) ||
                    ((m.detail==8 || m.detail==16) && m.finish!=Finish::Varnish) ||
                    ((m.detail==7 || m.detail==10) && m.albedoMap<0))
                     throw std::runtime_error("incompatible surface detail");
@@ -1107,6 +1108,7 @@ void Scene::load(const std::string& path) {
         if(materials[p.material].photometryOffset!=UINT32_MAX && p.shape!=Shape::Quad)
             throw std::runtime_error("photometric light profiles require quad emitters");
     }
+    buildClothEdges(*this);
 }
 
 
@@ -2320,6 +2322,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
         Vec warp{},weft{},threadSlope{}; double coverage=1;
         int roomStyle=m.detail;
+        if(roomStyle==18) m.detail=15;
         if(roomStyle==16) m.detail=8;
         if(roomStyle==17) m.detail=3;
         if(m.detail==11 || m.detail>=12) {
@@ -2438,6 +2441,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 double u=dot(cross(q,prim.v),ng), v=dot(cross(prim.u,q),ng);
                 if(u>=0 && v>=0 && u<=area && v<=area &&
                    (prim.shape!=Shape::Triangle || u+v<=area)) h.p=point;
+                else if(roomStyle==18 && prim.shape==Shape::Triangle)
+                    walkCloth(s,h.p,entryFace,point);
                 else if(m.detail==15 && prim.shape==Shape::Triangle) {
                     Hit next;
                     ++stats.bounce;
