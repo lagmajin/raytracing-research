@@ -1,10 +1,10 @@
 {
-  "reviewed_utc": "2026-12-26",
+  "reviewed_utc": "2026-12-27",
   "repositories": [
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "8f8316d5de82319e50902726ba6060ac09e9f3f4",
+      "commit": "e2c68b5d86301708c5875ad94b23131bd443f482",
       "topics": [
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
@@ -63,7 +63,7 @@
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "5eaba6044eae33b17aa210c0a6dc9ac91e54f59d",
+      "commit": "074e0dabfdb1bd27c3c72b89d0ce4dc5f9b24b67",
       "topics": [
         "experiments/expB3d_adaptive_sampling.mjs",
         "results/results.md",
@@ -97,7 +97,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "main",
-      "commit": "e916822585f254350bd495a15a9c63b1cfd02833",
+      "commit": "2fefac9fd087bde1e5fd15b3775a32014205b2ce",
       "topics": [
         "experiments/181-replicated-seedbase-ci/README.md",
         "experiments/153-window-efficiency-harness/README.md",
@@ -120,7 +120,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "db7be0128268a00ec55e5191ba8ba63f7d44f0e9",
+      "commit": "1ed83ee2b3bc93e3f662cda1b4e547aa8da04838",
       "topics": [
         "experiments/neyman_optimal_allocation.jl",
         "experiments/antithetic_box.jl",
@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "fe369deed93b7ae32d4fa9eaed2a03cf853744e0",
+      "commit": "e4f43dd4a7e57a189c1d67333c66d43438bb35ec",
       "topics": [
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",
