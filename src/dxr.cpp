@@ -1106,8 +1106,10 @@ int main(int argc,char** argv) {
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
             for(int k=0;k<2;k++) { g.uvScale[k]=float(m.uvScale[k]); g.uvOffset[k]=float(m.uvOffset[k]); }
             g.spectralColumn=m.spectralColumn;
-            // Low byte is the finish. A zero high field keeps legacy 48-edge walks.
+            // Finish (8 bits), walk budget (9), sigma in micrometres (15).
+            // Zero fields preserve the legacy 48 crossings and 2 mm spread.
             g.pad[0]=uint32_t(m.finish);
+            if(m.clothSigmaUm!=2000) g.pad[0]|=uint32_t(m.clothSigmaUm)<<17;
             if(m.detail==18) {
                 unsigned limit=scene.clothWalkLimit(mats.size());
                 if(limit!=48) g.pad[0]|=limit<<8;

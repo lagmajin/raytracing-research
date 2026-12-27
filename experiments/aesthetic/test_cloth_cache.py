@@ -100,6 +100,15 @@ cloth-rear-bounds on
     assert first == run(dense+"material spare diffuse .1 .1 .1\n", True)
     cached = json.loads(out.with_suffix(".pfm.json").read_text())
     assert cached["cloth_walk_cache_hit"] and cached["cloth_walk_edges"] == 256
+    # Changing sigma invalidates the limits alone. Reverting reuses the old profile.
+    short = dense+"cloth-sigma-um sheet 100\n"
+    small = run(short, True)
+    info = json.loads(out.with_suffix(".pfm.json").read_text())
+    assert not info["cloth_walk_cache_hit"] and info["cloth_walk_edges"] == 64
+    assert small == run(short, True)
+    assert json.loads(out.with_suffix(".pfm.json").read_text())["cloth_walk_cache_hit"]
+    assert first == run(dense, True)
+    assert json.loads(out.with_suffix(".pfm.json").read_text())["cloth_walk_edges"] == 256
     # A second budget on a later material should not replace the first.
     pair = dense + ("material other fabric .3 .4 .5 .38\nsurface-detail other felt-walk\n"
                     "object separate\nobj other left.obj\nobj other right.obj\n")

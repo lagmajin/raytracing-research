@@ -800,6 +800,15 @@ void Scene::load(const std::string& path) {
                 auto& mat=materials[names.at(name)];
                 mat.contact=op=="contact-shadow";
                 mat.geometricContact=!mat.contact;
+            } else if(op=="cloth-sigma-um") {
+                std::string name,extra;
+                int sigma;
+                if(!(in>>name>>sigma) || !names.count(name) || sigma<1 || sigma>32767 || (in>>extra))
+                    throw std::runtime_error("cloth-sigma-um needs a material and integer 1..32767");
+                auto& m=materials[names.at(name)];
+                if(m.detail!=14 && m.detail!=15 && m.detail!=18)
+                    throw std::runtime_error("cloth-sigma-um requires felt-diffusion, felt-shell or felt-walk");
+                m.clothSigmaUm=uint16_t(sigma);
             } else if(op=="cloth-walk-edges") {
                 std::string value,extra;
                 if(!(in>>value) || (in>>extra))
@@ -2472,7 +2481,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(draw<.32) {
                 Vec ng=unit(cross(prim.u,prim.v)), t=unit(prim.u);
                 double phi=2*pi*rng.uniform();
-                double radius=.002*std::sqrt(-2*std::log(1-draw/.32));
+                double radius=(m.clothSigmaUm/1000000.)*std::sqrt(-2*std::log(1-draw/.32));
                 Vec point=h.p+(t*std::cos(phi)+cross(ng,t)*std::sin(phi))*radius;
                 Vec q=point-prim.p;
                 double area=dot(cross(prim.u,prim.v),ng);

@@ -1105,3 +1105,45 @@ All four PFMs and batch bounce/shadow counts matched, as did the seed
 42 final PNG both before and after reuse. CPU/DXR test_cloth_cache.py
 checks existing and fresh parents, corruption, fixed override, 256 and
 multiple materials. No new Vulkan or Mitsuba test or new Issue proposal.
+
+### Material-specific lateral cloth diffusion
+
+After `surface-detail sheet felt-walk`, specify `cloth-sigma-um sheet 4000`
+to set the per-axis standard deviation of the in-plane Gaussian to 4 mm.
+CPU and DXR support integer 1..32767 micrometres, default 2000, also
+for felt-diffusion and felt-shell. This parameter is an artistic model
+input, not a measured property of the bedding. It changes neither the
+32% branch probability nor the rear free path. Displacements that reach
+an open boundary or exceed the walk budget still revert to the original
+hit, so observed spread can saturate on narrow or finely tessellated
+sheets. DXR uses the high 15 bits of the finish/budget word. No larger
+GPU material buffer is needed.
+
+Automatic budgets target 3.2 times each material's sigma. The 0.08 mm
+strip test chooses 80, 160 and 256 for 1, 2 and 4 mm, matching explicit
+budgets. Geometry caches remain reusable. Non-default limits are keyed
+by the ordered material profile and checked against exact sigma bytes.
+test_cloth_cache.py switches from 256 to 64 crossings and back.
+
+test_felt.py, single quad felt-diffusion, 64×16, seed 42, 512 spp,
+depth 2. Mean linear RGB on shadow side columns [35,38):
+
+| sigma | CPU | DXR |
+|---|---:|---:|
+|0.5 mm|0.000884|0.000795|
+|2 mm|0.019295|0.019955|
+|4 mm|0.029002|0.029594|
+
+Bedroom DXR Release RTX 4070 Ti, same 1920×1080 384 spp settings,
+seed 42, --felt walk --cloth-walk-edges auto --cloth-sigma-um N.
+All selected 48. Compare with 2000, whose PFM and PNG matched the
+previous default exactly. One run each, no timing inference.
+
+| N | linear RGB RMSE | final 8-bit RGB MAE | peak absolute difference | dispatch ms |
+|---|---:|---:|---:|---:|
+|500|0.008330|0.08184|7|1810.2|
+|2000|0|0|0|1929.4|
+|4000|0.008875|0.08529|8|2349.2|
+
+Differences include sampling noise and postprocessing. No new Mitsuba
+or Vulkan comparison. No updated Issue proposals at experiment start.

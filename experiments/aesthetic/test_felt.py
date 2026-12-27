@@ -38,6 +38,18 @@ def check(renderer, folder, preview=None):
     assert local[:, 33:36].max() == 0
     assert spread[:, 33:36].mean() > .01*local[:, :24].mean()
     assert spread[:, -8:].mean() < .005*local[:, :24].mean()
+    def sigma_scene(um):
+        return SCENE+f"cloth-sigma-um sheet {um}\n"
+    np.testing.assert_array_equal(spread, render("felt-diffusion", scene=sigma_scene(2000)))
+    narrow = render("felt-diffusion", scene=sigma_scene(500))
+    broad = render("felt-diffusion", scene=sigma_scene(4000))
+    response = [a[:, 35:38].mean() for a in (narrow, spread, broad)]
+    print("sigma 500/2000/4000 um", *response, flush=True)
+    assert response[0] < response[1] < response[2]
+    for bad_sigma in ("0", "32768", "1.2"):
+        src.write_text(sigma_scene(bad_sigma).format(style="felt-walk"))
+        bad = subprocess.run([renderer, src, out, "1", "42", "2"], capture_output=True, text=True)
+        assert bad.returncode and "cloth-sigma-um" in bad.stderr
     # A shared edge coincides with the blocker. Local facets cannot carry
     # lighting across this boundary, even with within-face diffusion.
     split = SCENE.replace("quad sheet -.1 -.1 0 .2 0 0 0 .2 0", "obj sheet split.obj")
@@ -161,6 +173,11 @@ f 6/2 5/1 4/4
     info = json.loads(out.with_suffix(".pfm.json").read_text())
     assert info["cloth_walk_auto"] and info["cloth_walk_edges"] == 160
     np.testing.assert_array_equal(automatic, extended)
+    for sigma, expected_limit in ((1000, 80), (4000, 256)):
+        settings = split+f"cloth-sigma-um sheet {sigma}\n"
+        adaptive = render("felt-walk", scene=settings+"cloth-walk-edges auto\n")
+        assert json.loads(out.with_suffix(".pfm.json").read_text())["cloth_walk_edges"] == expected_limit
+        np.testing.assert_array_equal(adaptive, render("felt-walk", scene=settings+f"cloth-walk-edges {expected_limit}\n"))
     # Append a single coarse strip to the same connected sheet. The extra
     # area is outside the view but used to dilute the global edge density.
     mixed = micro[:1204] + ["v .1 -.04 0", "vt 1.0033333333333334 0",

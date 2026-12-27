@@ -831,7 +831,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         bool contact=(m.texturePad.y&256)!=0;
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
-        uint walkLimit=m.texturePad.x>>8;
+        uint walkLimit=(m.texturePad.x>>8)&511u;
+        uint sigmaUm=m.texturePad.x>>17;
         m.texturePad.x&=255u;
         bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
         uint clothBase=(m.texturePad.y>>11)*2048u;
@@ -1063,7 +1064,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 Quad face=quads[h.quadIndex];
                 float3 ng=normalize(cross(face.u,face.v)), t=normalize(face.u);
                 float phi=2*PI*random(rng);
-                float radius=.002*sqrt(-2*log(max(1e-7,1-draw/.32)));
+                float sigma=sigmaUm==0 ? .002 : float(sigmaUm)/1000000.;
+                float radius=sigma*sqrt(-2*log(max(1e-7,1-draw/.32)));
                 float3 entry=p+radius*(t*cos(phi)+cross(ng,t)*sin(phi));
                 float3 q=entry-face.p;
                 float area=dot(cross(face.u,face.v),ng);

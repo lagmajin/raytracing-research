@@ -83,14 +83,27 @@ inline void cacheWalkLimits(Scene& s,const std::filesystem::path& parent,
                             const std::vector<size_t>& ids,uint64_t fingerprint) {
     if(ids.empty()) return;
     namespace fs=std::filesystem;
-    const auto directory=parent/"walk-v1";
+    // Geometry is independent of diffusion distance. Keep the original
+    // sidecar for defaults and verify the exact ordered profile otherwise.
+    std::string profile;
+    if(std::any_of(ids.begin(),ids.end(),[&](size_t i){return s.materials[i].clothSigmaUm!=2000;})) {
+        for(size_t i:ids) {
+            auto sigma=s.materials[i].clothSigmaUm;
+            profile.push_back(char(sigma&255));
+            profile.push_back(char(sigma>>8));
+        }
+    }
+    const auto directory=parent/(profile.empty() ? "walk-v1" :
+        "walk-v1-"+std::to_string(clothFingerprint(profile)));
     const auto path=directory/"limits.bin";
     std::error_code ec;
     std::string data(ids.size(),'\0');
-    if(s.clothRearCacheHit && fs::file_size(path,ec)==data.size()+sizeof(uint64_t)) {
+    if(s.clothRearCacheHit && fs::file_size(path,ec)==profile.size()+data.size()+sizeof(uint64_t)) {
         std::ifstream in(path,std::ios::binary);
         uint64_t check=0;
-        if(in.read(data.data(),data.size()) && in.read(reinterpret_cast<char*>(&check),sizeof(check)) &&
+        std::string saved(profile.size(),'\0');
+        if(in.read(saved.data(),saved.size()) && saved==profile &&
+           in.read(data.data(),data.size()) && in.read(reinterpret_cast<char*>(&check),sizeof(check)) &&
            check==(clothFingerprint(data)^fingerprint) &&
            std::all_of(data.begin(),data.end(),[](unsigned char v){return v<=208;})) {
             s.clothWalkByMaterial.assign(s.materials.size(),48);
@@ -109,6 +122,7 @@ inline void cacheWalkLimits(Scene& s,const std::filesystem::path& parent,
     for(size_t i=0;i<ids.size();++i) data[i]=char(s.clothWalkLimit(ids[i])-48);
     const auto check=clothFingerprint(data)^fingerprint;
     std::ofstream out(path,std::ios::binary);
+    out.write(profile.data(),profile.size());
     out.write(data.data(),data.size());
     out.write(reinterpret_cast<const char*>(&check),sizeof(check));
 }

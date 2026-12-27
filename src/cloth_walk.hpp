@@ -211,11 +211,12 @@ inline void resolveClothWalkLimits(Scene& s) {
     s.clothWalkEdges=48;
     s.clothWalkByMaterial.assign(s.materials.size(),48);
     if(s.clothEdges.empty()) return;
-    constexpr double reach=.0064; // 3.2 sigma, in metres
     std::vector<bool> seen(s.primitives.size()),dense(s.primitives.size());
     std::vector<size_t> stack,patchRoots;
     auto visit=[&](size_t root,bool patch) {
         if(seen[root]) return;
+        const auto& material=s.materials[s.primitives[root].material];
+        const double reach=material.clothSigmaUm/312500.; // 3.2 sigma in metres
         stack.push_back(root);
         seen[root]=true;
         double twiceArea=0,sharedLength=0;
