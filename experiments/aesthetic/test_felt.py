@@ -161,6 +161,15 @@ f 6/2 5/1 4/4
     info = json.loads(out.with_suffix(".pfm.json").read_text())
     assert info["cloth_walk_auto"] and info["cloth_walk_edges"] == 160
     np.testing.assert_array_equal(automatic, extended)
+    # Append a single coarse strip to the same connected sheet. The extra
+    # area is outside the view but used to dilute the global edge density.
+    mixed = micro[:1204] + ["v .1 -.04 0", "vt 1.0033333333333334 0",
+                            "v .1 .04 0", "vt 1.0033333333333334 1"] + micro[1204:]
+    mixed.extend(["f 601/601 603/603 602/602", "f 602/602 603/603 604/604"])
+    (folder/"split.obj").write_text("\n".join(mixed)+"\n")
+    mixed_auto = render("felt-walk", scene=split+"cloth-walk-edges auto\n")
+    assert json.loads(out.with_suffix(".pfm.json").read_text())["cloth_walk_edges"] == 160
+    np.testing.assert_array_equal(mixed_auto, render("felt-walk", scene=split+"cloth-walk-edges 160\n"))
     for invalid in ("0", "257", "1.5", "auto 48"):
         src.write_text(split.format(style="felt-walk")+f"cloth-walk-edges {invalid}\n")
         bad = subprocess.run([renderer, src, out, "1", "42", "2"], capture_output=True, text=True)

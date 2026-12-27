@@ -211,37 +211,55 @@ inline void resolveClothWalkLimits(Scene& s) {
     s.clothWalkEdges=48;
     s.clothWalkByMaterial.assign(s.materials.size(),48);
     if(s.clothEdges.empty()) return;
-    std::vector<bool> seen(s.primitives.size());
-    std::vector<size_t> stack;
-    for(size_t root=0;root<s.primitives.size();++root) {
-        if(seen[root] || s.materials[s.primitives[root].material].detail!=18 ||
-           !s.clothEdges.count(int(root))) continue;
+    constexpr double reach=.0064; // 3.2 sigma, in metres
+    std::vector<bool> seen(s.primitives.size()),dense(s.primitives.size());
+    std::vector<size_t> stack,patchRoots;
+    auto visit=[&](size_t root,bool patch) {
+        if(seen[root]) return;
         stack.push_back(root);
         seen[root]=true;
         double twiceArea=0,sharedLength=0;
+        size_t count=0;
         while(!stack.empty()) {
             size_t id=stack.back();
             stack.pop_back();
+            ++count;
             const auto& f=s.primitives[id];
-            twiceArea+=length(cross(f.u,f.v));
+            const double area=length(cross(f.u,f.v));
+            double perimeter=0;
             const auto& neighbors=s.clothEdges.at(int(id));
             for(int side=0;side<3;++side) if(neighbors[side]) {
                 size_t next=size_t(neighbors[side]-1);
-                sharedLength+=length(side==0 ? f.v-f.u : side==1 ? f.v : f.u);
+                if(patch && !dense[next]) continue;
+                perimeter+=length(side==0 ? f.v-f.u : side==1 ? f.v : f.u);
                 if(!seen[next]) {
                     seen[next]=true;
                     stack.push_back(next);
                 }
             }
+            if(!patch && area>0 && reach*perimeter>48*area) {
+                dense[id]=true;
+                patchRoots.push_back(id);
+            }
+            twiceArea+=area;
+            sharedLength+=perimeter;
         }
-        // Each shared edge was counted twice. Budget for 3.2 sigma
-        // (6.4 mm) at the sheet's average edge density, not a hard bound.
-        if(!(twiceArea>0) || !std::isfinite(twiceArea) || !std::isfinite(sharedLength)) continue;
-        double estimate=.0064*sharedLength/twiceArea;
+        // Avoid promoting a whole material for a few isolated slivers.
+        if(patch && count<=48) return;
+        if(!(twiceArea>0) || !std::isfinite(twiceArea) || !std::isfinite(sharedLength)) return;
+        // Both shared edges and area were counted twice.
+        double estimate=reach*sharedLength/twiceArea;
         auto& limit=s.clothWalkByMaterial[s.primitives[root].material];
         limit=std::max(limit,unsigned(std::ceil(std::clamp(estimate,48.,256.))));
         s.clothWalkEdges=std::max(s.clothWalkEdges,limit);
-    }
+    };
+    for(size_t root=0;root<s.primitives.size();++root)
+        if(!seen[root] && s.materials[s.primitives[root].material].detail==18 &&
+           s.clothEdges.count(int(root))) visit(root,false);
+    // Revisit only connected high-density patches. Excluding boundary
+    // edges here preserves the estimate of the original fine sheet.
+    for(size_t id:patchRoots) seen[id]=false;
+    for(size_t id:patchRoots) visit(id,true);
 }
 
 // Intersect the displacement with the first crossed edge. Rotate the

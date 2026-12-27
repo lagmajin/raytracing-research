@@ -143,6 +143,26 @@ static void checkClothWalk() {
     resolveClothWalkLimits(scene);
     check(scene.clothWalkLimit(0)==256,"fine island not diluted by coarse cloth");
     check(scene.clothWalkLimit(1)==160,"independent material density");
+    // Extend the 8 mm sheet with a much wider connected pair of faces.
+    triangle({.008,3,0},{.1,3,0},{.008,3.08,0});
+    scene.primitives.back().material=1;
+    triangle({.008,3.08,0},{.1,3,0},{.1,3.08,0});
+    scene.primitives.back().material=1;
+    buildClothEdges(scene);
+    check(scene.clothEdges.at(int(scene.primitives.size())-2)[1]!=0,"coarse extension shares an edge");
+    resolveClothWalkLimits(scene);
+    check(scene.clothWalkLimit(1)==160,"connected coarse extension cannot dilute dense patch");
+    // A short dense run at the same resolution should not raise the
+    // budget for an otherwise coarse connected sheet.
+    scene.primitives.clear();
+    for(int i=0;i<25;++i) {
+        Vec p{i*.00008,0,0}, x{i==24 ? .1 : .00008,0,0}, y{0,.08,0};
+        triangle(p,p+x,p+y);
+        triangle(p+y,p+x,p+x+y);
+    }
+    buildClothEdges(scene);
+    resolveClothWalkLimits(scene);
+    check(scene.clothWalkLimit(0)==48,"48 fine faces do not promote a coarse sheet");
     scene.autoClothWalk=false;
     scene.clothWalkEdges=12;
     resolveClothWalkLimits(scene);

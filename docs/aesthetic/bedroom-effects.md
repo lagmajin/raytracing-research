@@ -1042,3 +1042,35 @@ as above, warm cache, chose 48. PFM and PNG hashes matched fixed 48.
 Load 1029.1 ms, dispatch 1857.6 ms, one observation only. No speed
 claim or new Mitsuba/Vulkan run. Issue #52's directional illumination
 decomposition concerns a separate lighting experiment.
+
+### Keep dense cloth patches from being diluted by a coarse extension
+
+Reproduce with test_felt.py. Append a single 88 mm strip (two triangles)
+to the 300 connected 0.08 mm strips above, beyond the view. Neither the
+light nor the camera changes. In 2d0b0c0 the automatic limit falls from
+160 to 48. For auto only, keep the whole-sheet estimate and mark faces
+whose shared edge length divided by twice their area exceeds 48/0.0064
+per metre. Traverse each connected marked patch with more than 48 faces,
+counting only edges internal to the patch. Raise the material limit if
+the patch estimate is higher. The 48-face filter avoids reacting to a
+short run of slivers. It is a heuristic, not a proof of sufficient reach.
+
+Release 64×16, 512 spp, seed 42, depth 2, columns [35,38), mean linear RGB.
+Same mixed OBJ before and after. Each new PFM matches that backend's
+previous explicit 160 result byte for byte.
+
+| backend | previous auto (48) | local auto (160) |
+|---|---:|---:|
+| CPU |0.007257|0.019747|
+| DXR |0.007175|0.019778|
+
+This adds one bit per scene primitive and a list of marked indices during
+automatic setup. Sparse marks or many density transitions can still split
+a long path into short patches. An increase affects all sheets sharing
+the material. Fixed limits bypass the analysis. obj_loader checks an
+attached coarse extension and a 48-face negative control.
+
+Bedroom RTX 4070 Ti 1920×1080 with the preceding settings and warm cache
+remained at 48. Previous PFM and final PNG matched exactly. Load 948.7 ms,
+GPU dispatch 1870.0 ms (one observation, no speed claim). No new Vulkan
+or Mitsuba test. No updated research proposals during this experiment.
