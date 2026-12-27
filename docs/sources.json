@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "f8c5697e219c403bffb8d6ab0b759f3a95dfb6e4",
+      "commit": "c88b627146b744f0e90e4ae41d82bf6f52c9d361",
       "topics": [
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
@@ -39,7 +39,15 @@
         "experiments/rendering/350-wave-clear/note.md",
         "experiments/sampling/180-random-edge-probes/note.md",
         "experiments/quadrature/167-midpoint-chain/note.md",
-        "experiments/rendering/351-wave-width/note.md"
+        "experiments/rendering/351-wave-width/note.md",
+        "experiments/rendering/354-shadow-crossover/note.md",
+        "experiments/rendering/355-shadow-replay/note.md",
+        "experiments/rendering/357-adaptive-shadow-cuts/note.md",
+        "experiments/rendering/358-area-shadow-cuts/note.md",
+        "experiments/rendering/359-shadow-stop/note.md",
+        "experiments/rendering/360-shadow-split/note.md",
+        "experiments/rendering/361-shadow-gpu/note.md",
+        "experiments/rendering/362-deferred-shadow/note.md"
       ]
     },
     {
