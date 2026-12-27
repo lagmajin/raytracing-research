@@ -345,6 +345,8 @@ int main(int argc,char** argv) {
         const bool visibilityEnabled=!noVisibility;
         Scene scene; scene.load(argv[1]); scene.build();
         if(scene.width<=0 || scene.height<=0) throw std::runtime_error("invalid scene dimensions");
+        if(scene.aperture!=0 || scene.medium.enabled || scene.hasEnv() || !scene.opacityPixels.empty() || !scene.normalPixels.empty())
+            throw std::runtime_error("hybrid direct probe does not support aperture, media, environment, opacity maps, or normal maps");
         std::vector<Vertex> vertices;
         std::vector<TriangleInfo> triangleInfos;
         for(size_t id=0;id<scene.primitives.size();++id) {
