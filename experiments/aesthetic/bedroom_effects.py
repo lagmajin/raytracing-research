@@ -169,6 +169,8 @@ def main():
                    help="specialize DXR transport for the generated homogeneous air medium")
     p.add_argument("--batch-stats", choices=("pixel", "wave", "off"), default="pixel",
                    help="DXR batch ray counters per pixel, aggregated per wave, or disabled")
+    p.add_argument("--submit-passes", type=int, choices=range(1, 5), default=1,
+                   help="group GPU-summed passes after the first (longer GPU submissions)")
     p.add_argument("--gpu-sum", action="store_true", help="accumulate a DXR batch in GPU FP64, read back once")
     p.add_argument("--gpu-tiles", action="store_true", help="allocate indirect slots from a GPU-resident pilot")
     p.add_argument("--indirect-tiles", type=Path, help="DXR raw8 slots per 16x16 tile, mean two")
@@ -254,6 +256,8 @@ def main():
         p.error("compact mesh options require DXR")
     if args.half_indirect and (not batch or args.spp%2):
         p.error("--half-indirect requires a DXR batch and even spp")
+    if args.submit_passes > 1 and not args.gpu_sum:
+        p.error("--submit-passes above one requires --gpu-sum")
     if args.gpu_sum and not batch:
         p.error("--gpu-sum requires a DXR batch")
     if args.gpu_tiles and (args.indirect_tiles or args.half_indirect or args.quarter_indirect or args.albedo_budget or not batch or args.spp%8):
@@ -280,6 +284,8 @@ def main():
         rr.append("--wave-stats" if args.batch_stats == "wave" else "--no-stats")
     if args.gpu_sum:
         rr.append("--gpu-sum")
+        if args.submit_passes > 1:
+            rr.extend(["--submit-passes", str(args.submit_passes)])
     if args.gpu_tiles:
         rr.append("--gpu-tiles")
     if args.indirect_tiles:
@@ -316,6 +322,7 @@ def main():
             if meta.get("batch_passes") != args.passes:
                 raise RuntimeError("renderer did not execute all passes")
             stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
+                                "submit_passes", "batch_tail_submissions", "batch_tail_ms",
                                 "cost_shadow_tau", "stats_enabled", "wave_stats", "batch_totals_valid", "batch_shadow_rays",
                                 "batch_bounce_rays", "batch_zero_skipped", "batch_bounded_skipped", "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "homogeneous_medium", "uniform_volume_shader", "shader_bytes") if k in meta})
             times[name] = time.perf_counter()-start

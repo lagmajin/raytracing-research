@@ -909,3 +909,37 @@ also matched the previous final PNG. test_felt.py checks untextured
 absorption, scattering and both, plus rejection of invalid medium
 configurations. No new CPU, Mitsuba or Vulkan measurements. Issue #52
 occluder isolation concerns a separate geometry and lighting experiment.
+
+### Group short GPU-summed passes into one submission
+
+With --gpu-sum, pass --submit-passes 1..4 to rt_dxr or bedroom_effects.py.
+Default 1. The setup pass stays separate. Subsequent passes share an
+allocator reset, submission and fence wait per group. Retain 28 bytes of
+counters and 24 bytes of timestamps per slot (+156 bytes for four before
+allocation alignment). Resolve queries before reusing them. Preserve seed
+order, UAV barriers, per-pass error checking and last-pass counters.
+Errors surface at the end of the group. Avoid long groups on watchdog
+limited devices. batch_tail_submissions excludes setup. batch_tail_ms is
+host elapsed time after the setup submission and timing readout, including
+first-pass accounting, all remaining submissions and their waits, before
+final image processing. It overlaps GPU dispatch timing.
+
+Release DXR RTX 4070 Ti. Use test_felt.SCENE formatted with felt-local
+and size 64 48, 8 spp depth 4, 65 passes, GPU sum, seeds 42..47,
+alternating 1/4 then 4/1. Tail submissions 64 → 16, median tail
+9.5175 → 6.71675 ms (29.4% less), all six paired PFMs identical.
+
+Bedroom 1920×1080, full shadows, generic medium, 12×32 spp, rest as above.
+Tail submissions 11 → 3. Host tail times in ms, alternating order.
+
+| seed | one | four |
+|---|---:|---:|
+|42|1793.8|2062.8|
+|142|2120.6|2124.7|
+|242|2135.1|1669.2|
+|342|1669.2|1663.9|
+
+Means 1929.7 → 1880.2 ms, two slower pairs. No reliable Full HD speed
+gain. Identical PFMs, batch and final bounce/shadow counts, and seed 42
+final PNG. test_felt.py checks partial groups, GPU pilot, wave counters
+and invalid combinations. No CPU, Mitsuba or Vulkan changes or retest.

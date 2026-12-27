@@ -290,8 +290,24 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         if "requires shader FP64 support" not in probe.stderr:
             assert probe.returncode == 0, probe.stderr
             np.testing.assert_array_equal(expected, read_pfm(out))
+            # First pass is separate. Check full, partial and underfilled groups.
+            for passes, group in ((3, 4), (5, 2), (6, 3), (8, 4)):
+                args = ["--batch-passes", str(passes), "--gpu-tiles", "--gpu-sum", "--wave-stats"]
+                reference = render("felt-local", args, tiny)
+                before = counters()
+                actual = render("felt-local", args+["--submit-passes", str(group)], tiny)
+                after = counters()
+                np.testing.assert_array_equal(reference, actual)
+                assert before["batch_tail_submissions"] == passes-1
+                assert after["batch_tail_submissions"] == (passes-2)//group+1
+                assert after["batch_tail_ms"] > 0 and after["gpu_dispatch_ms"] > 0
+                for key in keys[:-1]:
+                    assert before[key] == after[key]
+                    assert before["batch_"+key] == after["batch_"+key]
         table.write_bytes(bytes([1, 2, 2, 2]))
-        for spp, invalid in (("32", ["--indirect-tiles", table]),
+        for spp, invalid in (("32", ["--submit-passes", "2"]),
+                             ("32", ["--submit-passes", "5", "--gpu-sum"]),
+                             ("32", ["--indirect-tiles", table]),
                              ("32", ["--gpu-tiles", "--quarter-indirect"]),
                              ("28", ["--gpu-tiles"]),
                              ("28", ["--albedo-budget"]),
