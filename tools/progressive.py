@@ -142,7 +142,7 @@ def part_paths(out_dir, index):
     return part, Path(str(part) + ".json")
 
 
-def validate_part(part, sidecar, index, spp, seed, depth):
+def validate_part(part, sidecar, index, spp, seed, depth, camera_sampler="iid"):
     image = merge_films.read_checked(part)
     info = merge_films.metadata_for(part)
     if info is None or info[2] != spp or info[3] != seed or info[4]:
@@ -153,6 +153,14 @@ def validate_part(part, sidecar, index, spp, seed, depth):
         raise ValueError(f"part {index} renderer metadata is unreadable: {exc}") from exc
     if renderer_json.get("max_depth") != depth:
         raise ValueError(f"part {index} renderer metadata does not match its depth")
+    if camera_sampler != "iid":
+        if renderer_json.get("camera_sampler") != "shared-jitter":
+            raise ValueError(f"part {index} renderer metadata does not match its camera sampler")
+        raster = camera_sampler == "shared-jitter-raster"
+        if renderer_json.get("cpu_primary_raster_requested") is not raster:
+            raise ValueError(f"part {index} renderer metadata does not match its raster sampler")
+        if raster and renderer_json.get("cpu_primary_raster_used") is not True:
+            raise ValueError(f"part {index} did not use the requested raster primary path")
     if info[0] is not None and (image.shape[1] != info[0] or image.shape[0] != info[1]):
         raise ValueError(f"part {index} PFM dimensions disagree with renderer metadata")
     return image, sha256(part), sha256(sidecar)
@@ -182,8 +190,9 @@ def verify_manifest(out_dir, manifest, config, requested_batches):
         part, sidecar = part_paths(out_dir, index)
         if not part.is_file() or not sidecar.is_file():
             raise ValueError(f"saved batch {index} is missing its PFM or renderer metadata")
-        image, part_hash, sidecar_hash = validate_part(part, sidecar, index, config["spp"],
-                                                       expected_seed, config["depth"])
+        image, part_hash, sidecar_hash = validate_part(
+            part, sidecar, index, config["spp"], expected_seed, config["depth"],
+            config.get("camera_sampler", "iid"))
         if entry.get("pfm_sha256") != part_hash or entry.get("json_sha256") != sidecar_hash:
             raise ValueError(f"saved batch {index} changed on disk")
         if entry.get("part") != part.name:
@@ -290,16 +299,26 @@ def main(argv=None):
     parser.add_argument("--spp", type=int, required=True, help="spp in each independent batch")
     parser.add_argument("--seed", type=int, required=True, help="first batch seed; each batch increments it")
     parser.add_argument("--depth", type=int, required=True)
+    parser.add_argument("--camera-sampler", choices=("iid", "shared-jitter", "shared-jitter-raster"),
+                        default="iid", help="CPU-only camera mode; shared modes require --spp 1")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
     if args.batches < 1 or args.spp < 1 or args.depth < 1 or args.seed < 0:
         parser.error("batches, spp, depth must be positive and seed non-negative")
+    if args.camera_sampler != "iid" and args.spp != 1:
+        parser.error("shared-jitter camera samplers require --spp 1 per batch")
     if args.seed + args.batches - 1 > 0xFFFFFFFFFFFFFFFF:
         parser.error("batch seed range exceeds uint64")
     scene, exe, out_dir = args.scene.resolve(), args.exe.resolve(), args.output_dir.resolve()
     if not scene.is_file() or not exe.is_file():
         parser.error("scene and renderer executable must exist")
+    if args.camera_sampler != "iid" and Path(exe).name.casefold().startswith("rt_dxr"):
+        parser.error("shared-jitter camera samplers are supported only by the CPU renderer")
     config_args = {"spp": args.spp, "seed": args.seed, "depth": args.depth}
+    # Preserve the historical config shape for default IID runs so old resume
+    # manifests remain valid. Explicit sampler identity fingerprints new runs.
+    if args.camera_sampler != "iid":
+        config_args["camera_sampler"] = args.camera_sampler
     try:
         config = config_for(scene, exe, config_args)
         manifest_path = out_dir / MANIFEST
@@ -327,11 +346,15 @@ def main(argv=None):
             if config_for(scene, exe, config_args) != config:
                 raise ValueError("scene, relative asset, or renderer changed during the run")
             command = [str(exe), str(scene), str(part), str(args.spp), str(args.seed + index), str(args.depth)]
+            if args.camera_sampler == "shared-jitter":
+                command.append("--camera-shared-jitter")
+            elif args.camera_sampler == "shared-jitter-raster":
+                command.append("--camera-shared-jitter-raster")
             subprocess.run(command, check=True)
             if config_for(scene, exe, config_args) != config:
                 raise ValueError("scene, relative asset, or renderer changed while a batch was rendering")
-            image, part_hash, sidecar_hash = validate_part(part, sidecar, index,
-                                                           args.spp, args.seed + index, args.depth)
+            image, part_hash, sidecar_hash = validate_part(
+                part, sidecar, index, args.spp, args.seed + index, args.depth, args.camera_sampler)
             if completed and tuple(image.shape) != tuple(completed[0]["shape"]):
                 raise ValueError(f"batch {index} dimensions differ from earlier batches")
             accumulator.add(image, args.spp)

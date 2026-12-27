@@ -255,6 +255,7 @@ def main():
                                    capture_output=True, text=True)
         assert continued.returncode == 0, continued.stdout + continued.stderr
         manifest = json.loads((output / ".progressive.json").read_text(encoding="utf-8"))
+        assert "camera_sampler" not in manifest["config"]  # Legacy IID manifest shape stays unchanged.
         assert [entry["seed"] for entry in manifest["completed"]] == [511, 512]
         expected = root / "expected.pfm"
         merge([output / "part_0000.pfm", output / "part_0001.pfm"], [1, 1], expected)
@@ -302,6 +303,46 @@ def main():
         (occupied / "user.txt").write_text("keep", encoding="ascii")
         refusal = subprocess.run(command(exe, scene, occupied, 1), capture_output=True, text=True)
         assert refusal.returncode != 0 and (occupied / "user.txt").read_text() == "keep"
+
+        def shared_command(output, batches, sampler, *extra):
+            return command(exe, scene, output, batches, "--camera-sampler", sampler, *extra)
+
+        shared_split = root / "shared-split"
+        first_shared = subprocess.run(shared_command(shared_split, 1, "shared-jitter"),
+                                      capture_output=True, text=True)
+        assert first_shared.returncode == 0, first_shared.stdout + first_shared.stderr
+        shared_manifest = json.loads((shared_split / ".progressive.json").read_text(encoding="utf-8"))
+        assert shared_manifest["config"]["camera_sampler"] == "shared-jitter"
+        assert [entry["seed"] for entry in shared_manifest["completed"]] == [511]
+        continued_shared = subprocess.run(shared_command(shared_split, 3, "shared-jitter", "--resume"),
+                                          capture_output=True, text=True)
+        assert continued_shared.returncode == 0, continued_shared.stdout + continued_shared.stderr
+        shared_manifest = json.loads((shared_split / ".progressive.json").read_text(encoding="utf-8"))
+        assert [entry["seed"] for entry in shared_manifest["completed"]] == [511, 512, 513]
+
+        shared_all = root / "shared-all"
+        all_shared = subprocess.run(shared_command(shared_all, 3, "shared-jitter"),
+                                    capture_output=True, text=True)
+        assert all_shared.returncode == 0, all_shared.stdout + all_shared.stderr
+        assert (shared_split / "preview.pfm").read_bytes() == (shared_all / "preview.pfm").read_bytes()
+
+        raster_all = root / "shared-raster-all"
+        all_raster = subprocess.run(shared_command(raster_all, 3, "shared-jitter-raster"),
+                                    capture_output=True, text=True)
+        assert all_raster.returncode == 0, all_raster.stdout + all_raster.stderr
+        np.testing.assert_array_equal(read_pfm(raster_all / "preview.pfm"),
+                                      read_pfm(shared_all / "preview.pfm"))
+
+        changed_sampler = subprocess.run(
+            shared_command(shared_split, 3, "shared-jitter-raster", "--resume"),
+            capture_output=True, text=True)
+        assert changed_sampler.returncode != 0
+        too_many_spp = [sys.executable, str(ROOT / "tools" / "progressive.py"), str(scene),
+                        "--exe", str(exe), "--output-dir", str(root / "bad-spp"),
+                        "--batches", "2", "--spp", "2", "--seed", "511", "--depth", "2",
+                        "--camera-sampler", "shared-jitter"]
+        rejected_spp = subprocess.run(too_many_spp, capture_output=True, text=True)
+        assert rejected_spp.returncode != 0 and "require --spp 1" in rejected_spp.stderr
     return 0
 
 
