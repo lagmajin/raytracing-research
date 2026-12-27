@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include "../include/transport_aov.h"
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -2092,7 +2093,9 @@ int main(int argc,char** argv) {
         if(pupilInterval) params.up[3]=-1.f-params.up[3];
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
-        params.dimensions[2]=spp; params.dimensions[3]=depth;
+        params.dimensions[2]=spp;
+        if(depth>0xffffff) throw std::invalid_argument("depth exceeds packed range");
+        params.dimensions[3]=depth | (transport::selection()<<24);
         params.lens[0]=float(std::tan(scene.fov*pi/360)); params.lens[1]=float(scene.width)/scene.height; params.lens[2]=float(bound);
         params.intensity[2]=centerMode ? 1.f : 0.f;
         params.intensity[3]=centerMode==2 ? 1.f : 0.f;

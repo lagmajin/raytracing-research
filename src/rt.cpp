@@ -1,3 +1,4 @@
+#include "../include/transport_aov.h"
 #ifdef RT_REPLAY
 #include "replay.hpp"
 #endif
@@ -2097,11 +2098,14 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
     };
     Vec result{}, beta{1,1,1}, previous{},previousN{};
-    auto addEnvironment=[&](Vec value) {
+    static const unsigned aov=transport::selection();
+    auto addEnvironment=[&](int endpoint,Vec value) {
+        if(!transport::accepts(aov,endpoint)) return;
         result=result+value;
         if(opt.environmentContribution) *opt.environmentContribution=*opt.environmentContribution+value;
     };
     auto addLight=[&](int id,Vec value,int lightDepth) {
+        if(!transport::accepts(aov,lightDepth)) return;
         if(response) {
             *secondXYZ=*secondXYZ+value*response->second;
             value=value*response->first;
@@ -2369,8 +2373,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     double weight=1;
                     if(previousEnvironmentNee && !previousDelta)
                         weight=powerHeuristic(previousPdf,opt.environmentDistribution->pdf({ray.d.x,ray.d.y,ray.d.z}));
-                    addEnvironment(beta*s.envRadiance(ray.d)*weight);
-                } else addEnvironment(beta*s.envRadiance(ray.d));
+                    addEnvironment(depth,beta*s.envRadiance(ray.d)*weight);
+                } else addEnvironment(depth,beta*s.envRadiance(ray.d));
             }
             break;
         }
@@ -2515,7 +2519,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(m.kind==Kind::Unlit) {
             Vec value=beta*m.color;
-            result=result+value;
+            if(transport::accepts(aov,depth)) result=result+value;
             if(opt.remainderContribution) *opt.remainderContribution=*opt.remainderContribution+value;
             break;
         }
@@ -2686,7 +2690,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     Vec factor=m.color*(cs/pi);
                     if(rough) factor=finishTint(m,n,ray.d,wi,warp,weft,coverage)*(cs/pi);
                     if(geometric) factor=factor*horizonMask(h.n,n,wi);
-                    addEnvironment(beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf));
+                    addEnvironment(depth+1,beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf));
                 }
             }
               previousEnvironmentNee=true;

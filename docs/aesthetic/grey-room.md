@@ -71,3 +71,37 @@ RTX 4070 Ti Release, same 1920×1080 settings as above. The baseline PNG
 matched the previous after.png byte for byte. Both PFM images were finite.
 Dispatch in one pair took 5959 vs 6450 ms. The detail rows show sofa,
 wood, and foliage. No isolated timing per effect or Mitsuba comparison.
+
+## Additive transport layers
+
+Use tools/transport_aov.py with a fresh directory and a deterministic RGB
+renderer command. The literal {output} argument names the PFM destination.
+Requires NumPy and Pillow, plus OpenEXR 3.5 for --exr.
+
+```
+python tools/transport_aov.py --exr --exposure 1.5 out/layers build-hybrid-preview-dxr/Release/rt_dxr.exe out/grey-weave/living-room/after.rt "{output}" 1024 42 10 --compact-mesh --env-nee --rr-depth 4 --no-stats
+python tools/transport_aov.py out/cpu-layers build-hybrid-preview-dxr/Release/rt_render.exe scenes/cornell.rt "{output}" 32 42 6
+```
+
+For rt_nri_vk_gbuffer_probe use the same wrapper with the normal scene
+and vertex/fragment SPIR-V arguments, then --position-mode ray-plane
+--direct-shadow compute.spv "{output}" --no-visibility --indirect-bounces 3
+--indirect-samples 8 --mis. Rebuild host and shaders together.
+
+RT_TRANSPORT_AOV selects beauty (default), visible, direct, indirect1 or
+indirect2plus per process. The four layers count 0, 1, 2 or >=3 scattering
+events, including delta events. A source hit at depth d and a next-event
+sample from depth d-1 share a layer. Preserve sampling even on discarded
+contributions. This groups all BSDF lobes. Only use standard RGB output,
+not wavefront, spectral, Light Mix, probes or adaptive replay. Five launches
+including the independent reference trade repeated tracing for no extra GPU
+layer buffers. Sum the four linear layers before ACES or denoising. EXR RGB
+is the reference, combined is the sum. PNG previews use ACES without OIDN.
+
+Release RTX 4070 Ti, same room as above. Maximum absolute linear error
+4.723e-5, RMSE 3.278e-7, 114 pixels differed by one code at most in PNG.
+All 18 EXR channels matched the PFM files exactly on readback. On 64x64
+cornell.rt without spheres, CPU and DXR (32 spp seed 42 depth 6) and Vulkan
+hybrid (settings above) each reconstructed their own reference within
+1e-6 absolute. DXR fog.rt 16 spp seed 42 depth 6 also passed. These check
+additivity, not cross-backend parity or agreement with Mitsuba.

@@ -1,3 +1,4 @@
+#include "../include/transport_aov.h"
 #ifdef RT_REPLAY
 #include "replay.hpp"
 #endif
@@ -46,6 +47,7 @@ int main(int argc,char** argv) {
         return 2;
     }
     try {
+        (void)transport::selection();
         int workers=1,edgePilot=0,tile=0;
         bool regionEnabled=false;
         int regionX=0,regionY=0,regionWidth=0,regionHeight=0;

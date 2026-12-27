@@ -480,6 +480,11 @@ vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth,
     return normalize(eta * incident + (eta * ci - ct) * n);
 }
 
+vec3 transportLayer(uint endpoint, vec3 value) {
+    uint passIndex = params.meta.w >> 24u;
+    return passIndex == 0u || passIndex == min(endpoint, 4u) ? value : vec3(0);
+}
+
 vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident) {
     vec3 result = vec3(0);
@@ -527,7 +532,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, 1.0e30);
         while (rayQueryProceedEXT(query)) {}
         if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
-            result += environmentLight(pixel, direction, throughput);
+            result += transportLayer(depth + 2u, environmentLight(pixel, direction, throughput));
             break;
         }
         uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
@@ -544,7 +549,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                     float nL = depth == 0u ? float(primaryBudget) : 1.0;
                     throughput *= powerWeight(nB * previousPdf, nL * pLight);
                 }
-                result += throughput * surface.emission.rgb;
+                result += transportLayer(depth + 2u, throughput * surface.emission.rgb);
                 if ((params.meta.w & 16u) != 0u)
                     for (uint i = 0u; i < params.meta.x; ++i)
                         if (lights[i].meta.x == triangle.ids.x) {
@@ -561,7 +566,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         travel += rayQueryGetIntersectionTEXT(query, true);
         throughput *= surface.diffuse.rgb * sampleAlbedo(surface, uv, rayFootprint(triangle, travel, direction));
         if (surface.kind == 2u) {
-            result += throughput;
+            result += transportLayer(depth + 2u, throughput);
             if ((params.meta.w & 16u) != 0u) addLayer(pixel, params.meta.x, throughput);
             break;
         }
@@ -570,7 +575,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if ((surface.kind == 0u || surface.kind == 5u) && dot(geometricNormal, direction) > 0.0) geometricNormal = -geometricNormal;
         if (dot(shadingNormal, geometricNormal) < 0.0) shadingNormal = -shadingNormal;
         if ((surface.kind == 0u || surface.kind == 5u))
-            result += directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput, 1u + path * 4u + depth, surface, incident, uint(depth + 1u < params.meta.y));
+            result += transportLayer(depth + 3u, directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput, 1u + path * 4u + depth, surface, incident, uint(depth + 1u < params.meta.y)));
     }
     return result;
 }
@@ -596,7 +601,7 @@ void main() {
     vec3 cameraDirection = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {
-        imageStore(outputImage, pixel, vec4(environmentLight(linearIndex, cameraDirection, vec3(1)), 0.0));
+        imageStore(outputImage, pixel, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1))), 0.0));
         return;
     }
 
@@ -651,7 +656,7 @@ void main() {
             }
         }
         if (selectedTriangle == kMissId) {
-            imageStore(outputImage, pixel, vec4(environmentLight(linearIndex, cameraDirection, vec3(1)), 0.0));
+            imageStore(outputImage, pixel, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1))), 0.0));
             return;
         }
         // Ray traversal can omit the opposite side of an exact shared edge
@@ -713,14 +718,14 @@ void main() {
                     break;
                 }
         }
-        imageStore(outputImage, pixel, vec4(material.emission.rgb, 0.0));
+        imageStore(outputImage, pixel, vec4(transportLayer(1u, material.emission.rgb), 0.0));
         return;
     }
     if (material.kind == 2u) {
         if (writeLightMix)
             state[linearIndex * layerStride() + lightCount] =
                 floatBitsToUint(vec4(material.diffuse.rgb, 0.0));
-        imageStore(outputImage, pixel, vec4(material.diffuse.rgb, 0.0));
+        imageStore(outputImage, pixel, vec4(transportLayer(1u, material.diffuse.rgb), 0.0));
         return;
     }
 
@@ -733,7 +738,7 @@ void main() {
     primaryBudget = 0u;
     if (material.kind == 0u || material.kind == 5u) {
         primaryBudget = chooseBudget(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, material, cameraDirection);
-        color = directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, params.meta.z);
+        color = transportLayer(2u, directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, params.meta.z));
     }
     if ((params.meta.w & 32u) != 0u) {
         uint paths = params.meta.z;

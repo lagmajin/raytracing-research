@@ -1,3 +1,4 @@
+#include "../include/transport_aov.h"
 #include "rt.hpp"
 #include "nri_vk_instances.hpp"
 
@@ -453,7 +454,7 @@ public:
                      | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
                      | (sampling_.envImportance ? 128u : 0u) | (sampling_.adaptive ? 256u : 0u)
                      | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u)
-                     | (sampling_.areaFloor << 11u);
+                     | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
 
         if ((emitVisibility_ || mixDir_) && visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};

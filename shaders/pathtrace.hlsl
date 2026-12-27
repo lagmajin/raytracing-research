@@ -739,6 +739,11 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,floa
         start+=fraction*(target-start);
     }
 }
+bool acceptTransport(uint endpoint) {
+    uint passIndex = dimensions.w >> 24;
+    return passIndex == 0 || passIndex == min(endpoint, 4u);
+}
+
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex
 #if RT_PROBE == 7
              ,out PathGuide guide, Hit centerHit, bool reuseCenterHit
@@ -771,7 +776,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     bool previousEnvironmentNee=false;
     uint environmentRng=hash(rng^pixelIndex^sampleId^0x9e3779b9u);
 #endif
-    for(uint depth=1;depth<=dimensions.w;++depth) {
+    for(uint depth=1;depth<=(dimensions.w & 0xffffffu);++depth) {
         Hit h;
 #if RT_PROBE == 7
         if(depth==1 && reuseCenterHit) h=centerHit;
@@ -791,10 +796,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float target=-log(max(1-random(rng),2.98023224e-8))/volume[6];
             walkGrid(o,d,limit,target,collision);
             if(collision<limit) {
-                if(depth==dimensions.w) break;
+                if(depth==(dimensions.w & 0xffffffu)) break;
                 float3 pointInFog=o+d*collision;
                 beta*=volume[7];
-                result+=beta*volumeDirect(pointInFog,d,rng,counts);
+                // Advance the sampler even when this layer excludes the contribution.
+                float3 fogLight=beta*volumeDirect(pointInFog,d,rng,counts);
+                if (acceptTransport(depth+1)) result+=fogLight;
                 float3 scattered=scatterHG(d,rng);
                 previous=pointInFog;
                 previousPdf=hg(dot(d,scattered));
@@ -813,7 +820,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_LIGHT_MIX
             bins[1]+=environment;
 #endif
-            result+=environment;
+            if (acceptTransport(depth)) result+=environment;
             break;
         }
         float3 p=o+d*h.t;
@@ -845,7 +852,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_VOLUME
         // No material textures or BSDF can contribute after the final
         // intersection, except for emission and unlit surfaces.
-        if(depth==dimensions.w && m.kind!=3 && m.kind!=5) break;
+        if(depth==(dimensions.w & 0xffffffu) && m.kind!=3 && m.kind!=5) break;
 #endif
         bool contact=(m.texturePad.y&256)!=0;
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
@@ -1018,7 +1025,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     float3 c=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
                     accumulateLightMix(lightIndex-1,pixelIndex,c);
                     bins[0]+=c;
-                    result+=c;
+                    if (acceptTransport(depth)) result+=c;
                 }
 #else
                 if(control.z & 8u) {
@@ -1026,24 +1033,24 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         if(lights[l]==h.quadIndex) {
                             float3 c=beta*w;
                             bins[groups[l]]+=c;
-                            result+=c*intensity[l];
+                            if (acceptTransport(depth)) result+=c*intensity[l];
                         }
                     }
                 } else {
 #ifdef RT_SPECTRAL_PAIR
                     float3 emission=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
-                    result+=emission*response.first;
+                    if (acceptTransport(depth)) result+=emission*response.first;
                     secondResult+=emission*response.second;
 #else
                     float3 emitted=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
-                    result+=emitted;
+                    if (acceptTransport(depth)) result+=emitted;
 #ifdef RT_SPECTRAL_DEPTHS
                     addTail(bins,emitted,depth);
 #endif
 #endif
                 }
 #endif
-                if(m.texturePad.y==10 && depth<dimensions.w) {
+                if(m.texturePad.y==10 && depth<(dimensions.w & 0xffffffu)) {
                     float mu=-dot(h.n,d), f=paneFresnel(mu);
                     if(random(rng)<.5*(1-f)) p+=(d+h.n*mu)*(.012*rsqrt(1.25+mu*mu));
                     beta*=2*f/(1+f);
@@ -1075,7 +1082,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_LIGHT_MIX
             bins[2]+=unlit;
 #endif
-            result+=unlit;
+            if (acceptTransport(depth)) result+=unlit;
             break;
         }
 #ifdef RT_SPECTRAL_DEPTHS
@@ -1086,7 +1093,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         lastRecorded=depth;
 #endif
-        if(depth==dimensions.w) break;
+        if(depth==(dimensions.w & 0xffffffu)) break;
         if(roomStyle==16 || roomStyle==17) m.texturePad.y=roomStyle;
         // Keep the RNG draw conditional even on shader models without short circuiting.
         if(roomStyle==19) {
@@ -1239,7 +1246,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(occ.found) beta*=1-.42*pow(saturate(1-occ.t/.04),2);
         }
         // GGX, separable Smith and unit Fresnel, cosine proposal.
-        bool terminal=(control.z & 67108864u) && m.kind==0 && depth+1==dimensions.w;
+        bool terminal=(control.z & 67108864u) && m.kind==0 && depth+1==(dimensions.w & 0xffffffu);
         bool rough=m.kind==4;
 #ifdef RT_RIS_SPATIAL
         if(depth==1 && m.kind==0) {
@@ -1268,7 +1275,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     float3 tint=rough ? finishTint(m,n,d,envDirection,warp,weft,coverage) : m.color;
                     if(geometric) tint=tint*horizonMask(h.n,n,envDirection);
                     float3 environment=beta*tint*environmentRadiance(envDirection)*(cs/(PI*envPdf))*powerWeight(envPdf,bsdfPdf);
-                    result+=environment;
+                    if (acceptTransport(depth+1)) result+=environment;
 #ifdef RT_LIGHT_MIX
                     bins[1]+=environment;
 #endif
@@ -1476,26 +1483,26 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                 float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
                                 accumulateLightMix(li,pixelIndex,c);
                                 bins[0]+=c;
-                                result+=c;
+                                if (acceptTransport(depth+1)) result+=c;
 #else
                                 if(control.z & 8u) {
                                     bins[groups[li]]+=unitValue/qKeep;
-                                    result+=unitValue*(intensity[li]/qKeep);
+                                    if (acceptTransport(depth+1)) result+=unitValue*(intensity[li]/qKeep);
                                 } else {
                                     float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
 #ifdef RT_VOLUME
                                     c*=attenuation(p,wi,sqrt(d2));
 #endif
                                     #ifdef RT_RIS
-                                    result+=c*risScale;
+                                    if (acceptTransport(depth+1)) result+=c*risScale;
                                     #ifdef RT_RIS_SPATIAL
                                     if(depth==1 && !rough) spatialRecords[pixelIndex].direct=float4(c*risScale,0);
                                     #endif
                                     #elif defined(RT_SPECTRAL_PAIR)
-                                    result+=c*response.first;
+                                    if (acceptTransport(depth+1)) result+=c*response.first;
                                     secondResult+=c*response.second;
                                     #else
-                                    result+=c;
+                                    if (acceptTransport(depth+1)) result+=c;
                                     #ifdef RT_SPECTRAL_DEPTHS
                                     addTail(bins,c,depth+1);
                                     #endif
