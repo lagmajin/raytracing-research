@@ -26,6 +26,7 @@
 namespace {
 using namespace rt;
 constexpr uint32_t kMissId = 0xffffffffu;
+constexpr VkDeviceSize kMaxVisibilityTableBytes = VkDeviceSize(128) * 1024 * 1024;
 constexpr float kNearPlane = 0.01f;
 constexpr float kFarPlane = 1000.0f;
 constexpr float kRayPlaneMinCosine = 0.1f;
@@ -237,24 +238,27 @@ struct alignas(16) GpuTriangleInfo {
     float c[4];
     uint32_t neighbors[4]; // triangles across edges opposite a, b, c
 };
+struct alignas(16) GpuLightInfo {
+    float positionArea[4];
+    float normal[4];
+    float emission[4];
+    uint32_t meta[4]; // scene primitive ID, reserved
+};
 struct DirectPush {
     float eyeScale[4];
     float forwardAspect[4];
     float right[4];
     float up[4];
-    float lightPositionArea[4];
-    float lightNormal[4];
-    float lightEmission[4];
-    uint32_t meta[4]; // light primitive, width, height, unused
+    uint32_t meta[4]; // light count, width, height, bit0=full primary, bit1=offset-origin segment
 };
-static_assert(sizeof(DirectPush) == 128);
+static_assert(sizeof(DirectPush) == 80);
 
 class RayQueryPass {
 public:
     RayQueryPass(VkPhysicalDevice physical, VkDevice device, const Scene& scene,
                  const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
                  const GpuObjects& gbuffer, const char* shaderPath, uint32_t timestampValidBits,
-                 uint32_t benchmarkPairs)
+                 uint32_t benchmarkPairs, bool offsetOriginSegment, bool emitVisibility)
         : physical_(physical), device_(device), scene_(scene), width_(uint32_t(scene.width)),
           height_(uint32_t(scene.height)), pixelCount_(size_t(width_) * height_) {
         getBufferAddress_ = load<PFN_vkGetBufferDeviceAddress>("vkGetBufferDeviceAddress");
@@ -264,6 +268,8 @@ public:
         cmdBuildAS_ = load<PFN_vkCmdBuildAccelerationStructuresKHR>("vkCmdBuildAccelerationStructuresKHR");
         destroyAS_ = load<PFN_vkDestroyAccelerationStructureKHR>("vkDestroyAccelerationStructureKHR");
         timestampValidBits_ = timestampValidBits;
+        offsetOriginSegment_ = offsetOriginSegment;
+        emitVisibility_ = emitVisibility;
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(physical_, &properties);
         timestampPeriodNs_ = properties.limits.timestampPeriod;
@@ -377,21 +383,11 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        const int lightId = scene.lights.front();
-        const Primitive& light = scene.primitives[size_t(lightId)];
-        const Vec lightPoint = light.sampleArea(.5, .5);
-        const Vec lightNormal = unit(cross(light.u, light.v));
-        const Vec emission = scene.emissionRadiance(lightId, -lightNormal);
-        push.lightPositionArea[0] = float(lightPoint.x); push.lightPositionArea[1] = float(lightPoint.y);
-        push.lightPositionArea[2] = float(lightPoint.z); push.lightPositionArea[3] = float(light.area());
-        push.lightNormal[0] = float(lightNormal.x); push.lightNormal[1] = float(lightNormal.y);
-        push.lightNormal[2] = float(lightNormal.z);
-        push.lightEmission[0] = float(emission.x); push.lightEmission[1] = float(emission.y);
-        push.lightEmission[2] = float(emission.z);
-        push.meta[0] = uint32_t(lightId); push.meta[1] = width_; push.meta[2] = height_;
-        push.meta[3] = fullPrimaryRay ? 1u : 0u;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = width_; push.meta[2] = height_;
+        push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
+                     | (emitVisibility_ ? 4u : 0u);
 
-        if (visibilityInitialized_) {
+        if (emitVisibility_ && visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityWaw.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -409,7 +405,7 @@ public:
                                 &descriptorSet_, 0, nullptr);
         vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
         vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
-        visibilityInitialized_ = true;
+        visibilityInitialized_ = emitVisibility_;
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
 
@@ -432,16 +428,18 @@ public:
         copy.imageExtent = {width_, height_, 1};
         vkCmdCopyImageToBuffer(command, outputImage_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                outputReadback_.buffer, 1, &copy);
-        VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
-        visibilityBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        visibilityBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-        visibilityBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        visibilityBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        visibilityBarrier.buffer = visibility_.buffer;
-        visibilityBarrier.offset = 0;
-        visibilityBarrier.size = VK_WHOLE_SIZE;
-        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                             0, 0, nullptr, 1, &visibilityBarrier, 0, nullptr);
+        if (emitVisibility_) {
+            VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+            visibilityBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            visibilityBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+            visibilityBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            visibilityBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            visibilityBarrier.buffer = visibility_.buffer;
+            visibilityBarrier.offset = 0;
+            visibilityBarrier.size = VK_WHOLE_SIZE;
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                                 0, 0, nullptr, 1, &visibilityBarrier, 0, nullptr);
+        }
     }
 
     void setCpuPrepareMs(double milliseconds) { cpuPrepareMs_ = milliseconds; }
@@ -475,30 +473,37 @@ public:
             pfm.write(reinterpret_cast<const char*>(rgb), sizeof(rgb));
         }
         if (!pfm) throw std::runtime_error("failed writing direct-light PFM");
-        std::ofstream tsv(visibilityPath);
-        if (!tsv) throw std::runtime_error(std::string("cannot create shadow visibility TSV: ") + visibilityPath);
-        const uint32_t* visibility = static_cast<const uint32_t*>(visibility_.mapped);
-        tsv << "RT_SHADOW_VISIBILITY 1\nsize " << width_ << " " << height_
-            << "\npixel_center 0.5 0.5\nrow_order top_down\n"
-            << "shadow_ray origin_offset=1e-7 t_min=1e-7 t_max=distance-2e-7\n"
-            << "sample_area 0.5 0.5\ncolumns x y light_primitive_id visible blocker_primitive_id blocker_t source_primitive_id\n";
         uint64_t visible = 0, blocked = 0;
-        const uint32_t lightId = triangleLightId_;
-        for (uint32_t y = 0; y < height_; ++y) for (uint32_t x = 0; x < width_; ++x) {
-            const size_t base = (size_t(y) * width_ + x) * 4;
-            const uint32_t state = visibility[base];
-            if (!state) continue;
-            visible += state == 1;
-            blocked += state == 2;
-            float blockerT = 0.0f;
-            std::memcpy(&blockerT, &visibility[base + 2], sizeof(blockerT));
-            tsv << x << " " << y << " " << lightId << " " << (state == 1 ? 1 : 0) << " "
-                << visibility[base + 1] << " " << blockerT
-                << " " << visibility[base + 3] << "\n";
+        if (visibilityPath) {
+            std::ofstream tsv(visibilityPath);
+            if (!tsv) throw std::runtime_error(std::string("cannot create shadow visibility TSV: ") + visibilityPath);
+            const uint32_t* visibility = static_cast<const uint32_t*>(visibility_.mapped);
+            tsv << "RT_SHADOW_VISIBILITY 1\nsize " << width_ << " " << height_
+                << "\npixel_center 0.5 0.5\nrow_order top_down\n"
+                << "shadow_ray origin_offset=1e-7 t_min=1e-7 t_max=distance-2e-7\n"
+                << "sample_area 0.5 0.5\ncolumns x y light_primitive_id visible blocker_primitive_id blocker_t source_primitive_id\n";
+            for (uint32_t y = 0; y < height_; ++y) for (uint32_t x = 0; x < width_; ++x) {
+                const size_t pixel = size_t(y) * width_ + x;
+                for (size_t light = 0; light < lights_.size(); ++light) {
+                    const size_t base = (pixel * lights_.size() + light) * 4;
+                    const uint32_t state = visibility[base];
+                    if (!state) continue;
+                    visible += state == 1;
+                    blocked += state == 2;
+                    float blockerT = 0.0f;
+                    std::memcpy(&blockerT, &visibility[base + 2], sizeof(blockerT));
+                    tsv << x << " " << y << " " << lights_[light].meta[0] << " " << (state == 1 ? 1 : 0) << " "
+                        << visibility[base + 1] << " " << blockerT
+                        << " " << visibility[base + 3] << "\n";
+                }
+            }
+            if (!tsv) throw std::runtime_error("failed writing shadow visibility TSV");
         }
-        if (!tsv) throw std::runtime_error("failed writing shadow visibility TSV");
-        std::cout << "direct_shadow=ok samples=" << visible + blocked << " visible=" << visible
-                  << " blocked=" << blocked << " pfm=" << pfmPath << " visibility=" << visibilityPath << "\n";
+        std::cout << "direct_shadow=ok segment=" << (offsetOriginSegment_ ? "offset-origin" : "original")
+                  << " lights=" << lights_.size();
+        if (visibilityPath)
+            std::cout << " samples=" << visible + blocked << " visible=" << visible << " blocked=" << blocked;
+        std::cout << " pfm=" << pfmPath << " visibility=" << (visibilityPath ? visibilityPath : "disabled") << "\n";
         std::cout << std::fixed << std::setprecision(6)
                   << "direct_prepare mode=" << (fullPrimaryRay_ ? "full-ray" : "hybrid")
                   << " cpu_ms=" << cpuPrepareMs_ << "\n";
@@ -537,15 +542,53 @@ private:
     }
     void init(const Scene& scene, const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
               const GpuObjects& gbuffer, const char* shaderPath) {
-        if (scene.lights.size() != 1) throw std::runtime_error("direct-shadow probe requires exactly one area light");
-        const int lightId = scene.lights.front();
-        triangleLightId_ = uint32_t(lightId);
+        if (scene.lights.empty()) throw std::runtime_error("direct-shadow probe requires at least one area light");
+        if (scene.lights.size() > std::numeric_limits<uint32_t>::max())
+            throw std::runtime_error("direct-shadow probe has too many area lights");
+        VkPhysicalDeviceProperties deviceProperties{};
+        vkGetPhysicalDeviceProperties(physical_, &deviceProperties);
+        const VkDeviceSize deviceStorageRange = deviceProperties.limits.maxStorageBufferRange;
+        const VkDeviceSize maxStorageRange = std::min(deviceStorageRange, kMaxVisibilityTableBytes);
+        const VkDeviceSize lightCount = VkDeviceSize(scene.lights.size());
+        const VkDeviceSize recordBytes = sizeof(uint32_t) * 4;
+        const VkDeviceSize bytesPerPixel = lightCount * recordBytes;
+        if (emitVisibility_ && (!bytesPerPixel || VkDeviceSize(pixelCount_) > maxStorageRange / bytesPerPixel)) {
+            const double requiredMiB = double(pixelCount_) * double(lightCount) * double(recordBytes) / (1024.0 * 1024.0);
+            const double limitMiB = double(maxStorageRange) / (1024.0 * 1024.0);
+            throw std::runtime_error("per-light visibility table needs " + std::to_string(requiredMiB)
+                + " MiB, above the visibility-table limit " + std::to_string(limitMiB)
+                + " MiB (device maxStorageBufferRange "
+                + std::to_string(double(deviceStorageRange) / (1024.0 * 1024.0))
+                + " MiB); reduce resolution or area-light count");
+        }
         for (const Material& material : scene.materials) {
             if (material.albedoMap >= 0 || material.photometryOffset != UINT32_MAX)
                 throw std::runtime_error("direct-shadow probe does not support mapped or photometric materials");
             if (material.kind != Kind::Diffuse && material.kind != Kind::Light && material.kind != Kind::Unlit)
                 throw std::runtime_error("direct-shadow probe supports diffuse, light, and unlit materials only");
         }
+        lights_.reserve(scene.lights.size());
+        for (int lightId : scene.lights) {
+            const Primitive& light = scene.primitives[size_t(lightId)];
+            if (light.shape != Shape::Triangle && light.shape != Shape::Quad)
+                throw std::runtime_error("direct-shadow probe supports triangle and quad area lights only");
+            const Vec sample = light.sampleArea(.5, .5);
+            const Vec normal = unit(cross(light.u, light.v));
+            const Vec emission = scene.emissionRadiance(lightId, -normal);
+            GpuLightInfo info{};
+            info.positionArea[0] = float(sample.x); info.positionArea[1] = float(sample.y);
+            info.positionArea[2] = float(sample.z); info.positionArea[3] = float(light.area());
+            info.normal[0] = float(normal.x); info.normal[1] = float(normal.y); info.normal[2] = float(normal.z);
+            info.emission[0] = float(emission.x); info.emission[1] = float(emission.y); info.emission[2] = float(emission.z);
+            info.meta[0] = uint32_t(lightId);
+            lights_.push_back(info);
+        }
+        const VkDeviceSize lightBufferBytes = VkDeviceSize(lights_.size()) * sizeof(GpuLightInfo);
+        if (lightBufferBytes > maxStorageRange)
+            throw std::runtime_error("area-light data exceeds this device's maxStorageBufferRange");
+        lightBuffer_ = makeBuffer(physical_, device_, lightBufferBytes,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
         std::vector<GpuMaterial> materials;
         materials.reserve(scene.materials.size());
         for (const Material& m : scene.materials) {
@@ -676,16 +719,19 @@ private:
             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         outputReadback_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
-        visibility_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * sizeof(uint32_t) * 4,
+        const VkDeviceSize visibilityBytes = emitVisibility_
+            ? VkDeviceSize(pixelCount_) * VkDeviceSize(lights_.size()) * sizeof(uint32_t) * 4
+            : VkDeviceSize(sizeof(uint32_t) * 4);
+        visibility_ = makeBuffer(physical_, device_, visibilityBytes,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
 
-        VkDescriptorSetLayoutBinding bindings[9]{};
-        const VkDescriptorType types[9] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VkDescriptorSetLayoutBinding bindings[10]{};
+        const VkDescriptorType types[10] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
-        for (uint32_t i = 0; i < 9; ++i) {
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+        for (uint32_t i = 0; i < 10; ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorType = types[i];
             bindings[i].descriptorCount = 1;
@@ -697,7 +743,7 @@ private:
         vkCheck(vkCreateDescriptorSetLayout(device_, &descriptorInfo, nullptr, &descriptorLayout_), "vkCreateDescriptorSetLayout(ray query)");
         VkDescriptorPoolSize poolSizes[] = {
             {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5}, {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
         };
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = 1;
@@ -721,10 +767,11 @@ private:
         VkDescriptorBufferInfo materialInfo{materialBuffer_.buffer, 0, VK_WHOLE_SIZE};
         VkDescriptorBufferInfo triangleInfoDesc{triangleInfoBuffer_.buffer, 0, VK_WHOLE_SIZE};
         VkDescriptorBufferInfo visibilityInfo{visibility_.buffer, 0, VK_WHOLE_SIZE};
+        VkDescriptorBufferInfo lightInfo{lightBuffer_.buffer, 0, VK_WHOLE_SIZE};
         VkWriteDescriptorSetAccelerationStructureKHR asWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
         asWrite.accelerationStructureCount = 1;
         asWrite.pAccelerationStructures = &tlas_;
-        VkWriteDescriptorSet writes[9]{};
+        VkWriteDescriptorSet writes[10]{};
         for (size_t i = 0; i < std::size(inputInfos); ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[i].dstSet = descriptorSet_; writes[i].dstBinding = uint32_t(i);
@@ -746,6 +793,9 @@ private:
         writes[8] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         writes[8].dstSet = descriptorSet_; writes[8].dstBinding = 8; writes[8].descriptorCount = 1;
         writes[8].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[8].pBufferInfo = &visibilityInfo;
+        writes[9] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[9].dstSet = descriptorSet_; writes[9].dstBinding = 9; writes[9].descriptorCount = 1;
+        writes[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[9].pBufferInfo = &lightInfo;
         vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         shader_ = makeShader(device_, shaderPath);
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(DirectPush)};
@@ -769,12 +819,14 @@ private:
     const Scene& scene_;
     uint32_t width_, height_;
     size_t pixelCount_;
-    uint32_t triangleLightId_ = 0;
+    std::vector<GpuLightInfo> lights_;
     uint32_t timestampValidBits_ = 0;
     uint32_t timestampQueryCount_ = 0;
     float timestampPeriodNs_ = 0.0f;
     double cpuPrepareMs_ = 0.0;
     bool fullPrimaryRay_ = false;
+    bool offsetOriginSegment_ = false;
+    bool emitVisibility_ = true;
     bool outputInitialized_ = false;
     bool outputTransferSrc_ = false;
     bool visibilityInitialized_ = false;
@@ -789,7 +841,7 @@ private:
     VkAccelerationStructureBuildGeometryInfoKHR blasBuild_{}, tlasBuild_{};
     VkAccelerationStructureBuildRangeInfoKHR blasRange_{}, tlasRange_{};
     VkAccelerationStructureKHR blas_ = VK_NULL_HANDLE, tlas_ = VK_NULL_HANDLE;
-    Buffer blasStorage_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, triangleInfoBuffer_;
+    Buffer blasStorage_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, triangleInfoBuffer_, lightBuffer_;
     Buffer outputReadback_, visibility_;
     Image outputImage_;
     VkImage gbufferImages_[5]{};
@@ -865,7 +917,9 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             uint32_t timestampValidBits,
             const char* dumpPath, bool rayPlanePosition, const char* directShaderPath,
             const char* directPfmPath, const char* shadowVisibilityPath, bool fullPrimaryRay,
-            uint32_t benchmarkPairs, const char* fullPfmPath, const char* fullVisibilityPath) {
+            bool offsetOriginSegment, bool emitVisibility,
+            uint32_t benchmarkPairs, uint32_t benchmarkRepeats,
+            const char* fullPfmPath, const char* fullVisibilityPath) {
     const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
@@ -974,10 +1028,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     double cpuPrepareMs = 0.0;
     if (directShadow) {
         rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
-            gpu, directShaderPath, timestampValidBits, benchmarkPairs);
-        cpuPrepareMs = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - setupStart).count();
-        rayQueryPass->setCpuPrepareMs(cpuPrepareMs);
+            gpu, directShaderPath, timestampValidBits, benchmarkPairs, offsetOriginSegment, emitVisibility);
     }
 
     VkPipelineShaderStageCreateInfo shaderStages[2]{};
@@ -1118,6 +1169,11 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     };
 
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    if (directShadow) {
+        cpuPrepareMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - setupStart).count();
+        rayQueryPass->setCpuPrepareMs(cpuPrepareMs);
+    }
     VkCommandBuffer command = commands[0];
     vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(measure)");
     if (rayQueryPass) rayQueryPass->recordBuild(command);
@@ -1140,8 +1196,11 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
                 const uint32_t queryBegin = 2 + 2 * sampleIndex;
                 const uint32_t queryEnd = queryBegin + 1;
                 rayQueryPass->startWorkloadTimestamp(command, queryBegin);
-                if (!fullMode) recordRaster(command);
-                rayQueryPass->recordDispatch(command, scene, fullMode, false, queryEnd);
+                for (uint32_t repeat = 0; repeat < benchmarkRepeats; ++repeat) {
+                    if (!fullMode) recordRaster(command);
+                    rayQueryPass->recordDispatch(command, scene, fullMode, false);
+                }
+                rayQueryPass->startWorkloadTimestamp(command, queryEnd);
                 samples.push_back({fullMode, queryBegin, queryEnd, pair});
                 ++sampleIndex;
             }
@@ -1152,7 +1211,9 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             std::cout << std::fixed << std::setprecision(6)
                       << "gpu_timing_sample pair=" << sample.pair
                       << " mode=" << (sample.fullMode ? "full-ray" : "hybrid")
-                      << " workload_ms=" << rayQueryPass->elapsedMs(sample.begin, sample.end) << "\n";
+                      << " repeats=" << benchmarkRepeats
+                      << " total_ms=" << rayQueryPass->elapsedMs(sample.begin, sample.end)
+                      << " workload_ms=" << rayQueryPass->elapsedMs(sample.begin, sample.end) / benchmarkRepeats << "\n";
 
         vkCheck(vkResetFences(device, 1, &gpu.fence), "vkResetFences(hybrid output)");
         command = commands[1];
@@ -1337,8 +1398,10 @@ int main(int argc, char** argv) {
     if (argc < 4) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
-                     "[--direct-shadow compute.spv image.pfm visibility.tsv] [--direct-mode hybrid|full-ray] "
-                     "[--direct-benchmark pairs full-image.pfm full-visibility.tsv]\n";
+                     "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility]] "
+                     "[--direct-mode hybrid|full-ray] "
+                     "[--shadow-segment original|offset-origin] "
+                     "[--direct-benchmark pairs full-image.pfm full-visibility.tsv] [--benchmark-repeats count]\n";
         return 2;
     }
     bool rayPlanePosition = false;
@@ -1348,7 +1411,11 @@ int main(int argc, char** argv) {
     const char* shadowVisibilityPath = nullptr;
     bool fullPrimaryRay = false;
     bool directModeSpecified = false;
+    bool offsetOriginSegment = false;
+    bool shadowSegmentSpecified = false;
+    bool noVisibility = false;
     uint32_t benchmarkPairs = 0;
+    uint32_t benchmarkRepeats = 32;
     const char* fullPfmPath = nullptr;
     const char* fullVisibilityPath = nullptr;
     for (int i = 4; i < argc;) {
@@ -1363,10 +1430,12 @@ int main(int argc, char** argv) {
                 std::cerr << "position mode must be interpolate or ray-plane\n";
                 return 2;
             }
-        } else if (option == "--direct-shadow" && i + 2 < argc && !directShaderPath) {
+        } else if (option == "--direct-shadow" && i + 1 < argc && !directShaderPath) {
             directShaderPath = argv[i++];
             directPfmPath = argv[i++];
-            shadowVisibilityPath = argv[i++];
+            if (i < argc && argv[i][0] != '-') shadowVisibilityPath = argv[i++];
+        } else if (option == "--no-visibility") {
+            noVisibility = true;
         } else if (option == "--direct-mode" && i < argc && !directModeSpecified) {
             const std::string mode = argv[i++];
             if (mode == "hybrid") fullPrimaryRay = false;
@@ -1376,6 +1445,15 @@ int main(int argc, char** argv) {
                 return 2;
             }
             directModeSpecified = true;
+        } else if (option == "--shadow-segment" && i < argc && !shadowSegmentSpecified) {
+            const std::string mode = argv[i++];
+            if (mode == "original") offsetOriginSegment = false;
+            else if (mode == "offset-origin") offsetOriginSegment = true;
+            else {
+                std::cerr << "shadow segment must be original or offset-origin\n";
+                return 2;
+            }
+            shadowSegmentSpecified = true;
         } else if (option == "--direct-benchmark" && i + 2 < argc && !benchmarkPairs) {
             try {
                 const unsigned long parsed = std::stoul(argv[i++]);
@@ -1387,6 +1465,15 @@ int main(int argc, char** argv) {
             }
             fullPfmPath = argv[i++];
             fullVisibilityPath = argv[i++];
+        } else if (option == "--benchmark-repeats" && i < argc) {
+            try {
+                const unsigned long parsed = std::stoul(argv[i++]);
+                if (parsed < 1 || parsed > 4096) throw std::runtime_error("repeat count out of range");
+                benchmarkRepeats = uint32_t(parsed);
+            } catch (const std::exception&) {
+                std::cerr << "benchmark repeat count must be between 1 and 4096\n";
+                return 2;
+            }
         } else {
             std::cerr << "invalid or incomplete option: " << option << "\n";
             return 2;
@@ -1400,12 +1487,36 @@ int main(int argc, char** argv) {
         std::cerr << "--direct-mode requires --direct-shadow\n";
         return 2;
     }
+    if (shadowSegmentSpecified && !directShaderPath) {
+        std::cerr << "--shadow-segment requires --direct-shadow\n";
+        return 2;
+    }
+    if (noVisibility && !directShaderPath) {
+        std::cerr << "--no-visibility requires --direct-shadow\n";
+        return 2;
+    }
+    if (noVisibility && shadowVisibilityPath) {
+        std::cerr << "--no-visibility cannot be combined with a visibility TSV path\n";
+        return 2;
+    }
+    if (directShaderPath && !noVisibility && !shadowVisibilityPath) {
+        std::cerr << "--direct-shadow requires a visibility TSV path or --no-visibility\n";
+        return 2;
+    }
     if (benchmarkPairs && !directShaderPath) {
         std::cerr << "--direct-benchmark requires --direct-shadow\n";
         return 2;
     }
     if (benchmarkPairs && directModeSpecified) {
         std::cerr << "--direct-benchmark selects both modes; omit --direct-mode\n";
+        return 2;
+    }
+    if (benchmarkPairs && noVisibility) {
+        std::cerr << "--direct-benchmark requires visibility TSV output\n";
+        return 2;
+    }
+    if (benchmarkRepeats != 32 && !benchmarkPairs) {
+        std::cerr << "--benchmark-repeats requires --direct-benchmark\n";
         return 2;
     }
     nri::Device* nriDevice = nullptr;
@@ -1526,7 +1637,9 @@ int main(int argc, char** argv) {
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         render(scene, argv[2], argv[3], physical, device, queue, queueFamily,
                timestampValidBits, dumpPath, rayPlanePosition, directShaderPath, directPfmPath,
-               shadowVisibilityPath, fullPrimaryRay, benchmarkPairs, fullPfmPath, fullVisibilityPath);
+               shadowVisibilityPath, fullPrimaryRay, offsetOriginSegment, !noVisibility,
+               benchmarkPairs, benchmarkRepeats,
+               fullPfmPath, fullVisibilityPath);
         nri::nriDestroyDevice(nriDevice);
         vkDestroyDevice(device, nullptr);
         vkDestroyInstance(instance, nullptr);

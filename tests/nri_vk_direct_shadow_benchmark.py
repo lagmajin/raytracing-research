@@ -26,10 +26,11 @@ def run(command: list[str]) -> str:
     return result.stdout + result.stderr
 
 
-def benchmark_results(output: str, iterations: int) -> tuple[dict[str, list[float]], float, dict[str, float], list[dict[str, float | str | int]]]:
+def benchmark_results(output: str, iterations: int) -> tuple[dict[str, list[float]], float, dict[str, float], int, list[dict[str, float | str | int]]]:
     workload: dict[str, list[float]] = {"hybrid": [], "full-ray": []}
     cpu_prepare: dict[str, float] = {}
     as_build_ms: float | None = None
+    repeats: int | None = None
     raw_samples: list[dict[str, float | str | int]] = []
     for line in output.splitlines():
         if line.startswith("direct_prepare "):
@@ -42,19 +43,25 @@ def benchmark_results(output: str, iterations: int) -> tuple[dict[str, list[floa
             fields = dict(item.split("=", 1) for item in line.split()[1:])
             mode = fields["mode"]
             workload[mode].append(float(fields["workload_ms"]))
-            raw_samples.append({"pair": int(fields["pair"]), "mode": mode,
+            sample_repeats = int(fields["repeats"])
+            if repeats is None:
+                repeats = sample_repeats
+            elif repeats != sample_repeats:
+                raise RuntimeError(f"inconsistent repeat count in benchmark output:\n{output}")
+            raw_samples.append({"pair": int(fields["pair"]), "mode": mode, "repeats": sample_repeats,
+                                "total_ms": float(fields["total_ms"]),
                                 "workload_ms": float(fields["workload_ms"])})
-    if as_build_ms is None or len(raw_samples) != 2 * iterations or set(cpu_prepare) != {"hybrid", "full-ray"}:
+    if as_build_ms is None or repeats is None or len(raw_samples) != 2 * iterations or set(cpu_prepare) != {"hybrid", "full-ray"}:
         raise RuntimeError(f"incomplete benchmark output:\n{output}")
-    return workload, as_build_ms, cpu_prepare, raw_samples
+    return workload, as_build_ms, cpu_prepare, repeats, raw_samples
 
 
-def visibility(path: Path) -> dict[tuple[int, int], int]:
-    records: dict[tuple[int, int], int] = {}
+def visibility(path: Path) -> dict[tuple[int, int, int], int]:
+    records: dict[tuple[int, int, int], int] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         fields = line.split()
         if len(fields) >= 4 and fields[0].isdigit():
-            records[(int(fields[0]), int(fields[1]))] = int(fields[3])
+            records[(int(fields[0]), int(fields[1]), int(fields[2]))] = int(fields[3])
     return records
 
 
@@ -88,9 +95,12 @@ def main() -> int:
     parser.add_argument("--scene", type=Path, default=ROOT / "scenes/triangles.rt")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--iterations", type=int, default=7)
+    parser.add_argument("--repeats", type=int, default=32,
+                        help="dispatches per timed mode sample in the same command buffer")
+    parser.add_argument("--segment", choices=("original", "offset-origin"), default="original")
     args = parser.parse_args()
-    if args.iterations < 3:
-        parser.error("--iterations must be at least 3")
+    if args.iterations < 3 or args.repeats < 1:
+        parser.error("--iterations must be at least 3 and --repeats at least 1")
 
     for name in ("probe", "vertex", "fragment", "compute", "cpu_reference", "scene"):
         setattr(args, name, getattr(args, name).resolve())
@@ -100,6 +110,8 @@ def main() -> int:
         "device_timing": "Vulkan timestamp query in one process; one BLAS/TLAS and PSO set shared by both modes; host readback excluded",
         "order": "two warm-up pairs followed by alternating AB/BA measured pairs",
         "iterations_per_mode": args.iterations,
+        "dispatches_per_timed_sample": args.repeats,
+        "shadow_segment": args.segment,
         "sizes": {},
     }
 
@@ -118,10 +130,11 @@ def main() -> int:
         output = run([
             str(args.probe), str(scene_path), str(args.vertex), str(args.fragment),
             "--position-mode", "ray-plane", "--direct-shadow", str(args.compute),
-            str(hybrid_pfm), str(hybrid_tsv), "--direct-benchmark", str(args.iterations),
-            str(full_pfm), str(full_tsv),
+            str(hybrid_pfm), str(hybrid_tsv), "--shadow-segment", args.segment,
+            "--direct-benchmark", str(args.iterations),
+            str(full_pfm), str(full_tsv), "--benchmark-repeats", str(args.repeats),
         ])
-        workload, as_build_ms, cpu_prepare, raw_samples = benchmark_results(output, args.iterations)
+        workload, as_build_ms, cpu_prepare, repeats, raw_samples = benchmark_results(output, args.iterations)
 
         cpu_image = read_pfm(str(cpu_pfm))
         mode_results: dict[str, object] = {}
@@ -134,6 +147,7 @@ def main() -> int:
                 "workload": summary(workload[mode]),
                 "as_build_ms": as_build_ms,
                 "cpu_prepare_ms": cpu_prepare[mode],
+                "dispatches_per_timed_sample": repeats,
                 "visibility_rows": len(gpu_mask),
                 "visibility_mismatches_vs_cpu": sum(cpu_mask.get(key) != value for key, value in gpu_mask.items())
                 + sum(key not in gpu_mask for key in cpu_mask),

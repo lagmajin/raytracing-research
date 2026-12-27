@@ -34,6 +34,16 @@ layout(std430, set = 0, binding = 6) readonly buffer Triangles {
     TriangleData triangles[];
 };
 
+struct LightData {
+    vec4 positionArea;
+    vec4 normal;
+    vec4 emission;
+    uvec4 meta; // scene primitive ID, reserved
+};
+layout(std430, set = 0, binding = 9) readonly buffer Lights {
+    LightData lights[];
+};
+
 layout(set = 0, binding = 7, rgba32f) writeonly uniform image2D outputImage;
 layout(std430, set = 0, binding = 8) buffer Visibility {
     uvec4 state[]; // x: 0=no ray, 1=visible, 2=blocked; y=blocker scene primitive; z=float bits for blocker t
@@ -44,10 +54,7 @@ layout(push_constant) uniform Parameters {
     vec4 forwardAspect;
     vec4 right;
     vec4 up;
-    vec4 lightPositionArea;
-    vec4 lightNormal;
-    vec4 lightEmission;
-    uvec4 meta; // light primitive ID, width, height, unused
+    uvec4 meta; // light count, width, height, bit0=full primary, bit1=offset-origin, bit2=visibility output
 } params;
 
 vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
@@ -89,8 +96,14 @@ void main() {
     if (pixel.x >= dimensions.x || pixel.y >= dimensions.y)
         return;
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
-    state[linearIndex] = uvec4(0u);
-    bool fullPrimaryRay = params.meta.w != 0u;
+    uint lightCount = params.meta.x;
+    bool writeVisibility = (params.meta.w & 4u) != 0u;
+    if (writeVisibility) {
+        for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
+            state[linearIndex * lightCount + lightIndex] = uvec4(0u);
+    }
+    bool fullPrimaryRay = (params.meta.w & 1u) != 0u;
+    bool offsetOriginSegment = (params.meta.w & 2u) != 0u;
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {
         imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
@@ -171,52 +184,59 @@ void main() {
         return;
     }
 
-    vec3 delta = params.lightPositionArea.xyz - position;
-    float distanceToLight = length(delta);
-    if (!(distanceToLight > 1.0e-8)) {
-        imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
-        return;
-    }
-    vec3 wi = delta / distanceToLight;
-    float surfaceCosine = max(0.0, dot(normal, wi));
-    float lightCosine = max(0.0, dot(params.lightNormal.xyz, -wi));
-    if (surfaceCosine == 0.0 || lightCosine == 0.0 || distanceToLight <= 3.0e-7) {
-        imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
-        return;
-    }
-
-    vec3 origin = position + normal * 1.0e-7;
-    rayQueryEXT shadowQuery;
-    rayQueryInitializeEXT(shadowQuery, sceneAS,
-                          gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
-                          0xffu, origin, 1.0e-7, wi, distanceToLight - 2.0e-7);
-    while (rayQueryProceedEXT(shadowQuery)) {
-        if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
-            continue;
-        uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, false);
-        uint candidatePrimitive = triangles[candidateTriangle].ids.x;
-        float candidateT = rayQueryGetIntersectionTEXT(shadowQuery, false);
-        bool receiverSelfHit = candidatePrimitive == sourcePrimitiveId && candidateT < 1.0e-5;
-        float lightEndpointTolerance = max(1.0e-5, distanceToLight * 1.0e-6);
-        bool sampledLightEndpoint = candidatePrimitive == params.meta.x
-                                 && distanceToLight - candidateT <= lightEndpointTolerance;
-        if (!receiverSelfHit && !sampledLightEndpoint)
-            rayQueryConfirmIntersectionEXT(shadowQuery);
-    }
-    bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
-    uint blockerPrimitive = kMissId;
-    float blockerT = 0.0;
-    if (!visible) {
-        uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true);
-        blockerPrimitive = triangles[blockerTriangle].ids.x;
-        blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
-    }
-    state[linearIndex] = uvec4(visible ? 1u : 2u, blockerPrimitive, floatBitsToUint(blockerT), sourcePrimitiveId);
     vec3 color = vec3(0.0);
-    if (visible) {
-        color = material.diffuse.rgb * params.lightEmission.rgb
-              * (surfaceCosine * lightCosine * params.lightPositionArea.w
-                 / (3.14159265358979323846 * distanceToLight * distanceToLight));
+    for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex) {
+        LightData light = lights[lightIndex];
+        vec3 delta = light.positionArea.xyz - position;
+        float distanceToLight = length(delta);
+        if (!(distanceToLight > 3.0e-7)) continue;
+        vec3 wi = delta / distanceToLight;
+        float surfaceCosine = max(0.0, dot(normal, wi));
+        float lightCosine = max(0.0, dot(light.normal.xyz, -wi));
+        if (surfaceCosine == 0.0 || lightCosine == 0.0) continue;
+
+        vec3 origin = position + normal * 1.0e-7;
+        vec3 shadowDelta = offsetOriginSegment
+                         ? light.positionArea.xyz - origin
+                         : delta;
+        float shadowDistance = offsetOriginSegment ? length(shadowDelta) : distanceToLight;
+        if (!(shadowDistance > 3.0e-7)) continue;
+        vec3 shadowDirection = offsetOriginSegment ? shadowDelta / shadowDistance : wi;
+        rayQueryEXT shadowQuery;
+        rayQueryInitializeEXT(shadowQuery, sceneAS,
+                              gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                              0xffu, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
+        while (rayQueryProceedEXT(shadowQuery)) {
+            if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
+                continue;
+            uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, false);
+            uint candidatePrimitive = triangles[candidateTriangle].ids.x;
+            float candidateT = rayQueryGetIntersectionTEXT(shadowQuery, false);
+            bool receiverSelfHit = candidatePrimitive == sourcePrimitiveId && candidateT < 1.0e-5;
+            float lightEndpointTolerance = max(1.0e-5, shadowDistance * 1.0e-6);
+            bool sampledLightEndpoint = candidatePrimitive == light.meta.x
+                                     && shadowDistance - candidateT <= lightEndpointTolerance;
+            if (!receiverSelfHit && !sampledLightEndpoint)
+                rayQueryConfirmIntersectionEXT(shadowQuery);
+        }
+        bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+        uint blockerPrimitive = kMissId;
+        float blockerT = 0.0;
+        if (!visible) {
+            uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true);
+            blockerPrimitive = triangles[blockerTriangle].ids.x;
+            blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
+        }
+        if (writeVisibility) {
+            uint visibilityIndex = linearIndex * lightCount + lightIndex;
+            state[visibilityIndex] = uvec4(visible ? 1u : 2u, blockerPrimitive,
+                                           floatBitsToUint(blockerT), sourcePrimitiveId);
+        }
+        if (visible) {
+            color += material.diffuse.rgb * light.emission.rgb
+                   * (surfaceCosine * lightCosine * light.positionArea.w
+                      / (3.14159265358979323846 * distanceToLight * distanceToLight));
+        }
     }
     imageStore(outputImage, pixel, vec4(color, 1.0));
 }
