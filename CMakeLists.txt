@@ -77,6 +77,39 @@ if(RT_ENABLE_NRI_PROBE)
   target_link_libraries(rt_nri_vk_ser_probe PRIVATE NRI Vulkan::Vulkan)
   add_executable(rt_nri_vk_gbuffer_probe tools/nri_vk_gbuffer_probe.cpp)
   target_link_libraries(rt_nri_vk_gbuffer_probe PRIVATE NRI Vulkan::Vulkan rtcore)
+  find_program(RT_NRI_GLSLANG_VALIDATOR
+    NAMES glslangValidator
+    HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
+  if(RT_NRI_GLSLANG_VALIDATOR)
+    set(RT_NRI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/nri-shaders")
+    set(RT_NRI_GBUFFER_VERT_SPV "${RT_NRI_SHADER_OUTPUT_DIR}/nri_gbuffer.vert.spv")
+    set(RT_NRI_GBUFFER_FRAG_SPV "${RT_NRI_SHADER_OUTPUT_DIR}/nri_gbuffer.frag.spv")
+    set(RT_NRI_GBUFFER_SHADOW_SPV "${RT_NRI_SHADER_OUTPUT_DIR}/nri_hybrid_direct_shadow.comp.spv")
+    add_custom_command(OUTPUT "${RT_NRI_GBUFFER_VERT_SPV}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S vert
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_gbuffer.vert" -o "${RT_NRI_GBUFFER_VERT_SPV}"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_gbuffer.vert"
+      VERBATIM)
+    add_custom_command(OUTPUT "${RT_NRI_GBUFFER_FRAG_SPV}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S frag
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_gbuffer.frag" -o "${RT_NRI_GBUFFER_FRAG_SPV}"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_gbuffer.frag"
+      VERBATIM)
+    add_custom_command(OUTPUT "${RT_NRI_GBUFFER_SHADOW_SPV}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_GBUFFER_SHADOW_SPV}"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
+      VERBATIM)
+    add_custom_target(rt_nri_vk_gbuffer_shaders DEPENDS
+      "${RT_NRI_GBUFFER_VERT_SPV}" "${RT_NRI_GBUFFER_FRAG_SPV}" "${RT_NRI_GBUFFER_SHADOW_SPV}")
+    add_dependencies(rt_nri_vk_gbuffer_probe rt_nri_vk_gbuffer_shaders)
+    message(STATUS "NRI G-buffer SPIR-V will be generated in ${RT_NRI_SHADER_OUTPUT_DIR}")
+  else()
+    message(STATUS "glslangValidator not found; Vulkan G-buffer shaders must be compiled manually")
+  endif()
   if(WIN32 AND NRI_ENABLE_AGILITY_SDK_SUPPORT)
     if(FETCHCONTENT_BASE_DIR)
       set(RT_NRI_AGILITY_SDK_SOURCE_DIR "${FETCHCONTENT_BASE_DIR}/agilitysdk-src")
