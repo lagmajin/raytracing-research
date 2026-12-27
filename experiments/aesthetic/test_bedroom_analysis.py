@@ -11,7 +11,7 @@ from benchmark_bedroom_budgets import compare
 
 
 from bedroom_emitter_sweep import variant, measure
-from indirect_tiles import allocate
+from indirect_tiles import allocate, single_pilot
 
 
 def check(folder):
@@ -29,6 +29,13 @@ def check(folder):
     assert np.isclose(measure(np.ones((2, 2, 3)), (0, 0, 2, 2)), 1.)
     image = np.zeros((40, 48, 3))
     assert np.all(allocate(image, image) == 2)
+    assert np.all(single_pilot(image) == 2)
+    contrast = np.ones_like(image)
+    contrast[:8, :16] = 0
+    contrast[8:16, :16] = 2
+    single = single_pilot(contrast)
+    assert single.shape == (3, 3) and single.mean() == 2 and single[0, 0] > 2
+    assert np.array_equal(single, single_pilot(contrast*10))
     pilot = image.copy()
     pilot[:16, :16] = 2
     budget = allocate(image, pilot)

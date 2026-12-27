@@ -17,6 +17,27 @@ def allocate(full, reduced):
     # Extend partial tiles so the statistic is per pixel, including at the bottom.
     padded = np.pad(error, ((0, -h % 16), (0, -w % 16)), mode="edge")
     mse = padded.reshape((h+15)//16, 16, (w+15)//16, 16).mean((1, 3))
+    return distribute(mse)
+
+
+def single_pilot(image):
+    """Estimate contrast from 4x4 block means within each 16x16 tile."""
+    if image.ndim != 3 or image.shape[2] != 3 or not image.size or not np.isfinite(image).all():
+        raise ValueError("expected finite RGB pilot")
+    y = np.maximum(image @ np.array([.2126, .7152, .0722]), 0.)
+    h, w = y.shape
+    padded = np.pad(y, ((0, -h % 16), (0, -w % 16)), mode="edge")
+    blocks = padded.reshape((h+15)//16, 4, 4, (w+15)//16, 4, 4).mean((2, 5))
+    mean = blocks.mean((1, 3))
+    # Normalize to scene scale. Limit the influence of bright emitters
+    # where primary emission is unaffected by indirect thinning.
+    scale = np.median(mean[mean > 0]) if mean.any() else 1.
+    contrast = blocks.std((1, 3)) / (mean + .15*scale)
+    score = np.minimum(mean/scale, 3.) + 12*np.minimum(contrast, .8)**2
+    return distribute(score)
+
+
+def distribute(mse):
     # Approximate error by mse/k. The marginal decrease for slot k+1
     # is mse/(k*(k+1)). Prefer lower k on ties, including all-black pilots.
     gains = mse[None, :, :]/np.array([2, 6, 12])[:, None, None]
@@ -28,10 +49,11 @@ def allocate(full, reduced):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("full", type=Path)
-    parser.add_argument("reduced", type=Path)
+    parser.add_argument("reduced", type=Path, nargs="?", help="omit to use contrast from a single pilot")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    tiles = allocate(read_pfm(args.full), read_pfm(args.reduced))
+    first = read_pfm(args.full)
+    tiles = allocate(first, read_pfm(args.reduced)) if args.reduced else single_pilot(first)
     with args.output.open("xb") as f:
         f.write(tiles.tobytes())
     print("tiles per slot count", np.bincount(tiles.ravel()).tolist())

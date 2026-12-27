@@ -48,7 +48,11 @@ def main():
     parser.add_argument("--albedo-passes", type=int, default=12, choices=range(2, 13))
     parser.add_argument("--indirect-tiles", type=Path)
     parser.add_argument("--reference", type=Path, help="external linear reference PFM")
+    parser.add_argument("--guided-passes", type=int, default=12, choices=range(2, 13))
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
+    if args.guided_passes != 12 and not args.indirect_tiles:
+        parser.error("--guided-passes requires --indirect-tiles")
     if args.indirect_tiles and args.albedo:
         parser.error("choose one budget experiment")
     if args.albedo_passes != 12 and not args.albedo:
@@ -64,7 +68,7 @@ def main():
 
     def render(name, options, passes=12):
         path = args.output/(name+".pfm")
-        subprocess.run([args.renderer, args.scene, path, "32", "42", "8", "--batch-passes",
+        subprocess.run([args.renderer, args.scene, path, "32", str(args.seed), "8", "--batch-passes",
                         str(passes), "--compact-mesh", *options], check=True, stdout=subprocess.DEVNULL)
         meta = json.loads(path.with_suffix(".pfm.json").read_text())
         if meta["batch_passes"] != passes or not meta["compact_mesh"]:
@@ -85,6 +89,8 @@ def main():
             options.append("--shadow-tiles")
         repeat = i >= len(settings)
         passes = args.albedo_passes if fraction == "albedo" else 12
+        if fraction == "guided":
+            passes = args.guided_passes
         sample, meta = render(name+("-repeat" if repeat else ""), options, passes)
         if args.indirect_tiles and meta["indirect_tiles"] != (fraction == "guided"):
             raise ValueError("unexpected tile budget")
@@ -92,7 +98,7 @@ def main():
             raise ValueError("unexpected indirect budget")
         if repeat:
             np.testing.assert_array_equal(sample, read_pfm(args.output/(name+".pfm")))
-        row = dict(mode=name, reference=str(args.reference or "internal"), passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
+        row = dict(mode=name, seed=args.seed, reference=str(args.reference or "internal"), passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
                    last_shadow=meta["shadow_rays"], last_bounce=meta["bounce_rays"],
                    **compare(reference, sample))
         if (args.albedo or args.indirect_tiles) and reference.shape == (1080, 1920, 3):

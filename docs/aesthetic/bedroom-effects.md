@@ -416,3 +416,45 @@ image costs more. Five uses would amortize pilots only if those times
 hold and the same table remains appropriate. No demonstrated end-to-end
 speedup. The cabinet edge regressed, so keep this DXR path opt-in.
 CPU and Mitsuba were not retested for the new GPU sampling policy.
+
+## Single-pilot contrast allocation (#75)
+
+Reuse only the quarter 16 spp pilot (500..501), with no full pilot.
+Use the independent 3072 spp reference and the same DXR Release RTX
+4070 Ti settings as above. Run with fresh outputs:
+
+```powershell
+python experiments/aesthetic/indirect_tiles.py out/pilot-quarter.pfm out/single.raw
+foreach ($seed in 42,142,242) {
+    python experiments/aesthetic/benchmark_bedroom_budgets.py $rt $scene "out/single11-$seed" --indirect-tiles out/single.raw --reference out/independent96.pfm --guided-passes 11 --seed $seed
+}
+```
+
+Average luminance in 4x4 blocks. For each 16x16 tile let m and s be
+the mean and population standard deviation of those block means, and
+M the median positive tile mean. Feed min(m/M,3) + 12 min(s/(m+0.15 M),0.8)^2
+into the existing marginal allocation. This prioritizes contrast even
+on dim surfaces. It cannot separate edges, texture and noise. The
+thresholds are heuristic and were developed on this view. Counts for
+one through four slots were 1510, 5491, 808 and 351.
+
+| starting seed | fixed 384 RGB RMSE | guided 352 RGB RMSE | fixed edge | guided edge |
+|---|---:|---:|---:|---:|
+|42|0.08086|0.07983|0.02958|0.02733|
+|142|0.07986|0.08000|0.03169|0.02986|
+|242|0.08121|0.08046|0.03119|0.02961|
+
+Mean edge RMSE fell 6.1% but the shade and lit patches on either side
+worsened (0.01519 to 0.01615 and 0.03889 to 0.04171). Whole-frame mean
+RMSE fell only 0.7%. Keep opt-in. At equal 384 spp with seed 42, guided
+RGB and edge RMSE were 0.07652 and 0.02578. Each mode reproduced the
+same pixels in reverse execution order. The 352 spp seed 42 transport
+PFM matched the full HD camera pipeline input exactly.
+
+Mean dispatch across six runs per mode fell from 1874.5 to 1733.4 ms.
+The single pilot took 83.4 ms vs 317.6 ms for both (one measurement).
+Adding that pilot leaves about 58 ms of dispatch savings. A separate
+warm Python run took median 26 ms to read the pilot and 22 ms to
+allocate (five runs after warmup). This excludes process launch,
+additional scene preparation, readback and disk writes. End-to-end
+savings remain unproven. No new CPU or Mitsuba rendering tests.
