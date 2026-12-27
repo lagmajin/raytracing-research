@@ -3,6 +3,7 @@
 #include "rt.hpp"
 
 #include <cstdint>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,8 @@ struct CpuPrimaryBuffer {
     uint64_t sphereFallbackPixels=0;
     uint64_t edgeAmbiguousPixels=0;
     uint64_t sharedEdgeAmbiguousPixels=0;
+    size_t candidateBytes=0;
+    size_t peakScratchBytes=0;
 };
 
 // Returns false when the scene or camera needs a full-BVH primary path.

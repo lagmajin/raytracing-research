@@ -104,4 +104,38 @@ The CPU verifier's candidate path uses the GPU ID to choose one primitive, then 
 
 The direct-reference export keeps the existing harness lighting model: one center camera sample, one `(0.5, 0.5)` area-light sample per eligible diffuse-surface/emitter pair, the same CPU BVH shadow ray, `point + normal*1e-7` origin offset, `tMin=1e-7`, and `tMax=distance-2e-7`. Its PFM is linear RGB float32, scale `-1.0`, little-endian, and bottom-up in the file, matching `src/rt.cpp::writePfm` and `tools/pfm.py`; the shadow-visibility TSV is top-down. The 64×64 triangle scene emitted 2252 visibility rows. An asymmetric 16×16 scene was read back with `tools/pfm.py::read_pfm`; geometry remained in the expected top rows, confirming the orientation.
 
-Still unverified: GPU direct-shadow PFM/mask parity, exact shared-edge behavior on the dedicated 8×8 scene, and occlusion where a nearer primitive has a different ID from the rear surface. GPU/CPU offset sensitivity is part of those comparisons; matching IDs alone does not establish matching visibility or color.
+Still unverified: Vulkan/GPU parity on the shared-edge and different-ID occlusion cases, plus direct-shadow PFM/mask parity. GPU/CPU offset sensitivity is part of those comparisons; matching IDs alone does not establish matching visibility or color.
+
+## Normal `rt_render` center-ray experiment
+
+The shared candidate builder now serves both this harness and normal `rt_render`. The explicit research options are:
+
+```powershell
+rt_render.exe scenes/triangles.rt center-reference.pfm 1 41 4 --camera-center
+rt_render.exe scenes/triangles.rt center-raster.pfm 1 41 4 --camera-center-raster
+```
+
+Both options require one sample per pixel and a pinhole camera. They use pixel centers and reject combination with another camera sampler, camera pairing, digit shift, adaptive sample budget, or pilot mode. `--camera-center` is the all-BVH reference. `--camera-center-raster` builds candidates from the scene in process, intersects each selected triangle/quad once with that same camera ray, and sends edge/depth ambiguities and failed candidate intersections through the BVH. Clear raster misses are accepted only after the whole scene passed the supported-scene preflight. No external ID TSV is used. The first-hit API is explicit (`traceWithPrimaryHit`); secondary path rays still run through the usual trace intersection path. With the option off, `trace` uses a compile-time specialization that does not test a first-hit pointer in its bounce loop.
+
+The candidate builder supports flat triangles, quads, and spheres (the sphere's conservative screen rectangle is BVH fallback), with diffuse, light, or unlit materials. It falls back for unsupported geometry/materials, smooth normals, aperture, media, opacity/normal/albedo textures, and linked light/shadow transport. A polygon or sphere crossing the camera near plane rejects rasterization before buffer work. Region rendering was checked in both full-canvas and crop output modes.
+
+For 64×64, 1-spp center-camera renders with seed 41 and max depth 4, the shared image comparison through `tools/pfm.py::read_pfm` was bit-identical for both `scenes/triangles.rt` and `scenes/cornell.rt`. The timed raster path includes candidate generation; scene loading and BVH build are outside `render_ms`. Twenty-one order-swapped pairs were measured, with each mode launched in its own process.
+
+| Scene | BVH primitive tests: reference → raster path plus candidate tests | Raster BVH fallback pixels | Median paired render-time ratio | Raster wins |
+| --- | ---: | ---: | ---: | ---: |
+| `scenes/triangles.rt` | 22,782 → 11,776 + 2,252 = 14,028 (38.4% fewer) | 0 | 0.828 | 21/21 |
+| `scenes/cornell.rt` | 164,749 → 140,501 + 3,031 = 143,532 (12.9% fewer) | 1,065 | 0.977 | 13/21 |
+
+These are CPU timings for a deterministic center sample, not the usual jittered render. The Cornell time reduction was small despite fewer primitive tests; the saved-test percentage is not a speedup prediction.
+
+Candidate preparation is included in `render_ms`; it builds a full-frame buffer even for a narrow region. The candidate vector and temporary sorted-edge vector are reported separately in metadata as `cpu_primary_buffer_bytes` and `cpu_primary_peak_scratch_bytes`. A generated 100,352-triangle terrain scene shows the size tradeoff (1 spp, center camera, depth 1, seed 41):
+
+| Scene and region | Candidate preparation | Candidate buffer + edge scratch | Median raster/reference `render_ms` ratio | Median whole-process ratio |
+| --- | ---: | ---: | ---: | ---: |
+| 64×64 full frame | about 145 ms | 0.25 MiB + 13.8 MiB | 10.24 (raster slower in 5/5 pairs) | 1.063 (raster slower in 5/5 pairs) |
+| 256×256 full frame | about 150 ms | 4 MiB + 13.8 MiB | 0.895 (raster faster in 5/5 pairs) | 0.987 (raster faster in 4/5 pairs) |
+| 256×256 canvas, 16×16 region | 143–185 ms | 4 MiB + 13.8 MiB | 143–186 ms raster versus 0.59–0.79 ms reference | raster slower in 3/3 pairs |
+
+The full-frame 64×64 run saves primary traversal but spends far more on building the candidate buffer than the reference spends rendering. At 256×256 the BVH primary workload is large enough to nearly amortize preparation in render time, while whole-process time is near parity because scene loading and BVH construction dominate both runs. A narrow region does not shrink the current G-buffer preparation and is a clear loss case. Scene size or candidate-test reductions alone do not justify enabling the mode.
+
+Additional exact-output checks used an 8×8 shared diagonal (12 candidate intersections, 4 BVH fallbacks), a 64×64 rear/nearer-foreground quad pair with different IDs (1406 candidate intersections, 38 fallbacks), 32 coplanar overlapping triangles, two nearly coincident quads separated by `1e-10`, a polygon crossing the camera near plane, and a polygon wholly behind the camera. Every center-reference/raster PFM pair had zero absolute difference. Coplanar/near-depth ambiguity was routed through BVH; near-plane scenes rejected rasterization completely. The different-ID scene verifies that the front primitive wins at overlapping pixels.

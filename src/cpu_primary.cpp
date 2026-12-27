@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <map>
 #include <utility>
 
 namespace rt {
@@ -78,8 +77,14 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
     if(preflight && !preflightProjection(s,frame,reason)) return false;
     out.width=s.width; out.height=s.height;
     out.pixels.assign(size_t(s.width)*size_t(s.height),{});
+    out.candidateBytes=out.pixels.capacity()*sizeof(CpuPrimaryPixel);
 
-    std::map<EdgeKey,unsigned> edgeUse;
+    size_t edgeCount=0;
+    for(const Primitive& p:s.primitives)
+        if(p.shape==Shape::Triangle) edgeCount+=3;
+        else if(p.shape==Shape::Quad) edgeCount+=6;
+    std::vector<EdgeKey> edgeUse;
+    edgeUse.reserve(edgeCount);
     for(const Primitive& p:s.primitives) {
         if(p.shape==Shape::Sphere) continue;
         const int triangles=p.shape==Shape::Quad?2:1;
@@ -88,9 +93,15 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
             if(p.shape==Shape::Quad && tri==1) {
                 v[0]=p.p+p.u; v[1]=p.p+p.u+p.v; v[2]=p.p+p.v;
             } else { v[0]=p.p; v[1]=p.p+p.u; v[2]=p.p+p.v; }
-            for(int e=0;e<3;e++) ++edgeUse[edgeKey(v[e],v[(e+1)%3])];
+            for(int e=0;e<3;e++) edgeUse.push_back(edgeKey(v[e],v[(e+1)%3]));
         }
     }
+    std::sort(edgeUse.begin(),edgeUse.end());
+    out.peakScratchBytes=edgeUse.capacity()*sizeof(EdgeKey);
+    auto isSharedEdge=[&](const EdgeKey& key) {
+        const auto range=std::equal_range(edgeUse.begin(),edgeUse.end(),key);
+        return range.second-range.first>1;
+    };
 
     for(size_t primitiveIndex=0;primitiveIndex<s.primitives.size();primitiveIndex++) {
         const Primitive& p=s.primitives[primitiveIndex];
@@ -136,9 +147,9 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
             if(p.shape==Shape::Quad && tri==1) {
                 v[0]=p.p+p.u; v[1]=p.p+p.u+p.v; v[2]=p.p+p.v;
             } else { v[0]=p.p; v[1]=p.p+p.u; v[2]=p.p+p.v; }
-            const bool sharedEdge[3]={edgeUse[edgeKey(v[1],v[2])]>1,
-                                      edgeUse[edgeKey(v[0],v[2])]>1,
-                                      edgeUse[edgeKey(v[0],v[1])]>1};
+            const bool sharedEdge[3]={isSharedEdge(edgeKey(v[1],v[2])),
+                                      isSharedEdge(edgeKey(v[0],v[2])),
+                                      isSharedEdge(edgeKey(v[0],v[1]))};
             double sx[3],sy[3],z[3];
             for(int i=0;i<3;i++) {
                 const Vec d=v[i]-frame.eye;

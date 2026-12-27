@@ -3,6 +3,7 @@
 #endif
 #include <sstream>
 #include "rt.hpp"
+#include "cpu_primary.hpp"
 #include "image_region.hpp"
 #include "frame_workers.hpp"
 #include "camera2d.h"
@@ -40,7 +41,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
@@ -69,6 +70,7 @@ int main(int argc,char** argv) {
         int sphereMode=0,minLanes=2,rounds=0,repeats=0,tileRounds=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false,cacheCameraFrame=false;
         bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false,tileBvh=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
+        bool centerCamera=false,centerRaster=false;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
         bool robust=false,sphereBvh=false;
@@ -104,6 +106,10 @@ int main(int argc,char** argv) {
             else if(a=="--stochastic-albedo") opt.stochasticAlbedo=true;
             else if(a=="--stochastic-normal") opt.stochasticNormal=true;
             else if(a=="--antithetic-camera") paired=true;
+            else if(a=="--camera-center" || a=="--camera-center-raster") {
+                if(centerCamera || camera!=0) throw std::runtime_error("choose one camera sampler");
+                centerCamera=true; centerRaster=a=="--camera-center-raster"; camera=7;
+            }
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
             else if(a=="--embree-emitters" && i+1<argc) emitterMode=argv[++i];
@@ -559,6 +565,13 @@ int main(int argc,char** argv) {
         if(!budgetPath.empty() && (!guardCV || !opt.pathSobol || rounds))
             throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
         const auto budget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
+        if(centerCamera && (spp!=1 || scene.aperture!=0 || !budget.empty() || edgePilot || paired ||
+                            opt.digitShift || (camera!=7)))
+            throw std::runtime_error("camera-center modes require 1 spp, a pinhole camera, and no other camera sampler");
+#ifdef RT_WITH_EMBREE
+        if(centerRaster && primaryPacket)
+            throw std::runtime_error("camera-center-raster cannot use Embree primary packets");
+#endif
         if(opt.strataShadow && !(opt.shadowRoulette>0))
             throw std::runtime_error("strata shadow requires a positive shadow roulette threshold");
         if((opt.digitShift || opt.strataShadow) && (!opt.pathSobol || spp>16 ||
@@ -600,13 +613,18 @@ int main(int argc,char** argv) {
             cameraFrameMs=ms(start,clock::now());
         }
         auto renderStart=clock::now();
+        CpuPrimaryBuffer cpuPrimaryBuffer;
+        std::string cpuPrimaryFallbackReason;
+        bool useCpuPrimaryRaster=false;
+        double cpuPrimarySetupMs=0;
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
+        uint64_t primaryRasterTests=0,primaryRasterFallbacks=0;
 #ifdef RT_REPLAY
         if(sphereMode) throw std::runtime_error("shape replay requires scalar leaves");
 #endif
         std::ostringstream timings,tileTimings;
-        struct alignas(64) Result { Stats counters; double bound=0; };
+        struct alignas(64) Result { Stats counters; double bound=0; uint64_t primaryRasterTests=0,primaryRasterFallbacks=0; };
         std::vector<Result> results(workers);
         std::atomic<int> nextTask{0};
         const int tileWidth=tile?tile:scene.width;
@@ -641,6 +659,7 @@ int main(int argc,char** argv) {
         auto poolStart=clock::now();
         auto renderRows=[&](int worker,Options opt) {
             Stats stats;
+            uint64_t primaryRasterTests=0,primaryRasterFallbacks=0;
             stats.movingPrimitives=motionCache.watch;
             std::array<Vec,64> captured;
             size_t stored=0;
@@ -717,7 +736,8 @@ int main(int argc,char** argv) {
                         double u=rng.uniform(),v=rng.uniform();
                         uint32_t key=pathKey;
                         opt.sampleId=uint32_t(k); opt.scramble=key;
-                        if(opt.digitShift) {
+                        if(camera==7) { dx=dy=.5; }
+                        else if(opt.digitShift) {
                             dx=(camera2d::cameraShift(k,0,key)+.5)/8388608.;
                             dy=(camera2d::cameraShift(k,1,key)+.5)/8388608.;
                         } else if(camera==6 && pixelSpp<=8388608) {
@@ -761,18 +781,43 @@ int main(int argc,char** argv) {
                         for(int j=0;j<=lane;++j) {
                             opt.sampleId=k-lane+j;
                             opt.firstHit=&primaryHits[j];
-                            sum=sum+trace(scene,cameraRays[j],saved[j],opt,stats,shadowRng ? &*shadowRng : nullptr);
+                            sum=sum+traceWithPrimaryHit(scene,cameraRays[j],saved[j],opt,stats,shadowRng ? &*shadowRng : nullptr);
                         }
                         opt.firstHit=nullptr;
                         continue;
                     }
 #endif
+                    Hit rasterHit;
+                    bool useRasterHit=false;
+                    if(useCpuPrimaryRaster) {
+                        const CpuPrimaryPixel& candidate=cpuPrimaryBuffer.pixels[index];
+                        bool fallback=candidate.ambiguous;
+                        if(!fallback && candidate.primitive>=0) {
+                            ++primaryRasterTests;
+                            useRasterHit=intersectCpuPrimaryCandidate(scene,ray,candidate.primitive,rasterHit);
+                            fallback=!useRasterHit;
+                        } else if(!fallback) {
+                            // A clear raster miss is exact for a supported, fully preflighted scene.
+                            useRasterHit=true;
+                        }
+                        if(fallback) {
+                            ++primaryRasterFallbacks;
+                            scene.intersect(ray,rasterHit,stats,opt.brute,false,HitAttributes::Full);
+                            useRasterHit=true;
+                        }
+                        if(useRasterHit) opt.firstHit=&rasterHit;
+                    }
                     Vec sampleEmission{},sampleSecond{};
                     PrimaryDenoiseGuide guide;
                     opt.primaryDenoiseGuide=denoiseAovPath.empty()?nullptr:&guide;
-                    Vec sample=trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr,
-                                      emissionPath.empty() ? nullptr : &sampleEmission,
-                                      spectralPair ? &sampleSecond : nullptr);
+                    Vec sample=useRasterHit
+                        ? traceWithPrimaryHit(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr,
+                                              emissionPath.empty() ? nullptr : &sampleEmission,
+                                              spectralPair ? &sampleSecond : nullptr)
+                        : trace(scene,ray,rng,opt,stats,shadowRng ? &*shadowRng : nullptr,
+                                emissionPath.empty() ? nullptr : &sampleEmission,
+                                spectralPair ? &sampleSecond : nullptr);
+                    opt.firstHit=nullptr;
                     if(!denoiseAovPath.empty()) { albedoSum=albedoSum+guide.albedo; normalSum=normalSum+guide.normal; }
                     if(cache && stats.movingPrimitives) {
                         captured[k]=sample;
@@ -836,20 +881,31 @@ int main(int argc,char** argv) {
             if(stats.movingPrimitives && !motionCache.samples.empty()) motionCache.storedByWorker[worker]=stored;
             stats.sobolPackets=sobolCache.packets;
             stats.sobolUsedLanes=sobolCache.usedLanes;
-            results[worker]={stats,maxPixelBound};
+            results[worker]={stats,maxPixelBound,primaryRasterTests,primaryRasterFallbacks};
         };
         FrameWorkers pool(workers,[&](int id){ renderRows(id,opt); });
         double workerSetup=ms(poolStart,clock::now());
+        if(centerRaster) {
+            auto preparationStart=clock::now();
+            useCpuPrimaryRaster=buildCpuPrimaryBuffer(scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason);
+            cpuPrimarySetupMs=ms(preparationStart,clock::now());
+            renderStart=preparationStart;
+            if(!useCpuPrimaryRaster)
+                std::cerr<<"camera-center-raster fell back to BVH: "<<cpuPrimaryFallbackReason<<"\n";
+        }
         auto runPass=[&]() {
             nextTask.store(0,std::memory_order_relaxed);
+            primaryRasterTests=primaryRasterFallbacks=0;
             pool.draw();
             for(const auto& result:results) {
                 stats.accumulate(result.counters);
                 maxPixelBound=std::max(maxPixelBound,result.bound);
+                primaryRasterTests+=result.primaryRasterTests;
+                primaryRasterFallbacks+=result.primaryRasterFallbacks;
             }
         };
         auto draw=[&]() {
-            stats={}; maxPixelBound=0;
+            stats={}; maxPixelBound=0; primaryRasterTests=primaryRasterFallbacks=0;
             if(edgePilot) {
                 pilot=true;
                 runPass();
@@ -946,7 +1002,7 @@ int main(int argc,char** argv) {
             scene.tileBvh=false;
         }
 #endif
-        renderStart=clock::now();
+        if(!centerRaster) renderStart=clock::now();
         draw();
         auto t2=clock::now();
         std::filesystem::path out(argv[2]);
@@ -997,6 +1053,14 @@ int main(int argc,char** argv) {
             <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<scene.medium.emptyBricks
             <<", \"grid_cells\": "<<stats.gridCells<<", \"grid_jumps\": "<<stats.gridJumps
             <<", \"antithetic_camera\": "<<(paired?"true":"false")
+            <<", \"camera_center\": "<<(centerCamera?"true":"false")
+            <<", \"cpu_primary_raster_requested\": "<<(centerRaster?"true":"false")
+            <<", \"cpu_primary_raster_used\": "<<(useCpuPrimaryRaster?"true":"false")
+            <<", \"cpu_primary_raster_setup_ms\": "<<cpuPrimarySetupMs
+            <<", \"cpu_primary_buffer_bytes\": "<<cpuPrimaryBuffer.candidateBytes
+            <<", \"cpu_primary_peak_scratch_bytes\": "<<cpuPrimaryBuffer.peakScratchBytes
+            <<", \"cpu_primary_primitive_tests\": "<<primaryRasterTests
+            <<", \"cpu_primary_bvh_fallbacks\": "<<primaryRasterFallbacks
             <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp)<<"\""
@@ -1103,6 +1167,8 @@ int main(int argc,char** argv) {
         else json<<maxPixelBound;
         json<<"\n}\n";
         std::cout<<"render_ms="<<ms(renderStart,t2)<<" primary="<<stats.primary
-                 <<" bounce="<<stats.bounce<<" shadow="<<stats.shadow<<" skipped="<<stats.shadowSkipped<<"\n";
+                 <<" bounce="<<stats.bounce<<" shadow="<<stats.shadow<<" skipped="<<stats.shadowSkipped
+                 <<" cpu_primary_raster="<<useCpuPrimaryRaster<<" primitive_tests="<<primaryRasterTests
+                 <<" bvh_fallbacks="<<primaryRasterFallbacks<<" setup_ms="<<cpuPrimarySetupMs<<"\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
 }

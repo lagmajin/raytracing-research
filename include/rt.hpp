@@ -449,8 +449,10 @@ struct PendingShadows {
 // First visible surface for the exact camera path, used for denoiser guides.
 struct PrimaryDenoiseGuide { Vec albedo{},normal{}; };
 struct Options {
-#ifdef RT_WITH_EMBREE
+    // Optional hit for the exact camera ray at trace depth 1. Providers must
+    // preserve the ray used by trace; later bounces always intersect normally.
     const Hit* firstHit=nullptr;
+#ifdef RT_WITH_EMBREE
     PendingShadows* pending=nullptr;
 #endif
     HitAttributes hitAttributes=HitAttributes::Full;
@@ -499,6 +501,8 @@ double chooseGridForView(Scene& s);
 Vec visibleReflection(Vec n,Vec d,double a,Rng& rng);
 double proposalPdf(double a,double mix,Vec n,Vec d,Vec wi);
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng=nullptr,Vec* emission=nullptr,Vec* secondXYZ=nullptr);
+Vec traceWithPrimaryHit(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,
+                        Rng* shadowRng=nullptr,Vec* emission=nullptr,Vec* secondXYZ=nullptr);
 double shadowSurvivalProbability(double bound,double tau);
 double guideSurvivalProbability(double importance,double target);
 double powerHeuristic(double a,double b);

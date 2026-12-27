@@ -1773,15 +1773,17 @@ static double smoothNormalVariance(const Primitive& p,Vec point,double radius) {
     double grad2=dot(da,da)*dot(ga,ga)+dot(db,db)*dot(gb,gb)+2*dot(da,db)*dot(ga,gb);
     return std::clamp(.25*radius*radius*std::max(0.,grad2),0.,.25);
 }
-template<bool environmentEnabled>
+template<bool environmentEnabled,bool reusePrimaryHit=false>
 static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
     if(opt.primaryDenoiseGuide) *opt.primaryDenoiseGuide={};
     if(s.hasLinks() && (!opt.nee || s.medium.enabled || opt.history || s.spectral.maxDepth))
         throw std::invalid_argument("light/shadow links require NEE and ordinary surface paths");
 #ifdef RT_WITH_EMBREE
-    if(s.hasLinks() && (opt.pending || opt.firstHit))
+    if(s.hasLinks() && opt.pending)
         throw std::invalid_argument("light/shadow links do not support deferred or packet tracing");
 #endif
+    if constexpr(reusePrimaryHit) if(s.hasLinks() && opt.firstHit)
+        throw std::invalid_argument("light/shadow links do not support reused primary hits");
     if((opt.depthSnapshots || opt.depthEnergy) && (s.medium.enabled || opt.terminalNee || opt.prefixDepth))
         throw std::invalid_argument("depth snapshots require surface transport without terminal NEE or prefix sampling");
     if(opt.depthEnergy && !s.spectral.maxDepth)
@@ -2027,13 +2029,12 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         if(stats.stream) (depth==1 ? stats.stream->primary : stats.stream->indirect).push_back(ray);
 #endif
         Hit h; bool hit;
-#ifdef RT_WITH_EMBREE
-        if(depth==1 && opt.firstHit) {
-            h=*opt.firstHit;
-            hit=h.primitive>=0;
-        } else
-#endif
-        hit=s.intersect(ray,h,stats,opt.brute,false,opt.hitAttributes);
+        if constexpr(reusePrimaryHit) {
+            if(depth==1 && opt.firstHit) {
+                h=*opt.firstHit;
+                hit=h.primitive>=0;
+            } else hit=s.intersect(ray,h,stats,opt.brute,false,opt.hitAttributes);
+        } else hit=s.intersect(ray,h,stats,opt.brute,false,opt.hitAttributes);
         double enter,exit;
         if(s.medium.segment(ray,hit ? h.t : ray.hi,enter,exit)) {
             ++stats.mediumSegments;
@@ -2222,8 +2223,14 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
 }
 Vec trace(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
     if(opt.environmentDistribution)
-        return traceImpl<true>(s,ray,rng,opt,stats,shadowRng,emission,secondXYZ);
-    return traceImpl<false>(s,ray,rng,opt,stats,shadowRng,emission,secondXYZ);
+        return traceImpl<true,false>(s,ray,rng,opt,stats,shadowRng,emission,secondXYZ);
+    return traceImpl<false,false>(s,ray,rng,opt,stats,shadowRng,emission,secondXYZ);
+}
+Vec traceWithPrimaryHit(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& stats,
+                        Rng* shadowRng,Vec* emission,Vec* secondXYZ) {
+    if(opt.environmentDistribution)
+        return traceImpl<true,true>(s,ray,rng,opt,stats,shadowRng,emission,secondXYZ);
+    return traceImpl<false,true>(s,ray,rng,opt,stats,shadowRng,emission,secondXYZ);
 }
 void writePfm(const std::string& path,int width,int height,const std::vector<Vec>& pixels) {
     std::ofstream f(path,std::ios::binary); if(!f) throw std::runtime_error("cannot write "+path);
