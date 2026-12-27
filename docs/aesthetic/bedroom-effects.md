@@ -665,3 +665,43 @@ Transport PFM and final PNG were byte-identical. The final pass still
 used 61,871,477 bounce and 78,867,118 shadow rays. This material-level
 test does not remove rays for the folded bedding. No speedup claim,
 new Mitsuba comparison or Vulkan test.
+
+## Local rear distances for folded bedding (#75)
+
+Enable with the scene directive `cloth-rear-bounds on` (default off)
+or add --cloth-rear-bounds to the Bedroom --felt walk or shell command.
+For materials failing the global normal test build a temporary BVH over
+non-spherical faces of the material. Ignore different objects and
+subtrees certified by a shared signed normal axis. A gap between
+axis-aligned boxes on any one axis bounds the distance between all
+points of the two faces from below. Subtract 0.1 mm plus a coordinate
+margin, round down to mm and saturate at 31. A zero bound, exhausted
+128-node search or uncertain source normal retains ordinary tracing.
+Only skip when the sampled Beer free path (capped at 30 mm) is strictly
+shorter. The real-arithmetic box bound is distinct from the heuristic
+FP32 margin. Recompute after scene changes. Up to eight CPU workers
+query independent faces. The DXR identity word reserves five low bits
+for distance. Nonzero bounds on 49,889 faces used a 6,190,288-byte GPU
+table excluding padding, plus temporary CPU structures.
+
+Reproduce on the indexed Bedroom walk scene twice with only that
+directive toggled. Use 32 spp, seeds 42, 142 and 242, depth 8,
+--batch-passes 12 --compact-mesh --rr-depth 3 --quarter-indirect
+--coherent-pairs --gpu-sum. Release RTX 4070 Ti and i7-13700KF,
+1920x1080, off/on then on/off then off/on. Means over three seeds:
+
+| metric | off | on |
+|---|---:|---:|
+| last-pass bounce incl. probes |61,874,484|61,292,080|
+| last-pass shadow |78,868,253|78,868,253|
+| GPU dispatch ms |1910.8|1874.2|
+| CPU scene load ms |863.0|963.0|
+| process through PFM ms |4201.5|4264.3|
+
+The 0.94% reduction in the bounce counter did not pay for preprocessing
+in these single renders. Dispatch timing is a small sample. All three
+pairs matched byte-for-byte in linear PFM, and seed 42 also matched
+after OIDN and camera processing. The 64x16 slab test at 512 spp depth
+2 showed identical arrays at 1, 10 and 35 mm. At 10 mm CPU bounce
+counts went from 648463 to 543867, DXR from 648339 to 543847.
+No new Vulkan or Mitsuba measurements.

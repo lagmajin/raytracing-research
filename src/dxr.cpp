@@ -1089,7 +1089,7 @@ int main(int argc,char** argv) {
         auto& vertices=faces.positions;
         quads.resize(faces.pairs+faces.singles);
         // Only ID export and Morton reordering need the inverse face map.
-        const bool clothObjects=std::any_of(scene.clothMultipleObjects.begin(),scene.clothMultipleObjects.end(),
+        const bool clothObjects=!scene.clothRearMM.empty() || std::any_of(scene.clothMultipleObjects.begin(),scene.clothMultipleObjects.end(),
                                             [](bool multi){ return multi; });
         const bool mapFaces=probe==7 || morton || autoCluster || clothObjects;
         std::unordered_map<int,int> clothSlots;
@@ -1453,7 +1453,7 @@ int main(int argc,char** argv) {
             for(double value:distribution.cdf()) profileData.push_back(float(value));
             profileData.back()=1.f;
         }
-        // Only materials shared by distinct objects need identity lookup.
+        // Share one word for object identity and the optional rear-distance bound.
         // Append after any CDF so existing photometry offsets remain valid.
         // The upper 21 bits of pad[1] encode a base in 2048-word units.
         uint32_t clothBase=0;
@@ -1464,15 +1464,22 @@ int main(int argc,char** argv) {
             profileData.resize(base+quads.size());
             std::unordered_map<std::string_view,uint32_t> ids;
             for(size_t i=0;i<quads.size();++i) {
-                if(!scene.clothMultipleObjects.at(quads[i].material)) continue;
-                const auto& name=scene.primitiveObjects.at(quadSourcePrimitives[i]);
-                auto id=ids.emplace(name,uint32_t(ids.size())).first->second;
-                std::memcpy(&profileData[base+i],&id,sizeof(id));
+                const auto source=quadSourcePrimitives[i];
+                uint32_t word=scene.clothRearMM.empty() ? 0u : scene.clothRearMM.at(source);
+                if(scene.clothMultipleObjects.at(quads[i].material)) {
+                    const auto& name=scene.primitiveObjects.at(source);
+                    auto id=ids.emplace(name,uint32_t(ids.size())).first->second;
+                    if(id>(UINT32_MAX>>5)) throw std::runtime_error("too many cloth objects");
+                    word|=id<<5;
+                }
+                std::memcpy(&profileData[base+i],&word,sizeof(word));
             }
         }
         for(size_t i=0;i<mats.size();++i) {
             if(scene.clothNormalMask.at(i)) mats[i].pad[1]|=1024u;
-            if(scene.clothMultipleObjects.at(i)) mats[i].pad[1]|=clothBase;
+            auto detail=scene.materials[i].detail;
+            if(scene.clothMultipleObjects.at(i) || (!scene.clothRearMM.empty() && (detail==15 || detail==18)))
+                mats[i].pad[1]|=clothBase;
         }
         auto matBuf=d.upload(mats);
         auto photometryBuf=d.upload(profileData);
@@ -2775,6 +2782,8 @@ int main(int argc,char** argv) {
              <<", \"grid_scale\": "<<gridFactor<<", \"grid_fit\": "<<gridFit<<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
+             <<", \"cloth_rear_bounded_faces\": "<<std::count_if(scene.clothRearMM.begin(),scene.clothRearMM.end(),[](uint8_t x){return x!=0;})
+             <<", \"cloth_rear_table_bytes\": "<<(clothBase ? quads.size()*4 : 0)
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
              <<", \"batch_readback_bytes\": "<<(batchPasses>1 ? (gpuSum ? readBytes : imageBytes*batchPasses) : 0)
              <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")

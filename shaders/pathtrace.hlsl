@@ -653,7 +653,8 @@ uint samplingTile(uint pixelIndex) {
 
 bool sameClothObject(uint base,uint a,uint b) {
     [branch] if(base==0) return true;
-    return asuint(photometryProfile[base+a])==asuint(photometryProfile[base+b]);
+    // Low five bits encode the minimum rear probe distance in mm.
+    return (asuint(photometryProfile[base+a])>>5)==(asuint(photometryProfile[base+b])>>5);
 }
 
 float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
@@ -1084,7 +1085,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 Quad face=quads[h.quadIndex];
                 float3 ng=normalize(cross(face.u,face.v));
                 float limitT=min(.03,-log(max(1e-7,(draw-.32)/.24))/200);
-                if(dot(ng,d)<0 && limitT>.00002) {
+                uint minMM=0;
+                [branch] if(clothBase!=0)
+                    minMM=asuint(photometryProfile[clothBase+h.quadIndex])&31u;
+                if(dot(ng,d)<0 && limitT>.00002 && limitT>=float(minMM)*.001) {
                     ++counts.w;
                     Hit back=intersect(p,-ng,.00002,limitT,false);
                     if(back.found && back.material==h.material && back.quadIndex!=0xffffffffu) {

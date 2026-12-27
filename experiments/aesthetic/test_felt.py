@@ -172,6 +172,17 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
                            for t in (".001", ".01", ".035")]
     print("rear light", thin, thick, beyond)
     assert thin > 2*thick > 0 and beyond == 0
+    for t in (".001", ".01", ".035"):
+        src_slab = slab.replace("THICK", t)
+        original = render("felt-walk", scene=src_slab)
+        before = json.loads(out.with_suffix(".pfm.json").read_text())["bounce_rays"]
+        bounded = render("felt-walk", scene=src_slab+"cloth-rear-bounds on\n")
+        after = json.loads(out.with_suffix(".pfm.json").read_text())["bounce_rays"]
+        print("rear bounds", t, before, after, flush=True)
+        np.testing.assert_array_equal(original, bounded)
+        assert after <= before
+        if t != ".001":
+            assert after < before
     named = slab.replace("THICK", ".001").replace("quad sheet", "object front\nquad sheet", 1)
     named = named.replace("quad sheet -.1 .1", "object back\nquad sheet -.1 .1")
     for style in ("felt-shell", "felt-walk"):
@@ -183,7 +194,7 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
             mixed = named.replace("object back", "object front").replace(
                 "material rear", "object other\nquad sheet 1 .1 -.001 .2 0 0 0 -.2 0\nmaterial rear")
             # The same-object rear face must still transmit with a table.
-            packed = render(style, ["--compact-mesh"], mixed)
+            packed = render(style, ["--compact-mesh"], mixed+"cloth-rear-bounds on\n")
             np.testing.assert_allclose(packed, connected, atol=1e-6)
     if "dxr" in Path(renderer).stem.lower():
         # No emission accessible by BSDF hits on the black screen.

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <tuple>
 #include <string_view>
+#include <future>
+#include <thread>
 
 namespace rt {
 inline bool sameClothObject(const Scene& s,int a,int b) {
@@ -12,6 +14,21 @@ inline bool sameClothObject(const Scene& s,int a,int b) {
 // For normals with projection > 1/2 on the same signed axis, the mutual
 // dot product exceeds -1/2. The rear-face cutoff is -0.8. Decline to
 // certify poorly conditioned or extreme triangles in the FP32 path.
+inline uint8_t clothAxisMask(const Primitive& p) {
+    Vec n=cross(p.u,p.v);
+    double area=length(n);
+    if(!(area>1e-15 && area<1e15 && area>1e-3*length(p.u)*length(p.v)
+         && length(p.u)<1e18 && length(p.v)<1e18)) {
+        return 0;
+    }
+    unsigned mask=0;
+    for(int k=0;k<3;++k) {
+        if(n[k]>.51*area) mask|=1u<<k;
+        if(n[k]<-.51*area) mask|=8u<<k;
+    }
+    return uint8_t(mask);
+}
+
 inline void classifyCloth(Scene& scene) {
     scene.clothNormalMask.assign(scene.materials.size(),0);
     scene.clothMultipleObjects.assign(scene.materials.size(),false);
@@ -27,19 +44,101 @@ inline void classifyCloth(Scene& scene) {
             scene.clothNormalMask[m]=63;
         } else if(!sameClothObject(scene,first[m],int(i))) scene.clothMultipleObjects[m]=true;
         if(!scene.clothNormalMask[m]) continue;
-        Vec n=cross(p.u,p.v);
-        double area=length(n);
-        if(!(area>1e-15 && area<1e15 && area>1e-3*length(p.u)*length(p.v)
-             && length(p.u)<1e18 && length(p.v)<1e18)) {
-            scene.clothNormalMask[m]=0;
-            continue;
-        }
-        unsigned mask=0;
-        for(int k=0;k<3;++k) {
-            if(n[k]>.51*area) mask|=1u<<k;
-            if(n[k]<-.51*area) mask|=8u<<k;
-        }
-        scene.clothNormalMask[m]&=uint8_t(mask);
+        scene.clothNormalMask[m]&=clothAxisMask(p);
+    }
+}
+
+// Temporary per-material BVH. AABB separation along any single axis is
+// a lower bound on the distance between every pair of points in two faces.
+// A shared axis bit also rules out the required opposing normals.
+inline void boundClothRear(Scene& scene) {
+    struct Face { Box box; int id; uint8_t mask; };
+    struct Node { Box box; size_t begin,end,left=0,right=0; uint8_t common=63; };
+    scene.clothRearMM.clear();
+    std::unordered_map<int,std::vector<Face>> groups;
+    for(size_t i=0;i<scene.primitives.size();++i) {
+        const auto& p=scene.primitives[i];
+        auto detail=scene.materials[p.material].detail;
+        if((detail!=15 && detail!=18) || p.shape==Shape::Sphere || scene.clothNormalMask[p.material]) continue;
+        Box box=p.bounds();
+        for(int k=0;k<3;++k)
+            if(!std::isfinite(box.lo[k]) || !std::isfinite(box.hi[k]) ||
+               std::max(std::abs(box.lo[k]),std::abs(box.hi[k]))>1e8) return;
+        groups[p.material].push_back({box,int(i),clothAxisMask(p)});
+    }
+    if(groups.empty()) return;
+    scene.clothRearMM.assign(scene.primitives.size(),0);
+    for(auto& group:groups) {
+        auto& faces=group.second;
+        std::vector<Node> tree;
+        auto build=[&](auto&& self,size_t begin,size_t end)->size_t {
+            Node node{};
+            node.begin=begin; node.end=end;
+            for(size_t i=begin;i<end;++i) {
+                node.box.add(faces[i].box);
+                node.common&=faces[i].mask;
+            }
+            size_t index=tree.size();
+            tree.push_back(node);
+            if(end-begin>8) {
+                Vec extent=node.box.hi-node.box.lo;
+                int axis=extent.y>extent.x ? 1 : 0;
+                if(extent.z>extent[axis]) axis=2;
+                size_t mid=begin+(end-begin)/2;
+                std::nth_element(faces.begin()+begin,faces.begin()+mid,faces.begin()+end,
+                    [axis](const Face& a,const Face& b) {
+                        return a.box.lo[axis]+a.box.hi[axis]<b.box.lo[axis]+b.box.hi[axis];
+                    });
+                size_t left=self(self,begin,mid), right=self(self,mid,end);
+                tree[index].left=left; tree[index].right=right;
+            }
+            return index;
+        };
+        build(build,0,faces.size());
+        // Allow 0.1 mm plus a coordinate-scaled FP32 margin. Decline
+        // the entire group when the coordinate scale swamps the probe.
+        double scale=1;
+        for(int k=0;k<3;++k)
+            scale=std::max({scale,std::abs(tree[0].box.lo[k]),std::abs(tree[0].box.hi[k])});
+        const double guard=.0001+scale*1e-5;
+        if(!(guard<.03)) continue;
+        auto query=[&](const Face& f) {
+            if(!f.mask) return;
+            auto gap=[&](const Box& box) {
+                double d=0;
+                for(int k=0;k<3;++k)
+                    d=std::max({d,box.lo[k]-f.box.hi[k],f.box.lo[k]-box.hi[k]});
+                return d;
+            };
+            double best=.032+guard;
+            int remaining=128;
+            auto visit=[&](auto&& self,size_t index)->void {
+                if(best<guard+.001) return;
+                if(--remaining<0) { best=0; return; }
+                const Node& n=tree[index];
+                if((f.mask&n.common) || gap(n.box)>=best) return;
+                if(n.left) { self(self,n.left); self(self,n.right); return; }
+                for(size_t i=n.begin;i<n.end;++i) {
+                    const Face& other=faces[i];
+                    if((f.mask&other.mask) || !sameClothObject(scene,f.id,other.id)) continue;
+                    best=std::min(best,gap(other.box));
+                }
+            };
+            visit(visit,0);
+            scene.clothRearMM[f.id]=uint8_t(std::clamp((best-guard)*1000.,0.,31.));
+        };
+        // Independent reads of the finished tree, one output byte per face.
+        size_t workers=std::max<size_t>(1,std::min<size_t>({8,faces.size()/4096,
+                                                           std::thread::hardware_concurrency()}));
+        auto range=[&](size_t worker) {
+            size_t end=faces.size()*(worker+1)/workers;
+            for(size_t i=faces.size()*worker/workers;i<end;++i) query(faces[i]);
+        };
+        std::vector<std::future<void>> jobs;
+        for(size_t worker=1;worker<workers;++worker)
+            jobs.push_back(std::async(std::launch::async,range,worker));
+        range(0);
+        for(auto& job:jobs) job.get();
     }
 }
 

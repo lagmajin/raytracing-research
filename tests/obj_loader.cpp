@@ -42,6 +42,14 @@ static void checkClothWalk() {
     triangle({0,0,1},{0,1,1},{1,0,1});
     classifyCloth(scene);
     check(scene.clothNormalMask[0]==0,"opposed surfaces require a ray");
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==31,"remote opposing surface");
+    scene.primitives[1].p.z=.010;
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==9 && scene.clothRearMM.at(1)==9,"rounded down slab separation");
+    scene.primitives[1].p.z=.0005;
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==0,"submillimetre gap must trace");
     scene.primitives.clear();
     triangle({0,0,0},{1,0,0},{1,1e-5,0});
     classifyCloth(scene);

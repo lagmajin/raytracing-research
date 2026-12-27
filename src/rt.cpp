@@ -654,6 +654,7 @@ void Scene::load(const std::string& path) {
     std::vector<std::unique_ptr<SceneSource>> sources;
     sources.push_back(std::make_unique<SceneSource>(fs::path(path)));
     materialNames.clear(); spectral={};
+    bool localClothBounds=false; clothRearMM.clear();
     primitiveObjects.clear(); lightLinkMasks.clear(); shadowLinkMasks.clear(); lightLinkBits.clear();
     linkWordCount=0; lightLinkGroup.clear(); lightLinkWords.clear(); shadowLinkWords.clear();
     photometryData.clear();
@@ -797,6 +798,11 @@ void Scene::load(const std::string& path) {
                 auto& mat=materials[names.at(name)];
                 mat.contact=op=="contact-shadow";
                 mat.geometricContact=!mat.contact;
+            } else if(op=="cloth-rear-bounds") {
+                std::string mode;
+                if(!(in>>mode) || (mode!="on" && mode!="off"))
+                    throw std::runtime_error("cloth-rear-bounds needs on or off");
+                localClothBounds=mode=="on";
             } else if(op=="surface-detail") {
                 std::string name,style;
                 if(!(in>>name>>style) || !names.count(name)) throw std::runtime_error("invalid surface detail");
@@ -1125,6 +1131,7 @@ void Scene::load(const std::string& path) {
             throw std::runtime_error("photometric light profiles require quad emitters");
     }
     classifyCloth(*this);
+    if(localClothBounds) boundClothRear(*this);
     buildClothEdges(*this);
 }
 
@@ -2483,7 +2490,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 Vec ng=unit(cross(prim.u,prim.v));
                 double limit=std::min(.03,-std::log(std::max(1e-7,(draw-.32)/.24))/200);
                 Hit back;
-                if(dot(ng,ray.d)<0 && limit>.00002) {
+                double minimum=s.clothRearMM.empty() ? 0. : .001*s.clothRearMM[h.primitive];
+                if(dot(ng,ray.d)<0 && limit>.00002 && limit>=minimum) {
                     ++stats.bounce;
                     if(s.intersect({h.p,ng*(-1),.00002,limit},back,stats,opt.brute,false,opt.hitAttributes)) {
                         const auto& face=s.primitives[back.primitive];
