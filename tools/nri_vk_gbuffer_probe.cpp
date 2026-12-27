@@ -283,7 +283,7 @@ struct alignas(16) GpuLightInfo {
 struct SamplingOptions {
     uint32_t bounces = 0;
     uint32_t samples = 0;
-    uint32_t areaSamples = 0;
+    uint32_t areaSamples = 0, areaFloor = 0;
     uint32_t ssaa = 1;
     uint32_t instanceTriangles = 0;
     bool mipmaps = false;
@@ -452,7 +452,8 @@ public:
                      | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
                      | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
                      | (sampling_.envImportance ? 128u : 0u) | (sampling_.adaptive ? 256u : 0u)
-                     | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u);
+                     | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u)
+                     | (sampling_.areaFloor << 11u);
 
         if ((emitVisibility_ || mixDir_) && visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -581,6 +582,7 @@ public:
                  << ", \"mipmaps\": " << (sampling_.mipmaps ? "true" : "false")
                  << ", \"adaptive_area\": " << (sampling_.adaptive ? "true" : "false")
                  << ", \"mis\": " << (sampling_.mis ? "true" : "false")
+                 << ", \"area_floor\": " << sampling_.areaFloor
                  << ", \"area_samples\": " << sampling_.areaSamples
                  << ", \"indirect_bounces\": " << sampling_.bounces << ", \"indirect_samples\": " << sampling_.samples << ","
                  << "\n  \"environment_nee\": false, \"environment_uniform_share\": 0,"
@@ -621,7 +623,7 @@ public:
             }
             const uint32_t n = sampling_.areaSamples;
                 std::cout << "adaptive_area low_pixels=" << low << " high_pixels=" << high
-                          << " pilot_inclusive_samples=" << lights_.size() * (low * (4 + std::max(4u, n / 4)) + high * n)
+                          << " pilot_inclusive_samples=" << lights_.size() * (low * (4 + sampling_.areaFloor) + high * n)
                           << " fixed_samples=" << lights_.size() * (low + high) * n << "\n";
         }
         if (mixDir_) writeMix();
@@ -1895,7 +1897,7 @@ int main(int argc, char** argv) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
-                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--indirect-bounces 1..4 [--indirect-samples 1..64]] "
+                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--indirect-bounces 1..4 [--indirect-samples 1..64]] "
                      "[--direct-mode hybrid|full-ray] "
                      "[--position-fetch] "
                      "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
@@ -1942,9 +1944,10 @@ int main(int argc, char** argv) {
             directShaderPath = argv[i++];
             directPfmPath = argv[i++];
             if (i < argc && argv[i][0] != '-') shadowVisibilityPath = argv[i++];
-        } else if ((option == "--indirect-bounces" || option == "--indirect-samples" || option == "--area-samples") && i < argc) {
+        } else if ((option == "--indirect-bounces" || option == "--indirect-samples" || option == "--area-samples" || option == "--area-floor") && i < argc) {
             const bool isDepth = option == "--indirect-bounces";
-            auto& value = isDepth ? sampling.bounces : (option == "--area-samples" ? sampling.areaSamples : sampling.samples);
+            auto& value = option == "--area-floor" ? sampling.areaFloor :
+                          isDepth ? sampling.bounces : (option == "--area-samples" ? sampling.areaSamples : sampling.samples);
             const char* input = argv[i++];
             const char* end = input + std::strlen(input);
             uint32_t parsed = 0;
@@ -2076,10 +2079,19 @@ int main(int argc, char** argv) {
         std::cerr << "--glass-events requires --direct-shadow --no-visibility and a distinct output\n";
         return 2;
     }
+    if (sampling.areaFloor && !sampling.adaptive) {
+        std::cerr << "--area-floor requires --adaptive-area\n";
+        return 2;
+    }
     if (sampling.adaptive) {
         if (!sampling.areaSamples) sampling.areaSamples = 32;
         if (sampling.areaSamples < 16) {
             std::cerr << "--adaptive-area requires 16..64 area samples\n";
+            return 2;
+        }
+        if (!sampling.areaFloor) sampling.areaFloor = sampling.areaSamples / 4;
+        if (sampling.areaFloor < 4 || sampling.areaFloor >= sampling.areaSamples - 4) {
+            std::cerr << "--area-floor must be at least 4 and below area-samples minus 4\n";
             return 2;
         }
     }

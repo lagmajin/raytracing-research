@@ -374,7 +374,7 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
         }
         noisy = noisy || hi - lo > 0.35 * hi;
     }
-    return noisy ? budget - 4u : max(4u, budget / 4u);
+    return noisy ? budget - 4u : ((params.meta.w >> 11u) & 63u);
 }
 
 // Secondary vertices already average over paths. Draw one independent point there

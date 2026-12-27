@@ -79,7 +79,15 @@ envmap bright.pfm
     mapped = target / (1 + target)
     srgb = np.where(mapped <= .0031308, 12.92*mapped, 1.055*mapped**(1/2.4)-.055)
     display_ref = np.rint(255*srgb)
-    for label, result in (("fixed", fixed), ("adaptive", adaptive)):
+    variants = [("fixed", fixed), ("adaptive", adaptive)]
+    for floor in (16, 24):
+        label = f"floor-{floor}"
+        result, log = render(label, penumbra, "--adaptive-area", "--area-floor", floor)
+        count = int(re.search(r"pilot_inclusive_samples=(\d+)", log).group(1))
+        assert count == total - (total-used)//20*(28-floor)
+        variants.append((label, result))
+        print(label, "pilot inclusive", count)
+    for label, result in variants:
         error = abs(result[:, :, 0] - target)
         print(label, "mean center p99", error.mean(), error[8:24, 16:48].mean(), np.percentile(error, 99))
         with Image.open(tmp / f"{label}.png") as png:

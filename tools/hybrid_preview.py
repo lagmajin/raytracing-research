@@ -34,6 +34,7 @@ def main() -> int:
     parser.add_argument("--area-samples", type=int, help="Vulkan samples per area light on primary diffuse hits (1..64)")
     parser.add_argument("--mis", action="store_true", help="combine area and BSDF samples with power weights")
     parser.add_argument("--env-importance", action="store_true", help="mix HDRI luminance sampling with BSDF directions")
+    parser.add_argument("--area-floor", type=int, help="minimum production points per lamp after the adaptive pilot")
     parser.add_argument("--adaptive-area", action="store_true", help="allocate 16..64 area samples using a separate pilot")
     parser.add_argument("--glass-events", type=Path, help="write glass reflection, transmission and total internal reflection path fractions")
     parser.add_argument("--ssaa", type=int, choices=range(1, 5), default=1, help="Vulkan subpixel grid side length")
@@ -56,6 +57,10 @@ def main() -> int:
         if args.backend != "vulkan":
             parser.error("--ssaa requires Vulkan")
         options["ssaa"] = args.ssaa
+    if args.area_floor is not None:
+        if not args.adaptive_area or not 4 <= args.area_floor < (args.area_samples or 32) - 4:
+            parser.error("--area-floor requires --adaptive-area and 4 <= floor < area-samples minus 4")
+        options["area_floor"] = args.area_floor
     if args.adaptive_area:
         if args.backend != "vulkan" or (args.area_samples is not None and args.area_samples < 16):
             parser.error("--adaptive-area requires Vulkan and 16..64 area samples")

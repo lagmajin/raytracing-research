@@ -44,7 +44,8 @@ def _ensure_configured(build_dir: Path, root: Path) -> str:
 def render(scene: Path, output_pfm: Path, build_dir: Path, root: Path, *,
            light_mix_dir: Path | None = None, indirect_bounces: int = 0, indirect_samples: int = 8,
            area_samples: int = 1, mis: bool = False, env_importance: bool = False,
-           adaptive_area: bool = False, glass_events: Path | None = None, ssaa: int = 1, mipmaps: bool = False,
+           adaptive_area: bool = False, area_floor: int | None = None,
+           glass_events: Path | None = None, ssaa: int = 1, mipmaps: bool = False,
            instance_triangles: int | None = None, guides: Path | None = None) -> str:
     configure_log = _ensure_configured(build_dir, root)
     build_log = _run(["cmake", "--build", str(build_dir), "--config", "Release",
@@ -71,6 +72,8 @@ def render(scene: Path, output_pfm: Path, build_dir: Path, root: Path, *,
         extra.extend(["--ssaa", str(ssaa)])
     if adaptive_area:
         extra.append("--adaptive-area")
+    if area_floor is not None:
+        extra.extend(["--area-floor", str(area_floor)])
     if glass_events:
         extra.extend(["--glass-events", str(glass_events)])
     if env_importance:

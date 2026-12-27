@@ -1996,7 +1996,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             entry={shadow,cache->frame,visible};
         } else visible=cast();
         if(contributes && visible) {
-            double tr=s.medium.transmittance(shadow,distance,&stats);
+            // Offset and endpoint shortening belong to the visibility query only.
+            double tr=s.medium.enabled ? s.medium.transmittance({p,wi},std::sqrt(d2),&stats) : 1;
             Vec contribution=beta*factor*emittedRadiance*(s.fold ? tr*combined : tr*w/pl);
             if(survival!=1) contribution=contribution/survival;
             addLight(id,contribution,depth+1);
@@ -2036,7 +2037,31 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             } else hit=s.intersect(ray,h,stats,opt.brute,false,opt.hitAttributes);
         } else hit=s.intersect(ray,h,stats,opt.brute,false,opt.hitAttributes);
         double enter,exit;
-        if(s.medium.segment(ray,hit ? h.t : ray.hi,enter,exit)) {
+        if(s.medium.enabled && s.medium.scattering==0 && s.medium.density.empty()) {
+            // For homogeneous absorption, integrate exactly instead of sampling a kill.
+            // Re-evaluate the same finite face from the physical vertex. Never
+            // extrapolate its plane across an edge or change the visibility hit.
+            Ray optical=ray;
+            double limit=hit ? h.t : ray.hi;
+            if(depth>1) {
+                Ray physical{previous,ray.d};
+                if(!hit) optical=physical;
+                else {
+                    const Primitive& face=s.primitives[h.primitive];
+                    double t=physical.hi;
+                    Vec normal;
+                    if(face.shape!=Shape::Sphere && face.intersect(physical,t,normal)) {
+                        optical=physical;
+                        limit=t;
+                    }
+                }
+            }
+            if(s.medium.segment(optical,limit,enter,exit)) {
+                ++stats.mediumSegments;
+                beta=beta*std::exp(-s.medium.absorption*(exit-enter));
+                if(maxcomp(beta)==0) break;
+            }
+        } else if(s.medium.segment(ray,hit ? h.t : ray.hi,enter,exit)) {
             ++stats.mediumSegments;
             double distance=-std::log1p(-rng.uniform())/s.medium.extinction();
             double event=enter+distance;
