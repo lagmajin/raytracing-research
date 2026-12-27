@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "image_region.hpp"
 
 #include <algorithm>
 #include <array>
@@ -49,8 +50,11 @@ void writeIds(const std::string& path, const std::vector<uint32_t>& ids) {
 }
 
 void writeObjectCoverage(const std::string& path, const Scene& scene, const CameraFrame& camera,
-                         int grid, Stats& stats) {
-    if (size_t(scene.width) * size_t(scene.height) > std::numeric_limits<uint32_t>::max())
+                         int grid, Stats& stats, int regionX, int regionY,
+                         int regionWidth, int regionHeight, bool cropOutput) {
+    const size_t outputWidth = cropOutput ? size_t(regionWidth) : size_t(scene.width);
+    const size_t outputHeight = cropOutput ? size_t(regionHeight) : size_t(scene.height);
+    if (outputWidth * outputHeight > std::numeric_limits<uint32_t>::max())
         throw std::runtime_error("object coverage format supports at most UINT32_MAX pixels");
     std::ofstream out(path, std::ios::binary);
     if (!out) throw std::runtime_error("cannot write " + path);
@@ -61,8 +65,10 @@ void writeObjectCoverage(const std::string& path, const Scene& scene, const Came
                                         static_cast<unsigned char>(value >> 24)};
         out.write(reinterpret_cast<const char*>(bytes), 4);
     };
-    for (int y = 0; y < scene.height; ++y) {
-        for (int x = 0; x < scene.width; ++x) {
+    for (int outputY = 0; outputY < regionHeight; ++outputY) {
+        for (int outputX = 0; outputX < regionWidth; ++outputX) {
+            const int x = regionX + outputX;
+            const int y = regionY + outputY;
             std::array<uint32_t, 256> hits;
             size_t hitCount = 0;
             for (int sy = 0; sy < grid; ++sy) {
@@ -76,7 +82,10 @@ void writeObjectCoverage(const std::string& path, const Scene& scene, const Came
                     hits[hitCount++] = static_cast<uint32_t>(hit.primitive);
                 }
             }
-            const uint32_t pixel = static_cast<uint32_t>(size_t(y) * size_t(scene.width) + size_t(x));
+            const size_t pixelIndex = cropOutput
+                ? size_t(outputY) * size_t(regionWidth) + size_t(outputX)
+                : size_t(y) * size_t(scene.width) + size_t(x);
+            const uint32_t pixel = static_cast<uint32_t>(pixelIndex);
             std::sort(hits.begin(), hits.begin() + hitCount);
             for (size_t first = 0; first < hitCount;) {
                 size_t end = first + 1;
@@ -108,12 +117,37 @@ void writePfmRows(const std::string& path, int width, int height, const std::vec
     if (!out) throw std::runtime_error("failed writing " + path);
 }
 
-void writeMetadata(const std::string& path, const Scene& scene, int coverageGrid) {
+std::vector<float> cropRgb(const std::vector<float>& pixels, int canvasWidth, int canvasHeight,
+                           int x, int y, int width, int height) {
+    const size_t canvasPixels = size_t(canvasWidth) * size_t(canvasHeight);
+    if (pixels.size() != canvasPixels * 3)
+        throw std::runtime_error("RGB AOV source size does not match canvas dimensions");
+    std::vector<float> cropped(size_t(width) * size_t(height) * 3);
+    for (int row = 0; row < height; ++row) {
+        const size_t src = (size_t(y + row) * size_t(canvasWidth) + size_t(x)) * 3;
+        const size_t dst = size_t(row) * size_t(width) * 3;
+        std::copy_n(pixels.begin() + std::ptrdiff_t(src), std::ptrdiff_t(size_t(width) * 3),
+                    cropped.begin() + std::ptrdiff_t(dst));
+    }
+    return cropped;
+}
+
+void writeMetadata(const std::string& path, const Scene& scene, int coverageGrid,
+                   int outputWidth, int outputHeight, bool regionEnabled,
+                   int regionX, int regionY, int regionWidth, int regionHeight,
+                   bool cropOutput) {
     std::ofstream out(path, std::ios::binary);
     if (!out) throw std::runtime_error("cannot write " + path);
     out << "{\n"
-        << "  \"width\": " << scene.width << ",\n"
-        << "  \"height\": " << scene.height << ",\n"
+        << "  \"width\": " << outputWidth << ",\n"
+        << "  \"height\": " << outputHeight;
+    if (cropOutput)
+        out << ",\n  \"region_output\": \"crop\",\n  \"canvas_width\": " << scene.width
+            << ",\n  \"canvas_height\": " << scene.height;
+    if (regionEnabled)
+        out << ",\n  \"region\": {\"x\": " << regionX << ", \"y\": " << regionY
+            << ", \"width\": " << regionWidth << ", \"height\": " << regionHeight << "}";
+    out << ",\n"
         << "  \"sampling\": \"one pinhole camera ray through each pixel center\",\n"
         << "  \"id_format\": \"uint32 little-endian, headerless, row-major top-to-bottom\",\n"
         << "  \"miss_id\": 4294967295,\n"
@@ -193,12 +227,15 @@ void writeMetadata(const std::string& path, const Scene& scene, int coverageGrid
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "usage: rt_aov scene.rt output_prefix [--overwrite] [--object-coverage-grid N]\n";
+        std::cerr << "usage: rt_aov scene.rt output_prefix [--overwrite] [--object-coverage-grid N] [--region X Y WIDTH HEIGHT] [--region-output full|crop]\n";
         return 2;
     }
     try {
         bool overwrite = false;
         int coverageGrid = 0;
+        bool regionEnabled = false;
+        int regionX = 0, regionY = 0, regionWidth = 0, regionHeight = 0;
+        std::string regionOutputMode = "full";
         for (int i = 3; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--overwrite") overwrite = true;
@@ -209,11 +246,29 @@ int main(int argc, char** argv) {
                 if (used != value.size() || parsed < 1 || parsed > 16)
                     throw std::runtime_error("object coverage grid must be an integer in [1, 16]");
                 coverageGrid = static_cast<int>(parsed);
+            } else if (arg == "--region" && i + 4 < argc) {
+                int* values[] = {&regionX, &regionY, &regionWidth, &regionHeight};
+                for (int k = 0; k < 4; ++k) {
+                    const std::string value = argv[++i];
+                    size_t used = 0;
+                    const long parsed = std::stol(value, &used);
+                    if (used != value.size() || parsed < std::numeric_limits<int>::min() ||
+                        parsed > std::numeric_limits<int>::max())
+                        throw std::runtime_error("region values must be integers");
+                    *values[k] = static_cast<int>(parsed);
+                }
+                regionEnabled = true;
+            } else if (arg == "--region-output" && i + 1 < argc) {
+                regionOutputMode = argv[++i];
+                if (regionOutputMode != "full" && regionOutputMode != "crop")
+                    throw std::runtime_error("--region-output must be full or crop");
             } else {
-                std::cerr << "usage: rt_aov scene.rt output_prefix [--overwrite] [--object-coverage-grid N]\n";
+                std::cerr << "usage: rt_aov scene.rt output_prefix [--overwrite] [--object-coverage-grid N] [--region X Y WIDTH HEIGHT] [--region-output full|crop]\n";
                 return 2;
             }
         }
+        if (regionOutputMode == "crop" && !regionEnabled)
+            throw std::runtime_error("--region-output crop requires --region");
         const std::string prefix = argv[2];
         if (!overwrite) {
             const char* suffixes[] = {".material.u32le", ".primitive.u32le", ".object_coverage.u32le", ".depth.pfm",
@@ -229,6 +284,14 @@ int main(int argc, char** argv) {
         Scene scene;
         scene.load(argv[1]);
         if (scene.medium.enabled) throw std::runtime_error("rt_aov supports surface scenes only");
+        if (!regionEnabled) {
+            regionX = 0; regionY = 0; regionWidth = scene.width; regionHeight = scene.height;
+        }
+        const int64_t right = int64_t(regionX) + regionWidth;
+        const int64_t bottom = int64_t(regionY) + regionHeight;
+        if (regionX < 0 || regionY < 0 || regionWidth <= 0 || regionHeight <= 0 ||
+            right > scene.width || bottom > scene.height)
+            throw std::runtime_error("region must be a positive rectangle inside the scene canvas");
         scene.build();
         const CameraFrame camera = makeCameraFrame(scene);
 
@@ -242,8 +305,8 @@ int main(int argc, char** argv) {
                            geometricNormal(pfmElements), albedo(pfmElements), uv(pfmElements);
         Stats stats;
         size_t hitPixels = 0;
-        for (int y = 0; y < scene.height; ++y) {
-            for (int x = 0; x < scene.width; ++x) {
+        for (int y = regionY; y < regionY + regionHeight; ++y) {
+            for (int x = regionX; x < regionX + regionWidth; ++x) {
                 const size_t index = size_t(y) * size_t(scene.width) + size_t(x);
                 const Ray ray = cameraRay(camera, double(x) + 0.5, double(y) + 0.5);
                 Hit hit;
@@ -277,18 +340,44 @@ int main(int argc, char** argv) {
                 storePfmValue(uv, index, {hit.uv[0], hit.uv[1], 0}, "uv");
             }
         }
-        writeIds(prefix + ".material.u32le", materialIds);
-        writeIds(prefix + ".primitive.u32le", primitiveIds);
-        if (coverageGrid > 0) writeObjectCoverage(prefix + ".object_coverage.u32le", scene, camera, coverageGrid, stats);
-        writePfmRows(prefix + ".depth.pfm", scene.width, scene.height, depth);
-        writePfmRows(prefix + ".position.pfm", scene.width, scene.height, position);
-        writePfmRows(prefix + ".normal.pfm", scene.width, scene.height, normal);
-        writePfmRows(prefix + ".geometric_normal.pfm", scene.width, scene.height, geometricNormal);
-        writePfmRows(prefix + ".albedo.pfm", scene.width, scene.height, albedo);
-        writePfmRows(prefix + ".uv.pfm", scene.width, scene.height, uv);
-        writeMetadata(prefix + ".json", scene, coverageGrid);
-        const size_t totalPixels = pixelCount;
-        std::cout << "wrote " << scene.width << "x" << scene.height << " AOVs; hit_pixels=" << hitPixels
+        const bool cropOutput = regionOutputMode == "crop";
+        const int outputWidth = cropOutput ? regionWidth : scene.width;
+        const int outputHeight = cropOutput ? regionHeight : scene.height;
+        auto outputIds = [&](const std::vector<uint32_t>& source) {
+            if (cropOutput)
+                return cropImageRegion(source, size_t(scene.width), size_t(scene.height),
+                                       size_t(regionX), size_t(regionY),
+                                       size_t(regionWidth), size_t(regionHeight));
+            return source;
+        };
+        auto outputRgb = [&](const std::vector<float>& source) {
+            return cropOutput ? cropRgb(source, scene.width, scene.height, regionX, regionY,
+                                        regionWidth, regionHeight) : source;
+        };
+        std::vector<uint32_t> croppedMaterialIds, croppedPrimitiveIds;
+        const std::vector<uint32_t>* outMaterialIds = &materialIds;
+        const std::vector<uint32_t>* outPrimitiveIds = &primitiveIds;
+        if (cropOutput) {
+            croppedMaterialIds = outputIds(materialIds);
+            croppedPrimitiveIds = outputIds(primitiveIds);
+            outMaterialIds = &croppedMaterialIds;
+            outPrimitiveIds = &croppedPrimitiveIds;
+        }
+        writeIds(prefix + ".material.u32le", *outMaterialIds);
+        writeIds(prefix + ".primitive.u32le", *outPrimitiveIds);
+        if (coverageGrid > 0)
+            writeObjectCoverage(prefix + ".object_coverage.u32le", scene, camera, coverageGrid,
+                                stats, regionX, regionY, regionWidth, regionHeight, cropOutput);
+        writePfmRows(prefix + ".depth.pfm", outputWidth, outputHeight, outputRgb(depth));
+        writePfmRows(prefix + ".position.pfm", outputWidth, outputHeight, outputRgb(position));
+        writePfmRows(prefix + ".normal.pfm", outputWidth, outputHeight, outputRgb(normal));
+        writePfmRows(prefix + ".geometric_normal.pfm", outputWidth, outputHeight, outputRgb(geometricNormal));
+        writePfmRows(prefix + ".albedo.pfm", outputWidth, outputHeight, outputRgb(albedo));
+        writePfmRows(prefix + ".uv.pfm", outputWidth, outputHeight, outputRgb(uv));
+        writeMetadata(prefix + ".json", scene, coverageGrid, outputWidth, outputHeight,
+                      regionEnabled, regionX, regionY, regionWidth, regionHeight, cropOutput);
+        const size_t totalPixels = size_t(outputWidth) * size_t(outputHeight);
+        std::cout << "wrote " << outputWidth << "x" << outputHeight << " AOVs; hit_pixels=" << hitPixels
                   << " miss_pixels=" << (totalPixels - hitPixels) << '\n';
     } catch (const std::exception& e) {
         std::cerr << "rt_aov: " << e.what() << '\n';

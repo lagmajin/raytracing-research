@@ -35,7 +35,13 @@ rt_aov scene.rt output/frame
 rt_aov scene.rt output/frame --overwrite
 # 4x4画素内サンプルの疎なobject coverageも出力する（16標本/画素）
 rt_aov scene.rt output/frame_coverage --object-coverage-grid 4
+# beauty/renderと同じtop-left座標でAOV群を切り出す
+rt_aov scene.rt output/roi --region 8 12 16 12 --region-output crop
 ```
+
+`--region X Y WIDTH HEIGHT` はscene canvas内の正の矩形を選びます。`--region-output full`（既定）は従来どおり全画面寸法を保ち、矩形外をmiss/zeroで埋めます。`--region-output crop` は6枚のPFM、material/primitive ID、任意のobject coverageを矩形寸法で出力します。crop JSONの`width`/`height`はPFM寸法、`canvas_width`/`canvas_height`は元canvas、`region`は元canvasでのtop-left原点と矩形寸法です。coverageのpixel indexは出力画像のrow-major順で、crop時はcrop左上をindex 0とします。object coverageの各画素内グリッドも元canvasの画素位置を使います。入力sceneの解像度やcameraは変えず、切り出す画素だけを中央レイ評価します。
+
+`python tests/aov_region_cli.py build/rt_aov.exe` は6枚のAOV値、2枚のID、疎coverage recordのすべてについて、crop出力をfull出力の同じ矩形と完全一致で比較し、crop寸法とJSON原点も確認します。
 
 出力先の親ディレクトリは必要に応じて作られる。既定では、出力セットのいずれかがすでに存在すると書き込み前に停止し既存ファイルを保護する。置き換えが意図された場合だけ `--overwrite` を指定する。次のファイルが作られる。
 
