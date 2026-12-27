@@ -572,6 +572,18 @@ if(WIN32)
       add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}")
       add_executable(rt_dxr src/dxr.cpp)
       target_link_libraries(rt_dxr PRIVATE rtcore d3d12 dxgi dxguid)
+      set(HYBRID_PRIMARY_VS "${CMAKE_CURRENT_BINARY_DIR}/dxr_hybrid_primary.vs.dxil")
+      add_custom_command(OUTPUT "${HYBRID_PRIMARY_VS}"
+        COMMAND "${DXC_EXECUTABLE}" -T vs_6_0 -E main -O3 -Fo "${HYBRID_PRIMARY_VS}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/dxr_hybrid_primary_vs.hlsl"
+        DEPENDS shaders/dxr_hybrid_primary_vs.hlsl VERBATIM)
+      set(HYBRID_PRIMARY_PS "${CMAKE_CURRENT_BINARY_DIR}/dxr_hybrid_primary.ps.dxil")
+      add_custom_command(OUTPUT "${HYBRID_PRIMARY_PS}"
+        COMMAND "${DXC_EXECUTABLE}" -T ps_6_1 -E main -O3 -Fo "${HYBRID_PRIMARY_PS}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/dxr_hybrid_primary_ps.hlsl"
+        DEPENDS shaders/dxr_hybrid_primary_ps.hlsl VERBATIM)
+      add_custom_target(dxr_hybrid_primary_shaders DEPENDS "${HYBRID_PRIMARY_VS}" "${HYBRID_PRIMARY_PS}")
+      add_executable(rt_dxr_hybrid_primary tools/dxr_hybrid_primary.cpp)
+      target_link_libraries(rt_dxr_hybrid_primary PRIVATE rtcore d3d12 dxgi dxguid)
+      add_dependencies(rt_dxr_hybrid_primary dxr_hybrid_primary_shaders)
       if(RT_PIX_EVENT_RUNTIME_DIR)
         foreach(required
             "${RT_PIX_EVENT_RUNTIME_DIR}/Include/WinPixEventRuntime/pix3.h"
