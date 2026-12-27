@@ -1,6 +1,7 @@
 #include "rt.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -149,46 +150,101 @@ Vec shade(const Scene& s,int primitive,Vec point,Vec normal,Counts& counts) {
     return result;
 }
 
-void run(const std::string& path) {
-    Scene s; s.load(path); s.build();
-    std::vector<GBufferPixel> g;
-    uint64_t sphereFallbackPixels=0;
-    const bool canRaster=supported(s) && rasterize(s,g,sphereFallbackPixels);
-    Counts fullCounts,hybridCounts;
-    double maxError=0,sumSq=0;
-    uint64_t compared=0, fallbackPixels=0,hitPixels=0;
+std::vector<Vec> renderFull(const Scene& s,Counts& counts) {
+    std::vector<Vec> image(size_t(s.width)*size_t(s.height));
     for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
         Ray ray=cameraRay(s,x+.5,y+.5);
-        Hit full; Stats fullStats;
-        ++fullCounts.primaryRays;
-        const bool fullHit=s.intersect(ray,full,fullStats,false,false,HitAttributes::Full);
-        Vec a{};
-        if(fullHit) a=shade(s,full.primitive,full.p,full.n,fullCounts);
-
-        const GBufferPixel* gp=canRaster?&g[size_t(y)*s.width+x]:nullptr;
-        const bool fallback=!gp || gp->ambiguous || gp->primitive<0;
-        Vec b{};
-        if(fallback) {
-            ++hybridCounts.fallbackRays; ++fallbackPixels;
-            Hit h; Stats st;
-            if(s.intersect(ray,h,st,false,false,HitAttributes::Full)) b=shade(s,h.primitive,h.p,h.n,hybridCounts);
-        } else {
-            ++hitPixels;
-            b=shade(s,gp->primitive,gp->point,gp->normal,hybridCounts);
-        }
-        const double dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z;
-        maxError=std::max(maxError,std::max({std::abs(dx),std::abs(dy),std::abs(dz)}));
-        sumSq+=dx*dx+dy*dy+dz*dz; ++compared;
+        Hit h; Stats st;
+        ++counts.primaryRays;
+        if(s.intersect(ray,h,st,false,false,HitAttributes::Full))
+            image[size_t(y)*s.width+x]=shade(s,h.primitive,h.p,h.n,counts);
     }
-    const double rmse=std::sqrt(sumSq/(3*std::max<uint64_t>(1,compared)));
+    return image;
+}
+
+std::vector<Vec> renderHybrid(const Scene& s,Counts& counts,uint64_t& sphereFallbackPixels) {
+    std::vector<Vec> image(size_t(s.width)*size_t(s.height));
+    std::vector<GBufferPixel> g;
+    const bool canRaster=supported(s) && rasterize(s,g,sphereFallbackPixels);
+    for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
+        const size_t idx=size_t(y)*s.width+x;
+        const GBufferPixel* gp=canRaster?&g[idx]:nullptr;
+        const bool fallback=!gp || gp->ambiguous || gp->primitive<0;
+        if(fallback) {
+            ++counts.fallbackRays;
+            Hit h; Stats st;
+            if(s.intersect(cameraRay(s,x+.5,y+.5),h,st,false,false,HitAttributes::Full))
+                image[idx]=shade(s,h.primitive,h.p,h.n,counts);
+        } else image[idx]=shade(s,gp->primitive,gp->point,gp->normal,counts);
+    }
+    return image;
+}
+
+double checksum(const std::vector<Vec>& image) {
+    double sum=0;
+    for(const Vec p:image) sum+=p.x+3*p.y+7*p.z;
+    return sum;
+}
+
+double median(std::vector<double> values) {
+    std::sort(values.begin(),values.end());
+    const size_t n=values.size();
+    return n&1 ? values[n/2] : .5*(values[n/2-1]+values[n/2]);
+}
+
+void run(const std::string& path) {
+    Scene s; s.load(path); s.build();
+    uint64_t sphereFallbackPixels=0;
+    Counts fullCounts,hybridCounts;
+    const std::vector<Vec> fullImage=renderFull(s,fullCounts);
+    const std::vector<Vec> hybridImage=renderHybrid(s,hybridCounts,sphereFallbackPixels);
+    double maxError=0,sumSq=0;
+    for(size_t i=0;i<fullImage.size();i++) {
+        const double dx=fullImage[i].x-hybridImage[i].x;
+        const double dy=fullImage[i].y-hybridImage[i].y;
+        const double dz=fullImage[i].z-hybridImage[i].z;
+        maxError=std::max(maxError,std::max({std::abs(dx),std::abs(dy),std::abs(dz)}));
+        sumSq+=dx*dx+dy*dy+dz*dz;
+    }
+    const double rmse=std::sqrt(sumSq/(3*std::max<size_t>(1,fullImage.size())));
+    const uint64_t hitPixels=uint64_t(s.width)*s.height-hybridCounts.fallbackRays;
+
+    // Alternate path order on every pair to reduce systematic warm-cache/order bias.
+    Counts warmFull,warmHybrid; uint64_t warmSphere=0;
+    const auto warmA=renderFull(s,warmFull);
+    const auto warmB=renderHybrid(s,warmHybrid,warmSphere);
+    volatile double sink=checksum(warmA)+checksum(warmB);
+    constexpr size_t repeats=21;
+    std::vector<double> fullTimes(repeats),hybridTimes(repeats),ratios(repeats);
+    size_t hybridWins=0;
+    auto timed=[&](bool hybrid) {
+        Counts c; uint64_t spherePixels=0;
+        const auto begin=std::chrono::steady_clock::now();
+        const auto image=hybrid?renderHybrid(s,c,spherePixels):renderFull(s,c);
+        const auto end=std::chrono::steady_clock::now();
+        sink=sink+checksum(image);
+        return std::chrono::duration<double,std::milli>(end-begin).count();
+    };
+    for(size_t i=0;i<repeats;i++) {
+        if(i&1) { hybridTimes[i]=timed(true); fullTimes[i]=timed(false); }
+        else { fullTimes[i]=timed(false); hybridTimes[i]=timed(true); }
+        ratios[i]=hybridTimes[i]/fullTimes[i];
+        if(hybridTimes[i]<fullTimes[i]) ++hybridWins;
+    }
+    const double fullMedian=median(fullTimes),hybridMedian=median(hybridTimes);
+    const double pairedRatio=median(ratios);
     std::cout<<std::setprecision(12)
-        <<"mode="<<(canRaster?"raster-primary+BVH-shadow":"all-BVH-fallback")<<"\n"
+        <<"mode="<<(hitPixels?"raster-primary+BVH-shadow":"all-BVH-fallback")<<"\n"
         <<"size="<<s.width<<"x"<<s.height<<"\n"
         <<"full_primary_rays="<<fullCounts.primaryRays<<" hybrid_primary_fallback_rays="<<hybridCounts.fallbackRays<<"\n"
         <<"full_shadow_rays="<<fullCounts.shadowRays<<" hybrid_shadow_rays="<<hybridCounts.shadowRays<<"\n"
-        <<"raster_primary_pixels="<<hitPixels<<" fallback_pixels="<<fallbackPixels
+        <<"raster_primary_pixels="<<hitPixels<<" fallback_pixels="<<hybridCounts.fallbackRays
         <<" sphere_candidate_pixels="<<sphereFallbackPixels<<"\n"
-        <<"rmse="<<rmse<<" max_abs_error="<<maxError<<"\n";
+        <<"rmse="<<rmse<<" max_abs_error="<<maxError<<"\n"
+        <<"timing_repeats="<<repeats<<" order_swapped=true"
+        <<" full_ms_median="<<fullMedian<<" hybrid_ms_median="<<hybridMedian
+        <<" paired_ratio_median="<<pairedRatio<<" hybrid_wins="<<hybridWins<<"\n";
+    (void)sink;
 }
 }
 

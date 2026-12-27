@@ -34,8 +34,27 @@ On `scenes/cornell.rt`, sphere rectangles marked 979 unique pixels for BVH fallb
 
 A temporary scene with a sphere crossing the camera near plane selected full-image BVH fallback, as intended. Sphere bounds are a conservative fallback mask, not sphere rasterization or a measured speedup by themselves.
 
+## CPU timing and loss boundary
+
+The executable now warms both paths, then measures 21 paired renders. Full-ray and hybrid order alternates on every pair. Hybrid timing includes rasterization, sphere-mask construction, fallback intersection, direct shading, and shadow rays. Full-scene/BVH construction and scene loading are outside both timed regions. Both paths allocate the same output image. Results below summarize three separate process runs; each process reports the median of its 21 pairs. The Release configuration was used.
+
+| Scene | Primary rays: full → hybrid fallback | Median full → hybrid (ms) | Median paired hybrid/full | Hybrid faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| `scenes/triangles.rt` | 4096 → 1844 | 0.753 → 0.515 | 0.682 | 21/21 in each process |
+| `scenes/cornell.rt` | 4096 → 1065 | 1.095 → 0.694 | 0.632 | 21/21 in each process |
+
+To estimate a loss boundary, copies of `scenes/triangles.rt` were given one additional red sphere at `(0.35, 0.8, 2.5)`. The sphere size changes which pixels need exact primary fallback; its bounds are deliberately conservative.
+
+| Added sphere radius | Hybrid primary fallback pixels | Hybrid/full median paired ratio | Interpretation |
+| ---: | ---: | ---: | --- |
+| 0.48 | 3696/4096 (90.2%) | 0.968 | Small measured gain remains |
+| 0.50 | 3789/4096 (92.5%) | 1.018 | Near parity; slight regression |
+| 0.54 | 4067/4096 (99.3%) | 1.061 | Raster setup is mostly wasted |
+
+In this synthetic scene, the measured crossover is between 90.2% and 92.5% primary fallback. A 64×64 scene with a sphere crossing the camera near plane used all 4096 BVH primary rays and measured a 1.067 paired ratio, because hybrid setup quickly rejected rasterization and then fell back for every pixel. These are small CPU timings and the exact boundary depends on geometry, BVH cost, visibility distribution, and machine; they are not a universal threshold. The ordinary triangle and Cornell scenes are well below the measured fallback boundary and both showed a repeatable reduction in total harness time.
+
 ## Limits and next step
 
-This experiment reports primary/shadow ray counts and pixel error, not wall-clock speed. Rasterization cost, especially scanning every primitive's projected bounds, has not been measured or optimized. The current scene test has a high miss/ambiguous fallback share; further benefit depends on visible supported geometry covering many pixels and on a tiled or bin-based raster implementation making setup cheaper than the saved BVH work.
+This prototype's timing is for its shared one-bounce direct-light harness, not `rt_render`'s production path tracer. It reports CPU harness time, primary/shadow ray counts, and pixel error; it does not measure GPU performance. Rasterization scans each primitive's projected bounds, so scenes with few saved primary rays can lose even when output remains exact.
 
 The output excludes stochastic camera jitter, depth of field, textured or normal-mapped shading, transparent visibility, indirect transport, and production MIS. Exact edge handling is deliberately delegated to BVH. Next, compare against a production-compatible deterministic primary sample mode and measure total CPU time before treating the ray-count reduction as a performance gain.
