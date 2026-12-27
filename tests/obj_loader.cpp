@@ -69,7 +69,17 @@ static void checkClothWalk() {
     triangle({-.006,-.008,0},{-.006,-1,0},{-1,-.008,0});
     classifyCloth(scene);
     boundClothRear(scene);
-    check(scene.clothRearMM.at(0)==9,"diagonal box separation");
+    check(scene.clothRearMM.at(0)==31,"normal ray cannot bridge a lateral gap");
+    scene.primitives[1].p={-.00004,-.00004,0};
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==0,"position guard applies before division");
+    scene.primitives.clear();
+    // Shift a narrow tilted patch by 10 mm along its negative normal.
+    triangle({0,0,0},{.0008,0,.0006},{0,1,0});
+    triangle({.006,0,-.008},{.006,1,-.008},{.0068,0,-.0074});
+    classifyCloth(scene);
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==9,"reachable tilted patch must remain traceable");
     scene.primitives.clear();
     triangle({0,0,0},{1,0,1},{0,1,0});
     triangle({0,0,.014},{0,1,.014},{1,0,1.014});

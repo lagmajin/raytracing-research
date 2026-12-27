@@ -1237,3 +1237,35 @@ retry). At a hypothetical 3 mm limit, faces with bound ≤3 mm fell from
 traffic or GPU time. Transport PFM and final PNG matched byte for byte.
 CPU geometry tests cover diagonal boxes, reverse projection and crossing
 quads. No new Mitsuba comparison. GraphicsLab and provable-skips unchanged.
+
+### Account for the direction of the rear ray
+
+Cache v5 adds an axis travel bound to the opt-in CPU/DXR prepass. For box
+gap g and source unit normal n on each axis, a ray along −n must travel
+at least g/abs(n) in exact arithmetic (a stationary axis cannot cross a
+positive gap). Use max(0,g−guard)/(abs(n)+0.002) and keep the final guard.
+The FP32 margins are empirical, especially for nearly degenerate input.
+This argument does not apply to randomized transmission directions.
+No new shader instructions. Extra divisions per source and multiplies per
+visited box on cold preparation were not timed separately.
+
+RTX 4070 Ti, Release DXR, 1920×1080 Bedroom UV run above. Compare warm
+cache pairs in AB/BA/AB/BA order at seeds 42, 142, 242, 342. For each
+pair, hold executable and scene fixed, copying the previous bounds payload
+and its checksum under the new version header in an isolated cache after
+checking identical geometry and adjacency. Both sides reported cache hits.
+To repeat with separate builds, warm each version with its own cache and run
+the same variant with 32 samples, seed, depth 8 and these flags
+
+    --batch-passes 12 --compact-mesh --rr-depth 3 --quarter-indirect --coherent-pairs --gpu-sum
+
+| Pair | Mean batch bounce rays before → after | Mean GPU dispatch ms before → after |
+| --- | --- | --- |
+| v3 → v4 | 734,428,057 → 733,913,256 | 2272.85 → 2328.80 |
+| v4 → v5 | 733,913,256 → 733,239,690 | 2181.91 → 2186.95 |
+
+Every paired PFM matched byte for byte and shadow counts were unchanged.
+The two series ran separately. The v5 paired time differences ranged
+from −25.20 to +24.66 ms. No GPU speedup established. The aggregate
+counter includes ordinary bounces, so its 0.162% cumulative reduction
+cannot be read as a percentage of rear rays alone. No Mitsuba rerun.

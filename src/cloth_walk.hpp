@@ -107,14 +107,21 @@ inline void boundClothRear(Scene& scene) {
             if(!f.mask) return;
             // A tighter leaf bound can keep more nodes alive. On overflow
             // retry with the original pruning order and its own fixed cap.
+            // Rear rays travel along the geometric normal. Allow extra
+            // component error for FP32 normalization, then account for
+            // positional uncertainty BEFORE dividing by a small speed.
+            double invSpeed[3];
+            for(int k=0;k<3;++k)
+                invSpeed[k]=1./(std::abs(f.normal[k])+.002);
             for(bool tight:{true,false}) {
                 auto gap=[&](const Box& box) {
-                    double d=0;
+                    double d=0, travel=0;
                     for(int k=0;k<3;++k) {
                         double delta=std::max({0.,box.lo[k]-f.box.hi[k],f.box.lo[k]-box.hi[k]});
+                        if(tight) travel=std::max(travel,(delta-guard)*invSpeed[k]);
                         d=tight ? d+delta*delta : std::max(d,delta);
                     }
-                    return tight ? std::sqrt(d) : d;
+                    return tight ? std::max(std::sqrt(d),travel) : d;
                 };
                 double best=.032+guard;
                 int remaining=128;
