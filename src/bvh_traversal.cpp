@@ -48,8 +48,10 @@ template<class T> static unsigned scalar8(const T& n,const Ray& r,double limit,d
                 if(nearT>farT) break;
             }
         }
-        entry[j]=nearT;
-        if(nearT<=farT) mask|=1u<<j;
+        if(nearT<=farT) {
+            entry[j]=nearT;
+            mask|=1u<<j;
+        }
     }
     return mask;
 }
