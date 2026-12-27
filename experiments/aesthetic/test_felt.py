@@ -144,6 +144,17 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         np.testing.assert_array_equal(
             render("felt-local", flags+["--gpu-tiles"], tiny),
             render("felt-local", flags+["--indirect-tiles", table], tiny))
+        # Exercise a partial thread group, odd pass count and pilot together.
+        summed = ["--batch-passes", "3", "--gpu-tiles"]
+        expected = render("felt-local", summed, tiny)
+        unsupported = subprocess.run([renderer, src, out, "8", "42", "2", "--gpu-sum"],
+                                     capture_output=True, text=True)
+        assert unsupported.returncode and "--gpu-sum" in unsupported.stderr
+        probe = subprocess.run([renderer, src, out, "512", "42", "2", *summed, "--gpu-sum"],
+                               capture_output=True, text=True)
+        if "requires shader FP64 support" not in probe.stderr:
+            assert probe.returncode == 0, probe.stderr
+            np.testing.assert_array_equal(expected, read_pfm(out))
         table.write_bytes(bytes([1, 2, 2, 2]))
         for spp, invalid in (("32", ["--indirect-tiles", table]),
                              ("32", ["--gpu-tiles", "--quarter-indirect"]),

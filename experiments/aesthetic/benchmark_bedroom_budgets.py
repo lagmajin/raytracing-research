@@ -48,12 +48,15 @@ def main():
     parser.add_argument("--albedo", action="store_true", help="compare quarter and albedo budgets with full shadows")
     parser.add_argument("--albedo-passes", type=int, default=12, choices=range(2, 13))
     parser.add_argument("--indirect-tiles", type=Path)
+    parser.add_argument("--compare-sums", action="store_true", help="verify CPU/GPU FP64 parity at fixed quarter budget")
     parser.add_argument("--gpu-tiles", action="store_true")
     parser.add_argument("--reference", type=Path, help="external linear reference PFM")
     parser.add_argument("--guided-passes", type=int, default=12, choices=range(2, 13))
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     guided = args.indirect_tiles or args.gpu_tiles
+    if args.compare_sums and (guided or args.albedo):
+        parser.error("--compare-sums uses a fixed quarter budget")
     if args.gpu_tiles and args.indirect_tiles:
         parser.error("choose GPU or file tiles")
     if args.guided_passes != 12 and not guided:
@@ -70,6 +73,9 @@ def main():
 
     if guided:
         settings = [("quarter", "all"), ("guided", "all")]
+
+    if args.compare_sums:
+        settings = [("quarter", "cpu-sum"), ("quarter", "gpu-sum")]
 
     def render(name, options, passes=12):
         path = args.output/(name+".pfm")
@@ -91,7 +97,9 @@ def main():
         if fraction == "guided":
             source = ["--gpu-tiles"] if args.gpu_tiles else ["--indirect-tiles", args.indirect_tiles]
             options = ["--rr-depth", "3", *source, "--coherent-pairs"]
-        if shadow != "all":
+        if shadow == "gpu-sum":
+            options.append("--gpu-sum")
+        if shadow in ("iid", "tile"):
             options.append("--cost-shadow")
         if shadow == "tile":
             options.append("--shadow-tiles")
@@ -100,6 +108,13 @@ def main():
         if fraction == "guided":
             passes = args.guided_passes
         sample, meta, elapsed = render(name+("-repeat" if repeat else ""), options, passes)
+        if args.compare_sums:
+            gpu = shadow == "gpu-sum"
+            expected = sample.shape[0]*sample.shape[1]*(24 if gpu else 16*passes)
+            if meta["gpu_sum"] != gpu or meta["batch_readback_bytes"] != expected:
+                raise ValueError("unexpected batch readback")
+            if gpu:
+                np.testing.assert_array_equal(sample, read_pfm(args.output/"quarter-cpu-sum.pfm"))
         if args.gpu_tiles and meta["gpu_tiles"] != (fraction == "guided"):
             raise ValueError("unexpected GPU tile budget")
         if args.indirect_tiles and meta["indirect_tiles"] != (fraction == "guided"):
@@ -108,7 +123,8 @@ def main():
             raise ValueError("unexpected indirect budget")
         if repeat:
             np.testing.assert_array_equal(sample, read_pfm(args.output/(name+".pfm")))
-        row = dict(mode=name, renderer_wall_ms=elapsed, gpu_tiles=meta.get("gpu_tiles", False), seed=args.seed, reference=str(args.reference or "internal"), passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
+        row = dict(mode=name, batch_readback_bytes=meta.get("batch_readback_bytes"),
+                   renderer_wall_ms=elapsed, gpu_tiles=meta.get("gpu_tiles", False), seed=args.seed, reference=str(args.reference or "internal"), passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
                    last_shadow=meta["shadow_rays"], last_bounce=meta["bounce_rays"],
                    **compare(reference, sample))
         if (args.albedo or guided) and reference.shape == (1080, 1920, 3):

@@ -541,7 +541,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--gpu-sum] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         const auto loadStart=std::chrono::steady_clock::now();
@@ -567,7 +567,7 @@ int main(int argc,char** argv) {
         unsigned previousLightIndex=0;
         float previousSphereShift=0;
         bool changePreviousSphere=false, reprojectMovingSphere=false;
-        int prefixDepth=0; bool gpuTiles=false,albedoBudget=false,halfIndirect=false,quarterIndirect=false,shadowTiles=false;
+        int prefixDepth=0; bool gpuSum=false,gpuTiles=false,albedoBudget=false,halfIndirect=false,quarterIndirect=false,shadowTiles=false;
         bool costShadow=false,coherentPairs=false,batchRequested=false,batchCompatible=true;
         std::unordered_set<std::string> batchOptions;
         int probe=0,probeBase=0,formula=0; int batchPasses=1,measures=0; bool pairedResident=false; std::string pairedTransport;
@@ -595,7 +595,7 @@ int main(int argc,char** argv) {
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
             bool compatible=arg=="--batch-passes" || arg=="--rr-depth" ||
-                arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
+                arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" ||
                 arg=="--compact-faces" || arg=="--compact-mesh";
             if(!compatible || !batchOptions.insert(arg).second) batchCompatible=false;
@@ -724,6 +724,7 @@ int main(int argc,char** argv) {
             else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
             else if(arg=="--paired-resident") pairedResident=true;
             else if(arg=="--half-indirect") halfIndirect=true;
+            else if(arg=="--gpu-sum") gpuSum=true;
             else if(arg=="--gpu-tiles") gpuTiles=true;
             else if(arg=="--indirect-tiles" && i+1<argc) {
                 indirectTiles=argv[++i];
@@ -849,6 +850,7 @@ int main(int argc,char** argv) {
         const bool tileBudget=!indirectTiles.empty();
         if(tileBudget && (albedoBudget || quarterIndirect || halfIndirect || batchPasses<2 || spp%8))
             throw std::runtime_error("--indirect-tiles needs a batch, spp divisible by eight and no other indirect budget");
+        if(gpuSum && batchPasses<2) throw std::runtime_error("--gpu-sum requires at least two batch passes");
         if(gpuTiles && (tileBudget || albedoBudget || quarterIndirect || halfIndirect || batchPasses<2 || spp%8))
             throw std::runtime_error("--gpu-tiles needs a batch, spp divisible by eight and no other indirect budget");
         if(coherentPairs && !halfIndirect && !quarterIndirect && !albedoBudget && !tileBudget && !gpuTiles)
@@ -1874,6 +1876,17 @@ int main(int argc,char** argv) {
             merge.CS={mergeShader.data(),mergeShader.size()};
             check(d.device->CreateComputePipelineState(&merge,IID_PPV_ARGS(&spatialPipeline)),"Spatial RIS merge PSO");
         }
+        ComPtr<ID3D12PipelineState> sumPipeline;
+        if(gpuSum) {
+            D3D12_FEATURE_DATA_D3D12_OPTIONS features{};
+            check(d.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS,&features,sizeof(features)),"FP64 support");
+            if(!features.DoublePrecisionFloatShaderOps)
+                throw std::runtime_error("--gpu-sum requires shader FP64 support");
+            const auto code=loadComputeBinary(RT_DXR_SHADER_PATH ".sum");
+            auto desc=ps;
+            desc.CS={code.data(),code.size()};
+            check(d.device->CreateComputePipelineState(&desc,IID_PPV_ARGS(&sumPipeline)),"Batch sum PSO");
+        }
         ComPtr<ID3D12PipelineState> tilePipeline;
         if(gpuTiles) {
             const auto code=loadComputeBinary(RT_DXR_SHADER_PATH ".tiles");
@@ -1923,7 +1936,11 @@ int main(int argc,char** argv) {
             ((changePreviousLight && previousLightScale==0) || previousLightGeometryChanged);
         if(temporalRis && !invalidateTemporalHistory) risHistory=d.buffer(spatialBytes,D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto readback=d.buffer(imageBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        const uint64_t readBytes=gpuSum ? uint64_t(scene.width)*scene.height*24 : imageBytes;
+        ComPtr<ID3D12Resource> sumBuffer;
+        if(gpuSum) sumBuffer=d.buffer(readBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                     D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto readback=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         auto counter=d.buffer(28,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto counterRead=d.buffer(28,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         uint32_t zero[7]{}; auto counterInit=d.upload(zero,sizeof(zero));
@@ -2195,6 +2212,16 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
         PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Ray tracing dispatch");
 #endif
+        auto sumPass=[&](bool first) {
+            if(!gpuSum) return;
+            d.uavBarrier();
+            d.list->SetPipelineState(sumPipeline.Get());
+            // The following pass rebinds all trace resources after Reset.
+            d.list->SetComputeRootUnorderedAccessView(6,sumBuffer->GetGPUVirtualAddress());
+            const uint32_t info[]={uint32_t(scene.width),uint32_t(scene.height),uint32_t(first)};
+            d.list->SetComputeRoot32BitConstants(7,3,info,0);
+            d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+        };
         if(gpuTiles) {
             // One independent 16 spp pilot. Only its slot table survives the
             // first beauty dispatch. Both passes are inside the GPU timer.
@@ -2213,6 +2240,7 @@ int main(int argc,char** argv) {
         for(unsigned pass=0;pass<repeats;++pass) {
             for(const auto& cmd:commands) {
                 dispatchRender(cmd);
+                sumPass(true);
                 if(temporal) d.uavBarrier();
             }
         }
@@ -2229,7 +2257,7 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
         PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
-        d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+        if(!gpuSum) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
         d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyResource(counterRead.Get(),counter.Get());
@@ -2277,13 +2305,15 @@ int main(int argc,char** argv) {
         // Keep AS, textures and PSO resident. Submit each seed separately for watchdog safety.
         std::vector<Vec> passSum;
         auto accumulatePass=[&] {
-            D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
             void* source=nullptr;
-            check(readback->Map(0,&readRange,&source),"Map batch image");
-            const auto* rgb=static_cast<const float*>(source);
-            for(size_t i=0;i<passSum.size();++i)
-                passSum[i]=passSum[i]+Vec{rgb[4*i],rgb[4*i+1],rgb[4*i+2]};
-            readback->Unmap(0,nullptr);
+            if(!gpuSum) {
+                D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
+                check(readback->Map(0,&readRange,&source),"Map batch image");
+                const auto* rgb=static_cast<const float*>(source);
+                for(size_t i=0;i<passSum.size();++i)
+                    passSum[i]=passSum[i]+Vec{rgb[4*i],rgb[4*i+1],rgb[4*i+2]};
+                readback->Unmap(0,nullptr);
+            }
             D3D12_RANGE checked{0,28};
             check(counterRead->Map(0,&checked,&source),"Map batch counters");
             bool failed=static_cast<const uint32_t*>(source)[5]!=0;
@@ -2293,7 +2323,7 @@ int main(int argc,char** argv) {
         if(batchPasses>1) {
             if(imageBytes!=bytes || commands.size()!=1 || frames!=1 || temporal || measures)
                 throw std::runtime_error("expected a single beauty frame");
-            passSum.resize(size_t(scene.width)*scene.height);
+            if(!gpuSum) passSum.resize(size_t(scene.width)*scene.height);
             accumulatePass();
         }
         const int extra=batchPasses-1;
@@ -2335,6 +2365,7 @@ int main(int argc,char** argv) {
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Ray tracing dispatch");
 #endif
             dispatchRender(dispatch, wfStageCount && iteration>=0 && !compare);
+            sumPass(false);
 #ifdef RT_PIX_EVENTS
             PIXEndEvent(d.list.Get());
 #endif
@@ -2344,7 +2375,13 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
-            d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+            if(!gpuSum) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+            else if(iteration+1==extra) {
+                auto sumBarrier=barrier;
+                sumBarrier.Transition.pResource=sumBuffer.Get();
+                d.list->ResourceBarrier(1,&sumBarrier);
+                d.list->CopyBufferRegion(readback.Get(),0,sumBuffer.Get(),0,readBytes);
+            }
             counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
             d.list->ResourceBarrier(1,&counterBarrier);
@@ -2415,7 +2452,7 @@ int main(int argc,char** argv) {
             if(counts[6]!=expected) throw std::runtime_error("camera-center primary query counter mismatch");
         }
         float maxBound=0; if(!temporalRis) std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
-        D3D12_RANGE range{0,SIZE_T(imageBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
+        D3D12_RANGE range{0,SIZE_T(readBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
@@ -2473,7 +2510,11 @@ int main(int argc,char** argv) {
             if(!manifest) throw std::runtime_error("failed writing Light Mix manifest");
         } else for(unsigned frame=0;frame<frames;++frame) {
             auto values=data+frame*pixels.size()*4;
-            if(!passSum.empty()) {
+            if(gpuSum) {
+                const auto* sums=static_cast<const double*>(ptr);
+                for(size_t i=0;i<pixels.size();++i)
+                    pixels[i]=Vec{sums[3*i],sums[3*i+1],sums[3*i+2]}/batchPasses;
+            } else if(!passSum.empty()) {
                 for(size_t i=0;i<pixels.size();++i) pixels[i]=passSum[i]/batchPasses;
             } else for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
             const std::string outputPath=temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]);
@@ -2709,6 +2750,8 @@ int main(int argc,char** argv) {
              <<", \"grid_scale\": "<<gridFactor<<", \"grid_fit\": "<<gridFit<<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
+             <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
+             <<", \"batch_readback_bytes\": "<<(batchPasses>1 ? (gpuSum ? readBytes : imageBytes*batchPasses) : 0)
              <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW

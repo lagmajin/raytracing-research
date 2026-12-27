@@ -549,3 +549,41 @@ the pre/post full HD OIDN and camera PNG. A separate 1 spp depth-2 run
 per version observed process peak working sets of 1863.9 and 1864.4 MiB.
 This process peak does not isolate parser memory. No CPU path-tracing
 timing, GPU traversal speedup, or new Mitsuba comparison claimed.
+
+## Read a DXR batch once with --gpu-sum
+
+An opt-in compute dispatch accumulates the float RGB of each pass in
+order into a separate double3 UAV. It runs after the beauty dispatch,
+never on the tile pilot. The CPU divides the final sum exactly as before.
+This requires shader FP64 support. Each pass still submits separately,
+waits on a fence and checks traversal counters. Only the last submission
+copies image data to the host. Counters and timestamps are excluded
+from batch_readback_bytes, which counts requested image copy bytes,
+not hardware bus traffic.
+
+With the same independent reference and indexed walk scene:
+
+```powershell
+foreach ($seed in 42,142,242) {
+    python experiments/aesthetic/benchmark_bedroom_budgets.py $rt $scene "out/sums-$seed" --compare-sums --reference out/independent96.pfm --seed $seed
+}
+```
+
+Release RTX 4070 Ti, i7-13700KF, 1920x1080, fixed quarter, 12 x 32 spp,
+depth 8, RR 3. CPU/GPU/GPU/CPU order per seed, six runs per mode.
+
+| metric | CPU sum | GPU sum |
+|---|---:|---:|
+| image copy bytes |398131200|49766400|
+| mean dispatch ms |1887.6|1893.9|
+| mean process ms |4267.5|4195.5|
+| median process ms |4284.0|4149.0|
+
+The extra 49,766,400-byte device buffer and 12 accumulation dispatches
+trade GPU work for 87.5% fewer image copy bytes. Process mean improved
+1.7%, with overlapping ranges and one slower GPU run. Wall measurements
+include startup through PFM and metadata, excluding optics and denoising.
+All four PFMs per seed were byte-identical. The seed 42 full HD camera
+PNG also matched. An odd three-pass 13x9 test combines GPU tiles and
+GPU sums. These checks do not guarantee identical behavior for subnormal
+inputs or other hardware. No CPU integrator or Mitsuba comparison here.
