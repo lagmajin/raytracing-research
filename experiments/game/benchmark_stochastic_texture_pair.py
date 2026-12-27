@@ -2,7 +2,6 @@
 import argparse
 import json
 from pathlib import Path
-import random
 import statistics
 import struct
 import subprocess
@@ -59,15 +58,21 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--backend',choices=('cpu','dxr'),default='cpu')
     p.add_argument('--exe',type=Path)
-    p.add_argument('--out',type=Path,default=ROOT/'out/game/stochastic-texture-pair')
+    p.add_argument('--out',type=Path)
     p.add_argument('--width',type=int,default=32)
     p.add_argument('--spp',type=int,default=64)
     p.add_argument('--reference-spp',type=int,default=1024)
+    p.add_argument('--shared-spp',type=int,
+                   help='SPP for shared mode; defaults to --spp')
     p.add_argument('--resident',type=int,default=5)
     p.add_argument('--seeds',type=int,nargs='+',default=[1709,1877,2027,2357,2593])
     a=p.parse_args()
-    if a.width<1 or a.spp<1 or a.reference_spp<1 or a.resident<1 or not a.seeds or len(set(a.seeds))!=len(a.seeds):
+    if a.width<1 or a.spp<1 or (a.shared_spp is not None and a.shared_spp<1) or a.reference_spp<1 or a.resident<1 or not a.seeds or len(set(a.seeds))!=len(a.seeds):
         p.error('invalid arguments')
+    if a.shared_spp is None:
+        a.shared_spp=a.spp
+    if a.out is None:
+        a.out=ROOT/f'out/game/stochastic-texture-pair-{a.backend}'
     exe=a.exe or ROOT/('build/rt_render.exe' if a.backend=='cpu' else 'build/rt_dxr.exe')
     a.out.mkdir(parents=True,exist_ok=True)
     write_map(a.out/'colors.pfm',COLORS,2,2)
@@ -98,19 +103,21 @@ def main():
     target=(refs[0]+refs[1])/2
     rows=[]
     for seed in a.seeds:
-        modes=['filtered','shared']; random.Random(seed).shuffle(modes)
+        # Alternate which mode runs first while preserving the same seed pair.
+        modes=('filtered','shared') if len(rows)//2%2==0 else ('shared','filtered')
         for order,mode in enumerate(modes):
-            image,meta,render_ms,wall=render(exe,textured,a.out/f'{mode}-{seed}.pfm',a.spp,
+            mode_spp=a.shared_spp if mode=='shared' else a.spp
+            image,meta,render_ms,wall=render(exe,textured,a.out/f'{mode}-{seed}.pfm',mode_spp,
                                              seed,a.backend,mode=='shared',a.resident)
             diff=image-target
-            rows.append({'seed':seed,'mode':mode,'order':order,'spp':a.spp,
+            rows.append({'seed':seed,'mode':mode,'order':order,'spp':mode_spp,
                          'mse':float(np.mean(diff*diff)),'signed_error':float(np.mean(diff)),
                          'render_ms':render_ms,'process_ms':wall,
                          'resident_ms':[x[0] for x in meta.get('resident_ms',[])],
                          'stochastic_albedo':meta.get('stochastic_albedo'),
                          'stochastic_normal':meta.get('stochastic_normal'),
                          'adapter':meta.get('adapter')})
-    result={'backend':a.backend,'width':a.width,'spp':a.spp,
+    result={'backend':a.backend,'width':a.width,'spp':a.spp,'shared_spp':a.shared_spp,
             'reference_method':'mean of four paired constant albedo/normal texel combinations; two independent groups',
             'reference_spp_per_pair':a.reference_spp,'reference_seeds':[7919,7927],
             'reference_pair_mse':float(np.mean((refs[0]-refs[1])**2)),
