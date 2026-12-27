@@ -516,10 +516,15 @@ float3 feltResponse(float a,float b,float cosine) {
     return max(0.,value);
 }
 float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 weft,float coverage) {
+    if(m.texturePad.y==17) {
+        float3 slope=float3(.56657041,.47098410,.41356393)*.55;
+        return m.color*(1+slope*(.669333333-max(.2,-dot(n,d))))*
+                       (1+slope*(.669333333-max(.2,dot(n,wi))));
+    }
     if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
     float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
     float edge=x*x*x*x*x;
-    if(m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y>=12) {
+    if(m.texturePad.y==6 || m.texturePad.y==9 || (m.texturePad.y>=12 && m.texturePad.y<=15)) {
         float loss=.72*m.alpha, avg=1-loss/3;
         float v=1-loss*(1-saturate(-dot(n,d)));
         float l=1-loss*(1-saturate(dot(n,wi)));
@@ -550,9 +555,10 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 
     if(m.texturePad.x==2) return m.color*.94+edge*m.alpha+
         (m.texturePad.y==4 ? .065*pow(saturate(1-abs(dot(n,d))),2) : 0);
     float f=.04+.96*edge;
-    if(m.texturePad.y==8) {
+    if(m.texturePad.y==8 || m.texturePad.y==16) {
         float pass=.96*.96*(1-pow(1-saturate(-dot(n,d)),5))*(1-pow(1-saturate(dot(n,wi)),5));
-        return m.color*pass/(1-m.color*(.04+.96/21))+f*ggxWeight(m,n,d,wi);
+        float3 spec=m.texturePad.y==16 ? float3(1.21444354,1.03830588,.74725057) : float3(1,1,1);
+        return m.color*pass/(1-m.color*(.04+.96/21))+(spec*(1-edge)+edge)*(f*ggxWeight(m,n,d,wi));
     }
     return m.color*((1-f)*.96)+f*ggxWeight(m,n,d,wi);
 }
@@ -753,6 +759,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
         m.texturePad.y&=255;
         float3 warp=0,weft=0,threadSlope=0; float coverage=1;
+        uint roomStyle=m.texturePad.y;
+        if(roomStyle==16) m.texturePad.y=8;
+        if(roomStyle==17) m.texturePad.y=3;
         if(m.texturePad.y==11 || m.texturePad.y>=12) {
             uint style=m.texturePad.y;
             m.texturePad.y=6;
@@ -967,7 +976,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         lastRecorded=depth;
 #endif
         if(depth==dimensions.w) break;
-        if(m.texturePad.y==14 && h.quadIndex!=0xffffffffu) {
+        if(roomStyle==16 || roomStyle==17) m.texturePad.y=roomStyle;
+        uint entryFace=h.quadIndex;
+        if((m.texturePad.y==14 || m.texturePad.y==15) && h.quadIndex!=0xffffffffu) {
             float draw=random(rng);
             if(draw<.32) {
                 Quad face=quads[h.quadIndex];
@@ -980,6 +991,42 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float u=dot(cross(q,face.v),ng), v=dot(cross(face.u,q),ng);
                 if(u>=0 && v>=0 && u<=area && v<=area &&
                    (face.pad1==0 || u+v<=area)) p=entry;
+                else if(m.texturePad.y==15 && face.pad1!=0) {
+                    float3 start=entry+ng*.002;
+                    ++counts.w;
+                    Hit nearby=intersect(start,-ng,1e-6,.004,false);
+                    if(nearby.found && nearby.material==h.material && nearby.quadIndex!=0xffffffffu &&
+                       nearby.quadIndex!=h.quadIndex) {
+                        Quad other=quads[nearby.quadIndex];
+                        uint common=0;
+                        [unroll] for(uint i=0;i<3;i++) {
+                            float3 va=face.p+(i==0 ? 0 : i==1 ? face.u : face.v);
+                            [unroll] for(uint j=0;j<3;j++) {
+                                float3 vb=other.p+(j==0 ? 0 : j==1 ? other.u : other.v);
+                                common+=dot(va-vb,va-vb)<4e-12 ? 1u : 0u;
+                            }
+                        }
+                        if(other.pad1!=0 && common==2 && dot(normalize(cross(other.u,other.v)),ng)>.8) {
+                            p=start-ng*nearby.t;
+                            entryFace=nearby.quadIndex;
+                        }
+                    }
+                }
+            } else if(m.texturePad.y==15 && draw<.56) {
+                Quad face=quads[h.quadIndex];
+                float3 ng=normalize(cross(face.u,face.v));
+                float limitT=min(.03,-log(max(1e-7,(draw-.32)/.24))/200);
+                if(dot(ng,d)<0 && limitT>.00002) {
+                    ++counts.w;
+                    Hit back=intersect(p,-ng,.00002,limitT,false);
+                    if(back.found && back.material==h.material && back.quadIndex!=0xffffffffu) {
+                        Quad other=quads[back.quadIndex];
+                        if(dot(normalize(cross(other.u,other.v)),ng)<-.8) {
+                            p-=ng*back.t; h.n=back.n; entryFace=back.quadIndex;
+                            d=reflect(d,ng);
+                        }
+                    }
+                }
             }
         }
 #ifdef RT_SPECTRAL
@@ -998,7 +1045,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         bool front=dot(d,h.n)<0;
         float3 n=front ? h.n : -h.n;
         if(geometric) {
-            Quad face=quads[h.quadIndex];
+            Quad face=quads[entryFace];
             float3 ng=normalize(cross(face.u,face.v));
             h.n=dot(ng,d)<0 ? ng : -ng;
             if(dot(n,h.n)<=0) n=h.n;
@@ -1206,9 +1253,18 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         float qKeep=1;
                         if(lens.w!=0) {
                             float3 candidate=unitValue;
-                            if(control.z & 8u) candidate*=intensity[li];
+                            if(control.y&0x40000000u) {
+                                // A cheap proxy avoids sampling the window panorama before
+                                // visibility. Always use the true emitter on surviving rays.
+                                candidate*=materials[q.material].color;
+                            } else if(control.z & 8u) candidate*=intensity[li];
                             else candidate=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w);
                             float peak=max(candidate.x,max(candidate.y,candidate.z));
+                            // provable-skips 337. Distance models traversal
+                            // cost, not visibility. Quantize survival upward and
+                            // divide by that same probability after the trace.
+                            if(control.y&0x40000000u)
+                                peak=max(lens.w/16,peak*rsqrt(1+min(dist,8.)*.5));
                             if(lens.w<0) {
                                 qKeep=max(1.0,ceil(saturate(peak/(-lens.w))*8388608.0))/8388608.0;
                                 shadowRng=shadowShift(sampleId,depth,pixelKey)<<9;
@@ -1287,7 +1343,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         // Each adjacent pair has one continuation. Leave emission, first
         // direct lighting and specular chains at their full sampling rate.
         if(depth==1 && m.kind==0 && (control.y & 0x80000000u)) {
-            uint keep=hash(pixelIndex ^ hash(control.x+0xc581a2bdu) ^ hash(sampleId>>1)) & 1u;
+            // Adjacent pixels can share the coin without sharing ray
+            // directions. Group on 16x16 tiles to reduce divergent tails.
+            uint key=pixelIndex;
+            if(control.y&0x20000000u)
+                key=((pixelIndex%dimensions.x)>>4)+((pixelIndex/dimensions.x)>>4)*((dimensions.x+15)>>4);
+            uint keep=hash(key ^ hash(control.x+0xc581a2bdu) ^ hash(sampleId>>1)) & 1u;
             if((sampleId&1u)!=keep) break;
             beta*=2;
             etaScale*=.5; // remove this estimator weight from later roulette
@@ -1346,7 +1407,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x7fffffffu;
+        uint rrDepth=control.y&0x1fffffffu;
         if(rrDepth>0 && depth>=rrDepth) {
             float q=min(0.95,peak*etaScale);
             if(drawPath(rng,depth,6,sampleId,pixelKey)>=q) break;

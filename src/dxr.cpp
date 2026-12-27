@@ -537,7 +537,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--rr-depth N] [--half-indirect]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--rr-depth N] [--half-indirect [--coherent-pairs]] [--cost-shadow]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         const auto loadStart=std::chrono::steady_clock::now();
@@ -564,6 +564,10 @@ int main(int argc,char** argv) {
         float previousSphereShift=0;
         bool changePreviousSphere=false, reprojectMovingSphere=false;
         int prefixDepth=0; bool halfIndirect=false;
+        const bool costShadow=std::string(argv[argc-1])=="--cost-shadow";
+        if(costShadow) --argc;
+        const bool coherentPairs=std::string(argv[argc-1])=="--coherent-pairs";
+        if(coherentPairs) --argc;
         int probe=0,probeBase=0,formula=0; int batchPasses=1,measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
         float motion[3]{};
@@ -819,10 +823,14 @@ int main(int argc,char** argv) {
             wavefrontBounce || wavefrontTransport || raygen || probe))
             throw std::runtime_error("photometric profiles currently require ordinary path tracing without CV, RIS, wavefront, or reflection-history experiments");
         uint32_t seed=uint32_t(std::stoull(argv[4]));
+        if(coherentPairs && !halfIndirect)
+            throw std::runtime_error("--coherent-pairs requires --half-indirect");
+        if(costShadow && batchPasses<2)
+            throw std::runtime_error("--cost-shadow requires --batch-passes >= 2 and must be last");
         if(halfIndirect && (batchPasses<2 || spp%2 || std::string(argv[argc-1])!="--half-indirect"))
             throw std::runtime_error("--half-indirect requires even spp and a batch of two or more passes, flag last");
         if(uint64_t(seed)+batchPasses-1>UINT32_MAX) throw std::runtime_error("pass seed overflow");
-        if(spp<1 || depth<1 || depth>1024 || rr<0 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
+        if(spp<1 || depth<1 || depth>1024 || rr<0 || rr>=0x20000000 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
         const bool spectral=!spectrum.first.empty();
         const bool spectralPair=!spectrum.second.empty();
         const uint64_t mixPixels=uint64_t(scene.width)*uint64_t(scene.height);
@@ -1076,7 +1084,7 @@ int main(int argc,char** argv) {
             if(p.shape!=Shape::Sphere) {
                 GQuad g{}; store3(g.p,p.p); store3(g.u,p.u); store3(g.v,p.v);
                 g.material=uint32_t(p.material);
-                if(scene.materials[p.material].detail==14 && p.shape==Shape::Triangle) g.pad1=1;
+                if((scene.materials[p.material].detail==14 || scene.materials[p.material].detail==15) && p.shape==Shape::Triangle) g.pad1=1;
                 for(int k=0;k<2;k++) { g.uv0[k]=float(p.uv0[k]); g.uvU[k]=float(p.uvU[k]); g.uvV[k]=float(p.uvV[k]); }
                 Vec gn=unit(cross(p.u,p.v));
                 store3(g.n0,p.hasNormals?p.normal0:gn);
@@ -1899,12 +1907,13 @@ int main(int argc,char** argv) {
         params.lens[0]=float(std::tan(scene.fov*pi/360)); params.lens[1]=float(scene.width)/scene.height; params.lens[2]=float(bound);
         params.intensity[2]=centerMode ? 1.f : 0.f;
         params.intensity[3]=centerMode==2 ? 1.f : 0.f;
-        params.control[0]=seed; params.control[1]=uint32_t(rr)|(halfIndirect?0x80000000u:0u); params.control[2]=cameraFlags|(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
+        params.control[0]=seed; params.control[1]=uint32_t(rr)|(halfIndirect?0x80000000u:0u)|(costShadow?0x40000000u:0u)|(coherentPairs?0x20000000u:0u);
+        params.control[2]=cameraFlags|(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
         if(raygen) d.list->SetPipelineState1(state.Get());
         else d.list->SetPipelineState(pipeline.Get());
         if(budget>0) { params.control[2]|=64; params.lens[2]=budget; }
         // Negative signed threshold selects the stateless shadow strata.
-        params.lens[3]=strataShadow ? -roulette : roulette;
+        params.lens[3]=costShadow ? .20f : (strataShadow ? -roulette : roulette);
         if(ser) params.control[2]|=16;
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         // Reset clears all root bindings, including the spectral SRV at t5.
@@ -2556,7 +2565,7 @@ int main(int argc,char** argv) {
              <<", \"gpu_update_ms\": "<<(move?updateMs:0)
              <<", \"sequence_repeats\": "<<repeats<<", \"ranks\": ["<<ranks.str()<<"], \"prior_paths\": ["<<priors.str()<<"]"
              <<", \"history_reserved_bytes\": "<<(uint64_t(capacity)*16+(mode?4*channels:0))*scene.width*scene.height
-             <<", \"half_indirect\": "<<(halfIndirect?"true":"false")<<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
+             <<", \"coherent_pairs\": "<<(coherentPairs?"true":"false")<<", \"cost_shadow\": "<<(costShadow?"true":"false")<<", \"half_indirect\": "<<(halfIndirect?"true":"false")<<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
              <<", \"ris_candidates\": "<<risCandidates
              <<", \"spatial_ris\": "<<(spatialRis && !temporalRis?"true":"false")<<", \"spatial_record_bytes\": "<<spatialBytes
              <<", \"temporal_ris\": "<<(temporalRis?"true":"false")<<", \"ris_camera_shift\": "<<risCameraShift

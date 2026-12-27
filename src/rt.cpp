@@ -167,10 +167,17 @@ static Vec feltResponse(double a,double b,double cosine) {
     return {std::max(0.,value.x),std::max(0.,value.y),std::max(0.,value.z)};
 }
 static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp,Vec weft,double coverage) {
+    if(m.detail==17) {
+        // Separable fit to the paint's directional-hemispherical reflectance.
+        auto paint=[](double mu) {
+            return Vec{1,1,1}+Vec{.56657041,.47098410,.41356393}*(.55*(.669333333-std::max(.2,mu)));
+        };
+        return m.color*paint(-dot(n,d))*paint(dot(n,wi));
+    }
     if(m.finish==Finish::Plain) return m.color*ggxWeight(m,n,d,wi);
     double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
     double edge=x*x*x*x*x;
-    if(m.detail==6 || m.detail==9 || m.detail>=12) {
+    if(m.detail==6 || m.detail==9 || (m.detail>=12 && m.detail<=15)) {
         // Cosine-averaged escape probability and repeated internal returns.
         double loss=.72*m.alpha, avg=1-loss/3;
         double v=1-loss*(1-std::clamp(-dot(n,d),0.,1.));
@@ -206,13 +213,14 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp,Vec weft,dou
     if(m.finish==Finish::Fabric)
         return m.color*.94+Vec{1,1,1}*(edge*m.alpha+(m.detail==4 ? .065*std::pow(1-std::abs(dot(n,d)),2) : 0));
     double f=.04+.96*edge;
-    if(m.detail==8) {
+    if(m.detail==8 || m.detail==16) {
         // Schlick transmission at both interfaces, cosine mean F = .04+.96/21.
         auto transmit=[](double mu){ return .96*(1-std::pow(1-std::clamp(mu,0.,1.),5)); };
         double pass=transmit(-dot(n,d))*transmit(dot(n,wi));
         auto base=[&](double a){return a*pass/(1-a*(.04+.96/21));};
         Vec diffuse{base(m.color.x),base(m.color.y),base(m.color.z)};
-        return diffuse+Vec{1,1,1}*(f*ggxWeight(m,n,d,wi));
+        Vec spec=m.detail==16 ? Vec{1.21444354,1.03830588,.74725057} : Vec{1,1,1};
+        return diffuse+(spec*(1-edge)+Vec{1,1,1}*edge)*(f*ggxWeight(m,n,d,wi));
     }
     return m.color*((1-f)*.96)+Vec{1,1,1}*(f*ggxWeight(m,n,d,wi));
 }
@@ -778,10 +786,11 @@ void Scene::load(const std::string& path) {
                 auto& m=materials[names.at(name)];
                 m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:style=="fiber"?6:style=="panorama"?7:
                          style=="coat"?8:style=="weave"?9:style=="glazing"?10:style=="woven-uv"?11:style=="woven-pile"?12:
-                         style=="felt-local"?13:style=="felt-diffusion"?14:0;
+                         style=="felt-local"?13:style=="felt-diffusion"?14:style=="felt-shell"?15:
+                         style=="pine-coat"?16:style=="measured-paint"?17:0;
                 if(!m.detail || (m.detail==5 || m.detail==7 || m.detail==10)!=(m.kind==Kind::Light) ||
-                   ((m.detail==6 || m.detail==9 || m.detail==11 || m.detail>=12) && m.finish!=Finish::Fabric) ||
-                   (m.detail==8 && m.finish!=Finish::Varnish) ||
+                   ((m.detail==6 || m.detail==9 || (m.detail>=11 && m.detail<=15) || m.detail==17) && m.finish!=Finish::Fabric) ||
+                   ((m.detail==8 || m.detail==16) && m.finish!=Finish::Varnish) ||
                    ((m.detail==7 || m.detail==10) && m.albedoMap<0))
                     throw std::runtime_error("incompatible surface detail");
             } else if(op=="photometry") {
@@ -2310,6 +2319,9 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
         Vec warp{},weft{},threadSlope{}; double coverage=1;
+        int roomStyle=m.detail;
+        if(roomStyle==16) m.detail=8;
+        if(roomStyle==17) m.detail=3;
         if(m.detail==11 || m.detail>=12) {
             int style=m.detail;
             // Derivative along increasing texture U, projected onto the local shading plane.
@@ -2410,9 +2422,11 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             snapshotDepth=depth;
         }
         if(depth==opt.maxDepth) break;
-        if(m.detail==14 && prim.shape!=Shape::Sphere) {
+        if(roomStyle==16 || roomStyle==17) m.detail=roomStyle;
+        int entryFace=h.primitive;
+        if((m.detail==14 || m.detail==15) && prim.shape!=Shape::Sphere) {
             // Backward transport: camera sees the exit, illumination enters
-            // at a sampled point on the same facet. Reject across seams.
+            // at a sampled point. Shell mode also admits adjacent triangles.
             double draw=rng.uniform();
             if(draw<.32) {
                 Vec ng=unit(cross(prim.u,prim.v)), t=unit(prim.u);
@@ -2424,6 +2438,38 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 double u=dot(cross(q,prim.v),ng), v=dot(cross(prim.u,q),ng);
                 if(u>=0 && v>=0 && u<=area && v<=area &&
                    (prim.shape!=Shape::Triangle || u+v<=area)) h.p=point;
+                else if(m.detail==15 && prim.shape==Shape::Triangle) {
+                    Hit next;
+                    ++stats.bounce;
+                    if(s.intersect({point+ng*.002,ng*(-1),1e-6,.004},next,stats,opt.brute,false,opt.hitAttributes)) {
+                        const auto& face=s.primitives[next.primitive];
+                        if(face.shape==Shape::Triangle && next.primitive!=h.primitive &&
+                           face.material==prim.material && dot(unit(cross(face.u,face.v)),ng)>.8) {
+                            int shared=0;
+                            for(Vec a:{prim.p,prim.p+prim.u,prim.p+prim.v})
+                                for(Vec b:{face.p,face.p+face.u,face.p+face.v})
+                                    shared+=dot(a-b,a-b)<4e-12;
+                            if(shared==2) { h.p=next.p; entryFace=next.primitive; }
+                        }
+                    }
+                }
+            } else if(m.detail==15 && draw<.56) {
+                // Invert the Beer survival test before tracing. A boundary
+                // farther than this free path cannot supply a transmission.
+                Vec ng=unit(cross(prim.u,prim.v));
+                double limit=std::min(.03,-std::log(std::max(1e-7,(draw-.32)/.24))/200);
+                Hit back;
+                if(dot(ng,ray.d)<0 && limit>.00002) {
+                    ++stats.bounce;
+                    if(s.intersect({h.p,ng*(-1),.00002,limit},back,stats,opt.brute,false,opt.hitAttributes)) {
+                        const auto& face=s.primitives[back.primitive];
+                        if(face.material==prim.material && face.shape!=Shape::Sphere &&
+                           dot(unit(cross(face.u,face.v)),ng)<-.8) {
+                            h.p=back.p; h.n=back.n; entryFace=back.primitive;
+                            ray.d=ray.d-ng*(2*dot(ray.d,ng));
+                        }
+                    }
+                }
             }
         }
         if(m.spectralColumn!=UINT32_MAX) {
@@ -2436,7 +2482,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         Vec n=front ? h.n : -h.n;
         bool geometric=m.geometricContact && prim.shape!=Shape::Sphere;
         if(geometric) {
-            Vec ng=unit(cross(prim.u,prim.v));
+            const auto& face=s.primitives[entryFace];
+            Vec ng=unit(cross(face.u,face.v));
             h.n=dot(ng,ray.d)<0 ? ng : -ng;
             if(dot(n,h.n)<=0) n=h.n;
         }

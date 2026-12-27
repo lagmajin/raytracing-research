@@ -154,9 +154,12 @@ def main():
     p.add_argument("--glazing", action="store_true", help="6 mm two-interface window reflection")
     p.add_argument("--contact", action="store_true", help="use geometric visibility at contacts")
     p.add_argument("--legacy-shading", action="store_true", help="old world weave and contact darkening")
-    p.add_argument("--felt", choices=("local", "diffusion"), help="RGL acrylic felt blend with optional lateral transport")
+    p.add_argument("--felt", choices=("local", "diffusion", "shell"), help="RGL acrylic felt blend with optional lateral transport")
     p.add_argument("--pile", action="store_true", help="layered woven cloth with curved tuft geometry")
     p.add_argument("--pads", action="store_true", help="recessed felt pads below Bedroom metal feet")
+    p.add_argument("--coherent-pairs", action="store_true", help="share indirect pair selection within each 16x16 tile")
+    p.add_argument("--cost-shadow", action="store_true", help="cost-weighted DXR batch shadow roulette")
+    p.add_argument("--measured-room", action="store_true", help="pine specular tint and RGL paint lobe")
     p.add_argument("--half-indirect", action="store_true", help="DXR batch, thin first non-delta continuations")
     p.add_argument("--rr-depth", type=int, choices=range(1, 9), help="start path roulette at this bounce")
     p.add_argument("--final-only", action="store_true", help="skip the baseline render when rendering a variant")
@@ -195,6 +198,8 @@ def main():
         p.error("lens strengths must be 0..1, spherical -1..1")
     if args.interior:
         args.finishes = True
+    if args.measured_room:
+        args.clearcoat = True
     if args.felt:
         args.pile = True
     if args.pile:
@@ -232,6 +237,14 @@ def main():
 
     if args.half_indirect:
         rr.append("--half-indirect")
+    if args.coherent_pairs:
+        if not args.half_indirect:
+            p.error("--coherent-pairs requires --half-indirect")
+        rr.append("--coherent-pairs")
+    if args.cost_shadow:
+        if not batch:
+            p.error("--cost-shadow requires a DXR batch")
+        rr.append("--cost-shadow")
 
     def render(src, name):
         start = time.perf_counter()
@@ -282,6 +295,9 @@ def main():
             styles = {}
             if args.clearcoat:
                 styles.update(WoodFurnitureBSDF="coat", WoodFloorBSDF="coat")
+            if args.measured_room:
+                styles.update(WoodFurnitureBSDF="pine-coat", WoodFloorBSDF="pine-coat",
+                              WallsBSDF="measured-paint", Walls2BSDF="measured-paint")
             if args.weave:
                 styles["BedsheetsBSDF"] = ("felt-"+args.felt if args.felt else
                                            "woven-pile" if args.pile else
@@ -289,6 +305,10 @@ def main():
             lines = []
             for line in modified.read_text().splitlines():
                 t = line.split()
+                if args.measured_room and t[:1] == ["material"] and t[1] in ("WallsBSDF", "Walls2BSDF"):
+                    if t[2] != "diffuse":
+                        raise ValueError("expected diffuse Bedroom walls")
+                    line = " ".join(t[:2]+["fabric"]+t[3:]+["0.5"])
                 if t and t[0] == "surface-detail":
                     if args.glazing and t[2] == "panorama":
                         styles[t[1]] = "glazing"
@@ -350,7 +370,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,

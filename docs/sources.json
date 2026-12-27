@@ -24,8 +24,9 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "f912d50167826a857c5004f5beabd051a9dde9ca",
+      "commit": "7034f3b7a3b459eb720ff9bb192c694f9763654a",
       "topics": [
+        "experiments/rendering/337-fixed-cost-shadow-roulette/note.md",
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
         "experiments/rendering/115-interval-clipped-occupancy/note.md",
