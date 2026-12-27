@@ -28,10 +28,14 @@ float walkGrid(float3 o,float3 d,float limit,float target,out float collision) {
     }
     if(t>=endT) return 0;
     // The homogeneous buffer ends at the header. No density lookup or DDA.
-    if(volume[9]<0) {
+#ifndef RT_HOMOGENEOUS_ONLY
+    if(volume[9]<0)
+#endif
+    {
         if(target<endT-t) collision=t+target;
         return min(target,endT-t);
     }
+#ifndef RT_HOMOGENEOUS_ONLY
     float3 scale=32/(hi-lo), origin=(o-lo)*scale, velocity=d*scale;
     float3 inv=1/velocity;
     float total=0;
@@ -79,6 +83,7 @@ float walkGrid(float3 o,float3 d,float limit,float target,out float collision) {
     }
     if(t<endT) InterlockedAdd(counters[5],1);
     return total;
+#endif
 }
 float attenuation(float3 o,float3 d,float limit) {
     float unused;

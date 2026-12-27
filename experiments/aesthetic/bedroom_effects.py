@@ -165,6 +165,8 @@ def main():
     p.add_argument("--cost-shadow", action="store_true", help="cost-weighted DXR batch shadow roulette")
     p.add_argument("--measured-room", action="store_true", help="pine specular tint and RGL paint lobe")
     p.add_argument("--shadow-tiles", action="store_true", help="share stratified shadow coins on 16x16 tiles")
+    p.add_argument("--uniform-volume", action="store_true",
+                   help="specialize DXR transport for the generated homogeneous air medium")
     p.add_argument("--batch-stats", choices=("pixel", "wave", "off"), default="pixel",
                    help="DXR batch ray counters per pixel, aggregated per wave, or disabled")
     p.add_argument("--gpu-sum", action="store_true", help="accumulate a DXR batch in GPU FP64, read back once")
@@ -299,29 +301,33 @@ def main():
         if args.shadow_tiles:
             rr.append("--shadow-tiles")
 
+    if args.uniform_volume and (not args.dxr or not levels["air"]):
+        p.error("--uniform-volume requires DXR and a positive air effect")
+
     def render(src, name):
+        options = rr + (["--uniform-volume"] if args.uniform_volume and name == "transport" else [])
         start = time.perf_counter()
         path = folder/(name+".pfm")
         stats[name] = []
         if batch:
             subprocess.run([renderer, src, path, str(args.spp), str(args.seed), "8",
-                            "--batch-passes", str(args.passes), *rr], check=True)
+                            "--batch-passes", str(args.passes), *options], check=True)
             meta = json.loads(path.with_suffix(".pfm.json").read_text())
             if meta.get("batch_passes") != args.passes:
                 raise RuntimeError("renderer did not execute all passes")
             stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
                                 "cost_shadow_tau", "stats_enabled", "wave_stats", "batch_totals_valid", "batch_shadow_rays",
-                                "batch_bounce_rays", "batch_zero_skipped", "batch_bounded_skipped", "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "homogeneous_medium") if k in meta})
+                                "batch_bounce_rays", "batch_zero_skipped", "batch_bounded_skipped", "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "homogeneous_medium", "uniform_volume_shader", "shader_bytes") if k in meta})
             times[name] = time.perf_counter()-start
             return path
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             frame = path if args.passes == 1 else Path(tmp)/"frame.pfm"
             total = None
             for seed in range(args.seed, args.seed+args.passes):
-                subprocess.run([renderer, src, frame, str(args.spp), str(seed), "8", *rr], check=True)
+                subprocess.run([renderer, src, frame, str(args.spp), str(seed), "8", *options], check=True)
                 meta = json.loads(frame.with_suffix(".pfm.json").read_text())
                 stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
-                                    "scene_load_ms", "render_ms", "homogeneous_medium") if k in meta})
+                                    "scene_load_ms", "render_ms", "homogeneous_medium", "uniform_volume_shader", "shader_bytes") if k in meta})
                 if args.passes > 1:
                     sample = read_pfm(frame)
                     if total is None:
@@ -426,7 +432,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(batch_stats=args.batch_stats, cloth_rear_bounds=args.cloth_rear_bounds, gpu_sum=args.gpu_sum, gpu_tiles=args.gpu_tiles, indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(uniform_volume=args.uniform_volume, batch_stats=args.batch_stats, cloth_rear_bounds=args.cloth_rear_bounds, gpu_sum=args.gpu_sum, gpu_tiles=args.gpu_tiles, indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,

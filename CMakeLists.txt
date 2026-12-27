@@ -619,7 +619,18 @@ if(WIN32)
       add_custom_command(OUTPUT "${DXR_SHADER}.tiles"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}.tiles" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/indirect_tiles.hlsl"
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/indirect_tiles.hlsl" VERBATIM)
-      add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}" "${VOLUME_SHADER}.checker")
+      foreach(suffix IN ITEMS ".uniform" ".uniform.checker")
+        set(volume_args -D RT_VOLUME=1 -D RT_HOMOGENEOUS_ONLY=1)
+        if(suffix STREQUAL ".uniform.checker")
+          list(APPEND volume_args -D RT_CHECKER=1)
+        endif()
+        add_custom_command(OUTPUT "${VOLUME_SHADER}${suffix}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${volume_args}
+            -Fo "${VOLUME_SHADER}${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
+      endforeach()
+      add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}" "${VOLUME_SHADER}.checker"
+        "${VOLUME_SHADER}.uniform" "${VOLUME_SHADER}.uniform.checker")
       add_executable(rt_dxr src/dxr.cpp)
       target_link_libraries(rt_dxr PRIVATE rtcore d3d12 dxgi dxguid)
       set(HYBRID_PRIMARY_VS "${CMAKE_CURRENT_BINARY_DIR}/dxr_hybrid_primary.vs.dxil")

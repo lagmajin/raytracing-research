@@ -197,6 +197,20 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
             packed = render(style, ["--compact-mesh"], mixed+"cloth-rear-bounds on\n")
             np.testing.assert_allclose(packed, connected, atol=1e-6)
     if "dxr" in Path(renderer).stem.lower():
+        # Test the non-textured volume binary and guard the density-grid path.
+        for coefficients in ("0 .15", ".15 0", ".1 .05"):
+            fog = SCENE + f"medium {coefficients} .35 -1 -1 -1 1 1 1\n"
+            generic = render("felt-local", scene=fog)
+            specialized = render("felt-local", ["--uniform-volume"], fog)
+            np.testing.assert_array_equal(generic, specialized)
+            assert json.loads(out.with_suffix(".pfm.json").read_text())["uniform_volume_shader"]
+        def reject_uniform(extra):
+            rejected = subprocess.run([renderer, src, out, "8", "42", "2", "--uniform-volume", *extra],
+                                      capture_output=True, text=True)
+            assert rejected.returncode and "--uniform-volume requires" in rejected.stderr
+        reject_uniform(["--density-grid", folder/"unused.raw"])
+        src.write_text(SCENE.format(style="felt-local"))
+        reject_uniform([])
         # No emission accessible by BSDF hits on the black screen.
         flags = ["--batch-passes", "2"]
         a = render("felt-local", flags)

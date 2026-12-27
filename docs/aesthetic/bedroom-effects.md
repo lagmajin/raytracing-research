@@ -879,3 +879,33 @@ Seed 42 at 0.80 without tiles gave final PNG RGB MAE 0.136/255 and
 max 8/255 after OIDN and camera processing. DXR only. No CPU, Mitsuba
 or Vulkan comparison. Issue #52 normal perturbation tests need a
 separate lighting setup and were deferred.
+
+### Compile out density grid traversal for uniform air
+
+Add --uniform-volume to rt_dxr for a homogeneous medium or to
+bedroom_effects.py with DXR and positive air (transport variant only).
+A density grid or missing medium is rejected. Generic rendering already
+skips the grid at runtime. The dedicated binary also omits that branch
+and its grid loop at compile time. Both use the same analytic interval
+and free path. Two additional cs_6_5 -O3 binaries cost 268,816 bytes on
+disk. Bedroom uses the textured one, 151,752 → 139,096 DXIL bytes.
+This does not measure native GPU instructions or VRAM.
+
+Repeat the full-shadow configuration above with the same 4 seeds and
+hardware. Alternate generic first and specialized first, then invert
+order on the second run. GPU dispatch ms for all 12 passes.
+
+| seed | generic | dedicated | generic repeat | dedicated repeat |
+|---|---:|---:|---:|---:|
+|42|1995.1|1953.3|1826.0|1841.4|
+|142|1822.9|1858.4|1816.0|1857.0|
+|242|2127.5|1870.0|1826.9|1846.5|
+|342|1831.7|1841.7|1822.1|1847.2|
+
+Mean 1883.5 → 1864.4 but median 1826.5 → 1852.1. Six of eight pairs
+slower including every repeat. Retain generic default. All PFM pairs
+matched byte for byte, as did batch shadow and bounce counts. Seed 42
+also matched the previous final PNG. test_felt.py checks untextured
+absorption, scattering and both, plus rejection of invalid medium
+configurations. No new CPU, Mitsuba or Vulkan measurements. Issue #52
+occluder isolation concerns a separate geometry and lighting experiment.
