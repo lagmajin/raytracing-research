@@ -14,8 +14,8 @@ float3 sampleStochasticAlbedo(float2 uv,uint layer,float lod,inout uint rng) {
     float2 f=position-float2(base);
     float ux=random(rng),uy=random(rng);
     int2 pixel=base+int2(ux<f.x ? 1 : 0,uy<f.y ? 1 : 0);
-    // Modulo for negative UV / the half-texel wrap at the image edge.
-    pixel=(pixel%int2(width,height)+int2(width,height))%int2(width,height);
+    // Wrap the half-texel footprint at either image edge.
+    pixel=wrapStochasticTexturePixel(pixel,width,height);
     return checkerTexture.Load(int4(pixel,int(layer),int(level))).rgb;
 }
 float3 sampleStochasticAlbedoShared(float2 uv,uint layer,float lod,float2 sample,inout uint rng) {
@@ -29,6 +29,6 @@ float3 sampleStochasticAlbedoShared(float2 uv,uint layer,float lod,float2 sample
     int2 base=(int2)floor(position);
     float2 f=position-float2(base);
     int2 pixel=base+int2(sample.x<f.x ? 1 : 0,sample.y<f.y ? 1 : 0);
-    pixel=(pixel%int2(width,height)+int2(width,height))%int2(width,height);
+    pixel=wrapStochasticTexturePixel(pixel,width,height);
     return checkerTexture.Load(int4(pixel,int(layer),int(level))).rgb;
 }

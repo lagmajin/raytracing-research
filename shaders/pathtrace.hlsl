@@ -84,6 +84,7 @@ cbuffer Params : register(b0) {
 #ifdef RT_SPECTRAL
 #include "spectral.hlsli"
 #endif
+#include "stochastic_texture_index.hlsli"
 #ifdef RT_NO_STATS
 // Preserve transport options while making counter collection and wave reduction unreachable.
 #define control uint4(control.xy,control.z & ~6u,control.w)

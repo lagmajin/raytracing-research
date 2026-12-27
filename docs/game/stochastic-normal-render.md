@@ -57,3 +57,16 @@ python experiments/game/benchmark_stochastic_normal.py --backend dxr --out out/g
 python experiments/game/benchmark_stochastic_texture_pair.py --backend cpu --out out/game/stochastic-texture-pair-cpu --width 32 --spp 64 --reference-spp 512 --seeds 1709 1877 2027 2357 2593
 python experiments/game/benchmark_stochastic_texture_pair.py --backend dxr --out out/game/stochastic-texture-pair-dxr --width 32 --spp 64 --reference-spp 512 --resident 5 --seeds 1709 1877 2027 2357 2593
 ```
+
+### DXRのテクスチャ添字wrap
+
+`frac(uv) * size - 0.5` の `floor` は各軸で `-1` から `size-1`、bilinear texel選択後は `-1` から `size` の整数だけを作る。この範囲なら、負なら `+size`、size以上なら `-size` の1回の条件補正で周期wrapできる。両端を含むため1×1テクスチャも正しく0へ戻る。一般の整数には使えず、この添字範囲が前提。
+
+RTX 4070 Ti、32×32、64 spp、depth 2、resident 5、同じ5 seedで旧剰余wrapと条件補正を比較した。filtered/shared両方のPFMは全seedでbyte一致した。
+
+| DXR経路 | 旧wrap中央値 | 条件補正中央値 | 差 |
+|---|---:|---:|---:|
+| filtered | 0.300768 ms | 0.303072 ms | +0.8% |
+| shared stochastic | 0.991360 ms | 0.378592 ms | -61.8% |
+
+同じseed・同じ画質で、shared / filteredの時間比は3.377から1.254へ下がった。既存ベンチで見えた約3.23倍の差はこの添字wrap演算に強く依存していた。GPU時間は短く、複数seedの resident 中央値でも環境揺らぎが残る。DXIL命令列は調べていないため、剰余命令数や速度差の一般化はしない。この条件では計算時間を減らせたが、shared経路はなおfilteredより約25%長い。
