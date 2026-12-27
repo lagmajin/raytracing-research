@@ -152,7 +152,9 @@ def main():
     p.add_argument("--clearcoat", action="store_true", help="layered wood finish")
     p.add_argument("--weave", action="store_true", help="anisotropic bed linen")
     p.add_argument("--glazing", action="store_true", help="6 mm two-interface window reflection")
-    p.add_argument("--contact", action="store_true", help="primary short-range contact shading")
+    p.add_argument("--contact", action="store_true", help="use geometric visibility at contacts")
+    p.add_argument("--legacy-shading", action="store_true", help="old world weave and contact darkening")
+    p.add_argument("--separate-passes", action="store_true", help="reload each DXR pass for comparison")
     p.add_argument("--bedding", action="store_true", help="inflate Bedroom duvet and pillows")
     p.add_argument("--fibers", action="store_true", help="directional fiber multiple scattering")
     p.add_argument("--outside", action="store_true", help="distant forest and mountains through the windows")
@@ -210,10 +212,22 @@ def main():
     times = {}
     stats = {}
 
+    batch = bool(args.dxr and not args.separate_passes and 1 < args.passes <= 4096)
+
     def render(src, name):
         start = time.perf_counter()
         path = folder/(name+".pfm")
         stats[name] = []
+        if batch:
+            subprocess.run([renderer, src, path, str(args.spp), str(args.seed), "8",
+                            "--batch-passes", str(args.passes)], check=True)
+            meta = json.loads(path.with_suffix(".pfm.json").read_text())
+            if meta.get("batch_passes") != args.passes:
+                raise RuntimeError("renderer did not execute all passes")
+            stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
+                                "scene_load_ms", "batch_passes", "homogeneous_medium") if k in meta})
+            times[name] = time.perf_counter()-start
+            return path
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             frame = path if args.passes == 1 else Path(tmp)/"frame.pfm"
             total = None
@@ -249,7 +263,7 @@ def main():
             if args.clearcoat:
                 styles.update(WoodFurnitureBSDF="coat", WoodFloorBSDF="coat")
             if args.weave:
-                styles["BedsheetsBSDF"] = "weave"
+                styles["BedsheetsBSDF"] = "weave" if args.legacy_shading else "woven-uv"
             lines = []
             for line in modified.read_text().splitlines():
                 t = line.split()
@@ -263,7 +277,8 @@ def main():
             if args.contact:
                 for material in ("WoodFurnitureBSDF", "WoodFloorBSDF", "CarpetBSDF", "MatressBSDF",
                                  "BedsheetsBSDF", "WallsBSDF", "Walls2BSDF"):
-                    lines.append(f"contact-shadow {material}")
+                    mode = "contact-shadow" if args.legacy_shading else "contact-geometry"
+                    lines.append(f"{mode} {material}")
             modified.write_text("\n".join(lines)+"\n")
         if args.aperture:
             with modified.open("a") as out:
@@ -310,7 +325,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,

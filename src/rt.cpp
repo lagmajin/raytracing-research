@@ -143,7 +143,7 @@ static double ggxWeight(const Material& m,Vec n,Vec forward,Vec wi) {
 }
 
 // pi times BRDF. Use the same lobe mixture for NEE and continuation.
-static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi) {
+static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp) {
     if(m.finish==Finish::Plain) return m.color*ggxWeight(m,n,d,wi);
     double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
     double edge=x*x*x*x*x;
@@ -154,7 +154,7 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi) {
         double l=1-loss*(1-std::clamp(dot(n,wi),0.,1.));
         double weave=1;
         if(m.detail==9) {
-            Vec t=unit(cross(n,std::abs(n.z)<.95 ? Vec{0,0,1} : Vec{0,1,0})), b=cross(n,t);
+            Vec t=dot(warp,warp)>0 ? warp : unit(cross(n,std::abs(n.z)<.95 ? Vec{0,0,1} : Vec{0,1,0})), b=cross(n,t);
             weave+=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
         }
         auto response=[&](double a) {
@@ -726,18 +726,20 @@ void Scene::load(const std::string& path) {
                     (m.kind!=Kind::Light && maxcomp(m.color)>1)) throw std::runtime_error("invalid color");
                 if(m.kind==Kind::Glass && (!(in>>m.ior) || m.ior<=1 || !std::isfinite(m.ior))) throw std::runtime_error("invalid ior");
                 names[name]=int(materials.size()); materials.push_back(m);
-            } else if(op=="contact-shadow") {
+            } else if(op=="contact-shadow" || op=="contact-geometry") {
                 std::string name;
                 if(!(in>>name) || !names.count(name)) throw std::runtime_error("unknown contact material");
-                materials[names.at(name)].contact=true;
+                auto& mat=materials[names.at(name)];
+                mat.contact=op=="contact-shadow";
+                mat.geometricContact=!mat.contact;
             } else if(op=="surface-detail") {
                 std::string name,style;
                 if(!(in>>name>>style) || !names.count(name)) throw std::runtime_error("invalid surface detail");
                 auto& m=materials[names.at(name)];
                 m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:style=="fiber"?6:style=="panorama"?7:
-                         style=="coat"?8:style=="weave"?9:style=="glazing"?10:0;
+                         style=="coat"?8:style=="weave"?9:style=="glazing"?10:style=="woven-uv"?11:0;
                 if(!m.detail || (m.detail==5 || m.detail==7 || m.detail==10)!=(m.kind==Kind::Light) ||
-                   ((m.detail==6 || m.detail==9) && m.finish!=Finish::Fabric) ||
+                   ((m.detail==6 || m.detail==9 || m.detail==11) && m.finish!=Finish::Fabric) ||
                    (m.detail==8 && m.finish!=Finish::Varnish) ||
                    ((m.detail==7 || m.detail==10) && m.albedoMap<0))
                     throw std::runtime_error("incompatible surface detail");
@@ -2002,7 +2004,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                   : camera2d::pathSobol(opt.sampleId,dim,opt.scramble);
         return (bits+.5)/8388608.;
     };
-    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr,int receiver=-1) {
+    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr,int receiver=-1,Vec warp={},bool geometric=false) {
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
         int id=s.sampleLight(p,opt.lightSampling,sample(depth,0),selectionPdf,lightScratch,stats,n);
@@ -2041,6 +2043,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         Vec wi=delta/std::sqrt(d2), areaVector;
         Vec emittedRadiance=s.emissionRadiance(id,-wi);
         double cs=phase ? 1 : std::max(0.0,dot(n,wi));
+        if(geometric && dot(geometricNormal,wi)<=0) return;
         bool reduced=s.fold && light.shape==Shape::Quad;
         const LightGeometry* cachedGeometry=nullptr;
         double cl;
@@ -2068,7 +2071,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(s.fold) combined=1/(pl+pb*(pb/pl));
             else w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
-            if(rough) factor=finishTint(*rough,n,forward,wi)*(cs/pi);
+            if(rough) factor=finishTint(*rough,n,forward,wi,warp)*(cs/pi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
             if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
                 double bound=maxcomp(beta*factor*emittedRadiance)*(s.fold ? combined : w/pl);
@@ -2264,6 +2267,40 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             h.n=prim.mappedNormalAt(h.p,h.n,encoded);
         }
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
+        Vec warp{},threadSlope{};
+        if(m.detail==11) {
+            // Derivative along increasing texture U, projected onto the local shading plane.
+            m.detail=6; // isotropic fallback for missing or collapsed UVs
+            double det=prim.uvU[0]*prim.uvV[1]-prim.uvU[1]*prim.uvV[0];
+            if(prim.shape!=Shape::Sphere && std::abs(det)>1e-12) {
+                Vec t=prim.u*prim.uvV[1]-prim.v*prim.uvU[1];
+                t=t-h.n*dot(h.n,t);
+                if(dot(t,t)>1e-20) {
+                    warp=unit(t);
+                    m.detail=9;
+                    // Band-limit a plain weave in UV space. The ray cone estimates
+                    // how many periods fit in one pixel, even across stretched UVs.
+                    Vec du=prim.u*prim.uvV[1]-prim.v*prim.uvU[1];
+                    Vec dv=prim.v*prim.uvU[0]-prim.u*prim.uvV[0];
+                    double area=length(cross(prim.u,prim.v));
+                    if(area>1e-15) {
+                        double u=h.uv[0]*m.uvScale[0]+m.uvOffset[0];
+                        double v=h.uv[1]*m.uvScale[1]+m.uvOffset[1];
+                        double freq=192*coneRadius*std::max(length(dv)*std::abs(m.uvScale[0]),
+                                                          length(du)*std::abs(m.uvScale[1]))/area;
+                        double gain=freq<1.5 ? .16*std::exp(-6*freq*freq) : 0;
+                        // For the two sinusoidal slope components E[|s|^2]=amplitude^2/2.
+                        // Retain filtered-out variance in the scattering width.
+                        m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+.5*(.16*.16-gain*gain)));
+                        double x=384*pi*u, y=384*pi*v;
+                        Vec tx=warp*(det<0 ? -1. : 1.);
+                        Vec ty=unit(cross(h.n,tx));
+                        if(dot(ty,dv)*det<0) ty=-ty;
+                        threadSlope=(tx*(std::cos(x)*std::sin(y))+ty*(std::sin(x)*std::cos(y)))*gain;
+                    }
+                }
+            }
+        }
         if(m.detail==1 || m.detail==8) {
             double grain=std::clamp(1.6*m.color.x-.25,0.,1.);
             m.alpha=std::clamp(m.alpha+.16*(.55-grain),.14,.55);
@@ -2276,7 +2313,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             double b=linen ? 173*v+sin(34*u) : 572*v+2*sin(99*u);
             double relief=sin(a)*sin(b);
             Vec bump=Vec{cos(a)*sin(b),.4*relief,cos(b)*sin(a)};
-            h.n=unit(h.n+bump*(linen?.085:.026));
+            h.n=unit(h.n+bump*(linen?.085:.026)+threadSlope);
             double variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
             m.color=m.color*((m.detail==6 || m.detail==9) ? .985+.015*relief : variation);
         } else if(m.detail==4) {
@@ -2336,6 +2373,13 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
+        if(dot(warp,warp)>0) warp=unit(warp-n*dot(n,warp));
+        bool geometric=m.geometricContact && prim.shape!=Shape::Sphere;
+        if(geometric) {
+            Vec ng=unit(cross(prim.u,prim.v));
+            h.n=dot(ng,ray.d)<0 ? ng : -ng;
+            if(dot(n,h.n)<=0) n=h.n;
+        }
         if(depth==1 && m.contact) {
             Rng local(rng.state^0x94318e71u);
             double u=local.uniform(), v=local.uniform();
@@ -2348,21 +2392,21 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         const bool rough=m.kind==Kind::GGX;
         if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;
-        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr,h.primitive);
+        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr,h.primitive,warp,geometric);
         if constexpr(environmentEnabled) {
           previousEnvironmentNee=false;
           if(cosine && opt.nee) {
             auto envSample=opt.environmentDistribution->sample(environmentRng->uniform(),environmentRng->uniform(),environmentRng->uniform());
             Vec wi{envSample.direction.x,envSample.direction.y,envSample.direction.z};
             double cs=std::max(0.0,dot(n,wi));
-            if(cs>0) {
+            if(cs>0 && (!geometric || dot(h.n,wi)>0)) {
                 double bsdfPdf=rough ? proposalPdf(m.alpha,m.visible,n,ray.d,wi) : cs/pi;
                 if(opt.terminalNee && !rough && depth+1==opt.maxDepth) bsdfPdf=0;
                 Ray shadow{offset(h.p,h.n,wi),wi};
                 Hit sh; ++stats.shadow;
                 if(!s.intersect(shadow,sh,stats,opt.brute,true,opt.hitAttributes)) {
                     Vec factor=m.color*(cs/pi);
-                    if(rough) factor=finishTint(m,n,ray.d,wi)*(cs/pi);
+                    if(rough) factor=finishTint(m,n,ray.d,wi,warp)*(cs/pi);
                     addEnvironment(beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf));
                 }
             }
@@ -2388,10 +2432,10 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             double u=sample(depth,4),v=sample(depth,5);
             wi=visible ? visibleUV(n,ray.d,m.alpha,u,v) : cosineSample(n,u,v);
             double l=dot(n,wi);
-            if(!(l>0)) break;
+            if(!(l>0) || (geometric && dot(h.n,wi)<=0)) break;
             previousPdf=proposalPdf(m.alpha,m.visible,n,ray.d,wi);
             if(rough && m.finish!=Finish::Plain) {
-                beta=beta*finishTint(m,n,ray.d,wi)*(l/(pi*previousPdf));
+                beta=beta*finishTint(m,n,ray.d,wi,warp)*(l/(pi*previousPdf));
             } else {
                 beta=beta*m.color;
                 if(rough && s.fold && m.visible==1 && m.invLoss==0) {

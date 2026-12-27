@@ -6,7 +6,8 @@
       "branch": "main",
       "commit": "a0864abcf6f21ec7225782149f6eb34ae5820370",
       "topics": ["shaders/lib/lens_optics.hlsli", "shaders/lib/photo_lens.hlsli", "shaders/lib/lens_flare.hlsli",
-                 "shaders/lib/coat_sampling.hlsli", "shaders/lib/coat_phase.hlsli"]
+                 "shaders/lib/coat_sampling.hlsli", "shaders/lib/coat_phase.hlsli",
+                 "src/normal_mips.h", "shaders/lib/quality_sampling.hlsli"]
     },
     {
       "name": "lagmajin/LightRaysLensFlareSim",

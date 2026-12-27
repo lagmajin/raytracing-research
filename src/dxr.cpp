@@ -537,7 +537,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         const auto loadStart=std::chrono::steady_clock::now();
@@ -564,7 +564,7 @@ int main(int argc,char** argv) {
         float previousSphereShift=0;
         bool changePreviousSphere=false, reprojectMovingSphere=false;
         int prefixDepth=0;
-        int probe=0,probeBase=0,formula=0; int measures=0; bool pairedResident=false; std::string pairedTransport;
+        int probe=0,probeBase=0,formula=0; int batchPasses=1,measures=0; bool pairedResident=false; std::string pairedTransport;
         unsigned mode=0,channels=3; bool edgeHistory=false; std::string weightFile;
         float motion[3]{};
         std::vector<float> history;
@@ -712,6 +712,13 @@ int main(int argc,char** argv) {
             else if(arg=="--formula" && i+1<argc) formula=std::stoi(argv[++i]);
             else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
             else if(arg=="--paired-resident") pairedResident=true;
+            else if(arg=="--batch-passes" && i+1<argc) {
+                std::string count=argv[++i];
+                size_t consumed=0;
+                batchPasses=std::stoi(count,&consumed);
+                if(argc!=8 || consumed!=count.size() || batchPasses<1 || batchPasses>4096)
+                    throw std::runtime_error("--batch-passes expects 1..4096 and plain inline beauty settings");
+            }
             else if(arg=="--resident" && i+1<argc) {
                 measures=std::stoi(argv[++i]);
                 if(measures<1 || measures>10000) throw std::runtime_error("Invalid resident count");
@@ -808,6 +815,7 @@ int main(int argc,char** argv) {
             wavefrontBounce || wavefrontTransport || raygen || probe))
             throw std::runtime_error("photometric profiles currently require ordinary path tracing without CV, RIS, wavefront, or reflection-history experiments");
         uint32_t seed=uint32_t(std::stoull(argv[4]));
+        if(uint64_t(seed)+batchPasses-1>UINT32_MAX) throw std::runtime_error("pass seed overflow");
         if(spp<1 || depth<1 || depth>1024 || rr<0 || !std::isfinite(bound) || bound<0) throw std::runtime_error("Invalid render settings");
         const bool spectral=!spectrum.first.empty();
         const bool spectralPair=!spectrum.second.empty();
@@ -1027,7 +1035,7 @@ int main(int argc,char** argv) {
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
             for(int k=0;k<2;k++) { g.uvScale[k]=float(m.uvScale[k]); g.uvOffset[k]=float(m.uvOffset[k]); }
             g.spectralColumn=m.spectralColumn;
-            g.pad[0]=uint32_t(m.finish); g.pad[1]=m.detail | (m.contact ? 256u : 0u);
+            g.pad[0]=uint32_t(m.finish); g.pad[1]=m.detail | (m.contact ? 256u : 0u) | (m.geometricContact ? 512u : 0u);
             g.textureLayer=m.albedoMap>=0 ? uint32_t(m.albedoMap+1) : 0;
             mats.push_back(g);
         }
@@ -2155,11 +2163,36 @@ int main(int argc,char** argv) {
         std::ostringstream samples,baseline,stages,spatialTimes,wfStageSeries;
         std::vector<std::vector<double>> wfStageMs(wfStageCount);
         tickRange.End=24;
-        for(int iteration=-3;measures && iteration<measures;++iteration) {
+        // Keep AS, textures and PSO resident. Submit each seed separately for watchdog safety.
+        std::vector<Vec> passSum;
+        auto accumulatePass=[&] {
+            D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
+            void* source=nullptr;
+            check(readback->Map(0,&readRange,&source),"Map batch image");
+            const auto* rgb=static_cast<const float*>(source);
+            for(size_t i=0;i<passSum.size();++i)
+                passSum[i]=passSum[i]+Vec{rgb[4*i],rgb[4*i+1],rgb[4*i+2]};
+            readback->Unmap(0,nullptr);
+            D3D12_RANGE checked{0,28};
+            check(counterRead->Map(0,&checked,&source),"Map batch counters");
+            bool failed=static_cast<const uint32_t*>(source)[5]!=0;
+            counterRead->Unmap(0,nullptr);
+            if(failed) throw std::runtime_error("batch traversal failed");
+        };
+        if(batchPasses>1) {
+            if(imageBytes!=bytes || commands.size()!=1 || frames!=1 || temporal || measures)
+                throw std::runtime_error("expected a single beauty frame");
+            passSum.resize(size_t(scene.width)*scene.height);
+            accumulatePass();
+        }
+        const int extra=batchPasses-1;
+        const int iterations=extra ? extra : measures;
+        for(int iteration=extra ? 0 : -3;iterations && iteration<iterations;++iteration) {
           const bool paired=pairedResident || baselineMask || formula || probeBase;
           for(int part=0;part<(paired?2:1);++part) {
             bool compare=paired && part==((iteration+4)%2);
-            Params dispatch=params;
+            Params dispatch=extra ? commands.front() : params;
+            if(extra) dispatch.control[0]+=unsigned(iteration+1);
             if(capture && iteration>=0) dispatch.control[0]+=unsigned(iteration);
             if(compare) dispatch.control[2]&=~(pairedResident ? 1024u : baselineMask);
             auto begin=std::chrono::steady_clock::now();
@@ -2224,6 +2257,11 @@ int main(int argc,char** argv) {
             double elapsed=1000.*double(ts[1]-ts[0])/double(frequency);
             double copyMs=1000.*double(ts[2]-ts[1])/double(frequency);
             ticks->Unmap(0,nullptr);
+            if(extra) {
+                accumulatePass();
+                gpuMs+=elapsed;
+                continue;
+            }
             if(wfStageCount && iteration>=0 && !compare) {
                 D3D12_RANGE range{0,SIZE_T(wfStageCount)*16}; void* data=nullptr;
                 check(wfTicks->Map(0,&range,&data),"Map wavefront timestamps");
@@ -2324,7 +2362,9 @@ int main(int argc,char** argv) {
             if(!manifest) throw std::runtime_error("failed writing Light Mix manifest");
         } else for(unsigned frame=0;frame<frames;++frame) {
             auto values=data+frame*pixels.size()*4;
-            for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
+            if(!passSum.empty()) {
+                for(size_t i=0;i<pixels.size();++i) pixels[i]=passSum[i]/batchPasses;
+            } else for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
             const std::string outputPath=temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]);
             if(regionOutputMode=="crop") {
                 auto cropped=cropImageRegion(pixels,size_t(scene.width),size_t(scene.height),
@@ -2554,6 +2594,7 @@ int main(int argc,char** argv) {
              <<", \"grid_scale\": "<<gridFactor<<", \"grid_fit\": "<<gridFit<<", \"emitter_grid_bytes\": "<<(scene.emitterCdf.empty()?0:(6+scene.emitterCdf.size())*4)
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
+             <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
