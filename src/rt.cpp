@@ -1060,9 +1060,12 @@ Vec Scene::sampleAlbedo(int map,double u,double v,double lod) const {
         li=std::clamp(li,0,int(mips->size())-1); int width=(*sizes)[li][0],height=(*sizes)[li][1];
         const auto& pixels=(*mips)[li]; double x=(u-std::floor(u))*width-.5,y=(v-std::floor(v))*height-.5;
         int x0=int(std::floor(x)),y0=int(std::floor(y)); double fx=x-x0,fy=y-y0;
-        auto texel=[&](int ix,int iy) { ix=(ix%width+width)%width; iy=(iy%height+height)%height; return pixels[size_t(iy)*width+ix]; };
-        Vec a=texel(x0,y0)*(1-fx)+texel(x0+1,y0)*fx;
-        Vec b=texel(x0,y0+1)*(1-fx)+texel(x0+1,y0+1)*fx;
+        const int x0w=x0<0 ? width-1 : x0;
+        const int x1w=x0+1>=width ? 0 : x0+1;
+        const int y0w=y0<0 ? height-1 : y0;
+        const int y1w=y0+1>=height ? 0 : y0+1;
+        Vec a=pixels[size_t(y0w)*width+x0w]*(1-fx)+pixels[size_t(y0w)*width+x1w]*fx;
+        Vec b=pixels[size_t(y1w)*width+x0w]*(1-fx)+pixels[size_t(y1w)*width+x1w]*fx;
         return a*(1-fy)+b*fy;
     };
     lod=std::clamp(lod,0.,double(mips->size()-1)); int lo=int(std::floor(lod));
