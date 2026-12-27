@@ -833,6 +833,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
         uint walkLimit=(m.texturePad.x>>8)&511u;
         uint sigmaUm=m.texturePad.x>>17;
+        uint crossSigma=m.reduced>>16;
+        if((m.texturePad.x&255u)==2u) m.reduced&=65535u;
         m.texturePad.x&=255u;
         bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
         uint clothBase=(m.texturePad.y>>11)*2048u;
@@ -1066,7 +1068,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float phi=2*PI*random(rng);
                 float sigma=sigmaUm==0 ? .002 : float(sigmaUm)/1000000.;
                 float radius=sigma*sqrt(-2*log(max(1e-7,1-draw/.32)));
-                float3 entry=p+radius*(t*cos(phi)+cross(ng,t)*sin(phi));
+                float aspect=1;
+                if(crossSigma!=0) {
+                    float3 du=face.u*face.uvV.y-face.v*face.uvU.y;
+                    if(dot(du,du)>1e-20) {
+                        t=normalize(du);
+                        aspect=float(crossSigma)/float(sigmaUm==0 ? 2000u : sigmaUm);
+                    }
+                }
+                float3 entry=p+radius*(t*cos(phi)+cross(ng,t)*(sin(phi)*aspect));
                 float3 q=entry-face.p;
                 float area=dot(cross(face.u,face.v),ng);
                 float u=dot(cross(q,face.v),ng), v=dot(cross(face.u,q),ng);

@@ -46,13 +46,32 @@ def check(renderer, folder, preview=None):
     response = [a[:, 35:38].mean() for a in (narrow, spread, broad)]
     print("sigma 500/2000/4000 um", *response, flush=True)
     assert response[0] < response[1] < response[2]
-    for bad_sigma in ("0", "32768", "1.2"):
+    np.testing.assert_array_equal(spread, render("felt-diffusion", scene=sigma_scene("2000 2000")))
+    for bad_sigma in ("0", "32768", "1.2", "2000 0", "1 2 3", "1+2"):
         src.write_text(sigma_scene(bad_sigma).format(style="felt-walk"))
         bad = subprocess.run([renderer, src, out, "1", "42", "2"], capture_output=True, text=True)
         assert bad.returncode and "cloth-sigma-um" in bad.stderr
     # A shared edge coincides with the blocker. Local facets cannot carry
     # lighting across this boundary, even with within-face diffusion.
     split = SCENE.replace("quad sheet -.1 -.1 0 .2 0 0 0 .2 0", "obj sheet split.obj")
+    # Rotate the UV chart but leave the blocker and the triangle positions fixed.
+    axis_rows = []
+    def oriented(rotate, widths):
+        mesh = ["v -.1 -.1 0", "v .1 -.1 0", "v .1 .1 0", "v -.1 .1 0"]
+        for u,v in ((0,0),(1,0),(1,1),(0,1)):
+            if rotate:
+                u,v = v,1-u
+            mesh.append(f"vt {u} {v}")
+        mesh.extend(["f 1/1 2/2 3/3", "f 1/1 3/3 4/4"])
+        (folder/"split.obj").write_text("\n".join(mesh)+"\n")
+        out_image = render("felt-walk", scene=split+f"cloth-sigma-um sheet {widths}\n")
+        axis_rows.append(out_image)
+        return out_image[:, 35:38].mean()
+    oriented_means = [oriented(turn, widths) for turn in (False, True)
+                      for widths in ("4000 500", "500 4000")]
+    print("oriented 4/.5 and .5/4, then rotated", *oriented_means, flush=True)
+    a,b,c,d = oriented_means
+    assert min(a,d) > 5*max(b,c) and abs(a/d-1) < .15
     (folder/"split.obj").write_text("""v 0 -.1 0
 v 0 .1 0
 v -.1 0 0
@@ -200,6 +219,12 @@ f 6/2 5/1 4/4
         for i, row in enumerate(rows):
             rgb[18*i:18*i+16] = np.rint(255*np.sqrt(np.clip(row/.35, 0, 1)))
         Image.fromarray(rgb).resize((640, 10*len(rgb)), Image.Resampling.NEAREST).save(preview)
+        # Magnify the shadow side at fixed exposure to compare the four orientations.
+        shadow = np.zeros((70, 32, 3), dtype=np.uint8)
+        for i, row in enumerate(axis_rows):
+            shadow[18*i:18*i+16] = np.rint(255*np.sqrt(np.clip(row[:,32:]/.05, 0, 1)))
+        target = preview.with_name(preview.stem+"-axes.png")
+        Image.fromarray(shadow).resize((384, 840), Image.Resampling.NEAREST).save(target)
 
     coat = SCENE.replace("sheet fabric", "sheet varnish")
     pine = render("pine-coat", scene=coat)

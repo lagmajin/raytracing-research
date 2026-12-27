@@ -1106,6 +1106,9 @@ int main(int argc,char** argv) {
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
             for(int k=0;k<2;k++) { g.uvScale[k]=float(m.uvScale[k]); g.uvOffset[k]=float(m.uvOffset[k]); }
             g.spectralColumn=m.spectralColumn;
+            // Fabric uses only the low GGX reduction bit, never a photometry offset.
+            if(m.finish==Finish::Fabric && m.clothCrossSigmaUm!=m.clothSigmaUm)
+                g.reduced|=uint32_t(m.clothCrossSigmaUm)<<16;
             // Finish (8 bits), walk budget (9), sigma in micrometres (15).
             // Zero fields preserve the legacy 48 crossings and 2 mm spread.
             g.pad[0]=uint32_t(m.finish);

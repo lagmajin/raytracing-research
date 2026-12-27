@@ -1147,3 +1147,40 @@ previous default exactly. One run each, no timing inference.
 
 Differences include sampling noise and postprocessing. No new Mitsuba
 or Vulkan comparison. No updated Issue proposals at experiment start.
+
+### UV-oriented in-plane diffusion
+
+After surface-detail, use `cloth-sigma-um sheet 4000 500` for a 4 mm
+standard deviation along texture U and 0.5 mm perpendicular to it on
+the geometric surface. Supply one width or two equal widths to keep
+the original isotropic sampling, including the old random directions.
+The anisotropic draw scales the two components of the same Gaussian
+sample, with no new random numbers or intersection calls in the sampler.
+The subsequent path may change. DXR stores the optional second width
+in the high bits of the fabric GGX flag word and masks it before shading.
+Auto crossing budgets and cached limits use the larger sigma. These
+are artist parameters. A sheared chart uses an orthogonal second axis,
+not the raw V derivative. Orient once on the exit face and unfold through
+hinges as before. This assumes locally continuous yarn orientation.
+Degenerate UVs retain the existing isotropic local shading fallback.
+
+test_felt.py, 64×16, seed 42, 512 spp, depth 2. Keep the two triangles
+and blocker fixed, rotate UVs only. Mean linear RGB on the shadow side
+at columns [35,38). --preview probe.png also writes probe-axes.png,
+showing the following four rows at identical exposure.
+
+| UV turn | U / perpendicular mm | CPU | DXR |
+|---|---|---:|---:|
+|0°|4 / 0.5|0.029199|0.029800|
+|0°|0.5 / 4|0.000877|0.000790|
+|90°|4 / 0.5|0.000884|0.000932|
+|90°|0.5 / 4|0.028867|0.029377|
+
+Bedroom DXR RTX 4070 Ti Release, 1920×1080, 384 spp, seed 42, same auto
+settings as above. --cloth-sigma-um 4000 --cloth-cross-sigma-um 500
+versus 2000/2000 gave linear RGB RMSE 0.008970 and 8-bit final RGB MAE
+0.0901 (peak 8). Swapping the widths gave 0.008953 and 0.0908 (peak 9).
+All three selected 48 edges and reused cached limits. The equal-width
+PFM and PNG matched the previous default byte for byte. Differences
+include noise. No speed claim, measured anisotropic fit, new Mitsuba or
+Vulkan comparison. No updated Issue proposal at experiment start.
