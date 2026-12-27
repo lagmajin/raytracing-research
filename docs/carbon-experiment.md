@@ -32,6 +32,8 @@ Observed output was `PPP`: the valid byte sum passed, while a zero byte and a mi
 
 This establishes numerical agreement for these two small inputs, not a mixed C++/Carbon call path. The Carbon prototype computes the per-cell mass while building the CDF but does not export a mass buffer. The production header remains unchanged; only its C++ test gained these analytic CDF assertions.
 
+The C++-caller gate was also checked with a minimal `extern "C" fn Add(...)` Carbon declaration. The nightly rejected it with `unrecognized declaration introducer`. This only rules out that direct export spelling in this build; it does not negate the working Carbon-to-C++ import path. No supported C++ call path from the renderer has been established.
+
 ## Small compile-time comparison
 
 For a limited compiler-startup comparison, the equivalent fixed four-byte validation loop in `sample_budget_validation_core.carbon` and `sample_budget_validation_core.cpp` was compiled five times each in alternating order. Both commands ran through the same bundled Carbon toolchain on WSL, wrote objects under `/mnt/c` (the Windows workspace filesystem), and measured wall time around each compiler process with Python `perf_counter`:
