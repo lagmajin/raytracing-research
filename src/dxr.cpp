@@ -965,20 +965,22 @@ int main(int argc,char** argv) {
         const auto& med=scene.medium;
         ComPtr<ID3D12Resource> gridBuf;
         if(med.enabled || !grid.empty() || flat || autoGrid || viewGrid) {
-            if((int(flat)+int(autoGrid)+int(viewGrid)>1) || !med.enabled || grid.empty() || med.extinction()<=0 || clustered || raygen ||
+            if((int(flat)+int(autoGrid)+int(viewGrid)>1) || !med.enabled || (grid.empty() && (flat || autoGrid || viewGrid)) || med.extinction()<=0 || clustered || raygen ||
                !sequence.empty() || rr || bound || roulette || budget || eager)
-                throw std::runtime_error("Grid needs medium, positive extinction and inline default transport");
+                throw std::runtime_error("Volume needs positive extinction and inline default transport; grid options require --density-grid");
             auto& rho=scene.medium.density;
-            rho.resize(33*33*33);
-            std::ifstream file(grid,std::ios::binary);
-            if(!file.read(reinterpret_cast<char*>(rho.data()),rho.size()*sizeof(float)) || file.peek()!=EOF)
-                throw std::runtime_error("expected 33^3 float32 density nodes");
-            scene.medium.buildGrid(!flat,autoGrid);
-            if(viewGrid) viewEmpty=chooseGridForView(scene);
-            flat=med.occupied[0].empty();
+            if(!grid.empty()) {
+                rho.resize(33*33*33);
+                std::ifstream file(grid,std::ios::binary);
+                if(!file.read(reinterpret_cast<char*>(rho.data()),rho.size()*sizeof(float)) || file.peek()!=EOF)
+                    throw std::runtime_error("expected 33^3 float32 density nodes");
+                scene.medium.buildGrid(!flat,autoGrid);
+                if(viewGrid) viewEmpty=chooseGridForView(scene);
+                flat=med.occupied[0].empty();
+            }
             std::vector<float> values={float(med.lo.x),float(med.lo.y),float(med.lo.z),
                 float(med.hi.x),float(med.hi.y),float(med.hi.z),float(med.extinction()),
-                float(med.scattering/med.extinction()),float(med.g),flat?0.f:1.f};
+                float(med.scattering/med.extinction()),float(med.g),grid.empty() ? -1.f : (flat?0.f:1.f)};
             values.insert(values.end(),rho.begin(),rho.end());
             for(const auto& level:med.occupied) values.insert(values.end(),level.begin(),level.end());
             gridBuf=d.buffer(values.size()*sizeof(float),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
@@ -2481,7 +2483,7 @@ int main(int argc,char** argv) {
              <<", \"span\": "<<span<<", \"ggx_fits\": ["<<fits.str()<<"]"<<", \"sorted\": "<<(morton?"true":"false")
              <<", \"morton_ms\": "<<sortingMs
              <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<med.emptyBricks
-             <<", \"grid\": "<<(med.enabled?"true":"false")<<", \"grid_skip\": "<<(med.enabled && !flat?"true":"false")
+             <<", \"grid\": "<<(!grid.empty()?"true":"false")<<", \"homogeneous_medium\": "<<(med.enabled && grid.empty()?"true":"false")<<", \"grid_skip\": "<<(!grid.empty() && !flat?"true":"false")
              <<", \"ptlas\": "<<(ptlas?"true":"false")<<", \"sphere_dx\": "<<shift
              <<", \"instances\": "<<instances.size()<<", \"changed\": "<<changes.size()
              <<", \"spread\": "<<(spread?"true":"false")<<", \"partitions_touched\": "<<partitionsTouched

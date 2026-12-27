@@ -164,8 +164,9 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "59877b3581a84198149149a23adeeea961972958",
+      "commit": "280ed2a5854806411b8525cada0752623fa34401",
       "topics": [
+        "renderer/bitterli135.md",
         "experiments/combustion/134-tea-variance/note.md",
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",

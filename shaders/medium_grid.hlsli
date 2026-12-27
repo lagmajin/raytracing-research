@@ -1,4 +1,4 @@
-// Header: box min, box max, extinction, albedo, HG g, hierarchy flag.
+// Header: box min, box max, extinction, albedo, HG g, mode (-1 homogeneous, 0 flat, 1 hierarchical).
 // Followed by 33^3 density nodes and six occupancy levels (x fastest).
 StructuredBuffer<float> volume : register(t5);
 float gridSample(float3 local, uint base) {
@@ -27,6 +27,11 @@ float walkGrid(float3 o,float3 d,float limit,float target,out float collision) {
         }
     }
     if(t>=endT) return 0;
+    // The homogeneous buffer ends at the header. No density lookup or DDA.
+    if(volume[9]<0) {
+        if(target<endT-t) collision=t+target;
+        return min(target,endT-t);
+    }
     float3 scale=32/(hi-lo), origin=(o-lo)*scale, velocity=d*scale;
     float3 inv=1/velocity;
     float total=0;
@@ -107,5 +112,25 @@ float3 volumeDirect(float3 p,float3 d,inout uint rng,inout uint4 counts) {
     ++counts.x;
     if(intersect(p,wi,1e-6,dist-2e-5,true).found) return 0;
     float phase=hg(dot(d,wi));
-    return emitterRadiance(q,-wi)*(phase*powerWeight(pdf,phase)/pdf)*attenuation(p,wi,dist-2e-5);
+    return emitterRadiance(q,-wi)*(phase*powerWeight(pdf,phase)/pdf)*attenuation(p,wi,dist);
+}
+
+// Visibility uses the displaced ray. Recover the physical distance only if
+// the original ray reaches the same finite face (never extend across edges).
+float absorptionSegment(float3 o,float3 d,float3 vertex,Hit h,float limit) {
+    if(!h.found) return attenuation(vertex,d,limit);
+    if(h.quadIndex!=0xffffffffu) {
+        Quad q=quads[h.quadIndex];
+        float3 n=cross(q.u,q.v);
+        float denom=dot(n,d), area2=dot(n,n);
+        if(denom!=0 && area2>0) {
+            float t=dot(n,q.p-vertex)/denom;
+            float3 r=vertex+t*d-q.p;
+            float a=dot(cross(r,q.v),n)/area2;
+            float b=dot(cross(q.u,r),n)/area2;
+            if(t>1e-6 && a>=0 && b>=0 && a<=1 && b<=1 && (!triangleEmitter(q) || a+b<=1))
+                return attenuation(vertex,d,t);
+        }
+    }
+    return attenuation(o,d,limit);
 }

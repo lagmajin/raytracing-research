@@ -606,19 +606,24 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
 #ifdef RT_VOLUME
         float limit=h.found ? h.t : 1e30, collision;
-        float target=-log(max(1-random(rng),2.98023224e-8))/volume[6];
-        walkGrid(o,d,limit,target,collision);
-        if(collision<limit) {
-            if(depth==dimensions.w || volume[7]==0) break;
-            float3 pointInFog=o+d*collision;
-            beta*=volume[7];
-            result+=beta*volumeDirect(pointInFog,d,rng,counts);
-            float3 scattered=scatterHG(d,rng);
-            previous=pointInFog;
-            previousPdf=hg(dot(d,scattered));
-            delta=false;
-            o=pointInFog; d=scattered; ++counts.w;
-            continue;
+        if(volume[7]==0) {
+            beta*=absorptionSegment(o,d,depth==1 ? o : previous,h,limit);
+            if(!any(beta>0)) break;
+        } else {
+            float target=-log(max(1-random(rng),2.98023224e-8))/volume[6];
+            walkGrid(o,d,limit,target,collision);
+            if(collision<limit) {
+                if(depth==dimensions.w) break;
+                float3 pointInFog=o+d*collision;
+                beta*=volume[7];
+                result+=beta*volumeDirect(pointInFog,d,rng,counts);
+                float3 scattered=scatterHG(d,rng);
+                previous=pointInFog;
+                previousPdf=hg(dot(d,scattered));
+                delta=false;
+                o=pointInFog; d=scattered; ++counts.w;
+                continue;
+            }
         }
 #endif
         if(!h.found) {
@@ -634,6 +639,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             break;
         }
         float3 p=o+d*h.t;
+#ifdef RT_VOLUME
+        // A rounded hit just inside a boundary would attenuate even reflected rays.
+        if(h.quadIndex!=0xffffffffu) {
+            Quad face=quads[h.quadIndex];
+            float3 plane=normalize(cross(face.u,face.v));
+            p+=plane*dot(face.p-p,plane);
+        }
+#endif
 #if RT_PROBE == 7
         if(depth==1) {
             Material primary=materials[h.material];
@@ -1042,7 +1055,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                 } else {
                                     float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
 #ifdef RT_VOLUME
-                                    c*=attenuation(so,sd/dist,dist-2e-5);
+                                    c*=attenuation(p,wi,sqrt(d2));
 #endif
                                     #ifdef RT_RIS
                                     result+=c*risScale;

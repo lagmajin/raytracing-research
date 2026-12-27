@@ -1,5 +1,7 @@
 # Raytracing Research
 
+[Bitterli Bedroom 室内ベンチマーク](docs/bitterli-bedroom.md)
+
 [Vulkan の面光源・材質・画質設定と実測](docs/vulkan-preview-quality.md)
 
 Mitsuba 3 を参照に、光輸送の計算を省く条件と誤差を調べる研究用リポジトリ。
