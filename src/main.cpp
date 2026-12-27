@@ -70,7 +70,7 @@ int main(int argc,char** argv) {
         int sphereMode=0,minLanes=2,rounds=0,repeats=0,tileRounds=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false,cacheCameraFrame=false;
         bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false,tileBvh=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
-        bool centerCamera=false,centerRaster=false;
+        bool centerCamera=false,centerRaster=false,centerRasterRoi=false;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
         bool robust=false,sphereBvh=false;
@@ -108,7 +108,8 @@ int main(int argc,char** argv) {
             else if(a=="--antithetic-camera") paired=true;
             else if(a=="--camera-center" || a=="--camera-center-raster") {
                 if(centerCamera || camera!=0) throw std::runtime_error("choose one camera sampler");
-                centerCamera=true; centerRaster=a=="--camera-center-raster"; camera=7;
+                centerCamera=true; centerRaster=a!="--camera-center";
+                camera=7;
             }
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
@@ -568,6 +569,7 @@ int main(int argc,char** argv) {
         if(centerCamera && (spp!=1 || scene.aperture!=0 || !budget.empty() || edgePilot || paired ||
                             opt.digitShift || (camera!=7)))
             throw std::runtime_error("camera-center modes require 1 spp, a pinhole camera, and no other camera sampler");
+        centerRasterRoi=centerRaster && regionEnabled;
 #ifdef RT_WITH_EMBREE
         if(centerRaster && primaryPacket)
             throw std::runtime_error("camera-center-raster cannot use Embree primary packets");
@@ -790,7 +792,9 @@ int main(int argc,char** argv) {
                     Hit rasterHit;
                     bool useRasterHit=false;
                     if(useCpuPrimaryRaster) {
-                        const CpuPrimaryPixel& candidate=cpuPrimaryBuffer.pixels[index];
+                        const size_t candidateIndex=size_t(y-cpuPrimaryBuffer.y0)*cpuPrimaryBuffer.width+
+                                                    size_t(x-cpuPrimaryBuffer.x0);
+                        const CpuPrimaryPixel& candidate=cpuPrimaryBuffer.pixels[candidateIndex];
                         bool fallback=candidate.ambiguous;
                         if(!fallback && candidate.primitive>=0) {
                             ++primaryRasterTests;
@@ -887,11 +891,13 @@ int main(int argc,char** argv) {
         double workerSetup=ms(poolStart,clock::now());
         if(centerRaster) {
             auto preparationStart=clock::now();
-            useCpuPrimaryRaster=buildCpuPrimaryBuffer(scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason);
+            const CpuPrimaryRegion region{regionX,regionY,regionWidth,regionHeight};
+            useCpuPrimaryRaster=buildCpuPrimaryBuffer(scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason,
+                                                       centerRasterRoi?&region:nullptr,!centerRasterRoi);
             cpuPrimarySetupMs=ms(preparationStart,clock::now());
             renderStart=preparationStart;
             if(!useCpuPrimaryRaster)
-                std::cerr<<"camera-center-raster fell back to BVH: "<<cpuPrimaryFallbackReason<<"\n";
+                std::cerr<<"camera-center raster fell back to BVH: "<<cpuPrimaryFallbackReason<<"\n";
         }
         auto runPass=[&]() {
             nextTask.store(0,std::memory_order_relaxed);
@@ -1056,14 +1062,17 @@ int main(int argc,char** argv) {
             <<", \"camera_center\": "<<(centerCamera?"true":"false")
             <<", \"cpu_primary_raster_requested\": "<<(centerRaster?"true":"false")
             <<", \"cpu_primary_raster_used\": "<<(useCpuPrimaryRaster?"true":"false")
+            <<", \"cpu_primary_roi_limited\": "<<(centerRasterRoi?"true":"false")
             <<", \"cpu_primary_raster_setup_ms\": "<<cpuPrimarySetupMs
             <<", \"cpu_primary_buffer_bytes\": "<<cpuPrimaryBuffer.candidateBytes
             <<", \"cpu_primary_peak_scratch_bytes\": "<<cpuPrimaryBuffer.peakScratchBytes
+            <<", \"cpu_primary_bvh_nodes_visited\": "<<cpuPrimaryBuffer.bvhNodesVisited
+            <<", \"cpu_primary_primitives_scanned\": "<<cpuPrimaryBuffer.geometryPrimitivesScanned
             <<", \"cpu_primary_primitive_tests\": "<<primaryRasterTests
             <<", \"cpu_primary_bvh_fallbacks\": "<<primaryRasterFallbacks
             <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
-             <<", \"camera_sampler\": \"" <<cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
-                          camera==3 || paired?512:camera?128:0,spp)<<"\""
+             <<", \"camera_sampler\": \"" <<(camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
+                          camera==3 || paired?512:camera?128:0,spp))<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"rr_antithetic\": "<<(opt.rrAntithetic?"true":"false")

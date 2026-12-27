@@ -134,8 +134,29 @@ Candidate preparation is included in `render_ms`; it builds a full-frame buffer 
 | --- | ---: | ---: | ---: | ---: |
 | 64×64 full frame | about 145 ms | 0.25 MiB + 13.8 MiB | 10.24 (raster slower in 5/5 pairs) | 1.063 (raster slower in 5/5 pairs) |
 | 256×256 full frame | about 150 ms | 4 MiB + 13.8 MiB | 0.895 (raster faster in 5/5 pairs) | 0.987 (raster faster in 4/5 pairs) |
-| 256×256 canvas, 16×16 region | 143–185 ms | 4 MiB + 13.8 MiB | 143–186 ms raster versus 0.59–0.79 ms reference | raster slower in 3/3 pairs |
+| 256×256 canvas, 16×16 region, full-frame preparation before ROI pruning | 143–185 ms | 4 MiB + 13.8 MiB | 143–186 ms raster versus 0.59–0.79 ms reference | raster slower in 3/3 pairs |
 
-The full-frame 64×64 run saves primary traversal but spends far more on building the candidate buffer than the reference spends rendering. At 256×256 the BVH primary workload is large enough to nearly amortize preparation in render time, while whole-process time is near parity because scene loading and BVH construction dominate both runs. A narrow region does not shrink the current G-buffer preparation and is a clear loss case. Scene size or candidate-test reductions alone do not justify enabling the mode.
+The full-frame 64×64 run saves primary traversal but spends far more on building the candidate buffer than the reference spends rendering. At 256×256 the BVH primary workload is large enough to nearly amortize preparation in render time, while whole-process time is near parity because scene loading and BVH construction dominate both runs. A narrow region does not shrink the full-frame raster option's G-buffer preparation and is a clear loss case. Scene size or candidate-test reductions alone do not justify enabling the mode.
+
+When `--camera-center-raster` is combined with the existing `--region`, it traverses the CPU BVH with conservative projected node bounds to find leaves that can touch that region. It then allocates only a region-sized candidate buffer and rasterizes only projected bounds overlapping the ROI. Near-plane-crossing node bounds stay candidates; projected edges still fall back to BVH. Shared-edge counting is skipped in this path because every projected edge pixel already falls back. `--camera-center-raster` without a region keeps the full-frame candidate build, and the default renderer behavior is unchanged.
+
+```powershell
+python -c "import sys,tempfile;from pathlib import Path;sys.path.insert(0,'tools');from core_scenes import geometry;p=Path(tempfile.gettempdir())/'cpu-primary-large'/'large-256.rt';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(geometry('large',256),encoding='utf-8')"
+$scene = Join-Path $env:TEMP 'cpu-primary-large\large-256.rt'
+rt_render.exe $scene roi-reference.pfm 1 41 1 --camera-center --region 120 120 16 16
+rt_render.exe $scene roi-raster.pfm 1 41 1 --camera-center-raster --region 120 120 16 16
+```
+
+On the generated 100,352-triangle 256×256 terrain (`depth=1`, seed 41), BVH traversal visited 61 nodes and selected 8 scene primitives for the 16×16 ROI. The raster path used 16,384 bytes for the candidate pixels and 112 bytes for traversal/selection scratch; the full-frame option used 4,194,304 bytes plus 14,452,416 bytes for its edge list. Five order-swapped process pairs had median ROI-raster/reference `render_ms` ratio `0.415` (5/5 faster) and median whole-process ratio `0.975` (4/5 faster). The whole-process timer includes process startup, scene loading/build, candidate setup, render, and file output; the render timer includes candidate setup and final draw. Both PFM comparisons were exact.
+
+The research tool also verifies candidate IDs against fresh all-BVH center-ray hits:
+
+```powershell
+rt_hybrid_primary.exe $scene --verify-cpu-region 120 120 16 16
+```
+
+For the large terrain, nine center, adjacent, and corner regions were checked from both the authored front view and an oblique camera. Every ROI had 256 reference hits, 0 coverage or primitive-ID mismatches, and 0 hit-distance error. The center ROI used 8 primitive candidates; the lower-right corner used 76. A separate shared-diagonal test included clear misses (12/16 pixels in the top-left 4×4 ROI) and also had 0 coverage/ID mismatches. A camera-inside-sphere case and a near-plane-crossing polygon each rejected rasterization and used all-BVH fallback.
+
+The ROI optimization is still explicit: it pays a projected BVH node scan once per render and keeps a center-sample contract. It has not been generalized into a threshold-based automatic choice.
 
 Additional exact-output checks used an 8×8 shared diagonal (12 candidate intersections, 4 BVH fallbacks), a 64×64 rear/nearer-foreground quad pair with different IDs (1406 candidate intersections, 38 fallbacks), 32 coplanar overlapping triangles, two nearly coincident quads separated by `1e-10`, a polygon crossing the camera near plane, and a polygon wholly behind the camera. Every center-reference/raster PFM pair had zero absolute difference. Coplanar/near-depth ambiguity was routed through BVH; near-plane scenes rejected rasterization completely. The different-ID scene verifies that the front primitive wins at overlapping pixels.

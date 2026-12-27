@@ -358,6 +358,44 @@ void dumpPrimaryReference(const std::string& scenePath,const std::string& output
     if(!out) throw std::runtime_error("failed writing primary reference output");
 }
 
+void verifyCpuPrimaryRegion(const std::string& scenePath,int x0,int y0,int width,int height) {
+    Scene s; s.load(scenePath); s.build();
+    const CpuPrimaryRegion region{x0,y0,width,height};
+    CpuPrimaryBuffer buffer; std::string reason;
+    const bool built=buildCpuPrimaryBuffer(s,buffer,true,&reason,&region,false);
+    uint64_t refHits=0,candidateHits=0,clearMisses=0,fallbackPixels=0;
+    uint64_t coverageMismatches=0,idMismatches=0;
+    double maxDistanceError=0;
+    for(int y=y0;y<y0+height;y++) for(int x=x0;x<x0+width;x++) {
+        const Ray ray=cameraRay(s,x+.5,y+.5);
+        Hit reference; Stats stats;
+        const bool referenceHit=s.intersect(ray,reference,stats,false,false,HitAttributes::Full);
+        refHits+=referenceHit;
+        if(!built) { ++fallbackPixels; continue; }
+        const CpuPrimaryPixel& pixel=buffer.pixels[size_t(y-buffer.y0)*buffer.width+size_t(x-buffer.x0)];
+        if(pixel.ambiguous) { ++fallbackPixels; continue; }
+        Hit candidate;
+        const bool candidateHit=pixel.primitive>=0 &&
+                                intersectCpuPrimaryCandidate(s,ray,pixel.primitive,candidate);
+        if(pixel.primitive<0) ++clearMisses;
+        if(candidateHit) ++candidateHits;
+        if(candidateHit!=referenceHit) ++coverageMismatches;
+        else if(candidateHit) {
+            if(candidate.primitive!=reference.primitive) ++idMismatches;
+            maxDistanceError=std::max(maxDistanceError,std::abs(candidate.t-reference.t));
+        }
+    }
+    std::cout<<"roi="<<x0<<","<<y0<<","<<width<<","<<height
+             <<" supported="<<built<<(built?"":" reason=\""+reason+"\"")
+             <<" bvh_nodes_visited="<<buffer.bvhNodesVisited
+             <<" primitives_scanned="<<buffer.geometryPrimitivesScanned
+             <<" buffer_bytes="<<buffer.candidateBytes<<" scratch_bytes="<<buffer.peakScratchBytes
+             <<" reference_hits="<<refHits<<" candidate_hits="<<candidateHits
+             <<" clear_misses="<<clearMisses<<" fallback_pixels="<<fallbackPixels
+             <<" coverage_mismatches="<<coverageMismatches<<" id_mismatches="<<idMismatches
+             <<" max_hit_distance_error="<<maxDistanceError<<"\n";
+}
+
 void run(const std::string& path) {
     Scene s; s.load(path); s.build();
     uint64_t sphereFallbackPixels=0;
@@ -437,12 +475,14 @@ int main(int argc,char** argv) {
             dumpPrimaryReference(argv[1],argv[3]);
         else if(argc==4 && std::string(argv[2])=="--verify-gpu")
             verifyGpuCandidates(argv[1],argv[3]);
+        else if(argc==7 && std::string(argv[2])=="--verify-cpu-region")
+            verifyCpuPrimaryRegion(argv[1],std::stoi(argv[3]),std::stoi(argv[4]),std::stoi(argv[5]),std::stoi(argv[6]));
         else if(argc==5 && std::string(argv[2])=="--dump-direct") {
             Scene s; s.load(argv[1]); s.build();
             dumpDirect(s,argv[3],argv[4]);
         }
         else if(argc==2) run(argv[1]);
-        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv | --verify-gpu gpu.tsv | --dump-direct linear.pfm visibility.tsv]");
+        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv | --verify-gpu gpu.tsv | --verify-cpu-region x y width height | --dump-direct linear.pfm visibility.tsv]");
     } catch(const std::exception& e) {
         std::cerr<<"rt_hybrid_primary: "<<e.what()<<"\n";
         return 1;

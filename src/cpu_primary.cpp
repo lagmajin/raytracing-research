@@ -25,7 +25,7 @@ EdgeKey edgeKey(Vec a,Vec b) {
     return {x[0],x[1],x[2],y[0],y[1],y[2]};
 }
 
-bool supported(const Scene& s,std::string* reason) {
+bool supported(const Scene& s,std::string* reason,const std::vector<int>* selected) {
     auto reject=[&](const char* why) { if(reason) *reason=why; return false; };
     if(s.aperture!=0) return reject("depth of field is unsupported");
     if(s.medium.enabled) return reject("participating media are unsupported");
@@ -34,7 +34,7 @@ bool supported(const Scene& s,std::string* reason) {
     if(!s.normalPixels.empty()) return reject("normal textures are unsupported");
     if(!s.materialAlbedoMaps.empty() || !s.albedoPixels.empty())
         return reject("albedo textures are unsupported");
-    for(const Primitive& p:s.primitives) {
+    auto check=[&](const Primitive& p) {
         if(p.shape!=Shape::Triangle && p.shape!=Shape::Quad && p.shape!=Shape::Sphere)
             return reject("scene contains unsupported primitive geometry");
         if(p.hasNormals) return reject("smooth vertex normals are unsupported");
@@ -43,20 +43,27 @@ bool supported(const Scene& s,std::string* reason) {
         const Kind kind=s.materials[p.material].kind;
         if(kind!=Kind::Diffuse && kind!=Kind::Light && kind!=Kind::Unlit)
             return reject("scene contains unsupported material");
+        return true;
+    };
+    if(selected) {
+        for(int i:*selected) if(!check(s.primitives[size_t(i)])) return false;
+    } else {
+        for(const Primitive& p:s.primitives) if(!check(p)) return false;
     }
     return true;
 }
 
-bool preflightProjection(const Scene& s,const CameraFrame& frame,std::string* reason) {
-    for(const Primitive& p:s.primitives) {
+bool preflightProjection(const Scene& s,const CameraFrame& frame,std::string* reason,
+                         const std::vector<int>* selected) {
+    auto check=[&](const Primitive& p) {
         if(p.shape==Shape::Sphere) {
             const double cz=dot(p.p-frame.eye,frame.forward);
-            if(cz+p.radius<=1e-7) continue;
+            if(cz+p.radius<=1e-7) return true;
             if(cz-p.radius<=1e-7) {
                 if(reason) *reason="sphere crosses camera near plane";
                 return false;
             }
-            continue;
+            return true;
         }
         const Vec v[4]={p.p,p.p+p.u,p.p+p.v,p.p+p.u+p.v};
         const int count=p.shape==Shape::Quad?4:3;
@@ -64,28 +71,88 @@ bool preflightProjection(const Scene& s,const CameraFrame& frame,std::string* re
             if(reason) *reason="polygon crosses camera near plane";
             return false;
         }
+        return true;
+    };
+    if(selected) {
+        for(int i:*selected) if(!check(s.primitives[size_t(i)])) return false;
+    } else {
+        for(const Primitive& p:s.primitives) if(!check(p)) return false;
     }
     return true;
 }
+
+bool projectedBoundsOverlap(const Box& box,const CameraFrame& frame,const CpuPrimaryRegion& region) {
+    double minX=std::numeric_limits<double>::infinity(),maxX=-minX;
+    double minY=std::numeric_limits<double>::infinity(),maxY=-minY;
+    for(int ix=0;ix<2;ix++) for(int iy=0;iy<2;iy++) for(int iz=0;iz<2;iz++) {
+        const Vec p{ix?box.hi.x:box.lo.x,iy?box.hi.y:box.lo.y,iz?box.hi.z:box.lo.z};
+        const Vec d=p-frame.eye;
+        const double z=dot(d,frame.forward);
+        // A box meeting the eye/near plane may project across the whole image.
+        if(!(z>1e-7)) return true;
+        const double x=(dot(d,frame.right)/(z*frame.scale)+1)*.5*frame.width;
+        const double y=(1-dot(d,frame.up)/(z*frame.scale*frame.height/frame.width))*.5*frame.height;
+        minX=std::min(minX,x); maxX=std::max(maxX,x);
+        minY=std::min(minY,y); maxY=std::max(maxY,y);
+    }
+    constexpr double eps=1e-9;
+    return maxX+eps>=region.x && minX-eps<=region.x+region.width &&
+           maxY+eps>=region.y && minY-eps<=region.y+region.height;
+}
+
+std::vector<int> primitivesForRegion(const Scene& s,const CameraFrame& frame,const CpuPrimaryRegion& region,
+                                     size_t& stackBytes,uint64_t& nodesVisited) {
+    std::vector<int> selected;
+    if(s.nodes.empty() || s.order.empty()) {
+        selected.resize(s.primitives.size());
+        for(size_t i=0;i<selected.size();i++) selected[i]=int(i);
+        return selected;
+    }
+    std::vector<int> stack{0};
+    while(!stack.empty()) {
+        const int id=stack.back(); stack.pop_back();
+        if(id<0 || size_t(id)>=s.nodes.size()) continue;
+        ++nodesVisited;
+        const Node& node=s.nodes[size_t(id)];
+        if(!projectedBoundsOverlap(node.box,frame,region)) continue;
+        if(node.left<0) {
+            for(int i=node.begin;i<node.end;i++) selected.push_back(s.order[size_t(i)]);
+        } else { stack.push_back(node.left); stack.push_back(node.right); }
+    }
+    stackBytes=stack.capacity()*sizeof(int);
+    return selected;
+}
 } // namespace
 
-bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,std::string* reason) {
+bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,std::string* reason,
+                           const CpuPrimaryRegion* requestedRegion,bool identifySharedEdges) {
     out={};
     if(reason) reason->clear();
-    if(!supported(s,reason)) return false;
+    const CpuPrimaryRegion region=requestedRegion?*requestedRegion:CpuPrimaryRegion{0,0,s.width,s.height};
+    if(region.x<0 || region.y<0 || region.width<=0 || region.height<=0 ||
+       region.x+region.width>s.width || region.y+region.height>s.height) {
+        if(reason) *reason="candidate region is outside the image";
+        return false;
+    }
     const CameraFrame frame=makeCameraFrame(s);
-    if(preflight && !preflightProjection(s,frame,reason)) return false;
-    out.width=s.width; out.height=s.height;
-    out.pixels.assign(size_t(s.width)*size_t(s.height),{});
+    std::vector<int> selected;
+    size_t stackBytes=0;
+    if(requestedRegion) selected=primitivesForRegion(s,frame,region,stackBytes,out.bvhNodesVisited);
+    const std::vector<int>* selectedPtr=requestedRegion?&selected:nullptr;
+    if(!supported(s,reason,selectedPtr)) return false;
+    if(preflight && !preflightProjection(s,frame,reason,selectedPtr)) return false;
+    out.x0=region.x; out.y0=region.y; out.width=region.width; out.height=region.height;
+    out.pixels.assign(size_t(region.width)*size_t(region.height),{});
     out.candidateBytes=out.pixels.capacity()*sizeof(CpuPrimaryPixel);
+    out.peakScratchBytes=selected.capacity()*sizeof(int)+stackBytes;
 
     size_t edgeCount=0;
-    for(const Primitive& p:s.primitives)
+    if(identifySharedEdges) for(const Primitive& p:s.primitives)
         if(p.shape==Shape::Triangle) edgeCount+=3;
         else if(p.shape==Shape::Quad) edgeCount+=6;
     std::vector<EdgeKey> edgeUse;
     edgeUse.reserve(edgeCount);
-    for(const Primitive& p:s.primitives) {
+    if(identifySharedEdges) for(const Primitive& p:s.primitives) {
         if(p.shape==Shape::Sphere) continue;
         const int triangles=p.shape==Shape::Quad?2:1;
         for(int tri=0;tri<triangles;tri++) {
@@ -97,13 +164,18 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
         }
     }
     std::sort(edgeUse.begin(),edgeUse.end());
-    out.peakScratchBytes=edgeUse.capacity()*sizeof(EdgeKey);
+    out.peakScratchBytes=std::max(out.peakScratchBytes,
+                                  selected.capacity()*sizeof(int)+edgeUse.capacity()*sizeof(EdgeKey));
     auto isSharedEdge=[&](const EdgeKey& key) {
+        if(!identifySharedEdges) return false;
         const auto range=std::equal_range(edgeUse.begin(),edgeUse.end(),key);
         return range.second-range.first>1;
     };
 
-    for(size_t primitiveIndex=0;primitiveIndex<s.primitives.size();primitiveIndex++) {
+    const size_t primitiveCount=selectedPtr?selectedPtr->size():s.primitives.size();
+    out.geometryPrimitivesScanned=primitiveCount;
+    for(size_t item=0;item<primitiveCount;item++) {
+        const size_t primitiveIndex=selectedPtr?size_t((*selectedPtr)[item]):item;
         const Primitive& p=s.primitives[primitiveIndex];
         if(p.shape==Shape::Sphere) {
             // Project all corners of a view-space cube around the sphere. The
@@ -129,12 +201,12 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
             const double sx0=std::max(0.0,xb.first),sx1=std::min(double(s.width),xb.second);
             const double sy0=std::max(0.0,double(s.height)-yb.second);
             const double sy1=std::min(double(s.height),double(s.height)-yb.first);
-            const int x0=std::max(0,int(std::ceil(sx0-.5)));
-            const int x1=std::min(s.width-1,int(std::floor(sx1-.5)));
-            const int y0=std::max(0,int(std::ceil(sy0-.5)));
-            const int y1=std::min(s.height-1,int(std::floor(sy1-.5)));
+            const int x0=std::max(region.x,int(std::ceil(sx0-.5)));
+            const int x1=std::min(region.x+region.width-1,int(std::floor(sx1-.5)));
+            const int y0=std::max(region.y,int(std::ceil(sy0-.5)));
+            const int y1=std::min(region.y+region.height-1,int(std::floor(sy1-.5)));
             for(int y=y0;y<=y1;y++) for(int x=x0;x<=x1;x++) {
-                CpuPrimaryPixel& px=out.pixels[size_t(y)*s.width+x];
+                CpuPrimaryPixel& px=out.pixels[size_t(y-region.y)*region.width+(x-region.x)];
                 if(!px.ambiguous) ++out.sphereFallbackPixels;
                 px.ambiguous=true;
             }
@@ -160,10 +232,10 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
             }
             const double area=(sx[1]-sx[0])*(sy[2]-sy[0])-(sy[1]-sy[0])*(sx[2]-sx[0]);
             if(!std::isfinite(area) || std::abs(area)<1e-12) continue;
-            const int x0=std::max(0,int(std::ceil(std::min({sx[0],sx[1],sx[2]})-.5)));
-            const int x1=std::min(s.width-1,int(std::floor(std::max({sx[0],sx[1],sx[2]})-.5)));
-            const int y0=std::max(0,int(std::ceil(std::min({sy[0],sy[1],sy[2]})-.5)));
-            const int y1=std::min(s.height-1,int(std::floor(std::max({sy[0],sy[1],sy[2]})-.5)));
+            const int x0=std::max(region.x,int(std::ceil(std::min({sx[0],sx[1],sx[2]})-.5)));
+            const int x1=std::min(region.x+region.width-1,int(std::floor(std::max({sx[0],sx[1],sx[2]})-.5)));
+            const int y0=std::max(region.y,int(std::ceil(std::min({sy[0],sy[1],sy[2]})-.5)));
+            const int y1=std::min(region.y+region.height-1,int(std::floor(std::max({sy[0],sy[1],sy[2]})-.5)));
             for(int y=y0;y<=y1;y++) for(int x=x0;x<=x1;x++) {
                 const double px=x+.5,py=y+.5;
                 double b[3];
@@ -172,7 +244,7 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
                 b[0]=1-b[1]-b[2];
                 constexpr double edgeEps=2e-12;
                 if(b[0]<-edgeEps || b[1]<-edgeEps || b[2]<-edgeEps) continue;
-                CpuPrimaryPixel& dst=out.pixels[size_t(y)*s.width+x];
+                CpuPrimaryPixel& dst=out.pixels[size_t(y-region.y)*region.width+(x-region.x)];
                 if(std::min({b[0],b[1],b[2]})<=edgeEps) {
                     if(!dst.edgeAmbiguous) ++out.edgeAmbiguousPixels;
                     if(((b[0]<=edgeEps && sharedEdge[0]) || (b[1]<=edgeEps && sharedEdge[1]) ||
