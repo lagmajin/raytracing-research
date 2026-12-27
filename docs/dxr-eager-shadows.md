@@ -54,3 +54,9 @@ quad blacklight 0.48 1.98 -0.325 0.65 0 0 0 0 0.65
 白いarea emitterだけのCornellではPFM byte一致。resident timestampの中央値は0.113664→0.112640 ms、paired比中央値0.9921で、差は短いdispatchのばらつき範囲にある。したがって効果は黒色lightをuniformで選択する通常経路に限る。power、tree、grid、spatialのライト選択でもPFMは一致し、linked-light場面とLight Mixの出力PFMも全ファイル一致した。これらは選択・出力契約の確認であり、別方式の速度効果は測っていない。
 
 `--sequence` の temporal unit-light path も早期終了の対象外にした。この経路は直接寄与を `unitValue * intensity[lightGroup]` で集計するため、material RGB が0でもシーケンス光量からの可視性寄与が残り得る。8×8、4個の黒色 emitter、拡散受光面と遮蔽物、4 spp、depth 2、6フレームの `full` sequence では、誤った上位bit適用で影レイ 808→0、`zero_skipped` 0→808となり、6枚すべてのPFMが変わった。`!temporal` guardを加えた結果はフラグなし基準と6/6枚 byte一致し、両方で影レイ808・zero skip 0だった。これは出力契約の回帰検査であり、性能比較ではない。
+
+## 寄与しない emitter sample の proposal PDF
+
+selected emitter の receiver cosine または emitter 側投影面積が0なら、直接寄与はなく、後段で `proposalPdf` と材質 tint は使用されない。両者を `contributes` 分岐の内側へ移す候補を試した。数式上はゼロ寄与候補の評価を省くが、分岐・レジスタ配置がGPU時間に与える影響は別に測る必要がある。
+
+RTX 4070 Ti、64×64、64 spp、depth 4、uniform sampling、表向き／裏向きの白色と黒色 emitter を混在させ、5 seed・各5 resident dispatchを比較した。通常経路は 92,768 shadow rays / 92,582 zero skips、`--eager-shadows` は 185,350 / 0。旧版と候補版のPFMおよび全カウンタは各モード・全seedで一致したが、paired resident timestamp比の中央値は両モードとも候補/旧版=1.000（中央値 0.266240 ms と 0.305152 ms）。改善を示す差はなかったため、HLSL変更は採用せず元の式順に戻した。Light Mix、多数light/link、linked sequence、black-emitter temporal regressionも候補版で通過した。
