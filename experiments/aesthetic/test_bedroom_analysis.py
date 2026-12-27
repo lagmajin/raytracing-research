@@ -11,6 +11,7 @@ from benchmark_bedroom_budgets import compare
 
 
 from bedroom_emitter_sweep import variant, measure
+from indirect_tiles import allocate
 
 
 def check(folder):
@@ -27,6 +28,11 @@ def check(folder):
         raise AssertionError("missing emitter accepted")
     assert np.isclose(measure(np.ones((2, 2, 3)), (0, 0, 2, 2)), 1.)
     image = np.zeros((40, 48, 3))
+    assert np.all(allocate(image, image) == 2)
+    pilot = image.copy()
+    pilot[:16, :16] = 2
+    budget = allocate(image, pilot)
+    assert budget.shape == (3, 3) and budget.mean() == 2 and budget[0, 0] == 4
     image[:, 24:] = [1., .5, .25]
     assert edge(image[..., 0], (0, 0, 48, 40), "x")["position"] == 23.5
     assert edge(image[..., 0], (0, 0, 48, 40), "y")["position"] is None

@@ -131,7 +131,13 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         assert abs(a.mean()-tiled.mean()) < .03*a.mean()
         adaptive = render("felt-local", flags+["--albedo-budget", "--coherent-pairs"])
         assert abs(a.mean()-adaptive.mean()) < .03*a.mean()
-        for spp, invalid in (("28", ["--albedo-budget"]),
+        table = folder/"tiles.raw"
+        table.write_bytes(bytes([1, 3, 2, 2]))
+        guided = render("felt-local", flags+["--indirect-tiles", table, "--coherent-pairs"])
+        assert abs(a.mean()-guided.mean()) < .03*a.mean()
+        table.write_bytes(bytes([1, 2, 2, 2]))
+        for spp, invalid in (("32", ["--indirect-tiles", table]),
+                             ("28", ["--albedo-budget"]),
                              ("32", ["--albedo-budget", "--quarter-indirect"]),
                              ("30", ["--quarter-indirect"]),
                              ("32", ["--quarter-indirect", "--half-indirect"]),

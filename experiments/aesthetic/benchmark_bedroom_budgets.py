@@ -46,7 +46,11 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--albedo", action="store_true", help="compare quarter and albedo budgets with full shadows")
     parser.add_argument("--albedo-passes", type=int, default=12, choices=range(2, 13))
+    parser.add_argument("--indirect-tiles", type=Path)
+    parser.add_argument("--reference", type=Path, help="external linear reference PFM")
     args = parser.parse_args()
+    if args.indirect_tiles and args.albedo:
+        parser.error("choose one budget experiment")
     if args.albedo_passes != 12 and not args.albedo:
         parser.error("--albedo-passes requires --albedo")
     args.output.mkdir(parents=True)
@@ -54,6 +58,9 @@ def main():
 
     if args.albedo:
         settings = [("quarter", "all"), ("albedo", "all")]
+
+    if args.indirect_tiles:
+        settings = [("quarter", "all"), ("guided", "all")]
 
     def render(name, options, passes=12):
         path = args.output/(name+".pfm")
@@ -64,12 +71,14 @@ def main():
             raise ValueError("unexpected render configuration")
         return read_pfm(path), meta
 
-    reference, _ = render("reference", [])
+    reference = read_pfm(args.reference) if args.reference else render("reference", [])[0]
     records = []
     for i, (fraction, shadow) in enumerate(settings+settings[::-1]):
         name = fraction+"-"+shadow
         flag = "--albedo-budget" if fraction == "albedo" else "--"+fraction+"-indirect"
         options = ["--rr-depth", "3", flag, "--coherent-pairs"]
+        if fraction == "guided":
+            options = ["--rr-depth", "3", "--indirect-tiles", args.indirect_tiles, "--coherent-pairs"]
         if shadow != "all":
             options.append("--cost-shadow")
         if shadow == "tile":
@@ -77,14 +86,16 @@ def main():
         repeat = i >= len(settings)
         passes = args.albedo_passes if fraction == "albedo" else 12
         sample, meta = render(name+("-repeat" if repeat else ""), options, passes)
+        if args.indirect_tiles and meta["indirect_tiles"] != (fraction == "guided"):
+            raise ValueError("unexpected tile budget")
         if args.albedo and meta["albedo_budget"] != (fraction == "albedo"):
             raise ValueError("unexpected indirect budget")
         if repeat:
             np.testing.assert_array_equal(sample, read_pfm(args.output/(name+".pfm")))
-        row = dict(mode=name, passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
+        row = dict(mode=name, reference=str(args.reference or "internal"), passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
                    last_shadow=meta["shadow_rays"], last_bounce=meta["bounce_rays"],
                    **compare(reference, sample))
-        if args.albedo and reference.shape == (1080, 1920, 3):
+        if (args.albedo or args.indirect_tiles) and reference.shape == (1080, 1920, 3):
             # Fixed image-space probes for the Bedroom camera, not visibility labels.
             for region, y in (("shade", 967), ("edge", 994), ("lit", 1008)):
                 roi = np.s_[y:y+14, 1550:1630]

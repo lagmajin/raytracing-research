@@ -368,3 +368,51 @@ lit). Quarter RMSE 0.01541/0.03144/0.04091 worsens to
 0.01875/0.04433/0.05079 for albedo even at 384 spp. These are screen
 regions, not measured solar visibility. Keep this DXR experiment off
 by default. No CPU, Mitsuba or temporal solar calibration in this test.
+
+## Independent reference and pilot-guided tiles (#75)
+
+Use the same RTX 4070 Ti Release DXR setup and indexed walk scene above.
+In PowerShell, from the root with out/ available and fresh output names:
+
+```powershell
+$rt = "build-hybrid-preview-dxr/Release/rt_dxr.exe"
+$scene = "results/aesthetic/bedroom-dxr-walk/variant.rt"
+& $rt $scene out/independent96.pfm 32 1000 8 --batch-passes 96 --compact-mesh
+& $rt $scene out/pilot-full.pfm 8 500 8 --batch-passes 2 --compact-mesh --rr-depth 3
+& $rt $scene out/pilot-quarter.pfm 8 500 8 --batch-passes 2 --compact-mesh --rr-depth 3 --quarter-indirect --coherent-pairs
+python experiments/aesthetic/indirect_tiles.py out/pilot-full.pfm out/pilot-quarter.pfm out/slots.raw
+python experiments/aesthetic/benchmark_bedroom_budgets.py $rt $scene out/guided-bench --indirect-tiles out/slots.raw --reference out/independent96.pfm
+& $rt $scene out/guided11.pfm 32 42 8 --batch-passes 11 --compact-mesh --rr-depth 3 --indirect-tiles out/slots.raw --coherent-pairs
+```
+
+The 3072 spp unthinned comparison is independent of pilots and production
+but has residual noise. Under this reference, previous quarter 384,
+albedo 384 and albedo 352 RMSE were 0.08086, 0.07772 and 0.08092.
+
+The two 16 spp pilots share seeds. Their squared difference estimates
+sensitivity to indirect thinning, not total variance. Starting with one
+slot per tile, assign extra slots by descending estimated MSE reduction
+E/(k(k+1)), assuming error E/k for k slots. Clamp generated k to four.
+The DXR table is top-down raw8, one byte per 16x16 tile including partial
+tiles, mean two, range 1..8. On this frame 3262/2534/1466/898 tiles have
+1/2/3/4 slots. A table costs 8160 bytes on disk and 32640 bytes as uints
+in the light buffer. Use separate pilot seeds. Recompute for changed
+views or lighting. Tile count alone cannot identify a stale table.
+
+| mode | spp | GPU dispatch ms | linear RGB RMSE | bright | cabinet edge |
+|---|---:|---:|---:|---:|---:|
+| quarter |384|1868 / 1872|0.08086|0.22654|0.02958|
+| guided |384|1968 / 1971|0.07473|0.21163|0.03753|
+| guided |352|1800 (single)|0.07796| - |0.03799|
+
+At 384 spp last-pass bounce plus shadow rays rose from 140,738,595 to
+146,724,478 despite the same mean slots. Different surfaces incur
+different costs. Replayed raw frames matched within each mode. The
+processed 384 spp images differ by 0.784/255 MAE, peak 46/255. For 352
+spp the last pass used 146,718,038 rays excluding primaries. Dispatch
+alone saved about 70 ms, but both pilot dispatches cost 234+83 ms.
+Even ignoring CPU allocation, startup, file I/O and AS builds, a single
+image costs more. Five uses would amortize pilots only if those times
+hold and the same table remains appropriate. No demonstrated end-to-end
+speedup. The cabinet edge regressed, so keep this DXR path opt-in.
+CPU and Mitsuba were not retested for the new GPU sampling policy.

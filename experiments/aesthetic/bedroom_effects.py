@@ -162,6 +162,7 @@ def main():
     p.add_argument("--cost-shadow", action="store_true", help="cost-weighted DXR batch shadow roulette")
     p.add_argument("--measured-room", action="store_true", help="pine specular tint and RGL paint lobe")
     p.add_argument("--shadow-tiles", action="store_true", help="share stratified shadow coins on 16x16 tiles")
+    p.add_argument("--indirect-tiles", type=Path, help="DXR raw8 slots per 16x16 tile, mean two")
     p.add_argument("--albedo-budget", action="store_true", help="select 1, 2 or 3 indirect slots per eight by albedo")
     p.add_argument("--quarter-indirect", action="store_true", help="keep one indirect candidate per four samples")
     p.add_argument("--half-indirect", action="store_true", help="DXR batch, thin first non-delta continuations")
@@ -239,6 +240,8 @@ def main():
         p.error("compact mesh options require DXR")
     if args.half_indirect and (not batch or args.spp%2):
         p.error("--half-indirect requires a DXR batch and even spp")
+    if args.indirect_tiles and (args.half_indirect or args.quarter_indirect or args.albedo_budget or not batch or args.spp%8):
+        p.error("--indirect-tiles needs a DXR batch, spp divisible by eight and no other indirect budget")
     if args.albedo_budget and (args.half_indirect or args.quarter_indirect or not batch or args.spp%8):
         p.error("--albedo-budget needs a DXR batch, spp divisible by eight and no fixed indirect budget")
     if args.quarter_indirect and (args.half_indirect or not batch or args.spp%4):
@@ -251,12 +254,14 @@ def main():
         rr.append("--compact-mesh" if args.dxr_mesh == "indexed" else "--compact-faces")
     if args.half_indirect:
         rr.append("--half-indirect")
+    if args.indirect_tiles:
+        rr.extend(["--indirect-tiles", str(args.indirect_tiles.resolve())])
     if args.albedo_budget:
         rr.append("--albedo-budget")
     if args.quarter_indirect:
         rr.append("--quarter-indirect")
     if args.coherent_pairs:
-        if not (args.half_indirect or args.quarter_indirect or args.albedo_budget):
+        if not (args.half_indirect or args.quarter_indirect or args.albedo_budget or args.indirect_tiles):
             p.error("--coherent-pairs requires a reduced indirect budget")
         rr.append("--coherent-pairs")
     if args.cost_shadow:
@@ -390,7 +395,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,
