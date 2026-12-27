@@ -288,8 +288,9 @@ struct DirectPush {
     float right[4];
     float up[4];
     uint32_t meta[4]; // light count, indirect bounces, indirect samples, flags
+    uint32_t environment[4]; // texel offset, width, height, reserved
 };
-static_assert(sizeof(DirectPush) == 80);
+static_assert(sizeof(DirectPush) == 96);
 
 class RayQueryPass {
 public:
@@ -421,6 +422,9 @@ public:
 
         const CameraFrame camera = makeCameraFrame(scene);
         DirectPush push{};
+        push.environment[0] = environment_.textureOffset;
+        push.environment[1] = environment_.textureWidth;
+        push.environment[2] = environment_.textureHeight;
         push.eyeScale[0] = float(camera.eye.x); push.eyeScale[1] = float(camera.eye.y);
         push.eyeScale[2] = float(camera.eye.z); push.eyeScale[3] = float(camera.scale);
         push.forwardAspect[0] = float(camera.forward.x); push.forwardAspect[1] = float(camera.forward.y);
@@ -522,11 +526,12 @@ public:
             }
             writePfm((dir / name).string(), width_, height_, pixels);
         };
-        // The direct preview rejects environments. Keep a zero layer for v2 consumers.
-        writePfm((dir / "environment.pfm").string(), width_, height_, pixels);
+        const size_t stride = lights_.size() + 1 + size_t(scene_.hasEnv());
+        if (scene_.hasEnv()) layer("environment.pfm", visibility_, stride, lights_.size() + 1);
+        else writePfm((dir / "environment.pfm").string(), width_, height_, pixels);
         layer("beauty.pfm", outputReadback_, 1, 0);
         const size_t count = lights_.size();
-        layer("remainder.pfm", visibility_, count + 1, count);
+        layer("remainder.pfm", visibility_, stride, count);
         std::ostringstream manifest;
         manifest << std::setprecision(9) << "{\n  \"format\": \"rt-light-mix-v2\", \"width\": " << width_
                  << ", \"height\": " << height_ << ", \"spp\": 1, \"seed\": 0, \"max_depth\": " << (1 + indirect_.bounces)
@@ -539,7 +544,7 @@ public:
             const auto name = id < scene_.primitiveObjects.size() ? scene_.primitiveObjects[id] : "";
             std::ostringstream file;
             file << "light_" << std::setw(4) << std::setfill('0') << i << ".pfm";
-            layer(file.str(), visibility_, count + 1, i);
+            layer(file.str(), visibility_, stride, i);
             manifest << "    {\"index\": " << i << ", \"primitive\": " << id << ", \"object\": " << jsonQuote(name)
                      << ", \"file\": \"" << file.str() << "\", \"rgb\": [" << rgb[0] << ", " << rgb[1]
                      << ", " << rgb[2] << "]}" << (i + 1 == count ? "\n" : ",\n");
@@ -637,7 +642,24 @@ private:
     void init(const Scene& scene, const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
               const GpuObjects& gbuffer, const char* shaderPath) {
         vertexBufferBytes_ = VkDeviceSize(vertices.size()) * sizeof(Vertex);
-        if (scene.lights.empty()) throw std::runtime_error("direct-shadow probe requires at least one area light");
+        if (scene.lights.empty() && !scene.hasEnv())
+            throw std::runtime_error("direct-shadow probe requires at least one area light or an environment");
+        const bool specular = std::any_of(scene.primitives.begin(), scene.primitives.end(), [&](const Primitive& p) {
+            const Kind kind = scene.materials[p.material].kind;
+            return kind == Kind::Mirror || kind == Kind::Glass;
+        });
+        if (specular || scene.hasEnv()) {
+            if (emitVisibility_)
+                throw std::runtime_error("specular and environment previews require --no-visibility");
+            if (!indirect_.bounces) {
+                const bool stochastic = std::any_of(scene.primitives.begin(), scene.primitives.end(), [&](const Primitive& p) {
+                    const Kind kind = scene.materials[p.material].kind;
+                    return kind == Kind::Diffuse || kind == Kind::Glass;
+                });
+                indirect_ = {specular ? 4u : 1u, stochastic ? 8u : 1u};
+            }
+            offsetOriginSegment_ = true;
+        }
         if (scene.lights.size() > std::numeric_limits<uint32_t>::max())
             throw std::runtime_error("direct-shadow probe has too many area lights");
         VkPhysicalDeviceProperties deviceProperties{};
@@ -646,7 +668,7 @@ private:
         const VkDeviceSize maxStorageRange = std::min(deviceStorageRange, kMaxVisibilityTableBytes);
         const VkDeviceSize lightCount = VkDeviceSize(scene.lights.size());
         const VkDeviceSize recordBytes = sizeof(uint32_t) * 4;
-        const VkDeviceSize bytesPerPixel = (lightCount + (mixDir_ ? 1 : 0)) * recordBytes;
+        const VkDeviceSize bytesPerPixel = (lightCount + (mixDir_ ? 1 + VkDeviceSize(scene.hasEnv()) : 0)) * recordBytes;
         if (mixDir_ && pixelCount_ > maxStorageRange / bytesPerPixel)
             throw std::runtime_error("Light Mix layers exceed device storage range or 128 MiB limit; reduce resolution or lights");
         if (emitVisibility_ && (!bytesPerPixel || VkDeviceSize(pixelCount_) > maxStorageRange / bytesPerPixel)) {
@@ -661,8 +683,9 @@ private:
         for (const Material& material : scene.materials) {
             if (material.photometryOffset != UINT32_MAX)
                 throw std::runtime_error("direct-shadow probe does not support photometric materials");
-            if (material.kind != Kind::Diffuse && material.kind != Kind::Light && material.kind != Kind::Unlit)
-                throw std::runtime_error("direct-shadow probe supports diffuse, light, and unlit materials only");
+            if (material.kind != Kind::Diffuse && material.kind != Kind::Light && material.kind != Kind::Unlit &&
+                material.kind != Kind::Mirror && material.kind != Kind::Glass)
+                throw std::runtime_error("direct-shadow probe supports diffuse, mirror, glass, light, and unlit materials only");
         }
         if (!scene.opacityPixels.empty())
             throw std::runtime_error("direct-shadow probe does not support opacity maps because they change visibility");
@@ -687,23 +710,29 @@ private:
         const VkDeviceSize lightBufferBytes = VkDeviceSize(lights_.size()) * sizeof(GpuLightInfo);
         if (lightBufferBytes > maxStorageRange)
             throw std::runtime_error("area-light data exceeds this device's maxStorageBufferRange");
-        lightBuffer_ = makeBuffer(physical_, device_, lightBufferBytes,
+        lightBuffer_ = makeBuffer(physical_, device_, std::max<VkDeviceSize>(lightBufferBytes, sizeof(GpuLightInfo)),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
-        std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
+        if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
         std::vector<std::array<float, 4>> textureTexels;
-        textureTexels.emplace_back(std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f});
         auto appendTexture = [&](const std::vector<Vec>& pixels, int width, int height,
-                                 GpuMaterial& gpu) {
+                                 GpuMaterial& gpu, double scale = 1.0) {
             if (width <= 0 || height <= 0 || pixels.size() != size_t(width) * size_t(height))
-                throw std::runtime_error("invalid direct-shadow albedo texture dimensions");
-            if (uint64_t(textureTexels.size()) + uint64_t(pixels.size()) > std::numeric_limits<uint32_t>::max())
-                throw std::runtime_error("direct-shadow albedo texels exceed 32-bit shader indexing");
+                throw std::runtime_error("invalid preview texture dimensions");
+            if (uint64_t(textureTexels.size()) + uint64_t(pixels.size()) > deviceStorageRange / sizeof(textureTexels[0]))
+                throw std::runtime_error("combined albedo and environment textures exceed device storage range");
             gpu.textureOffset = uint32_t(textureTexels.size());
             gpu.textureWidth = uint32_t(width);
             gpu.textureHeight = uint32_t(height);
             for (const Vec& pixel : pixels)
-                textureTexels.push_back({float(pixel.x), float(pixel.y), float(pixel.z), 1.0f});
+                textureTexels.push_back({float(pixel.x * scale), float(pixel.y * scale), float(pixel.z * scale), 1.0f});
         };
+        if (scene.hasEnv()) {
+            if (scene.envPixels.empty()) {
+                appendTexture({scene.envColor}, 1, 1, environment_);
+            } else {
+                appendTexture(scene.envPixels, scene.envWidth, scene.envHeight, environment_, scene.envScale);
+            }
+        }
         GpuMaterial globalTexture{};
         const bool hasGlobalTexture = !scene.albedoPixels.empty();
         if (hasGlobalTexture)
@@ -714,7 +743,15 @@ private:
             GpuMaterial gpu{};
             gpu.diffuse[0] = float(m.color.x); gpu.diffuse[1] = float(m.color.y); gpu.diffuse[2] = float(m.color.z);
             gpu.emission[0] = float(m.color.x); gpu.emission[1] = float(m.color.y); gpu.emission[2] = float(m.color.z);
-            gpu.kind = m.kind == Kind::Diffuse ? 0u : (m.kind == Kind::Light ? 1u : 2u);
+            gpu.diffuse[3] = float(m.ior);
+            switch (m.kind) {
+            case Kind::Diffuse: gpu.kind = 0; break;
+            case Kind::Light: gpu.kind = 1; break;
+            case Kind::Unlit: gpu.kind = 2; break;
+            case Kind::Mirror: gpu.kind = 3; break;
+            case Kind::Glass: gpu.kind = 4; break;
+            default: throw std::runtime_error("unsupported Vulkan preview material");
+            }
             gpu.uvTransform[0] = float(m.uvScale[0]); gpu.uvTransform[1] = float(m.uvScale[1]);
             gpu.uvTransform[2] = float(m.uvOffset[0]); gpu.uvTransform[3] = float(m.uvOffset[1]);
             if (m.albedoMap >= 0) {
@@ -729,9 +766,10 @@ private:
             }
             materials.push_back(gpu);
         }
+        if (textureTexels.empty()) textureTexels.push_back({1, 1, 1, 1});
         const VkDeviceSize textureBytes = VkDeviceSize(textureTexels.size()) * sizeof(textureTexels[0]);
-        if (textureBytes > maxStorageRange)
-            throw std::runtime_error("direct-shadow albedo textures exceed this device's maxStorageBufferRange");
+        if (textureBytes > deviceStorageRange)
+            throw std::runtime_error("combined albedo and environment textures exceed this device's maxStorageBufferRange");
         textureBuffer_ = makeBuffer(physical_, device_, textureBytes,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(textureBuffer_.mapped, textureTexels.data(), size_t(textureBytes));
@@ -1000,6 +1038,7 @@ private:
     double cpuPrepareMs_ = 0.0;
     bool fullPrimaryRay_ = false;
     bool offsetOriginSegment_ = false;
+    GpuMaterial environment_{};
     IndirectOptions indirect_;
     const char* mixDir_ = nullptr;
     bool emitVisibility_ = true;

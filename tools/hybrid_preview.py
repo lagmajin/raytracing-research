@@ -29,7 +29,7 @@ def main() -> int:
     parser.add_argument("--tone-map", choices=("linear", "reinhard", "reinhard-luminance"), default="reinhard")
     parser.add_argument("--light-mix-dir", type=Path, help="new directory for Vulkan Light Mix v2 layers")
     parser.add_argument("--indirect-bounces", type=int, choices=range(1, 5),
-                        help="Vulkan diffuse bounce count beyond direct lighting (default off)")
+                        help="Vulkan path segments after the primary hit (auto for mirror, glass and environment)")
     parser.add_argument("--indirect-samples", type=int, help="paths per shaded pixel, 1..64 (default 8)")
     args = parser.parse_args()
     options = {}

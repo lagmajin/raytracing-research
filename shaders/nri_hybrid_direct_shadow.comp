@@ -72,6 +72,7 @@ layout(push_constant) uniform Parameters {
     vec4 right;
     vec4 up;
     uvec4 meta; // light count, indirect bounces, paths per pixel, flags
+    uvec4 environment; // texel offset, width, height, reserved
 } params;
 
 vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
@@ -164,9 +165,13 @@ bool intersectTriangle(TriangleData triangle, uint triangleIndex, vec3 ray, out 
     return intersectTrianglePoints(a, b, c, ray, t, barycentrics);
 }
 
+uint layerStride() {
+    return params.meta.x + 1u + uint(params.environment.y != 0u);
+}
+
 // Each invocation owns exactly one pixel, including all its path samples.
 void addLayer(uint pixel, uint layer, vec3 response) {
-    uint index = pixel * (params.meta.x + 1u) + layer;
+    uint index = pixel * layerStride() + layer;
     state[index] = floatBitsToUint(uintBitsToFloat(state[index]) + vec4(response, 0.0));
 }
 
@@ -259,40 +264,127 @@ vec3 cosineDirection(vec3 n, uint key, uint path, uint depth) {
                      (tangent * cos(phi) + cross(n, tangent) * sin(phi)));
 }
 
-vec3 diffuseWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
-                 vec3 shadingNormal, vec3 throughput) {
+// Same lat-long convention as Scene::envRadiance. Only longitude wraps.
+vec3 environmentTexel(ivec2 p) {
+    ivec2 size = ivec2(params.environment.yz);
+    int x = (p.x + size.x) % size.x;
+    int y = clamp(p.y, 0, size.y - 1);
+    return texels[params.environment.x + uint(y * size.x + x)].rgb;
+}
+
+vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput) {
+    if (params.environment.y == 0u) return vec3(0);
+    vec3 d = normalize(direction);
+    float longitude = d.x == 0.0 ? sign(d.z) * 1.57079632679 : atan(d.z, d.x);
+    vec2 uv = vec2(0.5 + longitude / 6.28318530718, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
+    vec2 t = uv * vec2(params.environment.yz) - 0.5;
+    ivec2 base = ivec2(floor(t));
+    vec2 f = fract(t);
+    vec3 a = mix(environmentTexel(base), environmentTexel(base + ivec2(1,0)), f.x);
+    vec3 b = mix(environmentTexel(base + ivec2(0,1)), environmentTexel(base + ivec2(1,1)), f.x);
+    vec3 radiance = throughput * mix(a, b, f.y);
+    if ((params.meta.w & 16u) != 0u) addLayer(pixel, params.meta.x + 1u, radiance);
+    return radiance;
+}
+
+// Sample an ideal dielectric boundary between air and glass. Branch probability
+// cancels Fresnel in throughput. Transmission retains the radiance eta^2 factor.
+vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth, uint path,
+                inout vec3 throughput) {
+    float ci = clamp(-dot(incident, n), 0.0, 1.0);
+    float st2 = eta * eta * max(0.0, 1.0 - ci * ci);
+    if (st2 >= 1.0) return reflect(incident, n);
+    float ct = sqrt(1.0 - st2);
+    float rs = (eta * ci - ct) / (eta * ci + ct);
+    float rp = (ci - eta * ct) / (ci + eta * ct);
+    float F = clamp(0.5 * (rs * rs + rp * rp), 0.0, 1.0);
+    if (F >= 1.0) return reflect(incident, n);
+    // At the first vertex all paths see the same boundary. Allocate both lobes
+    // and divide by their actual fractions, keeping the total path budget fixed.
+    if (depth == 0u && params.meta.z > 1u && F > 0.0) {
+        uint count = clamp(uint(round(F * float(params.meta.z))), 1u, params.meta.z - 1u);
+        if (path < count) {
+            throughput *= F * float(params.meta.z) / float(count);
+            return reflect(incident, n);
+        }
+        throughput *= (1.0 - F) * float(params.meta.z) / float(params.meta.z - count);
+    } else if (randomValue < F) {
+        return reflect(incident, n);
+    }
+    throughput *= eta * eta;
+    return normalize(eta * incident + (eta * ci - ct) * n);
+}
+
+vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
+               vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident) {
     vec3 result = vec3(0);
     uint key = scramble(pixel ^ 0xa511e9b3u);
     for (uint depth = 0u; depth < params.meta.y; ++depth) {
-        // Lambertian f*cos/pdf cancels to albedo for cosine sampling.
         if (!any(greaterThan(throughput, vec3(0)))) break;
         uint sampleKey = depth == 0u ? key : key ^ scramble(4u * path + depth);
-        vec3 direction = cosineDirection(shadingNormal, sampleKey, path, depth);
-        if (dot(direction, geometricNormal) <= 0.0) break;
-        vec3 origin = position + geometricNormal * 1.0e-6;
+        bool delta = surface.kind == 3u || surface.kind == 4u;
+        vec3 direction;
+        if (delta) {
+            bool entering = dot(incident, geometricNormal) < 0.0;
+            vec3 n = entering ? shadingNormal : -shadingNormal;
+            vec3 face = entering ? geometricNormal : -geometricNormal;
+            // Avoid crossing the wrong side of the boundary under smooth normals.
+            if (dot(incident, n) >= 0.0 || dot(reflect(incident, n), face) <= 0.0) n = face;
+            if (surface.kind == 3u) {
+                direction = reflect(incident, n);
+            } else {
+                float u = (float(scramble(sampleKey ^ 0xb5297a4du) >> 9u) + 0.5) / 8388608.0;
+                float eta = entering ? 1.0 / surface.diffuse.w : surface.diffuse.w;
+                if (dot(refract(incident, n, eta), face) > 0.0) n = face;
+                direction = dielectric(incident, n, eta, u, depth, path, throughput);
+            }
+        } else {
+            direction = cosineDirection(shadingNormal, sampleKey, path, depth);
+            if (dot(direction, geometricNormal) <= 0.0) break;
+        }
+        direction = normalize(direction);
+        float side = dot(direction, geometricNormal) >= 0.0 ? 1.0 : -1.0;
+        vec3 origin = position + geometricNormal * (side * 1.0e-6);
         rayQueryEXT query;
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, 1.0e30);
         while (rayQueryProceedEXT(query)) {}
-        if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) break;
+        if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
+            result += environmentLight(pixel, direction, throughput);
+            break;
+        }
         uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
         TriangleData triangle = triangles[index];
-        MaterialData hit = materials[triangle.ids.y];
-        // All emitters were explicitly sampled at the previous vertex. Do not count them twice.
-        if (hit.kind == 1u) break;
+        surface = materials[triangle.ids.y];
+        geometricNormal = normalize(triangle.normal.xyz);
+        if (surface.kind == 1u) {
+            // Only diffuse vertices performed explicit light sampling.
+            if (delta && dot(direction, geometricNormal) < 0.0) {
+                result += throughput * surface.emission.rgb;
+                if ((params.meta.w & 16u) != 0u)
+                    for (uint i = 0u; i < params.meta.x; ++i)
+                        if (lights[i].meta.x == triangle.ids.x) {
+                            addLayer(pixel, i, throughput);
+                            break;
+                        }
+            }
+            break;
+        }
         position = origin + direction * rayQueryGetIntersectionTEXT(query, true);
         vec2 bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
         vec2 uv;
         triangleAttributes(index, vec3(1.0 - bary.x - bary.y, bary), shadingNormal, uv);
-        throughput *= hit.diffuse.rgb * sampleAlbedo(hit, uv);
-        if (hit.kind == 2u) {
+        throughput *= surface.diffuse.rgb * sampleAlbedo(surface, uv);
+        if (surface.kind == 2u) {
             result += throughput;
             if ((params.meta.w & 16u) != 0u) addLayer(pixel, params.meta.x, throughput);
             break;
         }
-        geometricNormal = normalize(triangle.normal.xyz);
-        if (dot(geometricNormal, direction) > 0.0) geometricNormal = -geometricNormal;
+        incident = direction;
+        // Preserve the authored geometric orientation for glass entry/exit.
+        if (surface.kind == 0u && dot(geometricNormal, direction) > 0.0) geometricNormal = -geometricNormal;
         if (dot(shadingNormal, geometricNormal) < 0.0) shadingNormal = -shadingNormal;
-        result += directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput);
+        if (surface.kind == 0u)
+            result += directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput);
     }
     return result;
 }
@@ -307,17 +399,18 @@ void main() {
     bool writeVisibility = (params.meta.w & 4u) != 0u;
     bool writeLightMix = (params.meta.w & 16u) != 0u;
     if (writeLightMix) {
-        for (uint i = 0u; i <= lightCount; ++i)
-            state[linearIndex * (lightCount + 1u) + i] = uvec4(0u);
+        for (uint i = 0u; i < layerStride(); ++i)
+            state[linearIndex * layerStride() + i] = uvec4(0u);
     }
     if (writeVisibility) {
         for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
             state[linearIndex * lightCount + lightIndex] = uvec4(0u);
     }
     bool fullPrimaryRay = (params.meta.w & 1u) != 0u;
+    vec3 cameraDirection = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {
-        imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(outputImage, pixel, vec4(environmentLight(linearIndex, cameraDirection, vec3(1)), 1.0));
         return;
     }
 
@@ -329,7 +422,7 @@ void main() {
     uint sourcePrimitiveId = fullPrimaryRay ? kMissId : imageLoad(gPrimitive, pixel).x;
     if (fullPrimaryRay || rasterPosition.w > 1.5) {
         // Raster edge and failed plane-solve pixels resolve their primary hit by RT.
-        vec3 ray = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
+        vec3 ray = cameraDirection;
         rayQueryEXT primaryQuery;
         rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsNoOpaqueEXT, 0xffu,
                               params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
@@ -371,7 +464,7 @@ void main() {
             }
         }
         if (selectedTriangle == kMissId) {
-            imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+            imageStore(outputImage, pixel, vec4(environmentLight(linearIndex, cameraDirection, vec3(1)), 1.0));
             return;
         }
         // Ray traversal can omit the opposite side of an exact shared edge
@@ -428,7 +521,7 @@ void main() {
         if (writeLightMix) {
             for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
                 if (lights[lightIndex].meta.x == sourcePrimitiveId) {
-                    state[linearIndex * (lightCount + 1u) + lightIndex] = floatBitsToUint(vec4(1.0, 1.0, 1.0, 0.0));
+                    state[linearIndex * layerStride() + lightIndex] = floatBitsToUint(vec4(1.0, 1.0, 1.0, 0.0));
                     break;
                 }
         }
@@ -437,18 +530,25 @@ void main() {
     }
     if (material.kind == 2u) {
         if (writeLightMix)
-            state[linearIndex * (lightCount + 1u) + lightCount] =
+            state[linearIndex * layerStride() + lightCount] =
                 floatBitsToUint(vec4(material.diffuse.rgb, 0.0));
         imageStore(outputImage, pixel, vec4(material.diffuse.rgb, 1.0));
         return;
     }
 
+    if (material.kind == 0u && params.environment.y != 0u && dot(geometricNormal, cameraDirection) > 0.0) {
+        geometricNormal = -geometricNormal;
+        shadingNormal = -shadingNormal;
+    }
     vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv);
-    vec3 color = directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo);
+    vec3 color = vec3(0);
+    if (material.kind == 0u)
+        color = directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo);
     if ((params.meta.w & 32u) != 0u) {
         uint paths = params.meta.z;
         for (uint path = 0u; path < paths; ++path)
-            color += diffuseWalk(linearIndex, path, position, geometricNormal, shadingNormal, albedo / float(paths));
+            color += traceWalk(linearIndex, path, position, geometricNormal, shadingNormal,
+                               albedo / float(paths), material, cameraDirection);
     }
     imageStore(outputImage, pixel, vec4(color, 1.0));
 }

@@ -130,11 +130,11 @@ python tools/preview.py out/color.pfm --output out/color.png
 照明番号は manifest.json の index で、例では 2 灯目の放射輝度を線形 RGB で指定する。
 消灯には `{"mute_lights":[1]}` を使う。設定を省くと元の色で合成する。
 
-既定は固定視点の直接光プレビューで、各面光源の中央を 1 点評価する。照明の位置、形、遮蔽、材質の変更には再描画が必要。
-rt-light-mix-v2 形式で各灯の単位白応答、元画像 beauty.pfm、非照明成分 remainder.pfm、黒の environment.pfm を保存する。
-カメラに直接映る発光面も対応する灯に含める。環境照明は未対応。
+鏡・ガラス・環境光がない場合の既定は固定視点の直接光プレビューで、各面光源の中央を 1 点評価する。照明の位置、形、遮蔽、材質の変更には再描画が必要。
+rt-light-mix-v2 形式で各灯の単位白応答、元画像 beauty.pfm、非照明成分 remainder.pfm、環境光の寄与 environment.pfm を保存する。
+カメラに直接映る発光面も対応する灯に含める。環境光がない場合の environment.pfm は黒になる。
 通常は画素数×灯数の追加バッファを確保しない。保存時は可視性 TSV と排他で同じ binding を使い、
-16 × 幅 × 高さ × (灯数 + 1) バイトを必要とする。上限は 128 MiB とデバイスの maxStorageBufferRange の小さい方。
+16 × 幅 × 高さ × (灯数 + 1 + 環境光があればさらに 1) バイトを必要とする。上限は 128 MiB とデバイスの maxStorageBufferRange の小さい方。
 
 実機回帰試験は `python tests/nri_vk_light_mix.py --build-dir build`。
 RTX 4070 Ti、64×64、2灯、補間法線と線形テクスチャを使ったシーンで、等倍・2灯目消灯・
@@ -151,7 +151,7 @@ python tools/preview.py out/relit.pfm --output out/relit.png
 ```
 
 `--indirect-bounces` はカメラから最初に見える面の先で、追加の拡散反射を何回まで追うかを 1〜4 で指定する。
-省略時は従来の直接光だけを描く。`--indirect-samples` は画素ごとの間接光の経路数で 1〜64、既定は 8。
+鏡・ガラス・環境光がない場合、省略時は直接光だけを描く。`--indirect-samples` は画素ごとの間接光の経路数で 1〜64、既定は 8。
 カメラは画素中央の 1 サンプルで、manifest の spp は 1 のまま。追加の設定は indirect_bounces と indirect_samples に記録する。
 保存なしでも同じオプションで描画できる。灯別レイヤーには直接光と全反射段の間接光を足し合わせるため、同じ灯の直接光と間接光を別々に調整する機能はない。
 
@@ -163,7 +163,7 @@ python tools/preview.py out/relit.pfm --output out/relit.png
 レイヤー容量は反射回数や経路数によって増えない。拡散面の画素当たり、経路数 S、追加反射回数 B、灯数 L なら、
 追加の交差探索は最大 S×B 回、追加の遮蔽判定は最大 S×B×L 回になる。高解像度や多灯では小さい設定から試す。
 光源の中央だけを使う近似なので、大きな光源の半影や近接照明の偏りは経路数を増やしても消えない。
-鏡面・屈折・媒体・環境光は対象外。間接光は可視性 TSV とベンチマークには併用できない。
+媒体は対象外。間接光は可視性 TSV とベンチマークには併用できない。
 
 #### 実機検証
 
@@ -183,3 +183,42 @@ python tools/preview.py out/relit.pfm --output out/relit.png
 直接光も届く 3 灯目を追加した試験では、1 回反射でその灯だけを選んだ合成が直接光のみの再描画と許容誤差 5e-6 以内で一致した。
 フルレイ一次判定と Position Fetch を併用した 1 回反射の GPU 出力も通常のハイブリッド出力との差は最大 4.48e-8 未満。
 速度比較、汎用の面光源積分や Mitsuba との一致は未検証。
+
+### 鏡・ガラス・環境光の Light Mix
+
+```powershell
+python tools/hybrid_preview.py tests/data/nri_glass_env.rt --backend vulkan --output out/glass.png --light-mix-dir out/glass-mix
+'{"light_overrides":{"0":[0,6,2]},"environment":[2,0,0.5]}' | Set-Content -Encoding ascii out/glass-edit.json
+python tools/light_mix_compose.py out/glass-mix out/glass-edit.pfm --config out/glass-edit.json --stream
+python tools/preview.py out/glass-edit.pfm --output out/glass-edit.png
+```
+
+鏡の例は `tests/data/nri_mirror_env.rt`。保存先には毎回新しいディレクトリを使う。
+面光源の寄与は鏡面反射・透過後も元の灯に記録する。環境光は背景と反射・透過・拡散を通った成分を
+一つの environment.pfm にまとめる。設定の environment は元画像への線形 RGB 倍率で、[0,0,0] で消灯する。
+元がゼロの環境成分の復元、環境マップの交換や回転、屈折率・材質の変更には再描画が必要。
+
+- `material surface mirror 0.8 0.6 0.4` は理想鏡面、`material clear glass 1 1 1 1.5` は空気とガラスの滑らかな境界。
+  面の表裏から入射側を決めるため閉じたガラスは外向きに巻く。反射はフレネル式、屈折はスネルの法則で求め、
+  透過時は放射輝度の屈折率比の二乗を掛ける。全反射では反射だけを追う。
+- 最初にガラスが見え、経路が 2 本以上あり、反射率 F が 0 と 1 の間なら、反射と透過に最低 1 本ずつ配分する。
+  それぞれの重みを実際の配分率で補正する。1 本の場合と次の境界からは確率 F で反射を選ぶ。
+  拡散面で明示評価した光源への直撃は重複加算せず、鏡やガラスの直後に当たった光源は加算する。
+- `env 0.2 0.4 0.8` は一定色、`envmap sky.pfm 2` は緯度経度形式の線形 RGB PFM を 2 倍する。
+  水平は周期境界、垂直は端の画素に固定し、双線形補間する。環境光だけでも面光源なしで描画できる。
+  環境はレイのミス時に評価し、明るい小領域に対する重点抽選は行わない。
+- 鏡・ガラスありは既定で最大 4 区間、環境光のみの追加は 1 区間。経路数は既定 8、理想鏡と発光・非照明面だけなら 1。
+  `--indirect-bounces 1..4` と `--indirect-samples 1..64` で変更できる。深さを使い切った先の寄与は切り捨てる。
+  低水準の probe では `--no-visibility` を指定する。環境ありの保存領域は 1 画素当たり 16 × (灯数 + 2) バイト。
+- 三角形と四角形を対象とし、粗い GGX、入れ子の異種誘電体、吸収や分散は扱わない。ガラスを横切る直線の影レイは遮蔽される。
+  屈折面を通る光は実際にその方向へ進んだ経路でのみ拾うため、集光模様は低サンプルでノイズが残る。
+
+#### 検証条件
+
+`python tests/nri_vk_specular_light_mix.py --build-dir build` を RTX 4070 Ti、Vulkan 1.4 で実行。
+色変更後の再描画と再合成で、線形 RGB の最大絶対差は鏡 0、ガラス 3.10e-6 以下、拡散→鏡→面光源 7.46e-9 以下、
+一定環境と PFM 環境の倍率変更はともに 0。ガラスの試験は 33×25、64 経路、2 区間。
+入射角 30 度、屈折率 1.5 で中央画素の反射率は理論 0.04152263、実測 0.04152262。
+屈折先だけに置いた細い光源、ガラスから空気への 60 度の全反射、平行な板の表裏、背景の経度の継ぎ目も検査した。
+Position Fetch 併用でガラスの一次判定をハイブリッドと全レイで比較し、最大絶対差は 2.99e-8 以下。
+いずれも小規模な固定カメラの試験で、速度比較や Mitsuba との画質比較は含まない。
