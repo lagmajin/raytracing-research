@@ -162,6 +162,36 @@ int main() {
             "material white diffuse 0.8 0.8 0.8\nobj white "+errObj+"\n"),
             "out-of-range face reference must fail");
 
+        // A multi-block file above the parallel threshold. Padding uses
+        // legal trailing whitespace. The final face has no newline.
+        {
+            std::string mesh="v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 2\nvt 0 0\nvt 1 0\nvt 0 1\n";
+            const std::string face="f -3/1/1 -2/2/1 -1/3/1"+std::string(200,' ')+"\n";
+            for(int i=0;i<20000;++i) mesh+=i%4096==0 ? "f 1 1 2\n" : face;
+            const auto sceneText="size 8 8\ncamera 0 0 5 0 0 0 0 1 0 40\n"
+                "material lamp light 1 1 1\nobj lamp "+errObj+" 1 0 0 1 0 1 0 0 0 0 1 0\n";
+            writeText("rt_obj_err_badref.rt",sceneText);
+            auto verify=[&](const std::string& data) {
+                writeText(errObj,data);
+                Scene loaded;
+                loaded.load("rt_obj_err_badref.rt");
+                check(loaded.primitives.size()==19996 && loaded.lights.size()==19996,"OBJ stable compaction");
+                const auto& head=loaded.primitives.front();
+                check(head.hasNormals && head.normal0.z==1 && head.uvU[0]==1 && head.uvV[1]==1,"OBJ attributes");
+                check(nearVec(head.p,{1,0,0}) && nearVec(loaded.primitives.back().p,{2,0,0}),"OBJ face order");
+                for(size_t i=0;i<loaded.lights.size();++i)
+                    check(loaded.lights[i]==int(i),"OBJ light numbering");
+            };
+            verify(mesh+"f 2 3 1");
+            verify(mesh+"f 2 3 1"+std::string(260,' ')); // delta overflow fallback
+            writeText(errObj,mesh+"f 2 3 9");
+            try {
+                Scene bad; bad.load("rt_obj_err_badref.rt");
+                check(false,"accepted invalid parallel face");
+            } catch(const std::runtime_error& e) {
+                check(std::string(e.what()).find(errObj+":20008:")!=std::string::npos,"OBJ fallback lost source row");
+            }
+        }
         std::cout<<"obj_loader tests passed\n";
     } catch(const std::exception& e) {
         std::cerr<<"obj_loader test failure: "<<e.what()<<"\n";

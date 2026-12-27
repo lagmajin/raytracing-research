@@ -507,3 +507,45 @@ The 40.7% saving applies to rebuilding this file workflow each time.
 Reusing an existing table avoids that cost. Against fixed sampling,
 wall time fell 3.6% with 1.4% higher whole-frame RMSE and 4.5% higher
 edge RMSE. Keep opt-in. No new CPU, Mitsuba or Vulkan comparison.
+
+## Large OBJ loading with stable triangle order
+
+Bedroom walk includes 71 OBJ references. The carpet alone accounts for
+132.8 MB of about 180 MB of OBJ source. The CPU loader now scans eligible
+4–192 MiB triangle lists once, storing byte lengths and restarting byte
+offsets at field boundaries and every 4096 records. The carpet has 3.45
+million records. One-byte lengths use 3.45 MB of payload vs 13.8 MB for
+a hypothetical uint32 offset per record, before block metadata and vector
+capacity. The old streaming loader had no such index. This trades temporary
+RAM for parallel parsing. Full file bytes and attribute arrays also reside
+in memory during parsing.
+
+Reuse the scalar corner and triangle code. Up to eight workers decode
+disjoint rows, synchronizing before faces. Compact degenerates in source
+order, then number lights. Attribute definitions after faces, comments,
+material switches, long lines (>255 bytes including newline), polygons
+and unsupported layouts retry the streaming parser. Bad input can cost
+an extra parse. A malformed last face, overflow fallback, negative indices,
+UVs, normals, transformed emitters and stable compaction are exercised in
+obj_loader. This path does not cache across scene loads.
+
+Release, i7-13700KF, RTX 4070 Ti DXR, indexed Bedroom, 1920x1080. Save
+the prior executable (8859099), rebuild rt_dxr, and alternate old/new
+in A B B A A B order, using the same shader binaries and scene:
+
+```
+rt_dxr results/aesthetic/bedroom-dxr-walk/variant.rt frame.pfm 32 42 8 --batch-passes 12 --compact-mesh --rr-depth 3 --quarter-indirect --coherent-pairs
+```
+
+| median of three | streaming | parallel |
+|---|---:|---:|
+| scene_load_ms (CPU) |1483.7|865.5|
+| GPU dispatch ms |1894.0|1893.4|
+| process through PFM output ms |4872.5|4313.6|
+
+Scene load fell 41.7%, process time 11.5%. First baseline launch took
+7479 ms. No cache flush. All six PFM files matched byte for byte, as did
+the pre/post full HD OIDN and camera PNG. A separate 1 spp depth-2 run
+per version observed process peak working sets of 1863.9 and 1864.4 MiB.
+This process peak does not isolate parser memory. No CPU path-tracing
+timing, GPU traversal speedup, or new Mitsuba comparison claimed.

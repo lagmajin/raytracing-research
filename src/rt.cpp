@@ -9,6 +9,8 @@
 #include "camera2d.h"
 #include "scene_solids.hpp"
 #include <fstream>
+#include <future>
+#include <thread>
 #include <charconv>
 #include <string_view>
 #include <cstring>
@@ -366,10 +368,58 @@ static bool objResolveIndex(std::string_view token,size_t count,size_t& out) {
     out=size_t(resolved)-1;
     return true;
 }
+struct ObjCorner { size_t vertex=0,texture=0,normal=0; bool hasTexture=false,hasNormal=false; };
+static ObjCorner parseObjCorner(std::string_view ref,size_t nv,size_t nt,size_t nn) {
+    ObjCorner c;
+    auto slash=ref.find('/');
+    if(!objResolveIndex(ref.substr(0,slash),nv,c.vertex))
+        throw std::runtime_error("invalid face reference: "+std::string(ref));
+    if(slash!=ref.npos) {
+        auto rest=ref.substr(slash+1);
+        auto second=rest.find('/');
+        auto uv=rest.substr(0,second);
+        c.hasTexture=!uv.empty();
+        if(c.hasTexture && !objResolveIndex(uv,nt,c.texture))
+            throw std::runtime_error("invalid texture reference: "+std::string(ref));
+        if(second!=rest.npos && second+1<rest.size()) {
+            if(!objResolveIndex(rest.substr(second+1),nn,c.normal))
+                throw std::runtime_error("invalid normal reference: "+std::string(ref));
+            c.hasNormal=true;
+        }
+    }
+    return c;
+}
+static bool objTriangle(Primitive& pr,int currentMaterial,const ObjCorner& c0,const ObjCorner& ci,
+                        const ObjCorner& ci1,const std::vector<Vec>& verts,
+                        const std::vector<std::array<double,2>>& texcoords,const std::vector<Vec>& normals) {
+    Vec a=verts[c0.vertex], b=verts[ci.vertex], c=verts[ci1.vertex];
+    Vec u=b-a, v=c-a;
+    if(length(cross(u,v))<=1e-12) return false;
+    pr.shape=Shape::Triangle;
+    pr.material=currentMaterial;
+    pr.p=a; pr.u=u; pr.v=v;
+    if(c0.hasTexture && ci.hasTexture && ci1.hasTexture) {
+        pr.uv0=texcoords[c0.texture];
+        auto uv1=texcoords[ci.texture], uv2=texcoords[ci1.texture];
+        pr.uvU={uv1[0]-pr.uv0[0],uv1[1]-pr.uv0[1]};
+        pr.uvV={uv2[0]-pr.uv0[0],uv2[1]-pr.uv0[1]};
+    }
+    if(c0.hasNormal && ci.hasNormal && ci1.hasNormal) {
+        pr.normal0=normals[c0.normal];
+        pr.normalU=normals[ci.normal]-pr.normal0;
+        pr.normalV=normals[ci1.normal]-pr.normal0;
+        pr.hasNormals=true;
+    }
+    return true;
+}
+
+#include "obj_parallel.inl"
+
 static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_map<std::string,int>& materialNames,
                          const std::string& objPath,const std::string& baseDir) {
     fs::path full(objPath);
     if(full.is_relative()) full=fs::path(baseDir)/full;
+    if(auto added=appendParallelObj(scene,defaultMaterial,full)) return added;
     ObjLines in(full);
     std::vector<Vec> verts;
     std::vector<std::array<double,2>> texcoords;
@@ -404,28 +454,11 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
                     currentMaterial=found!=materialNames.end() ? found->second : defaultMaterial;
                 }
             } else if(tag=="f") {
-                struct Corner { size_t vertex=0,texture=0,normal=0; bool hasTexture=false,hasNormal=false; };
-                std::array<Corner,3> inlineIdx{};
-                std::vector<Corner> polygonIdx;
+                std::array<ObjCorner,3> inlineIdx{};
+                std::vector<ObjCorner> polygonIdx;
                 size_t idxSize=0;
                 for(auto ref=objToken(line); !ref.empty(); ref=objToken(line)) {
-                    Corner c;
-                    auto slash=ref.find('/');
-                    if(!objResolveIndex(ref.substr(0,slash),verts.size(),c.vertex))
-                        throw std::runtime_error("invalid face reference: "+std::string(ref));
-                    if(slash!=ref.npos) {
-                        auto rest=ref.substr(slash+1);
-                        auto second=rest.find('/');
-                        auto uv=rest.substr(0,second);
-                        c.hasTexture=!uv.empty();
-                        if(c.hasTexture && !objResolveIndex(uv,texcoords.size(),c.texture))
-                            throw std::runtime_error("invalid texture reference: "+std::string(ref));
-                        if(second!=rest.npos && second+1<rest.size()) {
-                            if(!objResolveIndex(rest.substr(second+1),normals.size(),c.normal))
-                                throw std::runtime_error("invalid normal reference: "+std::string(ref));
-                            c.hasNormal=true;
-                        }
-                    }
+                    auto c=parseObjCorner(ref,verts.size(),texcoords.size(),normals.size());
                     if(idxSize<inlineIdx.size()) inlineIdx[idxSize]=c;
                     else {
                         if(idxSize==inlineIdx.size()) polygonIdx.assign(inlineIdx.begin(),inlineIdx.end());
@@ -434,28 +467,11 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
                     ++idxSize;
                 }
                 if(idxSize<3) continue;
-                auto corner=[&](size_t i)->const Corner& { return idxSize<=inlineIdx.size() ? inlineIdx[i] : polygonIdx[i]; };
+                auto corner=[&](size_t i)->const ObjCorner& { return idxSize<=inlineIdx.size() ? inlineIdx[i] : polygonIdx[i]; };
                 for(size_t i=1;i+1<idxSize;++i) {
                     const auto& c0=corner(0); const auto& ci=corner(i); const auto& ci1=corner(i+1);
-                    Vec a=verts[c0.vertex], b=verts[ci.vertex], c=verts[ci1.vertex];
-                    Vec u=b-a, v=c-a;
-                    if(length(cross(u,v))<=1e-12) continue;
                     Primitive pr;
-                    pr.shape=Shape::Triangle;
-                    pr.material=currentMaterial;
-                    pr.p=a; pr.u=u; pr.v=v;
-                    if(c0.hasTexture && ci.hasTexture && ci1.hasTexture) {
-                        pr.uv0=texcoords[c0.texture];
-                        auto uv1=texcoords[ci.texture], uv2=texcoords[ci1.texture];
-                        pr.uvU={uv1[0]-pr.uv0[0],uv1[1]-pr.uv0[1]};
-                        pr.uvV={uv2[0]-pr.uv0[0],uv2[1]-pr.uv0[1]};
-                    }
-                    if(c0.hasNormal && ci.hasNormal && ci1.hasNormal) {
-                        pr.normal0=normals[c0.normal];
-                        pr.normalU=normals[ci.normal]-pr.normal0;
-                        pr.normalV=normals[ci1.normal]-pr.normal0;
-                        pr.hasNormals=true;
-                    }
+                    if(!objTriangle(pr,currentMaterial,c0,ci,ci1,verts,texcoords,normals)) continue;
                     size_t lightIndex=scene.primitives.size();
                     scene.primitives.push_back(pr);
                     if(scene.materials[currentMaterial].kind==Kind::Light)
