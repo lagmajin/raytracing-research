@@ -3,6 +3,7 @@
 #endif
 #include <sstream>
 #include "rt.hpp"
+#include "image_region.hpp"
 #include "frame_workers.hpp"
 #include "camera2d.h"
 #include "emitter_cv.hpp"
@@ -39,7 +40,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
@@ -47,6 +48,8 @@ int main(int argc,char** argv) {
         int workers=1,edgePilot=0,tile=0;
         bool regionEnabled=false;
         int regionX=0,regionY=0,regionWidth=0,regionHeight=0;
+        std::string regionOutputMode="full";
+        bool regionOutputSpecified=false;
         bool sobolProfile=false;
         bool environmentNee=false,environmentShareSpecified=false;
         double environmentUniformShare=.1;
@@ -80,6 +83,13 @@ int main(int argc,char** argv) {
                 regionEnabled=true;
                 regionX=std::stoi(argv[++i]); regionY=std::stoi(argv[++i]);
                 regionWidth=std::stoi(argv[++i]); regionHeight=std::stoi(argv[++i]);
+                continue;
+            }
+            if(a=="--region-output" && i+1<argc && !regionOutputSpecified) {
+                regionOutputSpecified=true;
+                regionOutputMode=argv[++i];
+                if(regionOutputMode!="full" && regionOutputMode!="crop")
+                    throw std::runtime_error("--region-output must be full or crop");
                 continue;
             }
             if(a=="--env-nee") environmentNee=true;
@@ -303,6 +313,8 @@ int main(int argc,char** argv) {
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
+        if(regionOutputMode=="crop" && !regionEnabled)
+            throw std::runtime_error("--region-output crop requires --region");
         if(regionEnabled) {
             const int64_t right=int64_t(regionX)+regionWidth,bottom=int64_t(regionY)+regionHeight;
             if(regionX<0 || regionY<0 || regionWidth<=0 || regionHeight<=0 ||
@@ -310,6 +322,8 @@ int main(int argc,char** argv) {
                 throw std::runtime_error("--region must be a positive rectangle inside the scene resolution");
             if(edgePilot || !motionPath.empty())
                 throw std::runtime_error("--region is unavailable with edge pilot or motion rendering");
+            if(regionOutputMode=="crop" && (!denoiseAovPath.empty() || !emissionPath.empty() || !spectrum.second.empty() || spectrum.count))
+                throw std::runtime_error("--region-output crop supports beauty output only; AOV and spectral sidecars require full output");
         }
         if(!denoiseAovPath.empty()) {
             if(scene.medium.enabled || !spectrum.first.empty() || edgePilot || rounds || repeats || tileRounds || !motionPath.empty())
@@ -943,7 +957,16 @@ int main(int argc,char** argv) {
                     if(!std::isfinite(component) || std::abs(component)>std::numeric_limits<float>::max())
                         throw std::runtime_error("denoise AOV exceeds finite float32 range");
         }
-        writePfm(argv[2],scene.width,scene.height,pixels);
+        const int outputWidth=regionOutputMode=="crop"?regionWidth:scene.width;
+        const int outputHeight=regionOutputMode=="crop"?regionHeight:scene.height;
+        std::vector<Vec> croppedPixels;
+        const std::vector<Vec>* outputPixels=&pixels;
+        if(regionOutputMode=="crop") {
+            croppedPixels=cropImageRegion(pixels,size_t(scene.width),size_t(scene.height),
+                                          size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
+            outputPixels=&croppedPixels;
+        }
+        writePfm(argv[2],outputWidth,outputHeight,*outputPixels);
         if(spectralPair) writePfm(std::string(argv[2])+".second.pfm",scene.width,scene.height,secondPixels);
         for(unsigned j=0;j<spectrum.count;++j)
             writePfm(spectrum.outputPath(argv[2],j),scene.width,scene.height,depthPixels[j]);
@@ -956,7 +979,8 @@ int main(int argc,char** argv) {
         }
         std::ofstream json(std::string(argv[2])+".json");
         if(!json) throw std::runtime_error("cannot write stats");
-        json<<"{\n  \"width\": "<<scene.width<<", \"height\": "<<scene.height;
+        json<<"{\n  \"width\": "<<outputWidth<<", \"height\": "<<outputHeight;
+        if(regionOutputMode=="crop") json<<", \"region_output\": \"crop\", \"canvas_width\": "<<scene.width<<", \"canvas_height\": "<<scene.height;
         if(regionEnabled) json<<", \"region\": {\"x\": "<<regionX<<", \"y\": "<<regionY
                              <<", \"width\": "<<regionWidth<<", \"height\": "<<regionHeight<<"}";
         json

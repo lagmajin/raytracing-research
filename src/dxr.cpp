@@ -8,6 +8,7 @@
 #include <pix3.h>
 #endif
 #include "rt.hpp"
+#include "image_region.hpp"
 #include "environment_distribution.hpp"
 #include "camera2d.h"
 #include "emitter_cv.hpp"
@@ -514,6 +515,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
+        std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
@@ -553,6 +555,8 @@ int main(int argc,char** argv) {
         bool compactFaces=false,indexVertices=false,compactMesh=false;
         bool regionEnabled=false;
         int regionX=0,regionY=0,regionWidth=0,regionHeight=0;
+        std::string regionOutputMode="full";
+        bool regionOutputSpecified=false;
         std::string blasPolicy="trace";
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
         UINT side=1,rows=1; bool spread=false,sphereProjection=false;
@@ -566,6 +570,12 @@ int main(int argc,char** argv) {
                 regionEnabled=true;
                 regionX=std::stoi(argv[++i]); regionY=std::stoi(argv[++i]);
                 regionWidth=std::stoi(argv[++i]); regionHeight=std::stoi(argv[++i]);
+            }
+            else if(arg=="--region-output" && i+1<argc && !regionOutputSpecified) {
+                regionOutputSpecified=true;
+                regionOutputMode=argv[++i];
+                if(regionOutputMode!="full" && regionOutputMode!="crop")
+                    throw std::runtime_error("--region-output must be full or crop");
             }
             else if(arg=="--light-mix") { lightMix=true; collect=false; staticNoStats=true; }
             else if(arg=="--denoise-aov" && i+1<argc && denoiseAovPath.empty()) { denoiseAovPath=argv[++i]; if(denoiseAovPath.empty()) throw std::runtime_error("empty denoise AOV path"); collect=false; staticNoStats=true; }
@@ -763,6 +773,8 @@ int main(int argc,char** argv) {
         const bool denoiseAov=!denoiseAovPath.empty();
         const bool emissionAov=!emissionAovPath.empty();
         const bool guideAov=denoiseAov || emissionAov;
+        if(regionOutputMode=="crop" && !regionEnabled)
+            throw std::runtime_error("--region-output crop requires --region");
         if(regionEnabled) {
             const int64_t right=int64_t(regionX)+regionWidth,bottom=int64_t(regionY)+regionHeight;
             if(regionX<0 || regionY<0 || regionWidth<=0 || regionHeight<=0 || right>scene.width || bottom>scene.height)
@@ -774,6 +786,8 @@ int main(int argc,char** argv) {
                !sequence.empty() || risCandidates || spatialRis || temporalRis || emitterCV || clearSegments || auditClear ||
                formula || (probe && probe!=7) || sampleLanes!=1)
                 throw std::runtime_error("--region requires ordinary single-frame inline tracing or probe 7");
+            if(regionOutputMode=="crop" && (probe==7 || denoiseAov || emissionAov || spectral || spectralPair))
+                throw std::runtime_error("--region-output crop supports beauty output only; AOV and spectral sidecars require full output");
         }
         if(probe==7) {
             if(scene.primitives.size()>UINT32_MAX || scene.materials.size()>UINT32_MAX)
@@ -2229,8 +2243,12 @@ int main(int argc,char** argv) {
         } else for(unsigned frame=0;frame<frames;++frame) {
             auto values=data+frame*pixels.size()*4;
             for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
-            writePfm(temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]),
-                     scene.width,scene.height,pixels);
+            const std::string outputPath=temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]);
+            if(regionOutputMode=="crop") {
+                auto cropped=cropImageRegion(pixels,size_t(scene.width),size_t(scene.height),
+                    size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
+                writePfm(outputPath,regionWidth,regionHeight,cropped);
+            } else writePfm(outputPath,scene.width,scene.height,pixels);
         }
         if(denoiseAov) {
             const size_t n=pixels.size();
@@ -2313,6 +2331,9 @@ int main(int argc,char** argv) {
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(wavefrontIndirect?"DXR wavefront depth-3 indirect terminal emission":wavefrontTransportTwoBounce?"DXR wavefront depth-3 terminal emission":wavefrontTransport?"DXR wavefront two-bounce emission transport":wavefrontBounce?"DXR wavefront two-bounce mirror probe":wavefrontCompact?"DXR wavefront compact primary AOV":wavefrontPrimary?"DXR wavefront primary AOV":ommAlpha?"DXR 1.2 OMM alpha cutout":ommDemo?"DXR 1.2 OMM demo":alphaCutout?"DXR alpha-cutout baseline":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
              <<"\"";
         if(regionEnabled) stats<<", \"region\": {\"x\": "<<regionX<<", \"y\": "<<regionY<<", \"width\": "<<regionWidth<<", \"height\": "<<regionHeight<<"}";
+        if(regionOutputMode=="crop") stats<<", \"width\": "<<regionWidth<<", \"height\": "<<regionHeight
+            <<", \"region_output\": \"crop\""
+            <<", \"canvas_width\": "<<scene.width<<", \"canvas_height\": "<<scene.height;
         stats<<", \"primitive_count\": "<<scene.primitives.size()<<", \"primitive_objects\": [";
         for(size_t i=0;i<scene.primitives.size();++i) {
             if(i) stats<<", ";

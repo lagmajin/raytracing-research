@@ -3,15 +3,28 @@
 `rt_render` and `rt_dxr` accept `--region X Y WIDTH HEIGHT` to render only a rectangle in the scene's original image coordinates. `X,Y` are zero-based top-left pixel coordinates. Width and height must be positive and the rectangle must fit inside the scene resolution.
 
 ```powershell
-build/rt_render.exe scenes/cornell.rt out/roi-cpu.pfm 64 42 6 --region 320 180 640 360
-build/rt_dxr.exe scenes/cornell.rt out/roi-dxr.pfm 64 42 6 --region 320 180 640 360 --no-stats
+build/rt_render.exe scenes/cornell.rt out/roi-cpu.pfm 64 42 6 --region 8 12 16 12
+build/rt_dxr.exe scenes/cornell.rt out/roi-dxr.pfm 64 42 6 --region 8 12 16 12 --no-stats
 ```
 
-The output keeps the full scene resolution. Pixels outside the region stay black, and the render JSON records the requested rectangle. The camera basis, aspect ratio, pixel indices, and per-pixel random seed remain those of the full image. Therefore pixels inside a region render match the corresponding pixels from a full render with the same settings and seed. The PFM is not cropped to the region dimensions. DXR also writes miss IDs outside the region for probe 7, and clears denoise AOV planes there.
+By default the output keeps the full scene resolution. Pixels outside the region stay black, and the render JSON records the requested rectangle. The camera basis, aspect ratio, pixel indices, and per-pixel random seed remain those of the full image. Therefore pixels inside a region render match the corresponding pixels from a full render with the same settings and seed. DXR also writes miss IDs outside the region for probe 7, and clears denoise AOV planes there.
 
-For fixed samples per pixel, the primary-ray count is reduced from `W×H×spp` to `width×height×spp`; the avoided primary rays are `(W×H - width×height)×spp`. This does not include scene loading, BVH construction, image allocation, or the outer loop that visits pixels. It is a count of avoided samples, not a measured speedup. The output canvas remains `W×H`.
+Use `--region-output crop` to write only the requested rectangle:
+
+```powershell
+build/rt_render.exe scenes/cornell.rt out/roi.pfm 64 42 6 --region 8 12 16 12 --region-output crop
+build/rt_dxr.exe scenes/cornell.rt out/roi-dxr.pfm 64 42 6 --region 8 12 16 12 --region-output crop --no-stats
+```
+
+Crop mode requires `--region` and writes a PFM with the region width and height. Its JSON `width` and `height` describe that PFM; `region_output`, `canvas_width`, `canvas_height`, and `region` retain the crop mode, full-frame size, and top-left origin. The renderer still uses full-frame pixel coordinates and seeds, so crop pixels preserve region parity. Crop mode currently supports beauty output only; denoise/emission AOV sidecars, spectral outputs, and DXR probe 7 require the default full output. It reduces PFM payload and downstream image size, but still allocates the full-frame render buffer.
+
+For fixed samples per pixel, the primary-ray count is reduced from `W×H×spp` to `width×height×spp`; the avoided primary rays are `(W×H - width×height)×spp`. This does not include scene loading, BVH construction, image allocation, or the outer loop that visits pixels. It is a count of avoided samples, not a measured speedup. Default output keeps the `W×H` canvas; crop mode writes only `width×height` pixels. For a 128×128 region of a 256×256 RGB float32 PFM, the image payload falls from 786,432 bytes to 196,608 bytes (75%); the full render buffer is still allocated.
 
 The first version rejects edge-pilot and motion-render modes on CPU. DXR supports ordinary single-frame inline tracing, probe 7, and denoise AOV output; modes that reuse its dispatch group constants, including Light Mix, environment NEE, temporal rendering, wavefront, spectral paths, and specialized raygen, are rejected. This keeps the region contract independent of those mode-specific control layouts.
+
+## Crop output verification
+
+CPU Release and DXR Release builds accepted `--region-output crop`. On Cornell 64×64 with region `(8,12,16,12)` and seed 42, the CPU run used 2 spp/depth 4; the DXR run used 1 spp/depth 2 on RTX 4070 Ti. Both crop PFMs were 16×12 and exactly matched the corresponding rectangle of a full-frame render with the same backend/settings/seed. Their JSON recorded `region_output: "crop"`, crop `width`/`height`, full `canvas_width`/`canvas_height`, and region origin. CPU validation rejected crop without `--region` and rejected a denoise AOV sidecar in crop mode before producing output. No performance claim was measured. For this 16×12 region, the RGB float32 image payload is 2,304 bytes versus 49,152 bytes for the 64×64 canvas (95.31% smaller, excluding the small PFM header).
 
 ## CPU measurement
 
