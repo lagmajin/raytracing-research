@@ -106,6 +106,18 @@ The direct-reference export keeps the existing harness lighting model: one cente
 
 Still unverified: Vulkan/GPU parity on the shared-edge and different-ID occlusion cases, plus direct-shadow PFM/mask parity. GPU/CPU offset sensitivity is part of those comparisons; matching IDs alone does not establish matching visibility or color.
 
+### Shadow segment endpoint check
+
+The `--dump-direct` probe now accepts `--shadow-segment original|offset-origin`. The default `original` mode preserves the reference ray: it offsets the receiver by `n*1e-7` but keeps the receiver-to-light direction and distance for the shadow ray. `offset-origin` instead recomputes the segment from the offset point to the sampled light point, normalizes that segment, and uses `tMin=1e-7`, `tMax=segmentDistance-2e-7`. Both variants keep direct-light cosine and radiance based on the original receiver-to-light vector, so this isolates visibility-ray endpoint construction.
+
+On the 64×64, 64-layer fixture, the original mode falsely blocked two corner samples because the sampled light (primitive 65) intersected at `t=3.6167340248769939`, only about `9.30e-10` before the old `tMax=3.6167340258066734`. Recomputing the segment from the offset origin made both pixels visible. A second fixture moves a distinct blocker just in front of the emitter; both modes still report primitive 64 at the center (`t=1.98161767812` and `1.98161769737` respectively). This checks that the fix does not suppress an unrelated primitive near the endpoint.
+
+The production integrator in `src/rt.cpp::Scene::direct` already recomputes `segment=lightPoint-origin` and its distance, but its current constants differ: `tMin=1e-6` and endpoint margin `2e-5`. The probe contract above is intentionally `1e-7` / `2e-7` to match the shared CPU/GPU experiment; its mask is not the production mask. Reproduce the probe and near-blocker check with:
+
+```powershell
+python tests/cpu_primary_shadow_segment.py build/rt_hybrid_primary.exe path/to/triangles-64x64.rt
+```
+
 ## Normal `rt_render` center-ray experiment
 
 The shared candidate builder now serves both this harness and normal `rt_render`. The explicit research options are:
@@ -226,3 +238,24 @@ The reproducible script `tests/cpu_primary_texture_fallback.py` creates and comp
 The opacity PFM stores float32 samples. The authored value `0.350` rounds to `0.349999994...`, below the renderer's double threshold `0.35`, so it follows the transparent fallback path. This is the finite-precision behavior of the existing renderer's comparison, and both center modes agree. The script also verifies that each raster mode actually ran and that the layered transparent surfaces reveal the expected back color.
 
 Run it after building `rt_render` with `python tests/cpu_primary_texture_fallback.py path/to/rt_render.exe`. The fixture is generated in a temporary directory, including a glTF mesh and texture passed through `tools/gltf_to_rt.py`; it does not depend on external assets. These are correctness checks and do not measure a speedup.
+
+## Seeded frame-wide camera jitter
+
+The shared-jitter experiment keeps one sample per pixel but selects one deterministic `(dx,dy)` in `[0,1)²` from a seed-derived RNG, then uses that same offset at every pixel. `--camera-shared-jitter` is the all-BVH reference and `--camera-shared-jitter-raster` is the candidate path. Both use the same seed-to-offset mapping, while the raster builder shifts its coverage tests by the same values. The existing center options and default camera sampling are unchanged. The selected pair is written to the JSON metadata as `camera_jitter`.
+
+```powershell
+rt_render.exe scenes/triangles.rt shared-reference.pfm 1 41 4 --camera-shared-jitter
+rt_render.exe scenes/triangles.rt shared-raster.pfm 1 41 4 --camera-shared-jitter-raster
+```
+
+For seed 41, the shared offset was approximately `(0.0299046115, 0.6993349165)`. On `scenes/triangles.rt`, 64×64, 1 spp, depth 4, the candidate made 2259 primitive tests and no BVH fallbacks. On Cornell it made 3124 candidate tests and 972 fallbacks. Beauty, albedo guide, and normal guide PFM outputs matched their same-offset all-BVH references exactly. A separate 32×32 horizontal silhouette scene placed an edge exactly through this sample; all 32 pixels on the edge row used BVH fallback and the output still matched.
+
+With 16 consecutive seeds on a horizontal edge between rows, accumulated coverage was 0.5 for the edge row. Within each individual frame, all 24 interior pixels on that row had identical coverage: the frame-wide sample introduces perfect correlation along a horizontal edge. Different seeds can provide subpixel coverage when progressive passes are combined, but this is not equivalent to independent per-pixel jitter and can leave coherent patterns. It is a useful explicitly selected path for seed-split accumulation, not a replacement for the default sampler.
+
+Timing includes raster setup in `render_ms`. Two order-interleaved 63-pair runs on the same 64×64 scenes gave raster/reference median render-time ratios of 0.837–0.885 for triangles and 0.944–0.965 for Cornell; wins ranged from 52–63/63 and 47–57/63 pairs. Process-time ratios were closer to parity (about 0.96–0.99 and 0.98). The run-to-run spread and small whole-process difference do not support a general speedup claim. Reproduce parity, edge correlation, and timing with `python tests/cpu_primary_shared_jitter.py path/to/rt_render.exe --bench-pairs 63`.
+
+### Combining independently seeded one-sample frames
+
+`rt_render` currently writes complete images and has no progressive accumulation or resume-history format. A small external harness tests the math by rendering one sample per process, preserving each frame's seed, and accumulating its albedo guide. On a 32×32 horizontal silhouette, 16 shared-jitter frames gave the same 0.5 edge coverage as the 16-spp reference estimate; all 24 pixels in the measured row agreed within each frame (mean within-frame standard deviation 0). IID samples had 0.4765625 mean coverage and 0.4877 within-frame standard deviation. Against an independent 256-spp IID guide, this particular 16-pass shared set had MSE `3.74e-5`, versus `5.18e-4` for the IID set. This is one small edge fixture and seed interval, not a general image-quality result: shared offsets create coherent whole-row changes between passes, while IID creates spatially varying noise.
+
+The test also split the shared sequence into two persisted-style float64 sums and counts, then recombined them; the result matched the full sum exactly on this binary albedo guide. This demonstrates the accumulator arithmetic only. Application-level resume equivalence, metadata/history identity, denoising, and multi-spp raster mode remain unsupported and unverified. Reproduce with `python tests/cpu_primary_shared_jitter_progressive.py path/to/rt_render.exe`.

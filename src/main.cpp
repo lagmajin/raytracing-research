@@ -41,7 +41,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
@@ -71,6 +71,7 @@ int main(int argc,char** argv) {
         bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false,tileBvh=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         bool centerCamera=false,centerRaster=false,centerRasterRoi=false;
+        double sharedCameraX=.5,sharedCameraY=.5;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
         bool robust=false,sphereBvh=false;
@@ -110,6 +111,11 @@ int main(int argc,char** argv) {
                 if(centerCamera || camera!=0) throw std::runtime_error("choose one camera sampler");
                 centerCamera=true; centerRaster=a!="--camera-center";
                 camera=7;
+            }
+            else if(a=="--camera-shared-jitter" || a=="--camera-shared-jitter-raster") {
+                if(centerCamera || camera!=0) throw std::runtime_error("choose one camera sampler");
+                centerCamera=true; centerRaster=a=="--camera-shared-jitter-raster";
+                camera=8;
             }
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
@@ -317,6 +323,13 @@ int main(int argc,char** argv) {
             throw std::runtime_error("choose bound, budget, or shadow roulette");
         if(opt.rrGuide>0 && opt.rrDepth==0) throw std::runtime_error("rr guide requires rr depth");
         if(opt.rrAntithetic && opt.rrDepth==0) throw std::runtime_error("RR antithetic pairing requires rr depth");
+        if(camera==8) {
+            // One independently seeded subpixel point is shared by every pixel
+            // in this frame. Keep it separate from each pixel's path RNG.
+            Rng jitterRng(seed^0x8cb92baa3f3d8dd7ULL);
+            sharedCameraX=jitterRng.uniform();
+            sharedCameraY=jitterRng.uniform();
+        }
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
@@ -567,8 +580,8 @@ int main(int argc,char** argv) {
             throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
         const auto budget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
         if(centerCamera && (spp!=1 || scene.aperture!=0 || !budget.empty() || edgePilot || paired ||
-                            opt.digitShift || (camera!=7)))
-            throw std::runtime_error("camera-center modes require 1 spp, a pinhole camera, and no other camera sampler");
+                            opt.digitShift || (camera!=7 && camera!=8)))
+            throw std::runtime_error("camera-center/shared-jitter modes require 1 spp, a pinhole camera, and no other camera sampler");
         centerRasterRoi=centerRaster && regionEnabled;
 #ifdef RT_WITH_EMBREE
         if(centerRaster && primaryPacket)
@@ -739,6 +752,7 @@ int main(int argc,char** argv) {
                         uint32_t key=pathKey;
                         opt.sampleId=uint32_t(k); opt.scramble=key;
                         if(camera==7) { dx=dy=.5; }
+                        else if(camera==8) { dx=sharedCameraX; dy=sharedCameraY; }
                         else if(opt.digitShift) {
                             dx=(camera2d::cameraShift(k,0,key)+.5)/8388608.;
                             dy=(camera2d::cameraShift(k,1,key)+.5)/8388608.;
@@ -893,7 +907,8 @@ int main(int argc,char** argv) {
             auto preparationStart=clock::now();
             const CpuPrimaryRegion region{regionX,regionY,regionWidth,regionHeight};
             useCpuPrimaryRaster=buildCpuPrimaryBuffer(scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason,
-                                                       centerRasterRoi?&region:nullptr,!centerRasterRoi);
+                                                       centerRasterRoi?&region:nullptr,!centerRasterRoi,
+                                                       camera==8?sharedCameraX:.5,camera==8?sharedCameraY:.5);
             cpuPrimarySetupMs=ms(preparationStart,clock::now());
             renderStart=preparationStart;
             if(!useCpuPrimaryRaster)
@@ -1059,7 +1074,7 @@ int main(int argc,char** argv) {
             <<", \"view_empty\": "<<viewEmpty<<", \"empty_bricks\": "<<scene.medium.emptyBricks
             <<", \"grid_cells\": "<<stats.gridCells<<", \"grid_jumps\": "<<stats.gridJumps
             <<", \"antithetic_camera\": "<<(paired?"true":"false")
-            <<", \"camera_center\": "<<(centerCamera?"true":"false")
+            <<", \"camera_center\": "<<(camera==7?"true":"false")
             <<", \"cpu_primary_raster_requested\": "<<(centerRaster?"true":"false")
             <<", \"cpu_primary_raster_used\": "<<(useCpuPrimaryRaster?"true":"false")
             <<", \"cpu_primary_roi_limited\": "<<(centerRasterRoi?"true":"false")
@@ -1071,9 +1086,12 @@ int main(int argc,char** argv) {
             <<", \"cpu_primary_primitive_tests\": "<<primaryRasterTests
             <<", \"cpu_primary_bvh_fallbacks\": "<<primaryRasterFallbacks
             <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
-             <<", \"camera_sampler\": \"" <<(camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
+             <<", \"camera_sampler\": \"" <<(camera==8?"shared-jitter":camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp))<<"\""
-             <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
+             <<", \"camera_jitter\": ";
+        if(camera==8) json<<"["<<std::setprecision(17)<<sharedCameraX<<", "<<sharedCameraY<<"]";
+        else json<<"null";
+        json<<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"rr_antithetic\": "<<(opt.rrAntithetic?"true":"false")
             <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")

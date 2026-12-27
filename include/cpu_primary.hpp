@@ -34,7 +34,7 @@ struct CpuPrimaryBuffer {
 // Returns false when the scene or camera needs a full-BVH primary path.
 bool buildCpuPrimaryBuffer(const Scene&,CpuPrimaryBuffer&,bool preflight=true,
                            std::string* reason=nullptr,const CpuPrimaryRegion* region=nullptr,
-                           bool identifySharedEdges=true);
+                           bool identifySharedEdges=true,double sampleX=.5,double sampleY=.5);
 
 // Intersect the selected primitive for this exact ray and construct the
 // surface payload expected by trace(). A false return requests a full-BVH fallback.

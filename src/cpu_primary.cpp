@@ -120,13 +120,15 @@ std::vector<int> primitivesForRegion(const Scene& s,const CameraFrame& frame,con
 } // namespace
 
 bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,std::string* reason,
-                           const CpuPrimaryRegion* requestedRegion,bool identifySharedEdges) {
+                           const CpuPrimaryRegion* requestedRegion,bool identifySharedEdges,
+                           double sampleX,double sampleY) {
     out={};
     if(reason) reason->clear();
     const CpuPrimaryRegion region=requestedRegion?*requestedRegion:CpuPrimaryRegion{0,0,s.width,s.height};
     if(region.x<0 || region.y<0 || region.width<=0 || region.height<=0 ||
-       region.x+region.width>s.width || region.y+region.height>s.height) {
-        if(reason) *reason="candidate region is outside the image";
+       region.x+region.width>s.width || region.y+region.height>s.height ||
+       !std::isfinite(sampleX) || !std::isfinite(sampleY) || sampleX<0 || sampleX>=1 || sampleY<0 || sampleY>=1) {
+        if(reason) *reason="candidate region or sample offset is invalid";
         return false;
     }
     const CameraFrame frame=makeCameraFrame(s);
@@ -196,10 +198,10 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
             const double sx0=std::max(0.0,xb.first),sx1=std::min(double(s.width),xb.second);
             const double sy0=std::max(0.0,double(s.height)-yb.second);
             const double sy1=std::min(double(s.height),double(s.height)-yb.first);
-            const int x0=std::max(region.x,int(std::ceil(sx0-.5)));
-            const int x1=std::min(region.x+region.width-1,int(std::floor(sx1-.5)));
-            const int y0=std::max(region.y,int(std::ceil(sy0-.5)));
-            const int y1=std::min(region.y+region.height-1,int(std::floor(sy1-.5)));
+            const int x0=std::max(region.x,int(std::ceil(sx0-sampleX)));
+            const int x1=std::min(region.x+region.width-1,int(std::floor(sx1-sampleX)));
+            const int y0=std::max(region.y,int(std::ceil(sy0-sampleY)));
+            const int y1=std::min(region.y+region.height-1,int(std::floor(sy1-sampleY)));
             for(int y=y0;y<=y1;y++) for(int x=x0;x<=x1;x++) {
                 CpuPrimaryPixel& px=out.pixels[size_t(y-region.y)*region.width+(x-region.x)];
                 if(!px.ambiguous) ++out.sphereFallbackPixels;
@@ -227,12 +229,12 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
             }
             const double area=(sx[1]-sx[0])*(sy[2]-sy[0])-(sy[1]-sy[0])*(sx[2]-sx[0]);
             if(!std::isfinite(area) || std::abs(area)<1e-12) continue;
-            const int x0=std::max(region.x,int(std::ceil(std::min({sx[0],sx[1],sx[2]})-.5)));
-            const int x1=std::min(region.x+region.width-1,int(std::floor(std::max({sx[0],sx[1],sx[2]})-.5)));
-            const int y0=std::max(region.y,int(std::ceil(std::min({sy[0],sy[1],sy[2]})-.5)));
-            const int y1=std::min(region.y+region.height-1,int(std::floor(std::max({sy[0],sy[1],sy[2]})-.5)));
+            const int x0=std::max(region.x,int(std::ceil(std::min({sx[0],sx[1],sx[2]})-sampleX)));
+            const int x1=std::min(region.x+region.width-1,int(std::floor(std::max({sx[0],sx[1],sx[2]})-sampleX)));
+            const int y0=std::max(region.y,int(std::ceil(std::min({sy[0],sy[1],sy[2]})-sampleY)));
+            const int y1=std::min(region.y+region.height-1,int(std::floor(std::max({sy[0],sy[1],sy[2]})-sampleY)));
             for(int y=y0;y<=y1;y++) for(int x=x0;x<=x1;x++) {
-                const double px=x+.5,py=y+.5;
+                const double px=x+sampleX,py=y+sampleY;
                 double b[3];
                 b[1]=((px-sx[0])*(sy[2]-sy[0])-(py-sy[0])*(sx[2]-sx[0]))/area;
                 b[2]=((sx[1]-sx[0])*(py-sy[0])-(sy[1]-sy[0])*(px-sx[0]))/area;
