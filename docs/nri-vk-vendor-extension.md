@@ -1,15 +1,18 @@
 # NRI Vulkan vendor extension probe
 
-`rt_nri_vk_ser_probe` is a Vulkan-only, opt-in capability probe for NVIDIA shader execution reordering (SER). It queries `VK_NV_ray_tracing_invocation_reorder` and its feature bit on the Vulkan physical device. The default invocation only reports support. `--enable-ser` creates a Vulkan device with the extension and its feature explicitly enabled, then wraps that native device with NRI v192. The tool does not select or initialize D3D12.
+`rt_nri_vk_ser_probe` is a Vulkan-only, opt-in experiment for NVIDIA shader execution reordering (SER). It queries `VK_NV_ray_tracing_invocation_reorder` and its feature bit on the Vulkan physical device. The default invocation only reports support. `--enable-ser` creates a Vulkan device with the extension and its feature explicitly enabled, then wraps that native device with NRI v192. `--dispatch` runs two small ray-generation shaders, one ordinary and one containing the SER instruction, then compares their per-invocation output. The tool does not select or initialize D3D12.
 
 ```powershell
 cmake -S . -B build-nri-probe -DRT_ENABLE_NRI_PROBE=ON
 cmake --build build-nri-probe --config Release --target rt_nri_vk_ser_probe
 build-nri-probe/Release/rt_nri_vk_ser_probe.exe
 build-nri-probe/Release/rt_nri_vk_ser_probe.exe --enable-ser
+& "$env:VULKAN_SDK/Bin/glslangValidator.exe" -V --target-env vulkan1.2 -S rgen shaders/nri_ser_baseline.rgen -o build-nri-probe/Release/ser-baseline.spv
+& "$env:VULKAN_SDK/Bin/glslangValidator.exe" -V --target-env vulkan1.2 -S rgen shaders/nri_ser_reorder.rgen -o build-nri-probe/Release/ser-reorder.spv
+build-nri-probe/Release/rt_nri_vk_ser_probe.exe --dispatch build-nri-probe/Release/ser-baseline.spv build-nri-probe/Release/ser-reorder.spv
 ```
 
-The extension is not a general switch that automatically reorders every ray. A ray tracing shader must use the `SPV_NV_shader_invocation_reorder` instruction and provide a hint or hit object. This probe verifies feature discovery, device enablement, and NRI wrapping only; it does not dispatch a ray tracing shader and makes no performance claim. The Vulkan reference describes SER as explicit shader-controlled reordering for locality and lists `VK_KHR_ray_tracing_pipeline` as a dependency: [VK_NV_ray_tracing_invocation_reorder](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_ray_tracing_invocation_reorder.html).
+The extension is not a general switch that automatically reorders every ray. A ray tracing shader must use the `SPV_NV_shader_invocation_reorder` instruction and provide a hint or hit object. The two source shaders write `index * 13 + 7` into a 64-entry storage buffer; the SER shader requests grouping hints from the launch index. The dispatch path creates a minimal ray-generation-only pipeline, so it needs no acceleration structure, miss shader, scene, or lighting. It compares the complete baseline and SER buffers for exact equality. This validates shader compilation, explicit feature enablement, dispatch, and output parity. It does not measure whether the driver reordered lanes or improve rendering performance. The Vulkan reference describes SER as explicit shader-controlled reordering for locality and lists `VK_KHR_ray_tracing_pipeline` as a dependency: [VK_NV_ray_tracing_invocation_reorder](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_ray_tracing_invocation_reorder.html).
 
 ## NRI boundary
 
@@ -19,7 +22,7 @@ NRI v192's `DeviceCreationDesc::vkExtensions` accepts additional instance and de
 
 On Windows x64 with Vulkan SDK 1.4.341.1 and the Vulkan loader reporting instance version 1.4.357, `vulkaninfo` identified an NVIDIA GeForce RTX 4070 Ti (vendor `0x10de`, device `0x2782`) on driver 621.47. The device reported Vulkan 1.4.357 and `VK_NV_ray_tracing_invocation_reorder`; the queried SER feature bit was true. The extension names below were printed by `vulkaninfo` on that device. This is a local capability inventory, not a claim that each extension is useful, enabled, or used by NRI.
 
-The probe's initial run reported `extension=available feature=available queue=available`. With `--enable-ser`, Vulkan device creation succeeded, NRI v192 wrapped the same device, and the process exited 0. This confirms capability query and enablement only. There was no ray dispatch and no timing measurement.
+The capability run reported `extension=available feature=available queue=available`. With `--enable-ser`, Vulkan device creation succeeded and NRI v192 wrapped the same device. The two shaders compiled with Vulkan SDK glslang 16.2.0; `spirv-dis` confirmed that only the SER module contains `OpReorderThreadWithHintNV`. On RTX 4070 Ti, `--dispatch` completed both 64-invocation ray-generation dispatches and reported `exact_matches=64 checksum=26656 result=pass`. This is a correctness smoke test, not a performance measurement or a full renderer test.
 
 ```text
 VK_NV_acquire_winrt_display

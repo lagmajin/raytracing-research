@@ -3,6 +3,24 @@
 2026-12-23 時点で Microsoft のプレビュー仕様を対象にした検証。SDK 1.722.1-preview と DXC 1.10.2605.37-preview を固定する。
 DXR 2.0 の CLAS と PTLAS は、SDK の導入に加えてアダプターとドライバーの機能公開が必要になる。
 
+## Capability probe update
+
+Windows SDK 10.0.26100 の通常ビルドには `rt_dxr_tier_caps` があり、`D3D12_FEATURE_D3D12_OPTIONS5` から DXR 1.1/1.2 を確認する。これは機能照会専用であり、レンダラーがDXR 1.2固有のSER/OMM経路を実行するという意味ではない。`--require-tier 1.1` または `--require-tier 1.2` は足りないtierなら終了コード3で失敗し、通常 runtimeで `--require-tier 2.0` を指定した場合もプレビューprobeが必要と明示して終了する。
+
+`rt_dxr_caps` は app-local Agility SDK 1.722.1-preview を使うprobeである。`--require-tier 1.2` は通常のOPTIONS5 queryだけを行い、実験機能を有効にしない。`--require-tier 2.0` の場合だけ `D3D12EnableExperimentalFeatures` と `ID3D12Device16::CheckFeatureSupport1(OPTIONS_RAYTRACING2)` を呼び、CLAS/PTLASの公開を確認する。プレビューruntime/headersの組み合わせが合わない、実験機能が有効化できない、tier2機能がない場合は終了コード3になる。`--no-experimental` は実験機能有効化を省く negative control である。従来の `--require-dxr2` は2.0要求の互換別名。
+
+RTX 4070 Ti、driver 621.47で実機照会した結果は次のとおり。通常の `C:\WINDOWS\SYSTEM32\D3D12Core.dll` でも tier 1.2、Agility 1.722.1-preview app-local runtimeでも tier 1.2だった。preview probeでは `EnableExperimentalFeatures=0x0`、`OptionsRaytracing2=0x0`、`ClustersAndPTLASSupported=1`。同じprobeの `--no-experimental` negative controlは tier 2.0要求を終了コード3で拒否した。Capability probeだけを実行し、描画・TDR既知経路の実行や時間計測は行っていない。
+
+```powershell
+cmake --build build --config Release --target rt_dxr_tier_caps
+.\build\rt_dxr_tier_caps.exe --require-tier 1.2
+cmake --build build-agility --config Release --target rt_dxr_caps
+.\build-agility\rt_dxr_caps.exe --require-tier 2.0
+.\build-agility\rt_dxr_caps.exe --require-tier 2.0 --no-experimental
+```
+
+最後のコマンドは対応環境で意図的に終了コード3を返す。2.0の描画経路は引き続きpreview runtime、対応driver、Developer Modeが必要になり得る。標準probeが1.2を報告しても、preview固有のCLAS/PTLASは有効にならない。
+
 ## 実装範囲
 
 - `rt_dxr_caps` は app-local の D3D12Core を読み込み、実験機能の有効化、DXR Tier、`OptionsRaytracing2` を確認する。

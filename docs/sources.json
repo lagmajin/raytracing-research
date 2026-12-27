@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "9596b70f666a4b5c54e3203cac312f9ebf5bce81",
+      "commit": "47f2c770fcfd3fa7680ed6423c7866c975dc26ed",
       "topics": [
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
@@ -52,7 +52,9 @@
         "experiments/rendering/380-parallel/note.md",
         "experiments/rendering/382-contention/note.md",
         "experiments/rendering/384-ml-window/note.md",
-        "experiments/rendering/386-auto-window/note.md"
+        "experiments/rendering/386-auto-window/note.md",
+        "experiments/rendering/392-pilot/note.md",
+        "experiments/rendering/396-reprice/note.md"
       ]
     },
     {
@@ -155,7 +157,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "681cb2f7345832c254bd1eca3f681eae5d63e36f",
+      "commit": "19c769e48f704cad4e1ed8d0e4bcb2bb81706100",
       "topics": [
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",
@@ -174,6 +176,12 @@
         "experiments/incandescent/118-bounded-loop/note.md",
         "experiments/incandescent/119-silica-fresnel/note.md",
         "renderer/119-halogen-capsule.md",
+        "renderer/120-glass-paths.md",
+        "experiments/simulation/120-glass-path-classes/note.md",
+        "research/120-glass-test-results.json",
+        "renderer/121-refraction-comparison.md",
+        "experiments/simulation/121-planar-refraction/note.md",
+        "research/121-planar-gpu-results.json",
         "experiments/oled/112-independent-test/note.md",
         "experiments/oled/113-independent-test/note.md",
         "experiments/oled/114-independent-test/note.md",
