@@ -370,6 +370,48 @@ void dumpPrimaryReference(const std::string& scenePath,const std::string& output
     if(!out) throw std::runtime_error("failed writing primary reference output");
 }
 
+void dumpGbufferReference(const std::string& scenePath,const std::string& outputPath) {
+    Scene s; s.load(scenePath); s.build();
+    CpuPrimaryBuffer raster;
+    const bool rasterSupported=buildCpuPrimaryBuffer(s,raster,true);
+    std::ofstream out(outputPath,std::ios::binary);
+    if(!out) throw std::runtime_error("cannot open G-buffer reference output");
+    out<<std::setprecision(std::numeric_limits<double>::max_digits10);
+    out<<"RT_GBUFFER_REFERENCE 3\n"
+       <<"size "<<s.width<<' '<<s.height<<"\n"
+       <<"pixel_center 0.5 0.5\n"
+       <<"row_order top_down\n"
+       <<"depth_convention unit_camera_ray_distance\n"
+       <<"miss_id "<<std::numeric_limits<uint32_t>::max()<<"\n"
+       <<"columns x y primitive_id edge plane_fallback position_x position_y position_z ray_distance material_id geometric_nx geometric_ny geometric_nz shading_nx shading_ny shading_nz uv_u uv_v\n";
+    for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
+        const size_t i=size_t(y)*s.width+x;
+        const bool edge=rasterSupported && raster.pixels[i].edgeAmbiguous;
+        Hit h; Stats stats;
+        const bool hit=s.intersect(cameraRay(s,x+.5,y+.5),h,stats,false,false,HitAttributes::Full);
+        const bool valid=hit && !edge;
+        uint32_t primitive=std::numeric_limits<uint32_t>::max();
+        uint32_t material=std::numeric_limits<uint32_t>::max();
+        Vec position{},geometric{},shading{};
+        double distance=0,uvU=0,uvV=0;
+        if(valid) {
+            primitive=uint32_t(h.primitive);
+            const Primitive& p=s.primitives[h.primitive];
+            material=uint32_t(p.material);
+            position=h.p;
+            geometric=p.shape==Shape::Sphere ? unit(h.p-p.p) : unit(cross(p.u,p.v));
+            shading=h.n;
+            distance=h.t;
+            uvU=h.uv[0]; uvV=h.uv[1];
+        }
+        out<<x<<' '<<y<<' '<<primitive<<' '<<(edge?1:0)<<" 0 "
+           <<position.x<<' '<<position.y<<' '<<position.z<<' '<<distance<<' '<<material<<' '
+           <<geometric.x<<' '<<geometric.y<<' '<<geometric.z<<' '
+           <<shading.x<<' '<<shading.y<<' '<<shading.z<<' '<<uvU<<' '<<uvV<<'\n';
+    }
+    if(!out) throw std::runtime_error("failed writing G-buffer reference output");
+}
+
 void verifyCpuPrimaryRegion(const std::string& scenePath,int x0,int y0,int width,int height) {
     Scene s; s.load(scenePath); s.build();
     const CpuPrimaryRegion region{x0,y0,width,height};
@@ -485,6 +527,8 @@ int main(int argc,char** argv) {
     try {
         if(argc==4 && std::string(argv[2])=="--dump-reference")
             dumpPrimaryReference(argv[1],argv[3]);
+        else if(argc==4 && std::string(argv[2])=="--dump-gbuffer-reference")
+            dumpGbufferReference(argv[1],argv[3]);
         else if(argc==4 && std::string(argv[2])=="--verify-gpu")
             verifyGpuCandidates(argv[1],argv[3]);
         else if(argc==7 && std::string(argv[2])=="--verify-cpu-region")
@@ -502,7 +546,7 @@ int main(int argc,char** argv) {
             dumpDirect(s,argv[3],argv[4],shadowSegment);
         }
         else if(argc==2) run(argv[1]);
-        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv | --verify-gpu gpu.tsv | --verify-cpu-region x y width height | --dump-direct linear.pfm visibility.tsv [--shadow-segment original|offset-origin]]");
+        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv | --dump-gbuffer-reference output.tsv | --verify-gpu gpu.tsv | --verify-cpu-region x y width height | --dump-direct linear.pfm visibility.tsv [--shadow-segment original|offset-origin]]");
     } catch(const std::exception& e) {
         std::cerr<<"rt_hybrid_primary: "<<e.what()<<"\n";
         return 1;
