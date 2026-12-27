@@ -206,3 +206,26 @@ Release RTX 4070 Ti, DXR inline, tier 1.2, 1920×1080, 32 spp × 12 seeds 42–5
 - Last pass only, bounce + shadow rays 423646327 + 317023443 vs 162028446 + 157228754. Primary count unchanged.
 - Linear RGB means 0.809513 and 0.809486, paired RMSE 0.05211. Display MAE 0.584/255. Neither is a converged reference. Roulette is opt-in and can increase noise.
 - Repeated PFM matches within each mode. CPU Bedroom 96×54, 2 spp, RR depth 3 finite. No Vulkan or Mitsuba comparison.
+
+## Measured felt, lateral transport and paired continuation (#75)
+
+    python experiments/aesthetic/bedroom_effects.py out/bedroom-hd/bedroom/bedroom.rt --refined --interior --bevel-dir out/bedroom-rounded-v5 --all .5 --aperture .028 --focus 3.2 --blades 6 --ca .0008 --k1 -.005 --pupil-shift .51 --spherical .14 --spikes .18 --ghost .35 --highlight-rolloff --tone-map aces --spp 32 --passes 12 --seed 42 --bedding --fibers --outside --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe --dxr build-hybrid-preview-dxr/Release/rt_dxr.exe --output results/aesthetic/bedroom-dxr-felt --clearcoat --weave --glazing --contact --pile --pads --final-only --felt diffusion
+    python experiments/aesthetic/test_felt.py build/rt_render.exe build-hybrid-preview-dxr/Release/rt_dxr.exe
+
+### What was measured
+
+[EPFL RGL material database](https://rgl.epfl.ch/materials), White acrylic felt (Edukit A4), CC0, [RGB file](https://d38rqfq1h7iukm.cloudfront.net/media/materials/acrylic_felt_white/acrylic_felt_white_rgb.bsdf). The fit script checks the source SHA-256. The BSDF is not required at runtime. To regenerate include/felt_fit.inc from the repository root, save the RGB file under out and run
+
+    uv run --python 3.12 --with mitsuba==3.10.0 --with numpy python experiments/aesthetic/fit_felt.py out/acrylic_felt_white_rgb.bsdf
+
+The Mitsuba 3 measured plugin evaluates the processed fabric measurement. Divide out the outgoing cosine, then fit pi times BRDF to 18 reciprocal features with inverse-brightness weighting. Fit on 30,000 cosine-distributed direction pairs and test on 10,000 held-out directions (cosines >= 0.05, seeds 42 and 43). RGB MAE 0.0311/0.0297/0.0327, RMSE 0.2085/0.1824/0.1589. Sharp grazing peaks are poorly represented. Clamp negative fits to zero and cosines below 0.05 at runtime. No energy normalization guarantee. White satin was rejected after a preliminary polynomial fit missed its narrow peaks. These are fabric measurements, not isolated filaments or the original bed linen.
+
+--felt local uses 45% fitted response and 55% prior directional pile response, both tinted by the printed albedo. --felt diffusion adds nonlocal transport. Both imply --pile. [GraphicsLab's subsurface walk](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/examples/31_generic_path.hlsl#L1796) separates surface and interior returns. For thin cloth we approximate lateral travel on the tangent plane. In backward tracing 32% of queries select a Gaussian-displaced illumination point (2 mm per-axis sigma). Direct shadows and continuation rays use that point. The exit shading frame and print remain fixed. Rejected displacements outside the original face stay local. This costs no internal intersection queries, but limits spread on small triangles. No through-thickness transmission, closed-volume walk or measured spatial profile.
+
+At the split-screen test's shadow columns 33–35 the mean rose from 0 to 0.02606 CPU / 0.02662 DXR. Far shadow stayed below 0.000007. Bedroom local vs diffusion display MAE 0.447/255 includes path noise. Previous 171e1ab vs diffusion MAE 0.770/255. Full images use no thinning. CPU Bedroom smoke 96×54 at 2 spp. Mitsuba is the angular reference only. No Vulkan run.
+
+### Additional DXR budget
+
+[GraphicsLab indirect budgets](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/lib/indirect_budget.hlsli) motivated allocating continuations independently of observed radiance. No temporal reprojection. Append --rr-depth 3 to the above command for the baseline and --rr-depth 3 --half-indirect for the fast mode, changing output directories. Requires even spp and a DXR batch. At a non-delta primary surface keep the direct estimate, choose one sample index per pair by pixel, pair and seed hash, and double its continuation. Exclude this multiplier when computing subsequent survival probabilities. Primary delta events and volume scattering remain unchanged.
+
+RTX 4070 Ti, tier 1.2, inline DXR Release, 1920×1080, 12 × 32 spp, depth 8. Same diffusion scene, order baseline/fast/fast/baseline/baseline/fast. GPU dispatch sums only, seconds 3.651/3.001/2.900/3.639/3.659/2.871. Median 3.651 → 2.900 (20.6% less). Last pass bounce + shadow rays 161491087 + 156871547 → 94085169 + 104797663 (37.5% less). Final repeated PFM identical within each mode. Raw means 0.808274 / 0.808336. Paired linear RMSE 0.05608, display MAE 0.627/255 after OIDN and camera effects. These are differences, not errors against ground truth. Keep opt-in due to higher variance. Issue #52 updated outdoor photometry, outside this experiment.

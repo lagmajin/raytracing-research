@@ -500,17 +500,32 @@ float horizonMask(float3 ng,float3 n,float3 wi) {
     float x=a/b;
     return x*(1+x*(1-x));
 }
+// RGL acrylic felt. Mitsuba eval includes the outgoing cosine.
+// The fitted quantity here is pi times BRDF, without that cosine.
+float3 feltResponse(float a,float b,float cosine) {
+    a=clamp(a,.05,1.); b=clamp(b,.05,1.);
+    float s=2-a-b, p=(1-a)*(1-b), d=cosine-a*b;
+    float h=(a+b)*(a+b)/max(1e-6,2*(1+cosine));
+    h=saturate(h);
+    float h4=h*h*h*h, h16=h4*h4*h4*h4;
+    float g=1/(a*b+.012), retro=1/(1.02-cosine);
+    float3 value=0;
+#define FELT_TERM(term,r,gc,b) value= value + float3(r,gc,b)*(term);
+#include "../include/felt_fit.inc"
+#undef FELT_TERM
+    return max(0.,value);
+}
 float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 weft,float coverage) {
     if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
     float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
     float edge=x*x*x*x*x;
-    if(m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y==12) {
+    if(m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y>=12) {
         float loss=.72*m.alpha, avg=1-loss/3;
         float v=1-loss*(1-saturate(-dot(n,d)));
         float l=1-loss*(1-saturate(dot(n,wi)));
         float3 body=m.color, albedo=m.color;
         float fuzz=0;
-        if(m.texturePad.y==12) {
+        if(m.texturePad.y>=12) {
             float3 tau=.065*(1-.8*saturate(m.color));
             float path=1/max(.2,-dot(n,d))+1/max(.2,dot(n,wi));
             body*=exp(-tau*path);
@@ -519,7 +534,7 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 
         }
         float3 gain=body*albedo*avg/(1-albedo*(1-avg));
         float weave=1;
-        if(m.texturePad.y==9 || m.texturePad.y==12) {
+        if(m.texturePad.y==9 || m.texturePad.y>=12) {
             float3 t=dot(warp,warp)>0 ? warp : normalize(cross(n,abs(n.z)<.95 ? float3(0,0,1) : float3(0,1,0))), b=cross(n,t);
             // Under shear the two yarns need not be perpendicular.
             float u=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
@@ -527,7 +542,10 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 
             float w=.72*dot(weft,d)*dot(weft,wi)-.24*dot(c,d)*dot(c,wi);
             weave+=coverage*u+(1-coverage)*w;
         }
-        return (1-fuzz)*(weave*body*v*l/avg+gain*(1-v)*(1-l)/(1-avg))+fuzz;
+        float3 cloth=(1-fuzz)*(weave*body*v*l/avg+gain*(1-v)*(1-l)/(1-avg))+fuzz;
+        if(m.texturePad.y>=13)
+            cloth=cloth*.55+m.color*feltResponse(-dot(n,d),dot(n,wi),-dot(d,wi))*.45;
+        return cloth;
     }
     if(m.texturePad.x==2) return m.color*.94+edge*m.alpha+
         (m.texturePad.y==4 ? .065*pow(saturate(1-abs(dot(n,d))),2) : 0);
@@ -726,12 +744,17 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
         Material m=materials[h.material];
+#ifdef RT_VOLUME
+        // No material textures or BSDF can contribute after the final
+        // intersection, except for emission and unlit surfaces.
+        if(depth==dimensions.w && m.kind!=3 && m.kind!=5) break;
+#endif
         bool contact=(m.texturePad.y&256)!=0;
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
         m.texturePad.y&=255;
         float3 warp=0,weft=0,threadSlope=0; float coverage=1;
-        if(m.texturePad.y==11 || m.texturePad.y==12) {
-            bool pile=m.texturePad.y==12;
+        if(m.texturePad.y==11 || m.texturePad.y>=12) {
+            uint style=m.texturePad.y;
             m.texturePad.y=6;
             if(h.quadIndex!=0xffffffffu) {
                 Quad cloth=quads[h.quadIndex];
@@ -740,7 +763,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 t-=h.n*dot(h.n,t);
                 if(abs(det)>1e-12 && dot(t,t)>1e-20) {
                     warp=normalize(t);
-                    m.texturePad.y=pile ? 12 : 9;
+                    m.texturePad.y=style==11 ? 9 : style;
                     float3 du=cloth.u*cloth.uvV.y-cloth.v*cloth.uvU.y;
                     float3 dv=cloth.v*cloth.uvU.x-cloth.u*cloth.uvV.x;
                     weft=dv;
@@ -833,7 +856,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             m.alpha=clamp(m.alpha+.16*(.55-grain),.14,.55);
             if(m.texturePad.y==8) m.alpha=max(.125,m.alpha*.72);
             m.color=m.color*float3(.85,.96,1.08)*(.90+.10*grain);
-        } else if(m.texturePad.y==2 || m.texturePad.y==3 || m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y==12) {
+        } else if(m.texturePad.y==2 || m.texturePad.y==3 || m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y>=12) {
             bool linen=m.texturePad.y!=3;
             float u=p.x+.73*p.y, v=p.z+.51*p.y;
             float a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
@@ -842,7 +865,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float3 bump=float3(cos(a)*sin(b),.4*relief,cos(b)*sin(a));
             h.n=normalize(h.n+bump*(linen?.085:.026)+threadSlope);
             float variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
-            m.color=m.color*((m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y==12) ? .985+.015*relief : variation);
+            m.color=m.color*((m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y>=12) ? .985+.015*relief : variation);
         } else if(m.texturePad.y==4) {
             float comb=sin(131*p.x+4*sin(12*p.z));
             h.n=normalize(h.n+float3(.13+.07*comb,0,.025*cos(213*p.z)));
@@ -944,6 +967,21 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         lastRecorded=depth;
 #endif
         if(depth==dimensions.w) break;
+        if(m.texturePad.y==14 && h.quadIndex!=0xffffffffu) {
+            float draw=random(rng);
+            if(draw<.32) {
+                Quad face=quads[h.quadIndex];
+                float3 ng=normalize(cross(face.u,face.v)), t=normalize(face.u);
+                float phi=2*PI*random(rng);
+                float radius=.002*sqrt(-2*log(max(1e-7,1-draw/.32)));
+                float3 entry=p+radius*(t*cos(phi)+cross(ng,t)*sin(phi));
+                float3 q=entry-face.p;
+                float area=dot(cross(face.u,face.v),ng);
+                float u=dot(cross(q,face.v),ng), v=dot(cross(face.u,q),ng);
+                if(u>=0 && v>=0 && u<=area && v<=area &&
+                   (face.pad1==0 || u+v<=area)) p=entry;
+            }
+        }
 #ifdef RT_SPECTRAL
         if(m.spectralColumn!=0xffffffffu) {
 #ifdef RT_SPECTRAL_PAIR
@@ -1245,6 +1283,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             }
         }
         if(terminal) break;
+        // Split the indirect budget independently of the observed path.
+        // Each adjacent pair has one continuation. Leave emission, first
+        // direct lighting and specular chains at their full sampling rate.
+        if(depth==1 && m.kind==0 && (control.y & 0x80000000u)) {
+            uint keep=hash(pixelIndex ^ hash(control.x+0xc581a2bdu) ^ hash(sampleId>>1)) & 1u;
+            if((sampleId&1u)!=keep) break;
+            beta*=2;
+            etaScale*=.5; // remove this estimator weight from later roulette
+        }
         if(depth==((control.z>>27)&3u)) {
             if(sampleId>=pixelSpp/2) break;
             beta*=2;
@@ -1299,7 +1346,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        if(control.y>0 && depth>=control.y) {
+        uint rrDepth=control.y&0x7fffffffu;
+        if(rrDepth>0 && depth>=rrDepth) {
             float q=min(0.95,peak*etaScale);
             if(drawPath(rng,depth,6,sampleId,pixelKey)>=q) break;
             beta/=q;
