@@ -24,6 +24,8 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [DXR 1.2/2.0 tier probe と Agility preview の制約](docs/dxr2.md#capability-probe-update)・[Vulkan NV SER capability probe](docs/nri-vk-vendor-extension.md)・[CPU hybrid primary visibility prototype](docs/game/cpu-hybrid-primary.md)・[D3D12 raster primary visibility probe](docs/dxr-hybrid-primary.md)
 
+CPU と Vulkan の center-ray primary 比較、および Vulkan/D3D12 の raster G-buffer + ray-traced shadow correctness probe は上記の各実験ノートにコマンドと制約を記載。いずれも通常 renderer の既定経路ではなく、center sample や単純化した直接光に限定した検証用経路で、画質/可視性 parity と GPU 時間の結果は別々に扱う。
+
 [Carbon の小規模ビルド・相互運用実験](docs/carbon-experiment.md)
 
 [参照研究の追加差分と採否](docs/source-delta-2026-12-26.md)
