@@ -677,7 +677,13 @@ float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
 
 // Walk through adjacent faces without issuing another inline ray query.
 // If the target is unreachable, neither output is changed.
-void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,float3 entryNormal,uint turnDegrees) {
+float3 clothRotate(float3 v,float3 a,float3 t,float3 b,float3 u) {
+    return u*dot(t,v)+cross(b,u)*dot(cross(a,t),v)+b*dot(a,v);
+}
+void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,float3 entryNormal,uint turnDegrees,
+               bool follow,float3 tangent,out float3 finalN,out float3 finalT) {
+    finalN=entryNormal;
+    finalT=tangent;
     float turnCos=turnDegrees ? cos(float(turnDegrees)*(PI/180.0)) : -1;
     uint id=face;
     float3 start=pos, previousNormal=0;
@@ -699,9 +705,17 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,floa
             float3 axis=cross(previousNormal,n);
             float3 rest=target-start, turn=cross(axis,rest);
             target=start+rest+turn+cross(axis,turn)/(1+cosine);
+            if(follow) {
+                float3 dt=cross(axis,tangent);
+                tangent=tangent+dt+cross(axis,dt)/(1+cosine);
+            }
         }
         float3 endB=clothWeights(f,n,area,target);
         if(all(endB>=0)) {
+            if(follow) {
+                finalN=n;
+                finalT=normalize(tangent-n*dot(n,tangent));
+            }
             pos=target-n*dot(target-f.p,n);
             face=id;
             return;
@@ -840,7 +854,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         bool useUvAxes=(m.reduced&0x80000000u)!=0;
         uint crossSigma=(m.reduced>>16)&32767u;
         uint turnDegrees=(m.reduced>>8)&255u;
-        if((m.texturePad.x&255u)==2u) m.reduced&=255u;
+        bool followFrame=(m.reduced&2u)!=0;
+        if((m.texturePad.x&255u)==2u) m.reduced&=1u;
         m.texturePad.x&=255u;
         bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
         uint clothBase=(m.texturePad.y>>11)*2048u;
@@ -1093,8 +1108,17 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float u=dot(cross(q,face.v),ng), v=dot(cross(face.u,q),ng);
                 if(u>=0 && v>=0 && u<=area && v<=area &&
                    (face.pad1==0 || u+v<=area)) p=entry;
-                else if(roomStyle==18 && face.pad1!=0)
-                    walkCloth(p,entryFace,entry,walkLimit==0 ? 48u : walkLimit,ng,turnDegrees);
+                else if(roomStyle==18 && face.pad1!=0) {
+                    float3 finalN,finalT;
+                    walkCloth(p,entryFace,entry,walkLimit==0 ? 48u : walkLimit,ng,turnDegrees,
+                              followFrame,t,finalN,finalT);
+                    if(followFrame && entryFace!=h.quadIndex) {
+                        h.n=normalize(clothRotate(h.n,ng,t,finalN,finalT));
+                        d=normalize(clothRotate(d,ng,t,finalN,finalT));
+                        warp=clothRotate(warp,ng,t,finalN,finalT);
+                        weft=clothRotate(weft,ng,t,finalN,finalT);
+                    }
+                }
                 else if(m.texturePad.y==15 && face.pad1!=0) {
                     float3 start=entry+ng*.002;
                     ++counts.w;

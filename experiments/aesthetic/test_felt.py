@@ -75,6 +75,12 @@ def check(renderer, folder, preview=None):
     print("two folds", *(im[:, 33:36].mean() for im in turns), flush=True)
     np.testing.assert_array_equal(turns[0], turns[2])
     assert turns[0][:, 33:36].mean() > turns[1][:, 33:36].mean()+.001
+    follow = split+"cloth-frame sheet follow\n"
+    transported = render("felt-walk", scene=follow)
+    print("transported", transported[:, 33:36].mean(), flush=True)
+    assert not np.array_equal(transported, turns[0])
+    np.testing.assert_array_equal(turns[0], render("felt-walk", scene=split+"cloth-frame sheet fixed\n"))
+    np.testing.assert_array_equal(transported, render("felt-walk", scene=follow+"cloth-turn-degrees sheet 65\n"))
     # Rotate the UV chart but leave the blocker and the triangle positions fixed.
     axis_rows = []
     def oriented(rotate, widths, shear=0, axes="orthogonal"):

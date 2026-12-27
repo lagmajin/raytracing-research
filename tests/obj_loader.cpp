@@ -160,12 +160,18 @@ static void checkClothWalk() {
     }
     buildClothEdges(scene);
     face=1; point={-.25,0,0};
+    ClothFrame original{{0,0,1},{1,0,0}}, frame=original;
     scene.materials[0].clothTurnDegrees=50;
-    walkCloth(scene,point,face,{.5,0,0});
+    walkCloth(scene,point,face,{.5,0,0},&frame);
     check(face==1 && nearVec(point,{-.25,0,0}),"turn limit rolls back two hinges");
+    check(nearVec(frame.n,original.n) && nearVec(frame.t,original.t),"blocked walk preserves frame");
     scene.materials[0].clothTurnDegrees=60;
-    walkCloth(scene,point,face,{.5,0,0});
+    walkCloth(scene,point,face,{.5,0,0},&frame);
     check(face==4 && nearVec(point,mid+last*.25),"turn limit includes exact endpoint angle");
+    check(nearVec(frame.t,last) && nearVec(frame.n,cross(last,y)) &&
+          nearVec(frame.from(original,y),y),"frame follows both hinges");
+    Vec view=unit(Vec{.3,.4,-1});
+    check(nearVec(original.from(frame,frame.from(original,view)),view),"frame rotation round trip");
     scene.materials[0].clothTurnDegrees=0;
     face=0;
 

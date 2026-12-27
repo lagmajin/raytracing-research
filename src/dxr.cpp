@@ -1119,6 +1119,7 @@ int main(int argc,char** argv) {
             if(m.detail==18) {
                 // Fabric reduction uses bit 0, cross sigma starts at bit 16.
                 g.reduced|=uint32_t(m.clothTurnDegrees)<<8;
+                if(m.clothFollowFrame) g.reduced|=2u;
                 unsigned limit=scene.clothWalkLimit(mats.size());
                 if(limit!=48) g.pad[0]|=limit<<8;
             }

@@ -1379,3 +1379,33 @@ turn limit changed 1,513 linear pixels (RMSE 0.0003163). Final PNG changed
 1998 ms, one pair only, with 575 more bounces and 1,031 more shadow rays.
 No speed claim or new Mitsuba comparison. GraphicsLab and provable-skips
 unchanged.
+
+### Carry the shading frame around cloth hinges
+
+Optional cloth-frame sheet follow after surface-detail sheet felt-walk
+or --cloth-frame follow in bedroom_effects.py. Default fixed keeps the
+original shading orientation. The walk already rotates the remaining
+displacement. Follow also rotates one tangent at each hinge. On successful
+arrival, orthogonalize it against the last normal and use the two frames
+to rotate the shading normal, incident direction and both yarn vectors.
+This preserves their relative angles even across multiple hinges. A
+rejected walk leaves the frame unchanged. No extra random draw, ray
+query or adjacency data is required for the rotation. Subsequent lighting
+and paths can change. This models directional memory, not measured
+multiple scattering. It does not resample textures on the destination.
+
+Release CPU and RTX 4070 Ti DXR. In the preceding two-hinge 512 spp
+test without a turn limit, mean linear shadow RGB rose from 0.024419 to
+0.026897 CPU and 0.024898 to 0.027448 DXR. obj_loader checks frame
+rollback, orientation and round-trip direction. Both felt and cache
+suites passed. Invalid modes and non-walk materials were rejected.
+
+Bedroom DXR 1920×1080 12×32 spp, 65° per edge, 4000/12000 µm UV spread,
+indexed mesh, automatic walk, GPU sum, object runs. Fixed reproduced
+the previous PNG for seed 42. Follow changed 556,266 displayed pixels,
+channel MAE 0.132 and maximum 10 on a 0–255 scale. Four warm pairs
+(seeds 42,142,242,342 in AB/BA/AB/BA order) had average linear RMSE
+0.01206, mean relative RGB change +0.0139%, 66,878 extra batch bounces
+and 140,273 extra shadow rays. Dispatch increased 1950.88 → 1972.54 ms
+(+1.11%, slower in all four pairs). Keep optional. No new Mitsuba run.
+GraphicsLab and provable-skips unchanged.

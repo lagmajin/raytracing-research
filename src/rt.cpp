@@ -800,6 +800,13 @@ void Scene::load(const std::string& path) {
                 auto& mat=materials[names.at(name)];
                 mat.contact=op=="contact-shadow";
                 mat.geometricContact=!mat.contact;
+            } else if(op=="cloth-frame") {
+                std::string name,mode,extra;
+                if(!(in>>name>>mode) || !names.count(name) || (mode!="fixed" && mode!="follow") || (in>>extra))
+                    throw std::runtime_error("cloth-frame needs a material and fixed or follow");
+                auto& m=materials[names.at(name)];
+                if(m.detail!=18) throw std::runtime_error("cloth-frame requires felt-walk");
+                m.clothFollowFrame=mode=="follow";
             } else if(op=="cloth-fold-degrees" || op=="cloth-turn-degrees") {
                 std::string name,extra;
                 int degrees;
@@ -2529,8 +2536,17 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 double u=dot(cross(q,prim.v),ng), v=dot(cross(prim.u,q),ng);
                 if(u>=0 && v>=0 && u<=area && v<=area &&
                    (prim.shape!=Shape::Triangle || u+v<=area)) h.p=point;
-                else if(roomStyle==18 && prim.shape==Shape::Triangle)
-                    walkCloth(s,h.p,entryFace,point);
+                else if(roomStyle==18 && prim.shape==Shape::Triangle) {
+                    ClothFrame frame{ng,t};
+                    walkCloth(s,h.p,entryFace,point,m.clothFollowFrame ? &frame : nullptr);
+                    if(m.clothFollowFrame && entryFace!=h.primitive) {
+                        ClothFrame initial{ng,t};
+                        h.n=unit(frame.from(initial,h.n));
+                        ray.d=unit(frame.from(initial,ray.d));
+                        warp=frame.from(initial,warp);
+                        weft=frame.from(initial,weft);
+                    }
+                }
                 else if(m.detail==15 && prim.shape==Shape::Triangle) {
                     Hit next;
                     ++stats.bounce;

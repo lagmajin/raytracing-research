@@ -324,7 +324,17 @@ inline void resolveClothWalkLimits(Scene& s) {
 
 // Intersect the displacement with the first crossed edge. Rotate the
 // remainder around the hinge using the shortest rotation between normals.
-inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
+// One transported tangent and the final normal encode the whole sequence
+// of hinge rotations, including the twist on non-coplanar paths.
+struct ClothFrame {
+    Vec n,t;
+    Vec from(const ClothFrame& src,Vec v) const {
+        return t*dot(src.t,v)+cross(n,t)*dot(cross(src.n,src.t),v)+n*dot(src.n,v);
+    }
+};
+
+inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target,ClothFrame* frame=nullptr) {
+    Vec tangent=frame ? frame->t : Vec{};
     int id=face;
     const int maxEdges=int(s.clothWalkLimit(s.primitives[face].material));
     const int turnDegrees=s.materials[s.primitives[face].material].clothTurnDegrees;
@@ -346,6 +356,10 @@ inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
             Vec axis=cross(previousNormal,n);
             Vec rest=target-start, turn=cross(axis,rest);
             target=start+rest+turn+cross(axis,turn)/(1+dot(previousNormal,n));
+            if(frame) {
+                Vec dt=cross(axis,tangent);
+                tangent=tangent+dt+cross(axis,dt)/(1+dot(previousNormal,n));
+            }
         }
         auto weights=[&](Vec p) {
             double u=dot(cross(p-f.p,f.v),n), v=dot(cross(f.u,p-f.p),n);
@@ -353,6 +367,7 @@ inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
         };
         Vec end=weights(target);
         if(end.x>=0 && end.y>=0 && end.z>=0) {
+            if(frame) *frame={n,unit(tangent-n*dot(n,tangent))};
             point=target-n*dot(target-f.p,n);
             face=id;
             return;

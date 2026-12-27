@@ -139,6 +139,7 @@ cloth-rear-bounds on
     folded = sheet+"cloth-fold-degrees sheet 65\n"
     assert cold == run(folded, False) == run(folded, True)
     assert cold == run(folded+"cloth-turn-degrees sheet 50\n", True)
+    run(folded+"cloth-frame sheet follow\n", True)
     assert cold == run(sheet, True)
     print(renderer, "cloth cache passed")
 
