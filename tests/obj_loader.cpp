@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "../src/cloth_walk.hpp"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -23,12 +24,51 @@ static bool loadThrows(const std::string& rtPath,const std::string& content) {
     catch(const std::exception&) { return true; }
 }
 
+static void checkClothWalk() {
+    Scene scene;
+    scene.materials.resize(1);
+    scene.materials[0].detail=18;
+    auto triangle=[&](Vec a,Vec b,Vec c) {
+        Primitive p{};
+        p.shape=Shape::Triangle;
+        p.p=a; p.u=b-a; p.v=c-a;
+        scene.primitives.push_back(p);
+    };
+    // Unfold the path across a thirty degree hinge, then walk it back.
+    Vec a{0,-1,0}, b{0,1,0}, tip{std::sqrt(.75),0,.5};
+    triangle(a,b,{-1,0,0});
+    triangle(b,a,tip);
+    buildClothEdges(scene);
+    int face=0;
+    Vec point{-.25,0,0};
+    walkCloth(scene,point,face,{.25,0,0});
+    check(face==1 && nearVec(point,tip*.25),"cloth hinge rotation");
+    walkCloth(scene,point,face,tip*(-.25));
+    check(face==0 && nearVec(point,{-.25,0,0}),"cloth reverse rotation");
+
+    scene.primitives.clear();
+    for(int i=0;i<26;++i) {
+        Vec p{double(i),0,0}, x{1,0,0}, y{0,1,0};
+        triangle(p,p+x,p+y);
+        triangle(p+y,p+x,p+x+y);
+    }
+    buildClothEdges(scene);
+    Vec start{.2,.25,0};
+    point=start;
+    walkCloth(scene,point,face,{24.2,.25,0});
+    check(face==48 && nearVec(point,{24.2,.25,0}),"cloth 48-edge endpoint");
+    face=0; point=start;
+    walkCloth(scene,point,face,{24.9,.25,0});
+    check(face==0 && nearVec(point,start),"cloth over-budget rollback");
+}
+
 int main() {
     const std::string obj="rt_obj_loader_test.obj";
     const std::string rt="rt_obj_loader_test.rt";
     const std::string errObj="rt_obj_loader_bad.obj";
     int failures=0;
     try {
+        checkClothWalk();
         // Successful load: comments, ignored MTL keywords, slash/relative
         // indices, a triangle, and a quad fanned into two triangles.
         writeText(obj,

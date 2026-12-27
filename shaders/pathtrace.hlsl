@@ -661,20 +661,31 @@ float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
 // If the target is unreachable, neither output is changed.
 void walkCloth(inout float3 pos,inout uint face,float3 target) {
     uint id=face;
-    float3 start=pos;
-    [loop] for(uint stepIndex=0;stepIndex<=6;++stepIndex) {
+    const uint maxEdges=48; // src/cloth_walk.hpp
+    float3 start=pos, previousNormal=0;
+    uint previousFace=0xffffffffu;
+    [loop] for(uint stepIndex=0;stepIndex<=maxEdges;++stepIndex) {
         Quad f=quads[id];
         float3 n=cross(f.u,f.v);
         float area=length(n);
         if(!(area>1e-15)) return;
         n/=area;
+        // Rotate on arrival. Avoid fetching and normalizing the next
+        // triangle twice for every crossed edge.
+        if(stepIndex>0) {
+            float cosine=dot(previousNormal,n);
+            if(!(cosine>.799)) return;
+            float3 axis=cross(previousNormal,n);
+            float3 rest=target-start, turn=cross(axis,rest);
+            target=start+rest+turn+cross(axis,turn)/(1+cosine);
+        }
         float3 endB=clothWeights(f,n,area,target);
         if(all(endB>=0)) {
             pos=target-n*dot(target-f.p,n);
             face=id;
             return;
         }
-        if(stepIndex==6) return;
+        if(stepIndex==maxEdges) return;
         float3 startB=max(0.,clothWeights(f,n,area,start));
         float fraction=2;
         uint side=0;
@@ -685,14 +696,12 @@ void walkCloth(inout float3 pos,inout uint face,float3 target) {
         uint packed=side==0 ? f.pad0 : side==1 ? ((f.pad0>>21)|(f.pad1<<11)) : (f.pad1>>10);
         int delta=asint(packed<<11)>>11;
         if(delta==0 || fraction>1) return;
-        id=uint(int(id)+delta);
-        Quad adj=quads[id];
-        float3 nn=normalize(cross(adj.u,adj.v));
-        if(!(dot(n,nn)>.799)) return;
-        float3 axis=cross(n,nn);
+        uint nextFace=uint(int(id)+delta);
+        if(nextFace==previousFace) return;
+        previousFace=id;
+        previousNormal=n;
+        id=nextFace;
         start+=fraction*(target-start);
-        float3 rest=target-start, turn=cross(axis,rest);
-        target=start+rest+turn+cross(axis,turn)/(1+dot(n,nn));
     }
 }
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex

@@ -2,6 +2,7 @@
 #include "rt.hpp"
 #include <algorithm>
 #include <tuple>
+#include <string_view>
 
 namespace rt {
 // Adjacency is keyed by both endpoints. A repeated point alone cannot
@@ -26,7 +27,13 @@ inline void buildClothEdges(Scene& scene) {
             edges.push_back({std::min(a,b),std::max(a,b),p.material,i,j,b<a});
         }
     }
-    auto order=[](const Edge& e){ return std::tie(e.material,e.a,e.b); };
+    // A contact between different scene objects is not a sewn seam.
+    // Keep unnamed geometry compatible and allow one sheet across OBJ files.
+    auto order=[&](const Edge& e) {
+        std::string_view object;
+        if(size_t(e.face)<scene.primitiveObjects.size()) object=scene.primitiveObjects[e.face];
+        return std::tuple<int,const Point&,const Point&,std::string_view>(e.material,e.a,e.b,object);
+    };
     std::sort(edges.begin(),edges.end(),[&](const Edge& a,const Edge& b){return order(a)<order(b);});
     for(size_t i=0,j;i<edges.size();i=j) {
         j=i+1;
@@ -45,13 +52,21 @@ inline void buildClothEdges(Scene& scene) {
 // remainder around the hinge using the shortest rotation between normals.
 inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
     int id=face;
-    Vec start=point;
-    for(int step=0;step<=6;++step) {
+    constexpr int maxEdges=48; // keep in sync with walkCloth in pathtrace.hlsl
+    Vec start=point, previousNormal{};
+    int previousFace=-1;
+    for(int step=0;step<=maxEdges;++step) {
         const auto& f=s.primitives[id];
         Vec n=cross(f.u,f.v);
         double area=length(n);
         if(!(area>1e-15)) return;
         n=n/area;
+        // Rotate on arrival so each visited triangle needs just one normal.
+        if(step) {
+            Vec axis=cross(previousNormal,n);
+            Vec rest=target-start, turn=cross(axis,rest);
+            target=start+rest+turn+cross(axis,turn)/(1+dot(previousNormal,n));
+        }
         auto weights=[&](Vec p) {
             double u=dot(cross(p-f.p,f.v),n), v=dot(cross(f.u,p-f.p),n);
             return Vec{area-u-v,u,v};
@@ -63,7 +78,7 @@ inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
             return;
         }
         auto it=s.clothEdges.find(id);
-        if(step==6 || it==s.clothEdges.end()) return;
+        if(step==maxEdges || it==s.clothEdges.end()) return;
         Vec begin=weights(start);
         int edge=-1; double fraction=2;
         for(int k=0;k<3;++k) if(end[k]<0) {
@@ -71,13 +86,12 @@ inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
             if(t<fraction) { edge=k; fraction=t; }
         }
         if(edge<0 || !it->second[edge]) return;
-        id=it->second[edge]-1;
-        const auto& next=s.primitives[id];
-        Vec nn=unit(cross(next.u,next.v));
-        Vec axis=cross(n,nn);
+        int next=it->second[edge]-1;
+        if(next==previousFace) return; // numerical recrossing at a seam
+        previousFace=id;
+        previousNormal=n;
+        id=next;
         start=start+(target-start)*fraction;
-        Vec rest=target-start, turn=cross(axis,rest);
-        target=start+rest+turn+cross(axis,turn)/(1+dot(n,nn));
     }
 }
 }

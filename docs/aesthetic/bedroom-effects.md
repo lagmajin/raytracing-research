@@ -587,3 +587,42 @@ All four PFMs per seed were byte-identical. The seed 42 full HD camera
 PNG also matched. An odd three-pass 13x9 test combines GPU tiles and
 GPU sums. These checks do not guarantee identical behavior for subnormal
 inputs or other hardware. No CPU integrator or Mitsuba comparison here.
+
+## Dense cloth and touching sheets (#75)
+
+The six-edge cutoff darkened the same planar fabric when its strips
+were refined. The CPU and DXR felt-walk paths now allow 48 crossings.
+Carry the previous normal and rotate on arrival. A successful k-edge
+walk evaluates k+1 triangle normals inside the walker instead of 2k+1
+in the old source. This count excludes the caller and compiler
+optimizations. Additional crossings can increase total work. Immediate
+recrossing, exhausted budgets and missing edges leave the original hit
+unchanged. Include the scene object name in adjacency keys so touching
+panels can be separated even when their material and endpoints match.
+Unnamed or identically named coincident sheets can still weld.
+
+Release CPU and RTX 4070 Ti DXR. Run test_felt.py with each executable,
+adding --preview probe.png to one run. Preview rows show a shared name
+across files, distinct object names, 0.6 mm and 0.2 mm strips at the
+same exposure. Mean linear RGB in the 64x16 shadow test, 512 spp,
+seed 42, depth 2, columns [35,38) for strips and [33,36) for contacts:
+
+| case | CPU before / after | DXR before / after |
+|---|---|---|
+| 0.6 mm |0.00758 / 0.02013|0.00735 / 0.02015|
+| 0.2 mm |0 / 0.01908|0 / 0.01967|
+| distinct objects |0.02685 / 0.000009|0.02659 / 0|
+| shared name |0.02685 / 0.02685|0.02659 / 0.02659|
+
+Reversing face order reproduced both strip means. obj_loader also
+checks a 30-degree hinge in both directions and 48 vs 49 crossings.
+The residual CPU signal is consistent with the local shadow-offset
+control. A bounded random displacement remains an approximation.
+
+Bedroom DXR 1920x1080 indexed walk, 12 x 32 spp, seed 42, depth 8,
+RR 3, quarter, coherent pairs, GPU sum, OIDN and optics. Compared with
+6a2fb61 only 7 raw pixels changed (peak channel difference 0.0001251)
+and 10 displayed pixels changed by at most one code value. Final-pass
+bounce and shadow counts remained 61,871,477 and 78,867,118. No timing
+claim or new Mitsuba comparison. Test the targeted probes to see the
+effect, since the room has few affected paths.

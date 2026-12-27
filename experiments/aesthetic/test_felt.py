@@ -1,7 +1,6 @@
 """A vertical black screen blocks a small source over half a textile."""
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 import numpy as np
@@ -19,7 +18,7 @@ quad light -.051 .001 .05 .002 0 0 0 -.002 0
 """
 
 
-def check(renderer, folder):
+def check(renderer, folder, preview=None):
     src, out = folder/"split.rt", folder/"probe.pfm"
     def render(style, flags=(), scene=SCENE):
         src.write_text(scene.format(style=style))
@@ -58,6 +57,17 @@ f 2/2 1/1 4/4
     # Near the blocker the shadow origin offset can admit tiny leaks.
     assert isolated[:, 33:36].mean() < .01*across[:, 33:36].mean()
     assert across[:, 33:36].mean() > .01*local[:, :24].mean()
+
+    # Separate scene objects can touch along identical vertices without
+    # being sewn. A single named sheet split into files still transports.
+    mesh = (folder/"split.obj").read_text().splitlines()
+    for name, face in zip(("left", "right"), mesh[-2:]):
+        (folder/(name+".obj")).write_text("\n".join(mesh[:-2]+[face])+"\n")
+    panels = split.replace("obj sheet split.obj",
+                           "object left\nobj sheet left.obj\nobject right\nobj sheet right.obj")
+    joined = render("felt-walk", scene=panels.replace("object right", "object left"))
+    distinct = render("felt-walk", scene=panels)
+    print("touching", joined[:, 33:36].mean(), distinct[:, 33:36].mean(), flush=True)
 
     # The projection must not jump to an almost touching disconnected sheet.
     (folder/"split.obj").write_text("""v -.0001 -.1 0
@@ -100,6 +110,36 @@ f 6/2 5/1 4/4
     assert earlier[:, 35:38].mean() < .1*walked[:, 35:38].mean()
     assert walked[:, 35:38].mean() > .001
     assert abs(reverse[:, 35:38].mean()/walked[:, 35:38].mean()-1) < .05
+
+    # Refine the same planar strip from 0.6 mm to 0.2 mm triangles.
+    fine = []
+    for i in range(121):
+        for y in (0, 1):
+            fine.extend([f"v {(i-60)*.0002} {y*.08-.04} 0", f"vt {i/120} {y}"])
+    fine_faces = []
+    for j in range(1, 241, 2):
+        for ids in ((j, j+2, j+1), (j+1, j+2, j+3)):
+            fine_faces.append("f "+" ".join(f"{k}/{k}" for k in ids))
+    def dense(order):
+        (folder/"split.obj").write_text("\n".join(fine+order)+"\n")
+        return render("felt-walk", scene=split)
+    fine_a, fine_b = dense(fine_faces), dense(fine_faces[::-1])
+    print("fine", fine_a[:, 35:38].mean(), fine_b[:, 35:38].mean(), flush=True)
+    assert joined[:, 33:36].mean() > .01*local[:, :24].mean()
+    assert distinct[:, 33:36].mean() < .01*joined[:, 33:36].mean()
+    assert fine_a[:, 35:38].mean() > .001
+    assert abs(fine_a[:, 35:38].mean()/walked[:, 35:38].mean()-1) < .15
+    assert abs(fine_b[:, 35:38].mean()/fine_a[:, 35:38].mean()-1) < .05
+
+    if preview is not None:
+        from PIL import Image
+        # Identical exposure for the joined, disconnected, coarse and fine
+        # probes. Nearest-neighbor enlargement keeps the shadow pixels visible.
+        rows = [joined, distinct, walked, fine_a]
+        rgb = np.zeros((70, 64, 3), dtype=np.uint8)
+        for i, row in enumerate(rows):
+            rgb[18*i:18*i+16] = np.rint(255*np.sqrt(np.clip(row/.35, 0, 1)))
+        Image.fromarray(rgb).resize((640, 700), Image.Resampling.NEAREST).save(preview)
 
     coat = SCENE.replace("sheet fabric", "sheet varnish")
     pine = render("pine-coat", scene=coat)
@@ -174,6 +214,13 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("renderers", nargs="+")
+    parser.add_argument("--preview", type=Path)
+    args = parser.parse_args()
+    if args.preview and len(args.renderers) != 1:
+        parser.error("--preview requires one renderer")
     with tempfile.TemporaryDirectory() as tmp:
-        for renderer in sys.argv[1:]:
-            check(renderer, Path(tmp))
+        for renderer in args.renderers:
+            check(renderer, Path(tmp), args.preview)
