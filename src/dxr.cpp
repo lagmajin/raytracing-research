@@ -17,6 +17,7 @@
 #include "dxr_geometry.hpp"
 #include <chrono>
 #include <unordered_set>
+#include <string_view>
 #include <array>
 #include <cstring>
 #include <filesystem>
@@ -1088,7 +1089,9 @@ int main(int argc,char** argv) {
         auto& vertices=faces.positions;
         quads.resize(faces.pairs+faces.singles);
         // Only ID export and Morton reordering need the inverse face map.
-        const bool mapFaces=probe==7 || morton || autoCluster;
+        const bool clothObjects=std::any_of(scene.clothMultipleObjects.begin(),scene.clothMultipleObjects.end(),
+                                            [](bool multi){ return multi; });
+        const bool mapFaces=probe==7 || morton || autoCluster || clothObjects;
         std::unordered_map<int,int> clothSlots;
         clothSlots.reserve(scene.clothEdges.size());
         std::vector<uint32_t> quadSourcePrimitives(mapFaces ? quads.size() : 0),sphereSourcePrimitives;
@@ -1408,7 +1411,7 @@ int main(int argc,char** argv) {
                 packedLights.push_back(slots);
             }
         }
-        auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
+        auto quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         ComPtr<ID3D12Resource> linkBuf;
         if(scene.hasLinks()) linkBuf=d.upload(linkRecords);
         // Sharing this buffer keeps the root constants at 40 DWORDs.
@@ -1450,6 +1453,28 @@ int main(int argc,char** argv) {
             for(double value:distribution.cdf()) profileData.push_back(float(value));
             profileData.back()=1.f;
         }
+        // Only materials shared by distinct objects need identity lookup.
+        // Append after any CDF so existing photometry offsets remain valid.
+        // The upper 21 bits of pad[1] encode a base in 2048-word units.
+        uint32_t clothBase=0;
+        if(clothObjects) {
+            const size_t base=(profileData.size()+2047u)&~size_t(2047u);
+            if(base+quads.size()>UINT32_MAX) throw std::runtime_error("cloth object table too large");
+            clothBase=uint32_t(base);
+            profileData.resize(base+quads.size());
+            std::unordered_map<std::string_view,uint32_t> ids;
+            for(size_t i=0;i<quads.size();++i) {
+                if(!scene.clothMultipleObjects.at(quads[i].material)) continue;
+                const auto& name=scene.primitiveObjects.at(quadSourcePrimitives[i]);
+                auto id=ids.emplace(name,uint32_t(ids.size())).first->second;
+                std::memcpy(&profileData[base+i],&id,sizeof(id));
+            }
+        }
+        for(size_t i=0;i<mats.size();++i) {
+            if(scene.clothNormalMask.at(i)) mats[i].pad[1]|=1024u;
+            if(scene.clothMultipleObjects.at(i)) mats[i].pad[1]|=clothBase;
+        }
+        auto matBuf=d.upload(mats);
         auto photometryBuf=d.upload(profileData);
         ComPtr<ID3D12Resource> spectralBuf;
         if(spectralPair) {

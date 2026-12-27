@@ -34,6 +34,19 @@ static void checkClothWalk() {
         p.p=a; p.u=b-a; p.v=c-a;
         scene.primitives.push_back(p);
     };
+    // A common axis certifies a missing rear face. Opposing normals or
+    // ill-conditioned triangles must fall back to tracing.
+    triangle({0,0,0},{1,0,0},{0,1,0});
+    classifyCloth(scene);
+    check(scene.clothNormalMask[0]!=0,"single sheet has no reverse normal");
+    triangle({0,0,1},{0,1,1},{1,0,1});
+    classifyCloth(scene);
+    check(scene.clothNormalMask[0]==0,"opposed surfaces require a ray");
+    scene.primitives.clear();
+    triangle({0,0,0},{1,0,0},{1,1e-5,0});
+    classifyCloth(scene);
+    check(scene.clothNormalMask[0]==0,"skinny faces require a ray");
+    scene.primitives.clear();
     // Unfold the path across a thirty degree hinge, then walk it back.
     Vec a{0,-1,0}, b{0,1,0}, tip{std::sqrt(.75),0,.5};
     triangle(a,b,{-1,0,0});

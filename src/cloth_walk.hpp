@@ -5,6 +5,44 @@
 #include <string_view>
 
 namespace rt {
+inline bool sameClothObject(const Scene& s,int a,int b) {
+    return s.primitiveObjects.empty() || s.primitiveObjects[a]==s.primitiveObjects[b];
+}
+
+// For normals with projection > 1/2 on the same signed axis, the mutual
+// dot product exceeds -1/2. The rear-face cutoff is -0.8. Decline to
+// certify poorly conditioned or extreme triangles in the FP32 path.
+inline void classifyCloth(Scene& scene) {
+    scene.clothNormalMask.assign(scene.materials.size(),0);
+    scene.clothMultipleObjects.assign(scene.materials.size(),false);
+    if(std::none_of(scene.materials.begin(),scene.materials.end(),
+                    [](const Material& m){return m.detail==15 || m.detail==18;})) return;
+    std::vector<int> first(scene.materials.size(),-1);
+    for(size_t i=0;i<scene.primitives.size();++i) {
+        const auto& p=scene.primitives[i];
+        const int m=p.material;
+        if(p.shape==Shape::Sphere || (scene.materials[m].detail!=15 && scene.materials[m].detail!=18)) continue;
+        if(first[m]<0) {
+            first[m]=int(i);
+            scene.clothNormalMask[m]=63;
+        } else if(!sameClothObject(scene,first[m],int(i))) scene.clothMultipleObjects[m]=true;
+        if(!scene.clothNormalMask[m]) continue;
+        Vec n=cross(p.u,p.v);
+        double area=length(n);
+        if(!(area>1e-15 && area<1e15 && area>1e-3*length(p.u)*length(p.v)
+             && length(p.u)<1e18 && length(p.v)<1e18)) {
+            scene.clothNormalMask[m]=0;
+            continue;
+        }
+        unsigned mask=0;
+        for(int k=0;k<3;++k) {
+            if(n[k]>.51*area) mask|=1u<<k;
+            if(n[k]<-.51*area) mask|=8u<<k;
+        }
+        scene.clothNormalMask[m]&=uint8_t(mask);
+    }
+}
+
 // Adjacency is keyed by both endpoints. A repeated point alone cannot
 // establish a continuous sheet. Seams with duplicated OBJ indices weld.
 inline void buildClothEdges(Scene& scene) {

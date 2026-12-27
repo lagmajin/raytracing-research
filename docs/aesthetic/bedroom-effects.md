@@ -626,3 +626,42 @@ and 10 displayed pixels changed by at most one code value. Final-pass
 bounce and shadow counts remained 61,871,477 and 78,867,118. No timing
 claim or new Mitsuba comparison. Test the targeted probes to see the
 effect, since the room has few affected paths.
+
+## Rear-face eligibility and object boundaries (#75)
+
+Both felt-shell and felt-walk require matching scene object names when
+choosing a rear surface. The shell's one-edge probe now checks names too.
+A nearest hit on another object blocks the probe. An unnamed or reused
+name still cannot distinguish separate pieces. DXR only adds the identity
+table for scenes with a shell/walk material spanning multiple names.
+The table uses one 32-bit word per quad/triangle after face ordering,
+plus up to 2047 padding words and a temporary source index per face.
+
+Skip the rear query when every non-spherical face using the material
+projects above 0.51 onto one common signed coordinate axis. For unit
+normals with projection above 0.5 the pairwise dot exceeds -0.5,
+so the required dot below -0.8 is impossible in exact arithmetic.
+The guard rejects extreme scales and nearly parallel edge vectors.
+This is a conservative static scene test, not a general FP32 proof.
+Reclassify after changing geometry or material assignments.
+
+Release i7-13700KF CPU and RTX 4070 Ti DXR, test_felt.py, 64x16, 512 spp,
+seed 42, depth 2. A control quad facing backwards at 100 mm disables
+the bound outside the 30 mm probe range. Both versions of the scene
+gave identical pixel arrays on each backend.
+
+| bounce counter including rear probes | control | single sheet |
+|---|---:|---:|
+| CPU |649738|524288|
+| DXR |649647|524288|
+
+A 1 mm slab with the same name transmitted mean RGB 0.24123 CPU and
+0.24034 DXR. Splitting the names gave zero on both, including when a
+shared material needed a GPU identity table. Compact-mesh tests retain
+transmission for a matching pair with another named face nearby.
+
+Bedroom DXR, same indexed 384 spp GPU-sum settings as the preceding test.
+Transport PFM and final PNG were byte-identical. The final pass still
+used 61,871,477 bounce and 78,867,118 shadow rays. This material-level
+test does not remove rays for the folded bedding. No speedup claim,
+new Mitsuba comparison or Vulkan test.

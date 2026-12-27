@@ -285,6 +285,8 @@ struct Scene {
     // Opposite-vertex edge slots. Zero is a boundary, otherwise primitive + 1.
     std::unordered_map<int,std::array<int,3>> clothEdges;
     std::vector<std::string> primitiveObjects;
+    std::vector<uint8_t> clothNormalMask; // shared signed axes with projection > 0.5
+    std::vector<bool> clothMultipleObjects;
     std::vector<uint64_t> lightLinkMasks,shadowLinkMasks,lightLinkBits;
     // Dense bitsets indexed by primitive then 64-bit group word. A group of
     // UINT32_MAX means the light has no explicit rules and is unrestricted.

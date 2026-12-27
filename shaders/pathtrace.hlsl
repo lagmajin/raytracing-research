@@ -651,6 +651,11 @@ uint samplingTile(uint pixelIndex) {
     return ((pixelIndex%dimensions.x)>>4)+((pixelIndex/dimensions.x)>>4)*((dimensions.x+15)>>4);
 }
 
+bool sameClothObject(uint base,uint a,uint b) {
+    [branch] if(base==0) return true;
+    return asuint(photometryProfile[base+a])==asuint(photometryProfile[base+b]);
+}
+
 float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
     float u=dot(cross(pos-f.p,f.v),n);
     float v=dot(cross(f.u,pos-f.p),n);
@@ -814,6 +819,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         bool contact=(m.texturePad.y&256)!=0;
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
+        bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
+        uint clothBase=(m.texturePad.y>>11)*2048u;
         m.texturePad.y&=255;
         float3 warp=0,weft=0,threadSlope=0; float coverage=1;
         uint roomStyle=m.texturePad.y;
@@ -1066,13 +1073,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                 common+=dot(va-vb,va-vb)<4e-12 ? 1u : 0u;
                             }
                         }
-                        if(other.pad1!=0 && common==2 && dot(normalize(cross(other.u,other.v)),ng)>.8) {
+                        if(other.pad1!=0 && common==2 && dot(normalize(cross(other.u,other.v)),ng)>.8 &&
+                           sameClothObject(clothBase,h.quadIndex,nearby.quadIndex)) {
                             p=start-ng*nearby.t;
                             entryFace=nearby.quadIndex;
                         }
                     }
                 }
-            } else if(m.texturePad.y==15 && draw<.56) {
+            } else if(m.texturePad.y==15 && draw<.56 && !singleSidedCloth) {
                 Quad face=quads[h.quadIndex];
                 float3 ng=normalize(cross(face.u,face.v));
                 float limitT=min(.03,-log(max(1e-7,(draw-.32)/.24))/200);
@@ -1081,7 +1089,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     Hit back=intersect(p,-ng,.00002,limitT,false);
                     if(back.found && back.material==h.material && back.quadIndex!=0xffffffffu) {
                         Quad other=quads[back.quadIndex];
-                        if(dot(normalize(cross(other.u,other.v)),ng)<-.8) {
+                        if(dot(normalize(cross(other.u,other.v)),ng)<-.8 &&
+                           sameClothObject(clothBase,h.quadIndex,back.quadIndex)) {
                             p-=ng*back.t; h.n=back.n; entryFace=back.quadIndex;
                             d=reflect(d,ng);
                         }

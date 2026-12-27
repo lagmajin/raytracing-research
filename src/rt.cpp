@@ -1124,6 +1124,7 @@ void Scene::load(const std::string& path) {
         if(materials[p.material].photometryOffset!=UINT32_MAX && p.shape!=Shape::Quad)
             throw std::runtime_error("photometric light profiles require quad emitters");
     }
+    classifyCloth(*this);
     buildClothEdges(*this);
 }
 
@@ -2465,7 +2466,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     if(s.intersect({point+ng*.002,ng*(-1),1e-6,.004},next,stats,opt.brute,false,opt.hitAttributes)) {
                         const auto& face=s.primitives[next.primitive];
                         if(face.shape==Shape::Triangle && next.primitive!=h.primitive &&
-                           face.material==prim.material && dot(unit(cross(face.u,face.v)),ng)>.8) {
+                           face.material==prim.material && sameClothObject(s,h.primitive,next.primitive) &&
+                           dot(unit(cross(face.u,face.v)),ng)>.8) {
                             int shared=0;
                             for(Vec a:{prim.p,prim.p+prim.u,prim.p+prim.v})
                                 for(Vec b:{face.p,face.p+face.u,face.p+face.v})
@@ -2474,7 +2476,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                         }
                     }
                 }
-            } else if(m.detail==15 && draw<.56) {
+            } else if(m.detail==15 && draw<.56 &&
+                      (size_t(prim.material)>=s.clothNormalMask.size() || !s.clothNormalMask[prim.material])) {
                 // Invert the Beer survival test before tracing. A boundary
                 // farther than this free path cannot supply a transmission.
                 Vec ng=unit(cross(prim.u,prim.v));
@@ -2485,6 +2488,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     if(s.intersect({h.p,ng*(-1),.00002,limit},back,stats,opt.brute,false,opt.hitAttributes)) {
                         const auto& face=s.primitives[back.primitive];
                         if(face.material==prim.material && face.shape!=Shape::Sphere &&
+                           sameClothObject(s,h.primitive,back.primitive) &&
                            dot(unit(cross(face.u,face.v)),ng)<-.8) {
                             h.p=back.p; h.n=back.n; entryFace=back.primitive;
                             ray.d=ray.d-ng*(2*dot(ray.d,ng));

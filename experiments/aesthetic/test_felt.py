@@ -1,5 +1,6 @@
 """A vertical black screen blocks a small source over half a textile."""
 from pathlib import Path
+import json
 import subprocess
 import tempfile
 
@@ -68,6 +69,9 @@ f 2/2 1/1 4/4
     joined = render("felt-walk", scene=panels.replace("object right", "object left"))
     distinct = render("felt-walk", scene=panels)
     print("touching", joined[:, 33:36].mean(), distinct[:, 33:36].mean(), flush=True)
+
+    shell_distinct = render("felt-shell", scene=panels)
+    assert shell_distinct[:, 33:36].mean() < .01*joined[:, 33:36].mean()
 
     # The projection must not jump to an almost touching disconnected sheet.
     (folder/"split.obj").write_text("""v -.0001 -.1 0
@@ -149,6 +153,16 @@ f 6/2 5/1 4/4
     wall = render("measured-paint")
     assert wall[:, :24].mean() > 0 and not np.allclose(wall, old)
 
+    # An opposing face behind the opaque sheet and outside the 30 mm
+    # free-path limit disables the normal bound without changing any hit.
+    one_side = render("felt-shell")
+    rays = json.loads(out.with_suffix(".pfm.json").read_text())["bounce_rays"]
+    control = render("felt-shell", scene=SCENE+"quad sheet -.1 .1 -.1 .2 0 0 0 -.2 0\n")
+    control_rays = json.loads(out.with_suffix(".pfm.json").read_text())["bounce_rays"]
+    print("rear probes", control_rays, rays, flush=True)
+    assert control_rays > rays
+    np.testing.assert_array_equal(one_side, control)
+
     slab = SCENE.split("material black")[0]+"""contact-geometry sheet
 quad sheet -.1 .1 -THICK .2 0 0 0 -.2 0
 material rear light 40 40 40
@@ -158,6 +172,19 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
                            for t in (".001", ".01", ".035")]
     print("rear light", thin, thick, beyond)
     assert thin > 2*thick > 0 and beyond == 0
+    named = slab.replace("THICK", ".001").replace("quad sheet", "object front\nquad sheet", 1)
+    named = named.replace("quad sheet -.1 .1", "object back\nquad sheet -.1 .1")
+    for style in ("felt-shell", "felt-walk"):
+        separate = render(style, scene=named)
+        connected = render(style, scene=named.replace("object back", "object front"))
+        print("named rear", style, separate.mean(), connected.mean(), flush=True)
+        assert connected.mean() > .1 and separate.max() == 0
+        if "dxr" in Path(renderer).stem.lower():
+            mixed = named.replace("object back", "object front").replace(
+                "material rear", "object other\nquad sheet 1 .1 -.001 .2 0 0 0 -.2 0\nmaterial rear")
+            # The same-object rear face must still transmit with a table.
+            packed = render(style, ["--compact-mesh"], mixed)
+            np.testing.assert_allclose(packed, connected, atol=1e-6)
     if "dxr" in Path(renderer).stem.lower():
         # No emission accessible by BSDF hits on the black screen.
         flags = ["--batch-passes", "2"]
