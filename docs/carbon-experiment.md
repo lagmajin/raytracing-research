@@ -19,6 +19,19 @@ From the repository root inside WSL, with that toolchain extracted as `$CARBON_R
 
 Observed output was `PPP`: the valid byte sum passed, while a zero byte and a mismatched mean were rejected. The same Carbon compiler successfully compiled the C++ interop call to `<cstdio>`.
 
+## Environment CDF slice
+
+`experiments/carbon/environment_cdf_fixed.carbon` now ports the CDF construction for a fixed 2x2 lat-long grid. It uses the same row solid-angle formula and luminance weights as `EnvironmentDistribution`, and checks every CDF entry for an all-black environment and for one bright red cell. The expected CDFs are `[0.25, 0.5, 0.75, 1]` and `[0, 0, 1, 1]`; the Carbon program prints `PP`. The C++ standalone test now asserts the same CDF entries, and the targeted `environment_distribution` CTest passed.
+
+```bash
+"$CARBON_ROOT/bin/carbon" build --optimize=speed \
+  --output=/tmp/environment-cdf-fixed \
+  experiments/carbon/environment_cdf_fixed.carbon
+/tmp/environment-cdf-fixed
+```
+
+This establishes numerical agreement for these two small inputs, not a mixed C++/Carbon call path. The Carbon prototype computes the per-cell mass while building the CDF but does not export a mass buffer. The production header remains unchanged; only its C++ test gained these analytic CDF assertions.
+
 ## Small compile-time comparison
 
 For a limited compiler-startup comparison, the equivalent fixed four-byte validation loop in `sample_budget_validation_core.carbon` and `sample_budget_validation_core.cpp` was compiled five times each in alternating order. Both commands ran through the same bundled Carbon toolchain on WSL, wrote objects under `/mnt/c` (the Windows workspace filesystem), and measured wall time around each compiler process with Python `perf_counter`:
@@ -45,7 +58,7 @@ The most useful first candidate for a larger build experiment is `include/enviro
 
 `src/bvh_traversal.cpp` is larger (17,261 bytes, 390 lines) and has more potential algorithmic value, but it is already an implementation file compiled once and is coupled to the renderer's `Vec`, `Box`, primitive, and BVH types. `src/bvh_build.cpp` is 10,353 bytes and 264 lines with similar type coupling. Moving either would make a valuable algorithm-port study, but it is less likely to reduce repeated header compilation. `include/sample_budget.hpp` is only 842 bytes and 22 lines, so it remains a useful smoke test rather than a build-speed target.
 
-Suggested order: prototype the environment CDF builder behind flat buffers, prove C++ can call it on the supported renderer toolchain, then compare against an out-of-line C++ baseline. Keep `pdf` and direction sampling in C++ until the same function boundary and numerical parity are established. The current Carbon nightly has not yet been verified at that C++-caller gate.
+Suggested order: extend the fixed 2x2 CDF prototype to variable-length flat buffers, prove C++ can call it on the supported renderer toolchain, then compare against an out-of-line C++ baseline. Keep `pdf` and direction sampling in C++ until the same function boundary and numerical parity are established. The current Carbon nightly has not yet been verified at that C++-caller gate.
 
 ## Decision and next step
 
