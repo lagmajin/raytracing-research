@@ -7,14 +7,39 @@ python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output
 python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output-dir out/cornell-progress --batches 8 --spp 16 --seed 5100 --depth 6 --resume
 ```
 
-CPU では `--camera-sampler shared-jitter` または `shared-jitter-raster` も選べます。これは1サンプルのバッチを異なるseedで積み上げ、shared-jitter raster版は同じ画素位置の全BVH結果を置き換えます。
+CPU では `--camera-sampler shared-jitter`、`shared-jitter-raster`、`shared-sobol`、`shared-sobol-raster` も選べます。各バッチは1サンプルで、shared-jitter raster版は同じ画素位置の全BVH結果を置き換えます。shared-sobol系ではprogressiveのbatch indexを画面共通2D Sobol系列へ渡し、開始seedをscramble keyにします。
 
 ```powershell
 python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output-dir out/cornell-shared --batches 16 --spp 1 --seed 5100 --depth 6 --camera-sampler shared-jitter-raster
 python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output-dir out/cornell-shared --batches 16 --spp 1 --seed 5100 --depth 6 --camera-sampler shared-jitter-raster --resume
+python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output-dir out/cornell-sobol --batches 64 --spp 1 --seed 5100 --depth 6 --camera-sampler shared-sobol-raster
+python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output-dir out/cornell-sobol --batches 64 --spp 1 --seed 5100 --depth 6 --camera-sampler shared-sobol-raster --resume
 ```
 
-Shared camera samplers require `--spp 1` in every batch. Batch seed is `--seed + index`; the manifest requires a contiguous batch prefix with each distinct expected seed. Sampler name is included in new shared-mode manifests and resume rejects switching between `shared-jitter`, `shared-jitter-raster`, and IID. Existing IID manifests keep their prior config shape and remain resumable. These sampler choices are CPU-only. Raster mode may be requested but rejected by the scene preflight (for example, when the camera is inside a sphere); that batch is valid all-BVH output, and resume retains the same raster-requested sampler identity. The sidecar's `cpu_primary_raster_used` field records which path ran.
+Shared camera samplers require `--spp 1` in every batch. Batch path seed is `--seed + index`; the manifest requires a contiguous batch prefix with each distinct expected seed. For shared-Sobol modes, the camera sequence index is the zero-based batch index and the scramble key is the starting `--seed`. The first 2^23 indices are supported; each index in this range produces a distinct 2D sample for a fixed key, and extending `--batches` does not alter earlier offsets. The manifest and renderer sidecar store the index and key, and resume verifies both. Sampler name is included in new shared-mode manifests and resume rejects switching between IID, shared-jitter, and either shared-Sobol path. Existing IID manifests keep their prior config shape and remain resumable. These sampler choices are CPU-only. Raster mode may be requested but rejected by the scene preflight (for example, when the camera is inside a sphere); that batch is valid all-BVH output, and resume retains the same raster-requested sampler identity. The sidecar's `cpu_primary_raster_used` field records which path ran.
+
+## Sobol passを一つのrenderer processでまとめる
+
+`--camera-sampler shared-sobol-batch --chunk-size N` はCPU BVH経路だけで使えます。`--batches`は合計1-spp pass数、`--spp 1`は1 passあたりのsample数を表します。rendererはN個までの連続sequence indexを一度に処理し、sceneとBVHをそのchunk中で一度だけ読み込みます。各passは `seed + global_index` をpath seedにし、同じglobal indexを画面共通Sobol offsetに使うため、既存の独立1-spp実行とサンプル列をそろえます。chunkは平均PFM一枚とrange metadataを保存し、previewへchunkのpass数で加重します。resumeは完了rangeの次から再開し、最後の短いchunkも保持します。chunk sizeはmanifestに入り、変更したresumeは拒否します。
+
+```powershell
+python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output-dir out/cornell-sobol-batch --batches 64 --spp 1 --seed 5100 --depth 6 --camera-sampler shared-sobol-batch --chunk-size 16
+python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output-dir out/cornell-sobol-batch --batches 64 --spp 1 --seed 5100 --depth 6 --camera-sampler shared-sobol-batch --chunk-size 16 --resume
+```
+
+16passを独立実行する比較では、1 process/chunkのelapsed中央値が64²で839.2 ms、512×384で5555.5 msでした。16pass/chunkでは342.0 ms、4611.7 msとなり、それぞれ59.2%と17.0%短くなりました。renderer内のscene/BVH build合計は16pass分の0.269/0.270 msから0.019/0.018 msへ減りました。rendererのrender interval合計は64²で85.61から85.85 ms、512×384で4289.24から4320.39 msで、elapsed差を描画計算の高速化とはみなしません。
+
+独立1-spp previewに対する最大linear RGB差は16pass/chunkで両解像度とも `5.96e-8`、4pass/chunkでは64²が `4.77e-7`、512×384が `9.54e-7`でした。renderer内部はdoubleでsampleを累積し、chunk平均だけをPFM float32へ書きます。異なるchunk分割では中間PFMの丸め順が異なるためbyte一致を保証せず、通常はこの範囲の小さな差が生じます。peak working setの測定値は64²で6.53/6.52/6.00 MiB、512×384で10.49/10.51/10.49 MiB (chunk 1/4/16)でした。実装はpassごとのfilm配列を保持せず一枚の画素bufferを再利用します。
+
+このopt-inはraster primaryに対応しません。raster候補bufferはcamera offsetに依存するため、複数offsetに同じ候補を使うと誤ったhitを見落とす可能性があります。BVH版の再開、分割chunk、最終端数chunkは `tests/progressive_cli.py` で検証します。再現可能な時間・memory比較は `tools/bench_progressive_sobol_batch.py` と [測定JSON](measurements/progressive-sobol-batch-16.json) にあります。
+
+## 画面共通Sobol jitterの比較
+
+`tools/bench_progressive_camera_sequence.py build/rt_render.exe --passes 16 --reference-spp 256 --repeats 2 --seeds 5100 7301 9827 --output docs/measurements/progressive-camera-sequence-16-multikey.json` は、同じbase seedごとにIID、shared jitter、shared Sobolを比較します。すべてのモードは各batchで同じ `seed + index` のpath RNGを使い、カメラ位置だけを変えます。16個の1-spp batchを合成した画像を256-spp IID基準と線形RGBで比較し、full BVHとrasterの出力が同一sampler内で完全一致することも確認します。試験対象は高コントラスト発光輪郭、細三角形、Cornellです。
+
+3つのbase seedすべてでshared SobolのRMSEはshared jitterより低く、seedごとの改善幅も確認できました。RMSEのseed中央値 (16 spp, 256-spp IID基準) は、輪郭でSobol 0.00547 / jitter 0.02362 / IID 0.02289、細三角形で0.00531 / 0.01872 / 0.01659、Cornellで0.05173 / 0.11765 / 0.15750です。各seedのSobol RMSE範囲は輪郭0.00524–0.00658、細三角形0.00450–0.00634、Cornell0.04701–0.05746でした。3ケース×3seedでは悪化例は出ませんでしたが、これは限られたfixtureとsample数での結果です。画面共通jitterを固定すると、時間方向にカメラ位置が変わらず輪郭の被覆誤差が残ります。Sobolはbatch indexごとに2D jitterを変え、この9条件ではその誤差を抑えました。
+
+16レンダー時間合計のseed中央値 (Sobol / jitter) は輪郭2.32 / 2.30 ms、細三角形2.50 / 2.54 ms、Cornell96.75 / 90.88 msでした。測定回数が少なく処理時間の揺れもあるため、速度優位は示せません。Sobolは標本配置のopt-inであり、複数の1-spp batchを平均する用途に限られます。単一sppでsample数は増えず、他のsceneやsppへの一般的な優位は未検証です。
 
 ファイルは `part_0000.pfm` / `part_0000.pfm.json`、`preview.pfm`、`.progressive.json` です。seed は開始値から 1 ずつ増やします。`--resume` では scene 本体と認識済みの相対アセット（OBJ、MaterialX、photometry、各 PFM map）、実行ファイルの SHA-256、spp・seed・depth を照合します。DXR はシーンにより `pathtrace.dxil` または `volume.dxil` を選び、albedo/normal/environment map または有効な OBJ 補間法線があれば `.checker` variant を選択するため、その実際の shader も照合します。progressive は renderer 追加オプションを渡しません。`--no-stats` は `readShader` の variant を変えませんが、`--static-no-stats` は `.nostats` variant に変えるため未対応です。PFM と sidecar の保存済み SHA-256、seed、spp、depth、寸法も確認します（DXR sidecar に幅と高さがない場合は PFM ヘッダーで照合します）。いずれかが違う、欠ける、余分なファイルがある場合は拒否します。出力ディレクトリは新規か空で開始し、既存のユーザーファイルを上書きしません。
 

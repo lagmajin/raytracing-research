@@ -337,6 +337,77 @@ def main():
         np.testing.assert_array_equal(read_pfm(raster_all / "preview.pfm"),
                                       read_pfm(shared_all / "preview.pfm"))
 
+        sobol_split = root / "sobol-split"
+        sobol_first = subprocess.run(shared_command(sobol_split, 1, "shared-sobol"),
+                                     capture_output=True, text=True)
+        assert sobol_first.returncode == 0, sobol_first.stdout + sobol_first.stderr
+        sobol_resume = subprocess.run(shared_command(sobol_split, 8, "shared-sobol", "--resume"),
+                                      capture_output=True, text=True)
+        assert sobol_resume.returncode == 0, sobol_resume.stdout + sobol_resume.stderr
+        sobol_manifest = json.loads((sobol_split / ".progressive.json").read_text(encoding="utf-8"))
+        assert [entry["camera_sequence_index"] for entry in sobol_manifest["completed"]] == list(range(8))
+        assert [entry["camera_sequence_key"] for entry in sobol_manifest["completed"]] == [511] * 8
+        sobol_points = [tuple(json.loads((sobol_split / entry["part"]).with_suffix(".pfm.json")
+                                   .read_text(encoding="utf-8"))["camera_jitter"])
+                        for entry in sobol_manifest["completed"]]
+        assert len(set(sobol_points)) == 8
+        sobol_all = root / "sobol-all"
+        all_sobol = subprocess.run(shared_command(sobol_all, 8, "shared-sobol"),
+                                   capture_output=True, text=True)
+        assert all_sobol.returncode == 0, all_sobol.stdout + all_sobol.stderr
+        assert (sobol_split / "preview.pfm").read_bytes() == (sobol_all / "preview.pfm").read_bytes()
+
+        sobol_raster = root / "sobol-raster"
+        all_sobol_raster = subprocess.run(shared_command(sobol_raster, 8, "shared-sobol-raster"),
+                                          capture_output=True, text=True)
+        assert all_sobol_raster.returncode == 0, all_sobol_raster.stdout + all_sobol_raster.stderr
+        np.testing.assert_array_equal(read_pfm(sobol_raster / "preview.pfm"),
+                                      read_pfm(sobol_all / "preview.pfm"))
+        changed_sobol_key = subprocess.run(shared_command(sobol_split, 8, "shared-sobol", "--resume",
+                                                          "--seed", "512"),
+                                           capture_output=True, text=True)
+        assert changed_sobol_key.returncode != 0
+
+        batch_split = root / "sobol-batch-split"
+        first_batch_chunk = subprocess.run(shared_command(batch_split, 5, "shared-sobol-batch",
+                                                           "--chunk-size", "4"),
+                                           capture_output=True, text=True)
+        assert first_batch_chunk.returncode == 0, first_batch_chunk.stdout + first_batch_chunk.stderr
+        batch_resume = subprocess.run(shared_command(batch_split, 11, "shared-sobol-batch",
+                                                      "--chunk-size", "4", "--resume"),
+                                      capture_output=True, text=True)
+        assert batch_resume.returncode == 0, batch_resume.stdout + batch_resume.stderr
+        batch_manifest = json.loads((batch_split / ".progressive.json").read_text(encoding="utf-8"))
+        batch_entries = batch_manifest["completed"]
+        assert [(entry["index"], entry["spp"]) for entry in batch_entries] == [(0, 4), (4, 1), (5, 4), (9, 2)]
+        assert [entry["camera_sequence_index"] for entry in batch_entries] == [0, 4, 5, 9]
+        assert [entry["camera_sequence_count"] for entry in batch_entries] == [4, 1, 4, 2]
+        assert [entry["camera_sequence_key"] for entry in batch_entries] == [511] * 4
+        expanded_indices = [index for entry in batch_entries
+                            for index in range(entry["camera_sequence_index"],
+                                               entry["camera_sequence_index"] + entry["camera_sequence_count"])]
+        assert expanded_indices == list(range(11))
+        batch_all = root / "sobol-batch-all"
+        all_batch = subprocess.run(shared_command(batch_all, 11, "shared-sobol-batch",
+                                                   "--chunk-size", "4"),
+                                   capture_output=True, text=True)
+        assert all_batch.returncode == 0, all_batch.stdout + all_batch.stderr
+        batch_difference = np.abs(read_pfm(batch_split / "preview.pfm") -
+                                  read_pfm(batch_all / "preview.pfm"))
+        assert float(batch_difference.max(initial=0.0)) <= 1e-6
+        sobol_all11 = root / "sobol-all-11"
+        all_sobol11 = subprocess.run(shared_command(sobol_all11, 11, "shared-sobol"),
+                                     capture_output=True, text=True)
+        assert all_sobol11.returncode == 0, all_sobol11.stdout + all_sobol11.stderr
+        independent_difference = np.abs(read_pfm(batch_split / "preview.pfm") -
+                                        read_pfm(sobol_all11 / "preview.pfm"))
+        assert float(independent_difference.max(initial=0.0)) <= 1e-6
+        print(f"sobol-batch max_abs: regrouped={float(batch_difference.max(initial=0.0)):.9g} "
+              f"vs-independent-1spp={float(independent_difference.max(initial=0.0)):.9g}")
+        changed_batch_sampler = subprocess.run(shared_command(batch_split, 11, "shared-sobol", "--resume"),
+                                               capture_output=True, text=True)
+        assert changed_batch_sampler.returncode != 0
+
         fallback_scene = root / "inside-sphere.rt"
         fallback_scene.write_text("size 16 16\n"
                                   "camera 0 0 0 0 0 -1 0 1 0 45\n"

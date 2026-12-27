@@ -1,0 +1,368 @@
+{
+  "version": 1,
+  "renderer": "build/rt_render.exe",
+  "spp": 16,
+  "reference_spp": 256,
+  "base_seed": 5100,
+  "repeats": 2,
+  "sequence": "shared Sobol 2D, index=batch, key=base seed",
+  "results": [
+    {
+      "name": "high-contrast-edge",
+      "depth": 1,
+      "passes": 16,
+      "repeats": 2,
+      "reference_spp": 256,
+      "reference_render_ms": 36.165,
+      "timings": {
+        "iid": {
+          "median_render_ms_sum": 3.0202,
+          "median_process_ms": 798.5627499874681,
+          "samples": [
+            {
+              "render_ms_sum": 3.1673999999999998,
+              "process_ms": 853.2135999994352,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 2.8729999999999998,
+              "process_ms": 743.911899975501,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-jitter": {
+          "median_render_ms_sum": 3.1219,
+          "median_process_ms": 795.4313500085846,
+          "samples": [
+            {
+              "render_ms_sum": 3.3291,
+              "process_ms": 850.0623999862,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 2.9147,
+              "process_ms": 740.8003000309691,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-jitter-raster": {
+          "median_render_ms_sum": 3.00455,
+          "median_process_ms": 732.8372500487603,
+          "samples": [
+            {
+              "render_ms_sum": 3.1245,
+              "process_ms": 756.5205000573769,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 2.8846,
+              "process_ms": 709.1540000401437,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-sobol": {
+          "median_render_ms_sum": 3.0475000000000003,
+          "median_process_ms": 759.3971000169404,
+          "samples": [
+            {
+              "render_ms_sum": 2.8561,
+              "process_ms": 777.2429999895394,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 3.2389,
+              "process_ms": 741.5512000443414,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-sobol-raster": {
+          "median_render_ms_sum": 3.1249000000000002,
+          "median_process_ms": 771.8645499553531,
+          "samples": [
+            {
+              "render_ms_sum": 3.0934,
+              "process_ms": 770.0933999149129,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 3.1564,
+              "process_ms": 773.6356999957934,
+              "completed_batches": 16
+            }
+          ]
+        }
+      },
+      "errors": {
+        "iid": {
+          "rmse": 0.023505430324618253,
+          "mae": 0.00348663330078125,
+          "max_abs": 0.28515625
+        },
+        "shared-jitter": {
+          "rmse": 0.0328035433216065,
+          "mae": 0.00568389892578125,
+          "max_abs": 0.265625
+        },
+        "shared-jitter-raster": {
+          "rmse": 0.0328035433216065,
+          "mae": 0.00568389892578125,
+          "max_abs": 0.265625
+        },
+        "shared-sobol": {
+          "rmse": 0.006575953906814273,
+          "mae": 0.0008392333984375,
+          "max_abs": 0.12109375
+        },
+        "shared-sobol-raster": {
+          "rmse": 0.006575953906814273,
+          "mae": 0.0008392333984375,
+          "max_abs": 0.12109375
+        }
+      },
+      "jitter_raster_exact": true,
+      "sobol_raster_exact": true
+    },
+    {
+      "name": "thin-triangle",
+      "depth": 1,
+      "passes": 16,
+      "repeats": 2,
+      "reference_spp": 256,
+      "reference_render_ms": 28.8123,
+      "timings": {
+        "iid": {
+          "median_render_ms_sum": 2.66165,
+          "median_process_ms": 740.2782999561168,
+          "samples": [
+            {
+              "render_ms_sum": 2.5303,
+              "process_ms": 740.9638999961317,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 2.793,
+              "process_ms": 739.592699916102,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-jitter": {
+          "median_render_ms_sum": 2.6525999999999996,
+          "median_process_ms": 717.5575500004925,
+          "samples": [
+            {
+              "render_ms_sum": 2.5835,
+              "process_ms": 725.7627999642864,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 2.7217,
+              "process_ms": 709.3523000366986,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-jitter-raster": {
+          "median_render_ms_sum": 2.6077500000000002,
+          "median_process_ms": 722.2965999972075,
+          "samples": [
+            {
+              "render_ms_sum": 2.5813,
+              "process_ms": 712.9154000431299,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 2.6342,
+              "process_ms": 731.6777999512851,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-sobol": {
+          "median_render_ms_sum": 2.65775,
+          "median_process_ms": 745.5227000173181,
+          "samples": [
+            {
+              "render_ms_sum": 2.605,
+              "process_ms": 723.8800000632182,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 2.7105,
+              "process_ms": 767.1653999714181,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-sobol-raster": {
+          "median_render_ms_sum": 2.59565,
+          "median_process_ms": 751.2670999858528,
+          "samples": [
+            {
+              "render_ms_sum": 2.7500999999999998,
+              "process_ms": 788.1382999476045,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 2.4412,
+              "process_ms": 714.3959000241011,
+              "completed_batches": 16
+            }
+          ]
+        }
+      },
+      "errors": {
+        "iid": {
+          "rmse": 0.018688322986865392,
+          "mae": 0.0021820068359375,
+          "max_abs": 0.33984375
+        },
+        "shared-jitter": {
+          "rmse": 0.028104287043813955,
+          "mae": 0.003631591796875,
+          "max_abs": 0.3515625
+        },
+        "shared-jitter-raster": {
+          "rmse": 0.028104287043813955,
+          "mae": 0.003631591796875,
+          "max_abs": 0.3515625
+        },
+        "shared-sobol": {
+          "rmse": 0.004498419378097724,
+          "mae": 0.00052642822265625,
+          "max_abs": 0.08203125
+        },
+        "shared-sobol-raster": {
+          "rmse": 0.004498419378097724,
+          "mae": 0.00052642822265625,
+          "max_abs": 0.08203125
+        }
+      },
+      "jitter_raster_exact": true,
+      "sobol_raster_exact": true
+    },
+    {
+      "name": "cornell",
+      "depth": 4,
+      "passes": 16,
+      "repeats": 2,
+      "reference_spp": 256,
+      "reference_render_ms": 1428.27,
+      "timings": {
+        "iid": {
+          "median_render_ms_sum": 90.96424999999999,
+          "median_process_ms": 853.6498500034213,
+          "samples": [
+            {
+              "render_ms_sum": 91.9823,
+              "process_ms": 853.3793999813497,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 89.9462,
+              "process_ms": 853.9203000254929,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-jitter": {
+          "median_render_ms_sum": 98.25345,
+          "median_process_ms": 907.7533499221317,
+          "samples": [
+            {
+              "render_ms_sum": 99.80330000000001,
+              "process_ms": 904.7744999406859,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 96.7036,
+              "process_ms": 910.7321999035776,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-jitter-raster": {
+          "median_render_ms_sum": 93.41165000000001,
+          "median_process_ms": 895.167050010059,
+          "samples": [
+            {
+              "render_ms_sum": 101.3824,
+              "process_ms": 952.9315000399947,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 85.4409,
+              "process_ms": 837.4025999801233,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-sobol": {
+          "median_render_ms_sum": 95.9006,
+          "median_process_ms": 924.0727499709465,
+          "samples": [
+            {
+              "render_ms_sum": 100.5365,
+              "process_ms": 976.5715999528766,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 91.2647,
+              "process_ms": 871.5738999890164,
+              "completed_batches": 16
+            }
+          ]
+        },
+        "shared-sobol-raster": {
+          "median_render_ms_sum": 94.54464999999999,
+          "median_process_ms": 980.5042499792762,
+          "samples": [
+            {
+              "render_ms_sum": 100.3273,
+              "process_ms": 960.9226000029594,
+              "completed_batches": 16
+            },
+            {
+              "render_ms_sum": 88.762,
+              "process_ms": 1000.085899955593,
+              "completed_batches": 16
+            }
+          ]
+        }
+      },
+      "errors": {
+        "iid": {
+          "rmse": 0.1398488943314603,
+          "mae": 0.027862056479925457,
+          "max_abs": 3.749910831451416
+        },
+        "shared-jitter": {
+          "rmse": 0.23154858461336505,
+          "mae": 0.039204717846697434,
+          "max_abs": 3.8518431186676025
+        },
+        "shared-jitter-raster": {
+          "rmse": 0.23154858461336505,
+          "mae": 0.039204717846697434,
+          "max_abs": 3.8518431186676025
+        },
+        "shared-sobol": {
+          "rmse": 0.05173383263513791,
+          "mae": 0.01998098520026777,
+          "max_abs": 1.106750726699829
+        },
+        "shared-sobol-raster": {
+          "rmse": 0.05173383263513791,
+          "mae": 0.01998098520026777,
+          "max_abs": 1.106750726699829
+        }
+      },
+      "jitter_raster_exact": true,
+      "sobol_raster_exact": true
+    }
+  ]
+}

@@ -71,6 +71,11 @@ int main(int argc,char** argv) {
         bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false,tileBvh=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
         bool centerCamera=false,centerRaster=false,centerRasterRoi=false,centerRasterAuto=false;
+        bool centerTemporalSequence=false;
+        bool centerTemporalSequenceBatch=false;
+        uint32_t cameraSequenceIndex=0;
+        uint32_t cameraSequenceCount=0;
+        uint64_t cameraSequenceKey=0;
         double sharedCameraX=.5,sharedCameraY=.5;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
@@ -119,6 +124,34 @@ int main(int argc,char** argv) {
                 centerRaster=a!="--camera-shared-jitter";
                 centerRasterAuto=a=="--camera-shared-jitter-raster-auto";
                 camera=centerRasterAuto?9:8;
+            }
+            else if(a=="--camera-shared-sobol" || a=="--camera-shared-sobol-raster") {
+                if(i+2>=argc) throw std::runtime_error("shared Sobol sampler requires sequence index and key");
+                if(centerCamera || camera!=0) throw std::runtime_error("choose one camera sampler");
+                const unsigned long long index=std::stoull(argv[++i]);
+                if(index>=8388608ULL) throw std::runtime_error("shared Sobol sequence index must be below 2^23");
+                cameraSequenceIndex=uint32_t(index);
+                cameraSequenceKey=std::stoull(argv[++i]);
+                centerCamera=true; centerRaster=a=="--camera-shared-sobol-raster";
+                centerTemporalSequence=true;
+                camera=centerRaster?11:10;
+            }
+            else if(a=="--camera-shared-sobol-range") {
+                if(i+3>=argc) throw std::runtime_error("shared Sobol range requires start index, sample count, and key");
+                if(centerCamera || camera!=0) throw std::runtime_error("choose one camera sampler");
+                const unsigned long long start=std::stoull(argv[++i]);
+                const unsigned long long count=std::stoull(argv[++i]);
+                cameraSequenceKey=std::stoull(argv[++i]);
+                if(start>=8388608ULL || count==0 || count>8388608ULL-start)
+                    throw std::runtime_error("shared Sobol range must be nonempty and remain below 2^23");
+                if(count!=unsigned(spp))
+                    throw std::runtime_error("shared Sobol range count must match the spp argument");
+                if(count-1>std::numeric_limits<uint64_t>::max()-seed)
+                    throw std::runtime_error("shared Sobol range path seed overflows uint64");
+                cameraSequenceIndex=uint32_t(start);
+                cameraSequenceCount=uint32_t(count);
+                centerCamera=true; centerTemporalSequence=true; centerTemporalSequenceBatch=true;
+                camera=12;
             }
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
@@ -336,6 +369,11 @@ int main(int argc,char** argv) {
             // sampler. Both accepted and rejected frames use mode 8's exact
             // shared-jitter path through the pixel loop.
             if(camera==9) camera=8;
+        } else if(centerTemporalSequence) {
+            const uint32_t key=camera2d::cameraHash(
+                uint32_t(cameraSequenceKey)^camera2d::cameraHash(uint32_t(cameraSequenceKey>>32)));
+            sharedCameraX=(camera2d::cameraSobol(cameraSequenceIndex,0,key)+.5)/8388608.;
+            sharedCameraY=(camera2d::cameraSobol(cameraSequenceIndex,1,key)+.5)/8388608.;
         }
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
@@ -586,9 +624,11 @@ int main(int argc,char** argv) {
         if(!budgetPath.empty() && (!guardCV || !opt.pathSobol || rounds))
             throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
         const auto budget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
-        if(centerCamera && (spp!=1 || scene.aperture!=0 || !budget.empty() || edgePilot || paired ||
-                            opt.digitShift || (camera!=7 && camera!=8 && camera!=9)))
-            throw std::runtime_error("camera-center/shared-jitter modes require 1 spp, a pinhole camera, and no other camera sampler");
+        if(centerCamera && ((!centerTemporalSequenceBatch && spp!=1) ||
+                            (centerTemporalSequenceBatch && spp!=int(cameraSequenceCount)) ||
+                            scene.aperture!=0 || !budget.empty() || edgePilot || paired || opt.digitShift ||
+                            (camera!=7 && camera!=8 && camera!=10 && camera!=11 && camera!=12)))
+            throw std::runtime_error("shared camera modes require a pinhole camera and an unambiguous camera sampler");
         centerRasterRoi=centerRaster && (regionEnabled || centerRasterAuto);
 #ifdef RT_WITH_EMBREE
         if(centerRaster && primaryPacket)
@@ -735,7 +775,7 @@ int main(int argc,char** argv) {
                     sobolCache.block=~uint32_t(0);
                 }
                 Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
-                const uint32_t pathKey=(camera || opt.rrAntithetic)
+                uint32_t pathKey=(camera || opt.rrAntithetic)
                     ? camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(seed))) : 0;
                 std::optional<Rng> shadowRng;
                 if(opt.shadowRoulette>0)
@@ -753,15 +793,28 @@ int main(int argc,char** argv) {
                 size_t fixedIndex=0;
                 double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
                 for(int k=0;k<pixelSpp;++k) {
+                    uint64_t sampleSeed=seed;
+                    if(camera==12) {
+                        sampleSeed=seed+uint64_t(k);
+                        pathKey=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(sampleSeed)));
+                    }
                     if(opt.rrAntithetic) { opt.sampleId=uint32_t(k); opt.scramble=pathKey; }
                     if(camera) {
-                        rng=Rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
-                                     ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
+                        const uint64_t rngSampleIndex=camera==12 ? 0 : uint64_t(k);
+                        rng=Rng(sampleSeed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
+                                          ^ ((rngSampleIndex+1)*0x9e3779b97f4a7c15ULL));
                         double u=rng.uniform(),v=rng.uniform();
                         uint32_t key=pathKey;
-                        opt.sampleId=uint32_t(k); opt.scramble=key;
+                        opt.sampleId=camera==12?0:uint32_t(k); opt.scramble=key;
                         if(camera==7) { dx=dy=.5; }
-                        else if(camera==8 || camera==9) { dx=sharedCameraX; dy=sharedCameraY; }
+                        else if(camera==8 || camera==10 || camera==11) { dx=sharedCameraX; dy=sharedCameraY; }
+                        else if(camera==12) {
+                            const uint32_t sequenceIndex=cameraSequenceIndex+uint32_t(k);
+                            const uint32_t sequenceKey=camera2d::cameraHash(
+                                uint32_t(cameraSequenceKey)^camera2d::cameraHash(uint32_t(cameraSequenceKey>>32)));
+                            dx=(camera2d::cameraSobol(sequenceIndex,0,sequenceKey)+.5)/8388608.;
+                            dy=(camera2d::cameraSobol(sequenceIndex,1,sequenceKey)+.5)/8388608.;
+                        }
                         else if(opt.digitShift) {
                             dx=(camera2d::cameraShift(k,0,key)+.5)/8388608.;
                             dy=(camera2d::cameraShift(k,1,key)+.5)/8388608.;
@@ -951,7 +1004,8 @@ int main(int argc,char** argv) {
                 useCpuPrimaryRaster=buildCpuPrimaryBuffer(
                     scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason,
                     centerRasterRoi?&region:nullptr,!centerRasterRoi,
-                    camera==8?sharedCameraX:.5,camera==8?sharedCameraY:.5);
+                    (camera==8 || camera==10 || camera==11)?sharedCameraX:.5,
+                    (camera==8 || camera==10 || camera==11)?sharedCameraY:.5);
             }
             cpuPrimarySetupMs=ms(preparationStart,clock::now());
             renderStart=preparationStart;
@@ -1143,11 +1197,17 @@ int main(int argc,char** argv) {
             <<", \"cpu_primary_primitive_tests\": "<<primaryRasterTests
             <<", \"cpu_primary_bvh_fallbacks\": "<<primaryRasterFallbacks
             <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
-             <<", \"camera_sampler\": \"" <<(centerRasterAuto?"shared-jitter-raster-auto":camera==8?"shared-jitter":camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
+             <<", \"camera_sampler\": \"" <<(centerTemporalSequence?(camera==12?"shared-sobol-batch":camera==11?"shared-sobol-raster":"shared-sobol"):
+                          centerRasterAuto?"shared-jitter-raster-auto":camera==8?"shared-jitter":camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp))<<"\""
              <<", \"camera_jitter\": ";
-        if(camera==8 || camera==9) json<<"["<<std::setprecision(17)<<sharedCameraX<<", "<<sharedCameraY<<"]";
+        if(camera==8 || camera==10 || camera==11) json<<"["<<std::setprecision(17)<<sharedCameraX<<", "<<sharedCameraY<<"]";
         else json<<"null";
+        if(centerTemporalSequence)
+            json<<", \"camera_sequence_index\": "<<cameraSequenceIndex
+                <<", \"camera_sequence_key\": "<<cameraSequenceKey;
+        if(centerTemporalSequenceBatch)
+            json<<", \"camera_sequence_count\": "<<cameraSequenceCount;
         json<<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
             <<", \"rr_antithetic\": "<<(opt.rrAntithetic?"true":"false")
