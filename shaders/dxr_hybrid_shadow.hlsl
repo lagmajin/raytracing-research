@@ -5,6 +5,7 @@ Texture2D<uint> gPrimitive : register(t3);
 Texture2D<uint> gMaterial : register(t4);
 Texture2D<float4> gGeometricNormal : register(t8);
 Texture2D<float2> gUv : register(t9);
+Texture2DArray<float4> albedoTexture : register(t10);
 
 struct TriangleInfo {
     uint4 ids; // source primitive, source material, unused, unused
@@ -21,9 +22,29 @@ StructuredBuffer<TriangleInfo> triangles : register(t5);
 struct MaterialData {
     float4 color;
     uint kind;
-    uint3 pad;
+    uint textureLayer;
+    uint textureEnabled;
+    uint pad;
+    float4 uvTransform;
 };
 StructuredBuffer<MaterialData> materials : register(t6);
+
+float3 sampleAlbedoRepeatLinear(float2 uv,uint layer) {
+    uint width,height,layers,mips;
+    albedoTexture.GetDimensions(0,width,height,layers,mips);
+    float2 texel=frac(uv)*float2(width,height)-0.5;
+    int2 base=int2(floor(texel));
+    float2 weight=texel-float2(base);
+    int2 p00=(base%int2(width,height)+int2(width,height))%int2(width,height);
+    int2 p10=int2((p00.x+1)%int(width),p00.y);
+    int2 p01=int2(p00.x,(p00.y+1)%int(height));
+    int2 p11=int2(p10.x,p01.y);
+    float3 a=albedoTexture.Load(int4(p00,int(layer),0)).rgb;
+    float3 b=albedoTexture.Load(int4(p10,int(layer),0)).rgb;
+    float3 c=albedoTexture.Load(int4(p01,int(layer),0)).rgb;
+    float3 d=albedoTexture.Load(int4(p11,int(layer),0)).rgb;
+    return lerp(lerp(a,b,weight.x),lerp(c,d,weight.x),weight.y);
+}
 
 struct LightData {
     float4 positionArea;
@@ -131,6 +152,7 @@ bool tracePrimary(uint2 pixel,out uint sourcePrimitive,out uint materialId,out f
     shadingNormal=normalize(info.shading[0].xyz*barycentrics.x+
                             info.shading[1].xyz*barycentrics.y+
                             info.shading[2].xyz*barycentrics.z);
+    if(dot(shadingNormal,geometricNormal)<0.0) shadingNormal=-shadingNormal;
     uv=info.uv[0].xy*barycentrics.x+info.uv[1].xy*barycentrics.y+info.uv[2].xy*barycentrics.z;
     return true;
 }
@@ -197,6 +219,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
         position=rasterPosition.xyz;
         normal=normalize(gNormal.Load(int3(pixel,0)).xyz);
         geometricNormal=normalize(gGeometricNormal.Load(int3(pixel,0)).xyz);
+        if(dot(normal,geometricNormal)<0.0) normal=-normal;
         uv=gUv.Load(int3(pixel,0));
         primaryDistance=length(position-eye.xyz);
         if(rasterPosition.w>1.5) {
@@ -234,12 +257,17 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
         return;
     }
     MaterialData material=materials[materialId-1];
+    float3 surfaceColor=material.color.rgb;
+    if(material.textureEnabled!=0u && (material.kind==0u || material.kind==5u)) {
+        float2 textureUv=uv*material.uvTransform.xy+material.uvTransform.zw;
+        surfaceColor*=sampleAlbedoRepeatLinear(textureUv,material.textureLayer);
+    }
     if(material.kind==3) {
-        outputImage[pixel]=float4(material.color.rgb,1);
+        outputImage[pixel]=float4(surfaceColor,1);
         return;
     }
     if(material.kind==5) {
-        outputImage[pixel]=float4(material.color.rgb,1);
+        outputImage[pixel]=float4(surfaceColor,1);
         return;
     }
 
@@ -257,7 +285,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
         if(cosineSurface==0.0 || cosineLight==0.0) continue;
 
         float selfTolerance=1.0e-5;
-        float3 shadowOrigin=position+normal*1.0e-7;
+        float originSign=dot(geometricNormal,wi)>=0.0?1.0:-1.0;
+        float3 shadowOrigin=position+geometricNormal*(originSign*1.0e-7);
         float3 shadowDelta=offsetOriginSegment ? light.positionArea.xyz-shadowOrigin : delta;
         float shadowDistance=length(shadowDelta);
         float3 shadowDirection=offsetOriginSegment ? shadowDelta/shadowDistance : wi;
@@ -291,7 +320,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
             record.pad=0u;
             outputVisibility[lightIndex*meta.y*meta.z+pixelIndex]=record;
         }
-        if(visible) result+=material.color.rgb*light.emission.rgb
+        if(visible) result+=surfaceColor*light.emission.rgb
               *(cosineSurface*cosineLight*light.positionArea.w
                 /(3.14159265358979323846*distanceToLight*distanceToLight));
     }

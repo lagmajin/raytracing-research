@@ -139,7 +139,10 @@ struct alignas(16) TriangleInfo {
     uint32_t ids[4]; float normal[4],a[4],b[4],c[4]; uint32_t neighbors[4];
     float shading[3][4],uv[3][4];
 };
-struct alignas(16) MaterialData { float color[4]; uint32_t kind,pad[3]; };
+struct alignas(16) MaterialData {
+    float color[4]; uint32_t kind,textureLayer,textureEnabled,pad;
+    float uvTransform[4];
+};
 struct alignas(16) LightData { float positionArea[4],normal[4],emission[4]; uint32_t ids[4]; };
 struct alignas(16) ShadowRecord {
     uint32_t lightPrimitive,sourcePrimitive,visible,blockerPrimitive;
@@ -149,7 +152,7 @@ struct alignas(16) GBufferRecord {
     uint32_t primitive,material,edge,planeFallback;
     float positionDistance[4],geometricNormal[4],shadingNormal[4],uv[4];
 };
-static_assert(sizeof(TriangleInfo)==192 && sizeof(Vertex)==148 && sizeof(MaterialData)==32 &&
+static_assert(sizeof(TriangleInfo)==192 && sizeof(Vertex)==148 && sizeof(MaterialData)==48 &&
               sizeof(LightData)==64 && sizeof(ShadowRecord)==32 && sizeof(GBufferRecord)==80);
 struct alignas(16) CameraConstants {
     float eye[4],forward[4],right[4],up[4],projection[4],screen[4];
@@ -228,6 +231,84 @@ Readback readbackBufferFor(Device& d,ID3D12Resource* source,uint64_t bytes) {
     Readback out; out.totalBytes=bytes;
     out.buffer=d.buffer(bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
     d.list->CopyBufferRegion(out.buffer.Get(),0,source,0,bytes);
+    return out;
+}
+
+struct UploadedAlbedo {
+    ComPtr<ID3D12Resource> texture,upload;
+    UINT width=1,height=1,layers=1;
+};
+
+UploadedAlbedo uploadAlbedo(Device& d,const Scene& scene) {
+    UploadedAlbedo out;
+    if(scene.materialAlbedoMaps.size()>=256)
+        throw std::runtime_error("DXR probe supports at most 255 material albedo maps");
+    out.width=scene.albedoWidth>0?UINT(scene.albedoWidth):1u;
+    out.height=scene.albedoHeight>0?UINT(scene.albedoHeight):1u;
+    for(const auto& image:scene.materialAlbedoMaps) {
+        out.width=std::max(out.width,UINT(image.width));
+        out.height=std::max(out.height,UINT(image.height));
+    }
+    if(out.width>4096 || out.height>4096)
+        throw std::runtime_error("albedo maps exceed the DXR probe texture limit (4096)");
+    out.layers=UINT(scene.materialAlbedoMaps.size()+1);
+    D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT; hp.CreationNodeMask=hp.VisibleNodeMask=1;
+    D3D12_RESOURCE_DESC desc{}; desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width=out.width; desc.Height=out.height; desc.DepthOrArraySize=UINT16(out.layers); desc.MipLevels=1;
+    desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; desc.SampleDesc.Count=1; desc.Layout=D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_COPY_DEST,
+          nullptr,IID_PPV_ARGS(&out.texture)),"Create probe albedo texture array");
+    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(out.layers);
+    std::vector<UINT> rows(out.layers); std::vector<UINT64> rowBytes(out.layers); UINT64 total=0;
+    d.device->GetCopyableFootprints(&desc,0,out.layers,0,footprints.data(),rows.data(),rowBytes.data(),&total);
+    out.upload=d.buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+    void* mapped=nullptr; D3D12_RANGE empty{0,0}; check(out.upload->Map(0,&empty,&mapped),"Map probe albedo upload");
+    for(UINT layer=0;layer<out.layers;++layer) {
+        const std::vector<Vec>* source=nullptr; UINT sourceWidth=0,sourceHeight=0;
+        if(layer==0 && !scene.albedoPixels.empty()) {
+            source=&scene.albedoPixels; sourceWidth=UINT(scene.albedoWidth); sourceHeight=UINT(scene.albedoHeight);
+        } else if(layer>0) {
+            const auto& image=scene.materialAlbedoMaps[layer-1];
+            source=&image.pixels; sourceWidth=UINT(image.width); sourceHeight=UINT(image.height);
+        }
+        std::vector<std::array<float,4>> pixels(size_t(out.width)*out.height);
+        if(!source || !sourceWidth || !sourceHeight) {
+            std::fill(pixels.begin(),pixels.end(),std::array<float,4>{1,1,1,1});
+        } else {
+            auto wrap=[](int index,int size) { index%=size; if(index<0) index+=size; return index; };
+            for(UINT y=0;y<out.height;++y) for(UINT x=0;x<out.width;++x) {
+                const double u=(double(x)+.5)/out.width,v=(double(y)+.5)/out.height;
+                const double fx=u*sourceWidth-.5,fy=v*sourceHeight-.5;
+                const int x0=int(std::floor(fx)),y0=int(std::floor(fy));
+                const double tx=fx-x0,ty=fy-y0;
+                auto at=[&](int ix,int iy) -> Vec {
+                    return (*source)[size_t(wrap(iy,int(sourceHeight)))*sourceWidth+size_t(wrap(ix,int(sourceWidth)))];
+                };
+                const Vec a=at(x0,y0)*(1-tx)+at(x0+1,y0)*tx;
+                const Vec b=at(x0,y0+1)*(1-tx)+at(x0+1,y0+1)*tx;
+                const Vec c=a*(1-ty)+b*ty;
+                pixels[size_t(y)*out.width+x]={float(c.x),float(c.y),float(c.z),1};
+            }
+        }
+        for(UINT y=0;y<out.height;++y)
+            std::memcpy(static_cast<char*>(mapped)+footprints[layer].Offset+
+                        size_t(y)*footprints[layer].Footprint.RowPitch,
+                        pixels.data()+size_t(y)*out.width,size_t(out.width)*sizeof(pixels[0]));
+    }
+    out.upload->Unmap(0,nullptr);
+    for(UINT layer=0;layer<out.layers;++layer) {
+        D3D12_TEXTURE_COPY_LOCATION destination{},source{};
+        destination.pResource=out.texture.Get(); destination.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        destination.SubresourceIndex=layer;
+        source.pResource=out.upload.Get(); source.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        source.PlacedFootprint=footprints[layer];
+        d.list->CopyTextureRegion(&destination,0,0,0,&source,nullptr);
+    }
+    D3D12_RESOURCE_BARRIER barrier{}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource=out.texture.Get(); barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+    barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    d.list->ResourceBarrier(1,&barrier);
     return out;
 }
 
@@ -422,7 +503,12 @@ int main(int argc,char** argv) {
             const auto& source=scene.materials[i]; auto& dst=materialData[i];
             dst.color[0]=float(source.color.x); dst.color[1]=float(source.color.y); dst.color[2]=float(source.color.z);
             dst.color[3]=1; dst.kind=uint32_t(source.kind);
+            dst.textureLayer=source.albedoMap>=0?uint32_t(source.albedoMap+1):0u;
+            dst.textureEnabled=(source.albedoMap>=0 || !scene.albedoPixels.empty())?1u:0u;
+            dst.uvTransform[0]=float(source.uvScale[0]); dst.uvTransform[1]=float(source.uvScale[1]);
+            dst.uvTransform[2]=float(source.uvOffset[0]); dst.uvTransform[3]=float(source.uvOffset[1]);
         }
+        auto uploadedAlbedo=uploadAlbedo(d,scene);
         auto materialBuffer=d.buffer(materialData.size()*sizeof(MaterialData),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
         mapped=nullptr; check(materialBuffer->Map(0,&noRead,&mapped),"Map material buffer");
         std::memcpy(mapped,materialData.data(),materialData.size()*sizeof(MaterialData)); materialBuffer->Unmap(0,nullptr);
@@ -518,7 +604,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12PipelineState> pipeline; check(d.device->CreateGraphicsPipelineState(&pso,IID_PPV_ARGS(&pipeline)),"Create raster PSO");
 
         D3D12_DESCRIPTOR_HEAP_DESC shaderHeapDesc{}; shaderHeapDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        shaderHeapDesc.NumDescriptors=13; shaderHeapDesc.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        shaderHeapDesc.NumDescriptors=14; shaderHeapDesc.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         ComPtr<ID3D12DescriptorHeap> shaderHeap;
         check(d.device->CreateDescriptorHeap(&shaderHeapDesc,IID_PPV_ARGS(&shaderHeap)),"Create hybrid descriptor heap");
         const UINT shaderStride=d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -547,6 +633,12 @@ int main(int argc,char** argv) {
         bufferView(lightBuffer.Get(),UINT(lights.size()),sizeof(LightData));
         textureView(geometricTarget.Get(),DXGI_FORMAT_R32G32B32A32_FLOAT);
         textureView(uvTarget.Get(),DXGI_FORMAT_R32G32_FLOAT);
+        D3D12_SHADER_RESOURCE_VIEW_DESC albedoView{};
+        albedoView.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        albedoView.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
+        albedoView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+        albedoView.Texture2DArray.MipLevels=1; albedoView.Texture2DArray.ArraySize=uploadedAlbedo.layers;
+        d.device->CreateShaderResourceView(uploadedAlbedo.texture.Get(),&albedoView,shaderCpu); shaderCpu.ptr+=shaderStride;
         D3D12_UNORDERED_ACCESS_VIEW_DESC uav{}; uav.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;
         uav.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; d.device->CreateUnorderedAccessView(hybridOutput.Get(),nullptr,&uav,shaderCpu);
         shaderCpu.ptr+=shaderStride;
@@ -561,7 +653,7 @@ int main(int argc,char** argv) {
         d.device->CreateUnorderedAccessView(gbufferOutput.Get(),nullptr,&gbufferUav,shaderCpu);
 
         D3D12_DESCRIPTOR_RANGE ranges[2]{};
-        ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV; ranges[0].NumDescriptors=10;
+        ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV; ranges[0].NumDescriptors=11;
         ranges[0].BaseShaderRegister=0; ranges[0].RegisterSpace=0; ranges[0].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV; ranges[1].NumDescriptors=3;
         ranges[1].BaseShaderRegister=0; ranges[1].RegisterSpace=0; ranges[1].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
@@ -634,7 +726,7 @@ int main(int argc,char** argv) {
         d.list->SetComputeRootSignature(computeRoot.Get());
         auto heapGpu=shaderHeap->GetGPUDescriptorHandleForHeapStart();
         d.list->SetComputeRootDescriptorTable(0,heapGpu);
-        heapGpu.ptr+=size_t(shaderStride)*10;
+        heapGpu.ptr+=size_t(shaderStride)*11;
         d.list->SetComputeRootDescriptorTable(1,heapGpu);
         d.list->SetComputeRoot32BitConstants(2,24,&shadow,0);
         d.list->Dispatch((width+7)/8,(height+7)/8,1);
@@ -794,7 +886,14 @@ int main(int argc,char** argv) {
             Vec expectedColor{};
             if(cpuHit) {
                 const auto& receiver=scene.materials[size_t(scene.primitives[size_t(hit.primitive)].material)];
-                if(receiver.kind==Kind::Light || receiver.kind==Kind::Unlit) expectedColor=receiver.color;
+                Vec receiverColor=receiver.color;
+                if((receiver.kind==Kind::Diffuse || receiver.kind==Kind::Unlit) &&
+                   (receiver.albedoMap>=0 || !scene.albedoPixels.empty())) {
+                    const double u=hit.uv[0]*receiver.uvScale[0]+receiver.uvOffset[0];
+                    const double v=hit.uv[1]*receiver.uvScale[1]+receiver.uvOffset[1];
+                    receiverColor=receiverColor*scene.sampleAlbedo(receiver.albedoMap,u,v,0);
+                }
+                if(receiver.kind==Kind::Light || receiver.kind==Kind::Unlit) expectedColor=receiverColor;
                 else for(size_t lightIndex=0;lightIndex<scene.lights.size();++lightIndex) {
                     const int lightPrimitive=scene.lights[lightIndex];
                     const auto& light=scene.primitives[size_t(lightPrimitive)];
@@ -803,13 +902,17 @@ int main(int argc,char** argv) {
                     const double distanceToLight=length(toLight);
                     if(!(distanceToLight>1e-7)) continue;
                     const Vec wi=toLight/distanceToLight;
-                    const double cosineSurface=std::max(0.0,dot(hit.n,wi));
+                    const auto& receiverPrimitive=scene.primitives[size_t(hit.primitive)];
+                    const Vec geometricNormal=unit(cross(receiverPrimitive.u,receiverPrimitive.v));
+                    const Vec shadingNormal=dot(hit.n,geometricNormal)<0?-hit.n:hit.n;
+                    const double cosineSurface=std::max(0.0,dot(shadingNormal,wi));
                     const double cosineLight=std::max(0.0,dot(unit(cross(light.u,light.v)),-wi));
                     if(cosineSurface==0 || cosineLight==0) continue;
 
                     ++visibilityRows;
                     const double selfTolerance=1e-5;
-                    const Vec shadowOrigin=hit.p+hit.n*1e-7;
+                    const double originSign=dot(geometricNormal,wi)>=0?1.0:-1.0;
+                    const Vec shadowOrigin=hit.p+geometricNormal*(originSign*1e-7);
                     const Vec queryDelta=shadowSegment=="offset-origin"?lightCenter-shadowOrigin:toLight;
                     const double queryDistance=length(queryDelta);
                     const Vec queryDirection=shadowSegment=="offset-origin"?queryDelta/queryDistance:wi;
@@ -828,7 +931,7 @@ int main(int argc,char** argv) {
                     if(blocked) ++cpuBlocked;
                     else {
                         ++cpuVisible;
-                        expectedColor=expectedColor+receiver.color*scene.materials[size_t(light.material)].color
+                        expectedColor=expectedColor+receiverColor*scene.materials[size_t(light.material)].color
                             *(cosineSurface*cosineLight*light.area()/(pi*distanceToLight*distanceToLight));
                     }
                     if(visibilityEnabled) {

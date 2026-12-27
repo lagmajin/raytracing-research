@@ -47,7 +47,7 @@ Before the center-ray plane solve, interpolated position/depth on the 64×64 sce
 
 ## Scope and limitations
 
-The probe rejects spheres and supports triangles and quads. It requires one or more quad area lights, uses one fixed center sample for each light, supports diffuse, light, and unlit materials, and rejects light linking. Its direct-light equation is a small validation model; it does not implement the renderer's full MIS, textures, stochastic sampling, or general material system. This demonstrates a same-device raster-to-DXR direct-light experiment, not a production hybrid renderer.
+The probe rejects spheres and supports triangles and quads. It requires one or more quad area lights, uses one fixed center sample for each light, supports diffuse, light, and unlit materials, and rejects light linking. The direct-light equation remains a small validation model: it does not implement the renderer's full MIS, stochastic sampling, normal maps, or general material system. This demonstrates a same-device raster-to-DXR direct-light experiment, not a production hybrid renderer.
 
 ### Layered overdraw and raster submission order
 
@@ -103,4 +103,28 @@ On an RTX 4070 Ti at 64×64, CPU, raster, and full-primary each covered 1,112 hi
 
 The first raster UV implementation used the hardware interpolated value directly and reached `1.77e-4` maximum error, with 515 hit pixels above `3e-5`. Re-evaluating the affine UV and normal coefficients at the pixel-center ray-plane position reduced the UV maximum to `2.77e-7`; this uses the same point as the position AOV and avoids mixing a rounded raster interpolation with an exact ray-plane solve. It is a correctness result, not a timing comparison.
 
-Raster and full-primary direct-light PFMs differed by at most `4.77e-7`. The probe records raw UV but does not sample the fixture's albedo map in its direct-light image, so this PFM comparison does not claim CPU texture or production-material parity. Reproduce the AOV comparison with `python tests/dxr_hybrid_primary_gbuffer_v3.py --probe build/rt_dxr_hybrid_primary.exe --vertex build/dxr_hybrid_primary.vs.dxil --fragment build/dxr_hybrid_primary.ps.dxil --compute build/dxr_hybrid_shadow.cs.dxil --cpu-reference out/cpu-hybrid-src-id/rt_hybrid_primary.exe --output-dir $env:TEMP/dxr-gbuffer-v3`. The full command and shared v3 field order are recorded by the test and [CPU/Vulkan G-buffer note](nri-vk-gbuffer.md).
+Raster and full-primary direct-light PFMs differed by at most `4.77e-7`. The follow-up below adds a separate CPU parity check for the transformed albedo map and geometric-normal offset.
+
+### Textured direct-light parity with the CPU v3 reference
+
+The two-light attribute fixture uses the same OBJ triangle, smooth normals, 4×4 linear PFM map, material UV scale/offset, blocker, and two area lights as the CPU reference. For each eligible pixel/light pair, the DXR probe uses the interpolated shading normal for the Lambert cosine and offsets the shadow origin along the geometric normal with the sign of the outgoing direction. The shadow segment is recomputed from that offset point with `tMin=1e-7` and an endpoint margin of `2e-7`, matching `--dump-direct-attributes --shadow-segment offset-origin`.
+
+The D3D texture array and material UV transform follow the layout used by `src/dxr.cpp`. This probe uses explicit four-texel `Load` operations and float bilinear interpolation at LOD 0 to match the CPU reference. A first version using hardware linear `SampleLevel` showed a maximum PFM difference of `9.15e-4` and 367 components above `5e-5` on this small texture; explicit loads reduced the difference while retaining repeat addressing. This precision behavior is specific to the tested texture path and adapter, not a general accuracy bound for all texture formats or drivers.
+
+On the RTX 4070 Ti, the 64×64 two-light fixture emitted 1,328 eligible shadow rows in both CPU and DXR. Raster-hybrid and full-primary each had zero visibility, blocker-ID, and source-ID mismatches; maximum blocker-distance difference was `6.27e-7`. CPU-to-DXR PFM maximum absolute difference was `1.07e-6` for both modes, and raster versus full-primary differed by `4.77e-7`. The test compares the entire key set, per-light status, blocker and source primitive, blocker distance, and summed RGB image. This is a correctness result for one small linear albedo map and fixed center light samples, not a timing result or broad texture compatibility claim.
+
+Reproduce it with:
+
+```powershell
+python tests/dxr_hybrid_primary_direct_attributes.py --probe build/rt_dxr_hybrid_primary.exe --vertex build/dxr_hybrid_primary.vs.dxil --fragment build/dxr_hybrid_primary.ps.dxil --compute build/dxr_hybrid_shadow.cs.dxil --cpu-reference out/cpu-hybrid-src-id/rt_hybrid_primary.exe --output-dir $env:TEMP\dxr-direct-attributes
+```
+
+The separate G-buffer comparison remains reproducible with `python tests/dxr_hybrid_primary_gbuffer_v3.py --probe build/rt_dxr_hybrid_primary.exe --vertex build/dxr_hybrid_primary.vs.dxil --fragment build/dxr_hybrid_primary.ps.dxil --compute build/dxr_hybrid_shadow.cs.dxil --cpu-reference out/cpu-hybrid-src-id/rt_hybrid_primary.exe --output-dir $env:TEMP\dxr-gbuffer-v3`. The full command and shared v3 field order are recorded by the test and [CPU/Vulkan G-buffer note](nri-vk-gbuffer.md).
+
+### Production `rt_dxr` integration path
+
+The production shader already has a narrow reuse point: `shaders/pathtrace.hlsl::trace` accepts a `centerHit` for probe 7 and reuses it at depth 1. A first opt-in integration can be limited to `--probe 7 --camera-center`, one sample, ordinary static opaque geometry, and existing inline surface shading. The raster pass writes a per-pixel hit record; `trace` loads it only for the center primary ray, while secondary rays, their RNG consumption, materials, and output accumulation remain on the existing path. A miss or ambiguous/unsupported pixel uses the existing `intersect` call.
+
+The production hit record must include more than a source primitive ID: material, `quadIndex` and stable primitive/instance identity, normalized ray distance, shading normal, raw UV, and any attributes consumed by light-PDF or path-guide code. Quads' two BLAS faces must keep the same `faceSlot`/`quadIndex` mapping as the existing renderer. Alpha cutouts cannot use an opaque depth prepass without matching the alpha test; light-linking needs its current candidate semantics. These cases stay on the existing trace path until the G-buffer writes and preflight checks preserve those semantics.
+
+This is an intentionally limited first step. A center hit is not the primary hit of an IID-jittered or multi-sample camera ray. Supporting those modes requires a raster buffer for every actual sample or a different primary visibility implementation. The explicit center mode can validate the production shader reuse with no default behavior change, but its limited timing must include prepass setup when judging the tradeoff. The standalone probe timestamp omits scene/PSO setup and readback, so it does not establish a production end-to-end speedup.
