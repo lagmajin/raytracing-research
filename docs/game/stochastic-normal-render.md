@@ -64,9 +64,6 @@ python experiments/game/benchmark_stochastic_texture_pair.py --backend dxr --out
 
 RTX 4070 Ti、32×32、64 spp、depth 2、resident 5、同じ5 seedで旧剰余wrapと条件補正を比較した。filtered/shared両方のPFMは全seedでbyte一致した。
 
-| DXR経路 | 旧wrap中央値 | 条件補正中央値 | 差 |
-|---|---:|---:|---:|
-| filtered | 0.300768 ms | 0.303072 ms | +0.8% |
-| shared stochastic | 0.991360 ms | 0.378592 ms | -61.8% |
+初回の別プロセス比較では旧wrap shared が0.991 ms、新wrapが0.379 msだったが、反復で再現しなかった。各版を同じ5 seedで2回ずつ測ったshared中央値は、旧wrap 0.396/0.395 ms、新wrap 0.395/0.396 ms。64×64では0.401/0.404 ms、128×128では0.457/0.459 msだった（各版・各解像度1回）。32×32反復のfiltered中央値も両版0.313 msで、各測定のshared/filtered比は約1.26。PFMは全seedで一致した。
 
-同じseed・同じ画質で、shared / filteredの時間比は3.377から1.254へ下がった。既存ベンチで見えた約3.23倍の差はこの添字wrap演算に強く依存していた。GPU時間は短く、複数seedの resident 中央値でも環境揺らぎが残る。DXIL命令列は調べていないため、剰余命令数や速度差の一般化はしない。この条件では計算時間を減らせたが、shared経路はなおfilteredより約25%長い。
+従って条件補正は数学的にwrapを保ち、この小さなGPU測定では目立つ速度差を示さなかった。初回の61.8%短縮は再現せず、以前の約3.23倍というshared/filtered時間比も同条件の反復では再現しなかった。短いGPU時間の揺らぎが大きく、wrap演算を主因とする根拠にはならない。DXIL命令列や実メモリ帯域は未調査で、解像度別の複数反復も不足している。

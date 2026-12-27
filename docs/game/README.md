@@ -12,7 +12,7 @@ Issue #52 の照明器具に関する解析は別カテゴリの[長方形灯の
 | #55 | Portal/PVS | [保守的な2D棄却](portal-pvs-probe.md)、[2部屋のCPU BVH](portal-pvs-scene-probe.md) |
 | #56 | 画面空間反射 | [遮蔽と画面外の反例](screen-reflection-probe.md)、[CPU BVHの反射レイ](screen-reflection-renderer.md) |
 | #57 | Surfel GI | [薄い面と照明変動](surfel-probe.md)、[3D直接照度代理](surfel-3d-probe.md) |
-| #58 | 確率的フィルタリング | [法線のCPU/DXR比較](stochastic-normal-render.md)、[色とCPU](stochastic-texture-filtering.md)、[CUDA明示ロード](stochastic-texture-gpu.md)、[ハードウェア補間](stochastic-texture-sampler.md)、[重みゼロのmip省略](mip-zero-weight.md) |
+| #58 | 確率的フィルタリング | [法線のCPU/DXR比較・wrap](stochastic-normal-render.md)、[CPUテクスチャwrap](cpu-texture-wrap-optimization.md)、[色とCPU](stochastic-texture-filtering.md)、[CUDA明示ロード](stochastic-texture-gpu.md)、[ハードウェア補間](stochastic-texture-sampler.md)、[重みゼロのmip省略](mip-zero-weight.md) |
 | #59 | タイル予算 | [合成分布](tile-budget-probe.md)、[CPU描画](tile-budget-render.md)、[pilot分割と材質変更](tile-budget-split-temporal.md) |
 | #60 | FrameGraph | [寿命と非同期の反例](framegraph-probe.md) |
 | #61 | 法線コーン | [一方向面の合成検証](normal-cone-probe.md) |
