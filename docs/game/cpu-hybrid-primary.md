@@ -160,3 +160,24 @@ For the large terrain, nine center, adjacent, and corner regions were checked fr
 The ROI optimization is still explicit: it pays a projected BVH node scan once per render and keeps a center-sample contract. It has not been generalized into a threshold-based automatic choice.
 
 Additional exact-output checks used an 8×8 shared diagonal (12 candidate intersections, 4 BVH fallbacks), a 64×64 rear/nearer-foreground quad pair with different IDs (1406 candidate intersections, 38 fallbacks), 32 coplanar overlapping triangles, two nearly coincident quads separated by `1e-10`, a polygon crossing the camera near plane, and a polygon wholly behind the camera. Every center-reference/raster PFM pair had zero absolute difference. Coplanar/near-depth ambiguity was routed through BVH; near-plane scenes rejected rasterization completely. The different-ID scene verifies that the front primitive wins at overlapping pixels.
+
+## Opaque GGX primary-hit support
+
+The normal `rt_render --camera-center-raster` path now accepts untextured opaque `GGX` materials. Candidate generation only identifies the primary primitive and pixel-center intersection; it does not approximate shading. The existing hit reconstruction supplies point, UV, geometric and shading normals to the unchanged path tracer, so roughness, Fresnel, and denoiser guides still come from the usual material code. Secondary rays continue through the BVH.
+
+A synthetic 64×64 scene with one visible `ggxauto` quad (`color=0.8,0.4,0.2`, roughness `0.32`) and a light quad was rendered at 1 spp, seed 41, max depth 3. The all-BVH `--camera-center` reference and `--camera-center-raster` output had exact equality after `tools/pfm.py::read_pfm`: beauty, albedo guide, and normal guide each had max absolute difference 0 and zero differing components. Both traced 4096 primary pixels; raster reported 1406 candidate primitive tests and 38 BVH fallbacks. This is a correctness check, not evidence of a speedup.
+
+Reproduce by writing this scene to `$env:TEMP/ggx-raster-primary.rt`:
+
+```text
+size 64 64
+camera 0 0 4  0 0 0  0 1 0  45
+material gold ggxauto 0.8 0.4 0.2 0.32
+material lamp light 10 10 10
+quad gold -1 -1 0  2 0 0  0 2 0
+quad lamp -0.5 1.5 0.5  1 0 0  0 0 1
+```
+
+Then render each mode with `rt_render.exe $scene out.pfm 1 41 3 --camera-center` or `--camera-center-raster`, adding `--denoise-aov out-guide` to both. Compare beauty and the generated `.albedo.pfm` and `.normal.pfm` files with `tools/pfm.py::read_pfm`.
+
+This expansion remains conservative: alpha/opacity, media, linked transport, texture maps, and smooth vertex normals are still outside candidate preflight and use the all-BVH path. The test covers a flat quad with untextured GGX only; textured or smoothly interpolated PBR needs its own attribute-parity check before enabling it.

@@ -41,7 +41,7 @@ bool supported(const Scene& s,std::string* reason,const std::vector<int>* select
         if(p.material<0 || size_t(p.material)>=s.materials.size())
             return reject("primitive material index is invalid");
         const Kind kind=s.materials[p.material].kind;
-        if(kind!=Kind::Diffuse && kind!=Kind::Light && kind!=Kind::Unlit)
+        if(kind!=Kind::Diffuse && kind!=Kind::Light && kind!=Kind::Unlit && kind!=Kind::GGX)
             return reject("scene contains unsupported material");
         return true;
     };
