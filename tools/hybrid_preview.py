@@ -18,11 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scene", type=Path, help="scene file accepted by the selected backend")
-    parser.add_argument("--backend", default="vulkan", help="backend adapter name (currently: vulkan)")
+    parser.add_argument("--backend", default="vulkan", help="backend adapter to use (cpu, vulkan, or dxr)")
     parser.add_argument("--output", type=Path, default=Path("out/hybrid-preview.png"), help="display PNG output")
     parser.add_argument("--pfm-output", type=Path, help="optional persistent linear RGB PFM output")
-    parser.add_argument("--build-dir", type=Path, default=Path("build-hybrid-preview"),
-                        help="CMake build directory used by the backend")
+    parser.add_argument("--build-dir", type=Path,
+                        help="backend-specific CMake build directory (default: a separate directory per backend)")
     parser.add_argument("--exposure", type=float, default=1.0)
     parser.add_argument("--exposure-ev", type=float, default=0.0)
     parser.add_argument("--auto-exposure", action="store_true")
@@ -37,11 +37,14 @@ def main() -> int:
     pfm_output = args.pfm_output.resolve() if args.pfm_output else None
     if pfm_output == output:
         parser.error("--pfm-output and --output must be different paths")
-    build_dir = args.build_dir.resolve()
+    module_name = f"hybrid_preview_{args.backend}"
     try:
-        backend = importlib.import_module(f"hybrid_preview_{args.backend}")
-    except ImportError as exc:
-        parser.error(f"unknown preview backend {args.backend!r}; available adapter: vulkan ({exc})")
+        backend = importlib.import_module(module_name)
+    except ModuleNotFoundError as exc:
+        if exc.name != module_name:
+            raise
+        parser.error(f"no preview adapter module found for backend {args.backend!r}")
+    build_dir = args.build_dir.resolve() if args.build_dir else backend.default_build_dir(ROOT)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     if pfm_output:

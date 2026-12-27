@@ -21,10 +21,28 @@ def _run(command: list[str], cwd: Path, label: str) -> str:
     return output
 
 
+def default_build_dir(root: Path) -> Path:
+    return root / "build-hybrid-preview-vulkan"
+
+
+def _ensure_configured(build_dir: Path, root: Path) -> str:
+    required = {
+        "RT_ENABLE_DXR": "OFF",
+        "RT_ENABLE_NRI_PROBE": "ON",
+        "RT_NRI_ENABLE_D3D12": "OFF",
+    }
+    cache = build_dir / "CMakeCache.txt"
+    if cache.is_file():
+        text = cache.read_text(encoding="utf-8", errors="replace")
+        if all(f"{key}:BOOL={value}" in text for key, value in required.items()):
+            return ""
+    command = ["cmake", "-S", str(root), "-B", str(build_dir), "-DCMAKE_BUILD_TYPE=Release",
+               *[f"-D{key}={value}" for key, value in required.items()]]
+    return _run(command, root, "Vulkan preview CMake configure")
+
+
 def render(scene: Path, output_pfm: Path, build_dir: Path, root: Path) -> str:
-    configure = ["cmake", "-S", str(root), "-B", str(build_dir),
-                 "-DRT_ENABLE_NRI_PROBE=ON", "-DRT_NRI_ENABLE_D3D12=OFF"]
-    configure_log = _run(configure, root, "Vulkan preview CMake configure")
+    configure_log = _ensure_configured(build_dir, root)
     build_log = _run(["cmake", "--build", str(build_dir), "--config", "Release",
                       "--target", "rt_nri_vk_gbuffer_probe"],
                      root, "Vulkan preview build")

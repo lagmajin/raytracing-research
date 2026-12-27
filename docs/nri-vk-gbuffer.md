@@ -14,15 +14,25 @@ The ray-plane mode tags edge pixels with position alpha 2 and plane-solve fallba
 
 ## One-command hybrid preview
 
-Use the shared preview front end to configure/build the selected backend, render a linear PFM, and convert it with the existing `tools/preview.py` display path:
+Use the shared preview front end to build the selected backend, render a linear PFM, and convert it with the existing `tools/preview.py` display path:
 
 ```powershell
 python tools/hybrid_preview.py scenes/triangles.rt --backend vulkan --output out/triangles-preview.png
 ```
 
-The Vulkan adapter uses a separate `build-hybrid-preview` CMake directory by default, enables the Vulkan probe with NRI's D3D12 backend off, builds current SPIR-V dependencies, and runs hybrid direct lighting with `--shadow-segment offset-origin --no-visibility`. Manual SPIR-V paths and visibility TSVs are hidden from this user path. The preview converter defaults to Reinhard tone mapping and sRGB PNG output; `--exposure`, `--exposure-ev`, `--auto-exposure`, and `--tone-map` configure display conversion. Add `--pfm-output out/triangles-linear.pfm` to keep the linear render. Backend adapters own build and render arguments; the shared front end owns PFM-to-PNG conversion. This keeps a later DXR adapter separate from the common image workflow.
+CPU, Vulkan, and DXR use the same front end:
 
-Current Vulkan scope is opaque triangle/quad direct lighting, authored vertex normals, and linear albedo maps with material UV transforms and repeat/bilinear LOD0. Unsupported geometry or features produce the backend's explicit diagnostic and do not create a PNG. Configure/build failures name the CMake step and retain its output. `tests/hybrid_preview_cli.py --build-dir build` exercises the convenience command, image conversion, retained PFM, and normal-map rejection.
+```powershell
+python tools/hybrid_preview.py tests/data/hybrid_attribute_multilight.rt --backend cpu --output out/cpu-preview.png
+python tools/hybrid_preview.py tests/data/hybrid_attribute_multilight.rt --backend vulkan --output out/vulkan-preview.png
+python tools/hybrid_preview.py tests/data/hybrid_attribute_multilight.rt --backend dxr --output out/dxr-preview.png
+```
+
+Each backend gets a separate CMake directory by default (`build-hybrid-preview-cpu`, `build-hybrid-preview-vulkan`, `build-hybrid-preview-dxr`). CMake configure runs only when that directory is new or has incompatible backend options; each call still runs the incremental target build to pick up source changes. CPU config disables optional DXR/NRI dependencies. Vulkan enables NRI/Vulkan with NRI D3D12 off. DXR enables the D3D12 hybrid target with NRI off. DXR requires the Windows DXR toolchain; Vulkan requires NRI v192 and the Vulkan SDK; CPU needs only the normal project build dependencies. `--build-dir` can select an existing backend-specific build directory.
+
+The Vulkan adapter builds current SPIR-V dependencies and runs hybrid direct lighting with `--shadow-segment offset-origin --no-visibility`. The DXR adapter uses the matching no-visibility hybrid command; the CPU adapter runs the same deterministic direct-attribute reference. Manual shader paths and visibility TSVs are hidden from this user path. The preview converter defaults to Reinhard tone mapping and sRGB PNG output; `--exposure`, `--exposure-ev`, `--auto-exposure`, and `--tone-map` configure display conversion. Add `--pfm-output out/triangles-linear.pfm` to keep the linear render. Backend adapters own build and render arguments; the shared front end owns PFM-to-PNG conversion.
+
+Current hybrid-preview scope is opaque triangle/quad direct lighting, authored vertex normals, and linear albedo maps with material UV transforms and repeat/bilinear LOD0. Unsupported geometry or features produce the backend's explicit diagnostic and do not create a PNG. Configure/build failures name the CMake step and retain its output. `tests/hybrid_preview_cli.py --build-dir build-hybrid-preview-vulkan` exercises the convenience command, image conversion, retained PFM, and normal-map rejection. `tests/hybrid_preview_backends_cli.py` compares CPU, Vulkan, and DXR PFM/PNG output and checks that unsupported-feature errors reach the caller.
 
 ## Build and run
 
