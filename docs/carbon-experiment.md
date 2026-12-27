@@ -39,6 +39,14 @@ For this tiny function, Carbon took 48.465 ms more per invocation (16.8% slower,
 
 Carbon's `build` command uses a temporary directory by default. After this small build completed, the output directory contained one executable (19,864 bytes). With `--no-use-temp-dir`, the current directory retained 33 object files plus the executable: 34 files totaling 67,032 bytes. This measures retained artifacts after completion only; peak temporary storage and temporary bytes written were not measured. The no-temp-dir option moves/retains intermediate objects and did not reduce the final file count or bytes in this experiment.
 
+## Renderer migration candidates
+
+The most useful first candidate for a larger build experiment is `include/environment_distribution.hpp`, not the largest `.cpp` file. It is a 4,396-byte, 93-line inline class included by `include/rt.hpp`; 46 files under `src/` and `tools/` include `rt.hpp`. Its CDF/mass construction is deterministic scalar math and is a better isolated boundary than the whole renderer core. The current class API still uses `std::vector`, exceptions, and scene-facing C++ types, so a Carbon implementation would first need a narrow, variable-length buffer interface and a supported C++ caller path.
+
+`src/bvh_traversal.cpp` is larger (17,261 bytes, 390 lines) and has more potential algorithmic value, but it is already an implementation file compiled once and is coupled to the renderer's `Vec`, `Box`, primitive, and BVH types. `src/bvh_build.cpp` is 10,353 bytes and 264 lines with similar type coupling. Moving either would make a valuable algorithm-port study, but it is less likely to reduce repeated header compilation. `include/sample_budget.hpp` is only 842 bytes and 22 lines, so it remains a useful smoke test rather than a build-speed target.
+
+Suggested order: prototype the environment CDF builder behind flat buffers, prove C++ can call it on the supported renderer toolchain, then compare against an out-of-line C++ baseline. Keep `pdf` and direction sampling in C++ until the same function boundary and numerical parity are established. The current Carbon nightly has not yet been verified at that C++-caller gate.
+
 ## Decision and next step
 
 The smoke test proves that this nightly can compile a small Carbon function and call a C++ standard-library function on WSL. It does not show a build-speed or temporary-storage win, and it does not let the Windows renderer call the Carbon validation function. Keep the existing C++ implementation intact. The next useful gate is a supported mixed-language build boundary for a variable-length budget buffer, followed by the same CPU/DXR behavior checks and a multi-translation-unit build measurement. Only migrate a production helper if that boundary builds on the renderer's supported toolchains and the measured whole-target result improves.
