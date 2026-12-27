@@ -10,7 +10,7 @@
 - [wavelet-render-research B3D-5](https://github.com/lagmajin/wavelet-render-research/blob/074e0dabfdb1bd27c3c72b89d0ce4dc5f9b24b67/experiments/expB3d_adaptive_sampling.mjs): 64点の3D probeから隣接差中央値/全レンジで場を分類し、予算別設定を選ぶ。これは既知の合成3D場でのRMSE結果で、パストレーサー画像や画素SPP配分の結果ではない。2D RGB画像へそのまま写すと、4×4 probe が周期checkerboardを piecewise-smooth と誤分類する反例が出た。phase-offset を2つ使っても、この入力では解消しなかった。よって自動SPP配分への採用を見送り、分類器は作業ツリーに残さない。
 - [computational-finance-cg](https://github.com/lagmajin/computational-finance-cg/compare/db7be0128268a00ec55e5191ba8ba63f7d44f0e9...1ed83ee2b3bc93e3f662cda1b4e547aa8da04838): 主な新規内容は最適停止やゲーム等の exact core とRR/SMCの橋渡し実験。既存の[depth MLMC比較](depth-mlmc.md)はCornellで描画段階のMSE改善、GGXで悪化、両場面でプロセス込み壁時間が悪化しており、標準採用しない判断を維持する。一方、RRの反対称ペア案は本 renderer のCPUに実験フラグとして実装した。2場面・計144 seedでは補正MSE比が約0.998〜0.999、描画時間比は約1.005〜1.012で、画質差は小さく高速化は確認できない。詳細は[RR反対称ペア実験](guided-roulette.md#隣接パスのrr反対称ペア実験)。
 - [nuclear-transport-research](https://github.com/lagmajin/nuclear-transport-research): 参照 main の SHA は `2fefac9fd087bde1e5fd15b3775a32014205b2ce`。manifest 記載からの比較 API は404となったため、コミット差分を未確認として扱う。既知の重み窓や輸送実験を今回のBVHへ性能根拠なしに適用しない。
-- [led-research](https://github.com/lagmajin/led-research/compare/fe369deed93b7ae32d4fa9eaed2a03cf853744e0...e4f43dd4a7e57a189c1d67333c66d43438bb35ec): 多数の新規シーンで測光・分光・近接照明・反射を検証し、最新差分では混合光の波長抽選と照明状態による光束変化を扱う。色輸送の研究でありコア交差回数の削減ではないため今回の依頼では採用しない。Issue #35 の shadow-bundle への反例（同じ遮蔽物の可視性を独立積とみなせない）も新方式として再利用しない。
+- [led-research](https://github.com/lagmajin/led-research/compare/fe369deed93b7ae32d4fa9eaed2a03cf853744e0...0338920b7463d3462fbe5507b551b552dc36be51): 最新差分は波長帯別の分光パスとRGB照合。前段の混合光の波長抽選と合わせて色輸送の研究で、コア交差回数の削減には直結しないため今回の依頼では採用しない。Issue #35 の shadow-bundle への反例（同じ遮蔽物の可視性を独立積とみなせない）も新方式として再利用しない。
 
 ## 実験・実装の結果
 

@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "e4f43dd4a7e57a189c1d67333c66d43438bb35ec",
+      "commit": "0338920b7463d3462fbe5507b551b552dc36be51",
       "topics": [
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",
