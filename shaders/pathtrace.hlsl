@@ -184,7 +184,7 @@ struct Hit { float t; float3 n; float2 uv; uint material; uint quadIndex; uint p
     float curvature;
 #endif
 };
-struct PathGuide { float3 normal; float viewZ; float roughness; uint kind; float diffuseHitDistance; float specularHitDistance; };
+struct PathGuide { float3 normal; float viewZ; float roughness; uint kind; uint primitive; uint material; float diffuseHitDistance; float specularHitDistance; };
 // Preserve the two virtual slots used by face attributes and UV decoding.
 // ID 0 is a fully paired BLAS. IDs 2+ encode the number of paired quads.
 // After the paired prefix every real triangle occupies an even virtual slot.
@@ -1167,7 +1167,8 @@ void main(uint3 id : SV_DispatchThreadID) {
     PathGuide diffuseGuide, specularGuide;
     diffuseGuide.diffuseHitDistance=1e6; specularGuide.specularHitDistance=1e6;
     bool haveDiffuseGuide=false, haveSpecularGuide=false;
-    PathGuide firstGuide=(PathGuide)0; firstGuide.kind=0xffffffffu; bool haveGuide=false;
+    PathGuide firstGuide=(PathGuide)0; firstGuide.kind=0xffffffffu;
+    firstGuide.primitive=0xffffffffu; firstGuide.material=0xffffffffu; bool haveGuide=false;
     // Keep temporal guides independent from the stochastic radiance sample pattern.
     float guideX=(2*(float(id.x)+.5)/float(dimensions.x)-1)*lens.x;
     float guideY=(1-2*(float(id.y)+.5)/float(dimensions.y))*lens.x/lens.y;
@@ -1180,6 +1181,8 @@ void main(uint3 id : SV_DispatchThreadID) {
         firstGuide.viewZ=dot(centerPoint-eye.xyz,forward.xyz);
         firstGuide.roughness=centerMaterial.kind==4 ? sqrt(saturate(centerMaterial.alpha)) : ((centerMaterial.kind==1 || centerMaterial.kind==2) ? 0 : 1);
         firstGuide.kind=centerMaterial.kind;
+        firstGuide.primitive=centerHit.primitive;
+        firstGuide.material=centerHit.material;
         haveGuide=true;
     }
 #endif
@@ -1493,6 +1496,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     outputImage[2*stride+pixel]=float4(specularSum/float(pixelSpp),haveSpecularGuide ? specularGuide.specularHitDistance : 1e6);
     outputImage[3*stride+pixel]=float4(firstGuide.normal,firstGuide.roughness);
     outputImage[4*stride+pixel]=float4(firstGuide.viewZ,0,0,firstGuide.kind==0xffffffffu ? -1 : float(firstGuide.kind));
+    outputImage[5*stride+pixel]=float4(asfloat(firstGuide.primitive),asfloat(firstGuide.material),0,0);
 #else
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
 #endif

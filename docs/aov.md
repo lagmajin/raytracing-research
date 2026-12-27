@@ -15,6 +15,20 @@ albedo は一次可視面の材質色と実際にサンプルしたベースカ�
 
 `rt_aov` は `.rt` シーンを読み、画素ごとにカメラからのレイを1本だけ画素中心へ飛ばして補助画像を出力する。サンプル数、乱数シード、積分深度の設定はなく、これは経路追跡レンダーや OIDN のノイズガイド生成とは目的が異なる。静止したシーンの可視面属性を確認・後処理するための画像である。
 
+DXR の `--probe 7` も同じ画素中央レイから `.primitive.u32le` と `.material.u32le` を出力し、既存の `id_matte.py` で object 名または material 名を選択できる。`<output>.json` に画像寸法、scene順の名前表、primitive→material 対応と ID ファイル規約を記録する。`.aov.raw` は従来どおり64 byte/画素を保ち、ID plane の追加は GPU output buffer と readback buffer に各16 byte/画素（合計32 byte/画素）。1920×1080 なら各31.64 MiB、合計63.28 MiBの理論増分。CPU側のID配列と出力ファイルは合計8 byte/画素を使う。probe 7 が既に計算している中心一次交差を保存するため、追加レイはない。beauty の複数 jitter 標本から作る coverage ではなく、CPU `rt_aov` と同じ中央レイ判定。実行は resident inline surface、`--no-stats`、最大1024 spp など probe 7 の条件に従う。`--compact-faces` も scene primitive 順へIDを戻す。
+
+```powershell
+build/rt_dxr.exe scenes/cornell.rt out/dxr-id.pfm 4 42 6 --probe 7 --no-stats --resident 1
+python tools/id_matte.py out/dxr-id.pfm --object-name floor --output out/dxr-floor.png
+python tools/id_matte.py out/dxr-id.pfm --material-name white --output out/dxr-white.png
+```
+
+DXR ID AOV smoke test は GPU が使える環境で明示的に実行する。通常の CTest には登録していない。
+
+```text
+python tests/dxr_id_aov_cli.py build/rt_dxr.exe build/rt_aov.exe
+```
+
 ```text
 rt_aov scene.rt output/frame
 # prefixに既存ファイルがある場合、明示的に置き換える

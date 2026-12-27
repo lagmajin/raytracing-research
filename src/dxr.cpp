@@ -64,7 +64,7 @@ static double clusterSpan(const std::vector<float>& vertices) {
 
 // Move complete two-triangle records, retaining the original light sampling order.
 static void mortonOrder(std::vector<float>& vertices,std::vector<uint32_t>& lights,
-                        std::vector<GQuad>& quads) {
+                        std::vector<GQuad>& quads,std::vector<uint32_t>& sourcePrimitives) {
     std::vector<Vec> centers;
     Box bounds;
     for(size_t j=0;j<quads.size();++j) {
@@ -89,10 +89,12 @@ static void mortonOrder(std::vector<float>& vertices,std::vector<uint32_t>& ligh
     std::vector<UINT> remap(keys.size());
     auto src=vertices;
     auto records=quads;
+    auto sourceRecords=sourcePrimitives;
     for(UINT j=0;j<keys.size();++j) {
         UINT i=keys[j].second;
         remap[i]=j;
         quads[j]=records[i];
+        sourcePrimitives[j]=sourceRecords[i];
         std::copy_n(src.data()+18*i,18,vertices.data()+18*j);
     }
     for(auto& id:lights) id=remap[id];
@@ -116,6 +118,28 @@ static std::string jsonQuote(const std::string& input) {
         else out<<char(c);
     }
     out<<'"'; return out.str();
+}
+static void writeIdsLittleEndian(const std::string& path,const std::vector<uint32_t>& ids) {
+    std::ofstream out(path,std::ios::binary);
+    if(!out) throw std::runtime_error("cannot write ID AOV "+path);
+    std::array<unsigned char,4*4096> bytes{};
+    for(size_t first=0;first<ids.size();first+=4096) {
+        size_t count=std::min<size_t>(4096,ids.size()-first);
+        for(size_t i=0;i<count;++i) {
+            uint32_t value=ids[first+i];
+            bytes[4*i]=static_cast<unsigned char>(value);
+            bytes[4*i+1]=static_cast<unsigned char>(value>>8);
+            bytes[4*i+2]=static_cast<unsigned char>(value>>16);
+            bytes[4*i+3]=static_cast<unsigned char>(value>>24);
+        }
+        out.write(reinterpret_cast<const char*>(bytes.data()),std::streamsize(count*4));
+    }
+    if(!out) throw std::runtime_error("failed writing ID AOV "+path);
+}
+static uint32_t readFloatBits(const float* value) {
+    uint32_t bits=0;
+    std::memcpy(&bits,value,sizeof(bits));
+    return bits;
 }
 
 struct Device {
@@ -732,6 +756,25 @@ int main(int argc,char** argv) {
         const bool denoiseAov=!denoiseAovPath.empty();
         const bool emissionAov=!emissionAovPath.empty();
         const bool guideAov=denoiseAov || emissionAov;
+        if(probe==7) {
+            if(scene.primitives.size()>UINT32_MAX || scene.materials.size()>UINT32_MAX)
+                throw std::runtime_error("probe 7 ID AOV exceeds 32-bit indices");
+            if(mixPixels>UINT32_MAX/6u || mixPixels>(1024ull*1024*1024)/(2*96))
+                throw std::runtime_error("probe 7 ID AOV exceeds 32-bit indexing or 1 GiB output/readback budget");
+            if(wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport ||
+               raygen || autoCluster || requireClusters || preferClusters || ptlas || scene.medium.enabled ||
+               alphaCutout || ommAlpha || ommDemo || lightMix || environmentNee || checkerMode ||
+               stochasticAlbedo || stochasticNormal || spectrum.count || !spectrum.first.empty() ||
+               !spectrum.second.empty() || formula || sampleLanes!=1 || noShadowTraversal ||
+               risCandidates || spatialRis || temporalRis || scene.hasLinks() ||
+               !scene.albedoPixels.empty() || !scene.normalPixels.empty() || !scene.envPixels.empty() ||
+               std::any_of(scene.primitives.begin(),scene.primitives.end(),[](const Primitive& p){return p.hasNormals;}))
+                throw std::runtime_error("probe 7 ID AOV requires ordinary opaque inline surface tracing without texture, link, spectral, or specialized shader variants");
+            const std::string prefix=argv[2];
+            if(std::filesystem::exists(prefix+".primitive.u32le") ||
+               std::filesystem::exists(prefix+".material.u32le"))
+                throw std::runtime_error("probe 7 ID AOV output exists; refusing to overwrite");
+        }
         if(guideAov) {
             const auto beauty=std::filesystem::absolute(argv[2]).lexically_normal();
             const auto statsPath=std::filesystem::absolute(std::string(argv[2])+".json").lexically_normal();
@@ -898,6 +941,8 @@ int main(int argc,char** argv) {
         DxrFaces faces(scene.primitives,compactFaces);
         auto& vertices=faces.positions;
         quads.resize(faces.pairs+faces.singles);
+        std::vector<uint32_t> quadSourcePrimitives(quads.size()),sphereSourcePrimitives;
+        sphereSourcePrimitives.reserve(scene.primitives.size());
         const size_t linkPrimitives=scene.primitives.size();
         if(scene.hasLinks() && (linkPrimitives>UINT32_MAX || scene.linkWordCount>UINT32_MAX/linkPrimitives ||
            uint64_t(linkPrimitives)*scene.linkWordCount>uint64_t(512)*1024*1024/sizeof(GLinkRecord)))
@@ -926,6 +971,7 @@ int main(int argc,char** argv) {
                 store3(g.n0,p.hasNormals?p.normal0:gn);
                 store3(g.nU,p.hasNormals?p.normalU:Vec{}); store3(g.nV,p.hasNormals?p.normalV:Vec{});
                 auto id=faces.append(p);
+                quadSourcePrimitives.at(id)=static_cast<uint32_t>(originalPrimitive);
                 fillLink(id,originalPrimitive);
                 if(scene.materials[p.material].kind==Kind::Light) lights.push_back(id);
                 quads[id]=g;
@@ -933,6 +979,7 @@ int main(int argc,char** argv) {
                 GSphere g{}; store3(g.p,p.p); g.radius=float(p.radius); g.material=uint32_t(p.material);
                 if(scene.hasLinks()) { g.pad[0]=uint32_t(quads.size()+spheres.size()); fillLink(g.pad[0],originalPrimitive); }
                 spheres.push_back(g);
+                sphereSourcePrimitives.push_back(static_cast<uint32_t>(originalPrimitive));
                 boxes.push_back({float(p.p.x-p.radius),float(p.p.y-p.radius),float(p.p.z-p.radius),
                                  float(p.p.x+p.radius),float(p.p.y+p.radius),float(p.p.z+p.radius)});
             }
@@ -962,7 +1009,7 @@ int main(int argc,char** argv) {
                 span=clusterSpan(vertices);
                 morton=span>.75 && quads.size()>42;
             }
-            if(morton) mortonOrder(vertices,lights,quads);
+            if(morton) mortonOrder(vertices,lights,quads,quadSourcePrimitives);
             sortingMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         }
         auto policyStart=std::chrono::steady_clock::now();
@@ -1653,7 +1700,7 @@ int main(int argc,char** argv) {
         const bool capture=mode==18;
         if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
             throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
-        const uint64_t extraAovBytes=lightMix ? bytes*(scene.lights.size()+1) : guideAov ? bytes*3 : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*64 : 0;
+        const uint64_t extraAovBytes=lightMix ? bytes*(scene.lights.size()+1) : guideAov ? bytes*3 : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*80 : 0;
         const uint64_t imageBytes=bytes*(frames+2*unsigned(capture))+extraAovBytes;
         bytes*=frames+capacity+2*unsigned(capture);
         auto output=d.buffer(bytes+extraAovBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -2205,6 +2252,32 @@ int main(int argc,char** argv) {
             aov.exceptions(std::ios::failbit|std::ios::badbit);
             if(probe==7) aov.write(reinterpret_cast<const char*>(data+pixels.size()*4),std::streamsize(pixels.size()*64));
             else aov.write(reinterpret_cast<const char*>(data),std::streamsize(imageBytes));
+            if(probe==7) {
+                std::vector<uint32_t> primitiveIds(pixels.size(),UINT32_MAX),materialIds(pixels.size(),UINT32_MAX);
+                const float* guide=data+20*pixels.size();
+                for(size_t i=0;i<pixels.size();++i) {
+                    const uint32_t internal=readFloatBits(guide+4*i);
+                    const uint32_t material=readFloatBits(guide+4*i+1);
+                    if(internal==UINT32_MAX) {
+                        if(material!=UINT32_MAX) throw std::runtime_error("DXR ID AOV has material without a primary hit");
+                        continue;
+                    }
+                    uint32_t source=UINT32_MAX;
+                    if(internal&0x80000000u) {
+                        const uint32_t sphere=internal&0x7fffffffu;
+                        if(sphere>=sphereSourcePrimitives.size()) throw std::runtime_error("DXR sphere ID AOV is out of range");
+                        source=sphereSourcePrimitives[sphere];
+                    } else {
+                        if(internal>=quadSourcePrimitives.size()) throw std::runtime_error("DXR quad ID AOV is out of range");
+                        source=quadSourcePrimitives[internal];
+                    }
+                    if(material>=scene.materials.size()) throw std::runtime_error("DXR material ID AOV is out of range");
+                    primitiveIds[i]=source;
+                    materialIds[i]=material;
+                }
+                writeIdsLittleEndian(std::string(argv[2])+".primitive.u32le",primitiveIds);
+                writeIdsLittleEndian(std::string(argv[2])+".material.u32le",materialIds);
+            }
         }
         unsigned reused=0;
         if(mode && !capture) {
@@ -2235,8 +2308,17 @@ int main(int argc,char** argv) {
             }
             stats<<'"';
         }
-        stats<<"]"
-             <<", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
+        stats<<"]";
+        if(probe==7) {
+            stats<<", \"width\": "<<scene.width<<", \"height\": "<<scene.height
+                 <<", \"miss_id\": 4294967295, \"id_format\": \"uint32 little-endian, headerless, row-major top-to-bottom\""
+                 <<", \"primitive_materials\": [";
+            for(size_t i=0;i<scene.primitives.size();++i) stats<<(i?", ":"")<<scene.primitives[i].material;
+            stats<<"], \"materials\": [";
+            for(size_t i=0;i<scene.materialNames.size();++i) stats<<(i?", ":"")<<jsonQuote(scene.materialNames[i]);
+            stats<<"], \"files\": {\"primitive_id\": \"<prefix>.primitive.u32le\", \"material_id\": \"<prefix>.material.u32le\"}";
+        }
+        stats<<", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
              <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
              <<", \"light_shadow_linking\": "<<(scene.hasLinks()?"true":"false")
              <<", \"light_mix\": "<<(lightMix?"true":"false")

@@ -54,8 +54,14 @@ def main():
                       ("geometric_normal", geometric), ("albedo", albedo))
         for name, data in aov_images:
             write_pfm(Path(str(prefix) + f".{name}.pfm"), data)
+        primitive_ids = np.array([1, 0xFEDCBA98, 0xffffffff, 0], dtype="<u4")
+        material_ids = np.array([0, 1, 0xffffffff, 1], dtype="<u4")
+        Path(str(prefix) + ".primitive.u32le").write_bytes(primitive_ids.tobytes())
+        Path(str(prefix) + ".material.u32le").write_bytes(material_ids.tobytes())
         Path(str(prefix) + ".json").write_text(json.dumps({
             "width": 2, "height": 2,
+            "id_format": export_exr.ID_FORMAT, "miss_id": 0xffffffff,
+            "primitive_count": 0xFEDCBA99, "material_count": 2, "materials": ["a", "b"],
             "files": {
                 "material_id": "<prefix>.material.u32le",
                 "primitive_id": "<prefix>.primitive.u32le",
@@ -84,6 +90,7 @@ def main():
         albedo_layer = np.array(layers["albedo"])
         assert root_layer.shape[2] == 4 and normal_layer.shape[2] == 3 and uv_layer.shape[2] == 2
         assert position_layer.shape[2] == geometric_layer.shape[2] == albedo_layer.shape[2] == 3
+        assert layers["primitive_id"].shape[2] == layers["material_id"].shape[2] == 2
         np.testing.assert_array_equal(root_layer[..., :3], beauty)
         np.testing.assert_array_equal(root_layer[..., 3], depth[..., 0])
         np.testing.assert_array_equal(normal_layer, normal)
@@ -91,6 +98,11 @@ def main():
         np.testing.assert_array_equal(position_layer, position)
         np.testing.assert_array_equal(geometric_layer, geometric)
         np.testing.assert_array_equal(albedo_layer, albedo)
+        for key, expected_ids in (("primitive_id", primitive_ids), ("material_id", material_ids)):
+            packed = np.array(layers[key])
+            hi = packed[..., 0].astype(np.uint32)
+            lo = packed[..., 1].astype(np.uint32)
+            np.testing.assert_array_equal((hi << np.uint32(16)) | lo, expected_ids.reshape(2, 2))
         saved_exr = output.read_bytes()
         refused = run(root / "beauty.pfm", output, "--aov-prefix", prefix)
         assert refused.returncode != 0 and "refusing to overwrite existing EXR output" in refused.stderr
@@ -141,8 +153,6 @@ def main():
                 Path(str(legacy_prefix) + ".json").write_text(json.dumps({
                     "width": 2, "height": 2,
                     "files": {
-                        "material_id": "<prefix>.material.u32le",
-                        "primitive_id": "<prefix>.primitive.u32le",
                         "depth": "<prefix>.depth.pfm",
                         "normal": "<prefix>.normal.pfm",
                         "uv": "<prefix>.uv.pfm",

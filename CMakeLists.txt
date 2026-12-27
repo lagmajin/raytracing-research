@@ -658,6 +658,8 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_compose.py")
     add_test(NAME denoise_aov_cli COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/denoise_aov_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME render_region_cli COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/render_region_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME select_cpu_traversal COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/select_cpu_traversal.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME light_mix_render COMMAND "${Python3_EXECUTABLE}"

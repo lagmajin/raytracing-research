@@ -14,6 +14,12 @@ from pfm import read_pfm
 
 
 def make_budget(a, b, mean, minimum, maximum, tile):
+    if not all(isinstance(value, (int, np.integer)) for value in (mean, minimum, maximum, tile)):
+        raise ValueError("mean, minimum, maximum, and tile must be integers")
+    if tile < 1 or minimum < 1 or maximum < minimum or maximum > 255:
+        raise ValueError("tile and spp bounds must fit the uint8 budget format (1..255 spp)")
+    if mean < minimum or mean > maximum:
+        raise ValueError("mean spp is not representable by this tile budget")
     if a.shape != b.shape or a.ndim != 3 or a.shape[2] != 3:
         raise ValueError("pilot images must have matching RGB dimensions")
     if not np.isfinite(a).all() or not np.isfinite(b).all():
@@ -23,13 +29,20 @@ def make_budget(a, b, mean, minimum, maximum, tile):
         raise ValueError("image dimensions must be multiples of tile size")
     score = np.mean((a.astype(np.float64) - b.astype(np.float64)) ** 2, axis=2)
     blocks = score.reshape(h // tile, tile, w // tile, tile).mean(axis=(1, 3))
-    if mean < minimum or mean > maximum:
-        raise ValueError("mean spp is not representable by this tile budget")
     lo, hi = minimum, maximum
     if hi < lo:
         raise ValueError("invalid mean/min/max for tile size")
     counts = np.full(blocks.size, minimum, dtype=np.int64)
-    flat = blocks.ravel()
+    # A local blend makes adjacent high-difference tiles rank slightly above
+    # equally noisy isolated tiles. This is only a spatial heuristic: it is
+    # not a variance estimate and does not change the exact total budget.
+    padded = np.pad(blocks, 1, mode="edge")
+    neighborhood = sum(
+        padded[dy:dy + blocks.shape[0], dx:dx + blocks.shape[1]]
+        for dy in range(3) for dx in range(3)
+    ) / 9.0
+    ranked = 0.75 * blocks + 0.25 * neighborhood
+    flat = ranked.ravel()
     order = np.argsort(flat, kind="stable")
     target = mean * blocks.size
     quantum = 1
@@ -68,6 +81,10 @@ def main():
     args = p.parse_args()
     if min(args.spp, args.pilot_spp, args.depth, args.min_spp, args.max_spp, args.tile) < 1:
         p.error("sample counts, depth, and tile must be positive")
+    if args.max_spp > 255 or args.spp > 255:
+        p.error("spp budgets must fit the renderer's uint8 per-pixel budget (maximum 255)")
+    if args.min_spp > args.max_spp or not args.min_spp <= args.spp <= args.max_spp:
+        p.error("require min-spp <= spp <= max-spp")
     renderer = (args.renderer or ROOT / "build" / ("rt_dxr.exe" if args.backend == "dxr" else "rt_render.exe")).resolve(strict=True)
     scene = args.scene.resolve(strict=True)
     output = args.output.resolve()

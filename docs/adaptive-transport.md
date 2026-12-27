@@ -6,6 +6,8 @@ Arnold の公式資料では画素間の標本値の変動に応じて camera sa
 
 `tools/adaptive_budget_render.py` は二つの低 SPP pilot 画像の画素差を雑音の粗い代理として budget を作り、同じ平均 SPP で既存 budget renderer を呼ぶ試作である。CPU は Cornell 64²、target mean 8 SPP、pilot 2 SPP、2/14 SPP の map を作り、4096画素に各予算を半分ずつ割り当てた。DXR の同じ guard CV/Sobol 条件では fixed 8 SPP dispatch 0.175–0.179 ms に対し、可変 map は 0.279–0.284 ms。5 seed 全てで遅く、pilot 2回の費用も追加される。二画像差は較正された分散推定ではなく、明るい小領域や複雑な反射を取りこぼし得る。この試作は既定には採用しない。
 
+後続の実験変更として、budget の順位スコアを「タイル内の pilot 差分二乗平均の75% + edge-replicated 3×3近傍平均の25%」にした。目的は、差分が同程度の隣接タイル群を孤立タイルより優先すること。budget 総量と min/max は従来どおり厳密に保つ。合成入力の回帰テストでは、等しい差分の隣接2タイルが孤立1タイルより高い予算になることを確認した。これは順位付けの局所ヒューリスティックを確認しただけで、画質・収束性・速度の改善は測定していない。二画像差のノイズ代理の弱さ、pilot 2回の費用、DXRでの既存の速度悪化は解消していない。
+
 per-pixel SPP が異なれば同じ seed でも系列と画素値が変わるため、fixed と adaptive の直接差は画質の正解ではない。Mitsuba 等の独立高 SPP 参照による画質評価、pilot cost を含む equal-time comparison、複数シーン、spatial smoothing / tile aggregation、停止基準と最小・最大予算の効果を調べる必要がある。これは Arnold / Redshift の adaptive sampler を実装できたという結果ではなく、budget format へつなぐ実験の入口である。
 
 再現: `python tools/adaptive_budget_render.py scenes/cornell.rt out/adaptive.pfm --backend dxr --renderer build/rt_dxr.exe --spp 8 --pilot-spp 2 --depth 4 --min-spp 2 --max-spp 14 --tile 1`。ツールは既存の pilot / output / budget path に上書きしない。
