@@ -48,6 +48,26 @@ cloth-rear-bounds on
     payload.write_bytes(data)
     assert run(slab, False) == cold
     assert payload.read_bytes() == data
+    vertices = ("v 0 -.1 0\nv 0 .1 0\nv -.1 0 0\nv .1 0 0\n"
+                "vt .5 0\nvt .5 1\nvt 0 .5\nvt 1 .5\n")
+    (folder/"left.obj").write_text(vertices + "f 1/1 2/2 3/3\n")
+    (folder/"right.obj").write_text(vertices + "f 2/2 1/1 4/4\n")
+    sheet = SCENE.format(style="felt-walk").replace(
+        "quad sheet -.1 -.1 0 .2 0 0 0 .2 0",
+        "object sheetA\nobj sheet left.obj\nobj sheet right.obj") + "cloth-rear-bounds on\n"
+    cold = run(sheet, False)
+    assert cold == run(sheet, True)
+    def insert(lines):
+        return sheet.replace("obj sheet right.obj", lines + "\nobj sheet right.obj")
+
+    moved = insert("material dummy diffuse .1 .1 .1\nquad dummy 2 1 -2 .1 0 0 0 .1 0")
+    assert run(moved, True) == run(moved.replace("bounds on", "bounds off"), False)
+    assert run(insert("object sheetB"), False)[0] != cold[0]
+    # Force the absolute index escape in both directions.
+    (folder/"gap.obj").write_text("".join(
+        f"v {i} 0 0\nv {i+.25} 0 0\nv {i} .25 0\nf -3 -2 -1\n" for i in range(2,132)))
+    spaced = insert("obj sheet gap.obj")
+    assert run(spaced, False) == run(spaced, True) == run(spaced.replace("bounds on", "bounds off"), False)
     print(renderer, "cloth cache passed")
 
 

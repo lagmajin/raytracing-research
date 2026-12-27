@@ -747,3 +747,34 @@ byte. Seed 42 also matched after camera processing. Small sample, no GPU
 speedup claim. Run experiments/aesthetic/test_cloth_cache.py with the CPU
 and DXR executables for page boundaries, camera reuse, geometry and object
 invalidation, and corrupt-entry fallback. No new Vulkan or Mitsuba tests.
+
+### Reuse triangle adjacency on subsequent renders
+
+With the same --cloth-cache option, v2 stores felt-walk triangle links
+alongside the rear distances. Keep the cache local and trusted. The v1
+directory remains untouched. Include even globally one-sided walk triangles
+because they still have seams. Store indices relative to the ordered cloth
+subset so unrelated faces can move. Each side takes one byte for boundaries
+or offsets through ±127 and four otherwise. Validate reciprocal links before
+publishing the table in memory. This avoids sorting edges on a hit but still
+requires key construction, file validation and a map rebuild. First use adds
+serialization and a temporary scene-sized index. Bedroom files grew from
+7,972,997 to 8,309,075 bytes (+4.22%).
+
+Same Release hardware and 1920×1080 DXR setup as above, 12×32 spp, indexed
+mesh, RR3, depth 8, coherent pairs, quarter indirect and GPU sum. Compare
+warm 9260dfb with warm v2 in alternating order. Times in ms.
+
+| seed | v1 scene load | v2 scene load | v1 GPU dispatch | v2 GPU dispatch |
+|---|---:|---:|---:|---:|
+|42|885.1|833.9|1911.3|1815.4|
+|142|904.8|831.8|1869.6|1820.8|
+|242|887.6|837.2|1825.9|1875.4|
+
+Mean load 892.5 → 834.3 ms (6.52% less). Median process through PFM
+4184 → 4046 ms, with a 6300 ms first v1 outlier. No inference about GPU
+speed or fewer rays. Per-seed PFM bytes and bounce/shadow counts matched.
+Seed 42 final PNG also matched v1 on both cold and warm v2. CPU and DXR
+test_cloth_cache.py covers non-cloth insertion, separate objects and
+long links. Vulkan and Mitsuba not remeasured. Issue #52's linear lighting
+mix study concerns exposure analysis and was deferred for this cache test.

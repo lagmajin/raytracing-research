@@ -1133,7 +1133,7 @@ void Scene::load(const std::string& path) {
     }
     classifyCloth(*this);
     if(localClothBounds) loadClothRear(*this);
-    buildClothEdges(*this);
+    else buildClothEdges(*this);
 }
 
 

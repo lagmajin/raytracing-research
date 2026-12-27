@@ -15,66 +15,135 @@ inline uint64_t clothFingerprint(std::string_view bytes) {
     return h;
 }
 
+// Encode neighbors in cloth-local order. Code zero is a boundary,
+// 1..254 represent signed distances 1..127, 255 escapes to an absolute
+// 24-bit index. The 64 MiB geometry key bounds the local face count.
+inline void appendClothEdges(std::string& bytes,const Scene& s,const std::vector<size_t>& faces) {
+    std::vector<uint32_t> local(s.primitives.size());
+    for(size_t i=0;i<faces.size();++i) local[faces[i]]=uint32_t(i);
+    for(size_t i=0;i<faces.size();++i) {
+        const auto& p=s.primitives[faces[i]];
+        if(p.shape!=Shape::Triangle || s.materials[p.material].detail!=18) continue;
+        auto edge=s.clothEdges.find(int(faces[i]));
+        for(int k=0;k<3;++k) {
+            int id=edge==s.clothEdges.end() ? 0 : edge->second[k];
+            if(!id) { bytes.push_back(0); continue; }
+            uint32_t j=local.at(id-1);
+            int delta=int(j)-int(i);
+            if(std::abs(delta)<=127) bytes.push_back(char(delta>0 ? 2*delta : -2*delta-1));
+            else {
+                bytes.push_back(char(255));
+                for(unsigned shift:{0u,8u,16u}) bytes.push_back(char((j>>shift)&255));
+            }
+        }
+    }
+}
+
+inline bool restoreClothEdges(Scene& s,const std::vector<size_t>& faces,std::string_view bytes) {
+    decltype(s.clothEdges) edges;
+    edges.reserve(faces.size());
+    for(size_t i=0;i<faces.size();++i) {
+        int id=int(faces[i]);
+        const auto& p=s.primitives[id];
+        if(p.shape!=Shape::Triangle || s.materials[p.material].detail!=18) continue;
+        for(int k=0;k<3;++k) {
+            if(bytes.empty()) return false;
+            int code=uint8_t(bytes.front());
+            bytes.remove_prefix(1);
+            if(!code) continue;
+            int j=int(i)+(code%2 ? -(code+1)/2 : code/2);
+            if(code==255) {
+                if(bytes.size()<3) return false;
+                j=uint8_t(bytes[0])|(uint8_t(bytes[1])<<8)|(uint8_t(bytes[2])<<16);
+                bytes.remove_prefix(3);
+            }
+            if(j<0 || size_t(j)>=faces.size() || size_t(j)==i) return false;
+            int other=int(faces[j]);
+            if(s.primitives[other].material!=p.material || !sameClothObject(s,id,other)) return false;
+            edges[id][k]=other+1;
+        }
+    }
+    if(!bytes.empty()) return false;
+    for(const auto& [id,neighbors]:edges) for(int neighbor:neighbors) if(neighbor) {
+        auto reverse=edges.find(neighbor-1);
+        if(reverse==edges.end() || std::find(reverse->second.begin(),reverse->second.end(),id+1)==reverse->second.end())
+            return false;
+    }
+    s.clothEdges.swap(edges);
+    return true;
+}
+
 inline void loadClothRear(Scene& s) {
+    auto rebuild=[&] { boundClothRear(s); buildClothEdges(s); };
     namespace fs=std::filesystem;
     s.clothRearCacheHit=false;
 #ifdef _MSC_VER
     char* raw=nullptr;
     size_t count=0;
-    if(_dupenv_s(&raw,&count,"RT_CLOTH_CACHE")) return boundClothRear(s);
+    if(_dupenv_s(&raw,&count,"RT_CLOTH_CACHE")) return rebuild();
     std::unique_ptr<char,decltype(&std::free)> storage(raw,&std::free);
     const char* root=storage.get();
 #else
     const char* root=std::getenv("RT_CLOTH_CACHE");
 #endif
-    if(!root || !*root) return boundClothRear(s);
+    if(!root || !*root) return rebuild();
 
     // Bump the format when eligibility, tolerance or quantization changes.
     // Use native scalar bytes; no struct padding, file timestamps or camera.
-    std::string key="cloth-rear-v1";
+    std::string key="cloth-rear-v2";
     std::vector<size_t> faces;
+    bool needsBounds=false;
     auto append=[&](auto value) {
         key.append(reinterpret_cast<const char*>(&value),sizeof(value));
     };
     for(size_t i=0;i<s.primitives.size();++i) {
         const auto& p=s.primitives[i];
         auto detail=s.materials[p.material].detail;
-        if((detail!=15 && detail!=18) || p.shape==Shape::Sphere || s.clothNormalMask[p.material]) continue;
+        if((detail!=15 && detail!=18) || p.shape==Shape::Sphere) continue;
+        if(s.clothNormalMask[p.material] && (detail!=18 || p.shape!=Shape::Triangle)) continue;
+        if(!s.clothNormalMask[p.material]) needsBounds=true;
         std::string_view name;
         if(!s.primitiveObjects.empty()) name=s.primitiveObjects[i];
-        if(name.size()>65536 || key.size()>64*1024*1024) return boundClothRear(s);
+        if(name.size()>65536 || key.size()>64*1024*1024) return rebuild();
         faces.push_back(i);
         append(uint32_t(p.shape)); append(p.material); append(detail);
         for(Vec v:{p.p,p.u,p.v}) { append(v.x); append(v.y); append(v.z); }
         append(uint32_t(name.size()));
         if(!name.empty()) key.append(name);
     }
-    if(faces.empty()) return boundClothRear(s);
+    if(faces.empty()) return rebuild();
     fs::path directory;
     try {
-        directory=fs::path(root)/("cloth-v1-"+std::to_string(clothFingerprint(key)));
-    } catch(const fs::filesystem_error&) { return boundClothRear(s); }
+        directory=fs::path(root)/("cloth-v2-"+std::to_string(clothFingerprint(key)));
+    } catch(const fs::filesystem_error&) { return rebuild(); }
     const auto path=directory/"bounds.bin";
-    std::string values(faces.size(),'\0');
     std::error_code ec;
-    if(fs::file_size(path,ec)==key.size()+values.size()+sizeof(uint64_t) && !ec) {
+    const auto length=fs::file_size(path,ec);
+    const auto header=key.size()+sizeof(uint64_t);
+    if(!ec && length>=header+faces.size() && length<=header+13*faces.size()) {
         std::ifstream in(path,std::ios::binary);
-        std::string saved(key.size(),'\0');
+        std::string saved(key.size(),'\0'), values(size_t(length-header),'\0');
         uint64_t checksum=0;
         if(in.read(saved.data(),saved.size()) && saved==key &&
            in.read(values.data(),values.size()) &&
            in.read(reinterpret_cast<char*>(&checksum),sizeof(checksum)) &&
            checksum==clothFingerprint(values) &&
-           std::all_of(values.begin(),values.end(),[](unsigned char c){return c<=31;})) {
-            s.clothRearMM.assign(s.primitives.size(),0);
-            for(size_t i=0;i<faces.size();++i) s.clothRearMM[faces[i]]=uint8_t(values[i]);
+           std::all_of(values.begin(),values.begin()+faces.size(),[](unsigned char c){return c<=31;}) &&
+           restoreClothEdges(s,faces,std::string_view(values).substr(faces.size()))) {
+            if(needsBounds) {
+                s.clothRearMM.assign(s.primitives.size(),0);
+                for(size_t i=0;i<faces.size();++i) s.clothRearMM[faces[i]]=uint8_t(values[i]);
+            }
             s.clothRearCacheHit=true;
             return;
         }
     }
-    boundClothRear(s);
-    if(s.clothRearMM.empty()) return;
-    for(size_t i=0;i<faces.size();++i) values[i]=char(s.clothRearMM[faces[i]]);
+    rebuild();
+    if(needsBounds && s.clothRearMM.empty()) return;
+    std::string values(faces.size(),'\0');
+    if(needsBounds)
+        for(size_t i=0;i<faces.size();++i) values[i]=char(s.clothRearMM[faces[i]]);
+    appendClothEdges(values,s,faces);
     const auto checksum=clothFingerprint(values);
     // Only the process that creates the leaf may publish. A reader racing
     // an incomplete write simply recomputes. Invalid entries stay untouched.
