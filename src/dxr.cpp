@@ -716,8 +716,10 @@ int main(int argc,char** argv) {
                 std::string count=argv[++i];
                 size_t consumed=0;
                 batchPasses=std::stoi(count,&consumed);
-                if(argc!=8 || consumed!=count.size() || batchPasses<1 || batchPasses>4096)
-                    throw std::runtime_error("--batch-passes expects 1..4096 and plain inline beauty settings");
+                const bool batchRR=argc==10 && (std::string(argv[6])=="--rr-depth" ||
+                                                  std::string(argv[8])=="--rr-depth");
+                if((argc!=8 && !batchRR) || consumed!=count.size() || batchPasses<1 || batchPasses>4096)
+                    throw std::runtime_error("--batch-passes expects 1..4096 and inline beauty settings with optional --rr-depth");
             }
             else if(arg=="--resident" && i+1<argc) {
                 measures=std::stoi(argv[++i]);
@@ -982,7 +984,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12Resource> gridBuf;
         if(med.enabled || !grid.empty() || flat || autoGrid || viewGrid) {
             if((int(flat)+int(autoGrid)+int(viewGrid)>1) || !med.enabled || (grid.empty() && (flat || autoGrid || viewGrid)) || med.extinction()<=0 || clustered || raygen ||
-               !sequence.empty() || rr || bound || roulette || budget || eager)
+               !sequence.empty() || (rr && !grid.empty()) || bound || roulette || budget || eager)
                 throw std::runtime_error("Volume needs positive extinction and inline default transport; grid options require --density-grid");
             auto& rho=scene.medium.density;
             if(!grid.empty()) {

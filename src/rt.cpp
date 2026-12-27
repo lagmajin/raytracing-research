@@ -155,13 +155,13 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp,Vec weft,dou
     if(m.finish==Finish::Plain) return m.color*ggxWeight(m,n,d,wi);
     double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
     double edge=x*x*x*x*x;
-    if(m.detail==6 || m.detail==9) {
+    if(m.detail==6 || m.detail==9 || m.detail==12) {
         // Cosine-averaged escape probability and repeated internal returns.
         double loss=.72*m.alpha, avg=1-loss/3;
         double v=1-loss*(1-std::clamp(-dot(n,d),0.,1.));
         double l=1-loss*(1-std::clamp(dot(n,wi),0.,1.));
         double weave=1;
-        if(m.detail==9) {
+        if(m.detail==9 || m.detail==12) {
             Vec t=dot(warp,warp)>0 ? warp : unit(cross(n,std::abs(n.z)<.95 ? Vec{0,0,1} : Vec{0,1,0})), b=cross(n,t);
             // Under shear the two yarns need not be perpendicular.
             double u=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
@@ -170,8 +170,18 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp,Vec weft,dou
             weave+=coverage*u+(1-coverage)*w;
         }
         auto response=[&](double a) {
-            double gain=a*a*avg/(1-a*(1-avg));
-            return weave*a*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
+            // Two slant paths through a thin scattering layer. Internal
+            // returns traverse an additional mean free path per encounter.
+            double body=a, albedo=a, fuzz=0;
+            if(m.detail==12) {
+                double tau=.065*(1-.8*std::clamp(a,0.,1.));
+                double path=1/std::max(.2,-dot(n,d))+1/std::max(.2,dot(n,wi));
+                body=a*std::exp(-tau*path);
+                albedo=std::clamp(a,0.,1.)*std::exp(-tau);
+                fuzz=.16*edge;
+            }
+            double gain=body*albedo*avg/(1-albedo*(1-avg));
+            return (1-fuzz)*(weave*body*v*l/avg+gain*(1-v)*(1-l)/(1-avg))+fuzz;
         };
         return {response(m.color.x),response(m.color.y),response(m.color.z)};
     }
@@ -749,9 +759,9 @@ void Scene::load(const std::string& path) {
                 if(!(in>>name>>style) || !names.count(name)) throw std::runtime_error("invalid surface detail");
                 auto& m=materials[names.at(name)];
                 m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:style=="fiber"?6:style=="panorama"?7:
-                         style=="coat"?8:style=="weave"?9:style=="glazing"?10:style=="woven-uv"?11:0;
+                         style=="coat"?8:style=="weave"?9:style=="glazing"?10:style=="woven-uv"?11:style=="woven-pile"?12:0;
                 if(!m.detail || (m.detail==5 || m.detail==7 || m.detail==10)!=(m.kind==Kind::Light) ||
-                   ((m.detail==6 || m.detail==9 || m.detail==11) && m.finish!=Finish::Fabric) ||
+                   ((m.detail==6 || m.detail==9 || m.detail==11 || m.detail==12) && m.finish!=Finish::Fabric) ||
                    (m.detail==8 && m.finish!=Finish::Varnish) ||
                    ((m.detail==7 || m.detail==10) && m.albedoMap<0))
                     throw std::runtime_error("incompatible surface detail");
@@ -2281,7 +2291,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
         Vec warp{},weft{},threadSlope{}; double coverage=1;
-        if(m.detail==11) {
+        if(m.detail==11 || m.detail==12) {
+            bool pile=m.detail==12;
             // Derivative along increasing texture U, projected onto the local shading plane.
             m.detail=6; // isotropic fallback for missing or collapsed UVs
             double det=prim.uvU[0]*prim.uvV[1]-prim.uvU[1]*prim.uvV[0];
@@ -2290,7 +2301,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 t=t-h.n*dot(h.n,t);
                 if(dot(t,t)>1e-20) {
                     warp=unit(t);
-                    m.detail=9;
+                    m.detail=pile ? 12 : 9;
                     // Band-limit a plain weave in UV space. The ray cone estimates
                     // how many periods fit in one pixel, even across stretched UVs.
                     Vec du=prim.u*prim.uvV[1]-prim.v*prim.uvU[1];
@@ -2321,7 +2332,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             m.alpha=std::clamp(m.alpha+.16*(.55-grain),.14,.55);
             if(m.detail==8) m.alpha=std::max(.125,m.alpha*.72);
             m.color=m.color*Vec{.85,.96,1.08}*(.90+.10*grain);
-        } else if(m.detail==2 || m.detail==3 || m.detail==6 || m.detail==9) {
+        } else if(m.detail==2 || m.detail==3 || m.detail==6 || m.detail==9 || m.detail==12) {
             bool linen=m.detail!=3;
             double u=h.p.x+.73*h.p.y, v=h.p.z+.51*h.p.y;
             double a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
@@ -2330,7 +2341,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             Vec bump=Vec{cos(a)*sin(b),.4*relief,cos(b)*sin(a)};
             h.n=unit(h.n+bump*(linen?.085:.026)+threadSlope);
             double variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
-            m.color=m.color*((m.detail==6 || m.detail==9) ? .985+.015*relief : variation);
+            m.color=m.color*((m.detail==6 || m.detail==9 || m.detail==12) ? .985+.015*relief : variation);
         } else if(m.detail==4) {
             double comb=sin(131*h.p.x+4*sin(12*h.p.z));
             h.n=unit(h.n+Vec{.13+.07*comb,0,.025*cos(213*h.p.z)});

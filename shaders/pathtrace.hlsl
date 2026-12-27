@@ -504,13 +504,22 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 
     if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
     float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
     float edge=x*x*x*x*x;
-    if(m.texturePad.y==6 || m.texturePad.y==9) {
+    if(m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y==12) {
         float loss=.72*m.alpha, avg=1-loss/3;
         float v=1-loss*(1-saturate(-dot(n,d)));
         float l=1-loss*(1-saturate(dot(n,wi)));
-        float3 gain=m.color*m.color*avg/(1-m.color*(1-avg));
+        float3 body=m.color, albedo=m.color;
+        float fuzz=0;
+        if(m.texturePad.y==12) {
+            float3 tau=.065*(1-.8*saturate(m.color));
+            float path=1/max(.2,-dot(n,d))+1/max(.2,dot(n,wi));
+            body*=exp(-tau*path);
+            albedo=saturate(m.color)*exp(-tau);
+            fuzz=.16*edge;
+        }
+        float3 gain=body*albedo*avg/(1-albedo*(1-avg));
         float weave=1;
-        if(m.texturePad.y==9) {
+        if(m.texturePad.y==9 || m.texturePad.y==12) {
             float3 t=dot(warp,warp)>0 ? warp : normalize(cross(n,abs(n.z)<.95 ? float3(0,0,1) : float3(0,1,0))), b=cross(n,t);
             // Under shear the two yarns need not be perpendicular.
             float u=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
@@ -518,7 +527,7 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 
             float w=.72*dot(weft,d)*dot(weft,wi)-.24*dot(c,d)*dot(c,wi);
             weave+=coverage*u+(1-coverage)*w;
         }
-        return weave*m.color*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
+        return (1-fuzz)*(weave*body*v*l/avg+gain*(1-v)*(1-l)/(1-avg))+fuzz;
     }
     if(m.texturePad.x==2) return m.color*.94+edge*m.alpha+
         (m.texturePad.y==4 ? .065*pow(saturate(1-abs(dot(n,d))),2) : 0);
@@ -721,7 +730,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
         m.texturePad.y&=255;
         float3 warp=0,weft=0,threadSlope=0; float coverage=1;
-        if(m.texturePad.y==11) {
+        if(m.texturePad.y==11 || m.texturePad.y==12) {
+            bool pile=m.texturePad.y==12;
             m.texturePad.y=6;
             if(h.quadIndex!=0xffffffffu) {
                 Quad cloth=quads[h.quadIndex];
@@ -730,7 +740,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 t-=h.n*dot(h.n,t);
                 if(abs(det)>1e-12 && dot(t,t)>1e-20) {
                     warp=normalize(t);
-                    m.texturePad.y=9;
+                    m.texturePad.y=pile ? 12 : 9;
                     float3 du=cloth.u*cloth.uvV.y-cloth.v*cloth.uvU.y;
                     float3 dv=cloth.v*cloth.uvU.x-cloth.u*cloth.uvV.x;
                     weft=dv;
@@ -823,7 +833,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             m.alpha=clamp(m.alpha+.16*(.55-grain),.14,.55);
             if(m.texturePad.y==8) m.alpha=max(.125,m.alpha*.72);
             m.color=m.color*float3(.85,.96,1.08)*(.90+.10*grain);
-        } else if(m.texturePad.y==2 || m.texturePad.y==3 || m.texturePad.y==6 || m.texturePad.y==9) {
+        } else if(m.texturePad.y==2 || m.texturePad.y==3 || m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y==12) {
             bool linen=m.texturePad.y!=3;
             float u=p.x+.73*p.y, v=p.z+.51*p.y;
             float a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
@@ -832,7 +842,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float3 bump=float3(cos(a)*sin(b),.4*relief,cos(b)*sin(a));
             h.n=normalize(h.n+bump*(linen?.085:.026)+threadSlope);
             float variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
-            m.color=m.color*((m.texturePad.y==6 || m.texturePad.y==9) ? .985+.015*relief : variation);
+            m.color=m.color*((m.texturePad.y==6 || m.texturePad.y==9 || m.texturePad.y==12) ? .985+.015*relief : variation);
         } else if(m.texturePad.y==4) {
             float comb=sin(131*p.x+4*sin(12*p.z));
             h.n=normalize(h.n+float3(.13+.07*comb,0,.025*cos(213*p.z)));

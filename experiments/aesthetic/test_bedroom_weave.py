@@ -12,11 +12,13 @@ from bedroom_effects import read_pfm
 def check(renderer, folder, batch=False):
     scene, out = folder/"probe.rt", folder/"image.pfm"
 
-    def render(text, seed=42, passes=1):
+    def render(text, seed=42, passes=1, rr=False):
         scene.write_text(text)
         command = [renderer, scene, out, "64", str(seed), "4"]
         if passes > 1:
             command += ["--batch-passes", str(passes)]
+        if rr:
+            command += ["--rr-depth", "2"]
         subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
         image = read_pfm(out)
         assert np.isfinite(image).all() and image.min() >= 0
@@ -39,6 +41,9 @@ quad lamp -1.6 .1 1 .2 0 0 0 -.2 0
         return render(fabric)
 
     horizontal = textile([(0, 0), (1, 0), (.5, 1)])
+    pile = render(fabric.replace("woven-uv", "woven-pile"))
+    print("pile/body", pile.mean()/horizontal.mean())
+    assert .75 < pile.mean()/horizontal.mean() < .99
     vertical = textile([(1, 0), (1, 1), (0, .5)])
     # Preserve dP/du but shear dP/dv. A synthesized perpendicular weft
     # would ignore this change once the procedural thread pattern is filtered.
@@ -82,6 +87,8 @@ quad lamp -1 .1 .1 .2 0 0 0 -.2 0
     if batch:
         reference = (current+render(physical, 43)+render(physical, 44))/3
         np.testing.assert_array_equal(render(physical, passes=3), reference.astype("f"))
+        rr = sum(render(fabric, seed, rr=True) for seed in range(42, 45))/3
+        np.testing.assert_array_equal(render(fabric, passes=3, rr=True), rr.astype("f"))
 
 
 if __name__ == "__main__":
