@@ -10,10 +10,10 @@ The CPU reference intersects in double precision while vertex positions, clip co
 
 ## Build and run
 
-The target is opt-in under `RT_ENABLE_NRI_PROBE` and requires NRI v192 plus the Vulkan SDK. Compile the shaders separately, then pass their SPIR-V files to the probe:
+The target is opt-in under `RT_ENABLE_NRI_PROBE` and requires NRI v192 plus the Vulkan SDK. If only the Vulkan probes are needed, set `RT_NRI_ENABLE_D3D12=OFF`; this avoids building NRI's optional D3D12 backend. Compile the shaders separately, then pass their SPIR-V files to the probe:
 
 ```powershell
-cmake -S . -B build-nri-probe -DRT_ENABLE_NRI_PROBE=ON
+cmake -S . -B build-nri-probe -DRT_ENABLE_NRI_PROBE=ON -DRT_NRI_ENABLE_D3D12=OFF
 cmake --build build-nri-probe --config Release --target rt_nri_vk_gbuffer_probe
 & "$env:VULKAN_SDK/Bin/glslangValidator.exe" -V --target-env vulkan1.2 -S vert shaders/nri_gbuffer.vert -o build-nri-probe/Release/nri_gbuffer.vert.spv
 & "$env:VULKAN_SDK/Bin/glslangValidator.exe" -V --target-env vulkan1.2 -S frag shaders/nri_gbuffer.frag -o build-nri-probe/Release/nri_gbuffer.frag.spv
