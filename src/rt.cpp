@@ -1037,10 +1037,11 @@ void Scene::prepareLights() {
     for(size_t i=0;i<lights.size();++i) {
         int id=lights[i]; const auto& p=primitives.at(id);
         Vec c=materials.at(p.material).color;
-        double power=p.area()*(0.2126*c.x+0.7152*c.y+0.0722*c.z);
         Vec areaVector=cross(p.u,p.v);
+        double area=p.shape==Shape::Sphere ? p.area() : length(areaVector)*(p.shape==Shape::Triangle ? 0.5 : 1.0);
+        double power=area*(0.2126*c.x+0.7152*c.y+0.0722*c.z);
         lightInfo.push_back({p.center(),unit(areaVector),power});
-        if(cacheLightGeometry) lightGeometry.push_back({areaVector,p.area()});
+        if(cacheLightGeometry) lightGeometry.push_back({areaVector,area});
         lightIndices[id]=int(i); totalPower+=power;
     }
     double cumulative=0;

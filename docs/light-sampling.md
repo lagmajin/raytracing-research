@@ -89,6 +89,19 @@ $J$ は補正 MSE の平均と描画時間中央値の積。比の区間はシ�
 画像を生成した後は `analyze_light_sampling.py out/light_sampling_final/report.json --images-root out/light_sampling_final`
 により色別の平均差も調べられる。
 
+## CPU 光源ジオメトリ準備での面積再利用
+
+Issue #16 の光源準備処理では、面の面積を `Primitive::area()` で計算した後、法線用に同じ `cross(u,v)` を再計算していた。`--cache-light-geometry` の場合は、キャッシュへ面積を入れるため `Primitive::area()` ももう一度呼んでいた。面のcross productを一度作り、その長さから面積を得て、powerとgeometry cacheで共有するようにした。三角形は同じ面積ベクトル長に0.5を掛け、球は従来の `Primitive::area()` の式を使う。
+
+| 条件 | 旧 median | 変更 median | 新版/旧版 paired比 median |
+|---|---:|---:|---:|
+| cache無効 | 1,994.9 ns / prepare | 1,994.0 ns / prepare | 1.001 |
+| cache有効 | 3,156.0 ns / prepare | 3,129.2 ns / prepare | 0.980 |
+
+Windows 11、Core i7-13700KF、Clang 22.1.3 Release。256 quad emitterの同一probeで、warmup 100回後 `prepareLights()` を12,000回、7組の旧版・新版を測った。cached modeは6/7組で新版が速く、paired比の範囲は0.973〜1.007。cache無効の比は1付近で、測定上の短縮を確認できない。cache有効でも効果は約2%に限られ、ライトツリー構築やrender時間は含まない。
+
+数値同値性は256個のtriangle / quad emitterを交互に用意し、light power、方向、cached area/vectorのdouble bit hashで照合した。旧版・変更版はcache無効時 `fa56c90a4d7b9493`、有効時 `5a9984ea1aedb3fb` で一致。`light_tree` probeの12行のchecksumと `light_tree` / `emissive_mesh` testも一致・passした。これはCPU準備段階の合成測定で、発光球やレンダー全体の高速化率を示さない。
+
 ## 参考
 
 - [Veach と Guibas の MIS](https://graphics.stanford.edu/papers/combine/)
