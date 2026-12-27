@@ -154,6 +154,7 @@ def main():
     p.add_argument("--glazing", action="store_true", help="6 mm two-interface window reflection")
     p.add_argument("--contact", action="store_true", help="use geometric visibility at contacts")
     p.add_argument("--legacy-shading", action="store_true", help="old world weave and contact darkening")
+    p.add_argument("--final-only", action="store_true", help="skip the baseline render when rendering a variant")
     p.add_argument("--separate-passes", action="store_true", help="reload each DXR pass for comparison")
     p.add_argument("--bedding", action="store_true", help="inflate Bedroom duvet and pillows")
     p.add_argument("--fibers", action="store_true", help="directional fiber multiple scattering")
@@ -247,10 +248,11 @@ def main():
         times[name] = time.perf_counter()-start
         return path
 
-    original = render(scene, "original")
+    variant_needed = (args.contact or args.bedding or args.fibers or args.outside or args.aperture or args.bevel_dir
+                      or args.finishes or args.clearcoat or any(levels[k] for k in SCENE))
+    original = None if args.final_only and variant_needed else render(scene, "original")
     raw = original
-    if (args.contact or args.bedding or args.fibers or args.outside or args.aperture or args.bevel_dir
-            or args.finishes or args.clearcoat or any(levels[k] for k in SCENE)):
+    if variant_needed:
         start = time.perf_counter()
         modified = variant(scene, folder, levels, args.seed, args.refined, args.bevel_dir, args.finishes, args.clearcoat)
         if args.interior:
@@ -304,7 +306,7 @@ def main():
     else:
         shutil.copyfile(raw, final)
     times["capture"] = time.perf_counter()-start
-    for path in (original, final):
+    for path in ([final] if args.final_only else [original, final]):
         rgb = read_pfm(path)
         if path == final and args.highlight_rolloff:
             from bedroom_refined import rolloff
@@ -325,7 +327,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,

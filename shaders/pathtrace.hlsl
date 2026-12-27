@@ -492,7 +492,15 @@ float ggxWeight(Material m,float3 n,float3 d,float3 wi) {
     return singleWeight+m.invLoss*(1-directional(m,v))*(1-directional(m,l));
 }
 // RGB base reflectance plus a neutral dielectric coat or grazing fabric sheen.
-float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp) {
+// Smooth masking at the true horizon. Sampling densities stay unchanged.
+float horizonMask(float3 ng,float3 n,float3 wi) {
+    float a=dot(ng,wi), b=dot(ng,n)*dot(n,wi);
+    if(a<=0) return 0;
+    if(a>=b) return 1;
+    float x=a/b;
+    return x*(1+x*(1-x));
+}
+float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 weft,float coverage) {
     if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
     float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
     float edge=x*x*x*x*x;
@@ -504,7 +512,11 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp) {
         float weave=1;
         if(m.texturePad.y==9) {
             float3 t=dot(warp,warp)>0 ? warp : normalize(cross(n,abs(n.z)<.95 ? float3(0,0,1) : float3(0,1,0))), b=cross(n,t);
-            weave+=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
+            // Under shear the two yarns need not be perpendicular.
+            float u=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
+            float3 c=cross(n,weft);
+            float w=.72*dot(weft,d)*dot(weft,wi)-.24*dot(c,d)*dot(c,wi);
+            weave+=coverage*u+(1-coverage)*w;
         }
         return weave*m.color*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
     }
@@ -708,7 +720,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         bool contact=(m.texturePad.y&256)!=0;
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
         m.texturePad.y&=255;
-        float3 warp=0,threadSlope=0;
+        float3 warp=0,weft=0,threadSlope=0; float coverage=1;
         if(m.texturePad.y==11) {
             m.texturePad.y=6;
             if(h.quadIndex!=0xffffffffu) {
@@ -721,6 +733,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     m.texturePad.y=9;
                     float3 du=cloth.u*cloth.uvV.y-cloth.v*cloth.uvU.y;
                     float3 dv=cloth.v*cloth.uvU.x-cloth.u*cloth.uvV.x;
+                    weft=dv;
+                    coverage=.80;
                     float area=length(cross(cloth.u,cloth.v));
 #ifdef RT_CHECKER
                     float footprint=coneRadius+h.t*coneSpread;
@@ -733,6 +747,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     m.alpha=sqrt(min(1.,m.alpha*m.alpha+.5*(.16*.16-gain*gain)));
                     if(gain>0) {
                         float2 phase=384*PI*(h.uv*m.uvScale+m.uvOffset);
+                        coverage+=1.25*gain*cos(phase.x)*cos(phase.y);
                         float3 tx=det<0 ? -warp : warp;
                         float3 ty=normalize(cross(h.n,tx));
                         if(dot(ty,dv)*det<0) ty=-ty;
@@ -934,12 +949,19 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         bool front=dot(d,h.n)<0;
         float3 n=front ? h.n : -h.n;
-        if(dot(warp,warp)>0) warp=normalize(warp-n*dot(n,warp));
         if(geometric) {
             Quad face=quads[h.quadIndex];
             float3 ng=normalize(cross(face.u,face.v));
             h.n=dot(ng,d)<0 ? ng : -ng;
             if(dot(n,h.n)<=0) n=h.n;
+        }
+        if(dot(warp,warp)>0) {
+            warp=warp-n*dot(n,warp);
+            weft=weft-n*dot(n,weft);
+            if(dot(warp,warp)>1e-20 && dot(weft,weft)>1e-20) {
+                warp=normalize(warp);
+                weft=normalize(weft);
+            } else m.texturePad.y=6;
         }
         if(depth==1 && contact) {
             uint contactRng=hash(rng^0x94318e71u);
@@ -976,7 +998,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float3 shadowOrigin=offsetPoint(p,h.n,envDirection);
                 ++counts.x;
                 if(!intersect(shadowOrigin,envDirection,1e-6,1e30,true).found) {
-                    float3 tint=rough ? finishTint(m,n,d,envDirection,warp) : m.color;
+                    float3 tint=rough ? finishTint(m,n,d,envDirection,warp,weft,coverage) : m.color;
+                    if(geometric) tint=tint*horizonMask(h.n,n,envDirection);
                     float3 environment=beta*tint*environmentRadiance(envDirection)*(cs/(PI*envPdf))*powerWeight(envPdf,bsdfPdf);
                     result+=environment;
 #ifdef RT_LIGHT_MIX
@@ -1049,7 +1072,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         if(cs>0 && projected>0 && (!geometric || dot(h.n,dir)>0)) {
                             float pl=cp*dist2/projected;
                             float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,dir);
-                            float3 tint=rough ? finishTint(m,n,d,dir,warp) : m.color;
+                            float3 tint=rough ? finishTint(m,n,d,dir,warp,weft,coverage) : m.color;
+                            if(geometric) tint=tint*horizonMask(h.n,n,dir);
                             float3 contribution=beta*tint*emitterRadiance(light,-dir)*
                                 DIRECT_TERM(pl,pdf,powerWeight(pl,pdf));
                             weight=dot(contribution,float3(.2126,.7152,.0722));
@@ -1105,7 +1129,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 // when selected blockers are invisible only to shadow rays.
                 pdf=0;
 #endif
-                float3 tint=rough ? finishTint(m,n,d,wi,warp) : m.color;
+                float3 tint=rough ? finishTint(m,n,d,wi,warp,weft,coverage) : m.color;
+                if(geometric) tint=tint*horizonMask(h.n,n,wi);
                 bool contributes=cs>0 && projected>0;
                 bool skip=false;
                 if(contributes && lens.z>0) {
@@ -1224,9 +1249,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             else wi=cosineSample(n,su,sv);
             float l=dot(n,wi);
             if(!(l>0) || (geometric && dot(h.n,wi)<=0)) break;
+            if(geometric) beta=beta*horizonMask(h.n,n,wi);
             previousPdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
             if(rough && m.texturePad.x!=0) {
-                beta*=finishTint(m,n,d,wi,warp)*(l/(PI*previousPdf));
+                beta*=finishTint(m,n,d,wi,warp,weft,coverage)*(l/(PI*previousPdf));
             } else {
                 beta*=m.color;
                 if(rough) {

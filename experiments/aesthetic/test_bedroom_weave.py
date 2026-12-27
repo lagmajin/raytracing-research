@@ -40,6 +40,11 @@ quad lamp -1.6 .1 1 .2 0 0 0 -.2 0
 
     horizontal = textile([(0, 0), (1, 0), (.5, 1)])
     vertical = textile([(1, 0), (1, 1), (0, .5)])
+    # Preserve dP/du but shear dP/dv. A synthesized perpendicular weft
+    # would ignore this change once the procedural thread pattern is filtered.
+    skew = textile([(0, 0), (1, 0), (1.5, 1)])
+    print("skew ratio", skew.mean()/horizontal.mean())
+    assert abs(skew.mean()/horizontal.mean()-1) > .01
     collapsed = textile([(0, 0)]*3)
     np.testing.assert_array_equal(collapsed, render(fabric.replace("woven-uv", "fiber")))
     print(renderer, "UV ratio", horizontal.mean()/vertical.mean())
@@ -60,6 +65,20 @@ quad wall 0 -.5 0 0 1 0 0 0 .08
     assert current[:, 15:17].mean() < current[:, :4].mean()
     assert current[:, 15:17].mean() > legacy[:, 15:17].mean()
     print("contact", legacy[:, 15:17].mean(), current[:, 15:17].mean(), current[:, :4].mean())
+    # A tilted vertex normal sees more of a grazing lamp than the face.
+    (folder/"sheet.obj").write_text(
+        "v -2 -2 0\nv 2 -2 0\nv 0 2 0\nvn -.6 0 .8\nf 1//1 2//1 3//1\n")
+    grazing = """size 32 24
+camera 0 0 1 0 0 0 0 1 0 2
+material sheet diffuse .6 .6 .6
+obj sheet sheet.obj
+material lamp light 20 20 20
+quad lamp -1 .1 .1 .2 0 0 0 -.2 0
+"""
+    unmasked = render(grazing)
+    masked = render(grazing+"contact-geometry sheet\n")
+    print("grazing", unmasked.mean(), masked.mean())
+    assert 0 < masked.mean() < .6*unmasked.mean()
     if batch:
         reference = (current+render(physical, 43)+render(physical, 44))/3
         np.testing.assert_array_equal(render(physical, passes=3), reference.astype("f"))

@@ -143,7 +143,15 @@ static double ggxWeight(const Material& m,Vec n,Vec forward,Vec wi) {
 }
 
 // pi times BRDF. Use the same lobe mixture for NEE and continuation.
-static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp) {
+// Smooth masking at the true horizon. Sampling densities stay unchanged.
+static double horizonMask(Vec ng,Vec n,Vec wi) {
+    double a=dot(ng,wi), b=dot(ng,n)*dot(n,wi);
+    if(a<=0) return 0;
+    if(a>=b) return 1;
+    double x=a/b;
+    return x*(1+x*(1-x));
+}
+static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp,Vec weft,double coverage) {
     if(m.finish==Finish::Plain) return m.color*ggxWeight(m,n,d,wi);
     double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
     double edge=x*x*x*x*x;
@@ -155,7 +163,11 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp) {
         double weave=1;
         if(m.detail==9) {
             Vec t=dot(warp,warp)>0 ? warp : unit(cross(n,std::abs(n.z)<.95 ? Vec{0,0,1} : Vec{0,1,0})), b=cross(n,t);
-            weave+=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
+            // Under shear the two yarns need not be perpendicular.
+            double u=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
+            Vec c=cross(n,weft);
+            double w=.72*dot(weft,d)*dot(weft,wi)-.24*dot(c,d)*dot(c,wi);
+            weave+=coverage*u+(1-coverage)*w;
         }
         auto response=[&](double a) {
             double gain=a*a*avg/(1-a*(1-avg));
@@ -2004,7 +2016,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                   : camera2d::pathSobol(opt.sampleId,dim,opt.scramble);
         return (bits+.5)/8388608.;
     };
-    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr,int receiver=-1,Vec warp={},bool geometric=false) {
+    auto direct=[&](int depth,Vec p,Vec geometricNormal,Vec n,Vec color,Vec forward,bool phase,const Material* rough=nullptr,int receiver=-1,Vec warp={},Vec weft={},double coverage=1,bool geometric=false) {
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
         int id=s.sampleLight(p,opt.lightSampling,sample(depth,0),selectionPdf,lightScratch,stats,n);
@@ -2071,7 +2083,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(s.fold) combined=1/(pl+pb*(pb/pl));
             else w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
-            if(rough) factor=finishTint(*rough,n,forward,wi,warp)*(cs/pi);
+            if(rough) factor=finishTint(*rough,n,forward,wi,warp,weft,coverage)*(cs/pi);
+            if(geometric) factor=factor*horizonMask(geometricNormal,n,wi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
             if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
                 double bound=maxcomp(beta*factor*emittedRadiance)*(s.fold ? combined : w/pl);
@@ -2267,7 +2280,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             h.n=prim.mappedNormalAt(h.p,h.n,encoded);
         }
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
-        Vec warp{},threadSlope{};
+        Vec warp{},weft{},threadSlope{}; double coverage=1;
         if(m.detail==11) {
             // Derivative along increasing texture U, projected onto the local shading plane.
             m.detail=6; // isotropic fallback for missing or collapsed UVs
@@ -2282,6 +2295,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     // how many periods fit in one pixel, even across stretched UVs.
                     Vec du=prim.u*prim.uvV[1]-prim.v*prim.uvU[1];
                     Vec dv=prim.v*prim.uvU[0]-prim.u*prim.uvV[0];
+                    weft=dv;
                     double area=length(cross(prim.u,prim.v));
                     if(area>1e-15) {
                         double u=h.uv[0]*m.uvScale[0]+m.uvOffset[0];
@@ -2293,6 +2307,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                         // Retain filtered-out variance in the scattering width.
                         m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+.5*(.16*.16-gain*gain)));
                         double x=384*pi*u, y=384*pi*v;
+                        coverage=.80+1.25*gain*std::cos(x)*std::cos(y);
                         Vec tx=warp*(det<0 ? -1. : 1.);
                         Vec ty=unit(cross(h.n,tx));
                         if(dot(ty,dv)*det<0) ty=-ty;
@@ -2373,12 +2388,19 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
-        if(dot(warp,warp)>0) warp=unit(warp-n*dot(n,warp));
         bool geometric=m.geometricContact && prim.shape!=Shape::Sphere;
         if(geometric) {
             Vec ng=unit(cross(prim.u,prim.v));
             h.n=dot(ng,ray.d)<0 ? ng : -ng;
             if(dot(n,h.n)<=0) n=h.n;
+        }
+        if(dot(warp,warp)>0) {
+            warp=warp-n*dot(n,warp);
+            weft=weft-n*dot(n,weft);
+            if(dot(warp,warp)>1e-20 && dot(weft,weft)>1e-20) {
+                warp=unit(warp);
+                weft=unit(weft);
+            } else m.detail=6;
         }
         if(depth==1 && m.contact) {
             Rng local(rng.state^0x94318e71u);
@@ -2392,7 +2414,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         const bool rough=m.kind==Kind::GGX;
         if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;
-        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr,h.primitive,warp,geometric);
+        if(cosine) direct(depth,h.p,h.n,n,m.color,ray.d,false,rough ? &m : nullptr,h.primitive,warp,weft,coverage,geometric);
         if constexpr(environmentEnabled) {
           previousEnvironmentNee=false;
           if(cosine && opt.nee) {
@@ -2406,7 +2428,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 Hit sh; ++stats.shadow;
                 if(!s.intersect(shadow,sh,stats,opt.brute,true,opt.hitAttributes)) {
                     Vec factor=m.color*(cs/pi);
-                    if(rough) factor=finishTint(m,n,ray.d,wi,warp)*(cs/pi);
+                    if(rough) factor=finishTint(m,n,ray.d,wi,warp,weft,coverage)*(cs/pi);
+                    if(geometric) factor=factor*horizonMask(h.n,n,wi);
                     addEnvironment(beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf));
                 }
             }
@@ -2433,9 +2456,10 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             wi=visible ? visibleUV(n,ray.d,m.alpha,u,v) : cosineSample(n,u,v);
             double l=dot(n,wi);
             if(!(l>0) || (geometric && dot(h.n,wi)<=0)) break;
+            if(geometric) beta=beta*horizonMask(h.n,n,wi);
             previousPdf=proposalPdf(m.alpha,m.visible,n,ray.d,wi);
             if(rough && m.finish!=Finish::Plain) {
-                beta=beta*finishTint(m,n,ray.d,wi,warp)*(l/(pi*previousPdf));
+                beta=beta*finishTint(m,n,ray.d,wi,warp,weft,coverage)*(l/(pi*previousPdf));
             } else {
                 beta=beta*m.color;
                 if(rough && s.fold && m.visible==1 && m.invLoss==0) {
@@ -2490,9 +2514,14 @@ void writePfm(const std::string& path,int width,int height,const std::vector<Vec
     // PFM uses a negative scale for little-endian data.
     uint16_t endian=1; bool little=*reinterpret_cast<unsigned char*>(&endian)==1;
     f<<"PF\n"<<width<<" "<<height<<"\n"<<(little ? "-1.0" : "1.0")<<"\n";
-    for(int y=height-1;y>=0;--y) for(int x=0;x<width;++x) {
-        Vec p=pixels[size_t(y)*width+x]; float rgb[3]={float(p.x),float(p.y),float(p.z)};
-        f.write(reinterpret_cast<const char*>(rgb),sizeof(rgb));
+    std::vector<float> row(size_t(width)*3);
+    for(int y=height-1;y>=0;--y) {
+        for(int x=0;x<width;++x) {
+            const Vec& p=pixels[size_t(y)*width+x];
+            size_t i=size_t(x)*3;
+            row[i]=float(p.x); row[i+1]=float(p.y); row[i+2]=float(p.z);
+        }
+        f.write(reinterpret_cast<const char*>(row.data()),row.size()*sizeof(float));
     }
     if(!f) throw std::runtime_error("failed writing "+path);
 }
