@@ -506,9 +506,10 @@ void Scene::load(const std::string& path) {
 #endif
     struct SceneSource {
         fs::path file,identity;
+        std::string pathString;
         std::ifstream input;
         int line=0;
-        explicit SceneSource(fs::path p):file(std::move(p)),identity(fs::weakly_canonical(file)),input(file) {
+        explicit SceneSource(fs::path p):file(std::move(p)),identity(fs::weakly_canonical(file)),pathString(file.string()),input(file) {
             if(!input) throw std::runtime_error("cannot open scene: "+file.string());
         }
     };
@@ -537,7 +538,7 @@ void Scene::load(const std::string& path) {
             continue;
         }
         int lineNo=++source.line;
-        std::string currentPath=source.file.string();
+        const std::string& currentPath=source.pathString;
         auto comment=line.find('#'); if(comment!=std::string::npos) line.resize(comment);
         std::istringstream in(line); std::string op; if(!(in>>op)) continue;
         try {
