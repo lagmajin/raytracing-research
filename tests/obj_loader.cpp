@@ -106,6 +106,25 @@ int main() {
         std::remove(transformObj.c_str());
         std::remove(transformRt.c_str());
 
+        // Split a numeric record across a block and leave the last face unterminated.
+        {
+            std::ofstream data(errObj,std::ios::binary);
+            data<<"#"<<std::string(256*1024-6,' ')<<"\nv +1.0e0 0 0\r\n"
+                <<"v 0 1 0\nv 0 0 0\nvn 0 0 +1\nvt .2 .5\n"
+                <<"f\t-3/-1/-1 +2/1/+1 3/1/1#end";
+            data.close();
+            writeText("rt_obj_err_badref.rt","size 8 8\ncamera 0 0 5 0 0 0 0 1 0 40\nmaterial m diffuse 1 1 1\nobj m "+errObj+"\n");
+            Scene split;
+            split.load("rt_obj_err_badref.rt");
+            const auto& face=split.primitives.at(0);
+            check(face.hasNormals && nearVec(face.p,{1,0,0}) && face.uv0[0]==.2,"split OBJ tokens");
+            for(auto token:{"0","+-1","1/2/1","1//9","1/1/1/1","9223372036854775808"}) {
+                writeText(errObj,"v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 1\nvn 0 0 1\nf 1 2 "+std::string(token)+"\n");
+                check(loadThrows("rt_obj_err_badref.rt","size 8 8\ncamera 0 0 5 0 0 0 0 1 0 40\nmaterial m diffuse 1 1 1\nobj m "+errObj+"\n"),
+                      "invalid OBJ corner");
+            }
+        }
+
         // Error paths.
         check(loadThrows("rt_obj_err_material.rt",
             "size 8 8\ncamera 0 0 1 0 0 0 0 1 0 40\nobj missing "+obj+"\n"),

@@ -540,7 +540,10 @@ int main(int argc,char** argv) {
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
+        const auto loadStart=std::chrono::steady_clock::now();
         Scene scene; scene.load(argv[1]);
+        const double sceneLoadMs=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-loadStart).count();
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
         int gridFactor=1; bool gridFit=false;
@@ -1026,8 +1029,10 @@ int main(int argc,char** argv) {
         DxrFaces faces(scene.primitives,compactFaces);
         auto& vertices=faces.positions;
         quads.resize(faces.pairs+faces.singles);
-        std::vector<uint32_t> quadSourcePrimitives(quads.size()),sphereSourcePrimitives;
-        sphereSourcePrimitives.reserve(scene.primitives.size());
+        // Only ID export and Morton reordering need the inverse face map.
+        const bool mapFaces=probe==7 || morton || autoCluster;
+        std::vector<uint32_t> quadSourcePrimitives(mapFaces ? quads.size() : 0),sphereSourcePrimitives;
+        if(probe==7) sphereSourcePrimitives.reserve(scene.primitives.size()-quads.size());
         const size_t linkPrimitives=scene.primitives.size();
         if(scene.hasLinks() && (linkPrimitives>UINT32_MAX || scene.linkWordCount>UINT32_MAX/linkPrimitives ||
            uint64_t(linkPrimitives)*scene.linkWordCount>uint64_t(512)*1024*1024/sizeof(GLinkRecord)))
@@ -1056,7 +1061,7 @@ int main(int argc,char** argv) {
                 store3(g.n0,p.hasNormals?p.normal0:gn);
                 store3(g.nU,p.hasNormals?p.normalU:Vec{}); store3(g.nV,p.hasNormals?p.normalV:Vec{});
                 auto id=faces.append(p);
-                quadSourcePrimitives.at(id)=static_cast<uint32_t>(originalPrimitive);
+                if(mapFaces) quadSourcePrimitives.at(id)=static_cast<uint32_t>(originalPrimitive);
                 fillLink(id,originalPrimitive);
                 if(scene.materials[p.material].kind==Kind::Light) lights.push_back(id);
                 quads[id]=g;
@@ -1064,7 +1069,7 @@ int main(int argc,char** argv) {
                 GSphere g{}; store3(g.p,p.p); g.radius=float(p.radius); g.material=uint32_t(p.material);
                 if(scene.hasLinks()) { g.pad[0]=uint32_t(quads.size()+spheres.size()); fillLink(g.pad[0],originalPrimitive); }
                 spheres.push_back(g);
-                sphereSourcePrimitives.push_back(static_cast<uint32_t>(originalPrimitive));
+                if(probe==7) sphereSourcePrimitives.push_back(static_cast<uint32_t>(originalPrimitive));
                 boxes.push_back({float(p.p.x-p.radius),float(p.p.y-p.radius),float(p.p.z-p.radius),
                                  float(p.p.x+p.radius),float(p.p.y+p.radius),float(p.p.z+p.radius)});
             }
@@ -2477,7 +2482,8 @@ int main(int argc,char** argv) {
              <<", \"compact_faces\": "<<(compactFaces?"true":"false")<<", \"index_vertices\": "<<(indexVertices?"true":"false")
              <<", \"face_records\": "<<quads.size()<<", \"input_triangles\": "<<faces.triangles()
              <<", \"input_vertices\": "<<vertices.size()/3<<", \"vertex_bytes\": "<<vertices.size()*sizeof(float)
-             <<", \"index_bytes\": "<<faces.indexBytes()<<", \"geometry_ms\": "<<geometryMs
+             <<", \"index_bytes\": "<<faces.indexBytes()<<", \"scene_load_ms\": "<<sceneLoadMs
+             <<", \"geometry_ms\": "<<geometryMs
              <<", \"triangle_blas_alloc_bytes\": "<<triangleBlasBytes<<", \"triangle_upload_ms\": "<<triangleUploadMs
              <<", \"sphere_blas_alloc_bytes\": "<<sphereBlasBytes<<", \"blas_policy\": \""<<blasPolicy<<"\""
              <<", \"span\": "<<span<<", \"ggx_fits\": ["<<fits.str()<<"]"<<", \"sorted\": "<<(morton?"true":"false")

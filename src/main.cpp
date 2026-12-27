@@ -381,7 +381,10 @@ int main(int argc,char** argv) {
         }
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
+        const auto loadStart=std::chrono::steady_clock::now();
         Scene scene; scene.load(argv[1]);
+        const double sceneLoadMs=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-loadStart).count();
         if(regionOutputMode=="crop" && !regionEnabled)
             throw std::runtime_error("--region-output crop requires --region");
         if(regionEnabled) {
@@ -1296,7 +1299,8 @@ int main(int argc,char** argv) {
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_tile_ms\": ["<<(tileRounds ? tileTimings.str().substr(1) : "")<<"]"
 #endif
-            <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"render_ms\": "<<ms(renderStart,t2)
+            <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"scene_load_ms\": "<<sceneLoadMs
+             <<", \"render_ms\": "<<ms(renderStart,t2)
             <<", \"environment_nee\": "<<(environmentNee?"true":"false")
             <<", \"environment_uniform_share\": "<<std::setprecision(std::numeric_limits<double>::max_digits10)<<environmentUniformShare<<std::setprecision(6)
             <<", \"environment_distribution_ms\": "<<environmentDistributionMs

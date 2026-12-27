@@ -95,6 +95,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--seed", type=int, default=0, help="first seed, incremented for each repeat")
     p.add_argument("--reference", type=Path, help="linear PFM at matching size, depth and scene variant")
+    p.add_argument("--compact-faces", action="store_true", help="use one DXR triangle per OBJ triangle")
     p.add_argument("--opaque-curtains", action="store_true", help="keep curtain meshes as opaque diffuse")
     p.add_argument("--archive", type=Path, help="existing official ZIP, otherwise fetch into output")
     p.add_argument("--output", type=Path, required=True, help="new directory")
@@ -122,6 +123,7 @@ def main():
     scene = prepare(archive, dest, args.size, args.opaque_curtains)
     report = dict(source=URL, sha256=SHA, author="SlykDrako", license="CC0",
                   width=args.size, height=args.size*9//16, opaque_curtains=args.opaque_curtains, spp=args.spp, depth=args.depth, filter="box", runs={})
+    report["compact_faces"] = args.compact_faces
     images = {}
     if not 0 <= args.seed <= 2**32-args.repeats:
         p.error("seed range must fit unsigned 32-bit")
@@ -134,8 +136,9 @@ def main():
         runs = []
         for seed in range(args.seed, args.seed+args.repeats):
             path = dest / f"{name}-{seed}.pfm"
+            extra = ["--compact-faces"] if args.compact_faces and name == "dxr" else []
             start = time.perf_counter()
-            subprocess.run([exe.resolve(), scene, path, str(args.spp), str(seed), str(args.depth)], check=True)
+            subprocess.run([exe.resolve(), scene, path, str(args.spp), str(seed), str(args.depth), *extra], check=True)
             wall = time.perf_counter()-start
             image = read_pfm(path)
             if image.shape != (args.size*9//16, args.size, 3) or image.mean() <= 0:
@@ -144,8 +147,9 @@ def main():
                 images[name] = np.zeros_like(image)
             images[name] += image/args.repeats
             stats = json.loads(path.with_suffix(".pfm.json").read_text())
-            timings = {k: stats[k] for k in ("render_ms", "build_ms", "gpu_dispatch_ms",
-                                             "gpu_as_build_ms", "adapter") if k in stats}
+            timings = {k: stats[k] for k in ("scene_load_ms", "geometry_ms", "render_ms", "build_ms", "gpu_dispatch_ms",
+                                             "gpu_as_build_ms", "triangle_upload_ms", "vertex_bytes",
+                                             "triangle_blas_alloc_bytes", "adapter") if k in stats}
             if args.reference:
                 timings["linear_y"] = errors(image, reference)
             runs.append(dict(**timings, seed=seed, wall_seconds=wall, mean_rgb=image.mean(axis=(0, 1)).tolist()))

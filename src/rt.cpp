@@ -8,6 +8,9 @@
 #include "camera2d.h"
 #include "scene_solids.hpp"
 #include <fstream>
+#include <charconv>
+#include <string_view>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #if defined(_MSC_VER) && defined(_M_X64)
@@ -215,71 +218,104 @@ static Vec readVec(std::istringstream& in) {
         throw std::runtime_error("invalid vector");
     return v;
 }
-static bool objResolveIndex(const std::string& token,size_t vertexCount,size_t& out) {
-    size_t slash=token.find('/');
-    std::string head=slash==std::string::npos ? token : token.substr(0,slash);
-    if(head.empty()) return false;
-    long long id;
-    try {
-        size_t pos=0;
-        id=std::stoll(head,&pos);
-        if(pos!=head.size()) return false;
-    } catch(...) { return false; }
-    if(id==0) return false;
-    long long resolved=id>0 ? id : (long long)vertexCount+id+1;
-    if(resolved<1 || (size_t)resolved>vertexCount) return false;
-    out=(size_t)resolved-1;
-    return true;
+// Views live until the next line. Refill in blocks rather than dispatching
+// through the stream buffer once per character. Only split lines need a copy.
+class ObjLines {
+    std::ifstream input;
+    std::vector<char> block=std::vector<char>(256*1024);
+    size_t pos=0, end=0;
+    std::string spill;
+public:
+    explicit ObjLines(const fs::path& path):input(path,std::ios::binary) {
+        if(!input) throw std::runtime_error("cannot open obj: "+path.string());
+    }
+    bool next(std::string_view& line) {
+        spill.clear();
+        for(;;) {
+            if(pos==end) {
+                input.read(block.data(),std::streamsize(block.size()));
+                if(input.bad()) throw std::runtime_error("OBJ read failed");
+                pos=0;
+                end=size_t(input.gcount());
+                if(!end) { line=spill; return !spill.empty(); }
+            }
+            const char* start=block.data()+pos;
+            const char* nl=static_cast<const char*>(std::memchr(start,'\n',end-pos));
+            if(nl) {
+                size_t len=size_t(nl-start);
+                pos+=len+1;
+                if(spill.empty()) line={start,len};
+                else { spill.append(start,len); line=spill; }
+                return true;
+            }
+            spill.append(start,end-pos);
+            pos=end;
+        }
+    }
+};
+
+static std::string_view objToken(std::string_view& line) {
+    constexpr std::string_view space=" \t\r\v\f";
+    size_t first=line.find_first_not_of(space);
+    if(first==line.npos) { line={}; return {}; }
+    line.remove_prefix(first);
+    auto token=line.substr(0,line.find_first_of(space));
+    line.remove_prefix(token.size());
+    return token;
 }
-static bool objResolveTextureIndex(const std::string& token,size_t count,size_t& out) {
-    auto first=token.find('/');
-    if(first==std::string::npos || first+1>=token.size() || token[first+1]=='/') return false;
-    auto last=token.find('/',first+1);
-    std::string head=token.substr(first+1,last==std::string::npos ? last : last-first-1);
-    long long id=0;
-    try { size_t pos=0; id=std::stoll(head,&pos); if(pos!=head.size()) return false; }
-    catch(...) { return false; }
-    if(id==0) return false;
-    long long resolved=id>0 ? id : (long long)count+id+1;
-    if(resolved<1 || (size_t)resolved>count) return false;
-    out=(size_t)resolved-1;
+
+template<class T> static bool objNumber(std::string_view token,T& value) {
+    if(!token.empty() && token.front()=='+') {
+        token.remove_prefix(1);
+        if(!token.empty() && token.front()=='-') return false;
+    }
+    if(token.empty()) return false;
+    const char* end=token.data()+token.size();
+    auto parsed=std::from_chars(token.data(),end,value);
+    return parsed.ec==std::errc{} && parsed.ptr==end;
+}
+static bool objResolveIndex(std::string_view token,size_t count,size_t& out) {
+    long long id;
+    if(!objNumber(token,id) || id==0) return false;
+    long long resolved=id>0 ? id : static_cast<long long>(count)+id+1;
+    if(resolved<1 || size_t(resolved)>count) return false;
+    out=size_t(resolved)-1;
     return true;
 }
 static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_map<std::string,int>& materialNames,
                          const std::string& objPath,const std::string& baseDir) {
     fs::path full(objPath);
     if(full.is_relative()) full=fs::path(baseDir)/full;
-    std::ifstream in(full);
-    if(!in) throw std::runtime_error("cannot open obj: "+objPath);
+    ObjLines in(full);
     std::vector<Vec> verts;
     std::vector<std::array<double,2>> texcoords;
     std::vector<Vec> normals;
-    std::string line;
+    std::string_view line;
     int added=0,objLine=0;
     int currentMaterial=defaultMaterial;
-    while(std::getline(in,line)) {
+    while(in.next(line)) {
         ++objLine;
-        if(auto h=line.find('#'); h!=std::string::npos) line.resize(h);
-        std::istringstream ss(line);
-        std::string tag;
-        if(!(ss>>tag)) continue;
+        line=line.substr(0,line.find('#'));
+        auto tag=objToken(line);
+        auto number=[&](const char* message) {
+            double value;
+            if(!objNumber(objToken(line),value) || !std::isfinite(value)) throw std::runtime_error(message);
+            return value;
+        };
         try {
-            if(tag=="v") {
-                Vec p;
-                if(!(ss>>p.x>>p.y>>p.z) || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
-                    throw std::runtime_error("invalid vertex");
-                verts.push_back(p);
-            } else if(tag=="vn") {
-                Vec n=readVec(ss);
-                if(length(n)==0) throw std::runtime_error("zero vertex normal");
-                normals.push_back(unit(n));
+            if(tag=="v" || tag=="vn") {
+                const char* error=tag=="v" ? "invalid vertex" : "invalid vector";
+                Vec p{number(error),number(error),number(error)};
+                if(tag=="v") verts.push_back(p);
+                else {
+                    if(length(p)==0) throw std::runtime_error("zero vertex normal");
+                    normals.push_back(unit(p));
+                }
             } else if(tag=="vt") {
-                double u=0,v=0;
-                if(!(ss>>u>>v) || !std::isfinite(u) || !std::isfinite(v)) throw std::runtime_error("invalid texture coordinate");
-                texcoords.push_back({u,v});
+                texcoords.push_back({number("invalid texture coordinate"),number("invalid texture coordinate")});
             } else if(tag=="usemtl") {
-                std::string groupName;
-                if(ss>>groupName) {
+                std::string groupName(objToken(line));
+                if(!groupName.empty()) {
                     auto found=materialNames.find(groupName);
                     currentMaterial=found!=materialNames.end() ? found->second : defaultMaterial;
                 }
@@ -288,21 +324,23 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
                 std::array<Corner,3> inlineIdx{};
                 std::vector<Corner> polygonIdx;
                 size_t idxSize=0;
-                std::string ref;
-                while(ss>>ref) {
+                for(auto ref=objToken(line); !ref.empty(); ref=objToken(line)) {
                     Corner c;
-                    if(!objResolveIndex(ref,verts.size(),c.vertex)) throw std::runtime_error("invalid face reference: "+ref);
-                    c.hasTexture=objResolveTextureIndex(ref,texcoords.size(),c.texture);
                     auto slash=ref.find('/');
-                    if(slash!=std::string::npos && slash+1<ref.size() && ref[slash+1]!='/' && !c.hasTexture)
-                        throw std::runtime_error("invalid texture reference: "+ref);
-                    auto last=ref.rfind('/');
-                    if(last!=std::string::npos && ref.find('/')!=last && last+1<ref.size()) {
-                        long long id=0;
-                        try { size_t pos=0; id=std::stoll(ref.substr(last+1),&pos); if(pos!=ref.size()-last-1) id=0; } catch(...) { id=0; }
-                        long long resolved=id>0 ? id : (long long)normals.size()+id+1;
-                        if(id==0 || resolved<1 || (size_t)resolved>normals.size()) throw std::runtime_error("invalid normal reference: "+ref);
-                        c.normal=(size_t)resolved-1; c.hasNormal=true;
+                    if(!objResolveIndex(ref.substr(0,slash),verts.size(),c.vertex))
+                        throw std::runtime_error("invalid face reference: "+std::string(ref));
+                    if(slash!=ref.npos) {
+                        auto rest=ref.substr(slash+1);
+                        auto second=rest.find('/');
+                        auto uv=rest.substr(0,second);
+                        c.hasTexture=!uv.empty();
+                        if(c.hasTexture && !objResolveIndex(uv,texcoords.size(),c.texture))
+                            throw std::runtime_error("invalid texture reference: "+std::string(ref));
+                        if(second!=rest.npos && second+1<rest.size()) {
+                            if(!objResolveIndex(rest.substr(second+1),normals.size(),c.normal))
+                                throw std::runtime_error("invalid normal reference: "+std::string(ref));
+                            c.hasNormal=true;
+                        }
                     }
                     if(idxSize<inlineIdx.size()) inlineIdx[idxSize]=c;
                     else {
