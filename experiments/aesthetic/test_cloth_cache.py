@@ -59,6 +59,9 @@ cloth-rear-bounds on
     assert cold == run(sheet, True)
     # A traversal budget changes no cached geometry or connectivity.
     assert cold == run(sheet+"cloth-walk-edges 160\n", True)
+    assert cold == run(sheet+"cloth-walk-edges auto\n", True)
+    info = json.loads(out.with_suffix(".pfm.json").read_text())
+    assert info["cloth_walk_auto"] and info["cloth_walk_edges"] == 48
     def insert(lines):
         return sheet.replace("obj sheet right.obj", lines + "\nobj sheet right.obj")
 

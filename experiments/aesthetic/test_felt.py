@@ -157,7 +157,11 @@ f 6/2 5/1 4/4
     assert means[1] > means[0]
     assert abs(means[1]/means[2]-1) < .05
     assert abs(means[2]/means[3]-1) < .15
-    for invalid in ("0", "257", "1.5"):
+    automatic = render("felt-walk", scene=split+"cloth-walk-edges auto\n")
+    info = json.loads(out.with_suffix(".pfm.json").read_text())
+    assert info["cloth_walk_auto"] and info["cloth_walk_edges"] == 160
+    np.testing.assert_array_equal(automatic, extended)
+    for invalid in ("0", "257", "1.5", "auto 48"):
         src.write_text(split.format(style="felt-walk")+f"cloth-walk-edges {invalid}\n")
         bad = subprocess.run([renderer, src, out, "1", "42", "2"], capture_output=True, text=True)
         assert bad.returncode and "cloth-walk-edges" in bad.stderr

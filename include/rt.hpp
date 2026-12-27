@@ -287,7 +287,12 @@ struct Scene {
     std::vector<std::string> primitiveObjects;
     std::vector<uint8_t> clothNormalMask; // shared signed axes with projection > 0.5
     std::vector<bool> clothMultipleObjects;
-    unsigned clothWalkEdges=48; // maximum hinge crossings per felt-walk sample
+    unsigned clothWalkEdges=48; // fixed budget or maximum resolved automatic budget
+    bool autoClothWalk=false;
+    std::vector<unsigned> clothWalkByMaterial;
+    unsigned clothWalkLimit(size_t material) const {
+        return clothWalkByMaterial.empty() ? clothWalkEdges : clothWalkByMaterial.at(material);
+    }
     bool clothRearCacheHit=false;
     std::vector<uint8_t> clothRearMM; // optional per-primitive lower bound, 31 means beyond 30 mm
     std::vector<uint64_t> lightLinkMasks,shadowLinkMasks,lightLinkBits;

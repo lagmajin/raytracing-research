@@ -122,6 +122,31 @@ static void checkClothWalk() {
     scene.clothWalkEdges=49;
     walkCloth(scene,point,face,{24.9,.25,0});
     check(face==49 && nearVec(point,{24.9,.25,0}),"cloth configurable endpoint");
+
+    scene.autoClothWalk=true;
+    resolveClothWalkLimits(scene);
+    check(scene.clothWalkLimit(0)==48,"coarse cloth should retain its default");
+    scene.materials.resize(2);
+    scene.materials[1].detail=18;
+    for(int m=0;m<2;++m) {
+        double width=m==0 ? .00001 : .00008;
+        double y=2.+m;
+        for(int i=0;i<100;++i) {
+            Vec p{i*width,y,0}, x{width,0,0}, z{0,.08,0};
+            triangle(p,p+x,p+z);
+            scene.primitives.back().material=m;
+            triangle(p+z,p+x,p+x+z);
+            scene.primitives.back().material=m;
+        }
+    }
+    buildClothEdges(scene);
+    resolveClothWalkLimits(scene);
+    check(scene.clothWalkLimit(0)==256,"fine island not diluted by coarse cloth");
+    check(scene.clothWalkLimit(1)==160,"independent material density");
+    scene.autoClothWalk=false;
+    scene.clothWalkEdges=12;
+    resolveClothWalkLimits(scene);
+    check(scene.clothWalkLimit(0)==12 && scene.clothWalkLimit(1)==12,"fixed override");
 }
 
 int main() {

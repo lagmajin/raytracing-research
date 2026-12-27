@@ -1014,3 +1014,31 @@ byte (734420418 bounce and 946442952 shadow queries). Dispatch 1931.8
 and 1855.1 ms respectively, single observations with no speed claim.
 Keep 48 by default. No Vulkan or Mitsuba test. Issue #52's directional
 sensor interpolation is unrelated to this mesh-resolution test.
+
+### Automatic edge budgets for fine cloth
+
+Set `cloth-walk-edges auto` or use `--felt walk --cloth-walk-edges auto`
+in bedroom_effects.py. Default remains fixed 48. After adjacency creation
+or cache restore, traverse each connected sheet separately. For total
+shared edge length L (count each pair once) and area A, use
+clamp(ceil(0.0064 L/A),48,256) in metre units. The 6.4 mm distance is
+3.2 times the displacement sigma. Use the largest component estimate for
+each material on CPU and DXR. cloth_walk_auto identifies this setting and
+cloth_walk_edges reports the scene maximum. The density calculation
+doubles both L and A to avoid duplicate-edge bookkeeping.
+
+This is a cost/quality heuristic, not a bound. A local dense patch can
+still be diluted by a coarse region of the same connected sheet, and
+crossing counts depend on direction. Preprocessing scans the primitives,
+uses a visited bit per primitive plus a temporary stack and traverses the
+adjacency graph. No new ray queries or shader binary are required.
+
+The preceding 0.08 mm test chose 160, matching the explicit 160 image
+exactly on each backend. obj_loader tests a disconnected fine patch
+sharing a coarse material (256), an independent material (160) and
+fixed override. test_cloth_cache.py verifies warm reuse at 48.
+Bedroom DXR Release RTX 4070 Ti 1080p 384 spp, same seed 42 and settings
+as above, warm cache, chose 48. PFM and PNG hashes matched fixed 48.
+Load 1029.1 ms, dispatch 1857.6 ms, one observation only. No speed
+claim or new Mitsuba/Vulkan run. Issue #52's directional illumination
+decomposition concerns a separate lighting experiment.

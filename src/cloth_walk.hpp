@@ -203,11 +203,52 @@ inline void buildClothEdges(Scene& scene) {
     }
 }
 
+// Estimate crossings on each connected sheet, so an unrelated coarse
+// mesh with the same material cannot dilute a fine sheet's budget.
+inline void resolveClothWalkLimits(Scene& s) {
+    s.clothWalkByMaterial.clear();
+    if(!s.autoClothWalk) return;
+    s.clothWalkEdges=48;
+    s.clothWalkByMaterial.assign(s.materials.size(),48);
+    if(s.clothEdges.empty()) return;
+    std::vector<bool> seen(s.primitives.size());
+    std::vector<size_t> stack;
+    for(size_t root=0;root<s.primitives.size();++root) {
+        if(seen[root] || s.materials[s.primitives[root].material].detail!=18 ||
+           !s.clothEdges.count(int(root))) continue;
+        stack.push_back(root);
+        seen[root]=true;
+        double twiceArea=0,sharedLength=0;
+        while(!stack.empty()) {
+            size_t id=stack.back();
+            stack.pop_back();
+            const auto& f=s.primitives[id];
+            twiceArea+=length(cross(f.u,f.v));
+            const auto& neighbors=s.clothEdges.at(int(id));
+            for(int side=0;side<3;++side) if(neighbors[side]) {
+                size_t next=size_t(neighbors[side]-1);
+                sharedLength+=length(side==0 ? f.v-f.u : side==1 ? f.v : f.u);
+                if(!seen[next]) {
+                    seen[next]=true;
+                    stack.push_back(next);
+                }
+            }
+        }
+        // Each shared edge was counted twice. Budget for 3.2 sigma
+        // (6.4 mm) at the sheet's average edge density, not a hard bound.
+        if(!(twiceArea>0) || !std::isfinite(twiceArea) || !std::isfinite(sharedLength)) continue;
+        double estimate=.0064*sharedLength/twiceArea;
+        auto& limit=s.clothWalkByMaterial[s.primitives[root].material];
+        limit=std::max(limit,unsigned(std::ceil(std::clamp(estimate,48.,256.))));
+        s.clothWalkEdges=std::max(s.clothWalkEdges,limit);
+    }
+}
+
 // Intersect the displacement with the first crossed edge. Rotate the
 // remainder around the hinge using the shortest rotation between normals.
 inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
     int id=face;
-    const int maxEdges=int(s.clothWalkEdges);
+    const int maxEdges=int(s.clothWalkLimit(s.primitives[face].material));
     Vec start=point, previousNormal{};
     int previousFace=-1;
     for(int step=0;step<=maxEdges;++step) {

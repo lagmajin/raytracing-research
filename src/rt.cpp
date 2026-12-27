@@ -655,7 +655,7 @@ void Scene::load(const std::string& path) {
     std::vector<std::unique_ptr<SceneSource>> sources;
     sources.push_back(std::make_unique<SceneSource>(fs::path(path)));
     materialNames.clear(); spectral={};
-    clothWalkEdges=48;
+    clothWalkEdges=48; autoClothWalk=false;
     bool localClothBounds=false; clothRearMM.clear(); clothRearCacheHit=false;
     primitiveObjects.clear(); lightLinkMasks.clear(); shadowLinkMasks.clear(); lightLinkBits.clear();
     linkWordCount=0; lightLinkGroup.clear(); lightLinkWords.clear(); shadowLinkWords.clear();
@@ -801,11 +801,17 @@ void Scene::load(const std::string& path) {
                 mat.contact=op=="contact-shadow";
                 mat.geometricContact=!mat.contact;
             } else if(op=="cloth-walk-edges") {
-                int edges;
-                std::string extra;
-                if(!(in>>edges) || edges<1 || edges>256 || (in>>extra))
-                    throw std::runtime_error("cloth-walk-edges needs an integer from 1 to 256");
-                clothWalkEdges=unsigned(edges);
+                std::string value,extra;
+                if(!(in>>value) || (in>>extra))
+                    throw std::runtime_error("cloth-walk-edges needs auto or an integer from 1 to 256");
+                autoClothWalk=value=="auto";
+                if(!autoClothWalk) {
+                    int edges;
+                    std::istringstream number(value);
+                    if(!(number>>edges) || edges<1 || edges>256 || (number>>extra))
+                        throw std::runtime_error("cloth-walk-edges needs auto or an integer from 1 to 256");
+                    clothWalkEdges=unsigned(edges);
+                }
             } else if(op=="cloth-rear-bounds") {
                 std::string mode;
                 if(!(in>>mode) || (mode!="on" && mode!="off"))
@@ -1141,6 +1147,7 @@ void Scene::load(const std::string& path) {
     classifyCloth(*this);
     if(localClothBounds) loadClothRear(*this);
     else buildClothEdges(*this);
+    resolveClothWalkLimits(*this);
 }
 
 
