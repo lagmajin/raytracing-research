@@ -62,6 +62,7 @@ layout(std430, set = 0, binding = 13) readonly buffer TextureTexels {
 
 layout(set = 0, binding = 7, rgba32f) writeonly uniform image2D outputImage;
 layout(std430, set = 0, binding = 8) buffer Visibility {
+    // Light Mix uses the same binding exclusively, with float bits and one extra remainder slot.
     uvec4 state[]; // x: 0=no ray, 1=visible, 2=blocked; y=blocker scene primitive; z=float bits for blocker t
 };
 
@@ -171,6 +172,11 @@ void main() {
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
     uint lightCount = params.meta.x;
     bool writeVisibility = (params.meta.w & 4u) != 0u;
+    bool writeLightMix = (params.meta.w & 16u) != 0u;
+    if (writeLightMix) {
+        for (uint i = 0u; i <= lightCount; ++i)
+            state[linearIndex * (lightCount + 1u) + i] = uvec4(0u);
+    }
     if (writeVisibility) {
         for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
             state[linearIndex * lightCount + lightIndex] = uvec4(0u);
@@ -287,10 +293,20 @@ void main() {
 
     MaterialData material = materials[materialId];
     if (material.kind == 1u) {
+        if (writeLightMix) {
+            for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
+                if (lights[lightIndex].meta.x == sourcePrimitiveId) {
+                    state[linearIndex * (lightCount + 1u) + lightIndex] = floatBitsToUint(vec4(1.0, 1.0, 1.0, 0.0));
+                    break;
+                }
+        }
         imageStore(outputImage, pixel, vec4(material.emission.rgb, 1.0));
         return;
     }
     if (material.kind == 2u) {
+        if (writeLightMix)
+            state[linearIndex * (lightCount + 1u) + lightCount] =
+                floatBitsToUint(vec4(material.diffuse.rgb, 0.0));
         imageStore(outputImage, pixel, vec4(material.diffuse.rgb, 1.0));
         return;
     }
@@ -345,9 +361,12 @@ void main() {
                                            floatBitsToUint(blockerT), sourcePrimitiveId);
         }
         if (visible) {
-            color += material.diffuse.rgb * sampleAlbedo(material, rawUv) * light.emission.rgb
-                   * (surfaceCosine * lightCosine * light.positionArea.w
-                      / (3.14159265358979323846 * distanceToLight * distanceToLight));
+            vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv);
+            float weight = surfaceCosine * lightCosine * light.positionArea.w
+                         / (3.14159265358979323846 * distanceToLight * distanceToLight);
+            color += albedo * light.emission.rgb * weight;
+            if (writeLightMix)
+                state[linearIndex * (lightCount + 1u) + lightIndex] = floatBitsToUint(vec4(albedo * weight, 0.0));
         }
     }
     imageStore(outputImage, pixel, vec4(color, 1.0));

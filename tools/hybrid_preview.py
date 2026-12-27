@@ -27,7 +27,13 @@ def main() -> int:
     parser.add_argument("--exposure-ev", type=float, default=0.0)
     parser.add_argument("--auto-exposure", action="store_true")
     parser.add_argument("--tone-map", choices=("linear", "reinhard", "reinhard-luminance"), default="reinhard")
+    parser.add_argument("--light-mix-dir", type=Path, help="new directory for Vulkan Light Mix v2 layers")
     args = parser.parse_args()
+    options = {}
+    if args.light_mix_dir:
+        if args.backend != "vulkan" or args.light_mix_dir.exists():
+            parser.error("--light-mix-dir requires Vulkan and a new directory")
+        options["light_mix_dir"] = args.light_mix_dir.resolve()
     if not math.isfinite(args.exposure) or args.exposure < 0 or not math.isfinite(args.exposure_ev):
         parser.error("exposure values must be finite and exposure must be non-negative")
     scene = args.scene.resolve()
@@ -37,6 +43,10 @@ def main() -> int:
     pfm_output = args.pfm_output.resolve() if args.pfm_output else None
     if pfm_output == output:
         parser.error("--pfm-output and --output must be different paths")
+    if args.light_mix_dir:
+        layers = options["light_mix_dir"]
+        if any(path and (path == layers or layers in path.parents) for path in (output, pfm_output)):
+            parser.error("keep preview outputs outside the Light Mix directory")
     module_name = f"hybrid_preview_{args.backend}"
     try:
         backend = importlib.import_module(module_name)
@@ -52,7 +62,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="hybrid-preview-") as temporary:
         linear_pfm = Path(temporary) / "render.pfm"
         try:
-            render_log = backend.render(scene, linear_pfm, build_dir, ROOT)
+            render_log = backend.render(scene, linear_pfm, build_dir, ROOT, **options)
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             print(f"hybrid-preview: {exc}", file=sys.stderr)
             return 1
@@ -77,6 +87,8 @@ def main() -> int:
             shutil.copy2(linear_pfm, pfm_output)
     if render_log:
         print(render_log.rstrip())
+    if args.light_mix_dir:
+        print(f"light_mix_manifest={options['light_mix_dir'] / 'manifest.json'}")
     print(f"preview_png={output}")
     if pfm_output:
         print(f"linear_pfm={pfm_output}")

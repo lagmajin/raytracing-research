@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
+#include <sstream>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
@@ -25,6 +27,16 @@
 
 namespace {
 using namespace rt;
+
+static std::string jsonQuote(const std::string& input) {
+    std::ostringstream out; out<<'"';
+    for(unsigned char c:input) {
+        if(c=='"' || c=='\\') out<<'\\'<<char(c);
+        else if(c<0x20) out<<"\\u00"<<std::hex<<std::setw(2)<<std::setfill('0')<<unsigned(c)<<std::dec;
+        else out<<char(c);
+    }
+    out<<'"'; return out.str();
+}
 constexpr uint32_t kMissId = 0xffffffffu;
 constexpr VkDeviceSize kMaxVisibilityTableBytes = VkDeviceSize(128) * 1024 * 1024;
 constexpr float kNearPlane = 0.01f;
@@ -280,7 +292,7 @@ public:
                  const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
                  const GpuObjects& gbuffer, const char* shaderPath, uint32_t timestampValidBits,
                  uint32_t benchmarkPairs, bool offsetOriginSegment, bool emitVisibility,
-                 bool positionFetch, bool compactTrianglePositions)
+                 bool positionFetch, bool compactTrianglePositions, const char* mixDir)
         : physical_(physical), device_(device), scene_(scene), width_(uint32_t(scene.width)),
           height_(uint32_t(scene.height)), pixelCount_(size_t(width_) * height_) {
         getBufferAddress_ = load<PFN_vkGetBufferDeviceAddress>("vkGetBufferDeviceAddress");
@@ -292,6 +304,7 @@ public:
         timestampValidBits_ = timestampValidBits;
         offsetOriginSegment_ = offsetOriginSegment;
         emitVisibility_ = emitVisibility;
+        mixDir_ = mixDir;
         positionFetch_ = positionFetch;
         positionFetchActive_ = positionFetch;
         compactTrianglePositions_ = compactTrianglePositions;
@@ -410,9 +423,9 @@ public:
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
         push.meta[0] = uint32_t(lights_.size()); push.meta[1] = width_; push.meta[2] = height_;
         push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
-                     | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u);
+                     | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u);
 
-        if (emitVisibility_ && visibilityInitialized_) {
+        if ((emitVisibility_ || mixDir_) && visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityWaw.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -430,7 +443,7 @@ public:
                                 &descriptorSet_, 0, nullptr);
         vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
         vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
-        visibilityInitialized_ = emitVisibility_;
+        visibilityInitialized_ = emitVisibility_ || mixDir_;
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
 
@@ -453,7 +466,7 @@ public:
         copy.imageExtent = {width_, height_, 1};
         vkCmdCopyImageToBuffer(command, outputImage_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                outputReadback_.buffer, 1, &copy);
-        if (emitVisibility_) {
+        if (emitVisibility_ || mixDir_) {
             VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -488,6 +501,47 @@ public:
                       << " timestamp_period_ns=" << timestampPeriodNs_ << "\n";
     }
 
+    void writeMix() const {
+        namespace fs = std::filesystem;
+        const fs::path dir(mixDir_);
+        if (!fs::create_directories(dir))
+            throw std::runtime_error("Light Mix requires a new output directory");
+        std::vector<Vec> pixels(pixelCount_);
+        auto layer = [&](const std::string& name, const Buffer& buffer, size_t stride, size_t index) {
+            const float* data = static_cast<const float*>(buffer.mapped);
+            for (size_t p = 0; p < pixelCount_; ++p) {
+                const float* rgb = data + 4 * (p * stride + index);
+                pixels[p] = {rgb[0], rgb[1], rgb[2]};
+            }
+            writePfm((dir / name).string(), width_, height_, pixels);
+        };
+        // The direct preview rejects environments. Keep a zero layer for v2 consumers.
+        writePfm((dir / "environment.pfm").string(), width_, height_, pixels);
+        layer("beauty.pfm", outputReadback_, 1, 0);
+        const size_t count = lights_.size();
+        layer("remainder.pfm", visibility_, count + 1, count);
+        std::ostringstream manifest;
+        manifest << std::setprecision(9) << "{\n  \"format\": \"rt-light-mix-v2\", \"width\": " << width_
+                 << ", \"height\": " << height_ << ", \"spp\": 1, \"seed\": 0, \"max_depth\": 1,"
+                 << "\n  \"environment_nee\": false, \"environment_uniform_share\": 0,"
+                 << "\n  \"remainder\": \"remainder.pfm\", \"environment\": \"environment.pfm\", \"lights\": [\n";
+        for (size_t i = 0; i < count; ++i) {
+            const auto id = lights_[i].meta[0];
+            const auto* rgb = lights_[i].emission;
+            const auto name = id < scene_.primitiveObjects.size() ? scene_.primitiveObjects[id] : "";
+            std::ostringstream file;
+            file << "light_" << std::setw(4) << std::setfill('0') << i << ".pfm";
+            layer(file.str(), visibility_, count + 1, i);
+            manifest << "    {\"index\": " << i << ", \"primitive\": " << id << ", \"object\": " << jsonQuote(name)
+                     << ", \"file\": \"" << file.str() << "\", \"rgb\": [" << rgb[0] << ", " << rgb[1]
+                     << ", " << rgb[2] << "]}" << (i + 1 == count ? "\n" : ",\n");
+        }
+        std::ofstream out(dir / "manifest.json");
+        out << manifest.str() << "  ]\n}\n";
+        out.close();
+        if (!out) throw std::runtime_error("failed writing Light Mix manifest");
+    }
+
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
         const auto* rgba = static_cast<const float*>(outputReadback_.mapped);
         std::ofstream pfm(pfmPath, std::ios::binary);
@@ -499,6 +553,7 @@ public:
             pfm.write(reinterpret_cast<const char*>(rgb), sizeof(rgb));
         }
         if (!pfm) throw std::runtime_error("failed writing direct-light PFM");
+        if (mixDir_) writeMix();
         uint64_t visible = 0, blocked = 0;
         if (visibilityPath) {
             std::ofstream tsv(visibilityPath);
@@ -583,7 +638,9 @@ private:
         const VkDeviceSize maxStorageRange = std::min(deviceStorageRange, kMaxVisibilityTableBytes);
         const VkDeviceSize lightCount = VkDeviceSize(scene.lights.size());
         const VkDeviceSize recordBytes = sizeof(uint32_t) * 4;
-        const VkDeviceSize bytesPerPixel = lightCount * recordBytes;
+        const VkDeviceSize bytesPerPixel = (lightCount + (mixDir_ ? 1 : 0)) * recordBytes;
+        if (mixDir_ && pixelCount_ > maxStorageRange / bytesPerPixel)
+            throw std::runtime_error("Light Mix layers exceed device storage range or 128 MiB limit; reduce resolution or lights");
         if (emitVisibility_ && (!bytesPerPixel || VkDeviceSize(pixelCount_) > maxStorageRange / bytesPerPixel)) {
             const double requiredMiB = double(pixelCount_) * double(lightCount) * double(recordBytes) / (1024.0 * 1024.0);
             const double limitMiB = double(maxStorageRange) / (1024.0 * 1024.0);
@@ -812,8 +869,8 @@ private:
             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         outputReadback_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
-        const VkDeviceSize visibilityBytes = emitVisibility_
-            ? VkDeviceSize(pixelCount_) * VkDeviceSize(lights_.size()) * sizeof(uint32_t) * 4
+        const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_)
+            ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
         visibility_ = makeBuffer(physical_, device_, visibilityBytes,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
@@ -935,6 +992,7 @@ private:
     double cpuPrepareMs_ = 0.0;
     bool fullPrimaryRay_ = false;
     bool offsetOriginSegment_ = false;
+    const char* mixDir_ = nullptr;
     bool emitVisibility_ = true;
     bool positionFetch_ = false;
     bool positionFetchActive_ = false;
@@ -1063,7 +1121,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             uint32_t benchmarkPairs, uint32_t benchmarkRepeats,
             const char* fullPfmPath, const char* fullVisibilityPath,
             bool positionFetchBenchmark, const char* bufferPfmPath, const char* bufferVisibilityPath,
-            const char* fetchPfmPath, const char* fetchVisibilityPath) {
+            const char* fetchPfmPath, const char* fetchVisibilityPath, const char* mixDir) {
     const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
@@ -1180,7 +1238,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     if (directShadow) {
         rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
             gpu, directShaderPath, timestampValidBits, benchmarkPairs, offsetOriginSegment,
-            emitVisibility, positionFetch, compactTrianglePositions);
+            emitVisibility, positionFetch, compactTrianglePositions, mixDir);
     }
 
     VkPipelineShaderStageCreateInfo shaderStages[2]{};
@@ -1637,7 +1695,7 @@ int main(int argc, char** argv) {
     if (argc < 4) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
-                     "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility]] "
+                     "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
                      "[--direct-mode hybrid|full-ray] "
                      "[--position-fetch] "
                      "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
@@ -1654,6 +1712,7 @@ int main(int argc, char** argv) {
     bool directModeSpecified = false;
     bool offsetOriginSegment = false;
     bool shadowSegmentSpecified = false;
+    const char* mixDir = nullptr;
     bool noVisibility = false;
     bool positionFetch = false;
     bool compactTrianglePositions = false;
@@ -1682,6 +1741,8 @@ int main(int argc, char** argv) {
             directShaderPath = argv[i++];
             directPfmPath = argv[i++];
             if (i < argc && argv[i][0] != '-') shadowVisibilityPath = argv[i++];
+        } else if (option == "--light-mix-dir" && i < argc && !mixDir) {
+            mixDir = argv[i++];
         } else if (option == "--no-visibility") {
             noVisibility = true;
         } else if (option == "--position-fetch") {
@@ -1763,6 +1824,10 @@ int main(int argc, char** argv) {
     }
     if (shadowSegmentSpecified && !directShaderPath) {
         std::cerr << "--shadow-segment requires --direct-shadow\n";
+        return 2;
+    }
+    if (mixDir && (!*mixDir || !noVisibility || !directShaderPath || benchmarkPairs || positionFetchBenchmarkPairs)) {
+        std::cerr << "--light-mix-dir requires --direct-shadow and --no-visibility without benchmarks\n";
         return 2;
     }
     if (noVisibility && !directShaderPath) {
@@ -1940,7 +2005,7 @@ int main(int argc, char** argv) {
                compactTrianglePositions,
                benchmarkPairs, benchmarkRepeats,
                fullPfmPath, fullVisibilityPath, positionFetchBenchmarkPairs != 0,
-               bufferPfmPath, bufferVisibilityPath, fetchPfmPath, fetchVisibilityPath);
+               bufferPfmPath, bufferVisibilityPath, fetchPfmPath, fetchVisibilityPath, mixDir);
         nri::nriDestroyDevice(nriDevice);
         vkDestroyDevice(device, nullptr);
         vkDestroyInstance(instance, nullptr);

@@ -116,3 +116,27 @@ On an RTX 4070 Ti / Vulkan 1.4, five measured pairs on `scenes/triangles.rt` sho
 | 512x384 | 0.712992 ms (0.669536–0.724160) | 0.714560 ms (0.668320–0.726784) | 0.071296 ms | 0 / 110396 | 2.03e-6 |
 
 At 512x384, the repeated batch narrowed the sixfold single-dispatch range to about 8% of the median, and the hybrid/full medians are indistinguishable at this sample count. The 64x64 workload remains too short and is dominated by fixed dispatch/resource-transition overhead; its full-ray range is still 3.5x. The layered 132-triangle fixture at 512x384 (32 repeats) measured 2.33–3.08 ms hybrid and 2.49–3.64 ms full-ray, with zero CPU visibility mismatches across 178176 rows and CPU PFM max difference `4.17e-7`. These are workload measurements for a single deterministic area-light sample, not an end-to-end renderer comparison. The benchmark driver is `tests/nri_vk_direct_shadow_benchmark.py`; it saves raw pair samples and parity checks in `benchmark-summary.json`.
+
+## Vulkan プレビューから Light Mix を保存する
+
+```powershell
+python tools/hybrid_preview.py tests/data/hybrid_attribute_multilight.rt --backend vulkan --output out/preview.png --light-mix-dir out/mix
+'{"light_overrides":{"1":[6,8,18]}}' | Set-Content -Encoding ascii out/color.json
+python tools/light_mix_compose.py out/mix out/color.pfm --config out/color.json --stream
+python tools/preview.py out/color.pfm --output out/color.png
+```
+
+保存先には新しいディレクトリを指定し、プレビュー画像はその外に置く。2行目以降は GPU 描画を行わない。
+照明番号は manifest.json の index で、例では 2 灯目の放射輝度を線形 RGB で指定する。
+消灯には `{"mute_lights":[1]}` を使う。設定を省くと元の色で合成する。
+
+対象は固定視点の直接光プレビューで、各面光源の中央を 1 点評価する。照明の位置、形、遮蔽、材質の変更には再描画が必要。
+rt-light-mix-v2 形式で各灯の単位白応答、元画像 beauty.pfm、非照明成分 remainder.pfm、黒の environment.pfm を保存する。
+カメラに直接映る発光面も対応する灯に含める。環境照明は未対応。
+通常は画素数×灯数の追加バッファを確保しない。保存時は可視性 TSV と排他で同じ binding を使い、
+16 × 幅 × 高さ × (灯数 + 1) バイトを必要とする。上限は 128 MiB とデバイスの maxStorageBufferRange の小さい方。
+
+実機回帰試験は `python tests/nri_vk_light_mix.py --build-dir build`。
+RTX 4070 Ti、64×64、2灯、補間法線と線形テクスチャを使ったシーンで、等倍・2灯目消灯・
+2灯目を (12,0,12) から (6,8,18) に変更した合成と再描画の最大絶対差は各 1.20e-7 未満。
+通常描画と保存時の beauty は画素一致した。速度は未測定。
