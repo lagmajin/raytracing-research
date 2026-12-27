@@ -31,6 +31,10 @@ def check(folder):
     assert edge(image[..., 0], (0, 0, 48, 40), "x")["position"] == 23.5
     assert edge(image[..., 0], (0, 0, 48, 40), "y")["position"] is None
     assert compare(image, image)["rgb_rmse"] == 0
+    hdr = image * 2
+    stats = compare(hdr, image)
+    assert stats["bright_fraction"] == .5 and stats["bright_mse_share"] == 1
+    assert stats["other_rmse"] == 0 and stats["bright_rmse"] > 0
     blocked = image.copy()
     blocked[:16, :16] += .1
     error = compare(image, blocked)

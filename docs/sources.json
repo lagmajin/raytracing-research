@@ -186,7 +186,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "32d77855a80c58dca17f7eab22313be26f118752",
+      "commit": "432d31499aa3dcb39fd0a56ebafb1699fca3ae62",
       "topics": [
         "renderer/bitterli135.md",
         "experiments/combustion/134-tea-variance/note.md",

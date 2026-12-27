@@ -336,3 +336,35 @@ The strongest raw vertical gradient moved from y=1001.5 to 988.5 when
 switching half to quarter, while both processed images gave 1001.5.
 Noise can change which peak wins. Do not infer shadow motion from that
 single statistic. No new Mitsuba or CPU timing comparison in this sweep.
+
+## Can albedo predict expensive indirect paths? (#75, #52)
+
+Use the preceding benchmark command with --albedo, then with --albedo
+--albedo-passes 11 and fresh output directories. Same hardware, settings
+and unthinned 384 spp comparison. --albedo-budget rotates 1, 2 or 3 slots
+per eight using first-hit material Rec.709 Y cutoffs 0.25 and 0.70.
+For a fixed sample and k slots, k of eight uniform offsets admit it.
+Weight accepted paths by 8/k, cancelling this factor for later roulette.
+Samples crossing silhouettes can have different k. This is a heuristic,
+not a proof that discarded paths contribute zero.
+
+| mode | spp | dispatch ms forward / reverse | RGB RMSE | bright | other |
+|---|---:|---:|---:|---:|---:|
+| quarter |384|1858 / 1867|0.06873|0.16309|0.05142|
+| albedo |384|2051 / 2052|0.06569|0.16139|0.04741|
+| quarter repeat |384|1879 / 1856|0.06873|0.16309|0.05142|
+| albedo |352|1876 / 1888|0.06946|0.17332|0.04925|
+
+Reference mean RGB >= 1 covers 8.69% of pixels and 48.9% of quarter
+squared error. Equal spp reduces whole-frame RMSE by 4.4% at 10.2%
+more GPU time. Last-pass bounce plus shadow counts times passes give
+1.689 billion vs 1.682 billion for quarter 384 vs albedo 352 (estimates
+excluding primary rays). At this approximate budget bright error rises.
+Shared seeds with the reference favor equal pass counts.
+
+Following the regional scoring idea in led-research 432d314 experiment
+151, use fixed 80x14 patches at x=1550, y=967/994/1008 (shade, edge,
+lit). Quarter RMSE 0.01541/0.03144/0.04091 worsens to
+0.01875/0.04433/0.05079 for albedo even at 384 spp. These are screen
+regions, not measured solar visibility. Keep this DXR experiment off
+by default. No CPU, Mitsuba or temporal solar calibration in this test.

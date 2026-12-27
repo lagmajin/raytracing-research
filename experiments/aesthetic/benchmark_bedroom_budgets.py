@@ -14,7 +14,7 @@ from bedroom_effects import read_pfm
 
 
 def compare(reference, sample):
-    if not np.isfinite(sample).all() or reference.shape != sample.shape:
+    if not np.isfinite(reference).all() or not np.isfinite(sample).all() or reference.shape != sample.shape:
         raise ValueError("invalid image or mismatched dimensions")
     diff = sample-reference
     y = diff @ np.array([.2126, .7152, .0722])
@@ -28,7 +28,13 @@ def compare(reference, sample):
         edges = np.arange(1, y.shape[axis]) % 16 == 0
         seam.append(gradient[edges].mean())
         interior.append(gradient[~edges].mean())
-    return dict(rgb_mean_delta=float(diff.mean()), rgb_rmse=float(np.sqrt((diff*diff).mean())),
+    bright = reference.mean(axis=2) >= 1
+    squared = np.mean(diff**2, axis=2)
+    return dict(bright_fraction=float(bright.mean()),
+                bright_mse_share=float(squared[bright].sum()/squared.sum()) if squared.sum() else None,
+                bright_rmse=float(np.sqrt(squared[bright].mean())) if bright.any() else None,
+                other_rmse=float(np.sqrt(squared[~bright].mean())) if not bright.all() else None,
+                rgb_mean_delta=float(diff.mean()), rgb_rmse=float(np.sqrt((diff*diff).mean())),
                 tile_mean_rms=float(np.sqrt((means*means).mean())),
                 boundary_mae=float(np.mean(seam)), interior_mae=float(np.mean(interior)))
 
@@ -38,16 +44,23 @@ def main():
     parser.add_argument("renderer", type=Path)
     parser.add_argument("scene", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--albedo", action="store_true", help="compare quarter and albedo budgets with full shadows")
+    parser.add_argument("--albedo-passes", type=int, default=12, choices=range(2, 13))
     args = parser.parse_args()
+    if args.albedo_passes != 12 and not args.albedo:
+        parser.error("--albedo-passes requires --albedo")
     args.output.mkdir(parents=True)
     settings = [(n, mode) for n in ("half", "quarter") for mode in ("all", "iid", "tile")]
 
-    def render(name, options):
+    if args.albedo:
+        settings = [("quarter", "all"), ("albedo", "all")]
+
+    def render(name, options, passes=12):
         path = args.output/(name+".pfm")
         subprocess.run([args.renderer, args.scene, path, "32", "42", "8", "--batch-passes",
-                        "12", "--compact-mesh", *options], check=True, stdout=subprocess.DEVNULL)
+                        str(passes), "--compact-mesh", *options], check=True, stdout=subprocess.DEVNULL)
         meta = json.loads(path.with_suffix(".pfm.json").read_text())
-        if meta["batch_passes"] != 12 or not meta["compact_mesh"]:
+        if meta["batch_passes"] != passes or not meta["compact_mesh"]:
             raise ValueError("unexpected render configuration")
         return read_pfm(path), meta
 
@@ -55,18 +68,27 @@ def main():
     records = []
     for i, (fraction, shadow) in enumerate(settings+settings[::-1]):
         name = fraction+"-"+shadow
-        options = ["--rr-depth", "3", "--"+fraction+"-indirect", "--coherent-pairs"]
+        flag = "--albedo-budget" if fraction == "albedo" else "--"+fraction+"-indirect"
+        options = ["--rr-depth", "3", flag, "--coherent-pairs"]
         if shadow != "all":
             options.append("--cost-shadow")
         if shadow == "tile":
             options.append("--shadow-tiles")
         repeat = i >= len(settings)
-        sample, meta = render(name+("-repeat" if repeat else ""), options)
+        passes = args.albedo_passes if fraction == "albedo" else 12
+        sample, meta = render(name+("-repeat" if repeat else ""), options, passes)
+        if args.albedo and meta["albedo_budget"] != (fraction == "albedo"):
+            raise ValueError("unexpected indirect budget")
         if repeat:
             np.testing.assert_array_equal(sample, read_pfm(args.output/(name+".pfm")))
-        row = dict(mode=name, dispatch_ms=meta["gpu_dispatch_ms"],
+        row = dict(mode=name, passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
                    last_shadow=meta["shadow_rays"], last_bounce=meta["bounce_rays"],
                    **compare(reference, sample))
+        if args.albedo and reference.shape == (1080, 1920, 3):
+            # Fixed image-space probes for the Bedroom camera, not visibility labels.
+            for region, y in (("shade", 967), ("edge", 994), ("lit", 1008)):
+                roi = np.s_[y:y+14, 1550:1630]
+                row[region+"_rmse"] = float(np.sqrt(np.mean((sample[roi]-reference[roi])**2)))
         records.append(row)
         print(json.dumps(row), flush=True)
     (args.output/"report.json").write_text(json.dumps(records, indent=2))

@@ -129,7 +129,11 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         tiled = render("felt-local", flags+["--quarter-indirect", "--coherent-pairs",
                                             "--cost-shadow", "--shadow-tiles"])
         assert abs(a.mean()-tiled.mean()) < .03*a.mean()
-        for spp, invalid in (("30", ["--quarter-indirect"]),
+        adaptive = render("felt-local", flags+["--albedo-budget", "--coherent-pairs"])
+        assert abs(a.mean()-adaptive.mean()) < .03*a.mean()
+        for spp, invalid in (("28", ["--albedo-budget"]),
+                             ("32", ["--albedo-budget", "--quarter-indirect"]),
+                             ("30", ["--quarter-indirect"]),
                              ("32", ["--quarter-indirect", "--half-indirect"]),
                              ("32", ["--shadow-tiles"])):
             result = subprocess.run([renderer, src, out, spp, "42", "2", *flags, *invalid],

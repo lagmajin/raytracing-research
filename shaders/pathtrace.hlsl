@@ -1395,7 +1395,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             }
         }
         if(terminal) break;
-        // Split the indirect budget independently of the observed path.
+        // The random offset is independent of the surface used to set the budget.
         // Each pair or quartet has one eligible index. Leave emission, first
         // direct lighting and specular chains at their full sampling rate.
         if(depth==1 && m.kind==0 && (control.y & 0x80000000u)) {
@@ -1405,11 +1405,20 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(control.y&0x20000000u)
                 key=samplingTile(pixelIndex);
             uint bits=(control.y&0x10000000u) ? 2u : 1u;
+            uint slots=1;
+            if(control.y&0x04000000u) {
+                // Rotate evenly spaced slots. At silhouettes each sample uses
+                // its own material and therefore its own inclusion probability.
+                bits=3;
+                float y=dot(m.color,float3(.2126,.7152,.0722));
+                slots=y<.25 ? 1u : (y<.70 ? 2u : 3u);
+            }
             uint mask=(1u<<bits)-1;
             uint keep=hash(key ^ hash(control.x+0xc581a2bdu) ^ hash(sampleId>>bits)) & mask;
-            if((sampleId&mask)!=keep) break;
-            beta*=float(mask+1);
-            etaScale/=float(mask+1); // remove this estimator weight from later roulette
+            if(((sampleId*slots-keep)&mask)>=slots) break;
+            float probability=float(slots)/float(mask+1);
+            beta/=probability;
+            etaScale*=probability; // remove this estimator weight from later roulette
         }
         if(depth==((control.z>>27)&3u)) {
             if(sampleId>=pixelSpp/2) break;
@@ -1465,7 +1474,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x07ffffffu;
+        uint rrDepth=control.y&0x03ffffffu;
         if(rrDepth>0 && depth>=rrDepth) {
             float q=min(0.95,peak*etaScale);
             if(drawPath(rng,depth,6,sampleId,pixelKey)>=q) break;
