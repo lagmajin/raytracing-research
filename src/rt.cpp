@@ -285,7 +285,9 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
                 }
             } else if(tag=="f") {
                 struct Corner { size_t vertex=0,texture=0,normal=0; bool hasTexture=false,hasNormal=false; };
-                std::vector<Corner> idx;
+                std::array<Corner,3> inlineIdx{};
+                std::vector<Corner> polygonIdx;
+                size_t idxSize=0;
                 std::string ref;
                 while(ss>>ref) {
                     Corner c;
@@ -302,27 +304,34 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
                         if(id==0 || resolved<1 || (size_t)resolved>normals.size()) throw std::runtime_error("invalid normal reference: "+ref);
                         c.normal=(size_t)resolved-1; c.hasNormal=true;
                     }
-                    idx.push_back(c);
+                    if(idxSize<inlineIdx.size()) inlineIdx[idxSize]=c;
+                    else {
+                        if(idxSize==inlineIdx.size()) polygonIdx.assign(inlineIdx.begin(),inlineIdx.end());
+                        polygonIdx.push_back(c);
+                    }
+                    ++idxSize;
                 }
-                if(idx.size()<3) continue;
-                for(size_t i=1;i+1<idx.size();++i) {
-                    Vec a=verts[idx[0].vertex], b=verts[idx[i].vertex], c=verts[idx[i+1].vertex];
+                if(idxSize<3) continue;
+                auto corner=[&](size_t i)->const Corner& { return idxSize<=inlineIdx.size() ? inlineIdx[i] : polygonIdx[i]; };
+                for(size_t i=1;i+1<idxSize;++i) {
+                    const auto& c0=corner(0); const auto& ci=corner(i); const auto& ci1=corner(i+1);
+                    Vec a=verts[c0.vertex], b=verts[ci.vertex], c=verts[ci1.vertex];
                     Vec u=b-a, v=c-a;
                     if(length(cross(u,v))<=1e-12) continue;
                     Primitive pr;
                     pr.shape=Shape::Triangle;
                     pr.material=currentMaterial;
                     pr.p=a; pr.u=u; pr.v=v;
-                    if(idx[0].hasTexture && idx[i].hasTexture && idx[i+1].hasTexture) {
-                        pr.uv0=texcoords[idx[0].texture];
-                        auto uv1=texcoords[idx[i].texture], uv2=texcoords[idx[i+1].texture];
+                    if(c0.hasTexture && ci.hasTexture && ci1.hasTexture) {
+                        pr.uv0=texcoords[c0.texture];
+                        auto uv1=texcoords[ci.texture], uv2=texcoords[ci1.texture];
                         pr.uvU={uv1[0]-pr.uv0[0],uv1[1]-pr.uv0[1]};
                         pr.uvV={uv2[0]-pr.uv0[0],uv2[1]-pr.uv0[1]};
                     }
-                    if(idx[0].hasNormal && idx[i].hasNormal && idx[i+1].hasNormal) {
-                        pr.normal0=normals[idx[0].normal];
-                        pr.normalU=normals[idx[i].normal]-pr.normal0;
-                        pr.normalV=normals[idx[i+1].normal]-pr.normal0;
+                    if(c0.hasNormal && ci.hasNormal && ci1.hasNormal) {
+                        pr.normal0=normals[c0.normal];
+                        pr.normalU=normals[ci.normal]-pr.normal0;
+                        pr.normalV=normals[ci1.normal]-pr.normal0;
                         pr.hasNormals=true;
                     }
                     size_t lightIndex=scene.primitives.size();
