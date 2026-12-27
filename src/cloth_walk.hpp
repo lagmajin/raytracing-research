@@ -52,7 +52,7 @@ inline void classifyCloth(Scene& scene) {
 // a lower bound on the distance between every pair of points in two faces.
 // A shared axis bit also rules out the required opposing normals.
 inline void boundClothRear(Scene& scene) {
-    struct Face { Box box; int id; uint8_t mask; };
+    struct Face { Box box; int id; uint8_t mask; Vec normal; };
     struct Node { Box box; size_t begin,end,left=0,right=0; uint8_t common=63; };
     scene.clothRearMM.clear();
     std::unordered_map<int,std::vector<Face>> groups;
@@ -64,7 +64,8 @@ inline void boundClothRear(Scene& scene) {
         for(int k=0;k<3;++k)
             if(!std::isfinite(box.lo[k]) || !std::isfinite(box.hi[k]) ||
                std::max(std::abs(box.lo[k]),std::abs(box.hi[k]))>1e8) return;
-        groups[p.material].push_back({box,int(i),clothAxisMask(p)});
+        auto mask=clothAxisMask(p);
+        groups[p.material].push_back({box,int(i),mask,mask ? unit(cross(p.u,p.v)) : Vec{}});
     }
     if(groups.empty()) return;
     scene.clothRearMM.assign(scene.primitives.size(),0);
@@ -121,7 +122,24 @@ inline void boundClothRear(Scene& scene) {
                 for(size_t i=n.begin;i<n.end;++i) {
                     const Face& other=faces[i];
                     if((f.mask&other.mask) || !sameClothObject(scene,f.id,other.id)) continue;
-                    best=std::min(best,gap(other.box));
+                    double lower=gap(other.box);
+                    if(lower>=best) continue;
+                    if(other.mask) {
+                        // Both cross products passed the conditioning check.
+                        // Leave slack against the shader's -0.8 threshold.
+                        if(dot(f.normal,other.normal)>-.7) continue;
+                        // Project all vertices onto the source normal. The
+                        // interval contains the whole convex target, even
+                        // when its world-space box overlaps the source box.
+                        const auto& q=scene.primitives[other.id];
+                        double a=dot(q.p-scene.primitives[f.id].p,f.normal);
+                        double u=dot(q.u,f.normal),v=dot(q.v,f.normal);
+                        double w=q.shape==Shape::Quad ? u+v : 0.;
+                        double lo=a+std::min({0.,u,v,w});
+                        double hi=a+std::max({0.,u,v,w});
+                        lower=std::max({lower,lo,-hi});
+                    }
+                    best=std::min(best,lower);
                 }
             };
             visit(visit,0);

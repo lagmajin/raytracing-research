@@ -778,3 +778,35 @@ Seed 42 final PNG also matched v1 on both cold and warm v2. CPU and DXR
 test_cloth_cache.py covers non-cloth insertion, separate objects and
 long links. Vulkan and Mitsuba not remeasured. Issue #52's linear lighting
 mix study concerns exposure analysis and was deferred for this cache test.
+
+### Plane separation for tilted cloth
+
+Extend the GraphicsLab-inspired rear query above with a conservative skip
+in the spirit of provable-skips. With cloth-rear-bounds enabled, project
+each candidate polygon onto the unit normal of the source. Distance from
+zero to the resulting signed interval bounds the distance to the source
+plane from below. Take the maximum with the existing box separation.
+Include the fourth corner for quads. For well-conditioned pairs also
+ignore normal dots above -0.7 given the -0.8 acceptance cutoff. The
+existing numeric guard and downward mm rounding remain. This is a
+real-arithmetic argument with practical FP margins, not a formal FP32
+guarantee. Cache v3 rebuilds once. More CPU work and one extra normal
+per face during construction, no change to the shader or per-ray work.
+
+Repeat the preceding warm DXR experiment against 7bf649a on RTX 4070 Ti
+at full HD, 384 spp. Columns count bounce rays including auxiliary probes.
+
+| seed | previous | projected | removed | previous GPU ms | projected GPU ms |
+|---|---:|---:|---:|---:|---:|
+|42|61288909|61196303|92606|1979.8|1864.8|
+|142|61294554|61201954|92600|1866.8|1874.6|
+|242|61292776|61199795|92981|1825.5|1832.5|
+
+92,729 fewer per frame on average (0.151% of bounce count). No shadow
+count change. Nonzero faces 49,889 → 68,711, sparse table 100,216 →
+113,528 bytes. PFMs identical by seed and seed 42 final PNG identical.
+Two dispatches were slightly slower. No demonstrated time gain. Keep
+opt-in. CPU geometry tests cover tilted slabs, crossing planes, the
+fourth quad corner and perpendicular normals. No new Mitsuba or Vulkan
+comparison. Issue #52's HDR region tolerance is independent of this
+byte-exact comparison and deferred.

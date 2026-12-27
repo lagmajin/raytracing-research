@@ -90,7 +90,7 @@ inline void loadClothRear(Scene& s) {
 
     // Bump the format when eligibility, tolerance or quantization changes.
     // Use native scalar bytes; no struct padding, file timestamps or camera.
-    std::string key="cloth-rear-v2";
+    std::string key="cloth-rear-v3";
     std::vector<size_t> faces;
     bool needsBounds=false;
     auto append=[&](auto value) {
@@ -114,7 +114,7 @@ inline void loadClothRear(Scene& s) {
     if(faces.empty()) return rebuild();
     fs::path directory;
     try {
-        directory=fs::path(root)/("cloth-v2-"+std::to_string(clothFingerprint(key)));
+        directory=fs::path(root)/("cloth-v3-"+std::to_string(clothFingerprint(key)));
     } catch(const fs::filesystem_error&) { return rebuild(); }
     const auto path=directory/"bounds.bin";
     std::error_code ec;
