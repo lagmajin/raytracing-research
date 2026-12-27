@@ -37,6 +37,54 @@ add_executable(rt_beam_scene_probe tools/beam_scene_probe.cpp)
 target_link_libraries(rt_beam_scene_probe PRIVATE rtcore)
 add_executable(rt_scene_transport_matrix tools/scene_transport_matrix.cpp)
 target_link_libraries(rt_scene_transport_matrix PRIVATE rtcore)
+option(RT_ENABLE_NRI_PROBE "Fetch and build the optional NRI API/device capability probe" OFF)
+if(RT_ENABLE_NRI_PROBE)
+  if(CMAKE_VERSION VERSION_LESS 3.30)
+    message(FATAL_ERROR "RT_ENABLE_NRI_PROBE requires CMake 3.30 or newer; the default project still supports CMake 3.20")
+  endif()
+  if(WIN32 AND ((CMAKE_GENERATOR_PLATFORM AND NOT CMAKE_GENERATOR_PLATFORM MATCHES "^x64$")
+      OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
+      OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
+    message(FATAL_ERROR "RT_ENABLE_NRI_PROBE currently supports x64 Windows only (NRI Agility SDK runtime deployment is x64)")
+  endif()
+  include(FetchContent)
+  # Stable NRI v192 release (12 Nov 2026), pinned to the release commit.
+  FetchContent_Declare(rt_nri
+    GIT_REPOSITORY https://github.com/NVIDIA-RTX/NRI.git
+    GIT_TAG cb3ab322b64ae5bfe8587154a6ef3b1459fdd415
+    GIT_SHALLOW FALSE)
+
+  # Build only the backends this small probe can select. Static NRI avoids a
+  # separately deployed runtime DLL; the renderer's existing NRI/NRD targets
+  # and cache inputs remain independent.
+  set(NRI_STATIC_LIBRARY ON)
+  set(NRI_ENABLE_D3D11_SUPPORT OFF)
+  set(NRI_ENABLE_D3D12_SUPPORT ${WIN32})
+  set(NRI_ENABLE_VK_SUPPORT ON)
+  set(NRI_ENABLE_WGPU_SUPPORT OFF)
+  set(NRI_ENABLE_NVTX_SUPPORT OFF)
+  set(NRI_ENABLE_NVAPI OFF)
+  set(NRI_ENABLE_AMDAGS OFF)
+  set(NRI_ENABLE_AGILITY_SDK_SUPPORT ${WIN32})
+  set(NRI_ENABLE_NIS_SDK OFF)
+  FetchContent_MakeAvailable(rt_nri)
+
+  add_executable(rt_nri_probe tools/nri_probe.cpp)
+  target_link_libraries(rt_nri_probe PRIVATE NRI)
+  if(WIN32 AND NRI_ENABLE_AGILITY_SDK_SUPPORT)
+    if(FETCHCONTENT_BASE_DIR)
+      set(RT_NRI_AGILITY_SDK_SOURCE_DIR "${FETCHCONTENT_BASE_DIR}/agilitysdk-src")
+    else()
+      set(RT_NRI_AGILITY_SDK_SOURCE_DIR "${CMAKE_BINARY_DIR}/_deps/agilitysdk-src")
+    endif()
+    add_custom_command(TARGET rt_nri_probe POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:rt_nri_probe>/D3D12"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${RT_NRI_AGILITY_SDK_SOURCE_DIR}/build/native/bin/x64/D3D12Core.dll"
+        "$<TARGET_FILE_DIR:rt_nri_probe>/D3D12/D3D12Core.dll"
+      VERBATIM)
+  endif()
+endif()
 add_executable(rt_stochastic_texture_probe experiments/game/stochastic_texture_probe.cpp)
 foreach(probe framegraph normal_cone portal_pvs ray_prediction screen_reflection)
   add_executable(rt_game_${probe}_probe experiments/game/${probe}_probe.cpp)
