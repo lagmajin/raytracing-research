@@ -143,6 +143,16 @@ static uint32_t readFloatBits(const float* value) {
     return bits;
 }
 
+static const char* tierLabel(int tier) {
+    switch(tier) {
+    case 10: return "1.0";
+    case 11: return "1.1";
+    case 12: return "1.2";
+    case 20: return "2.0";
+    default: return "unsupported";
+    }
+}
+
 struct Device {
     ComPtr<ID3D12Device5> device;
     ComPtr<ID3D12CommandQueue> queue;
@@ -151,8 +161,9 @@ struct Device {
     std::vector<ComPtr<ID3D12Resource>> resources;
     std::string adapterName;
     bool ommSupported=false;
+    int raytracingTier=0;
 
-    explicit Device(bool requireOmm=false) {
+    explicit Device(bool requireOmm=false,int requiredTier=0) {
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"CreateDXGIFactory2");
         for(UINT i=0;;++i) {
@@ -166,6 +177,8 @@ struct Device {
             D3D12_FEATURE_DATA_D3D12_OPTIONS5 options{};
             if(FAILED(candidate->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5,&options,sizeof(options))) ||
                options.RaytracingTier<D3D12_RAYTRACING_TIER_1_1) continue;
+            const int minimumTier=std::max(11,requiredTier>=20?12:requiredTier);
+            if(static_cast<int>(options.RaytracingTier)<minimumTier) continue;
 #ifdef RT_OMM_DXR
             bool candidateOmm=options.RaytracingTier>=D3D12_RAYTRACING_TIER_1_2;
             if(requireOmm && !candidateOmm) continue;
@@ -174,6 +187,7 @@ struct Device {
             if(requireOmm) continue;
 #endif
             device=candidate;
+            raytracingTier=static_cast<int>(options.RaytracingTier);
             int size=WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,nullptr,0,nullptr,nullptr);
             if(size>1) {
                 std::vector<char> name(size);
@@ -182,8 +196,12 @@ struct Device {
             }
             break;
         }
-        if(!device) throw std::runtime_error(requireOmm ? "No hardware adapter with DXR 1.2 OMM support" :
-                                                              "No hardware adapter with DXR 1.1");
+        if(!device) {
+            if(requireOmm) throw std::runtime_error("No hardware adapter with DXR 1.2 OMM support");
+            if(requiredTier>=20) throw std::runtime_error("No hardware adapter with DXR 2.0 support (minimum DXR tier 1.2 required)");
+            if(requiredTier>=12) throw std::runtime_error("No hardware adapter with required DXR tier 1.2");
+            throw std::runtime_error("No hardware adapter with DXR 1.1");
+        }
         D3D12_COMMAND_QUEUE_DESC q{}; q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
         check(device->CreateCommandQueue(&q,IID_PPV_ARGS(&queue)),"CreateCommandQueue");
         check(device->CreateCommandAllocator(q.Type,IID_PPV_ARGS(&allocator)),"CreateCommandAllocator");
@@ -518,7 +536,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene; scene.load(argv[1]);
@@ -563,10 +581,19 @@ int main(int argc,char** argv) {
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false,wavefrontTransportGrouped=false,wavefrontTransportTwoBounce=false,wavefrontIndirect=false;
         bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
+        int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
             if(spectrum.consume(arg,i,argc,argv)) continue;
-            if(arg=="--region" && i+4<argc && !regionEnabled) {
+            if(arg=="--require-tier" && i+1<argc && requiredTier==0) {
+                std::string tier=argv[++i];
+                if(tier=="1.1") requiredTier=11;
+                else if(tier=="1.2") requiredTier=12;
+                else if(tier=="2.0") requiredTier=20;
+                else throw std::runtime_error("--require-tier must be 1.1, 1.2, or 2.0");
+            }
+            else if(arg=="--require-tier") throw std::runtime_error("--require-tier may be specified only once");
+            else if(arg=="--region" && i+4<argc && !regionEnabled) {
                 regionEnabled=true;
                 regionX=std::stoi(argv[++i]); regionY=std::stoi(argv[++i]);
                 regionWidth=std::stoi(argv[++i]); regionHeight=std::stoi(argv[++i]);
@@ -747,6 +774,18 @@ int main(int argc,char** argv) {
             else if(arg=="--prefer-clustered") preferClusters=true;
             else throw std::runtime_error("Unknown option: "+arg);
         }
+        if(requiredTier==12) {
+#ifndef RT_DXR_HAS_TIER_12
+            throw std::runtime_error("This build uses Windows SDK headers without DXR tier 1.2; rebuild with a newer Windows SDK");
+#endif
+        }
+        if(requiredTier==20) {
+#ifdef RT_AGILITY_PREVIEW
+            requireClusters=true;
+#else
+            throw std::runtime_error("DXR tier 2.0 requires the rt_dxr_agility preview runtime");
+#endif
+        }
         if(!scene.opacityPixels.empty()) {
             if(ommAlpha || ommDemo) throw std::runtime_error("opacity-map currently supports the alpha-cutout path, not OMM modes");
             alphaCutout=true;
@@ -877,9 +916,12 @@ int main(int argc,char** argv) {
         }
         if(collect && double(scene.width)*scene.height*spp*depth>double(UINT32_MAX))
             throw std::runtime_error("GPU counters may overflow; reduce image size or samples, or use --no-stats");
+        bool previewRuntime=false,previewFeaturesEnabled=false,clustersPtlasSupported=false;
 #ifdef RT_AGILITY_PREVIEW
+        previewRuntime=true;
         const UUID previewFeatures[] = {D3D12ExperimentalShaderModels, D3D12RaytracingPreview};
         HRESULT enable = D3D12EnableExperimentalFeatures(2, previewFeatures, nullptr, nullptr);
+        previewFeaturesEnabled=SUCCEEDED(enable);
         if (FAILED(enable) && (requireClusters || ommDemo || ommAlpha)) check(enable, "Enable DXR preview");
 #else
         if (requireClusters || ptlas) throw std::runtime_error("Use rt_dxr_agility for DXR 2.0");
@@ -893,15 +935,16 @@ int main(int argc,char** argv) {
            noShadowTraversal || sampleLanes!=1 || move || ptlas || !sequence.empty() || !trajectory.empty() || mode ||
            recursive || bound || budget || roulette || emitterCV || guardCV || deviceLights || pathMode!="off" || eager))
             throw std::runtime_error("Wavefront modes require 1 spp, supported depth and ordinary static surface rendering");
-        Device d(ommDemo || ommAlpha);
+        Device d(ommDemo || ommAlpha,requiredTier);
         bool clustered=false;
 #ifdef RT_AGILITY_PREVIEW
+        clustersPtlasSupported=previewFeaturesEnabled && supportsClusters(d.device.Get());
         if (requireClusters || preferClusters) {
-            clustered = SUCCEEDED(enable) && supportsClusters(d.device.Get());
+            clustered = clustersPtlasSupported;
             if (!clustered && requireClusters) throw std::runtime_error("DXR 2.0 CLAS/PTLAS not supported by the selected adapter and driver");
             if (!clustered) std::cerr << "DXR 2.0 unavailable; using traditional BLAS/TLAS\n";
         }
-        if(ptlas && (FAILED(enable) || !supportsClusters(d.device.Get())))
+        if(ptlas && !clustersPtlasSupported)
             throw std::runtime_error("PTLAS not supported");
         ClusterBuildStats clusterStats;
 #else
@@ -2361,7 +2404,12 @@ int main(int argc,char** argv) {
         readback->Unmap(0,nullptr);
         std::ofstream stats(lightMix ? (std::filesystem::path(argv[2])/"render.json").string() : std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(wavefrontIndirect?"DXR wavefront depth-3 indirect terminal emission":wavefrontTransportTwoBounce?"DXR wavefront depth-3 terminal emission":wavefrontTransport?"DXR wavefront two-bounce emission transport":wavefrontBounce?"DXR wavefront two-bounce mirror probe":wavefrontCompact?"DXR wavefront compact primary AOV":wavefrontPrimary?"DXR wavefront primary AOV":ommAlpha?"DXR 1.2 OMM alpha cutout":ommDemo?"DXR 1.2 OMM demo":alphaCutout?"DXR alpha-cutout baseline":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
-             <<"\"";
+             <<"\", \"raytracing_tier\": \""<<tierLabel(d.raytracingTier)
+             <<"\", \"requested_tier\": \""<<(requiredTier?tierLabel(requiredTier):"none")
+             <<"\", \"preview_runtime\": "<<(previewRuntime?"true":"false")
+             <<", \"experimental_features_enabled\": "<<(previewFeaturesEnabled?"true":"false")
+             <<", \"clusters_ptlas_supported\": "<<(clustersPtlasSupported?"true":"false")
+             <<", \"clustered_backend_selected\": "<<(clustered?"true":"false");
         if(regionEnabled) stats<<", \"region\": {\"x\": "<<regionX<<", \"y\": "<<regionY<<", \"width\": "<<regionWidth<<", \"height\": "<<regionHeight<<"}";
         if(regionOutputMode=="crop") stats<<", \"width\": "<<regionWidth<<", \"height\": "<<regionHeight
             <<", \"region_output\": \"crop\""
@@ -2481,6 +2529,11 @@ int main(int argc,char** argv) {
              <<",\n  \"shadow_rays\": "<<(temporalRis?0:counts[0])
              <<", \"zero_skipped\": "<<(temporalRis?0:counts[1])<<", \"bounded_skipped\": "<<(temporalRis?0:counts[2])
              <<", \"bounce_rays\": "<<(temporalRis?0:counts[3])<<", \"max_pixel_omitted_bound\": "<<maxBound<<"\n}\n";
-        std::cout<<"adapter="<<d.adapterName<<" gpu_dispatch_ms="<<gpuMs<<" gpu_as_build_ms="<<asMs<<" reused="<<reused<<"\n";
+        std::cout<<"adapter="<<d.adapterName<<" raytracing_tier="<<tierLabel(d.raytracingTier)
+                 <<" requested_tier="<<(requiredTier?tierLabel(requiredTier):"none")
+                 <<" preview_runtime="<<(previewRuntime?1:0)
+                 <<" preview_features_enabled="<<(previewFeaturesEnabled?1:0)
+                 <<" clusters_ptlas_supported="<<(clustersPtlasSupported?1:0)
+                 <<" gpu_dispatch_ms="<<gpuMs<<" gpu_as_build_ms="<<asMs<<" reused="<<reused<<"\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
 }
