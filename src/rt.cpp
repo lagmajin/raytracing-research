@@ -1842,6 +1842,13 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         double areaR1,areaR2;
         if(opt.pathSobol) { areaR1=sample(depth,1); areaR2=sample(depth,2); }
         else { areaR1=rng.uniform(); areaR2=rng.uniform(); }
+        // Keep the light and area variates consumed, but avoid constructing a
+        // visibility ray when this emitter has exactly zero radiance.
+        const Vec lightColor=s.materials[light.material].color;
+        if(!opt.eagerShadows && lightColor.x==0 && lightColor.y==0 && lightColor.z==0) {
+            ++stats.shadowSkipped;
+            return;
+        }
         // The shadow segment ends before the emitter, so its alpha cannot be
         // discovered by the intersection test. Apply the same texture and
         // material UV transform to the sampled emitter point explicitly.

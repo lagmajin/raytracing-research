@@ -102,6 +102,20 @@ Windows 11、Core i7-13700KF、Clang 22.1.3 Release。256 quad emitterの同一p
 
 数値同値性は256個のtriangle / quad emitterを交互に用意し、light power、方向、cached area/vectorのdouble bit hashで照合した。旧版・変更版はcache無効時 `fa56c90a4d7b9493`、有効時 `5a9984ea1aedb3fb` で一致。`light_tree` probeの12行のchecksumと `light_tree` / `emissive_mesh` testも一致・passした。これはCPU準備段階の合成測定で、発光球やレンダー全体の高速化率を示さない。
 
+## 黒色 emitter の影レイ早期終了
+
+Issue #16 のCPU光源選択からの追加候補として、選択済みlightのmaterial RGBが全て厳密に0なら、影レイを構築・交差検査しても寄与は必ず0になることを利用した。light選択と面上標本の乱数を従来どおり消費した後に終了するため、後続のPRNG列は保つ。`--eager-shadows` は従来どおり影レイを走らせる。
+
+Cornellを65×65へ変更し、既存の白色area lightに黒色quadを1枚足した。uniform light selection、4 spp、depth 5、1 worker、resident 3、AVX2 compact8、seed 42。通常カメラ標本に加えて `--edge-pilot 4` の中央標本passも含む。旧版・変更版を7組実行した。
+
+| 指標 | 旧版 | 変更版 | 差 |
+| --- | ---: | ---: | ---: |
+| shadow query数 | 44,403 | 22,115 | 50.2%減 |
+| skipped shadow数 | 14,526 | 36,814 | +22,288 |
+| render時間中央値 | 31.70 ms | 27.52 ms | paired時間比中央値0.867（13.3%減） |
+
+PFMは7/7組でbyte完全一致。速度比の範囲は0.761〜1.318で、短い測定のばらつきが大きい。黒色lightが実際に選ばれたこの合成条件でのshadow query削減が確実な効果で、render時間の中央値差は一般的な高速化率とみなさない。`--eager-shadows` では旧版・変更版のPFMと統計が一致し、shadow 58,929、skipped 0だった。`rt_tests`、`light_tree`、`emissive_mesh`もpass。
+
 ## 参考
 
 - [Veach と Guibas の MIS](https://graphics.stanford.edu/papers/combine/)
