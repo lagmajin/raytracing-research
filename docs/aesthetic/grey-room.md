@@ -105,3 +105,32 @@ cornell.rt without spheres, CPU and DXR (32 spp seed 42 depth 6) and Vulkan
 hybrid (settings above) each reconstructed their own reference within
 1e-6 absolute. DXR fog.rt 16 spp seed 42 depth 6 also passed. These check
 additivity, not cross-backend parity or agreement with Mitsuba.
+
+## Single-pass transport capture
+
+Add --single-pass before the output directory in the commands above.
+The wrapper sets RT_TRANSPORT_AOV=all for a single process, collects
+beauty.pfm.<layer>.pfm beside beauty.pfm and normalizes the filenames.
+The default remains five independent renders. Compare corresponding layers
+with python tools/compare_transport_aov.py out/replay out/single.
+Use fresh directories. Rebuild shaders and hosts together. Vulkan reuses
+the visibility buffer exclusively, requiring --no-visibility and no Light
+Mix. Four float4 records per pixel fit the 128 MiB cap at 1920x1080
+without SSAA. DXR writes four additional float4 planes (126.56 MiB in
+the output plus the corresponding readback allocation). CPU workers
+accumulate four Vec sums per pixel and write four full Vec images.
+
+Grey room, Release inline DXR RTX 4070 Ti, 1920x1080, 1024 spp seed 42,
+depth 10, --compact-mesh --env-nee --rr-depth 4 --no-stats. One warm
+pair on the same build, replay then single. Summed GPU dispatch 33546.09
+vs 6809.69 ms (4.93x). Renderer subprocess wall time including startup,
+scene setup and PFM writes 40.291 vs 8.349 s (4.83x), excluding Python
+preview, comparisons and EXR packaging. First single run 10.848 s wall,
+6947.65 ms dispatch. These are five-output timings, not Beauty-only gains.
+
+Beauty matched exactly. Linear combined vs replay RMSE 7.40e-8 and max
+7.63e-6. The combined ACES previews differed at 27 pixels by one code
+(exposure 1.5). Single vs its own Beauty RMSE 3.32e-7. All 18 float EXR
+channels round-tripped. On the small quad scene above all layers compared
+to saved replay passed (CPU exact, DXR and Vulkan max below 1e-7).
+No CPU or Vulkan room timing, full suite or Mitsuba comparison.

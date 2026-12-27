@@ -323,6 +323,9 @@ public:
         offsetOriginSegment_ = offsetOriginSegment;
         emitVisibility_ = emitVisibility;
         mixDir_ = mixDir;
+        transportAll_ = transport::selection() == transport::all;
+        if (transportAll_ && (mixDir_ || emitVisibility_))
+            throw std::runtime_error("transport layers require --no-visibility without Light Mix");
         sampling_ = sampling;
         positionFetch_ = positionFetch;
         positionFetchActive_ = positionFetch;
@@ -456,7 +459,7 @@ public:
                      | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u)
                      | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
 
-        if ((emitVisibility_ || mixDir_) && visibilityInitialized_) {
+        if ((emitVisibility_ || mixDir_ || transportAll_) && visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityWaw.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -474,7 +477,7 @@ public:
                                 &descriptorSet_, 0, nullptr);
         vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
         vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
-        visibilityInitialized_ = emitVisibility_ || mixDir_;
+        visibilityInitialized_ = emitVisibility_ || mixDir_ || transportAll_;
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
 
@@ -497,7 +500,7 @@ public:
         copy.imageExtent = {width_, height_, 1};
         vkCmdCopyImageToBuffer(command, outputImage_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                outputReadback_.buffer, 1, &copy);
-        if (emitVisibility_ || mixDir_) {
+        if (emitVisibility_ || mixDir_ || transportAll_) {
             VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -627,6 +630,14 @@ public:
                           << " pilot_inclusive_samples=" << lights_.size() * (low * (4 + sampling_.areaFloor) + high * n)
                           << " fixed_samples=" << lights_.size() * (low + high) * n << "\n";
         }
+        if (transportAll_) {
+            const float* layers = static_cast<const float*>(visibility_.mapped);
+            for (unsigned k=0; k<4; ++k)
+                resolveFilm(transport::layerPath(pfmPath,k), [&](size_t p) {
+                    const float* rgb = layers + 4 * (4*p+k);
+                    return Vec{rgb[0],rgb[1],rgb[2]};
+                });
+        }
         if (mixDir_) writeMix();
         uint64_t visible = 0, blocked = 0;
         if (visibilityPath) {
@@ -732,9 +743,9 @@ private:
         const VkDeviceSize maxStorageRange = std::min(deviceStorageRange, kMaxVisibilityTableBytes);
         const VkDeviceSize lightCount = VkDeviceSize(scene.lights.size());
         const VkDeviceSize recordBytes = sizeof(uint32_t) * 4;
-        const VkDeviceSize bytesPerPixel = (lightCount + (mixDir_ ? 1 + VkDeviceSize(scene.hasEnv()) : 0)) * recordBytes;
-        if (mixDir_ && pixelCount_ > maxStorageRange / bytesPerPixel)
-            throw std::runtime_error("Light Mix layers exceed device storage range or 128 MiB limit; reduce resolution or lights");
+        const VkDeviceSize bytesPerPixel = transportAll_ ? 4 * recordBytes : (lightCount + (mixDir_ ? 1 + VkDeviceSize(scene.hasEnv()) : 0)) * recordBytes;
+        if ((mixDir_ || transportAll_) && pixelCount_ > maxStorageRange / bytesPerPixel)
+            throw std::runtime_error("AOV layers exceed device storage range or 128 MiB limit; reduce resolution or lights");
         if (emitVisibility_ && (!bytesPerPixel || VkDeviceSize(pixelCount_) > maxStorageRange / bytesPerPixel)) {
             const double requiredMiB = double(pixelCount_) * double(lightCount) * double(recordBytes) / (1024.0 * 1024.0);
             const double limitMiB = double(maxStorageRange) / (1024.0 * 1024.0);
@@ -1040,7 +1051,7 @@ private:
             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         outputReadback_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
-        const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_)
+        const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportAll_)
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
         visibility_ = makeBuffer(physical_, device_, visibilityBytes,
@@ -1165,6 +1176,7 @@ private:
     bool offsetOriginSegment_ = false;
     GpuMaterial environment_{};
     SamplingOptions sampling_;
+    bool transportAll_ = false;
     const char* mixDir_ = nullptr;
     bool emitVisibility_ = true;
     bool positionFetch_ = false;
@@ -1315,7 +1327,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         throw std::runtime_error("film exceeds Vulkan image or framebuffer limits");
     if (mixDir && pixels > std::min(VkDeviceSize(limits.maxStorageBufferRange), kMaxVisibilityTableBytes)
                           / 16 / (scene.lights.size() + 1 + scene.hasEnv()))
-        throw std::runtime_error("Light Mix layers exceed device storage range or 128 MiB limit; reduce resolution or lights");
+        throw std::runtime_error("AOV layers exceed device storage range or 128 MiB limit; reduce resolution or lights");
     const VkFormat colorFormats[] = {
         VK_FORMAT_R32G32B32A32_SFLOAT,
         VK_FORMAT_R32G32B32A32_SFLOAT,

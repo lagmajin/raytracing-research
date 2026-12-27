@@ -1,9 +1,10 @@
-"""Replay a deterministic renderer command and check linear transport closure."""
+"""Capture or replay a deterministic renderer command and check linear transport closure."""
 import argparse
 import json
 import os
 from pathlib import Path
 import subprocess
+import time
 
 import numpy as np
 from PIL import Image
@@ -25,18 +26,28 @@ def export_exr(folder):
     OpenEXR.File({}, channels).write(str(folder / "transport.exr"))
 
 
-def render(folder, command, exposure):
+def render(folder, command, exposure, single_pass=False):
     if command.count("{output}") != 1:
         raise ValueError("use exactly one {output} argument for the RGB PFM")
     folder.mkdir(parents=True, exist_ok=False)
     total = None
     means = {}
-    for name in ("beauty", *PASSES):
-        path = folder / (name + ".pfm")
+    seconds = {}
+    for name in (("all",) if single_pass else ("beauty", *PASSES)):
+        target = "beauty" if single_pass else name
+        path = folder / (target + ".pfm")
         args = [str(path) if part == "{output}" else part for part in command]
+        start = time.perf_counter()
         with (folder / (name + ".log")).open("wb") as log:
             subprocess.run(args, env=dict(os.environ, RT_TRANSPORT_AOV=name),
                            stdout=log, stderr=subprocess.STDOUT, check=True)
+        seconds[name] = time.perf_counter() - start
+    if single_pass:
+        for layer in PASSES:
+            (folder / f"beauty.pfm.{layer}.pfm").rename(folder / f"{layer}.pfm")
+
+    for name in ("beauty", *PASSES):
+        path = folder / (name + ".pfm")
         rgb = read_pfm(path)
         if total is None:
             beauty = rgb
@@ -50,6 +61,7 @@ def render(folder, command, exposure):
 
     error = total - beauty
     report = dict(command=command, exposure=exposure, mean=means,
+                  renderer_seconds=seconds, single_pass=single_pass,
                   max_abs=float(np.max(np.abs(error))),
                   rmse=float(np.sqrt(np.mean(error**2))),
                   closed=bool(np.allclose(total, beauty, rtol=2e-5, atol=2e-6)))
@@ -65,11 +77,12 @@ def render(folder, command, exposure):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--single-pass", action="store_true")
     parser.add_argument("--exr", action="store_true")
     parser.add_argument("--exposure", type=float, default=1)
     parser.add_argument("folder", type=Path)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    render(args.folder, args.command, args.exposure)
+    render(args.folder, args.command, args.exposure, args.single_pass)
     if args.exr:
         export_exr(args.folder)

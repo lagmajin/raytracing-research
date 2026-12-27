@@ -2099,9 +2099,16 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
     };
     Vec result{}, beta{1,1,1}, previous{},previousN{};
     static const unsigned aov=transport::selection();
+    auto accumulate=[&](int endpoint,Vec value) {
+        if(opt.transportLayers) {
+            auto& layer=opt.transportLayers[std::min(endpoint,4)-1];
+            layer=layer+value;
+        }
+        result=result+value;
+    };
     auto addEnvironment=[&](int endpoint,Vec value) {
         if(!transport::accepts(aov,endpoint)) return;
-        result=result+value;
+        accumulate(endpoint,value);
         if(opt.environmentContribution) *opt.environmentContribution=*opt.environmentContribution+value;
     };
     auto addLight=[&](int id,Vec value,int lightDepth) {
@@ -2115,7 +2122,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             bin=bin+value;
         }
         record(id,value);
-        result=result+value;
+        accumulate(lightDepth,value);
     };
     double coneRadius=0,coneSpread=std::tan(s.fov*pi/360)/std::max(1,s.width);
     // Each camera path receives its own budget.
@@ -2519,7 +2526,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(m.kind==Kind::Unlit) {
             Vec value=beta*m.color;
-            if(transport::accepts(aov,depth)) result=result+value;
+            if(transport::accepts(aov,depth)) accumulate(depth,value);
             if(opt.remainderContribution) *opt.remainderContribution=*opt.remainderContribution+value;
             break;
         }

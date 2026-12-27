@@ -477,6 +477,7 @@ struct Options {
     PathSobolCache* sobolCache=nullptr;
     // Optional maxDepth+1 outputs for surface-only, non-terminal-NEE traces.
     // Entry d equals a trace stopped at depth d with the same random stream.
+    Vec* transportLayers=nullptr; // four per-pixel sums, owned by the worker
     Vec* depthSnapshots=nullptr;
     // Optional additive per-pixel bins. Entry d sums emission contributions
     // whose complete light path has d vertices (including the light).

@@ -480,8 +480,21 @@ vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth,
     return normalize(eta * incident + (eta * ci - ct) * n);
 }
 
+// Private to one invocation, including all indirect samples.
+vec3 transportBins[4];
+void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+    imageStore(outputImage, pixel, beauty);
+    if ((params.meta.w >> 24u) == 5u)
+        for (uint k=0u; k<4u; ++k)
+            state[4u*index+k] = floatBitsToUint(vec4(transportBins[k],0));
+}
+
 vec3 transportLayer(uint endpoint, vec3 value) {
     uint passIndex = params.meta.w >> 24u;
+    if (passIndex == 5u) {
+        transportBins[min(endpoint,4u)-1u] += value;
+        return value;
+    }
     return passIndex == 0u || passIndex == min(endpoint, 4u) ? value : vec3(0);
 }
 
@@ -585,6 +598,7 @@ void main() {
     ivec2 dimensions = imageSize(gPosition);
     if (pixel.x >= dimensions.x || pixel.y >= dimensions.y)
         return;
+    for (uint k=0u; k<4u; ++k) transportBins[k] = vec3(0);
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
     uint lightCount = params.meta.x;
     bool writeVisibility = (params.meta.w & 4u) != 0u;
@@ -601,7 +615,7 @@ void main() {
     vec3 cameraDirection = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {
-        imageStore(outputImage, pixel, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1))), 0.0));
+        storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1))), 0.0));
         return;
     }
 
@@ -656,7 +670,7 @@ void main() {
             }
         }
         if (selectedTriangle == kMissId) {
-            imageStore(outputImage, pixel, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1))), 0.0));
+            storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1))), 0.0));
             return;
         }
         // Ray traversal can omit the opposite side of an exact shared edge
@@ -718,14 +732,14 @@ void main() {
                     break;
                 }
         }
-        imageStore(outputImage, pixel, vec4(transportLayer(1u, material.emission.rgb), 0.0));
+        storeTransport(pixel, linearIndex, vec4(transportLayer(1u, material.emission.rgb), 0.0));
         return;
     }
     if (material.kind == 2u) {
         if (writeLightMix)
             state[linearIndex * layerStride() + lightCount] =
                 floatBitsToUint(vec4(material.diffuse.rgb, 0.0));
-        imageStore(outputImage, pixel, vec4(transportLayer(1u, material.diffuse.rgb), 0.0));
+        storeTransport(pixel, linearIndex, vec4(transportLayer(1u, material.diffuse.rgb), 0.0));
         return;
     }
 
@@ -753,5 +767,5 @@ void main() {
     // The RGB readback discards alpha. Integers through 2^24 are exact in float.
     uint marker = primaryBudget == 0u ? 0u : (primaryBudget == params.environment.w - 4u ? 2u : 1u);
     uint packed = marker | (eventCounts.x << 2u) | (eventCounts.y << 9u) | (eventCounts.z << 16u);
-    imageStore(outputImage, pixel, vec4(color, float(packed)));
+    storeTransport(pixel, linearIndex, vec4(color, float(packed)));
 }
