@@ -786,8 +786,8 @@ int main(int argc,char** argv) {
                !sequence.empty() || risCandidates || spatialRis || temporalRis || emitterCV || clearSegments || auditClear ||
                formula || (probe && probe!=7) || sampleLanes!=1)
                 throw std::runtime_error("--region requires ordinary single-frame inline tracing or probe 7");
-            if(regionOutputMode=="crop" && (probe==7 || emissionAov || spectral || spectralPair))
-                throw std::runtime_error("--region-output crop supports beauty and denoise AOV output; emission, spectral, and probe 7 sidecars require full output");
+            if(regionOutputMode=="crop" && (emissionAov || spectral || spectralPair))
+                throw std::runtime_error("--region-output crop supports beauty, denoise AOV, and probe 7; emission and spectral sidecars require full output");
         }
         if(probe==7) {
             if(scene.primitives.size()>UINT32_MAX || scene.materials.size()>UINT32_MAX)
@@ -2299,7 +2299,18 @@ int main(int argc,char** argv) {
         if(wavefrontPrimary || probe==5 || probe==6 || probe==7 || probe==8 || probe==9 || probe==10) {
             std::ofstream aov(std::string(argv[2])+".aov.raw",std::ios::binary);
             aov.exceptions(std::ios::failbit|std::ios::badbit);
-            if(probe==7) aov.write(reinterpret_cast<const char*>(data+pixels.size()*4),std::streamsize(pixels.size()*64));
+            if(probe==7 && regionOutputMode=="crop") {
+                const auto* raw=reinterpret_cast<const char*>(data+pixels.size()*4);
+                constexpr size_t bytesPerFloat4=16;
+                const size_t canvasPixels=pixels.size();
+                for(size_t plane=0;plane<4;++plane) {
+                    for(int row=0;row<regionHeight;++row) {
+                        const size_t first=(plane*canvasPixels+size_t(regionY+row)*size_t(scene.width)+
+                                            size_t(regionX))*bytesPerFloat4;
+                        aov.write(raw+first,std::streamsize(size_t(regionWidth)*bytesPerFloat4));
+                    }
+                }
+            } else if(probe==7) aov.write(reinterpret_cast<const char*>(data+pixels.size()*4),std::streamsize(pixels.size()*64));
             else aov.write(reinterpret_cast<const char*>(data),std::streamsize(imageBytes));
             if(probe==7) {
                 std::vector<uint32_t> primitiveIds(pixels.size(),UINT32_MAX),materialIds(pixels.size(),UINT32_MAX);
@@ -2323,6 +2334,12 @@ int main(int argc,char** argv) {
                     if(material>=scene.materials.size()) throw std::runtime_error("DXR material ID AOV is out of range");
                     primitiveIds[i]=source;
                     materialIds[i]=material;
+                }
+                if(regionOutputMode=="crop") {
+                    primitiveIds=cropImageRegion(primitiveIds,size_t(scene.width),size_t(scene.height),
+                        size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
+                    materialIds=cropImageRegion(materialIds,size_t(scene.width),size_t(scene.height),
+                        size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
                 }
                 writeIdsLittleEndian(std::string(argv[2])+".primitive.u32le",primitiveIds);
                 writeIdsLittleEndian(std::string(argv[2])+".material.u32le",materialIds);
@@ -2364,7 +2381,8 @@ int main(int argc,char** argv) {
         }
         stats<<"]";
         if(probe==7) {
-            stats<<", \"width\": "<<scene.width<<", \"height\": "<<scene.height
+            stats<<", \"width\": "<<(regionOutputMode=="crop"?regionWidth:scene.width)
+                 <<", \"height\": "<<(regionOutputMode=="crop"?regionHeight:scene.height)
                  <<", \"miss_id\": 4294967295, \"id_format\": \"uint32 little-endian, headerless, row-major top-to-bottom\""
                  <<", \"primitive_materials\": [";
             for(size_t i=0;i<scene.primitives.size();++i) stats<<(i?", ":"")<<scene.primitives[i].material;

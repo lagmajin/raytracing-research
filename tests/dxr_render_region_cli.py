@@ -80,6 +80,39 @@ def main():
                     assert region_ids[i] == (full_ids[i] if 4 <= x < 13 and 3 <= y < 9 else 0xffffffff)
         assert Path(str(probe_region) + ".aov.raw").stat().st_size == 20 * 14 * 64
 
+        probe_crop = root / "probe-crop.pfm"
+        result = render(exe, scene, probe_crop, "--probe", "7", "--no-stats", "--resident", "1",
+                        "--region", "4", "3", "9", "6", "--region-output", "crop")
+        assert result.returncode == 0, result.stderr
+        crop_meta = json.loads(Path(str(probe_crop) + ".json").read_text(encoding="utf-8"))
+        assert (crop_meta["width"], crop_meta["height"]) == (9, 6)
+        assert crop_meta["region_output"] == "crop"
+        assert (crop_meta["canvas_width"], crop_meta["canvas_height"]) == (20, 14)
+        assert crop_meta["region"] == {"x": 4, "y": 3, "width": 9, "height": 6}
+        _, _, full_beauty = read_pfm(probe_full)
+        crop_w, crop_h, crop_beauty = read_pfm(probe_crop)
+        assert (crop_w, crop_h) == (9, 6)
+        for y in range(crop_h):
+            for x in range(crop_w):
+                crop_offset = 3 * (y * crop_w + x)
+                full_offset = 3 * ((y + 3) * 20 + x + 4)
+                assert crop_beauty[crop_offset:crop_offset + 3] == full_beauty[full_offset:full_offset + 3]
+        for kind in ("primitive", "material"):
+            full_ids = struct.unpack("<280I", Path(str(probe_full) + f".{kind}.u32le").read_bytes())
+            crop_ids = struct.unpack("<54I", Path(str(probe_crop) + f".{kind}.u32le").read_bytes())
+            expected = tuple(full_ids[(y + 3) * 20 + x + 4] for y in range(6) for x in range(9))
+            assert crop_ids == expected, kind
+        full_raw = Path(str(probe_full) + ".aov.raw").read_bytes()
+        crop_raw = Path(str(probe_crop) + ".aov.raw").read_bytes()
+        assert len(full_raw) == 20 * 14 * 64
+        assert len(crop_raw) == 9 * 6 * 64
+        for plane in range(4):
+            for y in range(6):
+                crop_start = (plane * 9 * 6 + y * 9) * 16
+                full_start = (plane * 20 * 14 + (y + 3) * 20 + 4) * 16
+                assert crop_raw[crop_start:crop_start + 9 * 16] == \
+                       full_raw[full_start:full_start + 9 * 16]
+
         guide = root / "guide"
         guided = root / "guided.pfm"
         result = render(exe, scene, guided, "--region", "4", "3", "9", "6", "--denoise-aov", str(guide))
@@ -95,7 +128,7 @@ def main():
                      ("--region", "19", "13", "2", "2")):
             invalid = render(exe, scene, root / "invalid.pfm", *args)
             assert invalid.returncode != 0 and "positive rectangle" in invalid.stderr
-        print("render-region CLI passed: ROI pixels match full render; exterior black; invalid bounds rejected")
+        print("render-region CLI passed: beauty and probe-7 crop outputs match full-frame ROI; invalid bounds rejected")
 
 
 if __name__ == "__main__":
