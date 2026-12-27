@@ -874,10 +874,11 @@ void Scene::load(const std::string& path) {
                 m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:style=="fiber"?6:style=="panorama"?7:
                          style=="coat"?8:style=="weave"?9:style=="glazing"?10:style=="woven-uv"?11:style=="woven-pile"?12:
                          style=="felt-local"?13:style=="felt-diffusion"?14:style=="felt-shell"?15:
-                         style=="pine-coat"?16:style=="measured-paint"?17:style=="felt-walk"?18:0;
+                         style=="pine-coat"?16:style=="measured-paint"?17:style=="felt-walk"?18:
+                         style=="thin-leaf"?19:style=="satin-wood"?20:0;
                 if(!m.detail || (m.detail==5 || m.detail==7 || m.detail==10)!=(m.kind==Kind::Light) ||
                    ((m.detail==6 || m.detail==9 || (m.detail>=11 && m.detail<=15) || m.detail==17 || m.detail==18) && m.finish!=Finish::Fabric) ||
-                   ((m.detail==8 || m.detail==16) && m.finish!=Finish::Varnish) ||
+                   ((m.detail==8 || m.detail==16 || m.detail==19 || m.detail==20) && m.finish!=Finish::Varnish) ||
                    ((m.detail==7 || m.detail==10) && m.albedoMap<0))
                     throw std::runtime_error("incompatible surface detail");
             } else if(op=="photometry") {
@@ -2415,7 +2416,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         Vec warp{},weft{},threadSlope{}; double coverage=1;
         int roomStyle=m.detail;
         if(roomStyle==18) m.detail=15;
-        if(roomStyle==16) m.detail=8;
+        if(roomStyle==19) m.detail=0;
+        if(roomStyle==16 || roomStyle==20) m.detail=8;
         if(roomStyle==17) m.detail=3;
         if(m.detail==11 || m.detail>=12) {
             int style=m.detail;
@@ -2453,7 +2455,12 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 }
             }
         }
-        if(m.detail==1 || m.detail==8) {
+        if(roomStyle==20) {
+            // Dark pores scatter the coat more than bright polished grain.
+            double grain=std::clamp(1.9*m.color.y+.5*m.color.x,0.,1.);
+            m.alpha=std::clamp(m.alpha+.18*(.45-grain),.125,.55);
+            m.color=m.color*Vec{.85,.96,1.08}*(.90+.10*grain);
+        } else if(m.detail==1 || m.detail==8) {
             double grain=std::clamp(1.6*m.color.x-.25,0.,1.);
             m.alpha=std::clamp(m.alpha+.16*(.55-grain),.14,.55);
             if(m.detail==8) m.alpha=std::max(.125,m.alpha*.72);
@@ -2518,6 +2525,14 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(depth==opt.maxDepth) break;
         if(roomStyle==16 || roomStyle==17) m.detail=roomStyle;
+        // A thin leaf mixes coated reflection with diffuse backlighting.
+        // Sample one hemisphere. The mixture weight cancels its selection PDF.
+        if(roomStyle==19 && rng.uniform()<.28) {
+            ray.d=ray.d-h.n*(2*dot(ray.d,h.n));
+            m.kind=Kind::Diffuse;
+            m.visible=0; // cosine proposal on the transmitted side, as in DXR
+            m.color=m.color*Vec{.82,.96,.55};
+        }
         Vec localPoint=h.p;
         int entryFace=h.primitive;
         // A collapsed UV chart loses its yarn axes, not its geometric connectivity.

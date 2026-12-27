@@ -864,7 +864,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         float3 warp=0,weft=0,threadSlope=0; float coverage=1;
         uint roomStyle=m.texturePad.y;
         if(roomStyle==18) m.texturePad.y=15;
-        if(roomStyle==16) m.texturePad.y=8;
+        if(roomStyle==19) m.texturePad.y=0;
+        if(roomStyle==16 || roomStyle==20) m.texturePad.y=8;
         if(roomStyle==17) m.texturePad.y=3;
         if(m.texturePad.y==11 || m.texturePad.y>=12) {
             uint style=m.texturePad.y;
@@ -966,7 +967,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         }
 #endif
-        if(m.texturePad.y==1 || m.texturePad.y==8) {
+        if(roomStyle==20) {
+            float grain=saturate(1.9*m.color.y+.5*m.color.x);
+            m.alpha=clamp(m.alpha+.18*(.45-grain),.125,.55);
+            m.color=m.color*float3(.85,.96,1.08)*(.90+.10*grain);
+        } else if(m.texturePad.y==1 || m.texturePad.y==8) {
             float grain=saturate(1.6*m.color.x-.25);
             m.alpha=clamp(m.alpha+.16*(.55-grain),.14,.55);
             if(m.texturePad.y==8) m.alpha=max(.125,m.alpha*.72);
@@ -1083,6 +1088,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         if(depth==dimensions.w) break;
         if(roomStyle==16 || roomStyle==17) m.texturePad.y=roomStyle;
+        // Keep the RNG draw conditional even on shader models without short circuiting.
+        if(roomStyle==19) {
+            if(random(rng)<.28) {
+                d=reflect(d,h.n);
+                m.kind=0;
+                m.color*=float3(.82,.96,.55);
+            }
+        }
         float3 localPoint=p;
         uint entryFace=h.quadIndex;
         // Surface fallback to isotropic shading does not disable transport.

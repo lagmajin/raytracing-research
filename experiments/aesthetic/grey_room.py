@@ -76,7 +76,39 @@ def leaves(source, dest, mask):
             f.write("f "+" ".join(f"{j}/{j}/{j}" for j in face)+"\n")
 
 
-def prepare(folder, size):
+def upholstery(source, dest):
+    """Replace collapsed sofa UVs with a metre-scale chart per dominant plane."""
+    lines = source.read_text().splitlines()
+    vertices = np.array([list(map(float, line.split()[1:])) for line in lines if line.startswith("v ")])
+    faces = [[list(map(int, item.split("/"))) for item in line.split()[1:]]
+             for line in lines if line.startswith("f ")]
+    faces = np.asarray(faces)
+    a, b, c = vertices[faces[:, :, 0]-1].transpose(1, 0, 2)
+    planes = np.abs(np.cross(b-a, c-a)).argmax(axis=1)
+    with dest.open("w") as f:
+        np.savetxt(f, vertices, fmt="v %.9g %.9g %.9g")
+        for axes in ((2, 1), (0, 2), (0, 1)):
+            np.savetxt(f, vertices[:, axes], fmt="vt %.9g %.9g")
+        for line in lines:
+            if line.startswith("vn "):
+                f.write(line+"\n")
+        for plane, face in zip(planes, faces):
+            f.write("f "+" ".join(f"{v}/{v+plane*len(vertices)}/{n}" for v, _, n in face)+"\n")
+
+
+def weave_map():
+    # Periodic yarns in the same 192-period chart as the normal perturbation.
+    rng = np.random.default_rng(42)
+    phase = (np.arange(1024)+.5)*192/1024
+    wave = np.sin(2*np.pi*phase)
+    top = wave[:,None]*wave[None,:]
+    warp, weft = rng.uniform(-.12, .12, (2,192))[:,phase.astype(int)]
+    dye = .86 + .08*top + .5*((1+top)*warp[None,:]+(1-top)*weft[:,None])
+    dye += rng.normal(0, .045, dye.shape)
+    return np.repeat(np.clip(dye, .52, 1)[...,None], 3, axis=2)
+
+
+def prepare(folder, size, materials=True):
     sky = cv2.imread(str(folder/"textures/Sky 19.exr"), -1)
     save(folder/"sky.pfm", sky[:,:,:3][:,:,::-1])
     root = ET.parse(folder / "scene_v3.xml").getroot()
@@ -124,6 +156,20 @@ def prepare(folder, size):
     improved = [line.replace("LeavesBSDF diffuse 1 1 1", "LeavesBSDF varnish .62 .81 .49 .42")
                 for line in lines]
     improved.append("uv-transform LeavesBSDF 1 -1 0 1")
+    baseline = improved.copy() if materials else lines
+    if materials:
+        changes = {
+            "material FloorBSDF varnish 1 1 1 .23": "material FloorBSDF varnish 1 1 1 .26",
+            "material TableWoodBSDF varnish .8 .83 .86 .17": "material TableWoodBSDF varnish .8 .83 .86 .19",
+            "surface-detail FloorBSDF pine-coat": "surface-detail FloorBSDF satin-wood",
+            "surface-detail TableWoodBSDF pine-coat": "surface-detail TableWoodBSDF satin-wood",
+            "material SofaBSDF fabric .83 .83 .81 .45": "material SofaBSDF fabric .94 .91 .85 .5",
+            "surface-detail SofaBSDF linen": "surface-detail SofaBSDF felt-walk",
+        }
+        improved = [changes.get(line, line) for line in improved]
+        save(folder/"weave.pfm", weave_map())
+        improved.extend(["albedo-map SofaBSDF weave.pfm", "cloth-frame SofaBSDF follow", "cloth-sigma-um SofaBSDF 900 1500",
+                         "contact-geometry SofaBSDF", "surface-detail LeavesBSDF thin-leaf"])
     mask = np.asarray(Image.open(folder/"textures/leaf_mask.png").convert("L"), dtype=np.float32)/255
     for shape in root.findall("shape"):
         m = transform(shape.find("transform"))
@@ -135,8 +181,14 @@ def prepare(folder, size):
             dest = folder/("cut-"+Path(filename).name)
             leaves(folder/filename, dest, mask)
             line = line.replace(filename,dest.name)
+        if materials:
+            baseline.append(line)
+        if materials and name == "SofaBSDF":
+            dest = folder/("woven-"+Path(filename).name)
+            upholstery(folder/filename, dest)
+            line = line.replace(filename, dest.name)
         improved.append(line)
-    for key, data in (("before",lines),("after",improved)):
+    for key, data in (("before",baseline),("after",improved)):
         (folder/(key+".rt")).write_text("\n".join(data)+"\n")
 
 def shoulder(rgb, knee=.95, width=.45):
@@ -150,6 +202,7 @@ def shoulder(rgb, knee=.95, width=.45):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--legacy", action="store_true", help="reproduce the first window and leaf comparison")
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--dxr", required=True, type=Path)
@@ -165,7 +218,7 @@ def main():
                     "living-room/scene_v3.xml", "living-room/LICENSE.txt"):
                 z.extract(name, out)
     folder = out/"living-room"
-    prepare(folder, 1920)
+    prepare(folder, 1920, not args.legacy)
     images = []
     for key in ("before", "after"):
         raw, clean = out/(key+".pfm"), out/(key+"-clean.pfm")
@@ -173,7 +226,7 @@ def main():
                         "--compact-mesh", "--env-nee", "--rr-depth", "4", "--no-stats"], check=True)
         subprocess.run([args.oidn.resolve(), "--hdr", raw, "-o", clean, "-d", "cpu"], check=True)
         rgb = read_pfm(clean)*1.5
-        if key == "after":
+        if key == "after" or not args.legacy:
             rgb = shoulder(rgb)
         image = display(rgb, tone_map="aces")
         Image.fromarray(image).save(out/(key+".png"))
@@ -181,6 +234,9 @@ def main():
     Image.fromarray(np.hstack(images)).save(out/"comparison.png")
     crops = [np.hstack([im[120:660, 760:1240] for im in images]),
              np.hstack([im[435:975, :480] for im in images])]
+    if not args.legacy:
+        crops = [np.hstack([im[y:y+320,x:x+640] for im in images])
+                 for x,y in ((1280,460),(640,580),(0,485))]
     Image.fromarray(np.vstack(crops)).save(out/"details.png")
 
 

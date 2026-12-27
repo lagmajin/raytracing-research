@@ -18,8 +18,12 @@ python experiments/aesthetic/grey_room.py --archive out/grey-room/living-room.zi
 Both images use the supplied camera and HDR sky, 1920×1080, 1024 spp,
 seed 42, depth 10, environment NEE, roulette from depth 4, compact mesh,
 no counters, OIDN 2.5.1 CPU, linear exposure 1.5 and ACES 2 SDR.
-The left image in comparison.png and details.png is the original conversion.
+The left image in comparison.png and details.png is the baseline for each run.
 Separate before.png and after.png preserve full resolution.
+
+## Window and cutout comparison (--legacy)
+
+Append --legacy to the command above to reproduce the initial experiment.
 
 - Only the four leaf meshes use the source opacity mask. Flip OBJ V to
   match image rows, subdivide three times, interpolate positions, UVs and
@@ -38,3 +42,32 @@ the count was 87,910. Exact white went from 41 pixels to 0. Finite PFM
 values in both runs. Leaf triangles rose from 3,264 to 233,920. Dispatch
 was 5694 vs 5928 ms in one pair, excluding preparation and postprocessing.
 No CPU renderer or Mitsuba reference comparison.
+
+## Upholstery, satin wood and leaf transmission (default comparison)
+
+The default run now compares the previous window/foliage result against
+three material changes. Both use the same cutouts and HDR shoulder.
+The original sofa has largely collapsed texture coordinates. Use dominant
+plane projections in metres, a periodic dyed weave, felt-walk transport
+(900/1500 µm) and frame following. Projection seams and the assumed yarn
+pitch are approximations. Floor and table use satin-wood on varnish.
+Green and red reflectance drive roughness, so bright polished regions
+reflect more sharply than dark pores. This is a proxy for a roughness map.
+
+Use surface-detail LeavesBSDF thin-leaf on a varnish material. A single
+random draw chooses diffuse transmission (28%, RGB multiplier .82/.96/.55)
+or coated reflection (72%). No ray split. The transmitted lobe uses a
+cosine proposal. This is an artistic thin-sheet approximation without
+thickness, refraction, or partial shadow transparency. Do not interpret
+the mixture probability as measured leaf transmittance.
+
+Run python experiments/aesthetic/test_grey_materials.py with the CPU
+and DXR executables. A backlit 24×24 patch at 256 spp gives green means
+0.438 and 0.440 respectively, versus zero for opaque varnish. Keeping
+the reflected VNDF mixture on CPU incorrectly produced 0.475. The
+regression compares channels across both backends within 3%.
+
+RTX 4070 Ti Release, same 1920×1080 settings as above. The baseline PNG
+matched the previous after.png byte for byte. Both PFM images were finite.
+Dispatch in one pair took 5959 vs 6450 ms. The detail rows show sofa,
+wood, and foliage. No isolated timing per effect or Mitsuba comparison.
