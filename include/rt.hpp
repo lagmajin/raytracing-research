@@ -287,6 +287,7 @@ struct Scene {
     std::vector<std::string> primitiveObjects;
     std::vector<uint8_t> clothNormalMask; // shared signed axes with projection > 0.5
     std::vector<bool> clothMultipleObjects;
+    bool clothRearCacheHit=false;
     std::vector<uint8_t> clothRearMM; // optional per-primitive lower bound, 31 means beyond 30 mm
     std::vector<uint64_t> lightLinkMasks,shadowLinkMasks,lightLinkBits;
     // Dense bitsets indexed by primitive then 64-bit group word. A group of

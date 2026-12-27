@@ -1453,26 +1453,44 @@ int main(int argc,char** argv) {
             for(double value:distribution.cdf()) profileData.push_back(float(value));
             profileData.back()=1.f;
         }
-        // Share one word for object identity and the optional rear-distance bound.
+        // Sparse pages share a directory for object IDs and rear-distance bounds.
         // Append after any CDF so existing photometry offsets remain valid.
         // The upper 21 bits of pad[1] encode a base in 2048-word units.
         uint32_t clothBase=0;
         if(clothObjects) {
             const size_t base=(profileData.size()+2047u)&~size_t(2047u);
-            if(base+quads.size()>UINT32_MAX) throw std::runtime_error("cloth object table too large");
+            const size_t pages=(quads.size()+255)/256;
+            if(base+pages>=0x80000000ull) throw std::runtime_error("cloth page directory too large");
             clothBase=uint32_t(base);
-            profileData.resize(base+quads.size());
+            profileData.resize(base+pages);
             std::unordered_map<std::string_view,uint32_t> ids;
-            for(size_t i=0;i<quads.size();++i) {
-                const auto source=quadSourcePrimitives[i];
-                uint32_t word=scene.clothRearMM.empty() ? 0u : scene.clothRearMM.at(source);
-                if(scene.clothMultipleObjects.at(quads[i].material)) {
-                    const auto& name=scene.primitiveObjects.at(source);
-                    auto id=ids.emplace(name,uint32_t(ids.size())).first->second;
-                    if(id>(UINT32_MAX>>5)) throw std::runtime_error("too many cloth objects");
-                    word|=id<<5;
+            for(size_t page=0;page<pages;++page) {
+                uint32_t records[256]{}, combined=0;
+                for(size_t j=0;j<256 && page*256+j<quads.size();++j) {
+                    size_t i=page*256+j;
+                    const auto source=quadSourcePrimitives[i];
+                    uint32_t word=scene.clothRearMM.empty() ? 0u : scene.clothRearMM.at(source);
+                    if(scene.clothMultipleObjects.at(quads[i].material)) {
+                        const auto& name=scene.primitiveObjects.at(source);
+                        auto id=ids.emplace(name,uint32_t(ids.size())).first->second;
+                        if(id>(UINT32_MAX>>5)) throw std::runtime_error("too many cloth objects");
+                        word|=id<<5;
+                    }
+                    records[j]=word;
+                    combined|=word;
                 }
-                std::memcpy(&profileData[base+i],&word,sizeof(word));
+                if(!combined) continue;
+                const bool packed=combined<32;
+                const size_t offset=profileData.size(), count=packed ? 64 : 256;
+                if(offset+count>=0x80000000ull) throw std::runtime_error("cloth page table too large");
+                uint32_t header=uint32_t(offset)|(packed ? 0x80000000u : 0u);
+                std::memcpy(&profileData[base+page],&header,sizeof(header));
+                if(packed) for(size_t j=0;j<count;++j) {
+                    const auto* r=records+4*j;
+                    records[j]=r[0]|(r[1]<<8)|(r[2]<<16)|(r[3]<<24);
+                }
+                profileData.resize(offset+count);
+                std::memcpy(&profileData[offset],records,count*sizeof(uint32_t));
             }
         }
         for(size_t i=0;i<mats.size();++i) {
@@ -2783,7 +2801,8 @@ int main(int argc,char** argv) {
              <<", \"light_tree_bytes\": "<<scene.lightTree.size()*48
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
              <<", \"cloth_rear_bounded_faces\": "<<std::count_if(scene.clothRearMM.begin(),scene.clothRearMM.end(),[](uint8_t x){return x!=0;})
-             <<", \"cloth_rear_table_bytes\": "<<(clothBase ? quads.size()*4 : 0)
+             <<", \"cloth_rear_table_bytes\": "<<(clothBase ? (profileData.size()-clothBase)*4 : 0)
+             <<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
              <<", \"batch_readback_bytes\": "<<(batchPasses>1 ? (gpuSum ? readBytes : imageBytes*batchPasses) : 0)
              <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")

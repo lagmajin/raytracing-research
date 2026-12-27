@@ -651,10 +651,22 @@ uint samplingTile(uint pixelIndex) {
     return ((pixelIndex%dimensions.x)>>4)+((pixelIndex/dimensions.x)>>4)*((dimensions.x+15)>>4);
 }
 
+// Sparse 256-face pages. Zero means no identity or distance data.
+// A high bit marks a distance-only page with four bytes per word.
+uint clothRecord(uint base,uint face) {
+    [branch] if(base==0) return 0;
+    uint page=asuint(photometryProfile[base+(face>>8)]);
+    [branch] if(page==0) return 0;
+    uint localFace=face&255u;
+    [branch] if(page&0x80000000u) {
+        uint word=asuint(photometryProfile[(page&0x7fffffffu)+(localFace>>2)]);
+        return (word>>((localFace&3u)*8))&31u;
+    }
+    return asuint(photometryProfile[page+localFace]);
+}
+
 bool sameClothObject(uint base,uint a,uint b) {
-    [branch] if(base==0) return true;
-    // Low five bits encode the minimum rear probe distance in mm.
-    return (asuint(photometryProfile[base+a])>>5)==(asuint(photometryProfile[base+b])>>5);
+    return (clothRecord(base,a)>>5)==(clothRecord(base,b)>>5);
 }
 
 float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
@@ -1085,16 +1097,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 Quad face=quads[h.quadIndex];
                 float3 ng=normalize(cross(face.u,face.v));
                 float limitT=min(.03,-log(max(1e-7,(draw-.32)/.24))/200);
-                uint minMM=0;
-                [branch] if(clothBase!=0)
-                    minMM=asuint(photometryProfile[clothBase+h.quadIndex])&31u;
+                uint record=clothRecord(clothBase,h.quadIndex);
+                uint minMM=record&31u;
                 if(dot(ng,d)<0 && limitT>.00002 && limitT>=float(minMM)*.001) {
                     ++counts.w;
                     Hit back=intersect(p,-ng,.00002,limitT,false);
                     if(back.found && back.material==h.material && back.quadIndex!=0xffffffffu) {
                         Quad other=quads[back.quadIndex];
                         if(dot(normalize(cross(other.u,other.v)),ng)<-.8 &&
-                           sameClothObject(clothBase,h.quadIndex,back.quadIndex)) {
+                           (record>>5)==(clothRecord(clothBase,back.quadIndex)>>5)) {
                             p-=ng*back.t; h.n=back.n; entryFace=back.quadIndex;
                             d=reflect(d,ng);
                         }

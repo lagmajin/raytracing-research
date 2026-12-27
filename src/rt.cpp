@@ -3,6 +3,7 @@
 #endif
 #include "rt.hpp"
 #include "cloth_walk.hpp"
+#include "cloth_cache.hpp"
 #include "texture_io.hpp"
 #include "bvh_interval.hpp"
 #include "bvh_compact.hpp"
@@ -654,7 +655,7 @@ void Scene::load(const std::string& path) {
     std::vector<std::unique_ptr<SceneSource>> sources;
     sources.push_back(std::make_unique<SceneSource>(fs::path(path)));
     materialNames.clear(); spectral={};
-    bool localClothBounds=false; clothRearMM.clear();
+    bool localClothBounds=false; clothRearMM.clear(); clothRearCacheHit=false;
     primitiveObjects.clear(); lightLinkMasks.clear(); shadowLinkMasks.clear(); lightLinkBits.clear();
     linkWordCount=0; lightLinkGroup.clear(); lightLinkWords.clear(); shadowLinkWords.clear();
     photometryData.clear();
@@ -1131,7 +1132,7 @@ void Scene::load(const std::string& path) {
             throw std::runtime_error("photometric light profiles require quad emitters");
     }
     classifyCloth(*this);
-    if(localClothBounds) boundClothRear(*this);
+    if(localClothBounds) loadClothRear(*this);
     buildClothEdges(*this);
 }
 

@@ -705,3 +705,45 @@ after OIDN and camera processing. The 64x16 slab test at 512 spp depth
 2 showed identical arrays at 1, 10 and 35 mm. At 10 mm CPU bounce
 counts went from 648463 to 543867, DXR from 648339 to 543847.
 No new Vulkan or Mitsuba measurements.
+
+## Sparse rear tables and persistent reuse (#75)
+
+Use --cloth-cache out/bedroom-cloth-cache with --felt walk in
+bedroom_effects.py. This enables local bounds. For direct CPU or DXR
+runs, set RT_CLOTH_CACHE to a trusted local directory and include
+`cloth-rear-bounds on` in the scene. Without the environment variable,
+bounds are recomputed as before. No scene-controlled output path.
+
+The directory fingerprint selects a candidate only. Compare all eligible
+faces in order (native double geometry after transforms, shape, material
+index, style and object name) byte-for-byte. Non-cloth primitive indices
+can change. Cache hits scatter distances into the current primitive order.
+The versioned cache contains geometry, so keep it private. A checksum
+detects accidental corruption, not malicious edits. Unsupported sizes,
+unavailable storage, truncated or invalid entries fall back to computation.
+Existing entries are never replaced. Remove a damaged entry manually to
+cache it again. No automatic eviction. The first write contains 7,972,997
+bytes for this Bedroom. Bump the version for changes to the bound rules.
+
+The DXR directory indexes 256 final face slots per page. Empty pages need
+just their zero directory word. Distances without nonzero object IDs pack
+four per word. Other pages retain all identity bits. On Bedroom the table
+including directory but excluding alignment fell from 6,190,288 to 100,216
+bytes (98.38% less payload). This does not measure total VRAM. The extra
+lookup may cost time on dense scenes.
+
+Release i7-13700KF and RTX 4070 Ti, same 384 spp full HD DXR settings as
+above, seeds 42/142/242, uncached/warm then warm/uncached then uncached/warm.
+Both use sparse tables. The warm directory was populated by a prior render.
+
+| mean ms | recompute | warm cache |
+|---|---:|---:|
+| scene load |951.3|903.8|
+| GPU dispatch |1891.0|1882.2|
+| process through PFM |4213.9|4150.3|
+
+All six PFMs matched their corresponding dense-table references byte for
+byte. Seed 42 also matched after camera processing. Small sample, no GPU
+speedup claim. Run experiments/aesthetic/test_cloth_cache.py with the CPU
+and DXR executables for page boundaries, camera reuse, geometry and object
+invalidation, and corrupt-entry fallback. No new Vulkan or Mitsuba tests.

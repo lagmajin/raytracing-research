@@ -154,6 +154,7 @@ def main():
     p.add_argument("--glazing", action="store_true", help="6 mm two-interface window reflection")
     p.add_argument("--contact", action="store_true", help="use geometric visibility at contacts")
     p.add_argument("--legacy-shading", action="store_true", help="old world weave and contact darkening")
+    p.add_argument("--cloth-cache", type=Path, help="trusted local directory for reusable cloth bounds")
     p.add_argument("--cloth-rear-bounds", action="store_true", help="precompute minimum rear-probe distance per cloth face")
     p.add_argument("--felt", choices=("local", "diffusion", "shell", "walk"), help="RGL acrylic felt blend with optional lateral transport")
     p.add_argument("--pile", action="store_true", help="layered woven cloth with curved tuft geometry")
@@ -208,6 +209,9 @@ def main():
         args.finishes = True
     if args.measured_room:
         args.clearcoat = True
+    if args.cloth_cache:
+        args.cloth_rear_bounds = True
+        os.environ["RT_CLOTH_CACHE"] = str(args.cloth_cache.resolve())
     if args.cloth_rear_bounds and args.felt not in ("shell", "walk"):
         p.error("--cloth-rear-bounds needs --felt shell or walk")
     if args.felt:
@@ -295,7 +299,7 @@ def main():
             if meta.get("batch_passes") != args.passes:
                 raise RuntimeError("renderer did not execute all passes")
             stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
-                                "scene_load_ms", "batch_passes", "gpu_sum", "batch_readback_bytes", "homogeneous_medium") if k in meta})
+                                "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "homogeneous_medium") if k in meta})
             times[name] = time.perf_counter()-start
             return path
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
