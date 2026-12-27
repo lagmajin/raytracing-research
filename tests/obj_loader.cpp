@@ -139,6 +139,16 @@ static void checkClothWalk() {
     check(face==1 && nearVec(point,tip*.25),"cloth hinge rotation");
     walkCloth(scene,point,face,tip*(-.25));
     check(face==0 && nearVec(point,{-.25,0,0}),"cloth reverse rotation");
+    scene.primitives[1].v=Vec{0,0,1}-b;
+    buildClothEdges(scene);
+    check(scene.clothEdges.empty(),"default excludes right angle");
+    scene.materials[0].clothFoldDegrees=90;
+    buildClothEdges(scene);
+    walkCloth(scene,point,face,{.25,0,0});
+    check(face==1 && nearVec(point,{0,0,.25}),"right angle cloth walk");
+    walkCloth(scene,point,face,{0,0,-.25});
+    check(face==0 && nearVec(point,{-.25,0,0}),"right angle return");
+    scene.materials[0].clothFoldDegrees=0;
 
     scene.primitives.clear();
     for(int i=0;i<26;++i) {

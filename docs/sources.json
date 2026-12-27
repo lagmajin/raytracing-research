@@ -24,8 +24,9 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "3bd63f3bf4c849c851fdbc1c1ef6259cef9998c8",
+      "commit": "1edbcb23f00f1993f205d55578441c20ce777317",
       "topics": [
+        "experiments/control/21-component-dag-corridor-replay/note.md",
         "experiments/control/20-component-indexed-partial-replay/note.md",
         "experiments/control/18-compressed-batch-replay/note.md",
         "experiments/rendering/337-fixed-cost-shadow-roulette/note.md",

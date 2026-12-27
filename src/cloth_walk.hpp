@@ -211,6 +211,11 @@ inline void buildClothEdges(Scene& scene) {
     scene.clothEdges.clear();
     if(std::none_of(scene.materials.begin(),scene.materials.end(),
                     [](const Material& m){ return m.detail==18; })) return;
+    std::vector<double> foldCos(scene.materials.size(),.8);
+    for(size_t i=0;i<scene.materials.size();++i) {
+        int angle=scene.materials[i].clothFoldDegrees;
+        if(angle) foldCos[i]=angle==90 ? 0. : std::cos(angle*pi/180.);
+    }
     using Point=std::array<double,3>;
     auto key=[](Vec p)->Point {
         return {std::round(p.x*1e7),std::round(p.y*1e7),std::round(p.z*1e7)};
@@ -242,7 +247,9 @@ inline void buildClothEdges(Scene& scene) {
         const auto& a=edges[i]; const auto& b=edges[i+1];
         if(a.reverse==b.reverse) continue;
         const auto& p=scene.primitives[a.face]; const auto& q=scene.primitives[b.face];
-        if(!(dot(unit(cross(p.u,p.v)),unit(cross(q.u,q.v)))>.8)) continue;
+        double cosine=dot(unit(cross(p.u,p.v)),unit(cross(q.u,q.v)));
+        if(!(cosine>foldCos[a.material] ||
+             (scene.materials[a.material].clothFoldDegrees && cosine>=foldCos[a.material]-1e-12))) continue;
         scene.clothEdges[a.face][a.side]=b.face+1;
         scene.clothEdges[b.face][b.side]=a.face+1;
     }

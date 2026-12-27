@@ -136,6 +136,9 @@ cloth-rear-bounds on
         meta = json.loads(out.with_suffix(".pfm.json").read_text())
         assert meta["primitive_objects"] == [""]*4097 + ["sheetA"]*4
         assert 0 < meta["cloth_slot_bytes"] < meta["primitive_count"]*4
+    folded = sheet+"cloth-fold-degrees sheet 65\n"
+    assert cold == run(folded, False) == run(folded, True)
+    assert cold == run(sheet, True)
     print(renderer, "cloth cache passed")
 
 

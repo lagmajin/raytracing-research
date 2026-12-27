@@ -171,7 +171,9 @@ inline void loadClothRear(Scene& s) {
             recorded[p.material]=true;
         }
         faces.push_back(i);
-        append(uint32_t(p.shape)); append(p.material); append(detail);
+        append(uint32_t(p.shape)); append(p.material);
+        // The fold cutoff changes adjacency. Keep legacy keys for default sheets.
+        append(detail | (uint32_t(s.materials[p.material].clothFoldDegrees)<<8));
         for(Vec v:{p.p,p.u,p.v}) { append(v.x); append(v.y); append(v.z); }
         append(uint32_t(name.size()));
         if(!name.empty()) key.append(name);

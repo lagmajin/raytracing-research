@@ -54,6 +54,15 @@ def check(renderer, folder, preview=None):
     # A shared edge coincides with the blocker. Local facets cannot carry
     # lighting across this boundary, even with within-face diffusion.
     split = SCENE.replace("quad sheet -.1 -.1 0 .2 0 0 0 .2 0", "obj sheet split.obj")
+    # A 60 degree fold at the blocker. The two wings share a sewn edge.
+    (folder/"split.obj").write_text(
+        "v 0 -.1 0\nv 0 .1 0\nv -.1 0 0\nv .05 0 .08660254\n"
+        "f 1 2 3\nf 2 1 4\n")
+    folded = [render("felt-walk", scene=split+suffix) for suffix in
+              ("", "cloth-fold-degrees sheet 50\n", "cloth-fold-degrees sheet 65\n")]
+    print("fold", *(im[:, 33:36].mean() for im in folded), flush=True)
+    np.testing.assert_array_equal(folded[0], folded[1])
+    assert folded[2][:, 33:36].mean() > folded[0][:, 33:36].mean()+.001
     # Rotate the UV chart but leave the blocker and the triangle positions fixed.
     axis_rows = []
     def oriented(rotate, widths, shear=0, axes="orthogonal"):

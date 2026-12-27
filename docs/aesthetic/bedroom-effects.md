@@ -1321,3 +1321,29 @@ Process launch through exit averaged 4433 vs 4307 ms (four paired savings
 81–232 ms), GPU dispatch 2221 vs 2216 ms. This targets host I/O and parsing.
 The full Bedroom wrapper also reproduced the prior final PNG. No new
 Mitsuba run. GraphicsLab and provable-skips unchanged.
+
+### Scatter around sharper textile folds
+
+After surface-detail sheet felt-walk, set cloth-fold-degrees sheet 65
+or use --felt walk --cloth-fold-degrees 65 in bedroom_effects.py.
+Integer 1–90 limits the change of adjacent geometric normals per edge.
+Omission retains the strict dot > 0.8 connectivity test. Only consistently
+wound manifold edges of the same material and object qualify. The CPU
+builds adjacency for both backends. DXR still guards the rotation against
+unstable reconstructed normals. Changing the cutoff invalidates the
+connectivity and automatic budget cache, even with identical vertices.
+No extra ray query per crossing. A larger cutoff can increase walk work
+and leak energy across a modeled crease that should be a seam.
+
+Release CPU and RTX 4070 Ti DXR, test_felt.py 60° fold, 64×16, 512 spp,
+seed 42. Mean linear RGB in columns 33–35 with default and 50° was
+0.000327 CPU and 0.000354 DXR. At 65° it reached 0.023989 and 0.024034.
+The two restrictive images matched exactly per backend. obj_loader also
+checks a 90° round trip. Both cloth cache suites passed.
+
+Bedroom DXR 1920×1080, 12×32 spp, seed 42, UV axes 500/4000 µm,
+automatic walk, indexed mesh, GPU sum, object runs, same settings as above.
+Default PNG matched the prior run. At 65°, 1,690 linear pixels changed,
+RMSE 0.000289. After denoising and display processing, 8,355 pixels
+changed, 8-bit channel MAE 0.00143, maximum 4. This is an artistic
+connectivity control, not a measured crease model. No new Mitsuba run.

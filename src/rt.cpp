@@ -800,6 +800,14 @@ void Scene::load(const std::string& path) {
                 auto& mat=materials[names.at(name)];
                 mat.contact=op=="contact-shadow";
                 mat.geometricContact=!mat.contact;
+            } else if(op=="cloth-fold-degrees") {
+                std::string name,extra;
+                int degrees;
+                if(!(in>>name>>degrees) || !names.count(name) || degrees<1 || degrees>90 || (in>>extra))
+                    throw std::runtime_error("cloth-fold-degrees needs a material and integer degrees in 1..90");
+                auto& m=materials[names.at(name)];
+                if(m.detail!=18) throw std::runtime_error("cloth-fold-degrees requires felt-walk");
+                m.clothFoldDegrees=uint8_t(degrees);
             } else if(op=="cloth-axes") {
                 std::string name,mode,extra;
                 if(!(in>>name>>mode) || !names.count(name) || (mode!="uv" && mode!="orthogonal") || (in>>extra))

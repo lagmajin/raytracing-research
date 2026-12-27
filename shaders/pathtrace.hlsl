@@ -691,7 +691,9 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges) {
         // triangle twice for every crossed edge.
         if(stepIndex>0) {
             float cosine=dot(previousNormal,n);
-            if(!(cosine>.799)) return;
+            // CPU adjacency enforces each material's cutoff (up to 90 degrees).
+            // Guard FP32 reconstruction before dividing by 1 + cosine.
+            if(!(cosine>-.001)) return;
             float3 axis=cross(previousNormal,n);
             float3 rest=target-start, turn=cross(axis,rest);
             target=start+rest+turn+cross(axis,turn)/(1+cosine);
