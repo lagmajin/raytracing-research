@@ -943,3 +943,40 @@ Means 1929.7 → 1880.2 ms, two slower pairs. No reliable Full HD speed
 gain. Identical PFMs, batch and final bounce/shadow counts, and seed 42
 final PNG. test_felt.py checks partial groups, GPU pilot, wave counters
 and invalid combinations. No CPU, Mitsuba or Vulkan changes or retest.
+
+### Sparse inverse face maps and unnamed object output
+
+Use 256-entry pages indexed by original primitive number for the temporary
+cloth remap in cache serialization and DXR face packing. Allocate a page
+only on the first assignment. Release the DXR map after Morton remapping
+and adjacency encoding. The optional rear-distance GPU table is separate.
+The reviewed source revision is in docs/sources.json. The independent
+indexing idea applies here, while iterative solver truncation and issue
+#52 sensor offsets do not change this exact mapping.
+
+Release i7-13700KF, RTX 4070 Ti, same Bedroom 1080p 384 spp full-shadow
+configuration, alternating old/new order. 1,547,572 primitives, DXR map
+6,046 directory pointers and 352 populated pages = 408,816 payload bytes
+excluding allocator overhead. The old DXR hash table was not profiled.
+Cache serialization formerly allocated 6,190,288 bytes for dense indices.
+On uniformly scattered cloth the new pages can cost more. Cold v3 cache
+file byte-identical. geometry_ms includes face/index generation and slot
+insertion but excludes later adjacency lookup and release.
+
+A second experiment held the new map fixed and grouped unnamed JSON
+primitive_objects into blocks of 4096. Same serialized array (verified
+bytewise), 378 block writes in this scene. No reduction in file size.
+Process timing includes startup through exit and is not a GPU timer.
+
+| seed | hash geometry ms | paged ms | individual output process ms | grouped process ms |
+|---|---:|---:|---:|---:|
+|42|154.3|143.0|6229.0|3925.6|
+|142|147.5|143.5|4002.5|3889.7|
+|242|144.8|141.1|3991.5|3857.0|
+|342|143.7|140.4|4012.2|3852.9|
+
+Mean geometry 147.56 → 142.00 ms. Median process 4007.34 → 3873.38 ms,
+including a slow first launch. No GPU speed claim. All paired PFM files
+and seed 42 final PNG matched. obj_loader and CPU/DXR test_cloth_cache.py
+cover page boundaries, reordered IDs and mixed named/unnamed faces.
+No new Vulkan or Mitsuba measurements.

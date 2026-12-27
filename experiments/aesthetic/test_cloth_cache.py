@@ -68,6 +68,15 @@ cloth-rear-bounds on
         f"v {i} 0 0\nv {i+.25} 0 0\nv {i} .25 0\nf -3 -2 -1\n" for i in range(2,132)))
     spaced = insert("obj sheet gap.obj")
     assert run(spaced, False) == run(spaced, True) == run(spaced.replace("bounds on", "bounds off"), False)
+    if "dxr" in Path(renderer).stem.lower():
+        # Cross both the sparse page and JSON output block boundaries.
+        prefix = "material blank diffuse .1 .1 .1\n" + "".join(
+            f"quad blank {i} 1 -2 .1 0 0 0 .1 0\n" for i in range(1,4098))
+        mixed = sheet.replace("object sheetA", prefix+"object sheetA")
+        assert run(mixed, True) == run(mixed.replace("bounds on", "bounds off"), False)
+        meta = json.loads(out.with_suffix(".pfm.json").read_text())
+        assert meta["primitive_objects"] == [""]*4097 + ["sheetA"]*4
+        assert 0 < meta["cloth_slot_bytes"] < meta["primitive_count"]*4
     print(renderer, "cloth cache passed")
 
 

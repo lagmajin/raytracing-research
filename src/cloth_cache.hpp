@@ -1,5 +1,6 @@
 #pragma once
 #include "cloth_walk.hpp"
+#include "cloth_slots.hpp"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -19,8 +20,9 @@ inline uint64_t clothFingerprint(std::string_view bytes) {
 // 1..254 represent signed distances 1..127, 255 escapes to an absolute
 // 24-bit index. The 64 MiB geometry key bounds the local face count.
 inline void appendClothEdges(std::string& bytes,const Scene& s,const std::vector<size_t>& faces) {
-    std::vector<uint32_t> local(s.primitives.size());
-    for(size_t i=0;i<faces.size();++i) local[faces[i]]=uint32_t(i);
+    ClothSlots local(s.clothEdges.empty() ? 0 : s.primitives.size());
+    if(!s.clothEdges.empty())
+        for(size_t i=0;i<faces.size();++i) local.set(faces[i],uint32_t(i));
     for(size_t i=0;i<faces.size();++i) {
         const auto& p=s.primitives[faces[i]];
         if(p.shape!=Shape::Triangle || s.materials[p.material].detail!=18) continue;

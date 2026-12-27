@@ -1,5 +1,6 @@
 #include "rt.hpp"
 #include "../src/cloth_walk.hpp"
+#include "../src/cloth_slots.hpp"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -25,6 +26,19 @@ static bool loadThrows(const std::string& rtPath,const std::string& content) {
 }
 
 static void checkClothWalk() {
+    ClothSlots slots(1025);
+    auto empty=slots.bytes();
+    slots.set(255,0);
+    slots.set(256,17);
+    slots.set(1024,9);
+    slots.set(256,3);
+    check(slots.at(255)==0 && slots.at(256)==3 && slots.at(1024)==9,"cloth remap after reordering");
+    check(slots.bytes()==empty+3*256*sizeof(uint32_t),"allocate only occupied cloth pages");
+    for(int id:{254,512}) {
+        bool missing=false;
+        try { slots.at(id); } catch(const std::out_of_range&) { missing=true; }
+        check(missing,"missing cloth slot must not alias face zero");
+    }
     Scene scene;
     scene.materials.resize(1);
     scene.materials[0].detail=18;

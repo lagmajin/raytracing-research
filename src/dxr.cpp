@@ -8,6 +8,7 @@
 #include <pix3.h>
 #endif
 #include "rt.hpp"
+#include "cloth_slots.hpp"
 #include "image_region.hpp"
 #include "environment_distribution.hpp"
 #include "camera2d.h"
@@ -1117,8 +1118,7 @@ int main(int argc,char** argv) {
         const bool clothObjects=!scene.clothRearMM.empty() || std::any_of(scene.clothMultipleObjects.begin(),scene.clothMultipleObjects.end(),
                                             [](bool multi){ return multi; });
         const bool mapFaces=probe==7 || morton || autoCluster || clothObjects;
-        std::unordered_map<int,int> clothSlots;
-        clothSlots.reserve(scene.clothEdges.size());
+        ClothSlots clothSlots(scene.clothEdges.empty() ? 0 : scene.primitives.size());
         std::vector<uint32_t> quadSourcePrimitives(mapFaces ? quads.size() : 0),sphereSourcePrimitives;
         if(probe==7) sphereSourcePrimitives.reserve(scene.primitives.size()-quads.size());
         const size_t linkPrimitives=scene.primitives.size();
@@ -1153,7 +1153,7 @@ int main(int argc,char** argv) {
                 auto id=faces.append(p);
                 if(mapFaces) quadSourcePrimitives.at(id)=static_cast<uint32_t>(originalPrimitive);
                 if(!scene.clothEdges.empty() && scene.materials[p.material].detail==18)
-                    clothSlots.emplace(int(originalPrimitive),int(id));
+                    clothSlots.set(originalPrimitive,uint32_t(id));
                 fillLink(id,originalPrimitive);
                 if(scene.materials[p.material].kind==Kind::Light) lights.push_back(id);
                 quads[id]=g;
@@ -1200,12 +1200,12 @@ int main(int argc,char** argv) {
         if(!scene.clothEdges.empty()) {
             if(morton) for(size_t i=0;i<quads.size();++i)
                 if(scene.materials[quads[i].material].detail==18)
-                    clothSlots.at(int(quadSourcePrimitives[i]))=int(i);
+                    clothSlots.set(quadSourcePrimitives[i],uint32_t(i));
             for(const auto& [primitive,edges]:scene.clothEdges) {
-                int slot=clothSlots.at(primitive);
+                int slot=int(clothSlots.at(primitive));
                 uint64_t payload=uint64_t(1)<<63;
                 for(int j=0;j<3;++j) if(edges[j]) {
-                    int delta=clothSlots.at(edges[j]-1)-slot;
+                    int delta=int(clothSlots.at(edges[j]-1))-slot;
                     if(delta > -1048576 && delta < 1048576)
                         payload|=(uint64_t(delta)&0x1fffff)<<(21*j);
                 }
@@ -1213,6 +1213,8 @@ int main(int argc,char** argv) {
                 quads[slot].pad1=uint32_t(payload>>32);
             }
         }
+        const auto clothSlotBytes=clothSlots.bytes();
+        clothSlots=ClothSlots(0);
         auto policyStart=std::chrono::steady_clock::now();
         // Small sets favour near-field accuracy. Keep the expensive proxy opt-in.
         if(emitter=="auto" || emitter=="auto-visible") {
@@ -2734,8 +2736,24 @@ int main(int argc,char** argv) {
             <<", \"canvas_width\": "<<scene.width<<", \"canvas_height\": "<<scene.height;
         stats<<", \"primitive_count\": "<<scene.primitives.size()<<", \"primitive_objects\": [";
         for(size_t i=0;i<scene.primitives.size();++i) {
+            if(i>=scene.primitiveObjects.size() || scene.primitiveObjects[i].empty()) {
+                // Preserve the per-primitive array and its exact separators.
+                // Avoid millions of formatted writes for unnamed OBJ faces.
+                static const std::string blanks=[] {
+                    std::string block;
+                    for(int n=0;n<4096;++n) block+=", \"\"";
+                    return block;
+                }();
+                size_t end=i+1;
+                while(end<scene.primitives.size() && end-i<4096 &&
+                      (end>=scene.primitiveObjects.size() || scene.primitiveObjects[end].empty())) ++end;
+                const size_t skip=i==0 ? 2 : 0;
+                stats.write(blanks.data()+skip,std::streamsize(4*(end-i)-skip));
+                i=end-1;
+                continue;
+            }
             if(i) stats<<", ";
-            const std::string name=i<scene.primitiveObjects.size()?scene.primitiveObjects[i]:std::string{};
+            const auto& name=scene.primitiveObjects[i];
             stats<<'"';
             for(unsigned char c:name) {
                 switch(c) {
@@ -2781,6 +2799,7 @@ int main(int argc,char** argv) {
              <<", \"face_records\": "<<quads.size()<<", \"input_triangles\": "<<faces.triangles()
              <<", \"input_vertices\": "<<vertices.size()/3<<", \"vertex_bytes\": "<<vertices.size()*sizeof(float)
              <<", \"index_bytes\": "<<faces.indexBytes()<<", \"scene_load_ms\": "<<sceneLoadMs
+             <<", \"cloth_slot_bytes\": "<<clothSlotBytes
              <<", \"geometry_ms\": "<<geometryMs
              <<", \"triangle_blas_alloc_bytes\": "<<triangleBlasBytes<<", \"triangle_upload_ms\": "<<triangleUploadMs
              <<", \"sphere_blas_alloc_bytes\": "<<sphereBlasBytes<<", \"blas_policy\": \""<<blasPolicy<<"\""
