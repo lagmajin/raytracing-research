@@ -94,3 +94,20 @@ python experiments/aesthetic/test_finishes.py build/rt_render.exe build-hybrid-p
 - [camera-research の円盤フィルタ](https://github.com/lagmajin/camera-research/blob/bf13eae9e3fbd4946d68b7cc3346d36acc5c2a5d/experiments/pwm_rolling_shutter/pwm.cpp) を `--refined --defocus-px 1` で試せる。線形 RGB に画素中心の円盤カーネルと端複製を適用する。半径 0〜16 px。深度一定の近似で、半径 1 でも細い柄が甘くなったため既定は 0。一定色、中央の点、半径ゼロを検査した。
 
 RTX 4070 Ti、Release DXR、1920×1080、32 spp × 12、深度 8、seed 42〜53、9 項目 50%、OIDN、ACES。前回の refined と比較。追加版は半径 1 で試した後、同じ再構成済み HDR から半径 0 で仕上げた。右窓内 x=1700〜1799、y=300〜699 の平均 RGB は (248,248,248) から (233,233,234)、全画面の RGB 中央値は 146 から 147。元画像も最大 254 で 255 へのクリップはなかった。各変更の単独寄与は未分離。追加版の描画と平均は 39.81 秒、OIDN は 0.90 秒。CPU と DXR の Bedroom 160×90、32 spp、seed 42 の線形 RGB 平均はそれぞれ (2.277,2.130,2.083)、(2.287,2.140,2.093)。画像一致や Mitsuba 3 との精度比較は未検証。
+
+## 薄レンズと絞り形状、倍率色収差と歪曲（#73）
+
+[カメラ研究の参照箇所](https://github.com/lagmajin/camera-research/blob/bf13eae9e3fbd4946d68b7cc3346d36acc5c2a5d/experiments/pwm_rolling_shutter/pwm.cpp) は polygon_pupil と apply_chromatic_aberration、半径方向の逆写像。正多角形の瞳を等面積の三角形に分割して既存の CPU 薄レンズを拡張し、通常の DXR パストレースでも開口から合焦面に向けて一次レイを生成する。半径ゼロで従来のピンホール。シーンに focus 3.2、aperture 0.028、aperture-blades 6 を各一行で記述できる。focus は光軸方向の距離、aperture は外接半径。枚数 0 は円、3〜32 は正多角形。平均露出を維持し、面積に比例した減光は行わない。六角形と円では同じ外接半径で開口面積が異なる。
+
+上の家具版コマンドに次のオプションを追加し、出力先は条件ごとに変更する。均一な円盤ぼけは無効にする。
+
+| 条件 | 追加オプション |
+|---|---|
+| 基準 | なし |
+| 円形 | --focus 3.2 --aperture .028 |
+| 六角形 | --focus 3.2 --aperture .028 --blades 6 |
+| 六角形と収差 | --focus 3.2 --aperture .028 --blades 6 --ca .0008 --k1 -.005 |
+
+DXR Release、RTX 4070 Ti、Bedroom 1920×1080、32 spp × 12、seed 42〜53、深度 8、9 項目 50%、OIDN 2.5.1 CPU、ACES。基準と家具データは前回の結果を再利用。六角形の再構成後の同じ線形 HDR に収差を適用。画像隅を半径 1 とし、歪曲と RGB 倍率の逆写像を合成して色ごとに 1 回補間した。収納の鏡の輪郭に奥行きによるぼけ、窓枠に色ずれが見える。効果を観察しやすいよう開口を大きく設定した。実レンズの校正値、回折、軸上色収差、複数レンズ面の追跡は含まない。
+
+検証は ctest の dof と rt_tests、test_bedroom_refined.py、python experiments/aesthetic/test_pupil.py build/rt_render.exe build-hybrid-preview-dxr/Release/rt_dxr.exe。96×96、512 spp の発光面で形状と重心、総和の差 8% 未満を検査した。図示用は DXR 16384 spp。CLI は 160×90 でも確認。特殊な分割パス、Vulkan、Mitsuba 3 との比較は未検証。

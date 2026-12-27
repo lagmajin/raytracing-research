@@ -68,6 +68,17 @@ int main() {
         CameraFrame fa=makeCameraFrame(autoFocus);
         check(std::abs(fa.focalDistance-length(s.target-s.eye))<1e-9,"auto focus to target");
 
+        CameraFrame square=f;
+        square.apertureBlades=4;
+        double limit=f.aperture/std::sqrt(2.);
+        for(int i=0;i<100;i++) {
+            Ray ray=cameraRay(square,cx,cy,1.,i*.01);
+            Vec offset=ray.o-s.eye;
+            double edge=std::max(std::abs(dot(offset,f.right)),std::abs(dot(offset,f.up)));
+            check(std::abs(edge-limit)<1e-10,"square aperture edge");
+            check(nearVec(ray.o+ray.d*(f.focalDistance/dot(ray.d,f.forward)),s.target),"polygon focus");
+        }
+        check(loadThrows("dof_test_bad_focus.rt","aperture-blades 2\n"),"invalid blade count");
         // Parser: focus/aperture load and validate.
         const std::string okRt="dof_test_ok.rt";
         writeText(okRt,
@@ -75,10 +86,11 @@ int main() {
             "camera 0 1 4.3  0 1 0  0 1 0  32\n"
             "material white diffuse 0.8 0.8 0.8\n"
             "focus 3.5\n"
-            "aperture 0.07\n"
+            "aperture 0.07\naperture-blades 6\n"
             "quad white -1 0 1 2 0 0 0 0 -2\n");
         Scene loaded; loaded.load(okRt);
         check(std::abs(loaded.focusDistance-3.5)<1e-12,"parsed focus distance");
+        check(loaded.apertureBlades==6,"parsed blades");
         check(std::abs(loaded.aperture-0.07)<1e-12,"parsed aperture");
 
         check(loadThrows("dof_test_bad_aperture.rt",

@@ -1866,6 +1866,9 @@ int main(int argc,char** argv) {
             if(reprojectMovingSphere) params.intensity[3]=previousSphereShift;
         }
         params.eye[3]=sphereProjection?1.f:0.f;
+        params.forward[3]=float(scene.aperture);
+        params.right[3]=float(scene.focusDistance>0 ? scene.focusDistance : length(scene.target-scene.eye));
+        params.up[3]=float(scene.apertureBlades);
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
         params.dimensions[2]=spp; params.dimensions[3]=depth;

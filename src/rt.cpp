@@ -638,6 +638,11 @@ void Scene::load(const std::string& path) {
             } else if(op=="focus") {
                 if(!(in>>focusDistance) || focusDistance<0 || !std::isfinite(focusDistance))
                     throw std::runtime_error("invalid focus distance");
+            } else if(op=="aperture-blades") {
+                double blades;
+                if(!(in>>blades) || !(blades==0 || (blades>=3 && blades<=32 && std::floor(blades)==blades)))
+                    throw std::runtime_error("expected 0 or 3..32 aperture blades");
+                apertureBlades=int(blades);
             } else if(op=="aperture") {
                 if(!(in>>aperture) || aperture<0 || !std::isfinite(aperture))
                     throw std::runtime_error("invalid aperture");
@@ -1588,7 +1593,7 @@ CameraFrame makeCameraFrame(const Scene& s) {
     Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
     double scale=std::tan(s.fov*pi/360.0);
     double focal=s.focusDistance>0 ? s.focusDistance : length(s.target-s.eye);
-    return {s.eye,f,right,up,scale,s.width,s.height,s.aperture,focal};
+    return {s.eye,f,right,up,scale,s.width,s.height,s.aperture,focal,s.apertureBlades};
 }
 Ray cameraRay(const CameraFrame& frame,double x,double y,double lensU,double lensV) {
     double dx=(2*x/frame.width-1)*frame.scale;
@@ -1600,7 +1605,17 @@ Ray cameraRay(const CameraFrame& frame,double x,double y,double lensU,double len
         Vec focusPoint=o+d*tFocus;
         double radius=frame.aperture*std::sqrt(lensU);
         double angle=2*pi*lensV;
-        Vec lens=o+frame.right*(radius*std::cos(angle))+frame.up*(radius*std::sin(angle));
+        double a=radius*std::cos(angle), b=radius*std::sin(angle);
+        if(frame.apertureBlades) {
+            // Equal-area triangles, with one edge normal pointing along camera right.
+            double sector=lensV*frame.apertureBlades, halfAngle=pi/frame.apertureBlades;
+            double theta=2*halfAngle*std::floor(sector);
+            double x=radius*std::cos(halfAngle);
+            double y=radius*std::sin(halfAngle)*(2*(sector-std::floor(sector))-1);
+            a=x*std::cos(theta)-y*std::sin(theta);
+            b=x*std::sin(theta)+y*std::cos(theta);
+        }
+        Vec lens=o+frame.right*a+frame.up*b;
         return {lens,unit(focusPoint-lens)};
     }
     return {o,d};

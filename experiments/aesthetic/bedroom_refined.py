@@ -54,8 +54,28 @@ def rolloff(rgb):
     return rgb*np.where(excess > 0, (2.5+3*excess/(3+excess))/np.maximum(peak, 2.5), 1)
 
 
-def finish(raw, levels, seed, defocus_px=0):
-    rgb = raw.copy()
+def lens_warp(rgb, ca=0., k1=0.):
+    """camera-research lateral CA and corner-normalized inverse radial distortion."""
+    if not -0.02 <= ca <= 0.02 or not -0.2 <= k1 <= 0.2:
+        raise ValueError("lens coefficients out of range")
+    if not (ca or k1):
+        return rgb
+    h, w = rgb.shape[:2]
+    cx, cy = (w-1)*.5, (h-1)*.5
+    x = np.arange(w, dtype=np.float32)[None, :] - cx
+    y = np.arange(h, dtype=np.float32)[:, None] - cy
+    radial = 1 + k1*(x*x+y*y)/max(cx*cx+cy*cy, .25)
+    out = np.empty_like(rgb)
+    for c, scale in enumerate((1+ca, 1., 1-ca)):
+        # Compose inverse coordinates before filtering to avoid a second interpolation.
+        inv = 1/(radial*scale)
+        out[..., c] = cv2.remap(rgb[..., c], cx+x*inv, cy+y*inv, cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_REPLICATE)
+    return out
+
+
+def finish(raw, levels, seed, defocus_px=0, ca=0., k1=0.):
+    rgb = lens_warp(raw, ca, k1).copy()
     if levels["optics"]:
         h, w = rgb.shape[:2]
         y, x = np.ogrid[:h, :w]

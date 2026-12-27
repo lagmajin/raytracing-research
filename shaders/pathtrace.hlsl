@@ -1355,6 +1355,26 @@ void main(uint3 id : SV_DispatchThreadID) {
         float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
         float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;
         float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
+        float3 rayEye=eye.xyz;
+#if RT_PROBE == 0
+        if(forward.w>0) {
+            // Independent lens samples keep the path sampler's dimensions unchanged.
+            uint lensState=hash(initial ^ hash(s+0x19d32ab1u));
+            float radius=forward.w*sqrt(random(lensState));
+            float v=random(lensState);
+            float angle=2*PI*v;
+            float2 pupil=radius*float2(cos(angle),sin(angle));
+            if(up.w>=3) {
+                float sector=v*up.w, h=PI/up.w;
+                float theta=2*h*floor(sector);
+                float2 axis=float2(cos(theta),sin(theta));
+                pupil=radius*(cos(h)*axis+sin(h)*(2*frac(sector)-1)*float2(-axis.y,axis.x));
+            }
+            float3 offset=right.xyz*pupil.x+up.xyz*pupil.y;
+            rayEye+=offset;
+            d=normalize(d*(right.w/dot(d,forward.xyz))-offset);
+        }
+#endif
         float sampleAux=0;
 #if RT_PROBE == 2
         float3 sampleColor=abs(d);
@@ -1433,7 +1453,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #else
 #if RT_PROBE == 7
         PathGuide sampleGuide;
-        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel,
+        float3 sampleColor=trace(rayEye,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel,
                                  sampleGuide,centerHit,intensity.w>.5);
         if(sampleGuide.kind==1 || sampleGuide.kind==2 || sampleGuide.kind==4) {
             specularSum+=sampleColor;
@@ -1443,7 +1463,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             if(!haveDiffuseGuide) { diffuseGuide=sampleGuide; haveDiffuseGuide=true; }
         }
 #else
-        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel);
+        float3 sampleColor=trace(rayEye,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel);
 #endif
 #endif
         sum+=sampleColor;

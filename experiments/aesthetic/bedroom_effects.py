@@ -123,6 +123,11 @@ def main():
     p.add_argument("--bevel-dir", type=Path)
     p.add_argument("--finishes", action="store_true")
     p.add_argument("--highlight-rolloff", action="store_true")
+    p.add_argument("--focus", type=float, default=0, help="axial focus distance, zero uses target")
+    p.add_argument("--aperture", type=float, default=0, help="pupil circumradius in scene units")
+    p.add_argument("--blades", type=int, default=0, help="zero for disk, 3..32 for polygon")
+    p.add_argument("--ca", type=float, default=0, help="lateral chromatic magnification")
+    p.add_argument("--k1", type=float, default=0, help="radial distortion at frame corner")
     p.add_argument("--defocus-px", type=float, default=0)
     p.add_argument("--oidn", type=Path, help="oidnDenoise executable for linear HDR reconstruction")
     p.add_argument("--passes", type=int, default=1, help="average independent renders of --spp samples each")
@@ -138,6 +143,15 @@ def main():
     args = p.parse_args()
     if not 0 <= args.defocus_px <= 16 or (args.defocus_px and not args.refined):
         p.error("--defocus-px needs --refined and radius in [0,16]")
+    if not all(np.isfinite(x) and x >= 0 for x in (args.focus, args.aperture)):
+        p.error("focus and aperture must be finite and nonnegative")
+    if args.blades and not 3 <= args.blades <= 32:
+        p.error("blades must be zero or 3..32")
+    if (args.blades or args.focus) and not args.aperture:
+        p.error("focus and blades require an aperture")
+    warp = bool(args.ca or args.k1)
+    if warp and (not args.refined or not abs(args.ca) <= .02 or not abs(args.k1) <= .2):
+        p.error("lens warp needs --refined, |ca| <= .02 and |k1| <= .2")
     levels = {k: args.all if getattr(args, k) is None else getattr(args, k) for k in EFFECTS}
     if not all(0 <= v <= 1 for v in [args.all, *levels.values()]) or args.spp < 1 or args.seed < 0:
         p.error("strengths must be 0..1, spp positive, seed nonnegative")
@@ -175,12 +189,15 @@ def main():
 
     original = render(scene, "original")
     raw = original
-    if args.bevel_dir or args.finishes or any(levels[k] for k in SCENE):
+    if args.aperture or args.bevel_dir or args.finishes or any(levels[k] for k in SCENE):
         start = time.perf_counter()
         modified = variant(scene, folder, levels, args.seed, args.refined, args.bevel_dir, args.finishes)
+        if args.aperture:
+            with modified.open("a") as out:
+                print(f"focus {args.focus}\naperture {args.aperture}\naperture-blades {args.blades}", file=out)
         times["prepare"] = time.perf_counter()-start
         raw = render(modified, "transport")
-    if args.oidn and (any(levels.values()) or raw != original or args.defocus_px or args.highlight_rolloff):
+    if args.oidn and (any(levels.values()) or warp or raw != original or args.defocus_px or args.highlight_rolloff):
         start = time.perf_counter()
         clean = folder/"reconstructed.pfm"
         subprocess.run([args.oidn.resolve(), "--hdr", raw, "-o", clean, "-d", "cpu"], check=True)
@@ -188,12 +205,12 @@ def main():
         times["reconstruction"] = time.perf_counter()-start
     start = time.perf_counter()
     final = folder/"final.pfm"
-    if args.defocus_px or any(levels[k] for k in CAMERA):
+    if warp or args.defocus_px or any(levels[k] for k in CAMERA):
         camera = capture
         kwargs = {}
         if args.refined:
             from bedroom_refined import finish as camera
-            kwargs["defocus_px"] = args.defocus_px
+            kwargs.update(defocus_px=args.defocus_px, ca=args.ca, k1=args.k1)
         save_pfm(final, camera(read_pfm(raw), levels, args.seed, **kwargs))
     else:
         shutil.copyfile(raw, final)
@@ -219,11 +236,12 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(bevel_dir=str(args.bevel_dir) if args.bevel_dir else None, finishes=args.finishes,
+    report = dict(focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,
+                  bevel_dir=str(args.bevel_dir) if args.bevel_dir else None, finishes=args.finishes,
                   highlight_rolloff=args.highlight_rolloff, defocus_px=args.defocus_px,
                   refined=args.refined, oidn="reconstruction" in times, backend="dxr" if args.dxr else "cpu", passes=args.passes,
                   total_spp=args.spp*args.passes, frames=stats, parameters=parameters, scene=str(scene), levels=levels, seed=args.seed, spp=args.spp, depth=8,
-                  order=["scene", "transport", *(["oidn"] if "reconstruction" in times else []), "optics",
+                  order=["scene", "transport", *(["oidn"] if "reconstruction" in times else []), *(["lens_warp"] if warp else []), "optics",
                          *(["defocus"] if args.defocus_px else []), "sensor",
                          *(["highlight_rolloff"] if args.highlight_rolloff else []), args.tone_map], seconds=times,
                   human_evaluation=None)

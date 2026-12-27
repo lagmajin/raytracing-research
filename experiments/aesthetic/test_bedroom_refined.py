@@ -1,6 +1,6 @@
 """Invariants of the opt-in Bedroom material and sensor model."""
 import numpy as np
-from bedroom_refined import floor_atlas, finish, defocus_disk, rolloff
+from bedroom_refined import floor_atlas, finish, defocus_disk, rolloff, lens_warp
 
 
 def check():
@@ -23,6 +23,13 @@ def check():
     disk = defocus_disk(impulse, 1)
     np.testing.assert_allclose(disk.sum(axis=(0, 1)), 1)
     assert np.count_nonzero(disk[..., 0]) == 5
+    np.testing.assert_array_equal(lens_warp(impulse), impulse)
+    np.testing.assert_allclose(lens_warp(raw, .002, -.01), raw)
+    line = np.zeros((33, 201, 3), np.float32)
+    line[:, 180] = 1
+    distorted = lens_warp(line, .02)
+    np.testing.assert_array_equal(distorted[16].argmax(axis=0), [182, 180, 178])
+    assert lens_warp(line, 0, -.05)[16, :, 1].argmax() < 180
     ramp = np.linspace(0, 40, 401)[:, None]*np.array([1, .5, .25])
     mapped = rolloff(ramp)
     np.testing.assert_array_equal(mapped[:26], ramp[:26])

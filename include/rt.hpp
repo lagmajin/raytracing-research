@@ -253,7 +253,7 @@ struct Scene {
 #endif
     int width=64,height=64;
     Vec eye,target,up; double fov=40;
-    double aperture=0, focusDistance=0;
+    double aperture=0, focusDistance=0; int apertureBlades=0;
     Vec envColor;
     std::vector<Vec> envPixels;
     int envWidth=0, envHeight=0;
@@ -493,7 +493,7 @@ enum class QualityPolicy { Custom, Reference, Fast };
 QualityPolicy parseQualityPolicy(const std::string&);
 void applyQualityPolicy(Options&, QualityPolicy);
 struct CameraFrame { Vec eye,forward,right,up; double scale=0; int width=0,height=0;
-    double aperture=0, focalDistance=0; };
+    double aperture=0, focalDistance=0; int apertureBlades=0; };
 CameraFrame makeCameraFrame(const Scene& s);
 Ray cameraRay(const CameraFrame& frame,double x,double y,double lensU=-1,double lensV=-1);
 Ray cameraRay(const Scene& s,double x,double y,double lensU=-1,double lensV=-1);
