@@ -161,6 +161,7 @@ def main():
     p.add_argument("--pads", action="store_true", help="recessed felt pads below Bedroom metal feet")
     p.add_argument("--dxr-mesh", choices=("paired", "compact", "indexed"), default="paired")
     p.add_argument("--coherent-pairs", action="store_true", help="share indirect pair selection within each 16x16 tile")
+    p.add_argument("--cost-shadow-tau", type=float, help="threshold for --cost-shadow (default 0.20, higher traces fewer shadows)")
     p.add_argument("--cost-shadow", action="store_true", help="cost-weighted DXR batch shadow roulette")
     p.add_argument("--measured-room", action="store_true", help="pine specular tint and RGL paint lobe")
     p.add_argument("--shadow-tiles", action="store_true", help="share stratified shadow coins on 16x16 tiles")
@@ -261,6 +262,8 @@ def main():
         p.error("--albedo-budget needs a DXR batch, spp divisible by eight and no fixed indirect budget")
     if args.quarter_indirect and (args.half_indirect or not batch or args.spp%4):
         p.error("--quarter-indirect needs a DXR batch, spp divisible by four and no --half-indirect")
+    if args.cost_shadow_tau is not None and (not args.cost_shadow or not 1e-6 <= args.cost_shadow_tau <= 1e6):
+        p.error("--cost-shadow-tau requires --cost-shadow and a value in [1e-6,1e6]")
     if args.shadow_tiles and not args.cost_shadow:
         p.error("--shadow-tiles needs --cost-shadow")
     rr = ["--rr-depth", str(args.rr_depth)] if args.rr_depth else []
@@ -291,6 +294,8 @@ def main():
         if not batch:
             p.error("--cost-shadow requires a DXR batch")
         rr.append("--cost-shadow")
+        if args.cost_shadow_tau is not None:
+            rr.extend(["--cost-shadow-tau", str(args.cost_shadow_tau)])
         if args.shadow_tiles:
             rr.append("--shadow-tiles")
 
@@ -305,7 +310,7 @@ def main():
             if meta.get("batch_passes") != args.passes:
                 raise RuntimeError("renderer did not execute all passes")
             stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
-                                "stats_enabled", "wave_stats", "batch_totals_valid", "batch_shadow_rays",
+                                "cost_shadow_tau", "stats_enabled", "wave_stats", "batch_totals_valid", "batch_shadow_rays",
                                 "batch_bounce_rays", "batch_zero_skipped", "batch_bounded_skipped", "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "homogeneous_medium") if k in meta})
             times[name] = time.perf_counter()-start
             return path

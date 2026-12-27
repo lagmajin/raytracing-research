@@ -845,3 +845,37 @@ gave matching images but variable timing (1810–3296 ms), so retain
 pixel as default. Seed 42 wave final PNG matched. DXR only, no new
 CPU, Vulkan or Mitsuba comparison. Issue #52's gloss/illuminance
 proposal needs a lighting experiment separate from this counter audit.
+
+### Cost-weighted shadow thresholds
+
+Use --cost-shadow --cost-shadow-tau 0.8 in rt_dxr batches or
+bedroom_effects.py. The default with --cost-shadow stays 0.20.
+This varies the existing distance-weighted estimator's threshold,
+retaining its survival floor of 1/16 and reciprocal weighting.
+Only use it to experiment with stochastic error. No change to light
+transport when disabled. To replay one seed in forward/reverse order:
+
+    python experiments/aesthetic/benchmark_bedroom_budgets.py build-hybrid-preview-dxr/Release/rt_dxr.exe results/aesthetic/bedroom-dxr-walk-localbounds/variant.rt out/shadow-check --shadow-sweep --seed 42
+
+Release RTX 4070 Ti, Bedroom 1920×1080, 12×32 spp, depth 8, RR3,
+indexed mesh, quarter indirect, coherent pairs, FP64 GPU sum, v3 warm
+cloth bounds. Rotate the four rows by one per seed (42/142/242/342).
+Mean total shadow queries and GPU ms, mean paired linear RGB RMSE
+against the same seed's full shadows, not converged ground truth.
+
+| threshold | rays | saved | GPU ms | RMSE |
+|---|---:|---:|---:|---:|
+| off | 946450139 | 0% |1826.1|0|
+| 0.05 |799798453|15.49%|1907.5|0.000197|
+| 0.20 |656296518|30.66%|1901.4|0.000811|
+| 0.80 |398305283|57.92%|1863.4|0.004219|
+
+With --shadow-tiles at 0.80 in a separate alternating paired run,
+398301024 vs 946450139 rays, 1877.5 vs 1822.2 ms, RMSE 0.003888.
+The same paths continued in all cases by bounce count. Every tested
+threshold was slower on every seed. Branch divergence and extra math
+are plausible costs, not isolated measurements. Keep full shadows.
+Seed 42 at 0.80 without tiles gave final PNG RGB MAE 0.136/255 and
+max 8/255 after OIDN and camera processing. DXR only. No CPU, Mitsuba
+or Vulkan comparison. Issue #52 normal perturbation tests need a
+separate lighting setup and were deferred.

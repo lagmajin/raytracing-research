@@ -45,6 +45,8 @@ def main():
     parser.add_argument("renderer", type=Path)
     parser.add_argument("scene", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--shadow-sweep", action="store_true",
+                        help="compare full shadows and cost thresholds 0.05, 0.2, 0.8 at fixed quarter budget")
     parser.add_argument("--albedo", action="store_true", help="compare quarter and albedo budgets with full shadows")
     parser.add_argument("--albedo-passes", type=int, default=12, choices=range(2, 13))
     parser.add_argument("--indirect-tiles", type=Path)
@@ -55,6 +57,8 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     guided = args.indirect_tiles or args.gpu_tiles
+    if args.shadow_sweep and (guided or args.albedo or args.compare_sums):
+        parser.error("--shadow-sweep uses a fixed quarter budget")
     if args.compare_sums and (guided or args.albedo):
         parser.error("--compare-sums uses a fixed quarter budget")
     if args.gpu_tiles and args.indirect_tiles:
@@ -77,6 +81,9 @@ def main():
     if args.compare_sums:
         settings = [("quarter", "cpu-sum"), ("quarter", "gpu-sum")]
 
+    if args.shadow_sweep:
+        settings = [("quarter", mode) for mode in ("all", "0.05", "0.2", "0.8", "tile-0.8")]
+
     def render(name, options, passes=12):
         path = args.output/(name+".pfm")
         start = time.perf_counter()
@@ -88,7 +95,8 @@ def main():
             raise ValueError("unexpected render configuration")
         return read_pfm(path), meta, elapsed
 
-    reference = read_pfm(args.reference) if args.reference else render("reference", [])[0]
+    baseline = ["--rr-depth", "3", "--quarter-indirect", "--coherent-pairs", "--gpu-sum"]
+    reference = read_pfm(args.reference) if args.reference else render("reference", baseline if args.shadow_sweep else [])[0]
     records = []
     for i, (fraction, shadow) in enumerate(settings+settings[::-1]):
         name = fraction+"-"+shadow
@@ -97,6 +105,12 @@ def main():
         if fraction == "guided":
             source = ["--gpu-tiles"] if args.gpu_tiles else ["--indirect-tiles", args.indirect_tiles]
             options = ["--rr-depth", "3", *source, "--coherent-pairs"]
+        if args.shadow_sweep:
+            options = baseline.copy()
+            if shadow != "all":
+                options.extend(["--cost-shadow", "--cost-shadow-tau", shadow.split("-")[-1]])
+                if shadow.startswith("tile-"):
+                    options.append("--shadow-tiles")
         if shadow == "gpu-sum":
             options.append("--gpu-sum")
         if shadow in ("iid", "tile"):
@@ -108,6 +122,11 @@ def main():
         if fraction == "guided":
             passes = args.guided_passes
         sample, meta, elapsed = render(name+("-repeat" if repeat else ""), options, passes)
+        if args.shadow_sweep:
+            tau = 0 if shadow == "all" else float(shadow.split("-")[-1])
+            if (not meta["batch_totals_valid"] or not np.isclose(meta["cost_shadow_tau"], tau)
+                    or meta["shadow_tiles"] != shadow.startswith("tile-")):
+                raise ValueError("unexpected shadow sweep configuration")
         if args.compare_sums:
             gpu = shadow == "gpu-sum"
             expected = sample.shape[0]*sample.shape[1]*(24 if gpu else 16*passes)
@@ -125,6 +144,9 @@ def main():
             np.testing.assert_array_equal(sample, read_pfm(args.output/(name+".pfm")))
         row = dict(mode=name, batch_readback_bytes=meta.get("batch_readback_bytes"),
                    renderer_wall_ms=elapsed, gpu_tiles=meta.get("gpu_tiles", False), seed=args.seed, reference=str(args.reference or "internal"), passes=passes, dispatch_ms=meta["gpu_dispatch_ms"],
+                   batch_shadow=meta["batch_shadow_rays"] if meta.get("batch_totals_valid") else None,
+                   batch_bounce=meta["batch_bounce_rays"] if meta.get("batch_totals_valid") else None,
+                   cost_shadow_tau=meta.get("cost_shadow_tau"),
                    last_shadow=meta["shadow_rays"], last_bounce=meta["bounce_rays"],
                    **compare(reference, sample))
         if (args.albedo or guided) and reference.shape == (1080, 1920, 3):

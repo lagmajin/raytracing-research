@@ -204,6 +204,19 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         assert abs(a.mean()-b.mean()) < .03*a.mean()
         fast = render("felt-local", flags+["--half-indirect", "--coherent-pairs", "--cost-shadow"])
         assert abs(a.mean()-fast.mean()) < .03*a.mean()
+        options = flags+["--half-indirect", "--coherent-pairs", "--cost-shadow", "--cost-shadow-tau"]
+        np.testing.assert_array_equal(fast, render("felt-local", options+["0.20"]))
+        def counters():
+            return json.loads(out.with_suffix(".pfm.json").read_text())
+        default = counters()
+        render("felt-local", options+["0.80"])
+        reduced = counters()
+        assert reduced["batch_shadow_rays"] < default["batch_shadow_rays"]
+        assert reduced["batch_bounce_rays"] == default["batch_bounce_rays"]
+        for invalid in (["--cost-shadow-tau", "0.2"], ["--cost-shadow", "--cost-shadow-tau", "nan"]):
+            rejected = subprocess.run([renderer, src, out, "8", "42", "2", *flags, *invalid],
+                                      capture_output=True, text=True)
+            assert rejected.returncode and "--cost-shadow-tau" in rejected.stderr
         tiled = render("felt-local", flags+["--quarter-indirect", "--coherent-pairs",
                                             "--cost-shadow", "--shadow-tiles"])
         assert abs(a.mean()-tiled.mean()) < .03*a.mean()

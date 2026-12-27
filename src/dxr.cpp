@@ -542,7 +542,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         const auto loadStart=std::chrono::steady_clock::now();
@@ -569,6 +569,7 @@ int main(int argc,char** argv) {
         float previousSphereShift=0;
         bool changePreviousSphere=false, reprojectMovingSphere=false;
         int prefixDepth=0; bool gpuSum=false,gpuTiles=false,albedoBudget=false,halfIndirect=false,quarterIndirect=false,shadowTiles=false;
+        float costShadowTau=.20f;
         bool costShadow=false,coherentPairs=false,batchRequested=false,batchCompatible=true;
         std::unordered_set<std::string> batchOptions;
         int probe=0,probeBase=0,formula=0; int batchPasses=1,measures=0; bool pairedResident=false; std::string pairedTransport;
@@ -597,7 +598,7 @@ int main(int argc,char** argv) {
             std::string arg=argv[i];
             bool compatible=arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
-                arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" ||
+                arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh";
             if(!compatible || !batchOptions.insert(arg).second) batchCompatible=false;
             if(spectrum.consume(arg,i,argc,argv)) continue;
@@ -735,6 +736,13 @@ int main(int argc,char** argv) {
             else if(arg=="--quarter-indirect") quarterIndirect=true;
             else if(arg=="--shadow-tiles") shadowTiles=true;
             else if(arg=="--cost-shadow") costShadow=true;
+            else if(arg=="--cost-shadow-tau" && i+1<argc) {
+                std::string value=argv[++i];
+                size_t end=0;
+                costShadowTau=std::stof(value,&end);
+                if(end!=value.size() || !(costShadowTau>=1e-6f && costShadowTau<=1e6f))
+                    throw std::runtime_error("--cost-shadow-tau expects a finite value in [1e-6,1e6]");
+            }
             else if(arg=="--coherent-pairs") coherentPairs=true;
             else if(arg=="--batch-passes" && i+1<argc) {
                 std::string count=argv[++i];
@@ -846,6 +854,8 @@ int main(int argc,char** argv) {
             throw std::runtime_error("batch requires unique inline beauty, roulette or compact mesh options");
         if(quarterIndirect && (halfIndirect || batchPasses<2 || spp%4))
             throw std::runtime_error("--quarter-indirect needs a batch, spp divisible by four and no --half-indirect");
+        if(batchOptions.count("--cost-shadow-tau") && !costShadow)
+            throw std::runtime_error("--cost-shadow-tau requires --cost-shadow");
         if(shadowTiles && !costShadow)
             throw std::runtime_error("--shadow-tiles requires --cost-shadow");
         if(albedoBudget && (halfIndirect || quarterIndirect || batchPasses<2 || spp%8))
@@ -2062,7 +2072,7 @@ int main(int argc,char** argv) {
         else d.list->SetPipelineState(pipeline.Get());
         if(budget>0) { params.control[2]|=64; params.lens[2]=budget; }
         // Negative signed threshold selects the stateless shadow strata.
-        params.lens[3]=costShadow ? .20f : (strataShadow ? -roulette : roulette);
+        params.lens[3]=costShadow ? costShadowTau : (strataShadow ? -roulette : roulette);
         if(ser) params.control[2]|=16;
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         // Reset clears all root bindings, including the spectral SRV at t5.
@@ -2760,6 +2770,7 @@ int main(int argc,char** argv) {
              <<", \"indirect_tiles\": "<<(tileBudget?"true":"false")
              <<", \"albedo_budget\": "<<(albedoBudget?"true":"false")
              <<", \"shadow_tiles\": "<<(shadowTiles?"true":"false")<<", \"quarter_indirect\": "<<(quarterIndirect?"true":"false")
+             <<", \"cost_shadow_tau\": "<<(costShadow ? costShadowTau : 0.f)
              <<", \"coherent_pairs\": "<<(coherentPairs?"true":"false")<<", \"cost_shadow\": "<<(costShadow?"true":"false")<<", \"half_indirect\": "<<(halfIndirect?"true":"false")<<", \"rr_depth\": "<<rr<<", \"light_sampling\": \""<<emitter<<"\", \"light_tree_ms\": "<<treeMs
              <<", \"ris_candidates\": "<<risCandidates
              <<", \"spatial_ris\": "<<(spatialRis && !temporalRis?"true":"false")<<", \"spatial_record_bytes\": "<<spatialBytes
