@@ -2103,12 +2103,12 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
     // carries a per-channel share for its base and its interface.
     unsigned primary=0;
     Vec coatShare{};
-    auto accumulate=[&](int endpoint,Vec value) {
+    auto accumulate=[&](int endpoint,Vec value,unsigned source) {
         if(opt.transportLayers) {
-            if(aov==transport::lobes) {
+            if(aov>=transport::lobes) {
                 unsigned index=endpoint==1 ? 6 : primary==1 && endpoint>2 ? 2 : primary;
                 Vec coat=value*coatShare;
-                auto* layers=opt.transportLayers;
+                auto* layers=opt.transportLayers+(aov==transport::mix ? 7*source : 0);
                 layers[index]=layers[index]+(value-coat);
                 layers[5]=layers[5]+coat;
             } else {
@@ -2120,7 +2120,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
     };
     auto addEnvironment=[&](int endpoint,Vec value) {
         if(!transport::accepts(aov,endpoint)) return;
-        accumulate(endpoint,value);
+        accumulate(endpoint,value,0);
         if(opt.environmentContribution) *opt.environmentContribution=*opt.environmentContribution+value;
     };
     auto addLight=[&](int id,Vec value,int lightDepth) {
@@ -2134,11 +2134,11 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             bin=bin+value;
         }
         record(id,value);
-        accumulate(lightDepth,value);
+        accumulate(lightDepth,value,aov==transport::mix ? unsigned(s.lightIndices.at(id)+2) : 0);
     };
     auto layeredTint=[&](int depth,const Material& mat,Vec n,Vec d,Vec wi,Vec warp,Vec weft,double coverage) {
         Vec total=finishTint(mat,n,d,wi,warp,weft,coverage);
-        if(aov==transport::lobes && depth==1 && mat.finish==Finish::Varnish) {
+        if(aov>=transport::lobes && depth==1 && mat.finish==Finish::Varnish) {
             double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
             double edge=x*x*x*x*x, f=.04+.96*edge;
             Vec white{1,1,1};
@@ -2551,7 +2551,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(m.kind==Kind::Unlit) {
             Vec value=beta*m.color;
-            if(transport::accepts(aov,depth)) accumulate(depth,value);
+            if(transport::accepts(aov,depth)) accumulate(depth,value,1);
             if(opt.remainderContribution) *opt.remainderContribution=*opt.remainderContribution+value;
             break;
         }
@@ -2703,7 +2703,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(s.intersect({offset(h.p,h.n,dir),dir,1e-6,.04},occ,stats,opt.brute,false,opt.hitAttributes))
                 beta=beta*(1-.42*std::pow(1-occ.t/.04,2));
         }
-        if(depth==1 && aov==transport::lobes) {
+        if(depth==1 && aov>=transport::lobes) {
             if(m.kind==Kind::Mirror || m.kind==Kind::Glass) primary=2;
             else if(m.kind==Kind::GGX && m.finish==Finish::Plain) primary=1;
             else if(dot(h.p-localPoint,h.p-localPoint)>0) primary=4;

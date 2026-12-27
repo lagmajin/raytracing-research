@@ -745,7 +745,7 @@ static uint primaryLobe;
 static float3 coatShare;
 float3 layeredTint(uint depth, Material m,float3 n,float3 d,float3 wi,float3 warp,float3 weft,float coverage) {
     float3 total=finishTint(m,n,d,wi,warp,weft,coverage);
-    if ((dimensions.w >> 24)==6u && depth==1 && m.texturePad.x==1) {
+    if ((dimensions.w >> 24)>=6u && depth==1 && m.texturePad.x==1) {
         float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
         float edge=x*x*x*x*x;
         float3 spec=m.texturePad.y==16 ? float3(1.21444354,1.03830588,.74725057) : float3(1,1,1);
@@ -755,12 +755,24 @@ float3 layeredTint(uint depth, Material m,float3 n,float3 d,float3 wi,float3 war
     return total;
 }
 
-float3 transportValue(uint endpoint, float3 value, inout float3 bins[4]) {
+// Group zero (sky) stays in registers. Each thread exclusively owns its
+// pixel in the other source planes, including camera and delta hits.
+static uint mixPixel;
+void addSourceLobe(uint source, uint component, float3 value) {
+    uint address=(1+7*source+component)*dimensions.x*dimensions.y+mixPixel;
+    outputImage[address]=float4(outputImage[address].xyz+value,0);
+}
+float3 transportValue(uint endpoint, float3 value, inout float3 bins[4], uint source=0) {
     uint passIndex = dimensions.w >> 24;
     uint layer = min(endpoint, 4u);
-    if (passIndex == 6u) {
+    if (passIndex >= 6u) {
         uint index=endpoint==1 ? 6u : (primaryLobe==1 && endpoint>2 ? 2u : primaryLobe);
         float3 coat=value*coatShare;
+        if(passIndex==7u && source!=0) {
+            addSourceLobe(source,index,value-coat);
+            if(any(coat!=0)) addSourceLobe(source,5,coat);
+            return value;
+        }
         [unroll] for (uint j=0;j<7;++j)
             if (j==index) lobeBins[j]+=value-coat;
         lobeBins[5]+=coat;
@@ -785,7 +797,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     bool primarySpecular=false;
 #endif
     float remaining=lens.z;
-    primaryLobe=0; coatShare=0;
+    mixPixel=pixelIndex; primaryLobe=0; coatShare=0;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
 #ifdef RT_CHECKER
@@ -1074,7 +1086,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     secondResult+=emission*response.second;
 #else
                     float3 emitted=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
-                    result+=transportValue(depth,emitted,bins);
+                    result+=transportValue(depth,emitted,bins,1+(quads[h.quadIndex].pad0&0x7fffffffu));
 #ifdef RT_SPECTRAL_DEPTHS
                     addTail(bins,emitted,depth);
 #endif
@@ -1113,7 +1125,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_LIGHT_MIX
             bins[2]+=unlit;
 #endif
-            result+=transportValue(depth,unlit,bins);
+            result+=transportValue(depth,unlit,bins,1);
             break;
         }
 #ifdef RT_SPECTRAL_DEPTHS
@@ -1278,7 +1290,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         // GGX, separable Smith and unit Fresnel, cosine proposal.
         bool terminal=(control.z & 67108864u) && m.kind==0 && depth+1==(dimensions.w & 0xffffffu);
-        if(depth==1 && (dimensions.w >> 24)==6u) {
+        if(depth==1 && (dimensions.w >> 24)>=6u) {
             if(m.kind==1 || m.kind==2) primaryLobe=2;
             else if(m.kind==4 && m.texturePad.x==0) primaryLobe=1;
             else if(any(p!=localPoint)) primaryLobe=4;
@@ -1519,7 +1531,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                 float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
                                 accumulateLightMix(li,pixelIndex,c);
                                 bins[0]+=c;
-                                result+=transportValue(depth+1,c,bins);
+                                result+=transportValue(depth+1,c,bins,li+2);
 #else
                                 if(control.z & 8u) {
                                     bins[groups[li]]+=unitValue/qKeep;
@@ -1538,7 +1550,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     result+=transportValue(depth+1,c*response.first,bins);
                                     secondResult+=c*response.second;
                                     #else
-                                    result+=transportValue(depth+1,c,bins);
+                                    result+=transportValue(depth+1,c,bins,li+2);
                                     #ifdef RT_SPECTRAL_DEPTHS
                                     addTail(bins,c,depth+1);
                                     #endif
@@ -1772,6 +1784,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
 #endif
     [unroll] for(uint j=0;j<7;j++) lobeBins[j]=0;
+    if ((dimensions.w >> 24)==7u) {
+        [loop] for(uint j=7;j<7*(control.w+2);++j)
+            outputImage[(1+j)*dimensions.x*dimensions.y+pixel]=0;
+    }
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
 #ifdef RT_LIGHT_MIX
     uint mixStride=dimensions.x*dimensions.y;
@@ -2025,7 +2041,13 @@ void main(uint3 id : SV_DispatchThreadID) {
     outputImage[(control.w+1)*stride+pixel]=float4(bins[1]/float(pixelSpp),1);
     return;
 #endif
-    if ((dimensions.w >> 24) == 6u) {
+    if ((dimensions.w >> 24)==7u) {
+        [loop] for(uint j=7;j<7*(control.w+2);++j) {
+            uint addr=(1+j)*stride+pixel;
+            outputImage[addr]=float4(outputImage[addr].xyz/float(pixelSpp),1);
+        }
+    }
+    if ((dimensions.w >> 24) >= 6u) {
         [unroll] for (uint j=0;j<7;++j)
             outputImage[(j+1)*stride+pixel]=float4(lobeBins[j]/float(pixelSpp),1);
     }

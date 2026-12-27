@@ -324,7 +324,7 @@ public:
         offsetOriginSegment_ = offsetOriginSegment;
         emitVisibility_ = emitVisibility;
         mixDir_ = mixDir;
-        transportCount_ = transport::layerCount();
+        transportCount_ = transport::layerCount(scene.lights.size());
         if (transportCount_ && (mixDir_ || emitVisibility_))
             throw std::runtime_error("transport layers require --no-visibility without Light Mix");
         sampling_ = sampling;
@@ -741,7 +741,7 @@ private:
         VkPhysicalDeviceProperties deviceProperties{};
         vkGetPhysicalDeviceProperties(physical_, &deviceProperties);
         const VkDeviceSize deviceStorageRange = deviceProperties.limits.maxStorageBufferRange;
-        const VkDeviceSize maxStorageRange = transportCount_==7 ? deviceStorageRange : std::min(deviceStorageRange, kMaxVisibilityTableBytes);
+        const VkDeviceSize maxStorageRange = transportCount_>=7 ? deviceStorageRange : std::min(deviceStorageRange, kMaxVisibilityTableBytes);
         const VkDeviceSize lightCount = VkDeviceSize(scene.lights.size());
         const VkDeviceSize recordBytes = sizeof(uint32_t) * 4;
         const VkDeviceSize bytesPerPixel = transportCount_ ? transportCount_ * recordBytes : (lightCount + (mixDir_ ? 1 + VkDeviceSize(scene.hasEnv()) : 0)) * recordBytes;

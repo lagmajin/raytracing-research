@@ -380,6 +380,25 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
 
 // Secondary vertices already average over paths. Draw one independent point there
 // instead of multiplying the area sample budget by the path count at each bounce.
+uint primaryLobe = 0u;
+uint sourceStride() { return 7u*(params.meta.x+2u); }
+uint componentFor(uint endpoint) {
+    return endpoint==1u ? 6u : (primaryLobe==1u && endpoint>2u ? 2u : primaryLobe);
+}
+void mixContribution(uint pixel, uint source, uint endpoint, vec3 value) {
+    uint address = pixel*sourceStride()+7u*source+componentFor(endpoint);
+    state[address] = floatBitsToUint(vec4(uintBitsToFloat(state[address]).rgb+value,0));
+}
+void mixHit(uint pixel, uint primitive, uint endpoint, vec3 value) {
+    if ((params.meta.w >> 24u)!=7u) return;
+    for (uint i=0u; i<params.meta.x; ++i)
+        if (lights[i].meta.x==primitive) {
+            mixContribution(pixel,i+2u,endpoint,value);
+            return;
+        }
+    mixContribution(pixel,1u,endpoint,value);
+}
+
 vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     vec3 geometricNormal, vec3 shadingNormal, vec3 albedo, uint vertexKey, MaterialData m, vec3 incident, uint continuations) {
     vec3 color = vec3(0.0);
@@ -405,6 +424,8 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         }
         if (weight > 0.0) {
             color += albedo * light.emission.rgb * weight;
+            if ((params.meta.w >> 24u)==7u)
+                mixContribution(linearIndex,i+2u,vertexKey==0u ? 2u : 3u,albedo*light.emission.rgb*weight);
             if ((params.meta.w & 16u) != 0u) addLayer(linearIndex, i, albedo * weight);
         }
     }
@@ -440,7 +461,7 @@ vec3 environmentTexel(ivec2 p) {
     return texels[params.environment.x + uint(y * size.x + x)].rgb;
 }
 
-vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput) {
+vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint) {
     if (params.environment.y == 0u) return vec3(0);
     vec2 uv = envUv(normalize(direction));
     vec2 t = uv * vec2(params.environment.yz) - 0.5;
@@ -449,6 +470,7 @@ vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput) {
     vec3 a = mix(environmentTexel(base), environmentTexel(base + ivec2(1,0)), f.x);
     vec3 b = mix(environmentTexel(base + ivec2(0,1)), environmentTexel(base + ivec2(1,1)), f.x);
     vec3 radiance = throughput * mix(a, b, f.y);
+    if ((params.meta.w >> 24u)==7u) mixContribution(pixel,0u,endpoint,radiance);
     if ((params.meta.w & 16u) != 0u) addLayer(pixel, params.meta.x + 1u, radiance);
     return radiance;
 }
@@ -483,7 +505,6 @@ vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth,
 
 // Private to one invocation, including all indirect samples.
 vec3 transportBins[7];
-uint primaryLobe = 0u;
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
     imageStore(outputImage, pixel, beauty);
     uint mode = params.meta.w >> 24u;
@@ -494,8 +515,9 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
 
 vec3 transportLayer(uint endpoint, vec3 value) {
     uint passIndex = params.meta.w >> 24u;
+    if (passIndex == 7u) return value;
     if (passIndex == 6u) {
-        uint layer = endpoint == 1u ? 6u : (primaryLobe == 1u && endpoint > 2u ? 2u : primaryLobe);
+        uint layer = componentFor(endpoint);
         transportBins[layer] += value;
         return value;
     }
@@ -554,7 +576,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, 1.0e30);
         while (rayQueryProceedEXT(query)) {}
         if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
-            result += transportLayer(depth + 2u, environmentLight(pixel, direction, throughput));
+            result += transportLayer(depth + 2u, environmentLight(pixel, direction, throughput, depth+2u));
             break;
         }
         uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
@@ -571,6 +593,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                     float nL = depth == 0u ? float(primaryBudget) : 1.0;
                     throughput *= powerWeight(nB * previousPdf, nL * pLight);
                 }
+                mixHit(pixel,triangle.ids.x,depth+2u,throughput*surface.emission.rgb);
                 result += transportLayer(depth + 2u, throughput * surface.emission.rgb);
                 if ((params.meta.w & 16u) != 0u)
                     for (uint i = 0u; i < params.meta.x; ++i)
@@ -588,6 +611,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         travel += rayQueryGetIntersectionTEXT(query, true);
         throughput *= surface.diffuse.rgb * sampleAlbedo(surface, uv, rayFootprint(triangle, travel, direction));
         if (surface.kind == 2u) {
+            if ((params.meta.w >> 24u)==7u) mixContribution(pixel,1u,depth+2u,throughput);
             result += transportLayer(depth + 2u, throughput);
             if ((params.meta.w & 16u) != 0u) addLayer(pixel, params.meta.x, throughput);
             break;
@@ -609,6 +633,8 @@ void main() {
         return;
     for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
+    if ((params.meta.w >> 24u)==7u)
+        for (uint k=0u; k<sourceStride(); ++k) state[linearIndex*sourceStride()+k]=uvec4(0);
     uint lightCount = params.meta.x;
     bool writeVisibility = (params.meta.w & 4u) != 0u;
     bool writeLightMix = (params.meta.w & 16u) != 0u;
@@ -624,7 +650,7 @@ void main() {
     vec3 cameraDirection = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {
-        storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1))), 0.0));
+        storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u)), 0.0));
         return;
     }
 
@@ -679,7 +705,7 @@ void main() {
             }
         }
         if (selectedTriangle == kMissId) {
-            storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1))), 0.0));
+            storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u)), 0.0));
             return;
         }
         // Ray traversal can omit the opposite side of an exact shared edge
@@ -741,6 +767,7 @@ void main() {
                     break;
                 }
         }
+        mixHit(linearIndex,sourcePrimitiveId,1u,material.emission.rgb);
         storeTransport(pixel, linearIndex, vec4(transportLayer(1u, material.emission.rgb), 0.0));
         return;
     }
@@ -748,6 +775,7 @@ void main() {
         if (writeLightMix)
             state[linearIndex * layerStride() + lightCount] =
                 floatBitsToUint(vec4(material.diffuse.rgb, 0.0));
+        if ((params.meta.w >> 24u)==7u) mixContribution(linearIndex,1u,1u,material.diffuse.rgb);
         storeTransport(pixel, linearIndex, vec4(transportLayer(1u, material.diffuse.rgb), 0.0));
         return;
     }

@@ -1289,7 +1289,10 @@ int main(int argc,char** argv) {
         auto packedLights=lights;
         // Uniform sampling leaves pad0 unused. Encode the light index plus one
         // so a camera/delta emitter hit can find its layer in constant time.
-        if(lightMix) for(size_t j=0;j<lights.size();++j) quads[lights[j]].pad0=uint32_t(j+1);
+        const bool lobeMix=transport::selection()==transport::mix;
+        if(lobeMix && (emitter!="uniform" || scene.medium.enabled))
+            throw std::runtime_error("light/lobe capture requires uniform emitter sampling and surface transport");
+        if(lightMix || lobeMix) for(size_t j=0;j<lights.size();++j) quads[lights[j]].pad0=uint32_t(j+1);
         using Timer=std::chrono::steady_clock;
         auto startTree=Timer::now();
         if(emitter!="uniform") {
@@ -2006,7 +2009,7 @@ int main(int argc,char** argv) {
         const bool capture=mode==18;
         if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
             throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
-        const unsigned transportCount=transport::layerCount();
+        const unsigned transportCount=transport::layerCount(lights.size());
         if(transportCount && (lightMix || guideAov || spectral || temporal || gpuSum || gpuTiles || probe ||
             sampleLanes!=1 || regionEnabled || wavefrontPrimary || risCandidates || raygen || fast ||
             emitterCV || batchPasses!=1 || submitPasses!=1 || mixPixels>UINT32_MAX/(transportCount+1)))

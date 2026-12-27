@@ -47,7 +47,6 @@ int main(int argc,char** argv) {
         return 2;
     }
     try {
-        const unsigned transportCount=transport::layerCount();
         int workers=1,edgePilot=0,tile=0;
         bool regionEnabled=false;
         int regionX=0,regionY=0,regionWidth=0,regionHeight=0;
@@ -735,6 +734,9 @@ int main(int argc,char** argv) {
         };
         motion::PixelReuse motionCache;
         auto poolStart=clock::now();
+        const unsigned transportCount=transport::layerCount(scene.lights.size());
+        if(transport::selection()==transport::mix && scene.medium.enabled)
+            throw std::runtime_error("light/lobe capture requires surface transport");
         std::vector<std::vector<Vec>> transportPixels(transportCount);
         if(transportCount) {
             if(regionEnabled || !motionPath.empty() || cameraSequenceCount || !spectrum.first.empty() ||
@@ -747,6 +749,7 @@ int main(int argc,char** argv) {
             for(auto& layer:transportPixels) layer.resize(pixels.size());
         }
         auto renderRows=[&](int worker,Options opt) {
+            std::vector<Vec> transportSums(transportCount);
             Stats stats;
             uint64_t primaryRasterTests=0,primaryRasterFallbacks=0;
             stats.movingPrimitives=motionCache.watch;
@@ -808,7 +811,7 @@ int main(int argc,char** argv) {
                 auto cv=controls.at(index);
                 int covered=0;
                 if(spectrum.tails) std::fill(snapshots.begin(),snapshots.end(),Vec{});
-                std::array<Vec,7> transportSums{};
+                std::fill(transportSums.begin(),transportSums.end(),Vec{});
                 if(transportCount) opt.transportLayers=transportSums.data();
                 std::array<Vec,4> depthSums{};
                 Vec sum{},emissionSum{},secondSum{},albedoSum{},normalSum{}; double boundBefore=stats.omittedBound;

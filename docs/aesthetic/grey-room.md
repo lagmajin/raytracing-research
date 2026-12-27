@@ -175,3 +175,49 @@ depth 10, compact mesh, environment NEE, RR from 4, no stats. One dispatch
 Beauty RMSE 3.05e-7, max absolute 4.73e-5. ACES exposure 1.5 differed at
 92 pixels by one code. All 27 EXR channels round-tripped. No full-room
 CPU/Vulkan timings or Mitsuba comparison.
+
+## Light Mix by primary component
+
+Use tools/transport_aov.py --light-mix (not the renderer's unit-white
+--light-mix option). RT_TRANSPORT_AOV=mix captures a source-major matrix
+of scene-linear RGB contributions with the authored light colors. Each
+source (environment, unlit remainder, light0, light1, ...) has all seven
+components from the preceding section. Numbered sources follow emitter
+primitive order. Use full-frame surface rendering with uniform emitter
+sampling, ordinary inline DXR or Vulkan --no-visibility. Do not combine
+with other AOV options. Rebuild the host and shaders together.
+
+The rt-light-lobes-v1 manifest is consumed by tools/light_mix_compose.py.
+--config sets global gains. --lobe-config maps component names to independent
+Light Mix states or keyframes. Both gains multiply. A light RGB value here
+is a multiplier, so a zero channel cannot be restored. Existing v1/v2
+unit-white captures retain their original behavior. For example use
+
+```json
+{"diffuse":{"light_overrides":{"0":[1.5,0.8,0.4]}},
+ "reflection":{"light_intensity_overrides":{"1":0.25}}}
+```
+
+Save as edit.json. For the room, add two ceiling panels to a copy of
+after.rt, then generate comparisons without retracing.
+
+```
+python experiments/aesthetic/grey_light_mix.py --prepare out/grey-weave/living-room
+python tools/transport_aov.py --light-mix --exr --exposure 1.5 out/grey-matrix build-hybrid-preview-dxr/Release/rt_dxr.exe out/grey-weave/living-room/mix.rt "{output}" 1024 42 10 --compact-mesh --env-nee --rr-depth 4 --no-stats
+python experiments/aesthetic/grey_light_mix.py out/grey-matrix
+python tools/light_mix_compose.py out/grey-matrix out/edit.pfm --lobe-config edit.json
+```
+
+1920x1080 RTX 4070 Ti Release DXR, one dispatch 15589 ms. The 28 layers
+plus Beauty occupy 917.6 MiB of float4 output plus readback. Cost scales
+linearly with emitter count. Vulkan requires the entire matrix to fit
+one storage buffer. Reconstruction RMSE 4.69e-7, maximum absolute error
+4.61e-5. All 90 EXR channels matched their PFMs. Preview ACES exposure 1.5,
+no denoising. The evening variant is an artistic grade of the same sky.
+
+Use scenes/transport_light_mix.rt in the preceding small-scene tests
+with --light-mix and run tests/light_lobe_mix.py on the three directories.
+Changing only the second emitter from (10,10,10) to (2,5,8) and rerendering
+vs multiplying its layers by (0.2,0.5,0.8) gave maximum linear differences
+4.67e-7 CPU, 1.10e-6 DXR and 2.68e-7 Vulkan. Independent changes to lobes
+need not correspond to a physical light. No Mitsuba or full-suite comparison.

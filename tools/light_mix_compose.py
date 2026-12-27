@@ -178,11 +178,43 @@ def write(path,image):
         f.write(np.ascontiguousarray(image[::-1],dtype='<f4').tobytes())
 
 
+def compose_lobes(folder, manifest, config, overrides, when):
+    """Use the existing animated Light Mix controls as multiplicative RGB gains."""
+    sources = manifest["sources"]
+    lobes = manifest["lobes"]
+    if (not isinstance(sources, list) or sources != ["environment", "remainder"] +
+            [f"light{i}" for i in range(len(sources)-2)] or
+            lobes != ["diffuse","specular","reflection","refraction","sss","coat","visible"] or
+            manifest.get("encoding") != "relative-rgb"):
+        raise ValueError("invalid source or lobe list")
+    if not isinstance(overrides, dict) or set(overrides)-set(lobes):
+        raise ValueError("lobe settings must map known components to mix states")
+    defaults = np.ones((len(sources)-2, 3))
+
+    def gains(state):
+        lights, rest, sky = settings(state, defaults, sources[2:], when, True)
+        return np.vstack((sky, rest, lights))
+
+    global_gain = gains(config)
+    image = None
+    for lobe in lobes:
+        weights = global_gain * gains(overrides.get(lobe))
+        for source, weight in zip(sources, weights):
+            layer = read_pfm(folder / f"{source}.{lobe}.pfm")
+            if layer.shape[:2] != (manifest["height"], manifest["width"]):
+                raise ValueError("light/lobe dimensions differ")
+            if image is None:
+                image = np.zeros_like(layer)
+            image += layer * weight
+    return image
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
     parser.add_argument('output',type=Path,help='PFM path, or output prefix with --frames')
     parser.add_argument('--config',type=Path)
+    parser.add_argument('--lobe-config',type=Path,help='per-component Light Mix settings or keyframes')
     parser.add_argument('--time',type=float,default=0)
     parser.add_argument('--frames',type=int,default=1)
     parser.add_argument('--fps',type=float,default=24)
@@ -190,11 +222,19 @@ def main():
     args=parser.parse_args()
     if not math.isfinite(args.time) or not math.isfinite(args.fps) or args.fps<=0 or not 1<=args.frames<=100000:
         parser.error('time/fps/frames invalid')
-    rest,environment,layers,defaults,objects=prepare(args.directory,args.stream)
+    manifest=json.loads((args.directory/'manifest.json').read_text(encoding='utf-8'))
+    matrix=manifest.get('format')=='rt-light-lobes-v1' if isinstance(manifest,dict) else False
+    overrides=json.loads(args.lobe_config.read_text(encoding='utf-8')) if args.lobe_config else {}
+    if not matrix:
+        if args.lobe_config: raise ValueError('--lobe-config requires a light/lobe capture')
+        rest,environment,layers,defaults,objects=prepare(args.directory,args.stream)
     config=json.loads(args.config.read_text(encoding='utf-8')) if args.config else None
     outputs=[args.output] if args.frames==1 else [Path(str(args.output)+f'_{i:04d}.pfm') for i in range(args.frames)]
     if any(p.exists() for p in outputs): raise ValueError('output exists; choose a new path')
     for i,path in enumerate(outputs):
+        if matrix:
+            write(path,compose_lobes(args.directory,manifest,config,overrides,args.time+i/args.fps))
+            continue
         colors,rest_scale,environment_scale=settings(config,defaults,objects,args.time+i/args.fps,environment is not None)
         image=rest*rest_scale
         if environment is not None: image=image+environment*environment_scale
