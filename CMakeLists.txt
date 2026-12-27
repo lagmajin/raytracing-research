@@ -609,7 +609,11 @@ if(WIN32)
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
-      add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}")
+      add_custom_command(OUTPUT "${VOLUME_SHADER}.checker"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -D RT_CHECKER=1
+          -Fo "${VOLUME_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
+      add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}" "${VOLUME_SHADER}.checker")
       add_executable(rt_dxr src/dxr.cpp)
       target_link_libraries(rt_dxr PRIVATE rtcore d3d12 dxgi dxguid)
       set(HYBRID_PRIMARY_VS "${CMAKE_CURRENT_BINARY_DIR}/dxr_hybrid_primary.vs.dxil")

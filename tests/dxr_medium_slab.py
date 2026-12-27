@@ -35,6 +35,21 @@ def check(exe, tmp):
     print("scattering means and RMSE", a.mean(), b.mean(), np.mean((a-b)**2)**.5)
     assert a.mean() > 0 and abs(a.mean()/b.mean()-1) < .01
     scene = tmp / "slab.rt"
+    # Require both the texture SRV and the medium SRV to contribute.
+    color = np.array([.25, .5, .75], dtype="<f4")
+    (tmp/"tint.pfm").write_bytes(b"PF\n1 1\n-1.0\n"+color.tobytes())
+    (tmp/"card.mtlx").write_text('<materialx version="1.38"><constant name="white" type="color3">'
+                                 '<input name="value" type="color3" value="1, 1, 1"/></constant></materialx>')
+    scene.write_text("""size 16 16
+camera 0 0 2 0 0 0 0 1 0 0.01
+material card materialx card.mtlx white
+albedo-map card tint.pfm
+quad card -2 -2 0 4 0 0 0 4 0
+medium 0.5 0 0 -3 -3 0 3 3 2
+""")
+    tinted = render(scene, spp=2)
+    np.testing.assert_allclose(tinted, np.broadcast_to(color/math.e, tinted.shape), atol=2e-6)
+    np.testing.assert_allclose(render(scene, "--density-grid", grid, spp=2), tinted, atol=2e-6)
     n = 1.333
     for angle in (0, 45, 70, 80):
         c = math.cos(math.radians(angle))

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
 
 import numpy as np
 from PIL import Image
@@ -95,7 +96,11 @@ def capture(raw, levels, seed):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scene", type=Path)
-    p.add_argument("--cpu", type=Path, required=True)
+    backend = p.add_mutually_exclusive_group(required=True)
+    backend.add_argument("--cpu", type=Path)
+    backend.add_argument("--dxr", type=Path)
+    p.add_argument("--passes", type=int, default=1, help="average independent renders of --spp samples each")
+    p.add_argument("--tone-map", choices=("reinhard", "aces"), default="reinhard")
     p.add_argument("--output", type=Path, required=True, help="new experiment directory")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--spp", type=int, default=8)
@@ -108,15 +113,35 @@ def main():
     levels = {k: args.all if getattr(args, k) is None else getattr(args, k) for k in EFFECTS}
     if not all(0 <= v <= 1 for v in [args.all, *levels.values()]) or args.spp < 1 or args.seed < 0:
         p.error("strengths must be 0..1, spp positive, seed nonnegative")
+    if args.passes < 1 or args.seed+args.passes > 2**31:
+        p.error("passes must be positive and seeds must fit signed 32-bit")
+    renderer = (args.dxr or args.cpu).resolve()
     folder = args.output.resolve()
     folder.mkdir(parents=True)
     scene = args.scene.resolve()
     times = {}
+    stats = {}
 
     def render(src, name):
         start = time.perf_counter()
         path = folder/(name+".pfm")
-        subprocess.run([args.cpu.resolve(), src, path, str(args.spp), str(args.seed), "8"], check=True)
+        stats[name] = []
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            frame = path if args.passes == 1 else Path(tmp)/"frame.pfm"
+            total = None
+            for seed in range(args.seed, args.seed+args.passes):
+                subprocess.run([renderer, src, frame, str(args.spp), str(seed), "8"], check=True)
+                meta = json.loads(frame.with_suffix(".pfm.json").read_text())
+                stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
+                                    "scene_load_ms", "render_ms", "homogeneous_medium") if k in meta})
+                if args.passes > 1:
+                    sample = read_pfm(frame)
+                    if total is None:
+                        total = sample
+                    else:
+                        total += sample
+            if total is not None:
+                save_pfm(path, total/args.passes)
         times[name] = time.perf_counter()-start
         return path
 
@@ -135,14 +160,15 @@ def main():
         shutil.copyfile(raw, final)
     times["capture"] = time.perf_counter()-start
     for path in (original, final):
-        Image.fromarray(display(read_pfm(path))).save(path.with_suffix(".png"))
+        Image.fromarray(display(read_pfm(path), tone_map=args.tone_map)).save(path.with_suffix(".png"))
     parameters = dict(surface_relative_max=.09*levels["surface"], metal_alpha_range=.07*levels["roughness"],
                       placement_mm=2*levels["tolerance"], dust_mix=.4*levels["dust"],
                       wall_blue_loss=.15*levels["aging"], scattering_per_m=.02*levels["air"],
                       window_relative_delta=.12*levels["lights"], vignette_edge_loss=.32*levels["optics"],
                       read_noise_sigma=.001*levels["sensor"], shot_variance_scale=levels["sensor"]**2/4096)
-    report = dict(parameters=parameters, scene=str(scene), levels=levels, seed=args.seed, spp=args.spp, depth=8,
-                  order=["scene", "transport", *CAMERA, "reinhard"], seconds=times,
+    report = dict(backend="dxr" if args.dxr else "cpu", passes=args.passes,
+                  total_spp=args.spp*args.passes, frames=stats, parameters=parameters, scene=str(scene), levels=levels, seed=args.seed, spp=args.spp, depth=8,
+                  order=["scene", "transport", *CAMERA, args.tone_map], seconds=times,
                   human_evaluation=None)
     (folder/"settings.json").write_text(json.dumps(report, indent=2))
 

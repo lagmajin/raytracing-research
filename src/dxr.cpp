@@ -1603,7 +1603,7 @@ int main(int argc,char** argv) {
         const bool normalMapped=!scene.normalPixels.empty();
         const bool environmentMapped=!scene.envPixels.empty();
         const bool smoothNormals=std::any_of(scene.primitives.begin(),scene.primitives.end(),[](const Primitive& p){return p.hasNormals;}) &&
-            !(alphaCutout || ommAlpha || ommDemo || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident || risCandidates || spatialRis || temporalRis || requestFast);
+            !(alphaCutout || ommAlpha || ommDemo || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || formula || probe || mode || temporal || recursive || pairedResident || risCandidates || spatialRis || temporalRis || requestFast);
         if(checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals) checker=std::make_unique<CheckerTexture>(d,scene,checkerMode!=0);
         std::unique_ptr<OmmAlphaTexture> alphaTexture;
         if(alphaCutout || ommAlpha) alphaTexture=std::make_unique<OmmAlphaTexture>(d,scene);
@@ -1673,8 +1673,8 @@ int main(int argc,char** argv) {
            terminalNee || mode || temporal || recursive || emitter!="uniform" || bound || budget || roulette ||
            eager || clearSegments || auditClear || emitterCV || guardCV || deviceLights || pathMode!="off"))
             throw std::runtime_error("Checker requires ordinary inline surface and --no-stats --static-no-stats");
-        if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident))
-            throw std::runtime_error("albedo-map currently requires the standard inline surface shader");
+        if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || formula || probe || mode || temporal || recursive || pairedResident))
+            throw std::runtime_error("texture maps require standard inline transport");
         if((stochasticAlbedo || stochasticNormal) && ((!imageAlbedo && stochasticAlbedo) || (!normalMapped && stochasticNormal) || !staticNoStats || collect || checkerMode || alphaCutout || ommAlpha || ommDemo ||
            requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || raygen || clustered || med.enabled ||
            formula || probe || mode || temporal || recursive || pairedResident || pathMode!="off" || !budgetPath.empty() ||

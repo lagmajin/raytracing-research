@@ -8,10 +8,10 @@ import numpy as np
 from bedroom_effects import EFFECTS, SCENE, capture, read_pfm, variant
 
 
-def test_controls(scene, cpu, folder):
+def test_controls(scene, renderer, folder):
     def render(source, name):
         pfm = folder/(name+".pfm")
-        subprocess.run([cpu, source, pfm, "2", "42", "8"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([renderer, source, pfm, "2", "42", "8"], check=True, stdout=subprocess.DEVNULL)
         return read_pfm(pfm)
 
     raw = render(scene, "original")
@@ -36,7 +36,7 @@ def test_controls(scene, cpu, folder):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scene", type=Path)
-    p.add_argument("cpu", type=Path)
+    p.add_argument("renderer", type=Path)
     args = p.parse_args()
     with tempfile.TemporaryDirectory(dir=args.scene.resolve().parent) as tmp:
-        test_controls(args.scene.resolve(), args.cpu.resolve(), Path(tmp))
+        test_controls(args.scene.resolve(), args.renderer.resolve(), Path(tmp))
