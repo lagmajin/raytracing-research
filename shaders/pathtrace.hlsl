@@ -1131,6 +1131,24 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
 #endif
     uint pixel=id.y*dimensions.x+id.x;
+    // Single-frame region rendering reuses groups only when temporal.w is
+    // marked by the host. Keep full-frame addressing and camera coordinates.
+    if(temporal.w==0xffffffffu && (id.x<groups.x || id.y<groups.y || id.x>=groups.z || id.y>=groups.w)) {
+        uint stride=dimensions.x*dimensions.y;
+        outputImage[pixel]=0;
+#if RT_PROBE == 7
+        outputImage[stride+pixel]=0;
+        outputImage[2*stride+pixel]=0;
+        outputImage[3*stride+pixel]=0;
+        outputImage[4*stride+pixel]=0;
+        outputImage[5*stride+pixel]=float4(asfloat(0xffffffffu),asfloat(0xffffffffu),0,0);
+#elif defined(RT_DENOISE_AOV)
+        outputImage[stride+pixel]=0;
+        outputImage[2*stride+pixel]=0;
+        outputImage[3*stride+pixel]=0;
+#endif
+        return;
+    }
 #ifdef RT_RIS_SPATIAL
     spatialRecords[pixel]=(SpatialRecord)0;
 #endif

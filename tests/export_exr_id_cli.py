@@ -114,6 +114,23 @@ def main():
             assert "unexpected filename" in str(exc)
         else:
             raise AssertionError("invalid ID filename was accepted")
+
+        for field in ("primitive_count", "material_count"):
+            incomplete = dict(metadata)
+            del incomplete[field]
+            if field == "material_count":
+                del incomplete["materials"]
+            incomplete_prefix = root / ("missing-" + field)
+            incomplete["files"] = {key: file_map[key] for key in ("primitive_id", "material_id")}
+            for suffix in (".primitive.u32le", ".material.u32le"):
+                Path(str(incomplete_prefix) + suffix).write_bytes(Path(str(prefix) + suffix).read_bytes())
+            Path(str(incomplete_prefix) + ".json").write_text(json.dumps(incomplete), encoding="utf-8")
+            try:
+                export_exr.export(beauty_path, root / ("missing-" + field + ".exr"), incomplete_prefix)
+            except ValueError as exc:
+                assert field in str(exc), (field, str(exc))
+            else:
+                raise AssertionError(f"ID metadata without {field} was accepted")
     print("export_exr ID CLI passed: PFM channels, exact uint32 split channels, metadata validation, overwrite protection")
 
 

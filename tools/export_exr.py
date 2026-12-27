@@ -132,13 +132,13 @@ def export(input_path, output_path, aov_prefix=None, overwrite=False):
             primitive_count = metadata.get("primitive_count")
             materials = metadata.get("materials")
             material_count = metadata.get("material_count", len(materials) if isinstance(materials, list) else None)
-            if primitive_count is not None and (type(primitive_count) is not int or primitive_count < 0):
-                raise ValueError("AOV primitive_count must be a non-negative JSON integer")
+            if type(primitive_count) is not int or primitive_count < 0:
+                raise ValueError("AOV ID metadata must declare a non-negative primitive_count")
             if materials is not None and (not isinstance(materials, list) or
                                           any(not isinstance(name, str) for name in materials)):
                 raise ValueError("AOV materials must be an array of names")
-            if material_count is not None and (type(material_count) is not int or material_count < 0):
-                raise ValueError("AOV material_count must be a non-negative JSON integer")
+            if type(material_count) is not int or material_count < 0:
+                raise ValueError("AOV ID metadata must declare a non-negative material_count or materials array")
             if materials is not None and material_count is not None and len(materials) != material_count:
                 raise ValueError("AOV material_count does not match material names")
             for key, suffix in ID_SUFFIXES.items():

@@ -12,7 +12,7 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [動く形状の BVH 更新と経路再利用](docs/motion-refit.md)
 
-[CPU の部分領域レンダー](docs/render-region.md)
+[CPU/DXR の部分領域レンダー](docs/render-region.md)
 
 [AOV の multi-channel EXR 出力と uint32 ID 保存](docs/export-exr.md)・[商用レンダラー機能の差分調査](docs/commercial-feature-gaps.md)
 

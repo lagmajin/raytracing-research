@@ -20,6 +20,8 @@ python tools/export_exr.py out/render.pfm out/render-with-aovs.exr --aov-prefix 
 
 ## uint32 ID AOV
 
+IDメタデータは`primitive_count`と`material_count`、または`materials`配列の宣言を必須とし、読み込み時にID範囲も検査します。
+
 ID は JSON が little-endian uint32、row-major、top-to-bottom と宣言する raw sidecar (`.primitive.u32le`, `.material.u32le`) から読みます。各 uint32 を2つの float32 チャンネルへ分けます。`hi16 = id >> 16`、`lo16 = id & 65535` で、両方とも float32 で正確に表現できます。チャンネル名は `primitive_id.hi16/lo16` と `material_id.hi16/lo16` です。逆変換は `(uint32(hi16) << 16) | uint32(lo16)` です。通常のID2面に対してEXR内では4面となり、非圧縮のIDデータ量は8から16 byte/画素へ増えます。圧縮後サイズや速度改善は測定していません。
 
 これは独自の可逆チャンネル規約で、Cryptomatte 互換ではありません。Cryptomatte のハッシュ、manifest、複数透明層、合成ソフトの picker 連携を持たず、既存の first-hit ID を格納します。名前との対応には隣接する JSON が必要です。Redshift の Cryptomatte は別形式として説明されています（[Maxon公式資料](https://help.maxon.net/c4d/2026/en-us/Content/html/Cryptomatte.html)）。

@@ -551,6 +551,8 @@ int main(int argc,char** argv) {
         double environmentUniformShare=.1;
         std::string denoiseAovPath,emissionAovPath;
         bool compactFaces=false,indexVertices=false,compactMesh=false;
+        bool regionEnabled=false;
+        int regionX=0,regionY=0,regionWidth=0,regionHeight=0;
         std::string blasPolicy="trace";
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
         UINT side=1,rows=1; bool spread=false,sphereProjection=false;
@@ -560,7 +562,12 @@ int main(int argc,char** argv) {
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
             if(spectrum.consume(arg,i,argc,argv)) continue;
-            if(arg=="--light-mix") { lightMix=true; collect=false; staticNoStats=true; }
+            if(arg=="--region" && i+4<argc && !regionEnabled) {
+                regionEnabled=true;
+                regionX=std::stoi(argv[++i]); regionY=std::stoi(argv[++i]);
+                regionWidth=std::stoi(argv[++i]); regionHeight=std::stoi(argv[++i]);
+            }
+            else if(arg=="--light-mix") { lightMix=true; collect=false; staticNoStats=true; }
             else if(arg=="--denoise-aov" && i+1<argc && denoiseAovPath.empty()) { denoiseAovPath=argv[++i]; if(denoiseAovPath.empty()) throw std::runtime_error("empty denoise AOV path"); collect=false; staticNoStats=true; }
             else if(arg=="--emission-aov" && i+1<argc && emissionAovPath.empty()) { emissionAovPath=argv[++i]; if(emissionAovPath.empty()) throw std::runtime_error("empty emission AOV path"); collect=false; staticNoStats=true; }
             else if(arg=="--env-nee") environmentNee=true;
@@ -756,6 +763,18 @@ int main(int argc,char** argv) {
         const bool denoiseAov=!denoiseAovPath.empty();
         const bool emissionAov=!emissionAovPath.empty();
         const bool guideAov=denoiseAov || emissionAov;
+        if(regionEnabled) {
+            const int64_t right=int64_t(regionX)+regionWidth,bottom=int64_t(regionY)+regionHeight;
+            if(regionX<0 || regionY<0 || regionWidth<=0 || regionHeight<=0 || right>scene.width || bottom>scene.height)
+                throw std::runtime_error("--region must be a positive rectangle inside the scene resolution");
+            // The region uses otherwise idle group constants in the inline, single-frame path.
+            if(lightMix || environmentNee || spectral || scene.medium.enabled || wavefrontPrimary || wavefrontCompact ||
+               wavefrontBounce || wavefrontTransport || raygen || requireClusters || preferClusters || autoCluster || ptlas ||
+               requestFast || mode || recursive || pairedResident || !pairedTransport.empty() || !trajectory.empty() ||
+               !sequence.empty() || risCandidates || spatialRis || temporalRis || emitterCV || clearSegments || auditClear ||
+               formula || (probe && probe!=7) || sampleLanes!=1)
+                throw std::runtime_error("--region requires ordinary single-frame inline tracing or probe 7");
+        }
         if(probe==7) {
             if(scene.primitives.size()>UINT32_MAX || scene.materials.size()>UINT32_MAX)
                 throw std::runtime_error("probe 7 ID AOV exceeds 32-bit indices");
@@ -1811,6 +1830,11 @@ int main(int argc,char** argv) {
         std::vector<Params> commands;
         if(emitterCV) params.group[2]=cvStart | (pixelBudget.empty()?0u:0x80000000u);
         if(segmentStart) { params.group[3]=segmentStart; params.group[1]=auditClear; }
+        if(regionEnabled) {
+            params.group[0]=uint32_t(regionX); params.group[1]=uint32_t(regionY);
+            params.group[2]=uint32_t(regionX+regionWidth); params.group[3]=uint32_t(regionY+regionHeight);
+            params.temporal[3]=UINT32_MAX;
+        }
         for(unsigned frame=0;frame<frames;++frame) {
             if(temporal) {
                 for(float& a:params.intensity)
@@ -2289,7 +2313,9 @@ int main(int argc,char** argv) {
         readback->Unmap(0,nullptr);
         std::ofstream stats(lightMix ? (std::filesystem::path(argv[2])/"render.json").string() : std::string(argv[2])+".json");
         stats<<std::setprecision(9)<<"{\n  \"backend\": \""<<(wavefrontIndirect?"DXR wavefront depth-3 indirect terminal emission":wavefrontTransportTwoBounce?"DXR wavefront depth-3 terminal emission":wavefrontTransport?"DXR wavefront two-bounce emission transport":wavefrontBounce?"DXR wavefront two-bounce mirror probe":wavefrontCompact?"DXR wavefront compact primary AOV":wavefrontPrimary?"DXR wavefront primary AOV":ommAlpha?"DXR 1.2 OMM alpha cutout":ommDemo?"DXR 1.2 OMM demo":alphaCutout?"DXR alpha-cutout baseline":raygen?(ser?"DXR 1.2 SER":"DXR 1.2 raygen"):(clustered?"DXR 2.0 clustered":ptlas?"DXR 2.0 PTLAS":"DXR 1.1 inline"))<<"\", \"adapter\": \""<<d.adapterName
-             <<"\", \"primitive_count\": "<<scene.primitives.size()<<", \"primitive_objects\": [";
+             <<"\"";
+        if(regionEnabled) stats<<", \"region\": {\"x\": "<<regionX<<", \"y\": "<<regionY<<", \"width\": "<<regionWidth<<", \"height\": "<<regionHeight<<"}";
+        stats<<", \"primitive_count\": "<<scene.primitives.size()<<", \"primitive_objects\": [";
         for(size_t i=0;i<scene.primitives.size();++i) {
             if(i) stats<<", ";
             const std::string name=i<scene.primitiveObjects.size()?scene.primitiveObjects[i]:std::string{};
