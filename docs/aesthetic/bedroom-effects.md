@@ -1269,3 +1269,29 @@ The two series ran separately. The v5 paired time differences ranged
 from −25.20 to +24.66 ms. No GPU speedup established. The aggregate
 counter includes ordinary bounces, so its 0.162% cumulative reduction
 cannot be read as a percentage of rear rays alone. No Mitsuba rerun.
+
+### Reject rear candidates by direction and projected outline
+
+The normal ray moves away from a box already on the wrong side of a
+signed axis. For opposed normals it also moves deeper behind the source
+plane and toward the positive side of the target plane. Reject when either
+polygon is wholly on the positive side of the other plane beyond the guard.
+Finally project onto axes perpendicular to the source edges and normal.
+A gap exceeding the position guard plus 0.004 × 30 mm of lateral drift
+rules out a hit. Source axes alone are sufficient for rejection, incomplete
+for overlap testing. Quads have no diagonal edge. As in v5, the float
+margins are empirical. Use only for fixed normal probes.
+
+Same Bedroom RTX 4070 Ti warm-cache protocol and four seeds as above,
+each series paired against v5. Experimental v6 (direction only) saved
+9,949.75 batch bounces on average. Cache v7 (both tests) saved 20,444.5
+of 733,239,689.75 (0.00279%). All eight PFM pairs were byte identical.
+Shadow counts matched. The v7 dispatch differences were −341.43, +2.30,
+−18.07 and +16.45 ms. The first pair dominates the mean, so there is
+no reliable speed claim. The optional prepass remains off by default.
+
+Core i7-13700KF, MSVC x64 /O2, in one process with the scene already loaded, alternating
+v5 and v7 boundClothRear after one warmup each, ten calls per version.
+Mean CPU time was 75.28 → 76.42 ms, median 75.04 → 75.46 ms, excluding
+cache I/O. CPU and DXR felt/cache tests plus obj_loader cover the change.
+No new Mitsuba measurement.

@@ -117,7 +117,11 @@ inline void boundClothRear(Scene& scene) {
                 auto gap=[&](const Box& box) {
                     double d=0, travel=0;
                     for(int k=0;k<3;++k) {
-                        double delta=std::max({0.,box.lo[k]-f.box.hi[k],f.box.lo[k]-box.hi[k]});
+                        double above=box.lo[k]-f.box.hi[k], below=f.box.lo[k]-box.hi[k];
+                        // -normal moves away from this box even with component error.
+                        if(tight && ((above>guard && f.normal[k]>.002) ||
+                                     (below>guard && f.normal[k]<-.002))) return .032+guard;
+                        double delta=std::max({0.,above,below});
                         if(tight) travel=std::max(travel,(delta-guard)*invSpeed[k]);
                         d=tight ? d+delta*delta : std::max(d,delta);
                     }
@@ -147,10 +151,35 @@ inline void boundClothRear(Scene& scene) {
                                 double a=dot(q.p-scene.primitives[plane.id].p,plane.normal);
                                 double u=dot(q.u,plane.normal),v=dot(q.v,plane.normal);
                                 double w=q.shape==Shape::Quad ? u+v : 0.;
-                                return std::max(a+std::min({0.,u,v,w}),-a-std::max({0.,u,v,w}));
+                                double lo=a+std::min({0.,u,v,w});
+                                // Along -f.normal the source signed distance decreases
+                                // and the opposing plane signed distance increases.
+                                // Neither face can lie wholly in front of the other.
+                                if(tight && lo>guard) return .032+guard;
+                                return std::max(lo,-a-std::max({0.,u,v,w}));
                             };
                             lower=std::max(lower,planeGap(f,other));
                             if(tight && lower<best) lower=std::max(lower,planeGap(other,f));
+                            if(tight && lower<best) {
+                                // A normal ray stays inside the projected source
+                                // polygon. Allow lateral drift over the full probe.
+                                const auto& src=scene.primitives[f.id];
+                                const auto& dst=scene.primitives[other.id];
+                                auto separated=[&](Vec edge) {
+                                    Vec axis=cross(f.normal,edge);
+                                    auto interval=[&](const Primitive& q) {
+                                        double u=dot(q.u,axis),v=dot(q.v,axis);
+                                        double w=q.shape==Shape::Quad ? u+v : 0.;
+                                        return std::pair{std::min({0.,u,v,w}),std::max({0.,u,v,w})};
+                                    };
+                                    auto x=interval(src),y=interval(dst);
+                                    double offset=dot(dst.p-src.p,axis);
+                                    double margin=(guard+.004*.03)*length(axis);
+                                    return offset+y.first>x.second+margin || offset+y.second<x.first-margin;
+                                };
+                                if(separated(src.u) || separated(src.v) ||
+                                   (src.shape==Shape::Triangle && separated(src.v-src.u))) continue;
+                            }
                         }
                         best=std::min(best,lower);
                     }

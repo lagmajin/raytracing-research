@@ -60,8 +60,11 @@ static void checkClothWalk() {
     check(scene.clothRearMM.at(0)==31,"remote opposing surface");
     scene.primitives[1].p.z=.010;
     boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==31 && scene.clothRearMM.at(1)==31,"outward rays diverge");
+    scene.primitives[1].p.z=-.010;
+    boundClothRear(scene);
     check(scene.clothRearMM.at(0)==9 && scene.clothRearMM.at(1)==9,"rounded down slab separation");
-    scene.primitives[1].p.z=.0005;
+    scene.primitives[1].p.z=-.0005;
     boundClothRear(scene);
     check(scene.clothRearMM.at(0)==0,"submillimetre gap must trace");
     scene.primitives.clear();
@@ -74,6 +77,15 @@ static void checkClothWalk() {
     boundClothRear(scene);
     check(scene.clothRearMM.at(0)==0,"position guard applies before division");
     scene.primitives.clear();
+    triangle({0,0,0},{1,0,0},{0,1,0});
+    triangle({1,1,-.003},{1,.01,-.003},{.01,1,-.003});
+    classifyCloth(scene);
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==31,"projected triangles miss across diagonal");
+    scene.primitives[0].shape=Shape::Quad;
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==2,"projected quad includes the fourth corner");
+    scene.primitives.clear();
     // Shift a narrow tilted patch by 10 mm along its negative normal.
     triangle({0,0,0},{.0008,0,.0006},{0,1,0});
     triangle({.006,0,-.008},{.006,1,-.008},{.0068,0,-.0074});
@@ -85,14 +97,17 @@ static void checkClothWalk() {
     triangle({0,0,.014},{0,1,.014},{1,0,1.014});
     classifyCloth(scene);
     boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==31 && scene.clothRearMM.at(1)==31,"tilted planes face away");
+    scene.primitives[1].p.z=-.014;
+    boundClothRear(scene);
     check(scene.clothRearMM.at(0)==9 && scene.clothRearMM.at(1)==9,"tilted overlapping boxes");
-    scene.primitives[1].u.z=-.028;
+    scene.primitives[1].u.z=.028;
     classifyCloth(scene);
     boundClothRear(scene);
     check(scene.clothRearMM.at(0)==0,"straddling target cannot certify separation");
     scene.primitives.clear();
     triangle({0,0,0},{1,0,0},{0,1,0});
-    triangle({0,0,.015},{0,1,.006},{1,0,.006});
+    triangle({0,0,-.015},{0,1,-.006},{1,0,-.006});
     classifyCloth(scene);
     boundClothRear(scene);
     check(scene.clothRearMM.at(0)==5,"triangle projection excludes fourth corner");
