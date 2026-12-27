@@ -59,11 +59,26 @@ def _read_ids(path, width, height):
     return ids.reshape((height, width))
 
 
-def export(input_path, output_path, aov_prefix=None, overwrite=False):
+def export(input_path, output_path, aov_prefix=None, overwrite=False, denoise_prefix=None):
     beauty = read_pfm(input_path, dtype=np.float32)
     channels = [beauty]
     names = ["R", "G", "B"]
     protected = {Path(input_path).resolve()}
+    if aov_prefix is not None and denoise_prefix is not None:
+        raise ValueError("--aov-prefix and --denoise-prefix cannot be combined")
+    if denoise_prefix is not None:
+        guide_paths = {"albedo": Path(str(denoise_prefix) + ".albedo.pfm"),
+                       "normal": Path(str(denoise_prefix) + ".normal.pfm")}
+        if any(not path.is_file() for path in guide_paths.values()):
+            raise ValueError("denoise guide requires both .albedo.pfm and .normal.pfm")
+        guides = {name: read_pfm(path, dtype=np.float32) for name, path in guide_paths.items()}
+        for name, image in guides.items():
+            if image.shape[:2] != beauty.shape[:2]:
+                raise ValueError(f"{name} denoise guide dimensions do not match beauty image")
+        channels.extend((guides["albedo"], guides["normal"]))
+        names.extend(("albedo.R", "albedo.G", "albedo.B",
+                      "normal.X", "normal.Y", "normal.Z"))
+        protected.update(path.resolve() for path in guide_paths.values())
     if aov_prefix is not None:
         prefix = Path(aov_prefix)
         metadata_path, metadata, file_map = _read_metadata(prefix, beauty.shape[1], beauty.shape[0])
@@ -154,7 +169,7 @@ def export(input_path, output_path, aov_prefix=None, overwrite=False):
                 channels.extend((high[..., None], low[..., None]))
                 names.extend((f"{key}.hi16", f"{key}.lo16"))
                 protected.add(path.resolve())
-    image = np.concatenate(channels, axis=2) if aov_prefix is not None else beauty
+    image = np.concatenate(channels, axis=2) if aov_prefix is not None or denoise_prefix is not None else beauty
     mi.set_variant("scalar_rgb")
     bitmap = mi.Bitmap(image, mi.Bitmap.PixelFormat.MultiChannel, channel_names=names)
     output_path = Path(output_path)
@@ -184,10 +199,11 @@ def main(argv=None):
     parser.add_argument("input", help="linear RGB PFM")
     parser.add_argument("output", help="output .exr file")
     parser.add_argument("--aov-prefix", help="rt_aov or DXR probe-7 prefix; adds declared float AOVs and exact uint32 ID halves")
+    parser.add_argument("--denoise-prefix", help="CPU/DXR --denoise-aov prefix; adds albedo and normal guide layers")
     parser.add_argument("--overwrite", action="store_true", help="replace an existing EXR at the output path")
     args = parser.parse_args(argv)
     try:
-        export(args.input, args.output, args.aov_prefix, args.overwrite)
+        export(args.input, args.output, args.aov_prefix, args.overwrite, args.denoise_prefix)
     except (OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
     return 0

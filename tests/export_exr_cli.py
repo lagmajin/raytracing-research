@@ -103,6 +103,23 @@ def main():
             hi = packed[..., 0].astype(np.uint32)
             lo = packed[..., 1].astype(np.uint32)
             np.testing.assert_array_equal((hi << np.uint32(16)) | lo, expected_ids.reshape(2, 2))
+
+        guide_prefix = root / "denoise"
+        guide_albedo = np.full((2, 2, 3), 0.35, dtype=np.float32)
+        guide_normal = np.zeros((2, 2, 3), dtype=np.float32)
+        guide_normal[..., 2] = 1.0
+        write_pfm(Path(str(guide_prefix) + ".albedo.pfm"), guide_albedo)
+        write_pfm(Path(str(guide_prefix) + ".normal.pfm"), guide_normal)
+        guide_exr = root / "denoise-guides.exr"
+        guide_result = run(root / "beauty.pfm", guide_exr, "--denoise-prefix", guide_prefix)
+        assert guide_result.returncode == 0, guide_result.stderr
+        guide_layers = dict(mi.Bitmap(str(guide_exr)).split())
+        assert set(guide_layers) == {"<root>", "albedo", "normal"}
+        assert np.array(guide_layers["<root>"]).shape == (2, 2, 3)
+        np.testing.assert_array_equal(np.array(guide_layers["albedo"]), guide_albedo)
+        np.testing.assert_array_equal(np.array(guide_layers["normal"]), guide_normal)
+        assert all(np.isfinite(np.array(layer)).all() for layer in guide_layers.values())
+
         saved_exr = output.read_bytes()
         refused = run(root / "beauty.pfm", output, "--aov-prefix", prefix)
         assert refused.returncode != 0 and "refusing to overwrite existing EXR output" in refused.stderr

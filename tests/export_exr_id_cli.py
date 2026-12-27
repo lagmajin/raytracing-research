@@ -97,6 +97,46 @@ def main():
         assert (int(high[0]) << 16) | int(low[0]) == 0xFEDCBA98
 
         assert output.read_bytes() == b"fake EXR payload"
+
+        # Denoise guides are a distinct two-file contract from rt_aov's AOV sets.
+        guide_prefix = root / "denoise"
+        guide_albedo = np.full((h, w, 3), 0.25, dtype=np.float32)
+        guide_normal = np.zeros((h, w, 3), dtype=np.float32)
+        guide_normal[..., 2] = 1.0
+        write_pfm(Path(str(guide_prefix) + ".albedo.pfm"), guide_albedo)
+        write_pfm(Path(str(guide_prefix) + ".normal.pfm"), guide_normal)
+        guide_output = root / "guides.exr"
+        export_exr.export(beauty_path, guide_output, denoise_prefix=guide_prefix)
+        guide_image, guide_names = FakeBitmap.captured
+        assert guide_image.shape == (h, w, 9)
+        assert guide_names == ["R", "G", "B", "albedo.R", "albedo.G", "albedo.B",
+                               "normal.X", "normal.Y", "normal.Z"]
+        np.testing.assert_array_equal(guide_image[..., 3:6], guide_albedo)
+        np.testing.assert_array_equal(guide_image[..., 6:9], guide_normal)
+        assert guide_output.read_bytes() == b"fake EXR payload"
+        try:
+            export_exr.export(beauty_path, root / "missing-guide.exr", denoise_prefix=root / "missing")
+        except ValueError as exc:
+            assert "requires both" in str(exc)
+        else:
+            raise AssertionError("incomplete denoise guide pair was accepted")
+        try:
+            export_exr.export(beauty_path, root / "bad-guide.exr", prefix,
+                              denoise_prefix=guide_prefix)
+        except ValueError as exc:
+            assert "cannot be combined" in str(exc)
+        else:
+            raise AssertionError("rt_aov and denoise guide prefixes were combined")
+        nonfinite_prefix = root / "nonfinite"
+        write_pfm(Path(str(nonfinite_prefix) + ".albedo.pfm"),
+                  np.full((h, w, 3), np.nan, dtype=np.float32))
+        write_pfm(Path(str(nonfinite_prefix) + ".normal.pfm"), guide_normal)
+        try:
+            export_exr.export(beauty_path, root / "nonfinite.exr", denoise_prefix=nonfinite_prefix)
+        except ValueError as exc:
+            assert "non-finite" in str(exc)
+        else:
+            raise AssertionError("non-finite denoise guide was accepted")
         try:
             export_exr.export(beauty_path, output, prefix)
         except ValueError as exc:
