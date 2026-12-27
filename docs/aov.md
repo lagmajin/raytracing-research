@@ -17,13 +17,15 @@ albedo は一次可視面の材質色と実際にサンプルしたベースカ�
 
 DXR の `--probe 7` も同じ画素中央レイから `.primitive.u32le` と `.material.u32le` を出力し、既存の `id_matte.py` で object 名または material 名を選択できる。`<output>.json` に画像寸法、scene順の名前表、primitive→material 対応と ID ファイル規約を記録する。`.aov.raw` は従来どおり64 byte/画素を保ち、ID plane の追加は GPU output buffer と readback buffer に各16 byte/画素（合計32 byte/画素）。1920×1080 なら各31.64 MiB、合計63.28 MiBの理論増分。CPU側のID配列と出力ファイルは合計8 byte/画素を使う。probe 7 が既に計算している中心一次交差を保存するため、追加レイはない。beauty の複数 jitter 標本から作る coverage ではなく、CPU `rt_aov` と同じ中央レイ判定。実行は resident inline surface、`--no-stats`、最大1024 spp など probe 7 の条件に従う。`--compact-faces` も scene primitive 順へIDを戻す。
 
+既存 `.aov.raw` の4枚目の float4 plane には、中心レイ交差の view-space depth が入っている。CPU `rt_aov` の depth は正規化カメラレイに沿った距離なので、同じ画素中心で計算したレイ方向 `d` と camera forward `f` を使い、`viewZ / dot(d, f)` に戻して比較できる。`.aov.raw` の形や内容を変えず、新しいレイも追加しない。`tests/dxr_id_aov_cli.py` は CPU primitive ID と距離を probe 7 と比較し、通常 face 順と compact face 順の双方を確認する。32×24 の球・四角形シーンでは ID が完全一致し、最大距離差は `1.3301295e-5`、比較許容値は `5e-5` だった。この値はその固定試験シーンの実測であり、より広い座標範囲や grazing ray の誤差上限ではない。
+
 ```powershell
 build/rt_dxr.exe scenes/cornell.rt out/dxr-id.pfm 4 42 6 --probe 7 --no-stats --resident 1
 python tools/id_matte.py out/dxr-id.pfm --object-name floor --output out/dxr-floor.png
 python tools/id_matte.py out/dxr-id.pfm --material-name white --output out/dxr-white.png
 ```
 
-DXR ID AOV smoke test は GPU が使える環境で明示的に実行する。通常の CTest には登録していない。
+DXR ID・距離 AOV smoke test は GPU が使える環境で明示的に実行する。通常の CTest には登録していない。
 
 ```text
 python tests/dxr_id_aov_cli.py build/rt_dxr.exe build/rt_aov.exe

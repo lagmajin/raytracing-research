@@ -1,5 +1,6 @@
 """GPU smoke test for probe-7 ID sidecars; pass rt_dxr and rt_aov executables."""
 import json
+import math
 from pathlib import Path
 import struct
 import subprocess
@@ -20,6 +21,57 @@ def run(command):
     if result.returncode:
         raise AssertionError(result.stderr or result.stdout or f"command failed: {command}")
     return result
+
+
+def read_depth(path):
+    with Path(path).open("rb") as stream:
+        if stream.readline().strip() != b"PF":
+            raise AssertionError(f"not a color PFM: {path}")
+        width, height = map(int, stream.readline().split())
+        scale = float(stream.readline())
+        dtype = "<f4" if scale < 0 else ">f4"
+        values = np.frombuffer(stream.read(), dtype=dtype).copy()
+    if values.size != width * height * 3:
+        raise AssertionError(f"unexpected PFM payload size: {path}")
+    # PFM stores the last image row first; the sidecar IDs and DXR dispatch are top-down.
+    return values.reshape((height, width, 3))[::-1, :, 0]
+
+
+def compare_primary_distance(scene, cpu_prefix, raw, cpu_ids, width, height):
+    camera = next(line.split() for line in scene.read_text(encoding="utf-8").splitlines()
+                  if line.startswith("camera "))
+    values = list(map(float, camera[1:]))
+    eye = np.asarray(values[0:3])
+    forward = np.asarray(values[3:6]) - eye
+    forward /= np.linalg.norm(forward)
+    world_up = np.asarray(values[6:9])
+    right = np.cross(forward, world_up)
+    right /= np.linalg.norm(right)
+    up = np.cross(right, forward)
+    scale = math.tan(math.radians(values[9]) * 0.5)
+    pixel_count = width * height
+    # Probe 7 keeps the existing four-float4 raw contract. Its fourth plane's x
+    # component is view-space depth, so divide by dot(cameraRay, forward) to
+    # recover the unit-ray distance used by CPU rt_aov without adding a GPU ray.
+    view_z = raw[12 * pixel_count:16 * pixel_count].reshape((pixel_count, 4))[:, 0]
+    cpu_depth = read_depth(str(cpu_prefix) + ".depth.pfm").reshape(-1)
+    hit = cpu_ids != np.uint32(0xffffffff)
+    ray_distance = np.zeros(pixel_count, dtype=np.float64)
+    for y in range(height):
+        dy = (1 - 2 * (y + 0.5) / height) * scale * height / width
+        for x in range(width):
+            i = y * width + x
+            if not hit[i]:
+                continue
+            dx = (2 * (x + 0.5) / width - 1) * scale
+            direction = forward + right * dx + up * dy
+            direction /= np.linalg.norm(direction)
+            ray_distance[i] = float(view_z[i]) / float(np.dot(direction, forward))
+    errors = np.abs(ray_distance[hit] - cpu_depth[hit])
+    max_error = float(errors.max(initial=0.0))
+    assert np.isfinite(errors).all(), "primary distance comparison produced non-finite values"
+    assert max_error <= 5e-5, f"CPU/DXR primary distance differs by {max_error}"
+    return int(hit.sum()), max_error
 
 
 def main():
@@ -43,6 +95,8 @@ def main():
             "")), encoding="utf-8")
         cpu_prefix = root / "cpu"
         run([str(cpu), str(scene), str(cpu_prefix)])
+        cpu_primitive_ids = np.fromfile(str(cpu_prefix) + ".primitive.u32le", dtype="<u4")
+        max_primary_distance_error = 0.0
         for suffix, extra in (("inline", []), ("compact", ["--compact-faces"])):
             output = root / f"{suffix}.pfm"
             run([str(dxr), str(scene), str(output), "4", "987", "5",
@@ -59,6 +113,10 @@ def main():
             assert np.isfinite(raw).all()
             motion_yz = raw[12 * pixel_count:].reshape((pixel_count, 4))[:, 1:3]
             assert np.all(motion_yz == 0), "probe-7 raw motion fields must stay zero"
+            hit_pixels, max_distance_error = compare_primary_distance(
+                scene, cpu_prefix, raw, cpu_primitive_ids, 32, 24)
+            assert hit_pixels > 0, "primary-distance comparison has no hit pixels"
+            max_primary_distance_error = max(max_primary_distance_error, max_distance_error)
             for kind in ("primitive", "material"):
                 cpu_ids = Path(str(cpu_prefix) + f".{kind}.u32le").read_bytes()
                 dxr_ids = Path(str(output) + f".{kind}.u32le").read_bytes()
@@ -81,7 +139,8 @@ def main():
                                   capture_output=True, text=True)
         assert rejected.returncode != 0 and "ordinary opaque inline surface" in rejected.stderr
         assert not Path(str(rejected_output) + ".primitive.u32le").exists()
-    print("DXR probe-7 ID AOV passed: CPU parity, compact-face parity, object/material matte, raw compatibility")
+    print(f"DXR probe-7 ID/distance AOV passed: exact CPU IDs, max distance error {max_primary_distance_error:.8g}, "
+          "compact-face parity, object/material matte, raw compatibility")
 
 
 if __name__ == "__main__":
