@@ -980,3 +980,37 @@ including a slow first launch. No GPU speed claim. All paired PFM files
 and seed 42 final PNG matched. obj_loader and CPU/DXR test_cloth_cache.py
 cover page boundaries, reordered IDs and mixed named/unnamed faces.
 No new Vulkan or Mitsuba measurements.
+
+### Control the cloth crossing limit on very fine meshes
+
+CPU and DXR accept the scene directive `cloth-walk-edges 160` (1..256,
+default 48). Use `--felt walk --cloth-walk-edges 160` with the Bedroom
+wrapper. This changes the traversal budget, not connectivity or cached
+geometry. DXR packs the override above the finish byte. Zero high bits
+preserve the old default. A failed walk still restores the starting hit.
+A higher limit can increase traversal and wave divergence.
+
+Repeat the 64×16 split-light test above with 0.08 mm strips (600
+triangles, each strip split diagonally). At 48 crossings the transverse
+reach near the middle is about 1.92 mm, comparable to the 2 mm Gaussian
+sigma. At 160 it is about 6.4 mm. These are mesh-dependent estimates.
+Mean linear RGB, columns [35,38), seed 42, depth 2, 512 spp:
+
+| backend | 48 | 160 | 256 | 0.6 mm at 48 |
+|---|---:|---:|---:|---:|
+| CPU |0.007257|0.019747|0.019780|0.020131|
+| DXR |0.007175|0.019778|0.019833|0.020150|
+
+The last three rows of test_felt.py --preview show 48, 160 and 256 on
+the finest mesh. The coarse strip is a consistency check, not a physical
+reference. Object boundaries, steep folds and exhausted budgets remain
+limitations. obj_loader checks the exact 49th crossing. test_cloth_cache.py
+checks reuse when the limit changes.
+
+Release RTX 4070 Ti, Bedroom 1920×1080, seed 42, same full-shadow setup,
+12×32 spp, generic medium, single-pass submissions, warm cloth cache.
+Both 48 and 160 matched the previous default PFM and final PNG byte for
+byte (734420418 bounce and 946442952 shadow queries). Dispatch 1931.8
+and 1855.1 ms respectively, single observations with no speed claim.
+Keep 48 by default. No Vulkan or Mitsuba test. Issue #52's directional
+sensor interpolation is unrelated to this mesh-resolution test.

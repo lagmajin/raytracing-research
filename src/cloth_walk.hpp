@@ -207,7 +207,7 @@ inline void buildClothEdges(Scene& scene) {
 // remainder around the hinge using the shortest rotation between normals.
 inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
     int id=face;
-    constexpr int maxEdges=48; // keep in sync with walkCloth in pathtrace.hlsl
+    const int maxEdges=int(s.clothWalkEdges);
     Vec start=point, previousNormal{};
     int previousFace=-1;
     for(int step=0;step<=maxEdges;++step) {

@@ -1303,7 +1303,7 @@ int main(int argc,char** argv) {
             <<", \"resident_tile_ms\": ["<<(tileRounds ? tileTimings.str().substr(1) : "")<<"]"
 #endif
             <<",\n  \"build_ms\": "<<ms(t0,t1)<<", \"scene_load_ms\": "<<sceneLoadMs
-            <<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
+            <<", \"cloth_walk_edges\": "<<scene.clothWalkEdges<<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
              <<", \"render_ms\": "<<ms(renderStart,t2)
             <<", \"environment_nee\": "<<(environmentNee?"true":"false")
             <<", \"environment_uniform_share\": "<<std::setprecision(std::numeric_limits<double>::max_digits10)<<environmentUniformShare<<std::setprecision(6)

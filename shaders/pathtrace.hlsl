@@ -677,9 +677,8 @@ float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
 
 // Walk through adjacent faces without issuing another inline ray query.
 // If the target is unreachable, neither output is changed.
-void walkCloth(inout float3 pos,inout uint face,float3 target) {
+void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges) {
     uint id=face;
-    const uint maxEdges=48; // src/cloth_walk.hpp
     float3 start=pos, previousNormal=0;
     uint previousFace=0xffffffffu;
     [loop] for(uint stepIndex=0;stepIndex<=maxEdges;++stepIndex) {
@@ -832,6 +831,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         bool contact=(m.texturePad.y&256)!=0;
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
+        uint walkLimit=m.texturePad.x>>8;
+        m.texturePad.x&=255u;
         bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
         uint clothBase=(m.texturePad.y>>11)*2048u;
         m.texturePad.y&=255;
@@ -1070,7 +1071,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(u>=0 && v>=0 && u<=area && v<=area &&
                    (face.pad1==0 || u+v<=area)) p=entry;
                 else if(roomStyle==18 && face.pad1!=0)
-                    walkCloth(p,entryFace,entry);
+                    walkCloth(p,entryFace,entry,walkLimit==0 ? 48u : walkLimit);
                 else if(m.texturePad.y==15 && face.pad1!=0) {
                     float3 start=entry+ng*.002;
                     ++counts.w;

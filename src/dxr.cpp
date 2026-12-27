@@ -1106,7 +1106,10 @@ int main(int argc,char** argv) {
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
             for(int k=0;k<2;k++) { g.uvScale[k]=float(m.uvScale[k]); g.uvOffset[k]=float(m.uvOffset[k]); }
             g.spectralColumn=m.spectralColumn;
-            g.pad[0]=uint32_t(m.finish); g.pad[1]=m.detail | (m.contact ? 256u : 0u) | (m.geometricContact ? 512u : 0u);
+            // Low byte is the finish. A zero high field keeps legacy 48-edge walks.
+            g.pad[0]=uint32_t(m.finish);
+            if(m.detail==18 && scene.clothWalkEdges!=48) g.pad[0]|=scene.clothWalkEdges<<8;
+            g.pad[1]=m.detail | (m.contact ? 256u : 0u) | (m.geometricContact ? 512u : 0u);
             g.textureLayer=m.albedoMap>=0 ? uint32_t(m.albedoMap+1) : 0;
             mats.push_back(g);
         }
@@ -2866,7 +2869,7 @@ int main(int argc,char** argv) {
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
              <<", \"cloth_rear_bounded_faces\": "<<std::count_if(scene.clothRearMM.begin(),scene.clothRearMM.end(),[](uint8_t x){return x!=0;})
              <<", \"cloth_rear_table_bytes\": "<<(clothBase ? (profileData.size()-clothBase)*4 : 0)
-             <<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
+             <<", \"cloth_walk_edges\": "<<scene.clothWalkEdges<<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
              <<", \"batch_tail_submissions\": "<<tailSubmits<<", \"batch_tail_ms\": "<<tailMs
              <<", \"submit_passes\": "<<submitPasses
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")

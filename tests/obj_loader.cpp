@@ -119,6 +119,9 @@ static void checkClothWalk() {
     face=0; point=start;
     walkCloth(scene,point,face,{24.9,.25,0});
     check(face==0 && nearVec(point,start),"cloth over-budget rollback");
+    scene.clothWalkEdges=49;
+    walkCloth(scene,point,face,{24.9,.25,0});
+    check(face==49 && nearVec(point,{24.9,.25,0}),"cloth configurable endpoint");
 }
 
 int main() {

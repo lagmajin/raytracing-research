@@ -57,6 +57,8 @@ cloth-rear-bounds on
         "object sheetA\nobj sheet left.obj\nobj sheet right.obj") + "cloth-rear-bounds on\n"
     cold = run(sheet, False)
     assert cold == run(sheet, True)
+    # A traversal budget changes no cached geometry or connectivity.
+    assert cold == run(sheet+"cloth-walk-edges 160\n", True)
     def insert(lines):
         return sheet.replace("obj sheet right.obj", lines + "\nobj sheet right.obj")
 

@@ -135,15 +135,41 @@ f 6/2 5/1 4/4
     assert abs(fine_a[:, 35:38].mean()/walked[:, 35:38].mean()-1) < .15
     assert abs(fine_b[:, 35:38].mean()/fine_a[:, 35:38].mean()-1) < .05
 
+    # 0.08 mm strips bring the default 48-edge cutoff inside one sigma.
+    micro = []
+    for i in range(301):
+        for y in (0, 1):
+            micro.extend([f"v {(i-150)*.00008} {y*.08-.04} 0", f"vt {i/300} {y}"])
+    for j in range(1, 601, 2):
+        for ids in ((j, j+2, j+1), (j+1, j+2, j+3)):
+            micro.append("f "+" ".join(f"{k}/{k}" for k in ids))
+    (folder/"split.obj").write_text("\n".join(micro)+"\n")
+    limited = render("felt-walk", scene=split)
+    for limit in (48, 160, 256):
+        image = render("felt-walk", scene=split+f"cloth-walk-edges {limit}\n")
+        assert json.loads(out.with_suffix(".pfm.json").read_text())["cloth_walk_edges"] == limit
+        if limit == 48:
+            np.testing.assert_array_equal(image, limited)
+        elif limit == 160:
+            extended = image
+    means = [im[:, 35:38].mean() for im in (limited, extended, image, walked)]
+    print("micro 48/160/256/coarse", *means, flush=True)
+    assert means[1] > means[0]
+    assert abs(means[1]/means[2]-1) < .05
+    assert abs(means[2]/means[3]-1) < .15
+    for invalid in ("0", "257", "1.5"):
+        src.write_text(split.format(style="felt-walk")+f"cloth-walk-edges {invalid}\n")
+        bad = subprocess.run([renderer, src, out, "1", "42", "2"], capture_output=True, text=True)
+        assert bad.returncode and "cloth-walk-edges" in bad.stderr
+
     if preview is not None:
         from PIL import Image
-        # Identical exposure for the joined, disconnected, coarse and fine
-        # probes. Nearest-neighbor enlargement keeps the shadow pixels visible.
-        rows = [joined, distinct, walked, fine_a]
-        rgb = np.zeros((70, 64, 3), dtype=np.uint8)
+        # Keep the same exposure for all resolutions and crossing limits.
+        rows = [joined, distinct, walked, fine_a, limited, extended, image]
+        rgb = np.zeros((18*len(rows)-2, 64, 3), dtype=np.uint8)
         for i, row in enumerate(rows):
             rgb[18*i:18*i+16] = np.rint(255*np.sqrt(np.clip(row/.35, 0, 1)))
-        Image.fromarray(rgb).resize((640, 700), Image.Resampling.NEAREST).save(preview)
+        Image.fromarray(rgb).resize((640, 10*len(rgb)), Image.Resampling.NEAREST).save(preview)
 
     coat = SCENE.replace("sheet fabric", "sheet varnish")
     pine = render("pine-coat", scene=coat)
