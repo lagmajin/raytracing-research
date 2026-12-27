@@ -130,15 +130,27 @@ struct Device {
     }
 };
 
-struct Vertex { float p[3]; uint32_t primitive,material; float n[3]; };
-struct alignas(16) TriangleInfo { uint32_t ids[4]; float normal[4],a[4],b[4],c[4]; uint32_t neighbors[4]; };
+struct Vertex {
+    float p[3]; uint32_t primitive,material;
+    float geometricNormal[3],shadingNormal[3],uv[2];
+    float paramP[3],paramU[3],paramV[3],uv0[2],uvU[2],uvV[2],normal0[3],normalU[3],normalV[3];
+};
+struct alignas(16) TriangleInfo {
+    uint32_t ids[4]; float normal[4],a[4],b[4],c[4]; uint32_t neighbors[4];
+    float shading[3][4],uv[3][4];
+};
 struct alignas(16) MaterialData { float color[4]; uint32_t kind,pad[3]; };
 struct alignas(16) LightData { float positionArea[4],normal[4],emission[4]; uint32_t ids[4]; };
 struct alignas(16) ShadowRecord {
     uint32_t lightPrimitive,sourcePrimitive,visible,blockerPrimitive;
     float blockerT; uint32_t pad[3];
 };
-static_assert(sizeof(TriangleInfo)==96 && sizeof(MaterialData)==32 && sizeof(LightData)==64 && sizeof(ShadowRecord)==32);
+struct alignas(16) GBufferRecord {
+    uint32_t primitive,material,edge,planeFallback;
+    float positionDistance[4],geometricNormal[4],shadingNormal[4],uv[4];
+};
+static_assert(sizeof(TriangleInfo)==192 && sizeof(Vertex)==148 && sizeof(MaterialData)==32 &&
+              sizeof(LightData)==64 && sizeof(ShadowRecord)==32 && sizeof(GBufferRecord)==80);
 struct alignas(16) CameraConstants {
     float eye[4],forward[4],right[4],up[4],projection[4],screen[4];
 };
@@ -223,16 +235,17 @@ Readback readbackBufferFor(Device& d,ID3D12Resource* source,uint64_t bytes) {
 
 int main(int argc,char** argv) {
     try {
-        bool fullPrimary=false,noVisibility=false; std::string outputPrefix,drawOrder="scene",shadowSegment="original";
+        bool fullPrimary=false,noVisibility=false; std::string outputPrefix,drawOrder="scene",shadowSegment="original",gbufferPath;
         for(int i=5;i<argc;++i) {
             const std::string option=argv[i];
             if(option=="--full-primary") fullPrimary=true;
             else if(option=="--no-visibility") noVisibility=true;
+            else if(option=="--dump-gbuffer-reference" && i+1<argc) gbufferPath=argv[++i];
             else if(option=="--output-prefix" && i+1<argc) outputPrefix=argv[++i];
             else if(option=="--draw-order" && i+1<argc) drawOrder=argv[++i];
             else if(option=="--shadow-segment" && i+1<argc) shadowSegment=argv[++i];
             else {
-                std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--no-visibility] [--output-prefix prefix]\n";
+                std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--no-visibility] [--dump-gbuffer-reference path.tsv] [--output-prefix prefix]\n";
                 return 2;
             }
         }
@@ -245,7 +258,7 @@ int main(int argc,char** argv) {
             return 2;
         }
         if(argc<5) {
-            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--no-visibility] [--output-prefix prefix]\n";
+            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil [--full-primary] [--draw-order scene|front-to-back|back-to-front] [--shadow-segment original|offset-origin] [--no-visibility] [--dump-gbuffer-reference path.tsv] [--output-prefix prefix]\n";
             return 2;
         }
         const bool visibilityEnabled=!noVisibility;
@@ -257,22 +270,46 @@ int main(int argc,char** argv) {
             const auto& primitive=scene.primitives[id];
             if(primitive.shape==Shape::Sphere) throw std::runtime_error("hybrid primary probe currently accepts triangles and quads only");
             Vec normal=unit(cross(primitive.u,primitive.v));
-            auto triangle=[&](Vec a,Vec b,Vec c) {
-                auto vertex=[&](Vec p) {
-                vertices.push_back({{float(p.x),float(p.y),float(p.z)},uint32_t(id),uint32_t(primitive.material),
-                                     {float(normal.x),float(normal.y),float(normal.z)}});
-                };
-                vertex(a); vertex(b); vertex(c);
+            auto makeVertex=[&](Vec point,Vec shading) {
+                Vertex vertex{};
+                vertex.p[0]=float(point.x); vertex.p[1]=float(point.y); vertex.p[2]=float(point.z);
+                vertex.primitive=uint32_t(id); vertex.material=uint32_t(primitive.material);
+                vertex.geometricNormal[0]=float(normal.x); vertex.geometricNormal[1]=float(normal.y); vertex.geometricNormal[2]=float(normal.z);
+                vertex.shadingNormal[0]=float(shading.x); vertex.shadingNormal[1]=float(shading.y); vertex.shadingNormal[2]=float(shading.z);
+                const auto uv=primitive.texcoordAt(point,normal);
+                vertex.uv[0]=float(uv[0]); vertex.uv[1]=float(uv[1]);
+                auto storePoint=[](float* dst,Vec p) { dst[0]=float(p.x); dst[1]=float(p.y); dst[2]=float(p.z); };
+                storePoint(vertex.paramP,primitive.p); storePoint(vertex.paramU,primitive.u); storePoint(vertex.paramV,primitive.v);
+                vertex.uv0[0]=float(primitive.uv0[0]); vertex.uv0[1]=float(primitive.uv0[1]);
+                vertex.uvU[0]=float(primitive.uvU[0]); vertex.uvU[1]=float(primitive.uvU[1]);
+                vertex.uvV[0]=float(primitive.uvV[0]); vertex.uvV[1]=float(primitive.uvV[1]);
+                const Vec baseNormal=primitive.hasNormals?primitive.normal0:normal;
+                const Vec normalU=primitive.hasNormals?primitive.normalU:Vec{};
+                const Vec normalV=primitive.hasNormals?primitive.normalV:Vec{};
+                storePoint(vertex.normal0,baseNormal); storePoint(vertex.normalU,normalU); storePoint(vertex.normalV,normalV);
+                return vertex;
+            };
+            auto triangle=[&](Vec a,Vec b,Vec c,Vec na,Vec nb,Vec nc) {
+                const Vertex triVertices[3]={makeVertex(a,na),makeVertex(b,nb),makeVertex(c,nc)};
+                vertices.insert(vertices.end(),std::begin(triVertices),std::end(triVertices));
                 TriangleInfo info{}; info.ids[0]=uint32_t(id); info.ids[1]=uint32_t(primitive.material);
                 info.normal[0]=float(normal.x); info.normal[1]=float(normal.y); info.normal[2]=float(normal.z);
                 auto storePoint=[](float* dst,Vec p) { dst[0]=float(p.x); dst[1]=float(p.y); dst[2]=float(p.z); };
                 storePoint(info.a,a); storePoint(info.b,b); storePoint(info.c,c);
+                for(size_t corner=0;corner<3;++corner) {
+                    std::copy_n(triVertices[corner].shadingNormal,3,info.shading[corner]);
+                    std::copy_n(triVertices[corner].uv,2,info.uv[corner]);
+                }
                 std::fill(std::begin(info.neighbors),std::end(info.neighbors),missId);
                 triangleInfos.push_back(info);
             };
-            triangle(primitive.p,primitive.p+primitive.u,primitive.p+primitive.v);
+            const Vec n0=primitive.hasNormals?primitive.normal0:normal;
+            const Vec n1=primitive.hasNormals?primitive.normal0+primitive.normalU:normal;
+            const Vec n2=primitive.hasNormals?primitive.normal0+primitive.normalV:normal;
+            const Vec n3=primitive.hasNormals?primitive.normal0+primitive.normalU+primitive.normalV:normal;
+            triangle(primitive.p,primitive.p+primitive.u,primitive.p+primitive.v,n0,n1,n2);
             if(primitive.shape==Shape::Quad)
-                triangle(primitive.p+primitive.u,primitive.p+primitive.u+primitive.v,primitive.p+primitive.v);
+                triangle(primitive.p+primitive.u,primitive.p+primitive.u+primitive.v,primitive.p+primitive.v,n1,n3,n2);
         }
         struct EdgeOwner { size_t triangle,edge; };
         std::map<std::array<uint32_t,6>,EdgeOwner> edgeOwners;
@@ -329,6 +366,9 @@ int main(int argc,char** argv) {
         if(!noVisibility && visibilityRecordCount>visibilityByteLimit/sizeof(ShadowRecord))
             throw std::runtime_error("visibility table exceeds 128 MiB; use --no-visibility for image-only output");
         const uint64_t visibilityBytes=noVisibility?sizeof(ShadowRecord):visibilityRecordCount*sizeof(ShadowRecord);
+        if(!gbufferPath.empty() && pixelCount>std::numeric_limits<uint64_t>::max()/sizeof(GBufferRecord))
+            throw std::runtime_error("G-buffer output size overflow");
+        const uint64_t gbufferBytes=gbufferPath.empty()?sizeof(GBufferRecord):pixelCount*sizeof(GBufferRecord);
         for(const auto& material:scene.materials)
             if(material.kind!=Kind::Diffuse && material.kind!=Kind::Light && material.kind!=Kind::Unlit)
                 throw std::runtime_error("hybrid direct probe supports diffuse, light, and unlit materials only");
@@ -418,10 +458,13 @@ int main(int argc,char** argv) {
         auto positionTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto normalTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto materialTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_UINT,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto geometricTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto uvTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto hybridOutput=uavTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT);
         auto visibilityOutput=uavBuffer(d,visibilityBytes);
+        auto gbufferOutput=uavBuffer(d,gbufferBytes);
         auto depthBuffer=depthTexture(d.device.Get(),width,height);
-        D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{}; rtvDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV; rtvDesc.NumDescriptors=5;
+        D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{}; rtvDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV; rtvDesc.NumDescriptors=7;
         ComPtr<ID3D12DescriptorHeap> rtvHeap; check(d.device->CreateDescriptorHeap(&rtvDesc,IID_PPV_ARGS(&rtvHeap)),"Create RTV heap");
         const UINT rtvStride=d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         auto rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -430,6 +473,8 @@ int main(int argc,char** argv) {
         rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(positionTarget.Get(),nullptr,rtv);
         rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(normalTarget.Get(),nullptr,rtv);
         rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(materialTarget.Get(),nullptr,rtv);
+        rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(geometricTarget.Get(),nullptr,rtv);
+        rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(uvTarget.Get(),nullptr,rtv);
         D3D12_DESCRIPTOR_HEAP_DESC dsvDesc{}; dsvDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV; dsvDesc.NumDescriptors=1;
         ComPtr<ID3D12DescriptorHeap> dsvHeap; check(d.device->CreateDescriptorHeap(&dsvDesc,IID_PPV_ARGS(&dsvHeap)),"Create DSV heap");
         d.device->CreateDepthStencilView(depthBuffer.Get(),nullptr,dsvHeap->GetCPUDescriptorHandleForHeapStart());
@@ -446,7 +491,16 @@ int main(int argc,char** argv) {
         D3D12_INPUT_ELEMENT_DESC elements[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
                                               {"PRIMITIVE",0,DXGI_FORMAT_R32_UINT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
                                               {"MATERIAL",0,DXGI_FORMAT_R32_UINT,0,16,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-                                              {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,20,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
+                                              {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,20,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"PARAMP",0,DXGI_FORMAT_R32G32B32_FLOAT,0,52,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"PARAMU",0,DXGI_FORMAT_R32G32B32_FLOAT,0,64,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"PARAMV",0,DXGI_FORMAT_R32G32B32_FLOAT,0,76,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"UVBASE",0,DXGI_FORMAT_R32G32_FLOAT,0,88,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"UVU",0,DXGI_FORMAT_R32G32_FLOAT,0,96,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"UVV",0,DXGI_FORMAT_R32G32_FLOAT,0,104,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"NORMALBASE",0,DXGI_FORMAT_R32G32B32_FLOAT,0,112,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"NORMALU",0,DXGI_FORMAT_R32G32B32_FLOAT,0,124,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"NORMALV",0,DXGI_FORMAT_R32G32B32_FLOAT,0,136,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pso{}; pso.pRootSignature=root.Get();
         pso.VS={vs.data(),vs.size()}; pso.PS={ps.data(),ps.size()};
         pso.BlendState.AlphaToCoverageEnable=FALSE; pso.BlendState.IndependentBlendEnable=FALSE;
@@ -456,14 +510,15 @@ int main(int argc,char** argv) {
         pso.DepthStencilState.DepthEnable=TRUE; pso.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ALL;
         pso.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS;
         pso.InputLayout={elements,UINT(std::size(elements))}; pso.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pso.NumRenderTargets=5; pso.RTVFormats[0]=DXGI_FORMAT_R32_UINT; pso.RTVFormats[1]=DXGI_FORMAT_R32_FLOAT;
+        pso.NumRenderTargets=7; pso.RTVFormats[0]=DXGI_FORMAT_R32_UINT; pso.RTVFormats[1]=DXGI_FORMAT_R32_FLOAT;
         pso.RTVFormats[2]=DXGI_FORMAT_R32G32B32A32_FLOAT; pso.RTVFormats[3]=DXGI_FORMAT_R32G32B32A32_FLOAT;
         pso.RTVFormats[4]=DXGI_FORMAT_R32_UINT;
+        pso.RTVFormats[5]=DXGI_FORMAT_R32G32B32A32_FLOAT; pso.RTVFormats[6]=DXGI_FORMAT_R32G32_FLOAT;
         pso.DSVFormat=DXGI_FORMAT_D32_FLOAT; pso.SampleDesc.Count=1;
         ComPtr<ID3D12PipelineState> pipeline; check(d.device->CreateGraphicsPipelineState(&pso,IID_PPV_ARGS(&pipeline)),"Create raster PSO");
 
         D3D12_DESCRIPTOR_HEAP_DESC shaderHeapDesc{}; shaderHeapDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        shaderHeapDesc.NumDescriptors=10; shaderHeapDesc.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        shaderHeapDesc.NumDescriptors=13; shaderHeapDesc.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         ComPtr<ID3D12DescriptorHeap> shaderHeap;
         check(d.device->CreateDescriptorHeap(&shaderHeapDesc,IID_PPV_ARGS(&shaderHeap)),"Create hybrid descriptor heap");
         const UINT shaderStride=d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -490,6 +545,8 @@ int main(int argc,char** argv) {
         bufferView(triangleBuffer.Get(),UINT(triangleInfos.size()),sizeof(TriangleInfo));
         bufferView(materialBuffer.Get(),UINT(materialData.size()),sizeof(MaterialData));
         bufferView(lightBuffer.Get(),UINT(lights.size()),sizeof(LightData));
+        textureView(geometricTarget.Get(),DXGI_FORMAT_R32G32B32A32_FLOAT);
+        textureView(uvTarget.Get(),DXGI_FORMAT_R32G32_FLOAT);
         D3D12_UNORDERED_ACCESS_VIEW_DESC uav{}; uav.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;
         uav.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; d.device->CreateUnorderedAccessView(hybridOutput.Get(),nullptr,&uav,shaderCpu);
         shaderCpu.ptr+=shaderStride;
@@ -497,11 +554,16 @@ int main(int argc,char** argv) {
         visibilityUav.Format=DXGI_FORMAT_UNKNOWN; visibilityUav.Buffer.NumElements=UINT(visibilityBytes/sizeof(ShadowRecord));
         visibilityUav.Buffer.StructureByteStride=sizeof(ShadowRecord);
         d.device->CreateUnorderedAccessView(visibilityOutput.Get(),nullptr,&visibilityUav,shaderCpu);
+        shaderCpu.ptr+=shaderStride;
+        D3D12_UNORDERED_ACCESS_VIEW_DESC gbufferUav{}; gbufferUav.ViewDimension=D3D12_UAV_DIMENSION_BUFFER;
+        gbufferUav.Format=DXGI_FORMAT_UNKNOWN; gbufferUav.Buffer.NumElements=UINT(gbufferBytes/sizeof(GBufferRecord));
+        gbufferUav.Buffer.StructureByteStride=sizeof(GBufferRecord);
+        d.device->CreateUnorderedAccessView(gbufferOutput.Get(),nullptr,&gbufferUav,shaderCpu);
 
         D3D12_DESCRIPTOR_RANGE ranges[2]{};
-        ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV; ranges[0].NumDescriptors=8;
+        ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV; ranges[0].NumDescriptors=10;
         ranges[0].BaseShaderRegister=0; ranges[0].RegisterSpace=0; ranges[0].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-        ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV; ranges[1].NumDescriptors=2;
+        ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV; ranges[1].NumDescriptors=3;
         ranges[1].BaseShaderRegister=0; ranges[1].RegisterSpace=0; ranges[1].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         D3D12_ROOT_PARAMETER computeParams[3]{};
         computeParams[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -533,19 +595,20 @@ int main(int argc,char** argv) {
         shadow.projection[0]=float(frame.scale); shadow.projection[1]=float(width)/height;
         shadow.projection[2]=float(width); shadow.projection[3]=float(height);
         shadow.meta[0]=uint32_t(lights.size()); shadow.meta[1]=width; shadow.meta[2]=height;
-        shadow.meta[3]=(fullPrimary?1u:0u)|(shadowSegment=="offset-origin"?2u:0u)|(noVisibility?4u:0u);
+        shadow.meta[3]=(fullPrimary?1u:0u)|(shadowSegment=="offset-origin"?2u:0u)|
+                       (noVisibility?4u:0u)|(!gbufferPath.empty()?8u:0u);
 
         const float clearDepth=0.f;
         float clearMiss[4]{};
         if(!fullPrimary) d.list->EndQuery(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
         if(!fullPrimary) {
             rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart();
-            for(int i=0;i<5;++i) { d.list->ClearRenderTargetView(rtv,clearMiss,0,nullptr); rtv.ptr+=rtvStride; }
+            for(int i=0;i<7;++i) { d.list->ClearRenderTargetView(rtv,clearMiss,0,nullptr); rtv.ptr+=rtvStride; }
             d.list->ClearDepthStencilView(dsvHeap->GetCPUDescriptorHandleForHeapStart(),D3D12_CLEAR_FLAG_DEPTH,1.f,0,0,nullptr);
-            rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart(); D3D12_CPU_DESCRIPTOR_HANDLE rtvs[5];
+            rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart(); D3D12_CPU_DESCRIPTOR_HANDLE rtvs[7];
             for(auto& handle:rtvs) { handle=rtv; rtv.ptr+=rtvStride; }
             auto dsvHandle=dsvHeap->GetCPUDescriptorHandleForHeapStart();
-            d.list->OMSetRenderTargets(5,rtvs,FALSE,&dsvHandle);
+            d.list->OMSetRenderTargets(7,rtvs,FALSE,&dsvHandle);
             D3D12_VIEWPORT viewport{0,0,float(width),float(height),0,1}; D3D12_RECT scissor{0,0,LONG(width),LONG(height)};
             d.list->RSSetViewports(1,&viewport); d.list->RSSetScissorRects(1,&scissor);
             d.list->SetPipelineState(pipeline.Get()); d.list->SetGraphicsRootSignature(root.Get());
@@ -555,14 +618,15 @@ int main(int argc,char** argv) {
             d.list->DrawInstanced(UINT(vertices.size()),1,0,0);
         }
 
-        ID3D12Resource* targets[]={primitiveTarget.Get(),depthOutput.Get(),positionTarget.Get(),normalTarget.Get(),materialTarget.Get()};
-        D3D12_RESOURCE_BARRIER barriers[5]{};
-        for(int i=0;i<5;++i) { barriers[i].Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        ID3D12Resource* targets[]={primitiveTarget.Get(),depthOutput.Get(),positionTarget.Get(),normalTarget.Get(),
+                                   materialTarget.Get(),geometricTarget.Get(),uvTarget.Get()};
+        D3D12_RESOURCE_BARRIER barriers[7]{};
+        for(int i=0;i<7;++i) { barriers[i].Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
             barriers[i].Transition.pResource=targets[i];
             barriers[i].Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
             barriers[i].Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;
             barriers[i].Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; }
-        d.list->ResourceBarrier(5,barriers);
+        d.list->ResourceBarrier(7,barriers);
 
         if(fullPrimary) d.list->EndQuery(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
         ID3D12DescriptorHeap* computeHeaps[]={shaderHeap.Get()};
@@ -570,18 +634,26 @@ int main(int argc,char** argv) {
         d.list->SetComputeRootSignature(computeRoot.Get());
         auto heapGpu=shaderHeap->GetGPUDescriptorHandleForHeapStart();
         d.list->SetComputeRootDescriptorTable(0,heapGpu);
-        heapGpu.ptr+=size_t(shaderStride)*8;
+        heapGpu.ptr+=size_t(shaderStride)*10;
         d.list->SetComputeRootDescriptorTable(1,heapGpu);
         d.list->SetComputeRoot32BitConstants(2,24,&shadow,0);
         d.list->Dispatch((width+7)/8,(height+7)/8,1);
         d.list->EndQuery(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
         d.list->ResolveQueryData(timestampHeap.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,timestampReadback.Get(),0);
-        D3D12_RESOURCE_BARRIER uavBarriers[2]{};
-        uavBarriers[0].Type=uavBarriers[1].Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
-        uavBarriers[0].UAV.pResource=hybridOutput.Get(); uavBarriers[1].UAV.pResource=visibilityOutput.Get();
-        d.list->ResourceBarrier(visibilityEnabled?2:1,uavBarriers);
-        D3D12_RESOURCE_BARRIER copyBarriers[7]{}; UINT copyBarrierCount=0;
-        for(int i=0;i<5;++i) {
+        D3D12_RESOURCE_BARRIER uavBarriers[3]{}; UINT uavBarrierCount=0;
+        uavBarriers[uavBarrierCount].Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        uavBarriers[uavBarrierCount++].UAV.pResource=hybridOutput.Get();
+        if(visibilityEnabled) {
+            uavBarriers[uavBarrierCount].Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            uavBarriers[uavBarrierCount++].UAV.pResource=visibilityOutput.Get();
+        }
+        if(!gbufferPath.empty()) {
+            uavBarriers[uavBarrierCount].Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            uavBarriers[uavBarrierCount++].UAV.pResource=gbufferOutput.Get();
+        }
+        d.list->ResourceBarrier(uavBarrierCount,uavBarriers);
+        D3D12_RESOURCE_BARRIER copyBarriers[10]{}; UINT copyBarrierCount=0;
+        for(int i=0;i<7;++i) {
             auto& barrier=copyBarriers[copyBarrierCount++]; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
             barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
             barrier.Transition.pResource=targets[i];
@@ -600,6 +672,13 @@ int main(int argc,char** argv) {
             visibilityBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             visibilityBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
         }
+        if(!gbufferPath.empty()) {
+            auto& gbufferBarrier=copyBarriers[copyBarrierCount++]; gbufferBarrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            gbufferBarrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            gbufferBarrier.Transition.pResource=gbufferOutput.Get();
+            gbufferBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            gbufferBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+        }
         d.list->ResourceBarrier(copyBarrierCount,copyBarriers);
         auto idsRead=readbackFor(d,primitiveTarget.Get()); auto depthRead=readbackFor(d,depthOutput.Get());
         auto positionRead=readbackFor(d,positionTarget.Get()); auto normalRead=readbackFor(d,normalTarget.Get());
@@ -607,6 +686,8 @@ int main(int argc,char** argv) {
         auto outputRead=readbackFor(d,hybridOutput.Get());
         Readback visibilityRead;
         if(visibilityEnabled) visibilityRead=readbackBufferFor(d,visibilityOutput.Get(),visibilityBytes);
+        Readback gbufferRead;
+        if(!gbufferPath.empty()) gbufferRead=readbackBufferFor(d,gbufferOutput.Get(),gbufferBytes);
         d.submit();
         D3D12_RANGE timestampRange{0,2*sizeof(uint64_t)}; void* timestampMapped=nullptr;
         check(timestampReadback->Map(0,&timestampRange,&timestampMapped),"Map timestamp readback");
@@ -631,12 +712,38 @@ int main(int argc,char** argv) {
         D3D12_RANGE outputRange{0,SIZE_T(outputRead.totalBytes)}; void* outputMapped=nullptr;
         check(outputRead.buffer->Map(0,&outputRange,&outputMapped),"Map hybrid output readback");
         const auto* outputPixels=static_cast<const uint8_t*>(outputMapped);
+        void* gbufferMapped=nullptr;
+        if(!gbufferPath.empty()) {
+            D3D12_RANGE gbufferRange{0,SIZE_T(gbufferRead.totalBytes)};
+            check(gbufferRead.buffer->Map(0,&gbufferRange,&gbufferMapped),"Map G-buffer reference readback");
+        }
         void* visibilityMapped=nullptr;
         if(visibilityEnabled) {
             D3D12_RANGE visibilityRange{0,SIZE_T(visibilityRead.totalBytes)};
             check(visibilityRead.buffer->Map(0,&visibilityRange,&visibilityMapped),"Map visibility readback");
         }
         const auto* visibilityRecords=static_cast<const ShadowRecord*>(visibilityMapped);
+
+        if(gbufferMapped) {
+            std::ofstream gbuffer(gbufferPath);
+            if(!gbuffer) throw std::runtime_error("cannot create G-buffer reference TSV");
+            gbuffer<<"RT_GBUFFER_REFERENCE 3\nsize "<<width<<' '<<height
+                   <<"\npixel_center 0.5 0.5\nrow_order top_down\ndepth_convention unit_camera_ray_distance\nmiss_id "<<missId
+                   <<"\ncolumns x y primitive_id edge plane_fallback position_x position_y position_z ray_distance material_id "
+                     "geometric_nx geometric_ny geometric_nz shading_nx shading_ny shading_nz uv_u uv_v\n"
+                   <<std::setprecision(std::numeric_limits<float>::max_digits10);
+            const auto* records=static_cast<const GBufferRecord*>(gbufferMapped);
+            for(UINT y=0;y<height;++y) for(UINT x=0;x<width;++x) {
+                const auto& record=records[size_t(y)*width+x];
+                gbuffer<<x<<' '<<y<<' '<<record.primitive<<' '<<record.edge<<' '<<record.planeFallback<<' '
+                       <<record.positionDistance[0]<<' '<<record.positionDistance[1]<<' '<<record.positionDistance[2]<<' '
+                       <<record.positionDistance[3]<<' '<<record.material<<' '
+                       <<record.geometricNormal[0]<<' '<<record.geometricNormal[1]<<' '<<record.geometricNormal[2]<<' '
+                       <<record.shadingNormal[0]<<' '<<record.shadingNormal[1]<<' '<<record.shadingNormal[2]<<' '
+                       <<record.uv[0]<<' '<<record.uv[1]<<'\n';
+            }
+            if(!gbuffer) throw std::runtime_error("failed writing G-buffer reference TSV");
+        }
 
         if(!outputPrefix.empty()) {
             std::ofstream pfm(outputPrefix+".pfm",std::ios::binary);
@@ -768,6 +875,7 @@ int main(int argc,char** argv) {
         idsRead.buffer->Unmap(0,nullptr); depthRead.buffer->Unmap(0,nullptr);
         positionRead.buffer->Unmap(0,nullptr); normalRead.buffer->Unmap(0,nullptr); materialRead.buffer->Unmap(0,nullptr);
         if(visibilityEnabled) visibilityRead.buffer->Unmap(0,nullptr);
+        if(gbufferMapped) gbufferRead.buffer->Unmap(0,nullptr);
         std::cout<<"adapter="<<d.adapterName<<" size="<<width<<'x'<<height
                  <<" primary_mode="<<(fullPrimary?"full-dxr":"raster-hybrid")<<" draw_order="<<drawOrder
                  <<" shadow_segment="<<shadowSegment

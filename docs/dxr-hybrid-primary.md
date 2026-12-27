@@ -86,3 +86,21 @@ On the shared 32×24 two-light scene, offset-origin comparison produced 852 elig
 The [other-light blocker fixture](../tests/data/dxr_other_light_blocker.rt) puts lamp primitive 1 between the floor and lamp primitive 2. CPU, D3D, and Vulkan each report 808 eligible rows with zero visibility mismatch; the center-pixel row for light 2 is blocked by primitive 1, while the row for light 1 is visible. This checks that a different emitter remains a blocker; only the currently sampled emitter may be filtered at its segment endpoint. The [nine-emitter fixture](../tests/data/dxr_multilight_nine_endpoints.rt) retains the endpoint comparison scene.
 
 Visibility diagnostics allocate a `pixel_count × light_count` record buffer, capped at 128 MiB. `--no-visibility` skips that buffer, its writes and readback while keeping the summed image path. The two-light image-only PFM matched the diagnostic PFM exactly. A scene with no area lights is rejected before D3D device setup. The regression test expects offset-origin parity, confirms the original nine-light endpoint counterexample exits nonzero with exactly nine changed rows, and checks the genuine other-emitter blocker. Reproduce the checks with `python tests/dxr_hybrid_primary_multilight.py --probe build/rt_dxr_hybrid_primary.exe --vertex build/dxr_hybrid_primary.vs.dxil --fragment build/dxr_hybrid_primary.ps.dxil --compute build/dxr_hybrid_shadow.cs.dxil --cpu-reference build/rt_hybrid_primary.exe --output-dir $env:TEMP/dxr-hybrid-multilight`. This is a direct-light probe; it does not implement MIS or light linking.
+
+### Interpolated normals and raw UV in the G-buffer
+
+The [attribute fixture](../tests/data/hybrid_attribute_triangle.rt) contains an OBJ triangle with three authored vertex normals and asymmetric UVs, an albedo map plus material UV transform, an occluder, and a quad light. The DXR probe's G-buffer v3 row stores scene IDs, ray-plane position/distance, geometric normal, interpolated shading normal, and raw UV. Raw UV is recorded before the material transform. Raster and `--full-primary` both write the same v3 schema; the latter obtains barycentrics from the DXR RayQuery hit.
+
+On an RTX 4070 Ti at 64×64, CPU, raster, and full-primary each covered 1,112 hit pixels out of 4,096. Both DXR modes had zero ID/material mismatches and zero fallback rows. Maximum absolute component errors against the CPU v3 reference were:
+
+| Attribute | Raster | Full-primary RayQuery | Pixels over `3e-5` |
+|---|---:|---:|---:|
+| Position | `3.93e-7` | `3.93e-7` | 0 |
+| Ray distance | `5.65e-7` | `5.34e-7` | 0 |
+| Geometric normal | `1.11e-16` | `1.11e-16` | 0 |
+| Shading normal | `1.01e-7` | `1.23e-7` | 0 |
+| Raw UV | `2.77e-7` | `2.49e-7` | 0 |
+
+The first raster UV implementation used the hardware interpolated value directly and reached `1.77e-4` maximum error, with 515 hit pixels above `3e-5`. Re-evaluating the affine UV and normal coefficients at the pixel-center ray-plane position reduced the UV maximum to `2.77e-7`; this uses the same point as the position AOV and avoids mixing a rounded raster interpolation with an exact ray-plane solve. It is a correctness result, not a timing comparison.
+
+Raster and full-primary direct-light PFMs differed by at most `4.77e-7`. The probe records raw UV but does not sample the fixture's albedo map in its direct-light image, so this PFM comparison does not claim CPU texture or production-material parity. Reproduce the AOV comparison with `python tests/dxr_hybrid_primary_gbuffer_v3.py --probe build/rt_dxr_hybrid_primary.exe --vertex build/dxr_hybrid_primary.vs.dxil --fragment build/dxr_hybrid_primary.ps.dxil --compute build/dxr_hybrid_shadow.cs.dxil --cpu-reference out/cpu-hybrid-src-id/rt_hybrid_primary.exe --output-dir $env:TEMP/dxr-gbuffer-v3`. The full command and shared v3 field order are recorded by the test and [CPU/Vulkan G-buffer note](nri-vk-gbuffer.md).

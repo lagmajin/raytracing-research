@@ -3,6 +3,8 @@ Texture2D<float4> gPosition : register(t1);
 Texture2D<float4> gNormal : register(t2);
 Texture2D<uint> gPrimitive : register(t3);
 Texture2D<uint> gMaterial : register(t4);
+Texture2D<float4> gGeometricNormal : register(t8);
+Texture2D<float2> gUv : register(t9);
 
 struct TriangleInfo {
     uint4 ids; // source primitive, source material, unused, unused
@@ -11,6 +13,8 @@ struct TriangleInfo {
     float4 b;
     float4 c;
     uint4 neighbors; // triangles across edges opposite a, b, c
+    float4 shading[3];
+    float4 uv[3];
 };
 StructuredBuffer<TriangleInfo> triangles : register(t5);
 
@@ -40,6 +44,15 @@ struct ShadowRecord {
 
 RWTexture2D<float4> outputImage : register(u0);
 RWStructuredBuffer<ShadowRecord> outputVisibility : register(u1);
+
+struct GBufferRecord {
+    uint4 ids; // primitive, material, edge, plane fallback
+    float4 positionDistance;
+    float4 geometricNormal;
+    float4 shadingNormal;
+    float4 uv;
+};
+RWStructuredBuffer<GBufferRecord> outputGBuffer : register(u2);
 
 cbuffer Parameters : register(b0) {
     float4 eye;
@@ -73,8 +86,10 @@ bool intersectTriangle(TriangleInfo tri,float3 ray,out float t,out float3 baryce
     return all(barycentrics>=float3(-2.0e-6,-2.0e-6,-2.0e-6));
 }
 
-bool tracePrimary(uint2 pixel,out uint sourcePrimitive,out uint materialId,out float3 position,out float3 normal) {
-    sourcePrimitive=0xffffffffu; materialId=0; position=0; normal=0;
+bool tracePrimary(uint2 pixel,out uint sourcePrimitive,out uint materialId,out float3 position,
+                  out float distance,out float3 geometricNormal,out float3 shadingNormal,out float2 uv) {
+    sourcePrimitive=0xffffffffu; materialId=0; position=0; distance=0;
+    geometricNormal=0; shadingNormal=0; uv=0;
     float2 ndc=float2(2.0*(float(pixel.x)+0.5)/projection.z-1.0,
                       1.0-2.0*(float(pixel.y)+0.5)/projection.w);
     float3 primaryRay=normalize(forward.xyz+right.xyz*(ndc.x*projection.x)
@@ -91,6 +106,7 @@ bool tracePrimary(uint2 pixel,out uint sourcePrimitive,out uint materialId,out f
     uint selectedTriangle=primary.CommittedPrimitiveIndex();
     TriangleInfo info=triangles[selectedTriangle];
     float primaryT=primary.CommittedRayT();
+    float2 selectedBarycentrics=primary.CommittedTriangleBarycentrics();
     for(uint edge=0;edge<3;edge++) {
         uint neighbor=info.neighbors[edge];
         if(neighbor==0xffffffffu) continue;
@@ -102,12 +118,20 @@ bool tracePrimary(uint2 pixel,out uint sourcePrimitive,out uint materialId,out f
             selectedTriangle=neighbor;
             info=candidate;
             primaryT=candidateT;
+            selectedBarycentrics=barycentrics.yz;
         }
     }
     sourcePrimitive=info.ids.x;
     materialId=info.ids.y+1u;
+    float3 barycentrics=float3(1.0-selectedBarycentrics.x-selectedBarycentrics.y,
+                               selectedBarycentrics.x,selectedBarycentrics.y);
     position=eye.xyz+primaryRay*primaryT;
-    normal=normalize(info.normal.xyz);
+    distance=primaryT;
+    geometricNormal=normalize(info.normal.xyz);
+    shadingNormal=normalize(info.shading[0].xyz*barycentrics.x+
+                            info.shading[1].xyz*barycentrics.y+
+                            info.shading[2].xyz*barycentrics.z);
+    uv=info.uv[0].xy*barycentrics.x+info.uv[1].xy*barycentrics.y+info.uv[2].xy*barycentrics.z;
     return true;
 }
 
@@ -130,15 +154,40 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
     }
 
     uint sourcePrimitive=0xffffffffu,materialId=0;
-    float3 position=0,normal=0;
+    float3 position=0,geometricNormal=0,normal=0;
+    float2 uv=0;
+    float primaryDistance=0;
+    bool edgeFallback=false,planeFallback=false;
     if((meta.w&1u)!=0) {
-        if(!tracePrimary(pixel,sourcePrimitive,materialId,position,normal)) {
+        if(!tracePrimary(pixel,sourcePrimitive,materialId,position,primaryDistance,
+                         geometricNormal,normal,uv)) {
+            if((meta.w&8u)!=0) {
+                GBufferRecord record;
+                record.ids=uint4(0xffffffffu,0xffffffffu,0u,0u);
+                record.positionDistance=0; record.geometricNormal=0; record.shadingNormal=0; record.uv=0;
+                outputGBuffer[pixelIndex]=record;
+            }
             outputImage[pixel]=float4(0,0,0,1);
             return;
+        }
+        if((meta.w&8u)!=0) {
+            GBufferRecord record;
+            record.ids=uint4(sourcePrimitive,materialId-1u,0u,0u);
+            record.positionDistance=float4(position,primaryDistance);
+            record.geometricNormal=float4(geometricNormal,1.0);
+            record.shadingNormal=float4(normal,1.0);
+            record.uv=float4(uv,0.0,0.0);
+            outputGBuffer[pixelIndex]=record;
         }
     } else {
         float4 rasterPosition=gPosition.Load(int3(pixel,0));
         if(rasterPosition.w==0.0) {
+            if((meta.w&8u)!=0) {
+                GBufferRecord record;
+                record.ids=uint4(0xffffffffu,0xffffffffu,0u,0u);
+                record.positionDistance=0; record.geometricNormal=0; record.shadingNormal=0; record.uv=0;
+                outputGBuffer[pixelIndex]=record;
+            }
             outputImage[pixel]=float4(0,0,0,1);
             return;
         }
@@ -147,9 +196,37 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
         materialId=gMaterial.Load(int3(pixel,0));
         position=rasterPosition.xyz;
         normal=normalize(gNormal.Load(int3(pixel,0)).xyz);
-        if(rasterPosition.w>1.5 && !tracePrimary(pixel,sourcePrimitive,materialId,position,normal)) {
-            outputImage[pixel]=float4(0,0,0,1);
-            return;
+        geometricNormal=normalize(gGeometricNormal.Load(int3(pixel,0)).xyz);
+        uv=gUv.Load(int3(pixel,0));
+        primaryDistance=length(position-eye.xyz);
+        if(rasterPosition.w>1.5) {
+            edgeFallback=rasterPosition.w<2.5;
+            planeFallback=rasterPosition.w>=2.5;
+            if(!tracePrimary(pixel,sourcePrimitive,materialId,position,primaryDistance,
+                             geometricNormal,normal,uv)) {
+                if((meta.w&8u)!=0) {
+                    GBufferRecord record;
+                    record.ids=uint4(0xffffffffu,0xffffffffu,edgeFallback?1u:0u,planeFallback?1u:0u);
+                    record.positionDistance=0; record.geometricNormal=0; record.shadingNormal=0; record.uv=0;
+                    outputGBuffer[pixelIndex]=record;
+                }
+                outputImage[pixel]=float4(0,0,0,1);
+                return;
+            }
+        }
+        if((meta.w&8u)!=0) {
+            GBufferRecord record;
+            if(edgeFallback || planeFallback) {
+                record.ids=uint4(0xffffffffu,0xffffffffu,edgeFallback?1u:0u,planeFallback?1u:0u);
+                record.positionDistance=0; record.geometricNormal=0; record.shadingNormal=0; record.uv=0;
+            } else {
+                record.ids=uint4(sourcePrimitive,materialId-1u,0u,0u);
+                record.positionDistance=float4(position,primaryDistance);
+                record.geometricNormal=float4(geometricNormal,1.0);
+                record.shadingNormal=float4(normal,1.0);
+                record.uv=float4(uv,0.0,0.0);
+            }
+            outputGBuffer[pixelIndex]=record;
         }
     }
     if(materialId==0) {
