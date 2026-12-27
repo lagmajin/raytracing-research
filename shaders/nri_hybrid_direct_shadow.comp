@@ -28,6 +28,7 @@ struct TriangleData {
     vec4 a;
     vec4 b;
     vec4 c;
+    uvec4 neighbors; // triangles across edges opposite a, b, c
 };
 layout(std430, set = 0, binding = 6) readonly buffer Triangles {
     TriangleData triangles[];
@@ -56,14 +57,30 @@ vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
     return normalize(params.forwardAspect.xyz + params.right.xyz * dx + params.up.xyz * dy);
 }
 
-bool samePlaneForTie(TriangleData a, TriangleData b) {
-    vec3 na = normalize(a.normal.xyz);
-    vec3 nb = normalize(b.normal.xyz);
-    float alignment = abs(dot(na, nb));
-    float coordinateScale = max(1.0, max(length(a.a.xyz), length(b.a.xyz)));
-    float planeDistance = abs(dot(na, b.a.xyz - a.a.xyz));
-    return alignment >= 1.0 - 8.0 * 1.1920928955078125e-7
-        && planeDistance <= 1.1920928955078125e-7 * coordinateScale;
+bool intersectTriangle(TriangleData triangle, vec3 ray, out float t, out vec3 barycentrics) {
+    vec3 a = triangle.a.xyz;
+    vec3 e0 = triangle.b.xyz - a;
+    vec3 e1 = triangle.c.xyz - a;
+    vec3 n = cross(e0, e1);
+    float nLength = length(n);
+    if (!(nLength > 1.0e-12)) return false;
+    n /= nLength;
+    float denominator = dot(ray, n);
+    if (abs(denominator) < 1.0e-8) return false;
+    t = dot(a - params.eyeScale.xyz, n) / denominator;
+    if (!(t > 1.0e-6)) return false;
+    vec3 offset = params.eyeScale.xyz + ray * t - a;
+    float d00 = dot(e0, e0);
+    float d01 = dot(e0, e1);
+    float d11 = dot(e1, e1);
+    float d20 = dot(offset, e0);
+    float d21 = dot(offset, e1);
+    float determinant = d00 * d11 - d01 * d01;
+    if (!(abs(determinant) > 1.0e-20)) return false;
+    float bary1 = (d11 * d20 - d01 * d21) / determinant;
+    float bary2 = (d00 * d21 - d01 * d20) / determinant;
+    barycentrics = vec3(1.0 - bary1 - bary2, bary1, bary2);
+    return all(greaterThanEqual(barycentrics, vec3(-2.0e-6)));
 }
 
 void main() {
@@ -98,67 +115,37 @@ void main() {
             uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery, false);
             uint candidatePrimitive = triangles[candidateTriangle].ids.x;
             float candidateT = rayQueryGetIntersectionTEXT(primaryQuery, false);
-            float scale = max(1.0, max(abs(selectedT), abs(candidateT)));
-            float tieTolerance = 4.0 * 1.1920928955078125e-7 * scale;
-            bool closer = candidateT < selectedT - tieTolerance;
-            bool tiedAndPreferred = abs(candidateT - selectedT) <= tieTolerance
-                                 && selectedTriangle != kMissId
-                                 && samePlaneForTie(triangles[selectedTriangle], triangles[candidateTriangle])
-                                 && candidatePrimitive > selectedPrimitive;
-            if (selectedTriangle == kMissId || closer || tiedAndPreferred) {
+            if (selectedTriangle == kMissId || candidateT < selectedT) {
                 selectedTriangle = candidateTriangle;
                 selectedPrimitive = candidatePrimitive;
                 selectedT = candidateT;
             }
         }
-        // The CPU accepts exact shared edges with double precision, while a
-        // float RT traversal can see only one side of that edge. Recheck the
-        // compact triangle list within a small barycentric edge band and use
-        // scene primitive ID as a deterministic tie break.
-        for (uint triangleIndex = 0u;
-             rasterPosition.w == 2.0 && params.meta.w <= 4096u && triangleIndex < params.meta.w;
-             ++triangleIndex) {
-            TriangleData candidate = triangles[triangleIndex];
-            vec3 a = candidate.a.xyz;
-            vec3 e0 = candidate.b.xyz - a;
-            vec3 e1 = candidate.c.xyz - a;
-            vec3 n = cross(e0, e1);
-            float nLength = length(n);
-            if (!(nLength > 1.0e-12))
-                continue;
-            n /= nLength;
-            float denominator = dot(ray, n);
-            if (abs(denominator) < 1.0e-8)
-                continue;
-            float candidateT = dot(a - params.eyeScale.xyz, n) / denominator;
-            if (!(candidateT > 1.0e-6))
-                continue;
-            vec3 offset = params.eyeScale.xyz + ray * candidateT - a;
-            float d00 = dot(e0, e0);
-            float d01 = dot(e0, e1);
-            float d11 = dot(e1, e1);
-            float d20 = dot(offset, e0);
-            float d21 = dot(offset, e1);
-            float determinant = d00 * d11 - d01 * d01;
-            if (!(abs(determinant) > 1.0e-20))
-                continue;
-            float bary1 = (d11 * d20 - d01 * d21) / determinant;
-            float bary2 = (d00 * d21 - d01 * d20) / determinant;
-            float bary0 = 1.0 - bary1 - bary2;
-            const float edgeTolerance = 2.0e-6;
-            if (bary0 < -edgeTolerance || bary1 < -edgeTolerance || bary2 < -edgeTolerance)
-                continue;
-            float scale = max(1.0, max(abs(selectedT), abs(candidateT)));
-            float tieTolerance = 4.0 * 1.1920928955078125e-7 * scale;
-            bool closer = candidateT < selectedT - tieTolerance;
-            bool tiedAndPreferred = abs(candidateT - selectedT) <= tieTolerance
-                                 && selectedTriangle != kMissId
-                                 && samePlaneForTie(triangles[selectedTriangle], candidate)
-                                 && candidate.ids.x > selectedPrimitive;
-            if (selectedTriangle == kMissId || closer || tiedAndPreferred) {
-                selectedTriangle = triangleIndex;
-                selectedPrimitive = candidate.ids.x;
-                selectedT = candidateT;
+        // Ray traversal can omit the opposite side of an exact shared edge
+        // under float rounding. Consult only actual CPU-built edge neighbors.
+        TriangleData primaryTriangle = triangles[selectedTriangle];
+        vec3 primaryBarycentrics;
+        float primaryT;
+        if (rasterPosition.w == 2.0 && intersectTriangle(primaryTriangle, ray, primaryT, primaryBarycentrics)) {
+            for (uint edge = 0u; edge < 3u; ++edge) {
+                if (abs(primaryBarycentrics[edge]) > 2.0e-6)
+                    continue;
+                uint neighborIndex = primaryTriangle.neighbors[edge];
+                if (neighborIndex == kMissId)
+                    continue;
+                TriangleData candidate = triangles[neighborIndex];
+                float candidateT;
+                vec3 candidateBarycentrics;
+                if (!intersectTriangle(candidate, ray, candidateT, candidateBarycentrics))
+                    continue;
+                float scale = max(1.0, max(abs(primaryT), abs(candidateT)));
+                float tieTolerance = 4.0 * 1.1920928955078125e-7 * scale;
+                if (abs(candidateT - primaryT) <= tieTolerance
+                    && candidate.ids.x > selectedPrimitive) {
+                    selectedTriangle = neighborIndex;
+                    selectedPrimitive = candidate.ids.x;
+                    selectedT = candidateT;
+                }
             }
         }
         if (selectedTriangle == kMissId) {

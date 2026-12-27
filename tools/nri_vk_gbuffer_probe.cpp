@@ -6,6 +6,7 @@
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -232,6 +234,7 @@ struct alignas(16) GpuTriangleInfo {
     float a[4];
     float b[4];
     float c[4];
+    uint32_t neighbors[4]; // triangles across edges opposite a, b, c
 };
 struct DirectPush {
     float eyeScale[4];
@@ -340,7 +343,6 @@ public:
         push.lightEmission[0] = float(emission.x); push.lightEmission[1] = float(emission.y);
         push.lightEmission[2] = float(emission.z);
         push.meta[0] = uint32_t(lightId); push.meta[1] = width_; push.meta[2] = height_;
-        push.meta[3] = triangleCount_;
 
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1,
@@ -476,6 +478,7 @@ private:
             const uint32_t triangles = p.shape == Shape::Quad ? 2u : 1u;
             for (uint32_t tri = 0; tri < triangles; ++tri) {
                 GpuTriangleInfo info{};
+                std::fill(info.neighbors, info.neighbors + 3, kMissId);
                 info.ids[0] = uint32_t(primitiveId);
                 info.ids[1] = uint32_t(p.material);
                 info.normal[0] = float(normal.x); info.normal[1] = float(normal.y); info.normal[2] = float(normal.z);
@@ -489,7 +492,32 @@ private:
         }
         if (triangleInfo.size() != vertices.size() / 3)
             throw std::runtime_error("triangle metadata does not match G-buffer geometry");
-        triangleCount_ = uint32_t(triangleInfo.size());
+        std::map<std::array<uint32_t, 6>, std::pair<size_t, size_t>> edgeOwners;
+        const size_t edgeCorners[3][2] = {{1, 2}, {2, 0}, {0, 1}};
+        auto vertexKey = [](const Vertex& vertex) {
+            std::array<uint32_t, 3> key{};
+            for (size_t axis = 0; axis < 3; ++axis) {
+                float coordinate = vertex.position[axis] == 0.0f ? 0.0f : vertex.position[axis];
+                std::memcpy(&key[axis], &coordinate, sizeof(coordinate));
+            }
+            return key;
+        };
+        for (size_t triangle = 0; triangle < triangleInfo.size(); ++triangle) {
+            for (size_t edge = 0; edge < 3; ++edge) {
+                auto a = vertexKey(vertices[triangle * 3 + edgeCorners[edge][0]]);
+                auto b = vertexKey(vertices[triangle * 3 + edgeCorners[edge][1]]);
+                if (b < a) std::swap(a, b);
+                std::array<uint32_t, 6> key{a[0], a[1], a[2], b[0], b[1], b[2]};
+                const auto [owner, inserted] = edgeOwners.emplace(key, std::pair{triangle, edge});
+                if (!inserted) {
+                    const auto [otherTriangle, otherEdge] = owner->second;
+                    if (triangleInfo[otherTriangle].neighbors[otherEdge] != kMissId)
+                        throw std::runtime_error("direct-shadow edge fallback requires manifold triangle edges");
+                    triangleInfo[triangle].neighbors[edge] = uint32_t(otherTriangle);
+                    triangleInfo[otherTriangle].neighbors[otherEdge] = uint32_t(triangle);
+                }
+            }
+        }
         triangleInfoBuffer_ = makeBuffer(physical_, device_, sizeof(GpuTriangleInfo) * triangleInfo.size(),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), sizeof(GpuTriangleInfo) * triangleInfo.size());
@@ -651,7 +679,6 @@ private:
     VkDevice device_;
     const Scene& scene_;
     uint32_t width_, height_;
-    uint32_t triangleCount_ = 0;
     size_t pixelCount_;
     uint32_t triangleLightId_ = 0;
     VkDeviceSize scratchAlignment_ = 128;
