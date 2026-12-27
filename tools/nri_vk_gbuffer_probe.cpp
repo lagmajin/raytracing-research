@@ -238,9 +238,13 @@ VkShaderModule makeShader(VkDevice device, const char* path) {
 struct alignas(16) GpuMaterial {
     float diffuse[4];
     float emission[4];
+    float uvTransform[4];
     uint32_t kind;
-    uint32_t padding[3];
+    uint32_t textureOffset;
+    uint32_t textureWidth;
+    uint32_t textureHeight;
 };
+static_assert(sizeof(GpuMaterial) == 64);
 struct alignas(16) GpuTriangleInfo {
     uint32_t ids[4]; // scene primitive, material, unused, unused
     float normal[4];
@@ -351,7 +355,7 @@ public:
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
                         bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX) {
         fullPrimaryRay_ = fullPrimaryRay;
-        const uint32_t inputImages[4] = {0, 1, 3, 4};
+        const uint32_t inputImages[6] = {0, 1, 3, 4, 5, 6};
         if (!fullPrimaryRay) {
             VkImageMemoryBarrier inputBarriers[std::size(inputImages)]{};
             for (size_t i = 0; i < std::size(inputImages); ++i) {
@@ -590,15 +594,15 @@ private:
                 + " MiB); reduce resolution or area-light count");
         }
         for (const Material& material : scene.materials) {
-            if (material.albedoMap >= 0 || material.photometryOffset != UINT32_MAX)
-                throw std::runtime_error("direct-shadow probe does not support mapped or photometric materials");
+            if (material.photometryOffset != UINT32_MAX)
+                throw std::runtime_error("direct-shadow probe does not support photometric materials");
             if (material.kind != Kind::Diffuse && material.kind != Kind::Light && material.kind != Kind::Unlit)
                 throw std::runtime_error("direct-shadow probe supports diffuse, light, and unlit materials only");
         }
-        if (std::any_of(scene.primitives.begin(), scene.primitives.end(), [](const Primitive& primitive) {
-                return primitive.hasNormals;
-            }))
-            throw std::runtime_error("direct-shadow probe does not support authored shading normals yet");
+        if (!scene.opacityPixels.empty())
+            throw std::runtime_error("direct-shadow probe does not support opacity maps because they change visibility");
+        if (!scene.normalPixels.empty())
+            throw std::runtime_error("direct-shadow probe does not support normal maps yet");
         lights_.reserve(scene.lights.size());
         for (int lightId : scene.lights) {
             const Primitive& light = scene.primitives[size_t(lightId)];
@@ -621,6 +625,24 @@ private:
         lightBuffer_ = makeBuffer(physical_, device_, lightBufferBytes,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
+        std::vector<std::array<float, 4>> textureTexels;
+        textureTexels.emplace_back(std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f});
+        auto appendTexture = [&](const std::vector<Vec>& pixels, int width, int height,
+                                 GpuMaterial& gpu) {
+            if (width <= 0 || height <= 0 || pixels.size() != size_t(width) * size_t(height))
+                throw std::runtime_error("invalid direct-shadow albedo texture dimensions");
+            if (uint64_t(textureTexels.size()) + uint64_t(pixels.size()) > std::numeric_limits<uint32_t>::max())
+                throw std::runtime_error("direct-shadow albedo texels exceed 32-bit shader indexing");
+            gpu.textureOffset = uint32_t(textureTexels.size());
+            gpu.textureWidth = uint32_t(width);
+            gpu.textureHeight = uint32_t(height);
+            for (const Vec& pixel : pixels)
+                textureTexels.push_back({float(pixel.x), float(pixel.y), float(pixel.z), 1.0f});
+        };
+        GpuMaterial globalTexture{};
+        const bool hasGlobalTexture = !scene.albedoPixels.empty();
+        if (hasGlobalTexture)
+            appendTexture(scene.albedoPixels, scene.albedoWidth, scene.albedoHeight, globalTexture);
         std::vector<GpuMaterial> materials;
         materials.reserve(scene.materials.size());
         for (const Material& m : scene.materials) {
@@ -628,8 +650,26 @@ private:
             gpu.diffuse[0] = float(m.color.x); gpu.diffuse[1] = float(m.color.y); gpu.diffuse[2] = float(m.color.z);
             gpu.emission[0] = float(m.color.x); gpu.emission[1] = float(m.color.y); gpu.emission[2] = float(m.color.z);
             gpu.kind = m.kind == Kind::Diffuse ? 0u : (m.kind == Kind::Light ? 1u : 2u);
+            gpu.uvTransform[0] = float(m.uvScale[0]); gpu.uvTransform[1] = float(m.uvScale[1]);
+            gpu.uvTransform[2] = float(m.uvOffset[0]); gpu.uvTransform[3] = float(m.uvOffset[1]);
+            if (m.albedoMap >= 0) {
+                if (size_t(m.albedoMap) >= scene.materialAlbedoMaps.size())
+                    throw std::runtime_error("material albedo map index is out of range");
+                const TextureImage& image = scene.materialAlbedoMaps[size_t(m.albedoMap)];
+                appendTexture(image.pixels, image.width, image.height, gpu);
+            } else if (hasGlobalTexture) {
+                gpu.textureOffset = globalTexture.textureOffset;
+                gpu.textureWidth = globalTexture.textureWidth;
+                gpu.textureHeight = globalTexture.textureHeight;
+            }
             materials.push_back(gpu);
         }
+        const VkDeviceSize textureBytes = VkDeviceSize(textureTexels.size()) * sizeof(textureTexels[0]);
+        if (textureBytes > maxStorageRange)
+            throw std::runtime_error("direct-shadow albedo textures exceed this device's maxStorageBufferRange");
+        textureBuffer_ = makeBuffer(physical_, device_, textureBytes,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        std::memcpy(textureBuffer_.mapped, textureTexels.data(), size_t(textureBytes));
         materialBuffer_ = makeBuffer(physical_, device_, sizeof(GpuMaterial) * materials.size(),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(materialBuffer_.mapped, materials.data(), sizeof(GpuMaterial) * materials.size());
@@ -766,6 +806,8 @@ private:
         gbufferImages_[1] = gbuffer.images[1].image;
         gbufferImages_[3] = gbuffer.images[3].image;
         gbufferImages_[4] = gbuffer.images[4].image;
+        gbufferImages_[5] = gbuffer.images[5].image;
+        gbufferImages_[6] = gbuffer.images[6].image;
         outputImage_ = makeImage(physical_, device_, width_, height_, VK_FORMAT_R32G32B32A32_SFLOAT,
             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         outputReadback_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
@@ -776,14 +818,15 @@ private:
         visibility_ = makeBuffer(physical_, device_, visibilityBytes,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
 
-        VkDescriptorSetLayoutBinding bindings[11]{};
-        const VkDescriptorType types[11] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VkDescriptorSetLayoutBinding bindings[14]{};
+        const VkDescriptorType types[14] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
-        for (uint32_t i = 0; i < 11; ++i) {
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+        for (uint32_t i = 0; i < 14; ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorType = types[i];
             bindings[i].descriptorCount = 1;
@@ -794,8 +837,8 @@ private:
         descriptorInfo.pBindings = bindings;
         vkCheck(vkCreateDescriptorSetLayout(device_, &descriptorInfo, nullptr, &descriptorLayout_), "vkCreateDescriptorSetLayout(ray query)");
         VkDescriptorPoolSize poolSizes[] = {
-            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5}, {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5},
+            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7}, {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
         };
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = 1;
@@ -807,7 +850,7 @@ private:
         setInfo.descriptorSetCount = 1;
         setInfo.pSetLayouts = &descriptorLayout_;
         vkCheck(vkAllocateDescriptorSets(device_, &setInfo, &descriptorSet_), "vkAllocateDescriptorSets(ray query)");
-        const uint32_t imageIndices[4] = {0, 1, 3, 4};
+        const uint32_t imageIndices[6] = {0, 1, 3, 4, 5, 6};
         VkDescriptorImageInfo inputInfos[std::size(imageIndices)]{};
         for (size_t i = 0; i < std::size(imageIndices); ++i) {
             inputInfos[i].imageView = gbuffer.images[imageIndices[i]].view;
@@ -820,13 +863,13 @@ private:
         VkDescriptorBufferInfo triangleInfoDesc{triangleInfoBuffer_.buffer, 0, VK_WHOLE_SIZE};
         VkDescriptorBufferInfo visibilityInfo{visibility_.buffer, 0, VK_WHOLE_SIZE};
         VkDescriptorBufferInfo lightInfo{lightBuffer_.buffer, 0, VK_WHOLE_SIZE};
-        VkDescriptorBufferInfo vertexInfo{compactTrianglePositions_ ? vertexBuffer.buffer : triangleInfoBuffer_.buffer,
-                                          0, VK_WHOLE_SIZE};
+        VkDescriptorBufferInfo vertexInfo{vertexBuffer.buffer, 0, VK_WHOLE_SIZE};
+        VkDescriptorBufferInfo textureInfo{textureBuffer_.buffer, 0, VK_WHOLE_SIZE};
         VkWriteDescriptorSetAccelerationStructureKHR asWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
         asWrite.accelerationStructureCount = 1;
         asWrite.pAccelerationStructures = &tlas_;
-        VkWriteDescriptorSet writes[11]{};
-        for (size_t i = 0; i < std::size(inputInfos); ++i) {
+        VkWriteDescriptorSet writes[14]{};
+        for (size_t i = 0; i < 4; ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[i].dstSet = descriptorSet_; writes[i].dstBinding = uint32_t(i);
             writes[i].descriptorCount = 1; writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -853,6 +896,15 @@ private:
         writes[10] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         writes[10].dstSet = descriptorSet_; writes[10].dstBinding = 10; writes[10].descriptorCount = 1;
         writes[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[10].pBufferInfo = &vertexInfo;
+        writes[11] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[11].dstSet = descriptorSet_; writes[11].dstBinding = 11; writes[11].descriptorCount = 1;
+        writes[11].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; writes[11].pImageInfo = &inputInfos[4];
+        writes[12] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[12].dstSet = descriptorSet_; writes[12].dstBinding = 12; writes[12].descriptorCount = 1;
+        writes[12].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; writes[12].pImageInfo = &inputInfos[5];
+        writes[13] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[13].dstSet = descriptorSet_; writes[13].dstBinding = 13; writes[13].descriptorCount = 1;
+        writes[13].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[13].pBufferInfo = &textureInfo;
         vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         shader_ = makeShader(device_, shaderPath);
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(DirectPush)};
@@ -904,10 +956,10 @@ private:
     VkAccelerationStructureBuildGeometryInfoKHR blasBuild_{}, tlasBuild_{};
     VkAccelerationStructureBuildRangeInfoKHR blasRange_{}, tlasRange_{};
     VkAccelerationStructureKHR blas_ = VK_NULL_HANDLE, tlas_ = VK_NULL_HANDLE;
-    Buffer blasStorage_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, triangleInfoBuffer_, lightBuffer_;
+    Buffer blasStorage_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
     Buffer outputReadback_, visibility_;
     Image outputImage_;
-    VkImage gbufferImages_[5]{};
+    VkImage gbufferImages_[7]{};
     VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
     VkDescriptorSet descriptorSet_ = VK_NULL_HANDLE;
@@ -1030,7 +1082,8 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     gpu.images.reserve(std::size(colorFormats));
     for (uint32_t i = 0; i < std::size(colorFormats); ++i) {
         VkImageUsageFlags imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        if (directShadow && (i == 0 || i == 1 || i == 3 || i == 4)) imageUsage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (directShadow && (i == 0 || i == 1 || i == 3 || i == 4 || i == 5 || i == 6))
+            imageUsage |= VK_IMAGE_USAGE_STORAGE_BIT;
         gpu.images.push_back(makeImage(physical, device, width, height, colorFormats[i], imageUsage,
                                        VK_IMAGE_ASPECT_COLOR_BIT));
     }

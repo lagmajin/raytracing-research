@@ -12,14 +12,17 @@ layout(set = 0, binding = 1, rgba32f) readonly uniform image2D gNormal;
 layout(set = 0, binding = 2, r32ui) readonly uniform uimage2D gMaterial;
 layout(set = 0, binding = 3, r32ui) readonly uniform uimage2D gPrimitive;
 layout(set = 0, binding = 4) uniform accelerationStructureEXT sceneAS;
+layout(set = 0, binding = 11, rgba32f) readonly uniform image2D gShadingNormal;
+layout(set = 0, binding = 12, rgba32f) readonly uniform image2D gTexcoord;
 
 struct MaterialData {
     vec4 diffuse;
     vec4 emission;
+    vec4 uvTransform; // scaleU, scaleV, offsetU, offsetV
     uint kind;
-    uint pad0;
-    uint pad1;
-    uint pad2;
+    uint textureOffset;
+    uint textureWidth;
+    uint textureHeight;
 };
 layout(std430, set = 0, binding = 5) readonly buffer Materials {
     MaterialData materials[];
@@ -53,6 +56,9 @@ layout(std430, set = 0, binding = 9) readonly buffer Lights {
 layout(std430, set = 0, binding = 10) readonly buffer SourceVertices {
     float vertexWords[];
 };
+layout(std430, set = 0, binding = 13) readonly buffer TextureTexels {
+    vec4 texels[];
+};
 
 layout(set = 0, binding = 7, rgba32f) writeonly uniform image2D outputImage;
 layout(std430, set = 0, binding = 8) buffer Visibility {
@@ -85,6 +91,45 @@ void trianglePositions(uint triangleIndex, TriangleData triangle, out vec3 a, ou
     b = triangle.b.xyz;
     c = triangle.c.xyz;
 #endif
+}
+
+void triangleAttributes(uint triangleIndex, vec3 barycentrics, out vec3 shadingNormal, out vec2 uv) {
+    uint baseWord = triangleIndex * 120u;
+    uint b = baseWord + 40u;
+    uint c = baseWord + 80u;
+    vec3 n0 = vec3(vertexWords[baseWord + 14u], vertexWords[baseWord + 15u], vertexWords[baseWord + 16u]);
+    vec3 n1 = vec3(vertexWords[b + 14u], vertexWords[b + 15u], vertexWords[b + 16u]);
+    vec3 n2 = vec3(vertexWords[c + 14u], vertexWords[c + 15u], vertexWords[c + 16u]);
+    shadingNormal = normalize(n0 * barycentrics.x + n1 * barycentrics.y + n2 * barycentrics.z);
+    vec2 uv0 = vec2(vertexWords[baseWord + 17u], vertexWords[baseWord + 18u]);
+    vec2 uv1 = vec2(vertexWords[b + 17u], vertexWords[b + 18u]);
+    vec2 uv2 = vec2(vertexWords[c + 17u], vertexWords[c + 18u]);
+    uv = uv0 * barycentrics.x + uv1 * barycentrics.y + uv2 * barycentrics.z;
+}
+
+ivec2 wrapTexel(ivec2 coordinate, ivec2 dimensions) {
+    return ivec2((coordinate.x % dimensions.x + dimensions.x) % dimensions.x,
+                 (coordinate.y % dimensions.y + dimensions.y) % dimensions.y);
+}
+
+vec3 sampleAlbedo(MaterialData material, vec2 rawUv) {
+    if (material.textureWidth == 0u || material.textureHeight == 0u)
+        return vec3(1.0);
+    vec2 uv = rawUv * material.uvTransform.xy + material.uvTransform.zw;
+    ivec2 dimensions = ivec2(material.textureWidth, material.textureHeight);
+    vec2 texelPosition = fract(uv) * vec2(dimensions) - vec2(0.5);
+    ivec2 lower = ivec2(floor(texelPosition));
+    vec2 f = texelPosition - floor(texelPosition);
+    ivec2 p00 = wrapTexel(lower, dimensions);
+    ivec2 p10 = wrapTexel(lower + ivec2(1, 0), dimensions);
+    ivec2 p01 = wrapTexel(lower + ivec2(0, 1), dimensions);
+    ivec2 p11 = wrapTexel(lower + ivec2(1, 1), dimensions);
+    uint offset = material.textureOffset;
+    vec3 a = mix(texels[offset + uint(p00.y * dimensions.x + p00.x)].rgb,
+                 texels[offset + uint(p10.y * dimensions.x + p10.x)].rgb, f.x);
+    vec3 b = mix(texels[offset + uint(p01.y * dimensions.x + p01.x)].rgb,
+                 texels[offset + uint(p11.y * dimensions.x + p11.x)].rgb, f.x);
+    return mix(a, b, f.y);
 }
 
 bool intersectTrianglePoints(vec3 a, vec3 b, vec3 c, vec3 ray, out float t, out vec3 barycentrics) {
@@ -139,7 +184,9 @@ void main() {
     }
 
     vec3 position = rasterPosition.xyz;
-    vec3 normal = fullPrimaryRay ? vec3(0.0) : normalize(imageLoad(gNormal, pixel).xyz);
+    vec3 geometricNormal = fullPrimaryRay ? vec3(0.0) : normalize(imageLoad(gNormal, pixel).xyz);
+    vec3 shadingNormal = fullPrimaryRay ? vec3(0.0) : normalize(imageLoad(gShadingNormal, pixel).xyz);
+    vec2 rawUv = fullPrimaryRay ? vec2(0.0) : imageLoad(gTexcoord, pixel).xy;
     uint materialId = fullPrimaryRay ? 0u : imageLoad(gMaterial, pixel).x;
     uint sourcePrimitiveId = fullPrimaryRay ? kMissId : imageLoad(gPrimitive, pixel).x;
     if (fullPrimaryRay || rasterPosition.w > 1.5) {
@@ -151,6 +198,7 @@ void main() {
         uint selectedTriangle = kMissId;
         uint selectedPrimitive = kMissId;
         float selectedT = 1.0e30;
+        vec3 selectedBarycentrics = vec3(0.0);
 #ifdef NRI_POSITION_FETCH
         vec3 selectedVertices[3];
         bool selectedVerticesFromFetch = false;
@@ -171,6 +219,9 @@ void main() {
                 selectedTriangle = candidateTriangle;
                 selectedPrimitive = candidatePrimitive;
                 selectedT = candidateT;
+                vec2 candidateBary = rayQueryGetIntersectionBarycentricsEXT(primaryQuery, false);
+                selectedBarycentrics = vec3(1.0 - candidateBary.x - candidateBary.y,
+                                            candidateBary.x, candidateBary.y);
 #ifdef NRI_POSITION_FETCH
                 selectedVerticesFromFetch = usePositionFetch;
                 if (usePositionFetch) {
@@ -188,14 +239,16 @@ void main() {
         float primaryT;
         bool primaryIntersection = false;
 #ifdef NRI_POSITION_FETCH
-        if (selectedVerticesFromFetch && (fullPrimaryRay || rasterPosition.w == 2.0))
+        if (selectedVerticesFromFetch && (fullPrimaryRay || rasterPosition.w > 1.5))
             primaryIntersection = intersectTrianglePoints(selectedVertices[0], selectedVertices[1], selectedVertices[2],
                                                           ray, primaryT, primaryBarycentrics);
         else
 #endif
-        if (fullPrimaryRay || rasterPosition.w == 2.0)
+        if (fullPrimaryRay || rasterPosition.w > 1.5)
             primaryIntersection = intersectTriangle(primaryTriangle, selectedTriangle, ray, primaryT, primaryBarycentrics);
         if (primaryIntersection) {
+            selectedT = primaryT;
+            selectedBarycentrics = primaryBarycentrics;
             for (uint edge = 0u; edge < 3u; ++edge) {
                 if (abs(primaryBarycentrics[edge]) > 2.0e-6)
                     continue;
@@ -214,6 +267,7 @@ void main() {
                     selectedTriangle = neighborIndex;
                     selectedPrimitive = candidate.ids.x;
                     selectedT = candidateT;
+                    selectedBarycentrics = candidateBarycentrics;
                 }
             }
         }
@@ -224,9 +278,12 @@ void main() {
         TriangleData triangle = triangles[selectedTriangle];
         sourcePrimitiveId = triangle.ids.x;
         materialId = triangle.ids.y;
-        normal = normalize(triangle.normal.xyz);
+        geometricNormal = normalize(triangle.normal.xyz);
+        triangleAttributes(selectedTriangle, selectedBarycentrics, shadingNormal, rawUv);
         position = params.eyeScale.xyz + ray * selectedT;
     }
+    if (dot(shadingNormal, geometricNormal) < 0.0)
+        shadingNormal = -shadingNormal;
 
     MaterialData material = materials[materialId];
     if (material.kind == 1u) {
@@ -245,11 +302,12 @@ void main() {
         float distanceToLight = length(delta);
         if (!(distanceToLight > 3.0e-7)) continue;
         vec3 wi = delta / distanceToLight;
-        float surfaceCosine = max(0.0, dot(normal, wi));
+        float surfaceCosine = max(0.0, dot(shadingNormal, wi));
         float lightCosine = max(0.0, dot(light.normal.xyz, -wi));
         if (surfaceCosine == 0.0 || lightCosine == 0.0) continue;
 
-        vec3 origin = position + normal * 1.0e-7;
+        float geometricSide = dot(geometricNormal, wi) >= 0.0 ? 1.0 : -1.0;
+        vec3 origin = position + geometricNormal * (geometricSide * 1.0e-7);
         vec3 shadowDelta = offsetOriginSegment
                          ? light.positionArea.xyz - origin
                          : delta;
@@ -287,7 +345,7 @@ void main() {
                                            floatBitsToUint(blockerT), sourcePrimitiveId);
         }
         if (visible) {
-            color += material.diffuse.rgb * light.emission.rgb
+            color += material.diffuse.rgb * sampleAlbedo(material, rawUv) * light.emission.rgb
                    * (surfaceCosine * lightCosine * light.positionArea.w
                       / (3.14159265358979323846 * distanceToLight * distanceToLight));
         }
