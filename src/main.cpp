@@ -39,7 +39,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
@@ -271,7 +271,8 @@ int main(int argc,char** argv) {
             } else if(a=="--rr-guide" && i+1<argc) {
                 opt.rrGuide=std::stod(argv[++i]);
                 if(!std::isfinite(opt.rrGuide) || opt.rrGuide<=0) throw std::runtime_error("invalid guide target");
-            } else if(a=="--direct-bound" && i+1<argc) {
+            } else if(a=="--rr-antithetic") opt.rrAntithetic=true;
+            else if(a=="--direct-bound" && i+1<argc) {
                 opt.directBound=std::stod(argv[++i]);
                 if(!std::isfinite(opt.directBound) || opt.directBound<0) throw std::runtime_error("invalid bound");
             } else if(a=="--direct-budget" && i+1<argc) {
@@ -298,6 +299,7 @@ int main(int argc,char** argv) {
         if(int(opt.directBound>0)+int(opt.directBudget>0)+int(opt.shadowRoulette>0)>1)
             throw std::runtime_error("choose bound, budget, or shadow roulette");
         if(opt.rrGuide>0 && opt.rrDepth==0) throw std::runtime_error("rr guide requires rr depth");
+        if(opt.rrAntithetic && opt.rrDepth==0) throw std::runtime_error("RR antithetic pairing requires rr depth");
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
         Scene scene; scene.load(argv[1]);
@@ -678,6 +680,8 @@ int main(int argc,char** argv) {
                     sobolCache.block=~uint32_t(0);
                 }
                 Rng rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
+                const uint32_t pathKey=(camera || opt.rrAntithetic)
+                    ? camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(seed))) : 0;
                 std::optional<Rng> shadowRng;
                 if(opt.shadowRoulette>0)
                     shadowRng.emplace(seed ^ 0xa0761d6478bd642fULL ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL));
@@ -694,12 +698,13 @@ int main(int argc,char** argv) {
                 size_t fixedIndex=0;
                 double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
                 for(int k=0;k<pixelSpp;++k) {
+                    if(opt.rrAntithetic) { opt.sampleId=uint32_t(k); opt.scramble=pathKey; }
                     if(camera) {
                         rng=Rng(seed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
                                      ^ ((uint64_t(k)+1)*0x9e3779b97f4a7c15ULL));
                         double u=rng.uniform(),v=rng.uniform();
-                        uint32_t key=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(seed)));
-                        opt.sampleId=k; opt.scramble=key;
+                        uint32_t key=pathKey;
+                        opt.sampleId=uint32_t(k); opt.scramble=key;
                         if(opt.digitShift) {
                             dx=(camera2d::cameraShift(k,0,key)+.5)/8388608.;
                             dy=(camera2d::cameraShift(k,1,key)+.5)/8388608.;
@@ -966,6 +971,7 @@ int main(int argc,char** argv) {
                           camera==3 || paired?512:camera?128:0,spp)<<"\""
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")
+            <<", \"rr_antithetic\": "<<(opt.rrAntithetic?"true":"false")
             <<", \"brute\": "<<(opt.brute?"true":"false")<<", \"eager_shadows\": "<<(opt.eagerShadows?"true":"false")
 #ifdef RT_REPLAY
             <<", \"replay_ms\": ["<<timings.str().substr(1)<<"]"

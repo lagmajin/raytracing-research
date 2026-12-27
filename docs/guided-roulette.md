@@ -45,3 +45,20 @@ Windows 11、Core i7-13700KF、Clang Release、単一スレッド。
 ~~~
 
 [全試行](measurements/guided-roulette.json)、[対応付き区間](measurements/guided-roulette-analysis.json)。
+
+## 隣接パスのRR反対称ペア（実験）
+
+`--rr-antithetic` は `--rr-depth` と組み合わせ、同じ画素の隣り合う標本 `2j` と `2j+1` のRR一様乱数を `U` と `1-U` にする。U は画素キー・ペア番号・深度から32-bit hashで作る。通常の乱数ストリームも同じ回数進めて、他のサンプル次元をずらさない。奇数SPPの最後の標本はペア相手を持たないが、単独の一様抽選として扱う。オプションは既定で無効。
+
+各パスの生存確率 `q` は変えず、継続時の `beta/q` も維持する。U が一様なら各経路の限界分布は通常RRと同じで、打ち切り深度を固定した推定量の期待値を保つ。生存指示変数のペア共分散は非正だが、材質・光路の寄与まで含む画素分散が必ず減るとは限らない。レイ数やRR判定数そのものを減らす方法ではない。
+
+Windows 11、Core i7-13700KF、Clang Release、1 worker、64²、32 spp、深度8、RR深度3、power light sampling、SAH/AVX2/compact8/near-auto。各場面48 seed、方式順を交互に反転。MSEはMitsuba 3 scalar_rgb 2048 spp の独立2参照に対する `mean((image-ref1)*(image-ref2))`。seed単位の対応ratioを10,000回 bootstrapした95%範囲。補正MSEの比とCPU render_msの比を分ける。
+
+|場面|通常RR 補正MSE|反対称RR 補正MSE|MSE比 [95% bootstrap]|平均ms 通常 / 反対称|時間比平均|
+|---|---:|---:|---:|---:|---:|
+|rough（96 seedを2群で確認）|0.0118585|0.0118340|0.99794 [0.9956, 0.9998]|149.64 / 149.52|1.005|
+|Cornell|0.0101121|0.0101020|0.99890 [0.9982, 0.9996]|149.20 / 149.66|1.012|
+
+この設定では補正MSEの差は小さく、時間は同等からわずかな悪化まで揺れた。RR判定数もほぼ同じ（roughで平均約114,466回/画像）で、コスト削減は確認していない。2シーンの少数SPP・固定参照であり、最終画像の無偏性や他条件の収束を保証しない。DXRには変更を入れていない。
+
+再現は `tools/bench_rr_antithetic.py`。比較データは `out/rr-antithetic-run4`、`run5`、`rr-antithetic-cornell` に生成する（出力先は既存なら上書きしない）。

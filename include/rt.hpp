@@ -475,6 +475,7 @@ struct Options {
     double directBudget=0;
     double shadowRoulette=0;
     double rrGuide=0;
+    bool rrAntithetic=false;
     DirectionProbe* probe=nullptr;
     // Optional additive per-emitter radiance, indexed in Scene::lights order.
     std::vector<Vec>* contributions=nullptr;

@@ -1806,6 +1806,11 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         lightScratch.reserve(s.lights.size());
     auto sample=[&](int depth,int slot) {
         double independent=rng.uniform();
+        if(opt.rrAntithetic && slot==6) {
+            const uint32_t key=opt.scramble+(opt.sampleId/2)*0x9e3779b9u+uint32_t(depth)*0x85ebca6bu;
+            const double paired=(double(camera2d::cameraHash(key))+.5)/4294967296.;
+            return (opt.sampleId&1) ? 1-paired : paired;
+        }
         if(!opt.pathSobol || depth>4 || (depth-1)*7+slot>=opt.sobolSlots) return independent;
         auto dim=7*(depth-1)+slot;
         auto bits=opt.digitShift ? camera2d::pathShift(opt.sampleId,dim,opt.scramble)
