@@ -9,6 +9,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -186,7 +187,10 @@ bool rasterize(const Scene& s,std::vector<GBufferPixel>& g,uint64_t& sphereFallb
     return true;
 }
 
-Vec shade(const Scene& s,int primitive,Vec point,Vec normal,Counts& counts) {
+struct ShadowVisibilityRecord { int x,y,lightPrimitive; bool visible; };
+
+Vec shade(const Scene& s,int primitive,Vec point,Vec normal,Counts& counts,
+          std::vector<ShadowVisibilityRecord>* visibility=nullptr,int pixelX=-1,int pixelY=-1) {
     const Material& m=s.materials[s.primitives[primitive].material];
     if(m.kind==Kind::Unlit) return m.color;
     if(m.kind==Kind::Light) return s.emissionRadiance(primitive,-normal);
@@ -205,7 +209,9 @@ Vec shade(const Scene& s,int primitive,Vec point,Vec normal,Counts& counts) {
         Ray shadow{point+n*1e-7,wi,1e-7,dist-2e-7};
         Hit obstruction; Stats stats;
         ++counts.shadowRays;
-        if(s.intersect(shadow,obstruction,stats,false,true,HitAttributes::Path)) continue;
+        const bool blocked=s.intersect(shadow,obstruction,stats,false,true,HitAttributes::Path);
+        if(visibility) visibility->push_back({pixelX,pixelY,li,!blocked});
+        if(blocked) continue;
         const Vec le=s.emissionRadiance(li,-wi);
         result=result+(m.color*le)*(c0*c1*light.area()/(pi*dist*dist));
     }
@@ -222,6 +228,44 @@ std::vector<Vec> renderFull(const Scene& s,Counts& counts) {
             image[size_t(y)*s.width+x]=shade(s,h.primitive,h.p,h.n,counts);
     }
     return image;
+}
+
+void dumpDirect(const Scene& s,const std::string& pfmPath,const std::string& maskPath) {
+    Counts counts;
+    std::vector<ShadowVisibilityRecord> visibility;
+    std::vector<Vec> image(size_t(s.width)*size_t(s.height));
+    for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
+        Ray ray=cameraRay(s,x+.5,y+.5);
+        Hit h; Stats st;
+        ++counts.primaryRays;
+        if(s.intersect(ray,h,st,false,false,HitAttributes::Full))
+            image[size_t(y)*s.width+x]=shade(s,h.primitive,h.p,h.n,counts,&visibility,x,y);
+    }
+    {
+        std::ofstream out(pfmPath,std::ios::binary);
+        if(!out) throw std::runtime_error("cannot write PFM: "+pfmPath);
+        out<<"PF\n"<<s.width<<" "<<s.height<<"\n-1.0\n";
+        for(int y=s.height-1;y>=0;y--) for(int x=0;x<s.width;x++) {
+            const Vec& c=image[size_t(y)*s.width+x];
+            const float rgb[3]={float(c.x),float(c.y),float(c.z)};
+            out.write(reinterpret_cast<const char*>(rgb),sizeof(rgb));
+        }
+        if(!out) throw std::runtime_error("failed writing PFM: "+pfmPath);
+    }
+    {
+        std::ofstream out(maskPath);
+        if(!out) throw std::runtime_error("cannot write visibility TSV: "+maskPath);
+        out<<"RT_SHADOW_VISIBILITY 1\nsize "<<s.width<<" "<<s.height
+           <<"\npixel_center 0.5 0.5\nrow_order top_down\n"
+           <<"shadow_ray origin_offset=1e-7 t_min=1e-7 t_max=distance-2e-7\n"
+           <<"sample_area 0.5 0.5\ncolumns x y light_primitive_id visible\n";
+        for(const auto& r:visibility)
+            out<<r.x<<" "<<r.y<<" "<<r.lightPrimitive<<" "<<(r.visible?1:0)<<"\n";
+        if(!out) throw std::runtime_error("failed writing visibility TSV: "+maskPath);
+    }
+    std::cout<<"direct_reference="<<pfmPath<<" shadow_visibility="<<maskPath
+             <<" primary_rays="<<counts.primaryRays<<" shadow_rays="<<counts.shadowRays
+             <<" visibility_records="<<visibility.size()<<"\n";
 }
 
 std::vector<Vec> renderHybrid(const Scene& s,Counts& counts,uint64_t& sphereFallbackPixels,
@@ -255,6 +299,196 @@ double median(std::vector<double> values) {
     std::sort(values.begin(),values.end());
     const size_t n=values.size();
     return n&1 ? values[n/2] : .5*(values[n/2-1]+values[n/2]);
+}
+
+struct GpuCandidate {
+    uint32_t primitive=std::numeric_limits<uint32_t>::max();
+    bool edge=false;
+    bool planeFallback=false;
+    Vec position{};
+    double distance=0;
+};
+
+std::vector<GpuCandidate> readGpuCandidates(const std::string& path,int width,int height) {
+    std::ifstream in(path);
+    if(!in) throw std::runtime_error("cannot open GPU G-buffer TSV");
+    auto expect=[&](const std::string& expected) {
+        std::string line;
+        if(!std::getline(in,line) || line!=expected)
+            throw std::runtime_error("unexpected GPU G-buffer TSV header");
+    };
+    std::string line;
+    int version=0;
+    if(!std::getline(in,line)) throw std::runtime_error("missing GPU G-buffer TSV version");
+    { std::istringstream row(line); std::string tag;
+      if(!(row>>tag>>version) || tag!="RT_GBUFFER_REFERENCE" || (version!=1 && version!=2))
+          throw std::runtime_error("unsupported GPU G-buffer TSV version"); }
+    if(!std::getline(in,line)) throw std::runtime_error("missing GPU G-buffer size");
+    { std::istringstream row(line); std::string key; int w=0,h=0;
+      if(!(row>>key>>w>>h) || key!="size" || w!=width || h!=height)
+          throw std::runtime_error("GPU G-buffer dimensions do not match scene"); }
+    expect("pixel_center 0.5 0.5");
+    expect("row_order top_down");
+    if(version==2) {
+        if(!std::getline(in,line) || line.rfind("position_mode ",0)!=0)
+            throw std::runtime_error("missing GPU position mode");
+        expect("columns x y primitive_id edge plane_fallback position_x position_y position_z ray_distance");
+    } else expect("columns x y primitive_id edge position_x position_y position_z ray_distance");
+    std::vector<GpuCandidate> pixels(size_t(width)*height);
+    for(int y=0;y<height;y++) for(int x=0;x<width;x++) {
+        int inputX=-1,inputY=-1,edge=0,planeFallback=0;
+        GpuCandidate& p=pixels[size_t(y)*width+x];
+        bool parsed=false;
+        if(version==2)
+            parsed=bool(in>>inputX>>inputY>>p.primitive>>edge>>planeFallback>>p.position.x>>p.position.y>>p.position.z>>p.distance);
+        else parsed=bool(in>>inputX>>inputY>>p.primitive>>edge>>p.position.x>>p.position.y>>p.position.z>>p.distance);
+        if(!parsed ||
+           inputX!=x || inputY!=y || (edge!=0 && edge!=1) || (planeFallback!=0 && planeFallback!=1))
+            throw std::runtime_error("invalid or out-of-order GPU G-buffer TSV row");
+        p.edge=edge!=0;
+        p.planeFallback=planeFallback!=0;
+        if((p.edge || p.planeFallback) && p.primitive!=std::numeric_limits<uint32_t>::max())
+            throw std::runtime_error("GPU fallback row must use UINT32_MAX primitive ID");
+    }
+    return pixels;
+}
+
+bool intersectOnePrimitive(const Scene& s,const Ray& ray,uint32_t primitiveId,Hit& h) {
+    if(primitiveId>=s.primitives.size()) return false;
+    const Primitive& p=s.primitives[primitiveId];
+    if(p.shape!=Shape::Triangle && p.shape!=Shape::Quad) return false;
+    double t=std::numeric_limits<double>::infinity(); Vec normal;
+    if(!p.intersect(ray,t,normal)) return false;
+    h.t=t; h.p=ray.o+ray.d*t; h.n=normal; h.primitive=int(primitiveId);
+    h.uv=p.texcoordAt(h.p,normal);
+    return true;
+}
+
+struct CandidateCounts {
+    uint64_t fullHits=0,gpuIds=0,edgeFallback=0,planeFallback=0,refinedHits=0,fallbackRays=0;
+    uint64_t coverageMismatches=0,idMismatches=0,primitiveMisses=0;
+    uint64_t positionErrorsOverTolerance=0,distanceErrorsOverTolerance=0,strictPositionOrDepthErrors=0;
+    double gpuPositionError=0,gpuDistanceError=0;
+    double refinedPositionError=0,refinedDistanceError=0;
+};
+
+std::vector<Hit> renderGpuCandidates(const Scene& s,const std::vector<GpuCandidate>& pixels,CandidateCounts* counts) {
+    std::vector<Hit> result(size_t(s.width)*s.height);
+    for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
+        const size_t i=size_t(y)*s.width+x;
+        const GpuCandidate& c=pixels[i];
+        const Ray ray=cameraRay(s,x+.5,y+.5);
+        if(c.edge || c.planeFallback) {
+            if(counts) {
+                if(c.edge) ++counts->edgeFallback;
+                if(c.planeFallback) ++counts->planeFallback;
+                ++counts->fallbackRays;
+            }
+            Stats stats;
+            s.intersect(ray,result[i],stats,false,false,HitAttributes::Full);
+            continue;
+        }
+        if(c.primitive==std::numeric_limits<uint32_t>::max()) continue;
+        if(counts) ++counts->gpuIds;
+        if(intersectOnePrimitive(s,ray,c.primitive,result[i])) {
+            if(counts) ++counts->refinedHits;
+            continue;
+        }
+        if(counts) { ++counts->primitiveMisses; ++counts->fallbackRays; }
+        Stats stats;
+        s.intersect(ray,result[i],stats,false,false,HitAttributes::Full);
+    }
+    return result;
+}
+
+void verifyGpuCandidates(const std::string& scenePath,const std::string& gpuPath) {
+    Scene s; s.load(scenePath); s.build();
+    const std::vector<GpuCandidate> gpu=readGpuCandidates(gpuPath,s.width,s.height);
+    std::vector<Hit> reference(size_t(s.width)*s.height);
+    std::vector<unsigned char> referenceHit(reference.size(),0);
+    CandidateCounts counts;
+    for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
+        const size_t i=size_t(y)*s.width+x;
+        Stats stats;
+        referenceHit[i]=s.intersect(cameraRay(s,x+.5,y+.5),reference[i],stats,false,false,HitAttributes::Full)?1:0;
+        counts.fullHits+=referenceHit[i];
+    }
+    const std::vector<Hit> refined=renderGpuCandidates(s,gpu,&counts);
+    for(size_t i=0;i<gpu.size();i++) {
+        const GpuCandidate& c=gpu[i];
+        const bool refHit=referenceHit[i]!=0,refinedHit=refined[i].primitive>=0;
+        const bool gpuHit=c.primitive!=std::numeric_limits<uint32_t>::max();
+        const bool gpuFallback=c.edge || c.planeFallback;
+        if(refHit!=refinedHit || (!gpuFallback && refHit!=gpuHit)) ++counts.coverageMismatches;
+        if(refHit && !gpuFallback && (!gpuHit || int(c.primitive)!=reference[i].primitive)) ++counts.idMismatches;
+        if(!refHit || gpuFallback || !gpuHit || int(c.primitive)!=reference[i].primitive || !refinedHit) continue;
+        const Hit& exact=reference[i];
+        const double posErr=std::max({std::abs(c.position.x-exact.p.x),std::abs(c.position.y-exact.p.y),
+                                      std::abs(c.position.z-exact.p.z)});
+        const double distErr=std::abs(c.distance-exact.t);
+        counts.gpuPositionError=std::max(counts.gpuPositionError,posErr);
+        counts.gpuDistanceError=std::max(counts.gpuDistanceError,distErr);
+        counts.positionErrorsOverTolerance+=posErr>3e-5;
+        counts.distanceErrorsOverTolerance+=distErr>3e-5;
+        if(posErr>3e-5 || distErr>3e-5) ++counts.strictPositionOrDepthErrors;
+        const Hit& fixed=refined[i];
+        counts.refinedPositionError=std::max(counts.refinedPositionError,
+            std::max({std::abs(fixed.p.x-exact.p.x),std::abs(fixed.p.y-exact.p.y),std::abs(fixed.p.z-exact.p.z)}));
+        counts.refinedDistanceError=std::max(counts.refinedDistanceError,std::abs(fixed.t-exact.t));
+    }
+    volatile double sink=0;
+    auto checksumHits=[](const std::vector<Hit>& hits) {
+        double sum=0;
+        for(const Hit& h:hits) if(h.primitive>=0) sum+=h.t+double(h.primitive)*1e-6;
+        return sum;
+    };
+    const std::vector<Hit> warmFull=[&] { std::vector<Hit> hits(reference.size());
+        for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) { Stats st;
+            s.intersect(cameraRay(s,x+.5,y+.5),hits[size_t(y)*s.width+x],st,false,false,HitAttributes::Full); }
+        return hits; }();
+    const std::vector<Hit> warmCandidate=renderGpuCandidates(s,gpu,nullptr);
+    sink=checksumHits(warmFull)+checksumHits(warmCandidate);
+    constexpr size_t repeats=21;
+    std::vector<double> fullTimes(repeats),candidateTimes(repeats),ratios(repeats);
+    size_t candidateWins=0;
+    auto timedFull=[&] {
+        const auto begin=std::chrono::steady_clock::now();
+        std::vector<Hit> hits(reference.size());
+        for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) { Stats st;
+            s.intersect(cameraRay(s,x+.5,y+.5),hits[size_t(y)*s.width+x],st,false,false,HitAttributes::Full); }
+        const auto end=std::chrono::steady_clock::now(); sink=sink+checksumHits(hits);
+        return std::chrono::duration<double,std::milli>(end-begin).count();
+    };
+    auto timedCandidate=[&] {
+        const auto begin=std::chrono::steady_clock::now();
+        const auto hits=renderGpuCandidates(s,gpu,nullptr);
+        const auto end=std::chrono::steady_clock::now(); sink=sink+checksumHits(hits);
+        return std::chrono::duration<double,std::milli>(end-begin).count();
+    };
+    for(size_t i=0;i<repeats;i++) {
+        if(i&1) { candidateTimes[i]=timedCandidate(); fullTimes[i]=timedFull(); }
+        else { fullTimes[i]=timedFull(); candidateTimes[i]=timedCandidate(); }
+        ratios[i]=candidateTimes[i]/fullTimes[i];
+        candidateWins+=candidateTimes[i]<fullTimes[i];
+    }
+    std::cout<<std::setprecision(12)
+        <<"gpu_reference=validated\n"
+        <<"all_rt_hits="<<counts.fullHits<<" gpu_valid_ids="<<counts.gpuIds
+        <<" single_primitive_hits="<<counts.refinedHits<<" edge_bvh_fallback="<<counts.edgeFallback
+        <<" plane_bvh_fallback="<<counts.planeFallback
+        <<" primitive_miss_fallback="<<counts.primitiveMisses<<"\n"
+        <<"all_rt_coverage_mismatches="<<counts.coverageMismatches<<" all_rt_id_mismatches="<<counts.idMismatches<<"\n"
+        <<"gpu_position_max_abs_error="<<counts.gpuPositionError
+        <<" gpu_ray_distance_max_error="<<counts.gpuDistanceError
+        <<" gpu_position_errors_over_3e-5="<<counts.positionErrorsOverTolerance
+        <<" gpu_distance_errors_over_3e-5="<<counts.distanceErrorsOverTolerance
+        <<" gpu_either_error_over_3e-5="<<counts.strictPositionOrDepthErrors<<"\n"
+        <<"cpu_reintersect_position_max_abs_error="<<counts.refinedPositionError
+        <<" cpu_reintersect_ray_distance_max_error="<<counts.refinedDistanceError<<"\n"
+        <<"timing_repeats="<<repeats<<" order_swapped=true full_ms_median="<<median(fullTimes)
+        <<" candidate_ms_median="<<median(candidateTimes)<<" paired_ratio_median="<<median(ratios)
+        <<" candidate_wins="<<candidateWins<<"\n";
+    (void)sink;
 }
 
 void dumpPrimaryReference(const std::string& scenePath,const std::string& outputPath) {
@@ -361,8 +595,14 @@ int main(int argc,char** argv) {
     try {
         if(argc==4 && std::string(argv[2])=="--dump-reference")
             dumpPrimaryReference(argv[1],argv[3]);
+        else if(argc==4 && std::string(argv[2])=="--verify-gpu")
+            verifyGpuCandidates(argv[1],argv[3]);
+        else if(argc==5 && std::string(argv[2])=="--dump-direct") {
+            Scene s; s.load(argv[1]); s.build();
+            dumpDirect(s,argv[3],argv[4]);
+        }
         else if(argc==2) run(argv[1]);
-        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv]");
+        else throw std::runtime_error("usage: rt_hybrid_primary scene.rt [--dump-reference output.tsv | --verify-gpu gpu.tsv | --dump-direct linear.pfm visibility.tsv]");
     } catch(const std::exception& e) {
         std::cerr<<"rt_hybrid_primary: "<<e.what()<<"\n";
         return 1;
