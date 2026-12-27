@@ -103,8 +103,15 @@ if(RT_ENABLE_NRI_PROBE)
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_GBUFFER_SHADOW_SPV}"
       DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
       VERBATIM)
+    set(RT_NRI_COMPACT_SPV "${RT_NRI_SHADER_OUTPUT_DIR}/nri_hybrid_direct_shadow.compact.spv")
+    add_custom_command(OUTPUT "${RT_NRI_COMPACT_SPV}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp -DNRI_COMPACT_TRIANGLE_DATA=1
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_COMPACT_SPV}"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
+      VERBATIM)
     add_custom_target(rt_nri_vk_gbuffer_shaders DEPENDS
-      "${RT_NRI_GBUFFER_VERT_SPV}" "${RT_NRI_GBUFFER_FRAG_SPV}" "${RT_NRI_GBUFFER_SHADOW_SPV}")
+      "${RT_NRI_GBUFFER_VERT_SPV}" "${RT_NRI_GBUFFER_FRAG_SPV}" "${RT_NRI_GBUFFER_SHADOW_SPV}" "${RT_NRI_COMPACT_SPV}")
     add_dependencies(rt_nri_vk_gbuffer_probe rt_nri_vk_gbuffer_shaders)
     message(STATUS "NRI G-buffer SPIR-V will be generated in ${RT_NRI_SHADER_OUTPUT_DIR}")
   else()

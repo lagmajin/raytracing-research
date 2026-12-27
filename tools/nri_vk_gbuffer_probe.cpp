@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "nri_vk_instances.hpp"
 
 #include <NRI.h>
 #include <Extensions/NRIDeviceCreation.h>
@@ -256,8 +257,9 @@ struct alignas(16) GpuMaterial {
     uint32_t textureOffset;
     uint32_t textureWidth;
     uint32_t textureHeight;
+    float coeff[8];
 };
-static_assert(sizeof(GpuMaterial) == 64);
+static_assert(sizeof(GpuMaterial) == 96);
 struct alignas(16) GpuTriangleInfo {
     uint32_t ids[4]; // scene primitive, material, unused, unused
     float normal[4];
@@ -276,11 +278,20 @@ struct alignas(16) GpuLightInfo {
     float positionArea[4];
     float normal[4];
     float emission[4];
-    uint32_t meta[4]; // scene primitive ID, reserved
+    uint32_t meta[4]; // scene primitive ID, first triangle, is triangle, reserved
 };
-struct IndirectOptions {
+struct SamplingOptions {
     uint32_t bounces = 0;
     uint32_t samples = 0;
+    uint32_t areaSamples = 0;
+    uint32_t ssaa = 1;
+    uint32_t instanceTriangles = 0;
+    bool mipmaps = false;
+    bool adaptive = false;
+    const char* events = nullptr;
+    const char* guides = nullptr;
+    bool mis = false;
+    bool envImportance = false;
 };
 struct DirectPush {
     float eyeScale[4];
@@ -288,7 +299,7 @@ struct DirectPush {
     float right[4];
     float up[4];
     uint32_t meta[4]; // light count, indirect bounces, indirect samples, flags
-    uint32_t environment[4]; // texel offset, width, height, reserved
+    uint32_t environment[4]; // texel offset, width, height, area samples
 };
 static_assert(sizeof(DirectPush) == 96);
 
@@ -298,7 +309,7 @@ public:
                  const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
                  const GpuObjects& gbuffer, const char* shaderPath, uint32_t timestampValidBits,
                  uint32_t benchmarkPairs, bool offsetOriginSegment, bool emitVisibility,
-                 bool positionFetch, bool compactTrianglePositions, const char* mixDir, IndirectOptions indirect)
+                 bool positionFetch, bool compactTrianglePositions, const char* mixDir, SamplingOptions sampling)
         : physical_(physical), device_(device), scene_(scene), width_(uint32_t(scene.width)),
           height_(uint32_t(scene.height)), pixelCount_(size_t(width_) * height_) {
         getBufferAddress_ = load<PFN_vkGetBufferDeviceAddress>("vkGetBufferDeviceAddress");
@@ -311,7 +322,7 @@ public:
         offsetOriginSegment_ = offsetOriginSegment;
         emitVisibility_ = emitVisibility;
         mixDir_ = mixDir;
-        indirect_ = indirect;
+        sampling_ = sampling;
         positionFetch_ = positionFetch;
         positionFetchActive_ = positionFetch;
         compactTrianglePositions_ = compactTrianglePositions;
@@ -337,7 +348,7 @@ public:
         if (descriptorLayout_) vkDestroyDescriptorSetLayout(device_, descriptorLayout_, nullptr);
         if (shader_) vkDestroyShaderModule(device_, shader_, nullptr);
         if (tlas_ && destroyAS_) destroyAS_(device_, tlas_, nullptr);
-        if (blas_ && destroyAS_) destroyAS_(device_, blas_, nullptr);
+        for (auto& mesh : meshes_) if (mesh.handle) destroyAS_(device_, mesh.handle, nullptr);
     }
 
     void recordBuild(VkCommandBuffer command) {
@@ -345,15 +356,19 @@ public:
             vkCmdResetQueryPool(command, timestampPool_, 0, timestampQueryCount_);
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestampPool_, 0);
         }
-        blasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
-        const VkAccelerationStructureBuildRangeInfoKHR* blasRange = &blasRange_;
-        cmdBuildAS_(command, 1, &blasBuild_, &blasRange);
         VkMemoryBarrier buildBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         buildBarrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-        buildBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0,
-                             1, &buildBarrier, 0, nullptr, 0, nullptr);
+        buildBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+                                     VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        for (auto& mesh : meshes_) {
+            mesh.build.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
+            const VkAccelerationStructureBuildRangeInfoKHR* range = &mesh.range;
+            cmdBuildAS_(command, 1, &mesh.build, &range);
+            // The next BLAS or TLAS reuses this scratch allocation.
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                 VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0,
+                                 1, &buildBarrier, 0, nullptr, 0, nullptr);
+        }
         tlasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
         const VkAccelerationStructureBuildRangeInfoKHR* tlasRange = &tlasRange_;
         cmdBuildAS_(command, 1, &tlasBuild_, &tlasRange);
@@ -425,16 +440,19 @@ public:
         push.environment[0] = environment_.textureOffset;
         push.environment[1] = environment_.textureWidth;
         push.environment[2] = environment_.textureHeight;
+        push.environment[3] = sampling_.areaSamples;
         push.eyeScale[0] = float(camera.eye.x); push.eyeScale[1] = float(camera.eye.y);
         push.eyeScale[2] = float(camera.eye.z); push.eyeScale[3] = float(camera.scale);
         push.forwardAspect[0] = float(camera.forward.x); push.forwardAspect[1] = float(camera.forward.y);
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = indirect_.bounces; push.meta[2] = indirect_.samples;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = sampling_.bounces; push.meta[2] = sampling_.samples;
         push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
                      | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
-                     | (indirect_.bounces ? 32u : 0u);
+                     | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
+                     | (sampling_.envImportance ? 128u : 0u) | (sampling_.adaptive ? 256u : 0u)
+                     | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u);
 
         if ((emitVisibility_ || mixDir_) && visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -512,30 +530,59 @@ public:
                       << " timestamp_period_ns=" << timestampPeriodNs_ << "\n";
     }
 
+    uint32_t filmWidth() const { return width_ / sampling_.ssaa; }
+    uint32_t filmHeight() const { return height_ / sampling_.ssaa; }
+
+    // Resolve linear radiance before display conversion. Stream one output row,
+    // so the host never needs an extra high-resolution film per light.
+    template<class Read>
+    void resolveFilm(const std::string& path, Read read) const {
+        const uint32_t n = sampling_.ssaa;
+        std::ofstream out(path, std::ios::binary);
+        if (!out) throw std::runtime_error("cannot create PFM: " + path);
+        out << "PF\n" << filmWidth() << " " << filmHeight() << "\n-1.0\n";
+        std::vector<float> row(3 * size_t(filmWidth()));
+        for (uint32_t y = filmHeight(); y-- > 0;) {
+            for (uint32_t x = 0; x < filmWidth(); ++x) {
+                Vec sum{};
+                for (uint32_t dy = 0; dy < n; ++dy)
+                    for (uint32_t dx = 0; dx < n; ++dx)
+                        sum = sum + read(size_t(y*n + dy) * width_ + x*n + dx);
+                for (int c = 0; c < 3; ++c) row[x*3+c] = float(sum[c] / (n*n));
+            }
+            out.write(reinterpret_cast<const char*>(row.data()), row.size()*sizeof(float));
+        }
+        out.close();
+        if (!out) throw std::runtime_error("failed writing PFM: " + path);
+    }
+
     void writeMix() const {
         namespace fs = std::filesystem;
         const fs::path dir(mixDir_);
         if (!fs::create_directories(dir))
             throw std::runtime_error("Light Mix requires a new output directory");
-        std::vector<Vec> pixels(pixelCount_);
         auto layer = [&](const std::string& name, const Buffer& buffer, size_t stride, size_t index) {
             const float* data = static_cast<const float*>(buffer.mapped);
-            for (size_t p = 0; p < pixelCount_; ++p) {
+            resolveFilm((dir / name).string(), [&](size_t p) {
                 const float* rgb = data + 4 * (p * stride + index);
-                pixels[p] = {rgb[0], rgb[1], rgb[2]};
-            }
-            writePfm((dir / name).string(), width_, height_, pixels);
+                return Vec{rgb[0], rgb[1], rgb[2]};
+            });
         };
         const size_t stride = lights_.size() + 1 + size_t(scene_.hasEnv());
         if (scene_.hasEnv()) layer("environment.pfm", visibility_, stride, lights_.size() + 1);
-        else writePfm((dir / "environment.pfm").string(), width_, height_, pixels);
+        else resolveFilm((dir / "environment.pfm").string(), [](size_t) { return Vec{}; });
         layer("beauty.pfm", outputReadback_, 1, 0);
         const size_t count = lights_.size();
         layer("remainder.pfm", visibility_, stride, count);
         std::ostringstream manifest;
-        manifest << std::setprecision(9) << "{\n  \"format\": \"rt-light-mix-v2\", \"width\": " << width_
-                 << ", \"height\": " << height_ << ", \"spp\": 1, \"seed\": 0, \"max_depth\": " << (1 + indirect_.bounces)
-                 << ", \"indirect_bounces\": " << indirect_.bounces << ", \"indirect_samples\": " << indirect_.samples << ","
+        manifest << std::setprecision(9) << "{\n  \"format\": \"rt-light-mix-v2\", \"width\": " << filmWidth()
+                 << ", \"height\": " << filmHeight() << ", \"spp\": " << sampling_.ssaa * sampling_.ssaa << ", \"seed\": 0, \"max_depth\": " << (1 + sampling_.bounces)
+                 << ", \"environment_importance\": " << (sampling_.envImportance ? "true" : "false")
+                 << ", \"mipmaps\": " << (sampling_.mipmaps ? "true" : "false")
+                 << ", \"adaptive_area\": " << (sampling_.adaptive ? "true" : "false")
+                 << ", \"mis\": " << (sampling_.mis ? "true" : "false")
+                 << ", \"area_samples\": " << sampling_.areaSamples
+                 << ", \"indirect_bounces\": " << sampling_.bounces << ", \"indirect_samples\": " << sampling_.samples << ","
                  << "\n  \"environment_nee\": false, \"environment_uniform_share\": 0,"
                  << "\n  \"remainder\": \"remainder.pfm\", \"environment\": \"environment.pfm\", \"lights\": [\n";
         for (size_t i = 0; i < count; ++i) {
@@ -557,15 +604,26 @@ public:
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
         const auto* rgba = static_cast<const float*>(outputReadback_.mapped);
-        std::ofstream pfm(pfmPath, std::ios::binary);
-        if (!pfm) throw std::runtime_error(std::string("cannot create direct-light PFM: ") + pfmPath);
-        pfm << "PF\n" << width_ << " " << height_ << "\n-1.0\n";
-        for (uint32_t y = height_; y-- > 0;) for (uint32_t x = 0; x < width_; ++x) {
-            const size_t pixel = size_t(y) * width_ + x;
-            const float rgb[3] = {rgba[pixel * 4], rgba[pixel * 4 + 1], rgba[pixel * 4 + 2]};
-            pfm.write(reinterpret_cast<const char*>(rgb), sizeof(rgb));
+        resolveFilm(pfmPath, [&](size_t p) { return Vec{rgba[4*p], rgba[4*p+1], rgba[4*p+2]}; });
+        if (sampling_.events) {
+            resolveFilm(sampling_.events, [&](size_t p) {
+                const uint32_t bits = uint32_t(rgba[p*4+3]);
+                return Vec{double((bits >> 2) & 127), double((bits >> 9) & 127),
+                           double((bits >> 16) & 127)} / double(std::max(1u, sampling_.samples));
+            });
         }
-        if (!pfm) throw std::runtime_error("failed writing direct-light PFM");
+        if (sampling_.adaptive) {
+            uint64_t low = 0, high = 0;
+            for (size_t p = 0; p < pixelCount_; ++p) {
+                const uint32_t bits = uint32_t(rgba[4*p+3]);
+                low += (bits & 3u) == 1;
+                high += (bits & 3u) == 2;
+            }
+            const uint32_t n = sampling_.areaSamples;
+                std::cout << "adaptive_area low_pixels=" << low << " high_pixels=" << high
+                          << " pilot_inclusive_samples=" << lights_.size() * (low * (4 + std::max(4u, n / 4)) + high * n)
+                          << " fixed_samples=" << lights_.size() * (low + high) * n << "\n";
+        }
         if (mixDir_) writeMix();
         uint64_t visible = 0, blocked = 0;
         if (visibilityPath) {
@@ -642,21 +700,24 @@ private:
     void init(const Scene& scene, const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
               const GpuObjects& gbuffer, const char* shaderPath) {
         vertexBufferBytes_ = VkDeviceSize(vertices.size()) * sizeof(Vertex);
+        if (sampling_.envImportance && scene.envPixels.empty())
+            throw std::runtime_error("--env-importance requires a latitude-longitude envmap");
         if (scene.lights.empty() && !scene.hasEnv())
             throw std::runtime_error("direct-shadow probe requires at least one area light or an environment");
         const bool specular = std::any_of(scene.primitives.begin(), scene.primitives.end(), [&](const Primitive& p) {
             const Kind kind = scene.materials[p.material].kind;
             return kind == Kind::Mirror || kind == Kind::Glass;
         });
-        if (specular || scene.hasEnv()) {
+        if (specular || scene.hasEnv() || sampling_.mis) {
             if (emitVisibility_)
                 throw std::runtime_error("specular and environment previews require --no-visibility");
-            if (!indirect_.bounces) {
+            if (!sampling_.bounces) {
                 const bool stochastic = std::any_of(scene.primitives.begin(), scene.primitives.end(), [&](const Primitive& p) {
                     const Kind kind = scene.materials[p.material].kind;
-                    return kind == Kind::Diffuse || kind == Kind::Glass;
+                    return kind == Kind::Diffuse || kind == Kind::GGX || kind == Kind::Glass;
                 });
-                indirect_ = {specular ? 4u : 1u, stochastic ? 8u : 1u};
+                sampling_.bounces = specular ? 4u : 1u;
+                sampling_.samples = stochastic ? 8u : 1u;
             }
             offsetOriginSegment_ = true;
         }
@@ -684,8 +745,8 @@ private:
             if (material.photometryOffset != UINT32_MAX)
                 throw std::runtime_error("direct-shadow probe does not support photometric materials");
             if (material.kind != Kind::Diffuse && material.kind != Kind::Light && material.kind != Kind::Unlit &&
-                material.kind != Kind::Mirror && material.kind != Kind::Glass)
-                throw std::runtime_error("direct-shadow probe supports diffuse, mirror, glass, light, and unlit materials only");
+                material.kind != Kind::Mirror && material.kind != Kind::Glass && material.kind != Kind::GGX)
+                throw std::runtime_error("direct-shadow probe supports diffuse, GGX, mirror, glass, light, and unlit materials only");
         }
         if (!scene.opacityPixels.empty())
             throw std::runtime_error("direct-shadow probe does not support opacity maps because they change visibility");
@@ -705,6 +766,7 @@ private:
             info.normal[0] = float(normal.x); info.normal[1] = float(normal.y); info.normal[2] = float(normal.z);
             info.emission[0] = float(emission.x); info.emission[1] = float(emission.y); info.emission[2] = float(emission.z);
             info.meta[0] = uint32_t(lightId);
+            info.meta[2] = light.shape == Shape::Triangle ? 1u : 0u;
             lights_.push_back(info);
         }
         const VkDeviceSize lightBufferBytes = VkDeviceSize(lights_.size()) * sizeof(GpuLightInfo);
@@ -712,7 +774,6 @@ private:
             throw std::runtime_error("area-light data exceeds this device's maxStorageBufferRange");
         lightBuffer_ = makeBuffer(physical_, device_, std::max<VkDeviceSize>(lightBufferBytes, sizeof(GpuLightInfo)),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
-        if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
         std::vector<std::array<float, 4>> textureTexels;
         auto appendTexture = [&](const std::vector<Vec>& pixels, int width, int height,
                                  GpuMaterial& gpu, double scale = 1.0) {
@@ -731,12 +792,29 @@ private:
                 appendTexture({scene.envColor}, 1, 1, environment_);
             } else {
                 appendTexture(scene.envPixels, scene.envWidth, scene.envHeight, environment_, scene.envScale);
+                if (sampling_.envImportance) {
+                    // Store the importance CDF in unused alpha; use the rounded CDF on both GPU paths.
+                    std::vector<double> rgb;
+                    rgb.reserve(scene.envPixels.size() * 3);
+                    for (const Vec& c : scene.envPixels) rgb.insert(rgb.end(), {c.x, c.y, c.z});
+                    EnvironmentDistribution dist(scene.envWidth, scene.envHeight, rgb);
+                    for (size_t i = 0; i < dist.cdf().size(); ++i)
+                        textureTexels[environment_.textureOffset + i][3] = float(dist.cdf()[i]);
+                }
             }
         }
+        auto appendMips = [&](const auto& levels, const auto& sizes) {
+            if (!sampling_.mipmaps) return;
+            GpuMaterial unused{};
+            for (size_t i = 1; i < levels.size(); ++i)
+                appendTexture(levels[i], sizes[i][0], sizes[i][1], unused);
+        };
         GpuMaterial globalTexture{};
         const bool hasGlobalTexture = !scene.albedoPixels.empty();
-        if (hasGlobalTexture)
+        if (hasGlobalTexture) {
             appendTexture(scene.albedoPixels, scene.albedoWidth, scene.albedoHeight, globalTexture);
+            appendMips(scene.albedoMips, scene.albedoMipSize);
+        }
         std::vector<GpuMaterial> materials;
         materials.reserve(scene.materials.size());
         for (const Material& m : scene.materials) {
@@ -750,6 +828,12 @@ private:
             case Kind::Unlit: gpu.kind = 2; break;
             case Kind::Mirror: gpu.kind = 3; break;
             case Kind::Glass: gpu.kind = 4; break;
+            case Kind::GGX:
+                gpu.kind = 5;
+                gpu.diffuse[3] = float(m.invLoss);
+                gpu.emission[3] = float(m.alpha);
+                std::copy_n(m.coeff.begin(), m.reduced ? (m.alpha < .25 ? 6 : 4) : 8, gpu.coeff);
+                break;
             default: throw std::runtime_error("unsupported Vulkan preview material");
             }
             gpu.uvTransform[0] = float(m.uvScale[0]); gpu.uvTransform[1] = float(m.uvScale[1]);
@@ -759,7 +843,8 @@ private:
                     throw std::runtime_error("material albedo map index is out of range");
                 const TextureImage& image = scene.materialAlbedoMaps[size_t(m.albedoMap)];
                 appendTexture(image.pixels, image.width, image.height, gpu);
-            } else if (hasGlobalTexture) {
+                appendMips(image.mips, image.mipSize);
+            } else if (hasGlobalTexture && m.kind != Kind::GGX) {
                 gpu.textureOffset = globalTexture.textureOffset;
                 gpu.textureWidth = globalTexture.textureWidth;
                 gpu.textureHeight = globalTexture.textureHeight;
@@ -788,6 +873,15 @@ private:
                 std::fill(info.neighbors, info.neighbors + 3, kMissId);
                 info.ids[0] = uint32_t(primitiveId);
                 info.ids[1] = uint32_t(p.material);
+                info.normal[3] = float(p.area());
+                if (sampling_.mipmaps) {
+                    const double twiceArea = length(cross(p.u, p.v));
+                    for (int axis = 0; axis < 2; ++axis) {
+                        const float density = twiceArea > 0 ?
+                            float(length(p.v * p.uvU[axis] - p.u * p.uvV[axis]) / twiceArea) : 0.f;
+                        std::memcpy(&info.ids[2 + axis], &density, sizeof(density));
+                    }
+                }
                 info.normal[0] = float(normal.x); info.normal[1] = float(normal.y); info.normal[2] = float(normal.z);
                 const size_t vertexBase = triangleInfo.size() * 3;
                 float* points[3] = {info.a, info.b, info.c};
@@ -799,6 +893,17 @@ private:
         }
         if (triangleInfo.size() != vertices.size() / 3)
             throw std::runtime_error("triangle metadata does not match G-buffer geometry");
+        // The first triangle has vertices p, p+u, p+v for both supported shapes.
+        if (sampling_.areaSamples > 1) {
+            for (auto& light : lights_) {
+                const auto first = std::lower_bound(triangleInfo.begin(), triangleInfo.end(), light.meta[0],
+                    [](const GpuTriangleInfo& t, uint32_t id) { return t.ids[0] < id; });
+                if (first == triangleInfo.end() || first->ids[0] != light.meta[0])
+                    throw std::runtime_error("area light missing from triangle buffer");
+                light.meta[1] = uint32_t(first - triangleInfo.begin());
+            }
+        }
+        if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
         std::map<std::array<uint32_t, 6>, std::pair<size_t, size_t>> edgeOwners;
         const size_t edgeCorners[3][2] = {{1, 2}, {2, 0}, {0, 1}};
         auto vertexKey = [](const Vertex& vertex) {
@@ -853,40 +958,57 @@ private:
         properties.pNext = &asProperties;
         vkGetPhysicalDeviceProperties2(physical_, &properties);
         scratchAlignment_ = asProperties.minAccelerationStructureScratchOffsetAlignment;
-        blasGeometry_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
-        blasGeometry_.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-        blasGeometry_.flags = 0;
-        blasGeometry_.geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-        blasGeometry_.geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-        blasGeometry_.geometry.triangles.vertexData.deviceAddress = bufferAddress(vertexBuffer.buffer);
-        blasGeometry_.geometry.triangles.vertexStride = sizeof(Vertex);
-        blasGeometry_.geometry.triangles.maxVertex = uint32_t(vertices.size() - 1);
-        blasGeometry_.geometry.triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
-        blasBuild_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
-        blasBuild_.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        blasBuild_.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
-            | (positionFetch_ ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR : 0);
-        blasBuild_.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-        blasBuild_.geometryCount = 1;
-        blasBuild_.pGeometries = &blasGeometry_;
-        blasRange_.primitiveCount = uint32_t(vertices.size() / 3);
-        createAccelerationStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                                    blasBuild_, blasRange_.primitiveCount, blas_, blasStorage_, scratchSize);
-
-        VkAccelerationStructureDeviceAddressInfoKHR blasAddressInfo{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
-        blasAddressInfo.accelerationStructure = blas_;
-        VkAccelerationStructureInstanceKHR instance{};
-        instance.transform.matrix[0][0] = 1.0f; instance.transform.matrix[1][1] = 1.0f;
-        instance.transform.matrix[2][2] = 1.0f;
-        instance.instanceCustomIndex = 0;
-        instance.mask = 0xff;
-        instance.instanceShaderBindingTableRecordOffset = 0;
-        instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-        instance.accelerationStructureReference = getASAddress_(device_, &blasAddressInfo);
-        instanceBuffer_ = makeBuffer(physical_, device_, sizeof(instance),
+        const auto plan = vkpreview::planInstances(vertices, sampling_.instanceTriangles);
+        if (plan.instances.size() > asProperties.maxInstanceCount)
+            throw std::runtime_error("instance count exceeds device limit");
+        meshes_.resize(plan.meshes.size());
+        uint32_t builtTriangles = 0;
+        for (size_t i = 0; i < meshes_.size(); ++i) {
+            auto& mesh = meshes_[i];
+            const auto range = plan.meshes[i];
+            builtTriangles += range.count;
+            mesh.geometry = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+            mesh.geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+            auto& geometry = mesh.geometry.geometry.triangles;
+            geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+            geometry.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+            geometry.vertexData.deviceAddress = bufferAddress(vertexBuffer.buffer) + VkDeviceSize(range.first)*3*sizeof(Vertex);
+            geometry.vertexStride = sizeof(Vertex);
+            geometry.maxVertex = range.count*3 - 1;
+            geometry.indexType = VK_INDEX_TYPE_NONE_KHR;
+            mesh.build = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+            mesh.build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+            mesh.build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+                | (positionFetch_ ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR : 0);
+            mesh.build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+            mesh.build.geometryCount = 1;
+            mesh.build.pGeometries = &mesh.geometry;
+            mesh.range.primitiveCount = range.count;
+            createAccelerationStructure(mesh.build.type, mesh.build, range.count,
+                                        mesh.handle, mesh.storage, scratchSize);
+        }
+        std::vector<VkAccelerationStructureInstanceKHR> instances(plan.instances.size());
+        for (size_t i = 0; i < instances.size(); ++i) {
+            auto& instance = instances[i];
+            const auto& source = plan.instances[i];
+            for (int axis = 0; axis < 3; ++axis) {
+                instance.transform.matrix[axis][axis] = 1.0f;
+                instance.transform.matrix[axis][3] = source.offset[axis];
+            }
+            instance.instanceCustomIndex = source.base;
+            instance.mask = 0xff;
+            instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+            VkAccelerationStructureDeviceAddressInfoKHR address{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+            address.accelerationStructure = meshes_[source.mesh].handle;
+            instance.accelerationStructureReference = getASAddress_(device_, &address);
+        }
+        std::cout << "blas_count=" << meshes_.size() << " tlas_instances=" << instances.size()
+                  << " built_triangles=" << builtTriangles << " scene_triangles=" << vertices.size()/3 << "\n";
+        const VkDeviceSize instanceBytes = instances.size() * sizeof(instances[0]);
+        instanceBuffer_ = makeBuffer(physical_, device_, instanceBytes,
             VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, true);
-        std::memcpy(instanceBuffer_.mapped, &instance, sizeof(instance));
+        std::memcpy(instanceBuffer_.mapped, instances.data(), size_t(instanceBytes));
         tlasGeometry_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
         tlasGeometry_.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
         tlasGeometry_.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
@@ -899,9 +1021,9 @@ private:
         tlasBuild_.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         tlasBuild_.geometryCount = 1;
         tlasBuild_.pGeometries = &tlasGeometry_;
-        tlasRange_.primitiveCount = 1;
+        tlasRange_.primitiveCount = uint32_t(instances.size());
         createAccelerationStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-                                    tlasBuild_, 1, tlas_, tlasStorage_, scratchSize);
+                                    tlasBuild_, tlasRange_.primitiveCount, tlas_, tlasStorage_, scratchSize);
         scratch_ = makeBuffer(physical_, device_, scratchSize + scratchAlignment_,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, true);
 
@@ -1039,7 +1161,7 @@ private:
     bool fullPrimaryRay_ = false;
     bool offsetOriginSegment_ = false;
     GpuMaterial environment_{};
-    IndirectOptions indirect_;
+    SamplingOptions sampling_;
     const char* mixDir_ = nullptr;
     bool emitVisibility_ = true;
     bool positionFetch_ = false;
@@ -1058,11 +1180,19 @@ private:
     PFN_vkGetAccelerationStructureDeviceAddressKHR getASAddress_ = nullptr;
     PFN_vkCmdBuildAccelerationStructuresKHR cmdBuildAS_ = nullptr;
     PFN_vkDestroyAccelerationStructureKHR destroyAS_ = nullptr;
-    VkAccelerationStructureGeometryKHR blasGeometry_{}, tlasGeometry_{};
-    VkAccelerationStructureBuildGeometryInfoKHR blasBuild_{}, tlasBuild_{};
-    VkAccelerationStructureBuildRangeInfoKHR blasRange_{}, tlasRange_{};
-    VkAccelerationStructureKHR blas_ = VK_NULL_HANDLE, tlas_ = VK_NULL_HANDLE;
-    Buffer blasStorage_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
+    struct Mesh {
+        VkAccelerationStructureGeometryKHR geometry{};
+        VkAccelerationStructureBuildGeometryInfoKHR build{};
+        VkAccelerationStructureBuildRangeInfoKHR range{};
+        VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
+        Buffer storage;
+    };
+    std::vector<Mesh> meshes_;
+    VkAccelerationStructureGeometryKHR tlasGeometry_{};
+    VkAccelerationStructureBuildGeometryInfoKHR tlasBuild_{};
+    VkAccelerationStructureBuildRangeInfoKHR tlasRange_{};
+    VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
+    Buffer tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
     Buffer outputReadback_, visibility_;
     Image outputImage_;
     VkImage gbufferImages_[7]{};
@@ -1169,11 +1299,20 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             uint32_t benchmarkPairs, uint32_t benchmarkRepeats,
             const char* fullPfmPath, const char* fullVisibilityPath,
             bool positionFetchBenchmark, const char* bufferPfmPath, const char* bufferVisibilityPath,
-            const char* fetchPfmPath, const char* fetchVisibilityPath, const char* mixDir, IndirectOptions indirect) {
+            const char* fetchPfmPath, const char* fetchVisibilityPath, const char* mixDir, SamplingOptions sampling) {
     const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
     const size_t pixels = size_t(width) * height;
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(physical, &props);
+    const auto& limits = props.limits;
+    if (width > limits.maxImageDimension2D || height > limits.maxImageDimension2D ||
+        width > limits.maxFramebufferWidth || height > limits.maxFramebufferHeight)
+        throw std::runtime_error("film exceeds Vulkan image or framebuffer limits");
+    if (mixDir && pixels > std::min(VkDeviceSize(limits.maxStorageBufferRange), kMaxVisibilityTableBytes)
+                          / 16 / (scene.lights.size() + 1 + scene.hasEnv()))
+        throw std::runtime_error("Light Mix layers exceed device storage range or 128 MiB limit; reduce resolution or lights");
     const VkFormat colorFormats[] = {
         VK_FORMAT_R32G32B32A32_SFLOAT,
         VK_FORMAT_R32G32B32A32_SFLOAT,
@@ -1267,9 +1406,11 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     vkCheck(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &gpu.pipelineLayout), "vkCreatePipelineLayout");
 
     const std::vector<Vertex> vertices = buildVertices(scene);
+    if (directShadow && vertices.size() > limits.maxStorageBufferRange / sizeof(Vertex))
+        throw std::runtime_error("vertex data exceeds Vulkan storage buffer range");
     VkBufferUsageFlags vertexUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     if (directShadow) vertexUsage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-    if (directShadow && compactTrianglePositions) vertexUsage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (directShadow) vertexUsage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     gpu.vertices = makeBuffer(physical, device, sizeof(Vertex) * vertices.size(), vertexUsage,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, directShadow);
     std::memcpy(gpu.vertices.mapped, vertices.data(), sizeof(Vertex) * vertices.size());
@@ -1278,15 +1419,17 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     const VkDeviceSize offsets[] = {0, pixelBytes, pixelBytes * 2, pixelBytes * 2 + scalarBytes,
                                     pixelBytes * 2 + scalarBytes * 2, pixelBytes * 2 + scalarBytes * 3,
                                     pixelBytes * 3 + scalarBytes * 3};
-    const VkDeviceSize readbackBytes = pixelBytes * 4 + scalarBytes * 3;
-    gpu.readback = makeBuffer(physical, device, readbackBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    const VkDeviceSize readbackBytes = !directShadow ? pixelBytes * 4 + scalarBytes * 3 :
+                                       sampling.guides ? scalarBytes * 6 : 0;
+    std::cout << "gbuffer_readback_bytes=" << readbackBytes << "\n";
+    if (readbackBytes) gpu.readback = makeBuffer(physical, device, readbackBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
     std::unique_ptr<RayQueryPass> rayQueryPass;
     double cpuPrepareMs = 0.0;
     if (directShadow) {
         rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
             gpu, directShaderPath, timestampValidBits, benchmarkPairs, offsetOriginSegment,
-            emitVisibility, positionFetch, compactTrianglePositions, mixDir, indirect);
+            emitVisibility, positionFetch, compactTrianglePositions, mixDir, sampling);
     }
 
     VkPipelineShaderStageCreateInfo shaderStages[2]{};
@@ -1420,7 +1563,9 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     auto recordGbufferReadback = [&](VkCommandBuffer command) {
         for (uint32_t attachment = 0; attachment < gpu.images.size(); ++attachment) {
             VkBufferImageCopy copy{};
-            copy.bufferOffset = offsets[attachment];
+            if (directShadow && attachment != 2 && attachment != 3 && attachment != 5) continue;
+            copy.bufferOffset = !directShadow ? offsets[attachment] :
+                (attachment == 2 ? 0 : (attachment == 3 ? scalarBytes : scalarBytes * 2));
             copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
             copy.imageExtent = {width, height, 1};
             vkCmdCopyImageToBuffer(command, gpu.images[attachment].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -1557,7 +1702,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     if (rayQueryPass) rayQueryPass->startWorkloadTimestamp(command, 2);
     if (!fullPrimaryRay) {
         recordRaster(command);
-        if (!directShadow) recordGbufferReadback(command);
+        if (!directShadow || sampling.guides) recordGbufferReadback(command);
     }
     if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, true, 3);
     submitAndWait(command);
@@ -1567,6 +1712,12 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         std::cout << std::fixed << std::setprecision(6)
                   << "gpu_workload mode=" << (fullPrimaryRay ? "full-ray" : "hybrid")
                   << " workload_ms=" << rayQueryPass->elapsedMs(2, 3) << "\n";
+    }
+    if (sampling.guides) {
+        std::ofstream stream(sampling.guides, std::ios::binary);
+        stream.write(static_cast<const char*>(gpu.readback.mapped), std::streamsize(pixels * 24));
+        stream.close();
+        if (!stream) throw std::runtime_error("cannot write denoise guides");
     }
     if (directShadow) return;
 
@@ -1744,7 +1895,7 @@ int main(int argc, char** argv) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
-                     "[--indirect-bounces 1..4 [--indirect-samples 1..64]] "
+                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--indirect-bounces 1..4 [--indirect-samples 1..64]] "
                      "[--direct-mode hybrid|full-ray] "
                      "[--position-fetch] "
                      "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
@@ -1762,7 +1913,7 @@ int main(int argc, char** argv) {
     bool offsetOriginSegment = false;
     bool shadowSegmentSpecified = false;
     const char* mixDir = nullptr;
-    IndirectOptions indirect;
+    SamplingOptions sampling;
     bool noVisibility = false;
     bool positionFetch = false;
     bool compactTrianglePositions = false;
@@ -1791,9 +1942,9 @@ int main(int argc, char** argv) {
             directShaderPath = argv[i++];
             directPfmPath = argv[i++];
             if (i < argc && argv[i][0] != '-') shadowVisibilityPath = argv[i++];
-        } else if ((option == "--indirect-bounces" || option == "--indirect-samples") && i < argc) {
+        } else if ((option == "--indirect-bounces" || option == "--indirect-samples" || option == "--area-samples") && i < argc) {
             const bool isDepth = option == "--indirect-bounces";
-            auto& value = isDepth ? indirect.bounces : indirect.samples;
+            auto& value = isDepth ? sampling.bounces : (option == "--area-samples" ? sampling.areaSamples : sampling.samples);
             const char* input = argv[i++];
             const char* end = input + std::strlen(input);
             uint32_t parsed = 0;
@@ -1805,6 +1956,33 @@ int main(int argc, char** argv) {
             value = parsed;
         } else if (option == "--light-mix-dir" && i < argc && !mixDir) {
             mixDir = argv[i++];
+        } else if (option == "--ssaa" && i < argc) {
+            const std::string value = argv[i++];
+            if (value != "1" && value != "2" && value != "3" && value != "4") {
+                std::cerr << "--ssaa requires a side length in 1..4\n";
+                return 2;
+            }
+            sampling.ssaa = uint32_t(value[0] - '0');
+        } else if (option == "--instance-triangles" && i < argc) {
+            const char* input = argv[i++];
+            const char* end = input + std::strlen(input);
+            const auto parsed = std::from_chars(input, end, sampling.instanceTriangles);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || !sampling.instanceTriangles) {
+                std::cerr << "--instance-triangles requires a positive group size\n";
+                return 2;
+            }
+        } else if (option == "--mipmaps") {
+            sampling.mipmaps = true;
+        } else if (option == "--adaptive-area") {
+            sampling.adaptive = true;
+        } else if (option == "--denoise-guides" && i < argc && !sampling.guides) {
+            sampling.guides = argv[i++];
+        } else if (option == "--glass-events" && i < argc && !sampling.events) {
+            sampling.events = argv[i++];
+        } else if (option == "--env-importance") {
+            sampling.envImportance = true;
+        } else if (option == "--mis") {
+            sampling.mis = true;
         } else if (option == "--no-visibility") {
             noVisibility = true;
         } else if (option == "--position-fetch") {
@@ -1888,18 +2066,51 @@ int main(int argc, char** argv) {
         std::cerr << "--shadow-segment requires --direct-shadow\n";
         return 2;
     }
-    if (indirect.samples && !indirect.bounces) {
+    if (sampling.guides && (!noVisibility || !directShaderPath || fullPrimaryRay || benchmarkPairs ||
+        positionFetchBenchmarkPairs || std::string(sampling.guides) == directPfmPath ||
+        (sampling.events && std::string(sampling.guides) == sampling.events))) {
+        std::cerr << "--denoise-guides needs a separate file and hybrid --no-visibility mode\n";
+        return 2;
+    }
+    if (sampling.events && (!noVisibility || !directShaderPath || std::string(sampling.events) == directPfmPath)) {
+        std::cerr << "--glass-events requires --direct-shadow --no-visibility and a distinct output\n";
+        return 2;
+    }
+    if (sampling.adaptive) {
+        if (!sampling.areaSamples) sampling.areaSamples = 32;
+        if (sampling.areaSamples < 16) {
+            std::cerr << "--adaptive-area requires 16..64 area samples\n";
+            return 2;
+        }
+    }
+    if (sampling.mis) {
+        if (sampling.areaSamples == 1) {
+            std::cerr << "--mis requires area sampling with at least two points\n";
+            return 2;
+        }
+        if (!sampling.areaSamples) sampling.areaSamples = 8;
+    }
+    if (!sampling.areaSamples) sampling.areaSamples = 1;
+    if (sampling.areaSamples > 1) {
+        if (!directShaderPath || !noVisibility || benchmarkPairs || positionFetchBenchmarkPairs ||
+            (shadowSegmentSpecified && !offsetOriginSegment)) {
+            std::cerr << "area sampling requires --direct-shadow --no-visibility with offset-origin and no benchmark\n";
+            return 2;
+        }
+        offsetOriginSegment = true;
+    }
+    if (sampling.samples && !sampling.bounces) {
         std::cerr << "--indirect-samples requires --indirect-bounces\n";
         return 2;
     }
-    if (indirect.bounces) {
+    if (sampling.bounces) {
         if (!directShaderPath || !noVisibility || benchmarkPairs || positionFetchBenchmarkPairs ||
             (shadowSegmentSpecified && !offsetOriginSegment)) {
             std::cerr << "indirect lighting requires --direct-shadow --no-visibility with offset-origin and no benchmark\n";
             return 2;
         }
         offsetOriginSegment = true;
-        if (!indirect.samples) indirect.samples = 8;
+        if (!sampling.samples) sampling.samples = 8;
     }
     if (mixDir && (!*mixDir || !noVisibility || !directShaderPath || benchmarkPairs || positionFetchBenchmarkPairs)) {
         std::cerr << "--light-mix-dir requires --direct-shadow and --no-visibility without benchmarks\n";
@@ -1952,6 +2163,14 @@ int main(int argc, char** argv) {
     try {
         Scene scene;
         scene.load(argv[1]);
+        if (sampling.ssaa != 1) {
+            if (!directShaderPath || !noVisibility || benchmarkPairs || positionFetchBenchmarkPairs)
+                throw std::runtime_error("--ssaa requires --direct-shadow --no-visibility without benchmarks");
+            if (uint64_t(scene.width) * scene.height * sampling.ssaa * sampling.ssaa > UINT32_MAX)
+                throw std::runtime_error("supersampled film exceeds shader indexing");
+            scene.width *= sampling.ssaa;
+            scene.height *= sampling.ssaa;
+        }
         scene.build();
         VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         application.pApplicationName = "rt_nri_vk_gbuffer_probe";
@@ -2080,7 +2299,7 @@ int main(int argc, char** argv) {
                compactTrianglePositions,
                benchmarkPairs, benchmarkRepeats,
                fullPfmPath, fullVisibilityPath, positionFetchBenchmarkPairs != 0,
-               bufferPfmPath, bufferVisibilityPath, fetchPfmPath, fetchVisibilityPath, mixDir, indirect);
+               bufferPfmPath, bufferVisibilityPath, fetchPfmPath, fetchVisibilityPath, mixDir, sampling);
         nri::nriDestroyDevice(nriDevice);
         vkDestroyDevice(device, nullptr);
         vkDestroyInstance(instance, nullptr);

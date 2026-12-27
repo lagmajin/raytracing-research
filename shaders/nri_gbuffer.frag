@@ -73,6 +73,7 @@ void main() {
     if (dot(shadingNormal, geometricNormal) < 0.0)
         shadingNormal = -shadingNormal;
     vec2 interpolatedUv = uvBase + uvDeltaU * a + uvDeltaV * b;
+    vec2 footprint = max(abs(dFdx(interpolatedUv)), abs(dFdy(interpolatedUv)));
     bool fallback = edge || planeFallback || invalidBasis;
     outPosition = vec4(fallback ? vec3(0.0) : position,
                        edge ? 2.0 : ((planeFallback || invalidBasis) ? 3.0 : 1.0));
@@ -88,6 +89,6 @@ void main() {
         outMaterialId = materialId;
         outPrimitiveId = primitiveId;
         outShadingNormal = vec4(shadingNormal, 1.0);
-        outTexcoord = vec4(interpolatedUv, 0.0, 1.0);
+        outTexcoord = vec4(interpolatedUv, footprint);
     }
 }

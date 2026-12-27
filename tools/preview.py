@@ -25,6 +25,27 @@ def display(rgb, exposure=1.0, tone_map="reinhard"):
         x = np.maximum(np.asarray(rgb, dtype=np.float64) * exposure, 0.0)
     if not np.isfinite(x).all():
         raise ValueError("exposure produced NaN or infinity")
+    if tone_map == "aces":
+        try:
+            import PyOpenColorIO as ocio
+        except ImportError:
+            sys.path.append(str(Path(__file__).resolve().parents[1] / "build/ocio-python"))
+            try:
+                import PyOpenColorIO as ocio
+            except ImportError as exc:
+                raise ValueError("ACES requires pip install opencolorio==2.6.0") from exc
+        try:
+            config = ocio.Config.CreateFromBuiltinConfig("cg-config-v4.0.0_aces-v2.0_ocio-v2.5")
+            processor = config.getProcessor("Linear Rec.709 (sRGB)", "sRGB - Display",
+                                            "ACES 2.0 - SDR 100 nits (Rec.709)",
+                                            ocio.TRANSFORM_DIR_FORWARD).getDefaultCPUProcessor()
+            encoded = np.ascontiguousarray(np.minimum(x, np.finfo(np.float32).max), dtype=np.float32)
+            processor.applyRGB(encoded.reshape(-1, 3))
+        except ocio.Exception as exc:
+            raise ValueError(f"ACES transform failed (use opencolorio==2.6.0): {exc}") from exc
+        if not np.isfinite(encoded).all():
+            raise ValueError("ACES produced nonfinite RGB")
+        return np.rint(np.clip(encoded, 0, 1)*255).astype(np.uint8)
     if tone_map == "reinhard":
         # x/(1+x) tends to one for large finite x. Avoid overflowing the
         # denominator by evaluating the reciprocal form above one.
@@ -99,7 +120,7 @@ def main(argv=None):
                         help="set geometric-mean luminance to 0.18 before EV adjustment")
     parser.add_argument("--auto-target", type=float,
                         help="target luminance for --auto-exposure (default: 0.18)")
-    parser.add_argument("--tone-map", choices=("linear", "reinhard", "reinhard-luminance"),
+    parser.add_argument("--tone-map", choices=("linear", "reinhard", "reinhard-luminance", "aces"),
                         default="reinhard", help="display transform (default: reinhard)")
     parser.add_argument("--diff-scale", type=float, default=10)
     args = parser.parse_args(argv)

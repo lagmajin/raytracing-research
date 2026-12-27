@@ -1,5 +1,7 @@
 # Raytracing Research
 
+[Vulkan の面光源・材質・画質設定と実測](docs/vulkan-preview-quality.md)
+
 Mitsuba 3 を参照に、光輸送の計算を省く条件と誤差を調べる研究用リポジトリ。
 C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の実験を含む。
 実装範囲と未実装の研究は [研究計画](docs/research.md) を参照。

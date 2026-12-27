@@ -1,0 +1,9 @@
+# Camera below an occluder. All primary rays see the receiver.
+size 64 32
+camera 0 0 1 0 0 0 0 1 0 90
+material floor diffuse 0.75 0.6 0.35
+material screen diffuse 0 0 0
+material softbox light 5 0 3
+quad floor -2 -2 0 4 0 0 0 4 0
+quad screen 0 -2 1.1 2 0 0 0 4 0
+quad softbox -1 0.6 2 2 0 0 0 -1.2 0
