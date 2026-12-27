@@ -27,6 +27,28 @@ def save_pfm(path, rgb):
     path.write_bytes(f"PF\n{w} {h}\n-1.0\n".encode() + rgb[::-1].astype("<f4").tobytes())
 
 
+def interior(lines):
+    styles = {"WoodFurnitureBSDF": "wood", "WoodFloorBSDF": "wood",
+              "BedsheetsBSDF": "linen", "BlanketsBSDF": "linen",
+              "WallsBSDF": "paint", "Walls2BSDF": "paint", "CarpetBSDF": "pile"}
+    materials = {"CarpetBSDF": "fabric .083 .078 .073 .75",
+                 "PaintingBSDF": "varnish .032 .030 .028 .42",
+                 "LampMetalBSDF": "ggx .87 .84 .80 .16",
+                 "LampGlassBSDF": "glass .985 .995 1 1.52"}
+    result = []
+    for line in lines:
+        t = line.split()
+        if t and t[0] == "material":
+            if t[1] in materials:
+                line = f"material {t[1]} {materials[t[1]]}"
+            if t[2] == "light":
+                styles[t[1]] = "sky"
+                line = " ".join(t[:3]+[str(1.52*float(x)) for x in t[3:]])
+        result.append(line)
+    result.extend(f"surface-detail {name} {style}" for name, style in styles.items())
+    return result
+
+
 def variant(source, folder, levels, seed, refined=False, bevel_dir=None, finishes=False):
     rounded = set()
     if bevel_dir:
@@ -126,6 +148,11 @@ def main():
     p.add_argument("--focus", type=float, default=0, help="axial focus distance, zero uses target")
     p.add_argument("--aperture", type=float, default=0, help="pupil circumradius in scene units")
     p.add_argument("--blades", type=int, default=0, help="zero for disk, 3..32 for polygon")
+    p.add_argument("--interior", action="store_true", help="Bedroom finishes, sky and surface detail")
+    p.add_argument("--pupil-shift", type=float, default=0)
+    p.add_argument("--spherical", type=float, default=0)
+    p.add_argument("--spikes", type=float, default=0)
+    p.add_argument("--ghost", type=float, default=0)
     p.add_argument("--ca", type=float, default=0, help="lateral chromatic magnification")
     p.add_argument("--k1", type=float, default=0, help="radial distortion at frame corner")
     p.add_argument("--defocus-px", type=float, default=0)
@@ -147,9 +174,16 @@ def main():
         p.error("focus and aperture must be finite and nonnegative")
     if args.blades and not 3 <= args.blades <= 32:
         p.error("blades must be zero or 3..32")
-    if (args.blades or args.focus) and not args.aperture:
+    if not (0 <= args.pupil_shift <= 1 and -1 <= args.spherical <= 1 and
+            0 <= args.spikes <= 1 and 0 <= args.ghost <= 1):
+        p.error("lens strengths must be 0..1, spherical -1..1")
+    if args.interior:
+        args.finishes = True
+    if (args.spikes or args.ghost) and not args.refined:
+        p.error("diffraction and ghosts require --refined")
+    if (args.blades or args.focus or args.pupil_shift or args.spherical) and not args.aperture:
         p.error("focus and blades require an aperture")
-    warp = bool(args.ca or args.k1)
+    warp = bool(args.ca or args.k1 or args.spikes or args.ghost)
     if warp and (not args.refined or not abs(args.ca) <= .02 or not abs(args.k1) <= .2):
         p.error("lens warp needs --refined, |ca| <= .02 and |k1| <= .2")
     levels = {k: args.all if getattr(args, k) is None else getattr(args, k) for k in EFFECTS}
@@ -192,9 +226,12 @@ def main():
     if args.aperture or args.bevel_dir or args.finishes or any(levels[k] for k in SCENE):
         start = time.perf_counter()
         modified = variant(scene, folder, levels, args.seed, args.refined, args.bevel_dir, args.finishes)
+        if args.interior:
+            modified.write_text("\n".join(interior(modified.read_text().splitlines()))+"\n")
         if args.aperture:
             with modified.open("a") as out:
                 print(f"focus {args.focus}\naperture {args.aperture}\naperture-blades {args.blades}", file=out)
+                print(f"lens-effects {args.pupil_shift} {args.spherical}", file=out)
         times["prepare"] = time.perf_counter()-start
         raw = render(modified, "transport")
     if args.oidn and (any(levels.values()) or warp or raw != original or args.defocus_px or args.highlight_rolloff):
@@ -210,7 +247,7 @@ def main():
         kwargs = {}
         if args.refined:
             from bedroom_refined import finish as camera
-            kwargs.update(defocus_px=args.defocus_px, ca=args.ca, k1=args.k1)
+            kwargs.update(blades=args.blades, spikes=args.spikes, ghost=args.ghost, defocus_px=args.defocus_px, ca=args.ca, k1=args.k1)
         save_pfm(final, camera(read_pfm(raw), levels, args.seed, **kwargs))
     else:
         shutil.copyfile(raw, final)
@@ -236,12 +273,14 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,
+    report = dict(interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
+                  spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,
                   bevel_dir=str(args.bevel_dir) if args.bevel_dir else None, finishes=args.finishes,
                   highlight_rolloff=args.highlight_rolloff, defocus_px=args.defocus_px,
                   refined=args.refined, oidn="reconstruction" in times, backend="dxr" if args.dxr else "cpu", passes=args.passes,
                   total_spp=args.spp*args.passes, frames=stats, parameters=parameters, scene=str(scene), levels=levels, seed=args.seed, spp=args.spp, depth=8,
-                  order=["scene", "transport", *(["oidn"] if "reconstruction" in times else []), *(["lens_warp"] if warp else []), "optics",
+                  order=["scene", "transport", *(["oidn"] if "reconstruction" in times else []), *(["diffraction"] if args.spikes else []),
+                         *(["ghost"] if args.ghost else []), *(["lens_warp"] if args.ca or args.k1 else []), "optics",
                          *(["defocus"] if args.defocus_px else []), "sensor",
                          *(["highlight_rolloff"] if args.highlight_rolloff else []), args.tone_map], seconds=times,
                   human_evaluation=None)

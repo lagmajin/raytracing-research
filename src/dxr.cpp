@@ -581,7 +581,7 @@ int main(int argc,char** argv) {
         bool regionOutputSpecified=false;
         std::string blasPolicy="trace";
         bool ommDemo=false,alphaCutout=false,ommAlpha=false;
-        UINT side=1,rows=1; bool spread=false,sphereProjection=false;
+        UINT side=1,rows=1; bool spread=false,sphereProjection=false,pupilInterval=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false,wavefrontTransportGrouped=false,wavefrontTransportTwoBounce=false,wavefrontIndirect=false;
         bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
@@ -768,6 +768,7 @@ int main(int argc,char** argv) {
             else if(arg=="--grid-view") viewGrid=true;
             else if(arg=="--grid-auto") autoGrid=true;
             else if(arg=="--spread") spread=true;
+            else if(arg=="--pupil-interval") pupilInterval=true;
             else if(arg=="--sphere-projection") sphereProjection=true;
             else if(arg=="--sphere-grid" && i+2<argc) {
                 int n=std::stoi(argv[++i]),m=std::stoi(argv[++i]);
@@ -820,6 +821,10 @@ int main(int argc,char** argv) {
         const bool denoiseAov=!denoiseAovPath.empty();
         const bool emissionAov=!emissionAovPath.empty();
         const bool guideAov=denoiseAov || emissionAov;
+        if(pupilInterval && (!scene.aperture || !scene.pupilShift || guideAov || lightMix || spectral ||
+                             wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport ||
+                             raygen || probe || !sequence.empty()))
+            throw std::runtime_error("--pupil-interval requires clipped inline single-frame beauty");
         if(regionOutputMode=="crop" && !regionEnabled)
             throw std::runtime_error("--region-output crop requires --region");
         if(regionEnabled) {
@@ -1022,7 +1027,7 @@ int main(int argc,char** argv) {
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
             for(int k=0;k<2;k++) { g.uvScale[k]=float(m.uvScale[k]); g.uvOffset[k]=float(m.uvOffset[k]); }
             g.spectralColumn=m.spectralColumn;
-            g.pad[0]=uint32_t(m.finish);
+            g.pad[0]=uint32_t(m.finish); g.pad[1]=m.detail;
             g.textureLayer=m.albedoMap>=0 ? uint32_t(m.albedoMap+1) : 0;
             mats.push_back(g);
         }
@@ -1868,7 +1873,11 @@ int main(int argc,char** argv) {
         params.eye[3]=sphereProjection?1.f:0.f;
         params.forward[3]=float(scene.aperture);
         params.right[3]=float(scene.focusDistance>0 ? scene.focusDistance : length(scene.target-scene.eye));
-        params.up[3]=float(scene.apertureBlades);
+        // Exact 24-bit integer in the existing root constants (6 + 9 + 9 bits).
+        int pupilShift=int(std::round(scene.pupilShift*511));
+        int spherical=int(std::round(scene.spherical*255));
+        params.up[3]=float(scene.apertureBlades+64*pupilShift+32768*(spherical+255));
+        if(pupilInterval) params.up[3]=-1.f-params.up[3];
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
         params.dimensions[2]=spp; params.dimensions[3]=depth;

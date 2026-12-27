@@ -119,7 +119,12 @@ float photometricScale(Quad q,float3 outgoing) {
     return lerp(a,b,tc);
 }
 float3 emitterRadiance(Quad q,float3 outgoing) {
-    return materials[q.material].color*photometricScale(q,outgoing);
+    Material emitter=materials[q.material];
+    if(emitter.texturePad.y==5) {
+        float t=saturate(.5-2.4*outgoing.y);
+        return emitter.color*lerp(float3(1,.91,.78),float3(.48,.68,1),t)*(.36+.64*t);
+    }
+    return emitter.color*photometricScale(q,outgoing);
 }
 float3 environmentRadiance(float3 direction) {
 #ifdef RT_CHECKER
@@ -481,7 +486,8 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi) {
     if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
     float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
     float edge=x*x*x*x*x;
-    if(m.texturePad.x==2) return m.color*.94+edge*m.alpha;
+    if(m.texturePad.x==2) return m.color*.94+edge*m.alpha+
+        (m.texturePad.y==4 ? .065*pow(saturate(1-abs(dot(n,d))),2) : 0);
     float f=.04+.96*edge;
     return m.color*((1-f)*.96)+f*ggxWeight(m,n,d,wi);
 }
@@ -735,6 +741,25 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         }
 #endif
+        if(m.texturePad.y==1) {
+            float grain=saturate(1.6*m.color.x-.25);
+            m.alpha=clamp(m.alpha+.16*(.55-grain),.14,.55);
+            m.color=m.color*float3(.85,.96,1.08)*(.90+.10*grain);
+        } else if(m.texturePad.y==2 || m.texturePad.y==3) {
+            bool linen=m.texturePad.y==2;
+            float u=p.x+.73*p.y, v=p.z+.51*p.y;
+            float a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
+            float b=linen ? 173*v+sin(34*u) : 572*v+2*sin(99*u);
+            float relief=sin(a)*sin(b);
+            float3 bump=float3(cos(a)*sin(b),.4*relief,cos(b)*sin(a));
+            h.n=normalize(h.n+bump*(linen?.085:.026));
+            float variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
+            m.color=m.color*variation;
+        } else if(m.texturePad.y==4) {
+            float comb=sin(131*p.x+4*sin(12*p.z));
+            h.n=normalize(h.n+float3(.13+.07*comb,0,.025*cos(213*p.z)));
+            m.color=m.color*(2.1+.32*comb);
+        }
 #ifdef RT_DENOISE_AOV
         if(depth==1) {
             bins[2]+=dot(h.n,d)<0 ? h.n : -h.n;
@@ -1355,24 +1380,45 @@ void main(uint3 id : SV_DispatchThreadID) {
         float x=(2*(float(id.x)+jitter.x)/float(dimensions.x)-1)*lens.x;
         float y=(1-2*(float(id.y)+jitter.y)/float(dimensions.y))*lens.x/lens.y;
         float3 d=normalize(forward.xyz+right.xyz*x+up.xyz*y);
+        float pupilWeight=1;
         float3 rayEye=eye.xyz;
 #if RT_PROBE == 0
         if(forward.w>0) {
             // Independent lens samples keep the path sampler's dimensions unchanged.
             uint lensState=hash(initial ^ hash(s+0x19d32ab1u));
-            float radius=forward.w*sqrt(random(lensState));
+            float radial=random(lensState);
             float v=random(lensState);
             float angle=2*PI*v;
-            float2 pupil=radius*float2(cos(angle),sin(angle));
-            if(up.w>=3) {
-                float sector=v*up.w, h=PI/up.w;
+            float2 edgeDir=float2(cos(angle),sin(angle));
+            uint packedPupil=uint(up.w<0 ? -1-up.w : up.w);
+            float blades=packedPupil&63;
+            if(blades>=3) {
+                float sector=v*blades, h=PI/blades;
                 float theta=2*h*floor(sector);
                 float2 axis=float2(cos(theta),sin(theta));
-                pupil=radius*(cos(h)*axis+sin(h)*(2*frac(sector)-1)*float2(-axis.y,axis.x));
+                edgeDir=cos(h)*axis+sin(h)*(2*frac(sector)-1)*float2(-axis.y,axis.x);
             }
+            float2 center=-(((packedPupil>>6)&511)/511.)*float2(x,y);
+            if(up.w<0) {
+                // https://github.com/lagmajin/rendering-notes/blob/main/optics/pupil-clipping.md
+                // Intersect the radial segment with the projected circular stop.
+                float a=dot(edgeDir,edgeDir), b=dot(center,edgeDir);
+                float discriminant=b*b+a*(1-dot(center,center));
+                if(discriminant<=0) continue;
+                float root=sqrt(discriminant);
+                float lo=saturate((b-root)/a), hi=saturate((b+root)/a);
+                pupilWeight=(hi-lo)*(hi+lo);
+                if(pupilWeight<=0) continue;
+                radial=lo*lo+radial*pupilWeight;
+            }
+            float2 unitPupil=sqrt(radial)*edgeDir;
+            if(up.w>=0 && any(center!=0) && dot(unitPupil-center,unitPupil-center)>1) continue;
+            float2 pupil=unitPupil*forward.w;
             float3 offset=right.xyz*pupil.x+up.xyz*pupil.y;
+            float spherical=(int(packedPupil>>15)-255)/255.;
             rayEye+=offset;
-            d=normalize(d*(right.w/dot(d,forward.xyz))-offset);
+            d=normalize(d*(right.w/dot(d,forward.xyz))-offset+
+                        offset*(spherical*(2*dot(unitPupil,unitPupil)-1)));
         }
 #endif
         float sampleAux=0;
@@ -1466,6 +1512,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         float3 sampleColor=trace(rayEye,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel);
 #endif
 #endif
+        sampleColor*=pupilWeight;
         sum+=sampleColor;
         probeAux+=sampleAux;
 #if RT_LANES <= 1

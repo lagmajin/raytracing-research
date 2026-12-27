@@ -38,7 +38,7 @@ struct Box {
 };
 enum class Kind { Diffuse, Mirror, Glass, Light, GGX, Unlit };
 enum class Finish : uint32_t { Plain, Varnish, Fabric };
-struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; std::array<double,2> uvScale{1,1},uvOffset{0,0}; int albedoMap=-1; uint32_t spectralColumn=UINT32_MAX,photometryOffset=UINT32_MAX; Finish finish=Finish::Plain; };
+struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; std::array<double,2> uvScale{1,1},uvOffset{0,0}; int albedoMap=-1; uint32_t spectralColumn=UINT32_MAX,photometryOffset=UINT32_MAX; Finish finish=Finish::Plain; uint32_t detail=0; };
 // Use row offsets so the inline DXR path needs no stride parameter.
 struct SpectralStep { Vec ratio; uint32_t next; };
 struct SpectralPair { Vec first,second; };
@@ -253,7 +253,7 @@ struct Scene {
 #endif
     int width=64,height=64;
     Vec eye,target,up; double fov=40;
-    double aperture=0, focusDistance=0; int apertureBlades=0;
+    double aperture=0, focusDistance=0; int apertureBlades=0; double pupilShift=0, spherical=0;
     Vec envColor;
     std::vector<Vec> envPixels;
     int envWidth=0, envHeight=0;
@@ -493,7 +493,7 @@ enum class QualityPolicy { Custom, Reference, Fast };
 QualityPolicy parseQualityPolicy(const std::string&);
 void applyQualityPolicy(Options&, QualityPolicy);
 struct CameraFrame { Vec eye,forward,right,up; double scale=0; int width=0,height=0;
-    double aperture=0, focalDistance=0; int apertureBlades=0; };
+    double aperture=0, focalDistance=0; int apertureBlades=0; double pupilShift=0, spherical=0; };
 CameraFrame makeCameraFrame(const Scene& s);
 Ray cameraRay(const CameraFrame& frame,double x,double y,double lensU=-1,double lensV=-1);
 Ray cameraRay(const Scene& s,double x,double y,double lensU=-1,double lensV=-1);

@@ -148,7 +148,7 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi) {
     double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
     double edge=x*x*x*x*x;
     if(m.finish==Finish::Fabric)
-        return m.color*.94+Vec{1,1,1}*(edge*m.alpha);
+        return m.color*.94+Vec{1,1,1}*(edge*m.alpha+(m.detail==4 ? .065*std::pow(1-std::abs(dot(n,d)),2) : 0));
     double f=.04+.96*edge;
     return m.color*((1-f)*.96)+Vec{1,1,1}*(f*ggxWeight(m,n,d,wi));
 }
@@ -638,6 +638,9 @@ void Scene::load(const std::string& path) {
             } else if(op=="focus") {
                 if(!(in>>focusDistance) || focusDistance<0 || !std::isfinite(focusDistance))
                     throw std::runtime_error("invalid focus distance");
+            } else if(op=="lens-effects") {
+                if(!(in>>pupilShift>>spherical) || !(pupilShift>=0 && pupilShift<=1 && std::abs(spherical)<=1))
+                    throw std::runtime_error("invalid pupil shift or spherical aberration");
             } else if(op=="aperture-blades") {
                 double blades;
                 if(!(in>>blades) || !(blades==0 || (blades>=3 && blades<=32 && std::floor(blades)==blades)))
@@ -698,6 +701,13 @@ void Scene::load(const std::string& path) {
                     (m.kind!=Kind::Light && maxcomp(m.color)>1)) throw std::runtime_error("invalid color");
                 if(m.kind==Kind::Glass && (!(in>>m.ior) || m.ior<=1 || !std::isfinite(m.ior))) throw std::runtime_error("invalid ior");
                 names[name]=int(materials.size()); materials.push_back(m);
+            } else if(op=="surface-detail") {
+                std::string name,style;
+                if(!(in>>name>>style) || !names.count(name)) throw std::runtime_error("invalid surface detail");
+                auto& m=materials[names.at(name)];
+                m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:0;
+                if(!m.detail || (m.detail==5)!=(m.kind==Kind::Light))
+                    throw std::runtime_error("incompatible surface detail");
             } else if(op=="photometry") {
                 std::string name,file;
                 if(!(in>>name>>file) || !names.count(name))
@@ -1009,6 +1019,10 @@ void Scene::load(const std::string& path) {
 Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
     const auto& p=primitives.at(size_t(primitive));
     const auto& material=materials.at(size_t(p.material));
+    if(material.detail==5) {
+        double t=std::clamp(.5-2.4*outgoing.y,0.,1.);
+        return material.color*(Vec{1,.91,.78}*(1-t)+Vec{.48,.68,1}*t)*(.36+.64*t);
+    }
     if(material.photometryOffset==UINT32_MAX) return material.color;
     if(p.shape!=Shape::Quad) return {};
     Vec normal=unit(cross(p.u,p.v));
@@ -1593,7 +1607,7 @@ CameraFrame makeCameraFrame(const Scene& s) {
     Vec f=unit(s.target-s.eye), right=unit(cross(f,s.up)), up=cross(right,f);
     double scale=std::tan(s.fov*pi/360.0);
     double focal=s.focusDistance>0 ? s.focusDistance : length(s.target-s.eye);
-    return {s.eye,f,right,up,scale,s.width,s.height,s.aperture,focal,s.apertureBlades};
+    return {s.eye,f,right,up,scale,s.width,s.height,s.aperture,focal,s.apertureBlades,s.pupilShift,s.spherical};
 }
 Ray cameraRay(const CameraFrame& frame,double x,double y,double lensU,double lensV) {
     double dx=(2*x/frame.width-1)*frame.scale;
@@ -1616,7 +1630,12 @@ Ray cameraRay(const CameraFrame& frame,double x,double y,double lensU,double len
             b=x*std::sin(theta)+y*std::cos(theta);
         }
         Vec lens=o+frame.right*a+frame.up*b;
-        return {lens,unit(focusPoint-lens)};
+        double px=a/frame.aperture, py=b/frame.aperture;
+        double sx=px+frame.pupilShift*dx, sy=py+frame.pupilShift*dy;
+        if(frame.pupilShift>0 && sx*sx+sy*sy>1) return {lens,d,1,0};
+        // Radial slope of primary spherical Z40, normalized at the rim.
+        double slope=frame.spherical*(2*(px*px+py*py)-1);
+        return {lens,unit(focusPoint-lens+(lens-o)*slope)};
     }
     return {o,d};
 }
@@ -2194,6 +2213,25 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             h.n=prim.mappedNormalAt(h.p,h.n,encoded);
         }
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
+        if(m.detail==1) {
+            double grain=std::clamp(1.6*m.color.x-.25,0.,1.);
+            m.alpha=std::clamp(m.alpha+.16*(.55-grain),.14,.55);
+            m.color=m.color*Vec{.85,.96,1.08}*(.90+.10*grain);
+        } else if(m.detail==2 || m.detail==3) {
+            bool linen=m.detail==2;
+            double u=h.p.x+.73*h.p.y, v=h.p.z+.51*h.p.y;
+            double a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
+            double b=linen ? 173*v+sin(34*u) : 572*v+2*sin(99*u);
+            double relief=sin(a)*sin(b);
+            Vec bump=Vec{cos(a)*sin(b),.4*relief,cos(b)*sin(a)};
+            h.n=unit(h.n+bump*(linen?.085:.026));
+            double variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
+            m.color=m.color*variation;
+        } else if(m.detail==4) {
+            double comb=sin(131*h.p.x+4*sin(12*h.p.z));
+            h.n=unit(h.n+Vec{.13+.07*comb,0,.025*cos(213*h.p.z)});
+            m.color=m.color*(2.1+.32*comb);
+        }
         if(depth==1 && opt.primaryDenoiseGuide) {
             auto& guide=*opt.primaryDenoiseGuide;
             guide.normal=dot(ray.d,h.n)<0 ? h.n : -h.n;

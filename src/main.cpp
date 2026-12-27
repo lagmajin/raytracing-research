@@ -588,6 +588,8 @@ int main(int argc,char** argv) {
         if(shadowPacketFallback && (!shadowPacket || shadowPacketFallback>shadowPacket ||
                                     (shadowPacketFallback!=4 && shadowPacketFallback!=8)))
             throw std::runtime_error("--shadow-packet-fallback requires a matching packet width 4 or 8");
+        if(primaryPacket && scene.aperture && scene.pupilShift)
+            throw std::runtime_error("clipped pupils require scalar primary rays");
         if(primaryPacket || shadowPacket) {
             for(int width:{primaryPacket,shadowPacket})
                 if(width!=0 && width!=4 && width!=8) throw std::runtime_error("expected packet width 4 or 8");
@@ -862,6 +864,7 @@ int main(int argc,char** argv) {
                     Ray ray=cacheCameraFrame ? cameraRay(cachedCameraFrame,x+dx,y+dy,lensU,lensV)
                                              : cameraRay(scene,x+dx,y+dy,lensU,lensV);
                     ++stats.primary;
+                    if(ray.hi<ray.lo) continue; // stopped pupil samples still count in pixelSpp
 #ifdef RT_WITH_EMBREE
                     if(primaryPacket) {
                         int lane=k%primaryPacket;

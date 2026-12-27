@@ -79,6 +79,16 @@ int main() {
             check(nearVec(ray.o+ray.d*(f.focalDistance/dot(ray.d,f.forward)),s.target),"polygon focus");
         }
         check(loadThrows("dof_test_bad_focus.rt","aperture-blades 2\n"),"invalid blade count");
+        CameraFrame clipped=f;
+        clipped.pupilShift=1;
+        check(cameraRay(clipped,63,cy,.99,0).hi==0,"off-axis pupil blocked");
+        check(cameraRay(clipped,63,cy,.99,.5).hi>0,"opposite pupil transmitted");
+        clipped.pupilShift=0;
+        clipped.spherical=.25;
+        Ray rim=cameraRay(clipped,cx,cy,1,0);
+        Vec intercept=rim.o+rim.d*(f.focalDistance/dot(rim.d,f.forward));
+        check(nearVec(intercept,s.target+f.right*(.25*f.aperture)),"spherical rim slope");
+        check(loadThrows("dof_test_bad_focus.rt","lens-effects 1.2 0\n"),"invalid pupil shift");
         // Parser: focus/aperture load and validate.
         const std::string okRt="dof_test_ok.rt";
         writeText(okRt,

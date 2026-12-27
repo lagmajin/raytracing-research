@@ -2,6 +2,18 @@
   "reviewed_utc": "2026-12-27",
   "repositories": [
     {
+      "name": "lagmajin/GraphicsLab",
+      "branch": "main",
+      "commit": "a0864abcf6f21ec7225782149f6eb34ae5820370",
+      "topics": ["shaders/lib/lens_optics.hlsli", "shaders/lib/photo_lens.hlsli", "shaders/lib/lens_flare.hlsli"]
+    },
+    {
+      "name": "lagmajin/LightRaysLensFlareSim",
+      "branch": "main",
+      "commit": "8b2d0de28b93ca900d2cab032564953dc4460483",
+      "topics": ["pupil_rays.py", "docs/ghost-modes.md"]
+    },
+    {
       "name": "lagmajin/camera-research",
       "branch": "main",
       "commit": "bf13eae9e3fbd4946d68b7cc3346d36acc5c2a5d",

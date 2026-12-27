@@ -111,3 +111,31 @@ RTX 4070 Ti、Release DXR、1920×1080、32 spp × 12、深度 8、seed 42〜53�
 DXR Release、RTX 4070 Ti、Bedroom 1920×1080、32 spp × 12、seed 42〜53、深度 8、9 項目 50%、OIDN 2.5.1 CPU、ACES。基準と家具データは前回の結果を再利用。六角形の再構成後の同じ線形 HDR に収差を適用。画像隅を半径 1 とし、歪曲と RGB 倍率の逆写像を合成して色ごとに 1 回補間した。収納の鏡の輪郭に奥行きによるぼけ、窓枠に色ずれが見える。効果を観察しやすいよう開口を大きく設定した。実レンズの校正値、回折、軸上色収差、複数レンズ面の追跡は含まない。
 
 検証は ctest の dof と rt_tests、test_bedroom_refined.py、python experiments/aesthetic/test_pupil.py build/rt_render.exe build-hybrid-preview-dxr/Release/rt_dxr.exe。96×96、512 spp の発光面で形状と重心、総和の差 8% 未満を検査した。図示用は DXR 16384 spp。CLI は 160×90 でも確認。特殊な分割パス、Vulkan、Mitsuba 3 との比較は未検証。
+
+## 口径食、球面収差、光芒、ゴーストと室内の調整
+
+[GraphicsLab の瞳モデル](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/lib/lens_optics.hlsli)、[LightRaysLensFlareSim の瞳光線](https://github.com/lagmajin/LightRaysLensFlareSim/blob/8b2d0de28b93ca900d2cab032564953dc4460483/pupil_rays.py)、[camera-research の波面と回折](https://github.com/lagmajin/camera-research/blob/bf13eae9e3fbd4946d68b7cc3346d36acc5c2a5d/experiments/pwm_rolling_shutter/pwm.cpp) を参照。個別の測定値や実レンズ処方に合わせた校正は行っていない。
+
+```powershell
+python experiments/aesthetic/bedroom_effects.py out/bedroom-hd/bedroom/bedroom.rt --dxr build-hybrid-preview-dxr/Release/rt_dxr.exe --output results/aesthetic/bedroom-lens-interior --all .5 --refined --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe --spp 32 --passes 12 --seed 42 --tone-map aces --bevel-dir out/bedroom-rounded-v5 --finishes --highlight-rolloff --focus 3.2 --aperture .028 --blades 6 --ca .0008 --k1 -.005 --pupil-shift .51 --spherical .14 --spikes .18 --ghost .35 --interior
+python experiments/aesthetic/test_lens_effects.py build/rt_render.exe build-hybrid-preview-dxr/Release/rt_dxr.exe
+python experiments/aesthetic/pupil_interval.py build-hybrid-preview-dxr/Release/rt_dxr.exe
+```
+
+- CPU と通常のインライン DXR で lens-effects の第1引数が射影した遮光円の移動量、第2引数が球面収差。遮断した標本はゼロとして平均する。球面収差は Z40 の半径方向の微分に比例する変位を合焦面に加える。DXR の係数はそれぞれ 1/511、1/255 刻み。画面外寄りの小光源テスト（240×96、256 spp、shift .95）で遮光後の光量比は CPU .555、DXR .558。
+- 共通の線形 HDR 処理で正多角形の瞳の FFT 強度を正規化し、193×193 の回折像を混合する。ゴーストは二つの近軸二回反射経路を仮定し、各面の反射率 4% と倍率の面積補正を用いる。画面外光源、波長別の回折、瞳の位置ごとの PSF 変化は対象外。面光源が主の Bedroom では光芒が目立たないため、別の高輝度点でも検査した。
+- --interior は窓の放射輝度を方向別に変え、基準光源に 1.52 倍を掛ける。実際の屋外形状はない。木目の赤成分で粗さと反射率を変え、寝具と壁には手続き的な微小法線と濃淡を加えた。絨毯は既存の毛足に方向を持つ法線と斜めからの光沢を追加。黒い絵は既存の約 10.6 mm の厚みを使い、弱い塗膜反射を追加。照明は金属の反射率と粗さ、ガラスの透過色と屈折率を調整した。寝具の実際の厚みや繊維間の多重散乱、微細なしわによる自己遮蔽は未実装。家具は 0.7、0.9 mm で加工可能な辺が減ったため 0.6 mm の 596 辺を使用した。
+- フル HD 比較は前節と同条件。前回の六角形＋収差を再利用し、上の追加光学のみ、追加光学と室内、室内のみのピンホールを描画した。絨毯の 60×30 領域（左上 280,1010）の平均表示 RGB は前回 (7.5,6.0,5.3)、追加光学と室内 (31.7,31.3,33.4)。照明と材質が同時に変わるため単独の寄与は未分離。過去の variant.rt を使い、追加光学の後処理は OIDN 出力に別途適用。上の一括 CLI は CPU と DXR で 160×90、2 spp で確認した。
+
+### DXR の瞳の区間抽選
+
+通常の rt_dxr に --pupil-interval を加えると[二つの開口の共通部分の面積重み](https://github.com/lagmajin/rendering-notes/blob/main/optics/pupil-clipping.md)を使う。既定では遮断標本を捨てる。RTX 4070 Ti、Release、DXR 1.2、32 spp の実測。
+
+| 比較 | 既定 | 区間抽選 |
+|---|---:|---:|
+| 一様発光面、512×256、seed 42、画素中心での円の重なりに対する RMSE | 0.08099 | 0.06199 |
+| 同じ入力、resident 9 回の中央値 ms | 1.146 | 1.169 |
+| Bedroom 室内＋追加光学、1920×1080、線形 RGB の RMSE の平均 | 0.31798 | 0.25826 |
+| 同じ入力、GPU dispatch 中央値 ms | 506.78 | 523.29 |
+
+Bedroom は上の variant.rt に対し rt_dxr variant.rt frame.pfm 32 61 8 の末尾にオプションを有無で切り替え、seed 61〜63 で各 1 回ずつ交互に実行。参照は seed 42〜53、384 spp の既定方式。いずれも OIDN と撮影処理の前。参照にもノイズが残る。遮断による早期終了が減るので単純な高速化にはならず、少数試行のため既定化を保留した。
