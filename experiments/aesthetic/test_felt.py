@@ -81,6 +81,27 @@ def check(renderer, folder, preview=None):
     assert not np.array_equal(transported, turns[0])
     np.testing.assert_array_equal(turns[0], render("felt-walk", scene=split+"cloth-frame sheet fixed\n"))
     np.testing.assert_array_equal(transported, render("felt-walk", scene=follow+"cloth-turn-degrees sheet 65\n"))
+    # Constant dye per wing isolates remote albedo lookup across a UV seam.
+    (folder/"split.obj").write_text(
+        "v 0 -.1 0\nv 0 .1 0\nv -.1 0 0\nv .1 0 0\n"
+        "vt .3 0\nvt .3 1\nvt .1 .5\nvt .7 1\nvt .7 0\nvt .9 .5\nf 1/1 2/2 3/3\nf 2/4 1/5 4/6\n")
+    texels = np.array(([[1,.25,0]]*4+[[.25,1,1]]*4)*2, dtype="<f4")
+    (folder/"dye.pfm").write_bytes(b"PF\n8 2\n-1.0\n"+texels.tobytes())
+    dyed = split+"albedo-map sheet dye.pfm\n"
+    local_dye = render("felt-walk", scene=dyed)
+    paired_dye = render("felt-walk", scene=dyed+"cloth-albedo sheet paired\n")
+    assert local_dye[:,33:36].mean((0,1)).min() > .001
+    ratios = paired_dye[:,33:36].mean((0,1))/local_dye[:,33:36].mean((0,1))
+    print("paired dye", ratios, flush=True)
+    # Felt tint is nonlinear in albedo. Compare to a uniform geometric
+    # mean dye, allowing a small residual for rays leaking at the blocker.
+    mean_tex = np.array([[.5,.5,0]]*16, dtype="<f4")
+    (folder/"mean.pfm").write_bytes(b"PF\n8 2\n-1.0\n"+mean_tex.tobytes())
+    reference = render("felt-walk", scene=dyed.replace("dye.pfm","mean.pfm"))
+    np.testing.assert_allclose(paired_dye[:,33:36].mean((0,1)),
+                               reference[:,33:36].mean((0,1)), atol=.0001)
+    assert ratios[0]>1.8 and ratios[1]<.6 and ratios[2]<.005
+    np.testing.assert_array_equal(local_dye, render("felt-walk", scene=dyed+"cloth-albedo sheet local\n"))
     # Rotate the UV chart but leave the blocker and the triangle positions fixed.
     axis_rows = []
     def oriented(rotate, widths, shear=0, axes="orthogonal"):

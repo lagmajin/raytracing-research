@@ -1409,3 +1409,32 @@ channel MAE 0.132 and maximum 10 on a 0–255 scale. Four warm pairs
 and 140,273 extra shadow rays. Dispatch increased 1950.88 → 1972.54 ms
 (+1.11%, slower in all four pairs). Keep optional. No new Mitsuba run.
 GraphicsLab and provable-skips unchanged.
+
+### Sample dye at both endpoints of a cloth walk
+
+Set cloth-albedo sheet paired after surface-detail sheet felt-walk, or
+--cloth-albedo paired in bedroom_effects.py. Default local keeps the
+camera-side sample. With a deterministic material albedo map, recompute
+UV and LOD on the destination primitive after lateral or rear movement.
+Use the geometric mean of the two linear RGB texture samples, channel by
+channel, retaining the local relief factor. This symmetric approximation
+preserves uniform dye and blocks a channel when either end is black.
+It does not integrate a measured absorption profile along the path.
+Only moved points require the second lookup. Stochastic albedo and sheets
+without a material map use local behavior. Collapsed UVs can trigger the
+existing isotropic fallback. DXR clamps the denominator at 1e-30.
+
+CPU and DXR Release test_felt.py, 64×16, seed 42, 512 spp. Across a UV
+seam with dyes (1,.25,0) and (.25,1,1), shadow columns 33–35 matched a
+uniform (.5,.5,0) reference within 0.0001 per channel mean. Felt tint
+is nonlinear. Paired/local red was 2.0282 CPU and 2.0278 DXR, not exactly
+2. Both felt suites, invalid mode checks and obj_loader passed.
+
+RTX 4070 Ti Bedroom, preceding follow settings (65°, UV 4/12 mm),
+1920×1080, 12×32 spp, warm alternating pairs 42/142/242/342.
+Local reproduced the previous PNG at seed 42. Paired changed 47,820
+displayed pixels with channel MAE 0.0103 and maximum 4/255. Mean linear
+RMSE 0.001617. Mean dispatch increased from 2436.81 to 2488.28 ms
+(+2.11%, three slower pairs). Mean bounces and shadows fell by 3676.5
+and 3044 due to changed path weights, not a traversal optimization.
+No new Mitsuba comparison. GraphicsLab and provable-skips unchanged.

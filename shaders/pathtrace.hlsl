@@ -855,6 +855,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         uint crossSigma=(m.reduced>>16)&32767u;
         uint turnDegrees=(m.reduced>>8)&255u;
         bool followFrame=(m.reduced&2u)!=0;
+        bool pairedAlbedo=(m.reduced&4u)!=0 && m.textureLayer!=0;
         if((m.texturePad.x&255u)==2u) m.reduced&=1u;
         m.texturePad.x&=255u;
         bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
@@ -941,6 +942,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(m.kind==4 && normalVariance>0) m.alpha=sqrt(min(1,m.alpha*m.alpha+normalVariance));
 #endif
 #ifdef RT_CHECKER
+        float3 localTex=1;
         if(m.kind==0 || (m.kind==4 && m.textureLayer!=0)) {
 #ifdef RT_LIGHT_MIX
             // The intensity vector carries light coefficients in this variant;
@@ -959,7 +961,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             m.color*=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,rng);
 #endif
 #else
-            m.color*=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
+            localTex=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
+            m.color*=localTex;
 #endif
         }
 #endif
@@ -1080,6 +1083,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         if(depth==dimensions.w) break;
         if(roomStyle==16 || roomStyle==17) m.texturePad.y=roomStyle;
+        float3 localPoint=p;
         uint entryFace=h.quadIndex;
         if((m.texturePad.y==14 || m.texturePad.y==15) && h.quadIndex!=0xffffffffu) {
             float draw=random(rng);
@@ -1161,6 +1165,22 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 }
             }
         }
+#if defined(RT_CHECKER) && !defined(RT_STOCHASTIC_ALBEDO)
+        if(roomStyle==18 && pairedAlbedo && any(p!=localPoint)) {
+            Quad dst=quads[entryFace];
+            float3 normal=cross(dst.u,dst.v), q=p-dst.p;
+            float det=dot(normal,normal);
+            if(det>1e-30) {
+                float2 ab=float2(dot(cross(q,dst.v),normal),dot(cross(dst.u,q),normal))/det;
+                float2 uv=(dst.uv0+ab.x*dst.uvU+ab.y*dst.uvV)*m.uvScale+m.uvOffset;
+                Hit remoteHit=h;
+                remoteHit.quadIndex=entryFace;
+                float3 remote=checkerTexture.SampleLevel(checkerSampler,float3(uv,m.textureLayer),
+                                                         albedoLod(remoteHit,m,coneRadius)).rgb;
+                m.color*=sqrt(max(remote,0))/sqrt(max(localTex,1e-30));
+            }
+        }
+#endif
 #ifdef RT_SPECTRAL
         if(m.spectralColumn!=0xffffffffu) {
 #ifdef RT_SPECTRAL_PAIR

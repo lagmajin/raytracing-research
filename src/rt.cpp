@@ -800,6 +800,13 @@ void Scene::load(const std::string& path) {
                 auto& mat=materials[names.at(name)];
                 mat.contact=op=="contact-shadow";
                 mat.geometricContact=!mat.contact;
+            } else if(op=="cloth-albedo") {
+                std::string name,mode,extra;
+                if(!(in>>name>>mode) || !names.count(name) || (mode!="local" && mode!="paired") || (in>>extra))
+                    throw std::runtime_error("cloth-albedo needs a material and local or paired");
+                auto& m=materials[names.at(name)];
+                if(m.detail!=18) throw std::runtime_error("cloth-albedo requires felt-walk");
+                m.clothPairedAlbedo=mode=="paired";
             } else if(op=="cloth-frame") {
                 std::string name,mode,extra;
                 if(!(in>>name>>mode) || !names.count(name) || (mode!="fixed" && mode!="follow") || (in>>extra))
@@ -2370,6 +2377,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         double sharedTextureX=0,sharedTextureY=0;
         bool sharedTextureSample=false;
         coneRadius+=h.t*coneSpread;
+        Vec localTex{1,1,1};
         // Preserve the legacy global-map behavior for diffuse/unlit. GGX
         // accepts an explicitly assigned material map, used by glTF metals.
         if(((m.kind==Kind::Diffuse || m.kind==Kind::Unlit) && (m.albedoMap>=0 || !s.albedoPixels.empty())) ||
@@ -2385,7 +2393,10 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     const double b=rng.uniform(),c=rng.uniform();
                     m.color=m.color*s.sampleAlbedoStochastic(m.albedoMap,u,v,lod,a,b,c);
                 }
-            } else m.color=m.color*s.sampleAlbedo(m.albedoMap,u,v,lod);
+            } else {
+                localTex=s.sampleAlbedo(m.albedoMap,u,v,lod);
+                m.color=m.color*localTex;
+            }
         }
         double normalVariance=smoothNormalVariance(prim,h.p,coneRadius);
         if(m.kind!=Kind::Light && !s.normalPixels.empty() && h.primitive>=0) {
@@ -2507,6 +2518,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(depth==opt.maxDepth) break;
         if(roomStyle==16 || roomStyle==17) m.detail=roomStyle;
+        Vec localPoint=h.p;
         int entryFace=h.primitive;
         if((m.detail==14 || m.detail==15) && prim.shape!=Shape::Sphere) {
             // Backward transport: camera sees the exit, illumination enters
@@ -2583,6 +2595,22 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                         }
                     }
                 }
+            }
+        }
+        if(m.clothPairedAlbedo && m.albedoMap>=0 && !opt.stochasticAlbedo &&
+           dot(h.p-localPoint,h.p-localPoint)>0) {
+            const auto& f=s.primitives[entryFace];
+            Vec normal=cross(f.u,f.v), q=h.p-f.p;
+            double det=dot(normal,normal);
+            if(det>1e-30) {
+                double a=dot(cross(q,f.v),normal)/det,b=dot(cross(f.u,q),normal)/det;
+                auto coord=[&](int k) {
+                    return (f.uv0[k]+a*f.uvU[k]+b*f.uvV[k])*m.uvScale[k]+m.uvOffset[k];
+                };
+                Vec remote=s.sampleAlbedo(m.albedoMap,coord(0),coord(1),s.albedoLod(m.albedoMap,f,m,coneRadius));
+                // Replace the local factor by the geometric mean, preserving black channels.
+                auto gain=[](double x,double y) { return x>0 ? std::sqrt(std::max(0.,y))/std::sqrt(x) : 0.; };
+                m.color=m.color*Vec{gain(localTex.x,remote.x),gain(localTex.y,remote.y),gain(localTex.z,remote.z)};
             }
         }
         if(m.spectralColumn!=UINT32_MAX) {
