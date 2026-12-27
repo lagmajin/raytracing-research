@@ -90,17 +90,18 @@ void main() {
         return;
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
     state[linearIndex] = uvec4(0u);
-    vec4 rasterPosition = imageLoad(gPosition, pixel);
-    if (rasterPosition.w == 0.0) {
+    bool fullPrimaryRay = params.meta.w != 0u;
+    vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
+    if (!fullPrimaryRay && rasterPosition.w == 0.0) {
         imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
         return;
     }
 
     vec3 position = rasterPosition.xyz;
-    vec3 normal = normalize(imageLoad(gNormal, pixel).xyz);
-    uint materialId = imageLoad(gMaterial, pixel).x;
-    uint sourcePrimitiveId = imageLoad(gPrimitive, pixel).x;
-    if (rasterPosition.w > 1.5) {
+    vec3 normal = fullPrimaryRay ? vec3(0.0) : normalize(imageLoad(gNormal, pixel).xyz);
+    uint materialId = fullPrimaryRay ? 0u : imageLoad(gMaterial, pixel).x;
+    uint sourcePrimitiveId = fullPrimaryRay ? kMissId : imageLoad(gPrimitive, pixel).x;
+    if (fullPrimaryRay || rasterPosition.w > 1.5) {
         // Raster edge and failed plane-solve pixels resolve their primary hit by RT.
         vec3 ray = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
         rayQueryEXT primaryQuery;
@@ -126,7 +127,8 @@ void main() {
         TriangleData primaryTriangle = triangles[selectedTriangle];
         vec3 primaryBarycentrics;
         float primaryT;
-        if (rasterPosition.w == 2.0 && intersectTriangle(primaryTriangle, ray, primaryT, primaryBarycentrics)) {
+        if ((fullPrimaryRay || rasterPosition.w == 2.0)
+            && intersectTriangle(primaryTriangle, ray, primaryT, primaryBarycentrics)) {
             for (uint edge = 0u; edge < 3u; ++edge) {
                 if (abs(primaryBarycentrics[edge]) > 2.0e-6)
                     continue;

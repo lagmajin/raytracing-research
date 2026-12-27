@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -252,7 +253,8 @@ class RayQueryPass {
 public:
     RayQueryPass(VkPhysicalDevice physical, VkDevice device, const Scene& scene,
                  const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
-                 const GpuObjects& gbuffer, const char* shaderPath)
+                 const GpuObjects& gbuffer, const char* shaderPath, uint32_t timestampValidBits,
+                 uint32_t benchmarkPairs)
         : physical_(physical), device_(device), scene_(scene), width_(uint32_t(scene.width)),
           height_(uint32_t(scene.height)), pixelCount_(size_t(width_) * height_) {
         getBufferAddress_ = load<PFN_vkGetBufferDeviceAddress>("vkGetBufferDeviceAddress");
@@ -261,12 +263,24 @@ public:
         getASAddress_ = load<PFN_vkGetAccelerationStructureDeviceAddressKHR>("vkGetAccelerationStructureDeviceAddressKHR");
         cmdBuildAS_ = load<PFN_vkCmdBuildAccelerationStructuresKHR>("vkCmdBuildAccelerationStructuresKHR");
         destroyAS_ = load<PFN_vkDestroyAccelerationStructureKHR>("vkDestroyAccelerationStructureKHR");
+        timestampValidBits_ = timestampValidBits;
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physical_, &properties);
+        timestampPeriodNs_ = properties.limits.timestampPeriod;
+        if (timestampValidBits_) {
+            VkQueryPoolCreateInfo queryInfo{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            timestampQueryCount_ = 2 + (benchmarkPairs ? 4 * benchmarkPairs : 2);
+            queryInfo.queryCount = timestampQueryCount_;
+            vkCheck(vkCreateQueryPool(device_, &queryInfo, nullptr, &timestampPool_), "vkCreateQueryPool(timestamps)");
+        }
         init(scene, vertices, vertexBuffer, gbuffer, shaderPath);
     }
     RayQueryPass(const RayQueryPass&) = delete;
     RayQueryPass& operator=(const RayQueryPass&) = delete;
     ~RayQueryPass() {
         if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
+        if (timestampPool_) vkDestroyQueryPool(device_, timestampPool_, nullptr);
         if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
         if (descriptorPool_) vkDestroyDescriptorPool(device_, descriptorPool_, nullptr);
         if (descriptorLayout_) vkDestroyDescriptorSetLayout(device_, descriptorLayout_, nullptr);
@@ -276,6 +290,10 @@ public:
     }
 
     void recordBuild(VkCommandBuffer command) {
+        if (timestampPool_) {
+            vkCmdResetQueryPool(command, timestampPool_, 0, timestampQueryCount_);
+            vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestampPool_, 0);
+        }
         blasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
         const VkAccelerationStructureBuildRangeInfoKHR* blasRange = &blasRange_;
         cmdBuildAS_(command, 1, &blasBuild_, &blasRange);
@@ -294,12 +312,22 @@ public:
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
                              1, &tlasBarrier, 0, nullptr, 0, nullptr);
+        if (timestampPool_)
+            vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, 1);
     }
 
-    void recordDispatch(VkCommandBuffer command, const Scene& scene) {
+    void startWorkloadTimestamp(VkCommandBuffer command, uint32_t queryIndex) const {
+        if (timestampPool_)
+            vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, queryIndex);
+    }
+
+    void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
+                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX) {
+        fullPrimaryRay_ = fullPrimaryRay;
         const uint32_t inputImages[4] = {0, 1, 3, 4};
-        VkImageMemoryBarrier inputBarriers[std::size(inputImages)]{};
-        for (size_t i = 0; i < std::size(inputImages); ++i) {
+        if (!fullPrimaryRay) {
+            VkImageMemoryBarrier inputBarriers[std::size(inputImages)]{};
+            for (size_t i = 0; i < std::size(inputImages); ++i) {
             inputBarriers[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
             inputBarriers[i].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
             inputBarriers[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -309,19 +337,37 @@ public:
             inputBarriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             inputBarriers[i].image = gbufferImages_[inputImages[i]];
             inputBarriers[i].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        }
-        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            }
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              0, 0, nullptr, 0, nullptr, uint32_t(std::size(inputImages)), inputBarriers);
+        }
         VkImageMemoryBarrier outputBegin{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-        outputBegin.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        outputBegin.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        outputBegin.newLayout = VK_IMAGE_LAYOUT_GENERAL;
         outputBegin.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         outputBegin.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         outputBegin.image = outputImage_.image;
         outputBegin.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VkPipelineStageFlags outputSrcStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        if (!outputInitialized_) {
+            outputBegin.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            outputBegin.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            outputBegin.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        } else if (outputTransferSrc_) {
+            outputBegin.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            outputBegin.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            outputBegin.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            outputBegin.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            outputSrcStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        } else {
+            outputBegin.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            outputBegin.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            outputBegin.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+            outputBegin.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            outputSrcStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        }
+        vkCmdPipelineBarrier(command, outputSrcStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &outputBegin);
+        outputInitialized_ = true;
+        outputTransferSrc_ = false;
 
         const CameraFrame camera = makeCameraFrame(scene);
         DirectPush push{};
@@ -343,12 +389,31 @@ public:
         push.lightEmission[0] = float(emission.x); push.lightEmission[1] = float(emission.y);
         push.lightEmission[2] = float(emission.z);
         push.meta[0] = uint32_t(lightId); push.meta[1] = width_; push.meta[2] = height_;
+        push.meta[3] = fullPrimaryRay ? 1u : 0u;
 
+        if (visibilityInitialized_) {
+            VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+            visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            visibilityWaw.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            visibilityWaw.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            visibilityWaw.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            visibilityWaw.buffer = visibility_.buffer;
+            visibilityWaw.offset = 0;
+            visibilityWaw.size = VK_WHOLE_SIZE;
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                                 0, nullptr, 1, &visibilityWaw, 0, nullptr);
+        }
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1,
                                 &descriptorSet_, 0, nullptr);
         vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
         vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
+        visibilityInitialized_ = true;
+        if (timestampPool_ && timestampEndIndex != UINT32_MAX)
+            vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
+
+        if (!copyOutputs) return;
 
         VkImageMemoryBarrier outputEnd{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         outputEnd.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -361,6 +426,7 @@ public:
         outputEnd.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &outputEnd);
+        outputTransferSrc_ = true;
         VkBufferImageCopy copy{};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         copy.imageExtent = {width_, height_, 1};
@@ -376,6 +442,26 @@ public:
         visibilityBarrier.size = VK_WHOLE_SIZE;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                              0, 0, nullptr, 1, &visibilityBarrier, 0, nullptr);
+    }
+
+    void setCpuPrepareMs(double milliseconds) { cpuPrepareMs_ = milliseconds; }
+
+    double elapsedMs(uint32_t beginIndex, uint32_t endIndex) const {
+        uint64_t timestamps[2]{};
+        vkCheck(vkGetQueryPoolResults(device_, timestampPool_, beginIndex, 2, sizeof(timestamps), timestamps,
+                                      sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT),
+                "vkGetQueryPoolResults(timestamps)");
+        uint64_t ticks = timestamps[1] - timestamps[0];
+        if (timestampValidBits_ < 64)
+            ticks &= (uint64_t(1) << timestampValidBits_) - 1;
+        return double(ticks) * double(timestampPeriodNs_) / 1.0e6;
+    }
+
+    void printAsBuildTiming() const {
+        if (timestampPool_)
+            std::cout << std::fixed << std::setprecision(6)
+                      << "gpu_as_build_ms=" << elapsedMs(0, 1)
+                      << " timestamp_period_ns=" << timestampPeriodNs_ << "\n";
     }
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
@@ -413,6 +499,9 @@ public:
         if (!tsv) throw std::runtime_error("failed writing shadow visibility TSV");
         std::cout << "direct_shadow=ok samples=" << visible + blocked << " visible=" << visible
                   << " blocked=" << blocked << " pfm=" << pfmPath << " visibility=" << visibilityPath << "\n";
+        std::cout << std::fixed << std::setprecision(6)
+                  << "direct_prepare mode=" << (fullPrimaryRay_ ? "full-ray" : "hybrid")
+                  << " cpu_ms=" << cpuPrepareMs_ << "\n";
     }
 
 private:
@@ -681,6 +770,14 @@ private:
     uint32_t width_, height_;
     size_t pixelCount_;
     uint32_t triangleLightId_ = 0;
+    uint32_t timestampValidBits_ = 0;
+    uint32_t timestampQueryCount_ = 0;
+    float timestampPeriodNs_ = 0.0f;
+    double cpuPrepareMs_ = 0.0;
+    bool fullPrimaryRay_ = false;
+    bool outputInitialized_ = false;
+    bool outputTransferSrc_ = false;
+    bool visibilityInitialized_ = false;
     VkDeviceSize scratchAlignment_ = 128;
     PFN_vkGetBufferDeviceAddress getBufferAddress_ = nullptr;
     PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes_ = nullptr;
@@ -701,6 +798,7 @@ private:
     VkDescriptorSet descriptorSet_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkQueryPool timestampPool_ = VK_NULL_HANDLE;
     VkShaderModule shader_ = VK_NULL_HANDLE;
 };
 
@@ -764,8 +862,11 @@ CameraPush makeCameraPush(const Scene& scene, bool rayPlanePosition) {
 
 void render(const Scene& scene, const char* vertexPath, const char* fragmentPath,
             VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t queueFamily,
+            uint32_t timestampValidBits,
             const char* dumpPath, bool rayPlanePosition, const char* directShaderPath,
-            const char* directPfmPath, const char* shadowVisibilityPath) {
+            const char* directPfmPath, const char* shadowVisibilityPath, bool fullPrimaryRay,
+            uint32_t benchmarkPairs, const char* fullPfmPath, const char* fullVisibilityPath) {
+    const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
     const size_t pixels = size_t(width) * height;
@@ -870,9 +971,14 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     gpu.readback = makeBuffer(physical, device, readbackBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
     std::unique_ptr<RayQueryPass> rayQueryPass;
-    if (directShadow)
+    double cpuPrepareMs = 0.0;
+    if (directShadow) {
         rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
-                                                       gpu, directShaderPath);
+            gpu, directShaderPath, timestampValidBits, benchmarkPairs);
+        cpuPrepareMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - setupStart).count();
+        rayQueryPass->setCpuPrepareMs(cpuPrepareMs);
+    }
 
     VkPipelineShaderStageCreateInfo shaderStages[2]{};
     shaderStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -941,61 +1047,145 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             "vkCreateGraphicsPipelines");
 
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     poolInfo.queueFamilyIndex = queueFamily;
     vkCheck(vkCreateCommandPool(device, &poolInfo, nullptr, &gpu.commandPool), "vkCreateCommandPool");
     VkCommandBufferAllocateInfo commandAllocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     commandAllocation.commandPool = gpu.commandPool;
     commandAllocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    commandAllocation.commandBufferCount = 1;
-    VkCommandBuffer command = VK_NULL_HANDLE;
-    vkCheck(vkAllocateCommandBuffers(device, &commandAllocation, &command), "vkAllocateCommandBuffers");
+    commandAllocation.commandBufferCount = 3;
+    VkCommandBuffer commands[3]{};
+    vkCheck(vkAllocateCommandBuffers(device, &commandAllocation, commands), "vkAllocateCommandBuffers");
     VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     vkCheck(vkCreateFence(device, &fenceInfo, nullptr, &gpu.fence), "vkCreateFence");
+    auto recordRaster = [&](VkCommandBuffer command) {
+        if (directShadow) {
+            VkMemoryBarrier reuseBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            reuseBarrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+                                       | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            reuseBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+                                       | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            vkCmdPipelineBarrier(command,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                    | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
+                0, 1, &reuseBarrier, 0, nullptr, 0, nullptr);
+        }
+        VkClearValue clears[6]{};
+        clears[0].color.float32[3] = 0;
+        clears[1].color.float32[3] = 0;
+        clears[2].color.float32[0] = 0;
+        clears[3].color.uint32[0] = kMissId;
+        clears[4].color.uint32[0] = kMissId;
+        clears[5].depthStencil = {1.0f, 0};
+        VkRenderPassBeginInfo renderBegin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        renderBegin.renderPass = gpu.renderPass;
+        renderBegin.framebuffer = gpu.framebuffer;
+        renderBegin.renderArea = {{0, 0}, {width, height}};
+        renderBegin.clearValueCount = 6;
+        renderBegin.pClearValues = clears;
+        vkCmdBeginRenderPass(command, &renderBegin, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, gpu.pipeline);
+        VkViewport viewport{0, 0, float(width), float(height), 0, 1};
+        VkRect2D scissor{{0, 0}, {width, height}};
+        vkCmdSetViewport(command, 0, 1, &viewport);
+        vkCmdSetScissor(command, 0, 1, &scissor);
+        const VkDeviceSize vertexOffset = 0;
+        vkCmdBindVertexBuffers(command, 0, 1, &gpu.vertices.buffer, &vertexOffset);
+        const CameraPush camera = makeCameraPush(scene, rayPlanePosition);
+        vkCmdPushConstants(command, gpu.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(camera), &camera);
+        vkCmdDraw(command, uint32_t(vertices.size()), 1, 0, 0);
+        vkCmdEndRenderPass(command);
+    };
+    auto recordGbufferReadback = [&](VkCommandBuffer command) {
+        for (uint32_t attachment = 0; attachment < 5; ++attachment) {
+            VkBufferImageCopy copy{};
+            copy.bufferOffset = offsets[attachment];
+            copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            copy.imageExtent = {width, height, 1};
+            vkCmdCopyImageToBuffer(command, gpu.images[attachment].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   gpu.readback.buffer, 1, &copy);
+        }
+    };
+    auto submitAndWait = [&](VkCommandBuffer command) {
+        vkCheck(vkEndCommandBuffer(command), "vkEndCommandBuffer");
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &command;
+        vkCheck(vkQueueSubmit(queue, 1, &submit, gpu.fence), "vkQueueSubmit");
+        vkCheck(vkWaitForFences(device, 1, &gpu.fence, VK_TRUE, 30'000'000'000ull), "vkWaitForFences");
+    };
+
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer");
+    VkCommandBuffer command = commands[0];
+    vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(measure)");
     if (rayQueryPass) rayQueryPass->recordBuild(command);
-    VkClearValue clears[6]{};
-    clears[0].color.float32[3] = 0;
-    clears[1].color.float32[3] = 0;
-    clears[2].color.float32[0] = 0;
-    clears[3].color.uint32[0] = kMissId;
-    clears[4].color.uint32[0] = kMissId;
-    clears[5].depthStencil = {1.0f, 0};
-    VkRenderPassBeginInfo renderBegin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    renderBegin.renderPass = gpu.renderPass;
-    renderBegin.framebuffer = gpu.framebuffer;
-    renderBegin.renderArea = {{0, 0}, {width, height}};
-    renderBegin.clearValueCount = 6;
-    renderBegin.pClearValues = clears;
-    vkCmdBeginRenderPass(command, &renderBegin, VK_SUBPASS_CONTENTS_INLINE);
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, gpu.pipeline);
-    VkViewport viewport{0, 0, float(width), float(height), 0, 1};
-    VkRect2D scissor{{0, 0}, {width, height}};
-    vkCmdSetViewport(command, 0, 1, &viewport);
-    vkCmdSetScissor(command, 0, 1, &scissor);
-    const VkDeviceSize vertexOffset = 0;
-    vkCmdBindVertexBuffers(command, 0, 1, &gpu.vertices.buffer, &vertexOffset);
-    const CameraPush camera = makeCameraPush(scene, rayPlanePosition);
-    vkCmdPushConstants(command, gpu.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof(camera), &camera);
-    vkCmdDraw(command, uint32_t(vertices.size()), 1, 0, 0);
-    vkCmdEndRenderPass(command);
-    for (uint32_t attachment = 0; attachment < 5; ++attachment) {
-        VkBufferImageCopy copy{};
-        copy.bufferOffset = offsets[attachment];
-        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        copy.imageExtent = {width, height, 1};
-        vkCmdCopyImageToBuffer(command, gpu.images[attachment].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                               gpu.readback.buffer, 1, &copy);
+    if (benchmarkPairs) {
+        for (uint32_t warmupPair = 0; warmupPair < 2; ++warmupPair) {
+            const bool fullFirst = (warmupPair & 1u) != 0;
+            for (int position = 0; position < 2; ++position) {
+                const bool fullMode = position == 0 ? fullFirst : !fullFirst;
+                if (!fullMode) recordRaster(command);
+                rayQueryPass->recordDispatch(command, scene, fullMode, false);
+            }
+        }
+        struct TimingSample { bool fullMode; uint32_t begin; uint32_t end; uint32_t pair; };
+        std::vector<TimingSample> samples;
+        uint32_t sampleIndex = 0;
+        for (uint32_t pair = 0; pair < benchmarkPairs; ++pair) {
+            const bool fullFirst = (pair & 1u) != 0;
+            for (int position = 0; position < 2; ++position) {
+                const bool fullMode = position == 0 ? fullFirst : !fullFirst;
+                const uint32_t queryBegin = 2 + 2 * sampleIndex;
+                const uint32_t queryEnd = queryBegin + 1;
+                rayQueryPass->startWorkloadTimestamp(command, queryBegin);
+                if (!fullMode) recordRaster(command);
+                rayQueryPass->recordDispatch(command, scene, fullMode, false, queryEnd);
+                samples.push_back({fullMode, queryBegin, queryEnd, pair});
+                ++sampleIndex;
+            }
+        }
+        submitAndWait(command);
+        rayQueryPass->printAsBuildTiming();
+        for (const TimingSample& sample : samples)
+            std::cout << std::fixed << std::setprecision(6)
+                      << "gpu_timing_sample pair=" << sample.pair
+                      << " mode=" << (sample.fullMode ? "full-ray" : "hybrid")
+                      << " workload_ms=" << rayQueryPass->elapsedMs(sample.begin, sample.end) << "\n";
+
+        vkCheck(vkResetFences(device, 1, &gpu.fence), "vkResetFences(hybrid output)");
+        command = commands[1];
+        vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(hybrid output)");
+        recordRaster(command);
+        rayQueryPass->recordDispatch(command, scene, false, true);
+        submitAndWait(command);
+        rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
+
+        vkCheck(vkResetFences(device, 1, &gpu.fence), "vkResetFences(full output)");
+        command = commands[2];
+        vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(full output)");
+        rayQueryPass->recordDispatch(command, scene, true, true);
+        submitAndWait(command);
+        rayQueryPass->writeOutputs(fullPfmPath, fullVisibilityPath);
+        return;
     }
-    if (rayQueryPass) rayQueryPass->recordDispatch(command, scene);
-    vkCheck(vkEndCommandBuffer(command), "vkEndCommandBuffer");
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    submit.commandBufferCount = 1;
-    submit.pCommandBuffers = &command;
-    vkCheck(vkQueueSubmit(queue, 1, &submit, gpu.fence), "vkQueueSubmit");
-    vkCheck(vkWaitForFences(device, 1, &gpu.fence, VK_TRUE, 30'000'000'000ull), "vkWaitForFences");
-    if (rayQueryPass) rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
+
+    if (rayQueryPass) rayQueryPass->startWorkloadTimestamp(command, 2);
+    if (!fullPrimaryRay) {
+        recordRaster(command);
+        if (!directShadow) recordGbufferReadback(command);
+    }
+    if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, true, 3);
+    submitAndWait(command);
+    if (rayQueryPass) {
+        rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
+        rayQueryPass->printAsBuildTiming();
+        std::cout << std::fixed << std::setprecision(6)
+                  << "gpu_workload mode=" << (fullPrimaryRay ? "full-ray" : "hybrid")
+                  << " workload_ms=" << rayQueryPass->elapsedMs(2, 3) << "\n";
+    }
+    if (directShadow) return;
 
     const auto* bytes = static_cast<const uint8_t*>(gpu.readback.mapped);
     const float* positions = reinterpret_cast<const float*>(bytes + offsets[0]);
@@ -1147,7 +1337,8 @@ int main(int argc, char** argv) {
     if (argc < 4) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
-                     "[--direct-shadow compute.spv image.pfm visibility.tsv]\n";
+                     "[--direct-shadow compute.spv image.pfm visibility.tsv] [--direct-mode hybrid|full-ray] "
+                     "[--direct-benchmark pairs full-image.pfm full-visibility.tsv]\n";
         return 2;
     }
     bool rayPlanePosition = false;
@@ -1155,6 +1346,11 @@ int main(int argc, char** argv) {
     const char* directShaderPath = nullptr;
     const char* directPfmPath = nullptr;
     const char* shadowVisibilityPath = nullptr;
+    bool fullPrimaryRay = false;
+    bool directModeSpecified = false;
+    uint32_t benchmarkPairs = 0;
+    const char* fullPfmPath = nullptr;
+    const char* fullVisibilityPath = nullptr;
     for (int i = 4; i < argc;) {
         const std::string option = argv[i++];
         if (option == "--dump-tsv" && i < argc && !dumpPath) {
@@ -1171,6 +1367,26 @@ int main(int argc, char** argv) {
             directShaderPath = argv[i++];
             directPfmPath = argv[i++];
             shadowVisibilityPath = argv[i++];
+        } else if (option == "--direct-mode" && i < argc && !directModeSpecified) {
+            const std::string mode = argv[i++];
+            if (mode == "hybrid") fullPrimaryRay = false;
+            else if (mode == "full-ray") fullPrimaryRay = true;
+            else {
+                std::cerr << "direct mode must be hybrid or full-ray\n";
+                return 2;
+            }
+            directModeSpecified = true;
+        } else if (option == "--direct-benchmark" && i + 2 < argc && !benchmarkPairs) {
+            try {
+                const unsigned long parsed = std::stoul(argv[i++]);
+                if (parsed < 3 || parsed > 1000) throw std::runtime_error("pair count out of range");
+                benchmarkPairs = uint32_t(parsed);
+            } catch (const std::exception&) {
+                std::cerr << "direct benchmark pair count must be between 3 and 1000\n";
+                return 2;
+            }
+            fullPfmPath = argv[i++];
+            fullVisibilityPath = argv[i++];
         } else {
             std::cerr << "invalid or incomplete option: " << option << "\n";
             return 2;
@@ -1178,6 +1394,18 @@ int main(int argc, char** argv) {
     }
     if (directShaderPath && !rayPlanePosition) {
         std::cerr << "--direct-shadow requires --position-mode ray-plane\n";
+        return 2;
+    }
+    if (directModeSpecified && !directShaderPath) {
+        std::cerr << "--direct-mode requires --direct-shadow\n";
+        return 2;
+    }
+    if (benchmarkPairs && !directShaderPath) {
+        std::cerr << "--direct-benchmark requires --direct-shadow\n";
+        return 2;
+    }
+    if (benchmarkPairs && directModeSpecified) {
+        std::cerr << "--direct-benchmark selects both modes; omit --direct-mode\n";
         return 2;
     }
     nri::Device* nriDevice = nullptr;
@@ -1242,6 +1470,9 @@ int main(int argc, char** argv) {
             }
         }
         if (queueFamily == UINT32_MAX) throw std::runtime_error("no graphics queue family");
+        const uint32_t timestampValidBits = families[queueFamily].timestampValidBits;
+        if (directShaderPath && !timestampValidBits)
+            throw std::runtime_error("selected queue family does not support timestamps");
         const float priority = 1;
         VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
         queueInfo.queueFamilyIndex = queueFamily;
@@ -1294,7 +1525,8 @@ int main(int argc, char** argv) {
         VkQueue queue = VK_NULL_HANDLE;
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         render(scene, argv[2], argv[3], physical, device, queue, queueFamily,
-               dumpPath, rayPlanePosition, directShaderPath, directPfmPath, shadowVisibilityPath);
+               timestampValidBits, dumpPath, rayPlanePosition, directShaderPath, directPfmPath,
+               shadowVisibilityPath, fullPrimaryRay, benchmarkPairs, fullPfmPath, fullVisibilityPath);
         nri::nriDestroyDevice(nriDevice);
         vkDestroyDevice(device, nullptr);
         vkDestroyInstance(instance, nullptr);

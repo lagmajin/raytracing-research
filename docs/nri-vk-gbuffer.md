@@ -48,3 +48,16 @@ build-nri-probe/Release/rt_nri_vk_gbuffer_probe.exe tests/data/nri_near_parallel
 ```
 
 The adjacency build uses an ordered edge map and costs `O(E log E)` CPU time for `E` triangle edges. Each fallback pixel checks at most the three neighbors of the ray-query triangle, so the per-pixel tie work no longer grows with total scene triangle count. Exact float endpoint keys can miss an authored shared edge if its two endpoint calculations round to different float values; non-manifold edges are rejected with a diagnostic. This validation is limited to these small scenes and one deterministic light sample; it does not establish parity for textured, curved, alpha-tested, or multi-light scenes. The GPU shared-edge run was under the Khronos validation layer with no reported VUID or synchronization messages. An earlier candidate-query attempt crashed in host code because a three-element image-barrier array was written with four inputs. There was no Vulkan device-lost report; after correction, the fixtures ran under the validation layer. The input image list now supplies the barrier array size, loop bound, and Vulkan barrier count from the same `std::size()` value.
+
+## Same-process workload comparison
+
+`--direct-benchmark N full.pfm full.tsv` runs both the hybrid and full-primary-ray variants in one process. They share one BLAS/TLAS and the same compute pipeline; two AB/BA warm-up pairs precede alternating measured pairs. GPU timestamps cover the raster + G-buffer + shadow dispatch for hybrid, or primary-ray + shadow dispatch for full-ray. They exclude output readback and file writing. The full-ray workload records no raster pass and does not read back the G-buffer. AS build time is reported separately. CPU preparation includes the shared probe setup and is reported once per mode; it is not part of the GPU workload timestamps.
+
+On an RTX 4070 Ti / Vulkan 1.4, a five-pair run on `scenes/triangles.rt` produced these results:
+
+| Image | Hybrid median (range) | Full-ray median (range) | AS build | CPU prepare | CPU visibility mismatches | CPU PFM max abs. difference |
+|---|---:|---:|---:|---:|---:|---:|
+| 64x64 | 0.008192 ms (0.008192–0.009216) | 0.004096 ms (0.004096–0.005120) | 0.073632 ms | 4.6055 ms | 0 / 2252 | 1.13e-6 |
+| 512x384 | 1.329152 ms (0.305152–2.085888) | 1.362944 ms (0.302080–2.230272) | 0.071936 ms | 3.763 ms | 0 / 110396 | 2.03e-6 |
+
+Hybrid and full-ray final PFM outputs differed by at most `2.98e-7` at 64x64 and `3.58e-7` at 512x384; their visibility TSVs matched exactly. At 512x384 the five samples vary by more than 6x, so the small median gap does not establish a performance winner. At 64x64, timestamp quantization is material at these microsecond durations. These are workload measurements for this simple scene and single-light implementation, not an end-to-end renderer comparison. The benchmark driver is `tests/nri_vk_direct_shadow_benchmark.py`; it saves raw pair samples and parity checks in `benchmark-summary.json`.
