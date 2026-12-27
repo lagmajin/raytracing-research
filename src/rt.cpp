@@ -1240,7 +1240,7 @@ void Scene::buildLightTree() {
     if(lightInfo.size()!=lights.size()) throw std::logic_error("Prepare light data before building tree");
     std::vector<int> perm(lights.size());
     std::iota(perm.begin(),perm.end(),0);
-    auto build=[&](auto&& self,int first,int end)->int {
+    auto build=[&](auto&& self,int first,int end)->Box {
         int id=int(lightTree.size());
         lightTree.emplace_back();
         LightBranch node{};
@@ -1248,17 +1248,14 @@ void Scene::buildLightTree() {
         for(int i=first;i<end;i++) {
             auto& source=lightInfo[perm[i]];
             centers.add(source.center);
-            bounds.add(primitives[lights[perm[i]]].bounds());
             node.normal=node.normal+source.normal*source.power;
             node.power+=source.power;
         }
-        node.center=(bounds.hi+bounds.lo)*.5;
-        Vec radius=bounds.hi-node.center;
-        node.radius2=dot(radius,radius);
         if(node.power>0) node.normal=node.normal/node.power;
         if(end-first==1) {
             node.index=perm[first];
             leafPosition[node.index]=first;
+            bounds=primitives[lights[node.index]].bounds();
         } else {
             Vec span=centers.hi-centers.lo;
             int axis=span.y>span.x ? 1:0;
@@ -1269,11 +1266,20 @@ void Scene::buildLightTree() {
                 return x==y ? a<b : x<y;
             });
             node.split=mid;
-            node.left=self(self,first,mid);
-            node.right=self(self,mid,end);
+            node.left=int(lightTree.size());
+            Box leftBounds=self(self,first,mid);
+            node.right=int(lightTree.size());
+            Box rightBounds=self(self,mid,end);
+            // Primitive bounds are evaluated at leaves; child unions give the
+            // same exact axis-aligned extent without rescanning descendants.
+            bounds.add(leftBounds);
+            bounds.add(rightBounds);
         }
+        node.center=(bounds.hi+bounds.lo)*.5;
+        Vec radius=bounds.hi-node.center;
+        node.radius2=dot(radius,radius);
         lightTree[id]=node;
-        return id;
+        return bounds;
     };
     build(build,0,int(perm.size()));
 }
