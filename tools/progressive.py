@@ -161,10 +161,11 @@ def validate_part(part, sidecar, index, spp, seed, depth, camera_sampler="iid", 
             "shared-sobol": "shared-sobol",
             "shared-sobol-raster": "shared-sobol-raster",
             "shared-sobol-batch": "shared-sobol-batch",
+            "shared-sobol-raster-batch": "shared-sobol-raster-batch",
         }[camera_sampler]
         if renderer_json.get("camera_sampler") != expected_sampler:
             raise ValueError(f"part {index} renderer metadata does not match its camera sampler")
-        raster = camera_sampler in ("shared-jitter-raster", "shared-sobol-raster")
+        raster = camera_sampler in ("shared-jitter-raster", "shared-sobol-raster", "shared-sobol-raster-batch")
         if renderer_json.get("cpu_primary_raster_requested") is not raster:
             raise ValueError(f"part {index} renderer metadata does not match its raster sampler")
         if raster and not isinstance(renderer_json.get("cpu_primary_raster_used"), bool):
@@ -174,7 +175,7 @@ def validate_part(part, sidecar, index, spp, seed, depth, camera_sampler="iid", 
                 raise ValueError(f"part {index} renderer metadata has a repeated or unexpected sequence index")
             if renderer_json.get("camera_sequence_key") != sequence_key:
                 raise ValueError(f"part {index} renderer metadata does not match its sequence key")
-        if camera_sampler == "shared-sobol-batch":
+        if camera_sampler in ("shared-sobol-batch", "shared-sobol-raster-batch"):
             if renderer_json.get("camera_sequence_index") != index:
                 raise ValueError(f"part {index} renderer metadata has an unexpected sequence start")
             if renderer_json.get("camera_sequence_key") != sequence_key:
@@ -192,7 +193,7 @@ def verify_manifest(out_dir, manifest, config, requested_batches):
     completed = manifest.get("completed")
     if not isinstance(completed, list):
         raise ValueError("invalid completed batch list in manifest")
-    sequence_batch = config.get("camera_sampler") == "shared-sobol-batch"
+    sequence_batch = config.get("camera_sampler") in ("shared-sobol-batch", "shared-sobol-raster-batch")
     chunk_size = config.get("camera_chunk_size", 1)
     seen = set()
     next_sample = 0
@@ -340,10 +341,10 @@ def main(argv=None):
     parser.add_argument("--depth", type=int, required=True)
     parser.add_argument("--camera-sampler", choices=("iid", "shared-jitter", "shared-jitter-raster",
                                                        "shared-sobol", "shared-sobol-raster",
-                                                       "shared-sobol-batch"),
+                                                       "shared-sobol-batch", "shared-sobol-raster-batch"),
                         default="iid", help="CPU-only camera mode; shared modes require --spp 1")
     parser.add_argument("--chunk-size", type=int, default=1,
-                        help="1-spp passes per renderer process for shared-sobol-batch; requires at least 2")
+                        help="1-spp passes per renderer process for Sobol batch samplers; requires at least 2")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
     if args.batches < 1 or args.spp < 1 or args.depth < 1 or args.seed < 0:
@@ -352,11 +353,13 @@ def main(argv=None):
         parser.error("shared-jitter camera samplers require --spp 1 per batch")
     if args.chunk_size < 1:
         parser.error("--chunk-size must be positive")
-    if args.camera_sampler == "shared-sobol-batch" and args.chunk_size < 2:
-        parser.error("shared-sobol-batch requires --chunk-size >= 2")
-    if args.camera_sampler != "shared-sobol-batch" and args.chunk_size != 1:
-        parser.error("--chunk-size is only available with shared-sobol-batch")
-    if args.camera_sampler in ("shared-sobol", "shared-sobol-raster", "shared-sobol-batch") and args.batches>8388608:
+    if args.camera_sampler in ("shared-sobol-batch", "shared-sobol-raster-batch") and args.chunk_size < 2:
+        parser.error("Sobol batch samplers require --chunk-size >= 2")
+    sequence_batch = args.camera_sampler in ("shared-sobol-batch", "shared-sobol-raster-batch")
+    if not sequence_batch and args.chunk_size != 1:
+        parser.error("--chunk-size is only available with Sobol batch samplers")
+    if args.camera_sampler in ("shared-sobol", "shared-sobol-raster", "shared-sobol-batch",
+                               "shared-sobol-raster-batch") and args.batches>8388608:
         parser.error("shared Sobol sequence supports at most 2^23 batches")
     if args.seed + args.batches - 1 > 0xFFFFFFFFFFFFFFFF:
         parser.error("batch seed range exceeds uint64")
@@ -370,7 +373,7 @@ def main(argv=None):
     # manifests remain valid. Explicit sampler identity fingerprints new runs.
     if args.camera_sampler != "iid":
         config_args["camera_sampler"] = args.camera_sampler
-    if args.camera_sampler == "shared-sobol-batch":
+    if sequence_batch:
         config_args["camera_chunk_size"] = args.chunk_size
     try:
         config = config_for(scene, exe, config_args)
@@ -393,12 +396,11 @@ def main(argv=None):
         if completed:
             refresh_preview(out_dir, manifest, accumulator)
         next_index = (sum(entry["spp"] for entry in completed)
-                      if args.camera_sampler == "shared-sobol-batch" else len(completed))
+                      if sequence_batch else len(completed))
         while next_index < args.batches:
             index = next_index
-            sample_count = min(args.chunk_size, args.batches - index) \
-                if args.camera_sampler == "shared-sobol-batch" else 1
-            render_spp = sample_count if args.camera_sampler == "shared-sobol-batch" else args.spp
+            sample_count = min(args.chunk_size, args.batches - index) if sequence_batch else 1
+            render_spp = sample_count if sequence_batch else args.spp
             part, sidecar = part_paths(out_dir, index)
             if part.exists() or sidecar.exists():
                 raise ValueError(f"batch {index} output already exists but is not recorded")
@@ -415,13 +417,15 @@ def main(argv=None):
                 command += ["--camera-shared-sobol-raster", str(index), str(args.seed)]
             elif args.camera_sampler == "shared-sobol-batch":
                 command += ["--camera-shared-sobol-range", str(index), str(sample_count), str(args.seed)]
+            elif args.camera_sampler == "shared-sobol-raster-batch":
+                command += ["--camera-shared-sobol-raster-range", str(index), str(sample_count), str(args.seed)]
             subprocess.run(command, check=True)
             if config_for(scene, exe, config_args) != config:
                 raise ValueError("scene, relative asset, or renderer changed while a batch was rendering")
             image, part_hash, sidecar_hash = validate_part(
                 part, sidecar, index, render_spp, args.seed + index, args.depth,
                 args.camera_sampler, args.seed,
-                sample_count if args.camera_sampler == "shared-sobol-batch" else None)
+                sample_count if sequence_batch else None)
             if completed and tuple(image.shape) != tuple(completed[0]["shape"]):
                 raise ValueError(f"batch {index} dimensions differ from earlier batches")
             accumulator.add(image, render_spp)
@@ -431,7 +435,7 @@ def main(argv=None):
             if args.camera_sampler in ("shared-sobol", "shared-sobol-raster"):
                 entry["camera_sequence_index"] = index
                 entry["camera_sequence_key"] = args.seed
-            if args.camera_sampler == "shared-sobol-batch":
+            if sequence_batch:
                 entry["camera_sequence_index"] = index
                 entry["camera_sequence_count"] = sample_count
                 entry["camera_sequence_key"] = args.seed

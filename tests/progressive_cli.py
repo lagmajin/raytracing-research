@@ -408,6 +408,44 @@ def main():
                                                capture_output=True, text=True)
         assert changed_batch_sampler.returncode != 0
 
+        raster_batch_split = root / "sobol-raster-batch-split"
+        first_raster_chunk = subprocess.run(shared_command(raster_batch_split, 3, "shared-sobol-raster-batch",
+                                                            "--chunk-size", "2"),
+                                            capture_output=True, text=True)
+        assert first_raster_chunk.returncode == 0, first_raster_chunk.stdout + first_raster_chunk.stderr
+        raster_batch_resume = subprocess.run(shared_command(raster_batch_split, 5, "shared-sobol-raster-batch",
+                                                             "--chunk-size", "2", "--resume"),
+                                             capture_output=True, text=True)
+        assert raster_batch_resume.returncode == 0, raster_batch_resume.stdout + raster_batch_resume.stderr
+        raster_batch_manifest = json.loads((raster_batch_split / ".progressive.json").read_text(encoding="utf-8"))
+        raster_batch_entries = raster_batch_manifest["completed"]
+        assert [(entry["index"], entry["spp"]) for entry in raster_batch_entries] == [(0, 2), (2, 1), (3, 2)]
+        for entry in raster_batch_entries:
+            info = json.loads((raster_batch_split / (entry["part"] + ".json")).read_text(encoding="utf-8"))
+            assert info["camera_sampler"] == "shared-sobol-raster-batch"
+            assert info["cpu_primary_raster_requested"] is True
+            assert info["cpu_primary_raster_used"] is True
+        raster_batch_bvh = root / "sobol-batch-bvh-5"
+        raster_batch_bvh_result = subprocess.run(shared_command(raster_batch_bvh, 5, "shared-sobol-batch",
+                                                                 "--chunk-size", "2"),
+                                                 capture_output=True, text=True)
+        assert raster_batch_bvh_result.returncode == 0, raster_batch_bvh_result.stdout + raster_batch_bvh_result.stderr
+        np.testing.assert_array_equal(read_pfm(raster_batch_split / "preview.pfm"),
+                                      read_pfm(raster_batch_bvh / "preview.pfm"))
+        raster_batch_independent = root / "sobol-raster-independent-5"
+        raster_batch_independent_result = subprocess.run(shared_command(raster_batch_independent, 5,
+                                                                         "shared-sobol-raster"),
+                                                         capture_output=True, text=True)
+        assert raster_batch_independent_result.returncode == 0, (raster_batch_independent_result.stdout +
+                                                                 raster_batch_independent_result.stderr)
+        np.testing.assert_array_equal(read_pfm(raster_batch_split / "preview.pfm"),
+                                      read_pfm(raster_batch_independent / "preview.pfm"))
+        changed_raster_chunk = subprocess.run(shared_command(raster_batch_split, 5,
+                                                              "shared-sobol-raster-batch",
+                                                              "--chunk-size", "3", "--resume"),
+                                              capture_output=True, text=True)
+        assert changed_raster_chunk.returncode != 0
+
         fallback_scene = root / "inside-sphere.rt"
         fallback_scene.write_text("size 16 16\n"
                                   "camera 0 0 0 0 0 -1 0 1 0 45\n"
@@ -431,6 +469,25 @@ def main():
                                            capture_output=True, text=True)
         assert fallback_one_shot.returncode == 0, fallback_one_shot.stdout + fallback_one_shot.stderr
         assert (fallback_split / "preview.pfm").read_bytes() == (fallback_all / "preview.pfm").read_bytes()
+        fallback_raster_batch = root / "fallback-raster-batch"
+        fallback_batch_result = subprocess.run(command(exe, fallback_scene, fallback_raster_batch, 3,
+                                                       "--camera-sampler", "shared-sobol-raster-batch",
+                                                       "--chunk-size", "2"),
+                                               capture_output=True, text=True)
+        assert fallback_batch_result.returncode == 0, fallback_batch_result.stdout + fallback_batch_result.stderr
+        fallback_batch_manifest = json.loads((fallback_raster_batch / ".progressive.json").read_text(encoding="utf-8"))
+        for entry in fallback_batch_manifest["completed"]:
+            info = json.loads((fallback_raster_batch / (entry["part"] + ".json")).read_text(encoding="utf-8"))
+            assert info["cpu_primary_raster_requested"] is True
+            assert info["cpu_primary_raster_used"] is False
+        fallback_bvh_batch = root / "fallback-bvh-batch"
+        fallback_bvh_result = subprocess.run(command(exe, fallback_scene, fallback_bvh_batch, 3,
+                                                     "--camera-sampler", "shared-sobol-batch",
+                                                     "--chunk-size", "2"),
+                                             capture_output=True, text=True)
+        assert fallback_bvh_result.returncode == 0, fallback_bvh_result.stdout + fallback_bvh_result.stderr
+        np.testing.assert_array_equal(read_pfm(fallback_raster_batch / "preview.pfm"),
+                                      read_pfm(fallback_bvh_batch / "preview.pfm"))
 
         changed_sampler = subprocess.run(
             shared_command(shared_split, 3, "shared-jitter-raster", "--resume"),

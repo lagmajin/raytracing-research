@@ -73,8 +73,10 @@ int main(int argc,char** argv) {
         bool centerCamera=false,centerRaster=false,centerRasterRoi=false,centerRasterAuto=false;
         bool centerTemporalSequence=false;
         bool centerTemporalSequenceBatch=false;
+        bool centerTemporalRasterBatch=false;
         uint32_t cameraSequenceIndex=0;
         uint32_t cameraSequenceCount=0;
+        uint32_t cameraSequencePass=0;
         uint64_t cameraSequenceKey=0;
         double sharedCameraX=.5,sharedCameraY=.5;
 #ifdef RT_WITH_EMBREE
@@ -136,7 +138,7 @@ int main(int argc,char** argv) {
                 centerTemporalSequence=true;
                 camera=centerRaster?11:10;
             }
-            else if(a=="--camera-shared-sobol-range") {
+            else if(a=="--camera-shared-sobol-range" || a=="--camera-shared-sobol-raster-range") {
                 if(i+3>=argc) throw std::runtime_error("shared Sobol range requires start index, sample count, and key");
                 if(centerCamera || camera!=0) throw std::runtime_error("choose one camera sampler");
                 const unsigned long long start=std::stoull(argv[++i]);
@@ -151,7 +153,9 @@ int main(int argc,char** argv) {
                 cameraSequenceIndex=uint32_t(start);
                 cameraSequenceCount=uint32_t(count);
                 centerCamera=true; centerTemporalSequence=true; centerTemporalSequenceBatch=true;
-                camera=12;
+                centerTemporalRasterBatch=a=="--camera-shared-sobol-raster-range";
+                centerRaster=centerTemporalRasterBatch;
+                camera=centerTemporalRasterBatch?13:12;
             }
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
@@ -627,8 +631,11 @@ int main(int argc,char** argv) {
         if(centerCamera && ((!centerTemporalSequenceBatch && spp!=1) ||
                             (centerTemporalSequenceBatch && spp!=int(cameraSequenceCount)) ||
                             scene.aperture!=0 || !budget.empty() || edgePilot || paired || opt.digitShift ||
-                            (camera!=7 && camera!=8 && camera!=10 && camera!=11 && camera!=12)))
+                            (camera!=7 && camera!=8 && camera!=10 && camera!=11 && camera!=12 && camera!=13)))
             throw std::runtime_error("shared camera modes require a pinhole camera and an unambiguous camera sampler");
+        if(centerTemporalRasterBatch && (spectralPair || spectrum.count || !emissionPath.empty() ||
+                                         !denoiseAovPath.empty() || !motionPath.empty()))
+            throw std::runtime_error("shared Sobol raster range does not support auxiliary outputs or motion rendering");
         centerRasterRoi=centerRaster && (regionEnabled || centerRasterAuto);
 #ifdef RT_WITH_EMBREE
         if(centerRaster && primaryPacket)
@@ -786,7 +793,8 @@ int main(int argc,char** argv) {
                 std::array<Vec,4> depthSums{};
                 Vec sum{},emissionSum{},secondSum{},albedoSum{},normalSum{}; double boundBefore=stats.omittedBound;
                 double second=0;
-                const int pixelSpp=pilot ? (edgePilot==21 ? 4 : 1) : (budget.empty()?spp:budget[index]);
+                const int pixelSpp=pilot ? (edgePilot==21 ? 4 : 1)
+                    : camera==13 ? 1 : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
                 auto* cache=motionCache.samples.empty() ? nullptr : &motionCache.samples[index];
                 uint64_t movingMask=0;
@@ -794,22 +802,25 @@ int main(int argc,char** argv) {
                 double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
                 for(int k=0;k<pixelSpp;++k) {
                     uint64_t sampleSeed=seed;
-                    if(camera==12) {
-                        sampleSeed=seed+uint64_t(k);
+                    if(camera==12 || camera==13) {
+                        const uint64_t passIndex=camera==13
+                            ?uint64_t(cameraSequencePass-cameraSequenceIndex):uint64_t(k);
+                        sampleSeed=seed+passIndex;
                         pathKey=camera2d::cameraHash(uint32_t(index)^camera2d::cameraHash(uint32_t(sampleSeed)));
                     }
                     if(opt.rrAntithetic) { opt.sampleId=uint32_t(k); opt.scramble=pathKey; }
                     if(camera) {
-                        const uint64_t rngSampleIndex=camera==12 ? 0 : uint64_t(k);
+                        const uint64_t rngSampleIndex=(camera==12 || camera==13) ? 0 : uint64_t(k);
                         rng=Rng(sampleSeed ^ ((uint64_t(index)+1)*0xd2b74407b1ce6e93ULL)
                                           ^ ((rngSampleIndex+1)*0x9e3779b97f4a7c15ULL));
                         double u=rng.uniform(),v=rng.uniform();
                         uint32_t key=pathKey;
-                        opt.sampleId=camera==12?0:uint32_t(k); opt.scramble=key;
+                        opt.sampleId=(camera==12 || camera==13)?0:uint32_t(k); opt.scramble=key;
                         if(camera==7) { dx=dy=.5; }
                         else if(camera==8 || camera==10 || camera==11) { dx=sharedCameraX; dy=sharedCameraY; }
-                        else if(camera==12) {
-                            const uint32_t sequenceIndex=cameraSequenceIndex+uint32_t(k);
+                        else if(camera==12 || camera==13) {
+                            const uint32_t sequenceIndex=camera==13
+                                ?cameraSequencePass:cameraSequenceIndex+uint32_t(k);
                             const uint32_t sequenceKey=camera2d::cameraHash(
                                 uint32_t(cameraSequenceKey)^camera2d::cameraHash(uint32_t(cameraSequenceKey>>32)));
                             dx=(camera2d::cameraSobol(sequenceIndex,0,sequenceKey)+.5)/8388608.;
@@ -965,7 +976,7 @@ int main(int argc,char** argv) {
         };
         FrameWorkers pool(workers,[&](int id){ renderRows(id,opt); });
         double workerSetup=ms(poolStart,clock::now());
-        if(centerRaster) {
+        if(centerRaster && !centerTemporalRasterBatch) {
             auto preparationStart=clock::now();
             const CpuPrimaryRegion region=regionEnabled
                 ?CpuPrimaryRegion{regionX,regionY,regionWidth,regionHeight}
@@ -1031,6 +1042,57 @@ int main(int argc,char** argv) {
         };
         auto draw=[&]() {
             stats={}; maxPixelBound=0; primaryRasterTests=primaryRasterFallbacks=0;
+            if(centerTemporalRasterBatch) {
+                std::vector<Vec> passSum(pixels.size());
+                Stats totalStats;
+                uint64_t totalRasterTests=0,totalRasterFallbacks=0,totalBvhNodes=0,totalPrimitivesScanned=0;
+                size_t maxCandidateBytes=0,maxScratchBytes=0;
+                double totalSetupMs=0;
+                bool allRaster=true;
+                renderStart=clock::now();
+                const CpuPrimaryRegion region=regionEnabled
+                    ?CpuPrimaryRegion{regionX,regionY,regionWidth,regionHeight}
+                    :CpuPrimaryRegion{0,0,scene.width,scene.height};
+                const uint32_t sequenceKey=camera2d::cameraHash(
+                    uint32_t(cameraSequenceKey)^camera2d::cameraHash(uint32_t(cameraSequenceKey>>32)));
+                for(uint32_t passIndex=0;passIndex<cameraSequenceCount;++passIndex) {
+                    cameraSequencePass=cameraSequenceIndex+passIndex;
+                    sharedCameraX=(camera2d::cameraSobol(cameraSequencePass,0,sequenceKey)+.5)/8388608.;
+                    sharedCameraY=(camera2d::cameraSobol(cameraSequencePass,1,sequenceKey)+.5)/8388608.;
+                    auto preparationStart=clock::now();
+                    cpuPrimaryBuffer=CpuPrimaryBuffer{};
+                    cpuPrimaryFallbackReason.clear();
+                    useCpuPrimaryRaster=buildCpuPrimaryBuffer(
+                        scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason,
+                        centerRasterRoi?&region:nullptr,!centerRasterRoi,sharedCameraX,sharedCameraY);
+                    totalSetupMs+=ms(preparationStart,clock::now());
+                    maxCandidateBytes=std::max(maxCandidateBytes,cpuPrimaryBuffer.candidateBytes);
+                    maxScratchBytes=std::max(maxScratchBytes,cpuPrimaryBuffer.peakScratchBytes);
+                    totalBvhNodes+=cpuPrimaryBuffer.bvhNodesVisited;
+                    totalPrimitivesScanned+=cpuPrimaryBuffer.geometryPrimitivesScanned;
+                    allRaster=allRaster && useCpuPrimaryRaster;
+                    stats={}; maxPixelBound=0;
+                    runPass();
+                    totalStats.accumulate(stats);
+                    totalRasterTests+=primaryRasterTests;
+                    totalRasterFallbacks+=primaryRasterFallbacks;
+                    for(size_t pixel=0;pixel<pixels.size();++pixel) passSum[pixel]=passSum[pixel]+pixels[pixel];
+                    CpuPrimaryBuffer released;
+                    cpuPrimaryBuffer=std::move(released);
+                }
+                for(size_t pixel=0;pixel<pixels.size();++pixel)
+                    pixels[pixel]=passSum[pixel]/double(cameraSequenceCount);
+                stats=totalStats;
+                primaryRasterTests=totalRasterTests;
+                primaryRasterFallbacks=totalRasterFallbacks;
+                cpuPrimarySetupMs=totalSetupMs;
+                cpuPrimaryBuffer.candidateBytes=maxCandidateBytes;
+                cpuPrimaryBuffer.peakScratchBytes=maxScratchBytes;
+                cpuPrimaryBuffer.bvhNodesVisited=totalBvhNodes;
+                cpuPrimaryBuffer.geometryPrimitivesScanned=totalPrimitivesScanned;
+                useCpuPrimaryRaster=allRaster;
+                return;
+            }
             if(edgePilot) {
                 pilot=true;
                 runPass();
@@ -1197,7 +1259,7 @@ int main(int argc,char** argv) {
             <<", \"cpu_primary_primitive_tests\": "<<primaryRasterTests
             <<", \"cpu_primary_bvh_fallbacks\": "<<primaryRasterFallbacks
             <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
-             <<", \"camera_sampler\": \"" <<(centerTemporalSequence?(camera==12?"shared-sobol-batch":camera==11?"shared-sobol-raster":"shared-sobol"):
+             <<", \"camera_sampler\": \"" <<(centerTemporalSequence?(camera==13?"shared-sobol-raster-batch":camera==12?"shared-sobol-batch":camera==11?"shared-sobol-raster":"shared-sobol"):
                           centerRasterAuto?"shared-jitter-raster-auto":camera==8?"shared-jitter":camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp))<<"\""
              <<", \"camera_jitter\": ";

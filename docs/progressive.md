@@ -20,7 +20,7 @@ Shared camera samplers require `--spp 1` in every batch. Batch path seed is `--s
 
 ## Sobol passを一つのrenderer processでまとめる
 
-`--camera-sampler shared-sobol-batch --chunk-size N` はCPU BVH経路だけで使えます。`--batches`は合計1-spp pass数、`--spp 1`は1 passあたりのsample数を表します。rendererはN個までの連続sequence indexを一度に処理し、sceneとBVHをそのchunk中で一度だけ読み込みます。各passは `seed + global_index` をpath seedにし、同じglobal indexを画面共通Sobol offsetに使うため、既存の独立1-spp実行とサンプル列をそろえます。chunkは平均PFM一枚とrange metadataを保存し、previewへchunkのpass数で加重します。resumeは完了rangeの次から再開し、最後の短いchunkも保持します。chunk sizeはmanifestに入り、変更したresumeは拒否します。
+`--camera-sampler shared-sobol-batch --chunk-size N` はCPU BVH経路で使えます。`--batches`は合計1-spp pass数、`--spp 1`は1 passあたりのsample数を表します。rendererはN個までの連続sequence indexを一度に処理し、sceneとBVHをそのchunk中で一度だけ読み込みます。各passは `seed + global_index` をpath seedにし、同じglobal indexを画面共通Sobol offsetに使うため、既存の独立1-spp実行とサンプル列をそろえます。chunkは平均PFM一枚とrange metadataを保存し、previewへchunkのpass数で加重します。resumeは完了rangeの次から再開し、最後の短いchunkも保持します。chunk sizeはmanifestに入り、変更したresumeは拒否します。
 
 ```powershell
 python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output-dir out/cornell-sobol-batch --batches 64 --spp 1 --seed 5100 --depth 6 --camera-sampler shared-sobol-batch --chunk-size 16
@@ -31,7 +31,13 @@ python tools/progressive.py scenes/cornell.rt --exe build/rt_render.exe --output
 
 独立1-spp previewに対する最大linear RGB差は16pass/chunkで両解像度とも `5.96e-8`、4pass/chunkでは64²が `4.77e-7`、512×384が `9.54e-7`でした。renderer内部はdoubleでsampleを累積し、chunk平均だけをPFM float32へ書きます。異なるchunk分割では中間PFMの丸め順が異なるためbyte一致を保証せず、通常はこの範囲の小さな差が生じます。peak working setの測定値は64²で6.53/6.52/6.00 MiB、512×384で10.49/10.51/10.49 MiB (chunk 1/4/16)でした。実装はpassごとのfilm配列を保持せず一枚の画素bufferを再利用します。
 
-このopt-inはraster primaryに対応しません。raster候補bufferはcamera offsetに依存するため、複数offsetに同じ候補を使うと誤ったhitを見落とす可能性があります。BVH版の再開、分割chunk、最終端数chunkは `tests/progressive_cli.py` で検証します。再現可能な時間・memory比較は `tools/bench_progressive_sobol_batch.py` と [測定JSON](measurements/progressive-sobol-batch-16.json) にあります。
+BVH batch opt-inはraster primaryを使いません。raster候補bufferはcamera offsetに依存するため、複数offsetに同じ候補を使うと誤ったhitを見落とす可能性があります。BVH版の再開、分割chunk、最終端数chunkは `tests/progressive_cli.py` で検証します。再現可能な時間・memory比較は `tools/bench_progressive_sobol_batch.py` と [測定JSON](measurements/progressive-sobol-batch-16.json) にあります。
+
+`--camera-sampler shared-sobol-raster-batch` は raster 候補を使う追加の opt-in です。各passのSobol offsetに合わせて候補を作り、pass終了時に候補を破棄してから次を構築します。これにより候補は全passで再利用されず、カメラ位置ごとの正しい一次hitが使われます。BVH rangeと同じcamera sampleとpath seedを使い、scene/BVHは一度読み込みます。出力は一つの平均PFMで、resume、最終端数chunk、chunk size変更の拒否に対応します。preflightが候補を安全に作れないsceneでは各passともBVHへ戻ります。現在はCPU raster primaryの既存制約に従い、spectral、emission raw、denoise AOV、motion出力はこのrange modeで拒否します。
+
+`scenes/triangles.rt` を64×64と512×384に拡大し、同じseed 5100、depth 4、16 passで独立起動、BVH range、raster rangeを3回測りました。測定はscene/BVH読み込み、候補準備、render、progressive preview更新を含むprocess elapsedです。64×64のmedian elapsedは独立1-spp 1132.6 ms、BVH range 437.5 ms、raster range 383.6 msでした。512×384では2987.2、2010.3、1968.4 msです。rasterとBVHの差はそれぞれ約12.3%と2.1%で、この小さい三角形sceneでは常に優位とは言えません。renderer側のraster setup合計は1.69 msと79.12 msで、elapsed計測にも含まれます。各モードの最大linear RGB差は独立1-spp合成に対して `5.96e-8` 以下でした。
+
+4 passと16 passの追加実行では512×384 raster候補bufferのpeak working setが両方約28.1 MiB、candidate bufferは12 MiB、scratch peakは864 bytesでした。pass数に比例して候補メモリは増えず、各passで破棄・再確保されます。一方、解像度に比例する候補buffer自体のメモリ負担は残ります。4 passの64×64ではBVH rangeが276.1 ms、raster rangeが281.4 msでrasterが約1.9%遅く、512×384ではBVH 800.5 ms、raster 704.7 msでした。これらは単一scene・一台のCPUでの測定であり、一般的な損益境界は示しません。実行条件と計測値は [`16 pass測定`](measurements/progressive-sobol-raster-batch-16.json) と [`4 pass測定`](measurements/progressive-sobol-raster-batch-4.json) を参照してください。
 
 ## 画面共通Sobol jitterの比較
 

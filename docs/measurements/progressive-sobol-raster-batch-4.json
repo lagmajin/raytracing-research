@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "renderer": "out\\cpu-hybrid-src-id\\rt_render.exe",
+  "renderer_sha256": "f1aab6f1b1f54a27ce2eaf405dce702c317795100fcb110237519343fe33bad6",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "passes": 4,
+  "spp_per_pass": 1,
+  "base_seed": 5100,
+  "depth": 4,
+  "repeats": 2,
+  "sequence": "shared 2D Sobol, global index=batch, key=base seed; path seed=base+index",
+  "scenes": [
+    {
+      "name": "triangles-64x64",
+      "size": [
+        64,
+        64
+      ],
+      "modes": [
+        {
+          "mode": "independent-1spp",
+          "median_process_ms": 384.4359999638982,
+          "median_renderer_build_ms_sum": 0.0796,
+          "median_renderer_ms_sum": 9.0353,
+          "median_raster_setup_ms_sum": 0.0,
+          "peak_wset_bytes": 6213632,
+          "candidate_buffer_peak_bytes": 0,
+          "candidate_scratch_peak_bytes": 0,
+          "max_abs_vs_independent": 0.0,
+          "mean_abs_vs_independent": 0.0,
+          "renderer_processes": 4
+        },
+        {
+          "mode": "single-process-bvh-range",
+          "median_process_ms": 276.14750002976507,
+          "median_renderer_build_ms_sum": 0.0184,
+          "median_renderer_ms_sum": 8.61975,
+          "median_raster_setup_ms_sum": 0.0,
+          "peak_wset_bytes": 6815744,
+          "candidate_buffer_peak_bytes": 0,
+          "candidate_scratch_peak_bytes": 0,
+          "max_abs_vs_independent": 5.960464477539063e-08,
+          "mean_abs_vs_independent": 1.8872251909366846e-09,
+          "renderer_processes": 1
+        },
+        {
+          "mode": "single-process-raster-range",
+          "median_process_ms": 281.4292499679141,
+          "median_renderer_build_ms_sum": 0.01575,
+          "median_renderer_ms_sum": 6.75235,
+          "median_raster_setup_ms_sum": 0.2855,
+          "peak_wset_bytes": 6541312,
+          "candidate_buffer_peak_bytes": 262144,
+          "candidate_scratch_peak_bytes": 864,
+          "max_abs_vs_independent": 5.960464477539063e-08,
+          "mean_abs_vs_independent": 1.8872251909366846e-09,
+          "renderer_processes": 1
+        }
+      ]
+    },
+    {
+      "name": "triangles-512x384",
+      "size": [
+        512,
+        384
+      ],
+      "modes": [
+        {
+          "mode": "independent-1spp",
+          "median_process_ms": 933.2278000656515,
+          "median_renderer_build_ms_sum": 0.0823,
+          "median_renderer_ms_sum": 411.67915,
+          "median_raster_setup_ms_sum": 0.0,
+          "peak_wset_bytes": 11001856,
+          "candidate_buffer_peak_bytes": 0,
+          "candidate_scratch_peak_bytes": 0,
+          "max_abs_vs_independent": 0.0,
+          "mean_abs_vs_independent": 0.0,
+          "renderer_processes": 4
+        },
+        {
+          "mode": "single-process-bvh-range",
+          "median_process_ms": 800.5381000111811,
+          "median_renderer_build_ms_sum": 0.0175,
+          "median_renderer_ms_sum": 495.0825,
+          "median_raster_setup_ms_sum": 0.0,
+          "peak_wset_bytes": 10870784,
+          "candidate_buffer_peak_bytes": 0,
+          "candidate_scratch_peak_bytes": 0,
+          "max_abs_vs_independent": 1.1920928955078125e-07,
+          "mean_abs_vs_independent": 1.9563668524686446e-09,
+          "renderer_processes": 1
+        },
+        {
+          "mode": "single-process-raster-range",
+          "median_process_ms": 704.7104500234127,
+          "median_renderer_build_ms_sum": 0.016550000000000002,
+          "median_renderer_ms_sum": 399.534,
+          "median_raster_setup_ms_sum": 19.16345,
+          "peak_wset_bytes": 28102656,
+          "candidate_buffer_peak_bytes": 12582912,
+          "candidate_scratch_peak_bytes": 864,
+          "max_abs_vs_independent": 1.1920928955078125e-07,
+          "mean_abs_vs_independent": 1.9563668524686446e-09,
+          "renderer_processes": 1
+        }
+      ]
+    }
+  ]
+}
