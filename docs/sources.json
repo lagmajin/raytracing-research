@@ -152,7 +152,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "e83b7acc2802d5659ed56ea57ed77e3108ea81a3",
+      "commit": "aca5772cbf4bdda4ecdbfacc31f2d188abef7311",
       "topics": [
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",
@@ -166,6 +166,9 @@
         "experiments/incandescent/113-halogen-azimuth/note.md",
         "experiments/incandescent/114-spot-projection/note.md",
         "experiments/incandescent/115-filament-reflector/note.md",
+        "experiments/incandescent/116-filament-culling/note.md",
+        "experiments/incandescent/117-facet-rotation/note.md",
+        "experiments/incandescent/118-bounded-loop/note.md",
         "experiments/oled/112-independent-test/note.md",
         "experiments/oled/113-independent-test/note.md",
         "experiments/oled/114-independent-test/note.md",
