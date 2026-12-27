@@ -33,12 +33,23 @@ constexpr float kRayPlaneMinCosine = 0.1f;
 
 struct Vertex {
     float position[3];
-    float normal[3];
+    float normal[3]; // flat geometric normal
     uint32_t material;
     uint32_t primitive;
     float barycentric[3];
     float planePoint[3];
+    float shadingNormal[3];
+    float uv[2];
+    float basisU[3];
+    float basisV[3];
+    float normalBase[3];
+    float normalDeltaU[3];
+    float normalDeltaV[3];
+    float uvBase[2];
+    float uvDeltaU[2];
+    float uvDeltaV[2];
 };
+static_assert(sizeof(Vertex) == 40 * sizeof(uint32_t), "compute shader vertex word stride changed");
 
 struct CameraPush {
     float eyeScale[4];
@@ -584,6 +595,10 @@ private:
             if (material.kind != Kind::Diffuse && material.kind != Kind::Light && material.kind != Kind::Unlit)
                 throw std::runtime_error("direct-shadow probe supports diffuse, light, and unlit materials only");
         }
+        if (std::any_of(scene.primitives.begin(), scene.primitives.end(), [](const Primitive& primitive) {
+                return primitive.hasNormals;
+            }))
+            throw std::runtime_error("direct-shadow probe does not support authored shading normals yet");
         lights_.reserve(scene.lights.size());
         for (int lightId : scene.lights) {
             const Primitive& light = scene.primitives[size_t(lightId)];
@@ -910,8 +925,6 @@ std::vector<Vertex> buildVertices(const Scene& scene) {
         const Primitive& primitive = scene.primitives[primitiveId];
         if (primitive.shape != Shape::Triangle && primitive.shape != Shape::Quad)
             throw std::runtime_error("G-buffer probe supports triangles and quads only");
-        if (primitive.hasNormals)
-            throw std::runtime_error("G-buffer probe currently requires flat geometric normals");
         if (primitive.material < 0 || size_t(primitive.material) >= scene.materials.size())
             throw std::runtime_error("invalid primitive material index");
         const Vec normal = unit(cross(primitive.u, primitive.v));
@@ -926,12 +939,40 @@ std::vector<Vertex> buildVertices(const Scene& scene) {
                 vertex.normal[0] = float(normal.x);
                 vertex.normal[1] = float(normal.y);
                 vertex.normal[2] = float(normal.z);
+                const Vec shadingNormal = primitive.shadingNormalAt(positions[i], normal);
+                vertex.shadingNormal[0] = float(shadingNormal.x);
+                vertex.shadingNormal[1] = float(shadingNormal.y);
+                vertex.shadingNormal[2] = float(shadingNormal.z);
+                const auto uv = primitive.texcoordAt(positions[i], normal);
+                vertex.uv[0] = float(uv[0]);
+                vertex.uv[1] = float(uv[1]);
                 vertex.material = uint32_t(primitive.material);
                 vertex.primitive = uint32_t(primitiveId);
                 std::copy(bary[i], bary[i] + 3, vertex.barycentric);
                 vertex.planePoint[0] = float(primitive.p.x);
                 vertex.planePoint[1] = float(primitive.p.y);
                 vertex.planePoint[2] = float(primitive.p.z);
+                vertex.basisU[0] = float(primitive.u.x);
+                vertex.basisU[1] = float(primitive.u.y);
+                vertex.basisU[2] = float(primitive.u.z);
+                vertex.basisV[0] = float(primitive.v.x);
+                vertex.basisV[1] = float(primitive.v.y);
+                vertex.basisV[2] = float(primitive.v.z);
+                const Vec normalBase = primitive.hasNormals ? primitive.normal0 : normal;
+                const Vec normalDeltaU = primitive.hasNormals ? primitive.normalU : Vec{};
+                const Vec normalDeltaV = primitive.hasNormals ? primitive.normalV : Vec{};
+                vertex.normalBase[0] = float(normalBase.x);
+                vertex.normalBase[1] = float(normalBase.y);
+                vertex.normalBase[2] = float(normalBase.z);
+                vertex.normalDeltaU[0] = float(normalDeltaU.x);
+                vertex.normalDeltaU[1] = float(normalDeltaU.y);
+                vertex.normalDeltaU[2] = float(normalDeltaU.z);
+                vertex.normalDeltaV[0] = float(normalDeltaV.x);
+                vertex.normalDeltaV[1] = float(normalDeltaV.y);
+                vertex.normalDeltaV[2] = float(normalDeltaV.z);
+                std::copy(primitive.uv0.begin(), primitive.uv0.end(), vertex.uvBase);
+                std::copy(primitive.uvU.begin(), primitive.uvU.end(), vertex.uvDeltaU);
+                std::copy(primitive.uvV.begin(), primitive.uvV.end(), vertex.uvDeltaV);
                 vertices.push_back(vertex);
             }
         };
@@ -981,11 +1022,13 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         VK_FORMAT_R32_SFLOAT,
         VK_FORMAT_R32_UINT,
         VK_FORMAT_R32_UINT,
+        VK_FORMAT_R32G32B32A32_SFLOAT,
+        VK_FORMAT_R32G32B32A32_SFLOAT,
     };
     GpuObjects gpu{};
     gpu.device = device;
-    gpu.images.reserve(5);
-    for (int i = 0; i < 5; ++i) {
+    gpu.images.reserve(std::size(colorFormats));
+    for (uint32_t i = 0; i < std::size(colorFormats); ++i) {
         VkImageUsageFlags imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         if (directShadow && (i == 0 || i == 1 || i == 3 || i == 4)) imageUsage |= VK_IMAGE_USAGE_STORAGE_BIT;
         gpu.images.push_back(makeImage(physical, device, width, height, colorFormats[i], imageUsage,
@@ -994,9 +1037,9 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     gpu.depth = makeImage(physical, device, width, height, VK_FORMAT_D32_SFLOAT,
         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
 
-    std::vector<VkAttachmentDescription> attachments(6);
-    std::vector<VkAttachmentReference> colorRefs(5);
-    for (uint32_t i = 0; i < 5; ++i) {
+    std::vector<VkAttachmentDescription> attachments(std::size(colorFormats) + 1);
+    std::vector<VkAttachmentReference> colorRefs(std::size(colorFormats));
+    for (uint32_t i = 0; i < std::size(colorFormats); ++i) {
         attachments[i].format = colorFormats[i];
         attachments[i].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -1007,15 +1050,16 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         attachments[i].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         colorRefs[i] = {i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     }
-    attachments[5].format = VK_FORMAT_D32_SFLOAT;
-    attachments[5].samples = VK_SAMPLE_COUNT_1_BIT;
-    attachments[5].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    attachments[5].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[5].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    attachments[5].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[5].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachments[5].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    VkAttachmentReference depthRef{5, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    const uint32_t depthAttachment = uint32_t(std::size(colorFormats));
+    attachments[depthAttachment].format = VK_FORMAT_D32_SFLOAT;
+    attachments[depthAttachment].samples = VK_SAMPLE_COUNT_1_BIT;
+    attachments[depthAttachment].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[depthAttachment].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[depthAttachment].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[depthAttachment].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[depthAttachment].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[depthAttachment].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference depthRef{depthAttachment, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = uint32_t(colorRefs.size());
@@ -1071,9 +1115,11 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, directShadow);
     std::memcpy(gpu.vertices.mapped, vertices.data(), sizeof(Vertex) * vertices.size());
     const VkDeviceSize pixelBytes = VkDeviceSize(pixels) * 16;
-    const VkDeviceSize offsets[] = {0, pixelBytes, pixelBytes * 2, pixelBytes * 2 + pixels * 4,
-                                    pixelBytes * 2 + pixels * 8};
-    const VkDeviceSize readbackBytes = pixelBytes * 2 + pixels * 12;
+    const VkDeviceSize scalarBytes = VkDeviceSize(pixels) * 4;
+    const VkDeviceSize offsets[] = {0, pixelBytes, pixelBytes * 2, pixelBytes * 2 + scalarBytes,
+                                    pixelBytes * 2 + scalarBytes * 2, pixelBytes * 2 + scalarBytes * 3,
+                                    pixelBytes * 3 + scalarBytes * 3};
+    const VkDeviceSize readbackBytes = pixelBytes * 4 + scalarBytes * 3;
     gpu.readback = makeBuffer(physical, device, readbackBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
     std::unique_ptr<RayQueryPass> rayQueryPass;
@@ -1101,6 +1147,16 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         {3, 0, VK_FORMAT_R32_UINT, offsetof(Vertex, primitive)},
         {4, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, barycentric)},
         {5, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, planePoint)},
+        {6, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, shadingNormal)},
+        {7, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
+        {8, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, basisU)},
+        {9, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, basisV)},
+        {10, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalBase)},
+        {11, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalDeltaU)},
+        {12, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalDeltaV)},
+        {13, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvBase)},
+        {14, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvDeltaU)},
+        {15, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvDeltaV)},
     };
     VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = 1;
@@ -1123,11 +1179,11 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     depthState.depthTestEnable = VK_TRUE;
     depthState.depthWriteEnable = VK_TRUE;
     depthState.depthCompareOp = VK_COMPARE_OP_LESS;
-    VkPipelineColorBlendAttachmentState blendAttachments[5]{};
+    VkPipelineColorBlendAttachmentState blendAttachments[7]{};
     for (auto& blend : blendAttachments) blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount = 5;
+    blend.attachmentCount = uint32_t(std::size(blendAttachments));
     blend.pAttachments = blendAttachments;
     VkDynamicState dynamicValues[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
@@ -1175,18 +1231,18 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
                 0, 1, &reuseBarrier, 0, nullptr, 0, nullptr);
         }
-        VkClearValue clears[6]{};
+        VkClearValue clears[8]{};
         clears[0].color.float32[3] = 0;
         clears[1].color.float32[3] = 0;
         clears[2].color.float32[0] = 0;
         clears[3].color.uint32[0] = kMissId;
         clears[4].color.uint32[0] = kMissId;
-        clears[5].depthStencil = {1.0f, 0};
+        clears[7].depthStencil = {1.0f, 0};
         VkRenderPassBeginInfo renderBegin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         renderBegin.renderPass = gpu.renderPass;
         renderBegin.framebuffer = gpu.framebuffer;
         renderBegin.renderArea = {{0, 0}, {width, height}};
-        renderBegin.clearValueCount = 6;
+        renderBegin.clearValueCount = uint32_t(std::size(clears));
         renderBegin.pClearValues = clears;
         vkCmdBeginRenderPass(command, &renderBegin, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, gpu.pipeline);
@@ -1203,7 +1259,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         vkCmdEndRenderPass(command);
     };
     auto recordGbufferReadback = [&](VkCommandBuffer command) {
-        for (uint32_t attachment = 0; attachment < 5; ++attachment) {
+        for (uint32_t attachment = 0; attachment < gpu.images.size(); ++attachment) {
             VkBufferImageCopy copy{};
             copy.bufferOffset = offsets[attachment];
             copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -1361,14 +1417,17 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     const float* distances = reinterpret_cast<const float*>(bytes + offsets[2]);
     const uint32_t* materials = reinterpret_cast<const uint32_t*>(bytes + offsets[3]);
     const uint32_t* primitiveIds = reinterpret_cast<const uint32_t*>(bytes + offsets[4]);
+    const float* shadingNormals = reinterpret_cast<const float*>(bytes + offsets[5]);
+    const float* texcoords = reinterpret_cast<const float*>(bytes + offsets[6]);
     if (dumpPath) {
         std::ofstream dump(dumpPath);
         if (!dump) throw std::runtime_error(std::string("cannot create G-buffer TSV: ") + dumpPath);
         dump << std::setprecision(std::numeric_limits<float>::max_digits10);
-        dump << "RT_GBUFFER_REFERENCE 2\nsize " << width << " " << height
-             << "\npixel_center 0.5 0.5\nrow_order top_down\nposition_mode "
-             << (rayPlanePosition ? "ray_plane" : "interpolated")
-             << "\ncolumns x y primitive_id edge plane_fallback position_x position_y position_z ray_distance\n";
+        dump << "RT_GBUFFER_REFERENCE 3\nsize " << width << " " << height
+             << "\npixel_center 0.5 0.5\nrow_order top_down\ndepth_convention unit_camera_ray_distance"
+             << "\nmiss_id " << kMissId
+             << "\ncolumns x y primitive_id edge plane_fallback position_x position_y position_z ray_distance material_id"
+             << " geometric_nx geometric_ny geometric_nz shading_nx shading_ny shading_nz uv_u uv_v\n";
         for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) {
             const size_t pixel = size_t(y) * width + x;
             const bool edge = positions[pixel * 4 + 3] == 2;
@@ -1376,13 +1435,17 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             dump << x << " " << y << " " << primitiveIds[pixel] << " " << (edge ? 1 : 0) << " "
                  << (planeFallback ? 1 : 0) << " "
                  << positions[pixel * 4] << " " << positions[pixel * 4 + 1] << " "
-                 << positions[pixel * 4 + 2] << " " << distances[pixel] << "\n";
+                 << positions[pixel * 4 + 2] << " " << distances[pixel] << " " << materials[pixel] << " "
+                 << normals[pixel * 4] << " " << normals[pixel * 4 + 1] << " " << normals[pixel * 4 + 2] << " "
+                 << shadingNormals[pixel * 4] << " " << shadingNormals[pixel * 4 + 1] << " "
+                 << shadingNormals[pixel * 4 + 2] << " " << texcoords[pixel * 4] << " "
+                 << texcoords[pixel * 4 + 1] << "\n";
         }
     }
     uint64_t cpuHits = 0, gpuHits = 0, edgeFallback = 0, planeFallback = 0, idMismatches = 0;
     uint64_t strictPositionMismatches = 0, strictDistanceMismatches = 0;
     uint64_t strictValueMismatches = 0, valueMismatches = 0;
-    double maxPositionError = 0, maxNormalError = 0, maxDepthError = 0;
+    double maxPositionError = 0, maxNormalError = 0, maxShadingNormalError = 0, maxUvError = 0, maxDepthError = 0;
     double maxPlaneReconstructionError = 0;
     uint32_t cpuMinX = width, cpuMinY = height, cpuMaxX = 0, cpuMaxY = 0;
     uint32_t gpuMinX = width, gpuMinY = height, gpuMaxX = 0, gpuMaxY = 0;
@@ -1443,22 +1506,36 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             continue;
         }
         ++gpuPrimitiveHits[size_t(primitiveIds[pixel])];
+        const Primitive& primitive = scene.primitives[size_t(hit.primitive)];
+        const Vec geometricNormal = unit(cross(primitive.u, primitive.v));
+        const Vec shadingNormal = primitive.shadingNormalAt(hit.p, geometricNormal);
+        const auto uv = primitive.texcoordAt(hit.p, geometricNormal);
         const double posError = std::max({std::abs(double(positions[pixel * 4]) - hit.p.x),
                                           std::abs(double(positions[pixel * 4 + 1]) - hit.p.y),
                                           std::abs(double(positions[pixel * 4 + 2]) - hit.p.z)});
-        const double normalError = std::max({std::abs(double(normals[pixel * 4]) - hit.n.x),
-                                             std::abs(double(normals[pixel * 4 + 1]) - hit.n.y),
-                                             std::abs(double(normals[pixel * 4 + 2]) - hit.n.z)});
+        const double normalError = std::max({std::abs(double(normals[pixel * 4]) - geometricNormal.x),
+                                             std::abs(double(normals[pixel * 4 + 1]) - geometricNormal.y),
+                                             std::abs(double(normals[pixel * 4 + 2]) - geometricNormal.z)});
+        const double shadingNormalError = std::max({
+            std::abs(double(shadingNormals[pixel * 4]) - shadingNormal.x),
+            std::abs(double(shadingNormals[pixel * 4 + 1]) - shadingNormal.y),
+            std::abs(double(shadingNormals[pixel * 4 + 2]) - shadingNormal.z)});
+        const double uvError = std::max(std::abs(double(texcoords[pixel * 4]) - uv[0]),
+                                        std::abs(double(texcoords[pixel * 4 + 1]) - uv[1]));
         const double depthError = std::abs(double(distances[pixel]) - hit.t);
         maxPositionError = std::max(maxPositionError, posError);
         maxNormalError = std::max(maxNormalError, normalError);
+        maxShadingNormalError = std::max(maxShadingNormalError, shadingNormalError);
+        maxUvError = std::max(maxUvError, uvError);
         maxDepthError = std::max(maxDepthError, depthError);
         if (posError > 3e-5) ++strictPositionMismatches;
         if (depthError > 3e-5) ++strictDistanceMismatches;
-        if (posError > 3e-5 || normalError > 2e-6 || depthError > 3e-5) ++strictValueMismatches;
+        if (posError > 3e-5 || normalError > 2e-6 || shadingNormalError > 2e-5
+            || uvError > 2e-5 || depthError > 3e-5) ++strictValueMismatches;
         // Vertex positions are uploaded as float and rasterized barycentrics
         // are finite precision; the CPU reference intersects in double.
-        if (posError > 5e-4 || normalError > 2e-6 || depthError > 5e-4) ++valueMismatches;
+        if (posError > 5e-4 || normalError > 2e-6 || shadingNormalError > 5e-4
+            || uvError > 5e-4 || depthError > 5e-4) ++valueMismatches;
     }
     std::cout << "nri_vk_gbuffer=summary device=" << scene.width << "x" << scene.height
               << " pixel_sample=center row_order=top_down clear_ids=0xffffffff edge_ids=0xffffffff"
@@ -1471,7 +1548,9 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
               << " strict_distance_3e-5=" << strictDistanceMismatches
               << " strict_3e-5_value_mismatches=" << strictValueMismatches
               << " value_mismatches=" << valueMismatches << " max_position_error=" << maxPositionError
-              << " max_normal_error=" << maxNormalError << " max_ray_distance_error=" << maxDepthError << "\n";
+              << " max_geometric_normal_error=" << maxNormalError
+              << " max_shading_normal_error=" << maxShadingNormalError << " max_uv_error=" << maxUvError
+              << " max_ray_distance_error=" << maxDepthError << "\n";
     std::cout << "max_cpu_plane_reconstruction_error=" << maxPlaneReconstructionError << "\n";
     std::cout << "cpu_bounds=" << cpuMinX << "," << cpuMinY << "-" << cpuMaxX << "," << cpuMaxY
               << " gpu_bounds=" << gpuMinX << "," << gpuMinY << "-" << gpuMaxX << "," << gpuMaxY << "\n";

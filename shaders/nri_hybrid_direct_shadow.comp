@@ -76,10 +76,10 @@ vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
 
 void trianglePositions(uint triangleIndex, TriangleData triangle, out vec3 a, out vec3 b, out vec3 c) {
 #ifdef NRI_COMPACT_TRIANGLE_DATA
-    uint baseWord = triangleIndex * 42u; // three C++ Vertex records, fourteen 32-bit words each
+    uint baseWord = triangleIndex * 120u; // three C++ Vertex records, forty 32-bit words each
     a = vec3(vertexWords[baseWord], vertexWords[baseWord + 1u], vertexWords[baseWord + 2u]);
-    b = vec3(vertexWords[baseWord + 14u], vertexWords[baseWord + 15u], vertexWords[baseWord + 16u]);
-    c = vec3(vertexWords[baseWord + 28u], vertexWords[baseWord + 29u], vertexWords[baseWord + 30u]);
+    b = vec3(vertexWords[baseWord + 40u], vertexWords[baseWord + 41u], vertexWords[baseWord + 42u]);
+    c = vec3(vertexWords[baseWord + 80u], vertexWords[baseWord + 81u], vertexWords[baseWord + 82u]);
 #else
     a = triangle.a.xyz;
     b = triangle.b.xyz;
