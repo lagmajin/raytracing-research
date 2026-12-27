@@ -62,6 +62,21 @@ cloth-rear-bounds on
     assert cold == run(sheet+"cloth-walk-edges auto\n", True)
     info = json.loads(out.with_suffix(".pfm.json").read_text())
     assert info["cloth_walk_auto"] and info["cloth_walk_edges"] == 48
+    assert not info["cloth_walk_cache_hit"]
+    auto = sheet+"cloth-walk-edges auto\n"
+    assert cold == run(auto, True)
+    assert json.loads(out.with_suffix(".pfm.json").read_text())["cloth_walk_cache_hit"]
+    assert cold == run(sheet+"cloth-walk-edges 12\n", True)
+    fixed = json.loads(out.with_suffix(".pfm.json").read_text())
+    assert not fixed["cloth_walk_cache_hit"] and fixed["cloth_walk_edges"] == 12
+    sidecar, = cache.glob("*/walk-v1/limits.bin")
+    damaged = bytearray(sidecar.read_bytes())
+    damaged[0] ^= 1
+    sidecar.write_bytes(damaged)
+    assert cold == run(auto, True)
+    fallback = json.loads(out.with_suffix(".pfm.json").read_text())
+    assert not fallback["cloth_walk_cache_hit"] and fallback["cloth_walk_edges"] == 48
+    assert sidecar.read_bytes() == damaged
     def insert(lines):
         return sheet.replace("obj sheet right.obj", lines + "\nobj sheet right.obj")
 
@@ -73,6 +88,26 @@ cloth-rear-bounds on
         f"v {i} 0 0\nv {i+.25} 0 0\nv {i} .25 0\nf -3 -2 -1\n" for i in range(2,132)))
     spaced = insert("obj sheet gap.obj")
     assert run(spaced, False) == run(spaced, True) == run(spaced.replace("bounds on", "bounds off"), False)
+    # A newly published parent should include limits on its very first auto run.
+    fine = []
+    for i in range(101):
+        fine.extend([f"v {i*.00001} -.04 0", f"v {i*.00001} .04 0"])
+    for i in range(1,201,2):
+        fine.extend([f"f {i} {i+2} {i+1}", f"f {i+1} {i+2} {i+3}"])
+    (folder/"dense.obj").write_text("\n".join(fine)+"\n")
+    dense = auto.replace("obj sheet left.obj\nobj sheet right.obj", "obj sheet dense.obj")
+    first = run(dense, False)
+    assert first == run(dense+"material spare diffuse .1 .1 .1\n", True)
+    cached = json.loads(out.with_suffix(".pfm.json").read_text())
+    assert cached["cloth_walk_cache_hit"] and cached["cloth_walk_edges"] == 256
+    # A second budget on a later material should not replace the first.
+    pair = dense + ("material other fabric .3 .4 .5 .38\nsurface-detail other felt-walk\n"
+                    "object separate\nobj other left.obj\nobj other right.obj\n")
+    assert run(pair, False) == run(pair, True)
+    both = json.loads(out.with_suffix(".pfm.json").read_text())
+    assert both["cloth_walk_cache_hit"] and both["cloth_walk_edges"] == 256
+    sizes = sorted(p.stat().st_size for p in cache.glob("*/walk-v1/limits.bin"))
+    assert sizes == [9, 9, 10]
     if "dxr" in Path(renderer).stem.lower():
         # Cross both the sparse page and JSON output block boundaries.
         prefix = "material blank diffuse .1 .1 .1\n" + "".join(

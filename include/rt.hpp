@@ -293,7 +293,7 @@ struct Scene {
     unsigned clothWalkLimit(size_t material) const {
         return clothWalkByMaterial.empty() ? clothWalkEdges : clothWalkByMaterial.at(material);
     }
-    bool clothRearCacheHit=false;
+    bool clothRearCacheHit=false,clothWalkCacheHit=false;
     std::vector<uint8_t> clothRearMM; // optional per-primitive lower bound, 31 means beyond 30 mm
     std::vector<uint64_t> lightLinkMasks,shadowLinkMasks,lightLinkBits;
     // Dense bitsets indexed by primitive then 64-bit group word. A group of

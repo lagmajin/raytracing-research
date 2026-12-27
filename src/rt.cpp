@@ -656,7 +656,7 @@ void Scene::load(const std::string& path) {
     sources.push_back(std::make_unique<SceneSource>(fs::path(path)));
     materialNames.clear(); spectral={};
     clothWalkEdges=48; autoClothWalk=false;
-    bool localClothBounds=false; clothRearMM.clear(); clothRearCacheHit=false;
+    bool localClothBounds=false; clothRearMM.clear(); clothRearCacheHit=false; clothWalkCacheHit=false;
     primitiveObjects.clear(); lightLinkMasks.clear(); shadowLinkMasks.clear(); lightLinkBits.clear();
     linkWordCount=0; lightLinkGroup.clear(); lightLinkWords.clear(); shadowLinkWords.clear();
     photometryData.clear();
@@ -1146,8 +1146,7 @@ void Scene::load(const std::string& path) {
     }
     classifyCloth(*this);
     if(localClothBounds) loadClothRear(*this);
-    else buildClothEdges(*this);
-    resolveClothWalkLimits(*this);
+    else { buildClothEdges(*this); resolveClothWalkLimits(*this); }
 }
 
 

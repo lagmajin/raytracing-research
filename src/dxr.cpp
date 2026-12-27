@@ -2872,6 +2872,7 @@ int main(int argc,char** argv) {
              <<", \"copy_wait_ms\": ["<<stages.str()<<"], \"image_bytes\": "<<imageBytes
              <<", \"cloth_rear_bounded_faces\": "<<std::count_if(scene.clothRearMM.begin(),scene.clothRearMM.end(),[](uint8_t x){return x!=0;})
              <<", \"cloth_rear_table_bytes\": "<<(clothBase ? (profileData.size()-clothBase)*4 : 0)
+             <<", \"cloth_walk_cache_hit\": "<<(scene.clothWalkCacheHit?"true":"false")
              <<", \"cloth_walk_auto\": "<<(scene.autoClothWalk?"true":"false")
              <<", \"cloth_walk_edges\": "<<scene.clothWalkEdges<<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
              <<", \"batch_tail_submissions\": "<<tailSubmits<<", \"batch_tail_ms\": "<<tailMs

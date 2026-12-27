@@ -1074,3 +1074,34 @@ Bedroom RTX 4070 Ti 1920×1080 with the preceding settings and warm cache
 remained at 48. Previous PFM and final PNG matched exactly. Load 948.7 ms,
 GPU dispatch 1870.0 ms (one observation, no speed claim). No new Vulkan
 or Mitsuba test. No updated research proposals during this experiment.
+
+### Reuse automatic cloth limits across renders
+
+Combine --felt walk --cloth-walk-edges auto --cloth-cache DIR. A valid
+v3 geometry and adjacency entry can acquire a walk-v1/limits.bin file
+without changing bounds.bin. CPU and DXR use one byte per participating
+walk material in first triangle order, encoding 48..256 as 0..208, plus
+an eight-byte checksum tied to the parent fingerprint. The directory is
+trusted local storage. Change the sidecar version when changing the
+estimator. An invalid entry triggers recomputation without overwriting
+it. Fixed limits ignore this file. cloth_walk_cache_hit reports actual
+reuse separately from cloth_rear_cache_hit.
+
+Release i7-13700KF, RTX 4070 Ti, same Bedroom DXR 1080p 384 spp auto
+settings. Alternate 69b21a7 and new executable with warm parent and
+warm limits. Scene load ms by seed:
+
+| seed | recompute limits | read limits |
+|---|---:|---:|
+|42|843.95|844.33|
+|142|849.87|831.14|
+|242|835.33|838.97|
+|342|845.97|832.09|
+
+Mean 843.78 → 836.63 ms. Two pairs slower, no robust speed claim.
+The 9-byte payload excludes filesystem overhead. Reuse skips both
+connectivity passes but still validates geometry and rebuilds the map.
+All four PFMs and batch bounce/shadow counts matched, as did the seed
+42 final PNG both before and after reuse. CPU/DXR test_cloth_cache.py
+checks existing and fresh parents, corruption, fixed override, 256 and
+multiple materials. No new Vulkan or Mitsuba test or new Issue proposal.

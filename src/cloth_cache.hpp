@@ -75,8 +75,46 @@ inline bool restoreClothEdges(Scene& s,const std::vector<size_t>& faces,std::str
     return true;
 }
 
+// Only use this sidecar after the parent geometry and adjacency have
+// been verified or freshly published. Bump its version on policy changes.
+// IDs are in first triangle order in the verified key, independent of
+// unrelated materials appended to the scene. Store limit-48 in one byte.
+inline void cacheWalkLimits(Scene& s,const std::filesystem::path& parent,
+                            const std::vector<size_t>& ids,uint64_t fingerprint) {
+    if(ids.empty()) return;
+    namespace fs=std::filesystem;
+    const auto directory=parent/"walk-v1";
+    const auto path=directory/"limits.bin";
+    std::error_code ec;
+    std::string data(ids.size(),'\0');
+    if(s.clothRearCacheHit && fs::file_size(path,ec)==data.size()+sizeof(uint64_t)) {
+        std::ifstream in(path,std::ios::binary);
+        uint64_t check=0;
+        if(in.read(data.data(),data.size()) && in.read(reinterpret_cast<char*>(&check),sizeof(check)) &&
+           check==(clothFingerprint(data)^fingerprint) &&
+           std::all_of(data.begin(),data.end(),[](unsigned char v){return v<=208;})) {
+            s.clothWalkByMaterial.assign(s.materials.size(),48);
+            s.clothWalkEdges=48;
+            for(size_t i=0;i<ids.size();++i) {
+                unsigned limit=48u+uint8_t(data[i]);
+                s.clothWalkByMaterial[ids[i]]=limit;
+                s.clothWalkEdges=std::max(s.clothWalkEdges,limit);
+            }
+            s.clothWalkCacheHit=true;
+            return;
+        }
+    }
+    if(s.clothRearCacheHit) resolveClothWalkLimits(s);
+    if(!fs::create_directory(directory,ec)) return;
+    for(size_t i=0;i<ids.size();++i) data[i]=char(s.clothWalkLimit(ids[i])-48);
+    const auto check=clothFingerprint(data)^fingerprint;
+    std::ofstream out(path,std::ios::binary);
+    out.write(data.data(),data.size());
+    out.write(reinterpret_cast<const char*>(&check),sizeof(check));
+}
+
 inline void loadClothRear(Scene& s) {
-    auto rebuild=[&] { boundClothRear(s); buildClothEdges(s); };
+    auto rebuild=[&] { boundClothRear(s); buildClothEdges(s); resolveClothWalkLimits(s); };
     namespace fs=std::filesystem;
     s.clothRearCacheHit=false;
 #ifdef _MSC_VER
@@ -94,6 +132,8 @@ inline void loadClothRear(Scene& s) {
     // Use native scalar bytes; no struct padding, file timestamps or camera.
     std::string key="cloth-rear-v3";
     std::vector<size_t> faces;
+    std::vector<size_t> walkIds;
+    std::vector<bool> recorded(s.autoClothWalk ? s.materials.size() : 0);
     bool needsBounds=false;
     auto append=[&](auto value) {
         key.append(reinterpret_cast<const char*>(&value),sizeof(value));
@@ -107,6 +147,10 @@ inline void loadClothRear(Scene& s) {
         std::string_view name;
         if(!s.primitiveObjects.empty()) name=s.primitiveObjects[i];
         if(name.size()>65536 || key.size()>64*1024*1024) return rebuild();
+        if(s.autoClothWalk && detail==18 && p.shape==Shape::Triangle && !recorded[p.material]) {
+            walkIds.push_back(p.material);
+            recorded[p.material]=true;
+        }
         faces.push_back(i);
         append(uint32_t(p.shape)); append(p.material); append(detail);
         for(Vec v:{p.p,p.u,p.v}) { append(v.x); append(v.y); append(v.z); }
@@ -114,9 +158,10 @@ inline void loadClothRear(Scene& s) {
         if(!name.empty()) key.append(name);
     }
     if(faces.empty()) return rebuild();
+    const auto fingerprint=clothFingerprint(key);
     fs::path directory;
     try {
-        directory=fs::path(root)/("cloth-v3-"+std::to_string(clothFingerprint(key)));
+        directory=fs::path(root)/("cloth-v3-"+std::to_string(fingerprint));
     } catch(const fs::filesystem_error&) { return rebuild(); }
     const auto path=directory/"bounds.bin";
     std::error_code ec;
@@ -137,6 +182,8 @@ inline void loadClothRear(Scene& s) {
                 for(size_t i=0;i<faces.size();++i) s.clothRearMM[faces[i]]=uint8_t(values[i]);
             }
             s.clothRearCacheHit=true;
+            if(walkIds.empty()) resolveClothWalkLimits(s);
+            else cacheWalkLimits(s,directory,walkIds,fingerprint);
             return;
         }
     }
@@ -154,5 +201,7 @@ inline void loadClothRear(Scene& s) {
     file.write(key.data(),key.size());
     file.write(values.data(),values.size());
     file.write(reinterpret_cast<const char*>(&checksum),sizeof(checksum));
+    file.close();
+    if(file) cacheWalkLimits(s,directory,walkIds,fingerprint);
 }
 }

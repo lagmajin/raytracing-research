@@ -329,7 +329,7 @@ def main():
             stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
                                 "submit_passes", "batch_tail_submissions", "batch_tail_ms",
                                 "cost_shadow_tau", "stats_enabled", "wave_stats", "batch_totals_valid", "batch_shadow_rays",
-                                "batch_bounce_rays", "batch_zero_skipped", "batch_bounded_skipped", "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "cloth_walk_auto", "cloth_walk_edges", "homogeneous_medium", "uniform_volume_shader", "shader_bytes") if k in meta})
+                                "batch_bounce_rays", "batch_zero_skipped", "batch_bounded_skipped", "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "cloth_walk_cache_hit", "cloth_walk_auto", "cloth_walk_edges", "homogeneous_medium", "uniform_volume_shader", "shader_bytes") if k in meta})
             times[name] = time.perf_counter()-start
             return path
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
@@ -339,7 +339,7 @@ def main():
                 subprocess.run([renderer, src, frame, str(args.spp), str(seed), "8", *options], check=True)
                 meta = json.loads(frame.with_suffix(".pfm.json").read_text())
                 stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
-                                    "scene_load_ms", "render_ms", "cloth_walk_auto", "cloth_walk_edges", "homogeneous_medium", "uniform_volume_shader", "shader_bytes") if k in meta})
+                                    "scene_load_ms", "render_ms", "cloth_walk_cache_hit", "cloth_walk_auto", "cloth_walk_edges", "homogeneous_medium", "uniform_volume_shader", "shader_bytes") if k in meta})
                 if args.passes > 1:
                     sample = read_pfm(frame)
                     if total is None:
