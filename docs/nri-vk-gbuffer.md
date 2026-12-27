@@ -12,6 +12,18 @@ The CPU reference intersects in double precision while vertex positions, clip co
 
 The ray-plane mode tags edge pixels with position alpha 2 and plane-solve fallback pixels with alpha 3; both receive miss-sentinel IDs so a hybrid consumer can resolve them with its exact ray path. It falls back when the plane normal is degenerate, the absolute ray/normal dot product is below `0.1`, or the intersection is non-finite or behind the camera. A 64x64 grazing-plane fixture routed 126 pixels to this fallback. A separate 8x8 shared-edge fixture routed 4 pixels to the edge fallback, counted separately from misses. IDs are required to match exactly outside either fallback category. For stable pixels, the fragment shader evaluates authored shading normals and UV from the analytically reconstructed hit position and each primitive's affine attribute basis. This avoids making attribute values depend on raster interpolation roundoff. In the 64x64 OBJ fixture, GPU/CPU maximum errors were `1.23e-7` for shading normal and `2.78e-7` for UV, with zero values over `3e-5`; other world scales and angular configurations still need validation.
 
+## One-command hybrid preview
+
+Use the shared preview front end to configure/build the selected backend, render a linear PFM, and convert it with the existing `tools/preview.py` display path:
+
+```powershell
+python tools/hybrid_preview.py scenes/triangles.rt --backend vulkan --output out/triangles-preview.png
+```
+
+The Vulkan adapter uses a separate `build-hybrid-preview` CMake directory by default, enables the Vulkan probe with NRI's D3D12 backend off, builds current SPIR-V dependencies, and runs hybrid direct lighting with `--shadow-segment offset-origin --no-visibility`. Manual SPIR-V paths and visibility TSVs are hidden from this user path. The preview converter defaults to Reinhard tone mapping and sRGB PNG output; `--exposure`, `--exposure-ev`, `--auto-exposure`, and `--tone-map` configure display conversion. Add `--pfm-output out/triangles-linear.pfm` to keep the linear render. Backend adapters own build and render arguments; the shared front end owns PFM-to-PNG conversion. This keeps a later DXR adapter separate from the common image workflow.
+
+Current Vulkan scope is opaque triangle/quad direct lighting, authored vertex normals, and linear albedo maps with material UV transforms and repeat/bilinear LOD0. Unsupported geometry or features produce the backend's explicit diagnostic and do not create a PNG. Configure/build failures name the CMake step and retain its output. `tests/hybrid_preview_cli.py --build-dir build` exercises the convenience command, image conversion, retained PFM, and normal-map rejection.
+
 ## Build and run
 
 The target is opt-in under `RT_ENABLE_NRI_PROBE` and requires NRI v192 plus the Vulkan SDK. If only the Vulkan probes are needed, set `RT_NRI_ENABLE_D3D12=OFF`; this avoids building NRI's optional D3D12 backend. When `glslangValidator` is found, CMake compiles and tracks the current shader sources under `build-nri-probe/nri-shaders`; use those generated files:
