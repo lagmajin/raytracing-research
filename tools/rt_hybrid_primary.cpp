@@ -35,8 +35,27 @@ bool supported(const Scene& s) {
     return true;
 }
 
-bool rasterize(const Scene& s,std::vector<GBufferPixel>& g,uint64_t& sphereFallbackPixels) {
+bool preflightProjection(const Scene& s,const CameraFrame& frame) {
+    for(const Primitive& p:s.primitives) {
+        if(p.hasNormals) return false;
+        if(p.shape==Shape::Sphere) {
+            const double cz=dot(p.p-frame.eye,frame.forward);
+            if(cz+p.radius<=1e-7) continue;
+            if(cz-p.radius<=1e-7) return false;
+            continue;
+        }
+        if(p.shape!=Shape::Triangle && p.shape!=Shape::Quad) return false;
+        const Vec v[4]={p.p,p.p+p.u,p.p+p.v,p.p+p.u+p.v};
+        const int count=p.shape==Shape::Quad?4:3;
+        for(int i=0;i<count;i++)
+            if(!(dot(v[i]-frame.eye,frame.forward)>1e-7)) return false;
+    }
+    return true;
+}
+
+bool rasterize(const Scene& s,std::vector<GBufferPixel>& g,uint64_t& sphereFallbackPixels,bool preflight) {
     const CameraFrame frame=makeCameraFrame(s);
+    if(preflight && !preflightProjection(s,frame)) return false;
     g.assign(size_t(s.width)*size_t(s.height),{});
     for(size_t pi=0;pi<s.primitives.size();++pi) {
         const Primitive& p=s.primitives[pi];
@@ -162,10 +181,10 @@ std::vector<Vec> renderFull(const Scene& s,Counts& counts) {
     return image;
 }
 
-std::vector<Vec> renderHybrid(const Scene& s,Counts& counts,uint64_t& sphereFallbackPixels) {
+std::vector<Vec> renderHybrid(const Scene& s,Counts& counts,uint64_t& sphereFallbackPixels,bool preflight) {
     std::vector<Vec> image(size_t(s.width)*size_t(s.height));
     std::vector<GBufferPixel> g;
-    const bool canRaster=supported(s) && rasterize(s,g,sphereFallbackPixels);
+    const bool canRaster=supported(s) && rasterize(s,g,sphereFallbackPixels,preflight);
     for(int y=0;y<s.height;y++) for(int x=0;x<s.width;x++) {
         const size_t idx=size_t(y)*s.width+x;
         const GBufferPixel* gp=canRaster?&g[idx]:nullptr;
@@ -197,42 +216,51 @@ void run(const std::string& path) {
     uint64_t sphereFallbackPixels=0;
     Counts fullCounts,hybridCounts;
     const std::vector<Vec> fullImage=renderFull(s,fullCounts);
-    const std::vector<Vec> hybridImage=renderHybrid(s,hybridCounts,sphereFallbackPixels);
-    double maxError=0,sumSq=0;
+    const std::vector<Vec> hybridImage=renderHybrid(s,hybridCounts,sphereFallbackPixels,true);
+    Counts legacyCounts; uint64_t legacySphere=0;
+    const std::vector<Vec> legacyImage=renderHybrid(s,legacyCounts,legacySphere,false);
+    double maxError=0,legacyMaxError=0,sumSq=0;
     for(size_t i=0;i<fullImage.size();i++) {
         const double dx=fullImage[i].x-hybridImage[i].x;
         const double dy=fullImage[i].y-hybridImage[i].y;
         const double dz=fullImage[i].z-hybridImage[i].z;
         maxError=std::max(maxError,std::max({std::abs(dx),std::abs(dy),std::abs(dz)}));
         sumSq+=dx*dx+dy*dy+dz*dz;
+        legacyMaxError=std::max(legacyMaxError,std::max({std::abs(fullImage[i].x-legacyImage[i].x),
+                                                         std::abs(fullImage[i].y-legacyImage[i].y),
+                                                         std::abs(fullImage[i].z-legacyImage[i].z)}));
     }
     const double rmse=std::sqrt(sumSq/(3*std::max<size_t>(1,fullImage.size())));
     const uint64_t hitPixels=uint64_t(s.width)*s.height-hybridCounts.fallbackRays;
 
     // Alternate path order on every pair to reduce systematic warm-cache/order bias.
-    Counts warmFull,warmHybrid; uint64_t warmSphere=0;
+    Counts warmFull,warmHybrid,warmLegacy; uint64_t warmSphere=0,warmLegacySphere=0;
     const auto warmA=renderFull(s,warmFull);
-    const auto warmB=renderHybrid(s,warmHybrid,warmSphere);
-    volatile double sink=checksum(warmA)+checksum(warmB);
+    const auto warmB=renderHybrid(s,warmHybrid,warmSphere,true);
+    const auto warmC=renderHybrid(s,warmLegacy,warmLegacySphere,false);
+    volatile double sink=checksum(warmA)+checksum(warmB)+checksum(warmC);
     constexpr size_t repeats=21;
-    std::vector<double> fullTimes(repeats),hybridTimes(repeats),ratios(repeats);
-    size_t hybridWins=0;
-    auto timed=[&](bool hybrid) {
+    std::vector<double> fullTimes(repeats),preflightTimes(repeats),legacyTimes(repeats);
+    std::vector<double> preflightRatios(repeats),legacyRatios(repeats),variantRatios(repeats);
+    size_t preflightWins=0,legacyWins=0;
+    auto timed=[&](int variant) {
         Counts c; uint64_t spherePixels=0;
         const auto begin=std::chrono::steady_clock::now();
-        const auto image=hybrid?renderHybrid(s,c,spherePixels):renderFull(s,c);
+        const auto image=variant==0?renderFull(s,c):renderHybrid(s,c,spherePixels,variant==1);
         const auto end=std::chrono::steady_clock::now();
         sink=sink+checksum(image);
         return std::chrono::duration<double,std::milli>(end-begin).count();
     };
     for(size_t i=0;i<repeats;i++) {
-        if(i&1) { hybridTimes[i]=timed(true); fullTimes[i]=timed(false); }
-        else { fullTimes[i]=timed(false); hybridTimes[i]=timed(true); }
-        ratios[i]=hybridTimes[i]/fullTimes[i];
-        if(hybridTimes[i]<fullTimes[i]) ++hybridWins;
+        if(i&1) { legacyTimes[i]=timed(2); preflightTimes[i]=timed(1); fullTimes[i]=timed(0); }
+        else { fullTimes[i]=timed(0); preflightTimes[i]=timed(1); legacyTimes[i]=timed(2); }
+        preflightRatios[i]=preflightTimes[i]/fullTimes[i];
+        legacyRatios[i]=legacyTimes[i]/fullTimes[i];
+        variantRatios[i]=preflightTimes[i]/legacyTimes[i];
+        if(preflightTimes[i]<fullTimes[i]) ++preflightWins;
+        if(legacyTimes[i]<fullTimes[i]) ++legacyWins;
     }
-    const double fullMedian=median(fullTimes),hybridMedian=median(hybridTimes);
-    const double pairedRatio=median(ratios);
+    const double fullMedian=median(fullTimes),preflightMedian=median(preflightTimes),legacyMedian=median(legacyTimes);
     std::cout<<std::setprecision(12)
         <<"mode="<<(hitPixels?"raster-primary+BVH-shadow":"all-BVH-fallback")<<"\n"
         <<"size="<<s.width<<"x"<<s.height<<"\n"
@@ -240,10 +268,14 @@ void run(const std::string& path) {
         <<"full_shadow_rays="<<fullCounts.shadowRays<<" hybrid_shadow_rays="<<hybridCounts.shadowRays<<"\n"
         <<"raster_primary_pixels="<<hitPixels<<" fallback_pixels="<<hybridCounts.fallbackRays
         <<" sphere_candidate_pixels="<<sphereFallbackPixels<<"\n"
-        <<"rmse="<<rmse<<" max_abs_error="<<maxError<<"\n"
+        <<"rmse="<<rmse<<" max_abs_error="<<maxError<<" legacy_max_abs_error="<<legacyMaxError<<"\n"
         <<"timing_repeats="<<repeats<<" order_swapped=true"
-        <<" full_ms_median="<<fullMedian<<" hybrid_ms_median="<<hybridMedian
-        <<" paired_ratio_median="<<pairedRatio<<" hybrid_wins="<<hybridWins<<"\n";
+        <<" full_ms_median="<<fullMedian<<" preflight_ms_median="<<preflightMedian
+        <<" legacy_hybrid_ms_median="<<legacyMedian
+        <<" preflight_full_ratio="<<median(preflightRatios)
+        <<" legacy_full_ratio="<<median(legacyRatios)
+        <<" preflight_legacy_ratio="<<median(variantRatios)
+        <<" preflight_full_wins="<<preflightWins<<" legacy_full_wins="<<legacyWins<<"\n";
     (void)sink;
 }
 }

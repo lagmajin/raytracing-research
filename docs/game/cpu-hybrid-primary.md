@@ -36,25 +36,38 @@ A temporary scene with a sphere crossing the camera near plane selected full-ima
 
 ## CPU timing and loss boundary
 
-The executable now warms both paths, then measures 21 paired renders. Full-ray and hybrid order alternates on every pair. Hybrid timing includes rasterization, sphere-mask construction, fallback intersection, direct shading, and shadow rays. Full-scene/BVH construction and scene loading are outside both timed regions. Both paths allocate the same output image. Results below summarize three separate process runs; each process reports the median of its 21 pairs. The Release configuration was used.
+The executable warms the full-ray path and both hybrid variants, then measures 21 paired renders. Full-ray, preflight hybrid, and legacy hybrid order rotates between pairs. Hybrid timing includes all work after the Scene/BVH build: rasterization, sphere-mask construction, fallback intersections, direct shading, shadow rays, and output allocation. Scene loading and BVH construction are outside the timed regions. Results below summarize three process runs; each process reports the median of its 21 pairs. The Release configuration was used.
 
 | Scene | Primary rays: full → hybrid fallback | Median full → hybrid (ms) | Median paired hybrid/full | Hybrid faster pairs |
 | --- | ---: | ---: | ---: | ---: |
-| `scenes/triangles.rt` | 4096 → 1844 | 0.753 → 0.515 | 0.682 | 21/21 in each process |
-| `scenes/cornell.rt` | 4096 → 1065 | 1.095 → 0.694 | 0.632 | 21/21 in each process |
+| `scenes/triangles.rt` | 4096 → 1844 | 1.201 → 0.808 | 0.695 | 21/21 in each process |
+| `scenes/cornell.rt` | 4096 → 1065 | 1.742 → 1.135 | 0.654 | 21/21 in each process |
 
 To estimate a loss boundary, copies of `scenes/triangles.rt` were given one additional red sphere at `(0.35, 0.8, 2.5)`. The sphere size changes which pixels need exact primary fallback; its bounds are deliberately conservative.
 
 | Added sphere radius | Hybrid primary fallback pixels | Hybrid/full median paired ratio | Interpretation |
 | ---: | ---: | ---: | --- |
-| 0.48 | 3696/4096 (90.2%) | 0.968 | Small measured gain remains |
-| 0.50 | 3789/4096 (92.5%) | 1.018 | Near parity; slight regression |
-| 0.54 | 4067/4096 (99.3%) | 1.061 | Raster setup is mostly wasted |
+| 0.40 | 3249/4096 (79.3%) | 0.956 | Measured gain remains |
+| 0.42 | 3370/4096 (82.3%) | 0.991 | Near parity |
+| 0.45 | 3541/4096 (86.5%) | 1.024 | Small regression |
+| 0.54 | 4067/4096 (99.3%) | 1.112 | Raster setup is mostly wasted |
 
-In this synthetic scene, the measured crossover is between 90.2% and 92.5% primary fallback. A 64×64 scene with a sphere crossing the camera near plane used all 4096 BVH primary rays and measured a 1.067 paired ratio, because hybrid setup quickly rejected rasterization and then fell back for every pixel. These are small CPU timings and the exact boundary depends on geometry, BVH cost, visibility distribution, and machine; they are not a universal threshold. The ordinary triangle and Cornell scenes are well below the measured fallback boundary and both showed a repeatable reduction in total harness time.
+In this synthetic scene, the measured crossover is between 82.3% and 86.5% primary fallback. A near-plane-crossing sphere scene uses all 4096 BVH primary rays. Timings are small and the exact boundary depends on geometry, BVH cost, visibility distribution, and machine; it is not a universal threshold. The ordinary triangle and Cornell scenes are well below it and showed a repeatable reduction in total harness time.
+
+## Preflight rejection
+
+The original raster pass could discover a near-plane-crossing primitive after rasterizing earlier geometry. It would then discard that buffer and use BVH for every pixel. The preflight version first checks projected vertex depths and sphere depth intervals for the whole scene; if any primitive needs clipping, it rejects rasterization before allocating or filling the buffer. Both variants produce the same pixels; `legacy_max_abs_error` confirms parity in the executable.
+
+| Scene | Preflight / legacy hybrid median paired time | Result |
+| --- | ---: | --- |
+| `scenes/triangles.rt` | 0.994 | Within about 1% in the three-process median |
+| `scenes/cornell.rt` | 1.000 | No measurable general-scene change |
+| Triangles plus a near-plane-crossing sphere appended last | 0.934 | Preflight avoids partial raster work; 6.6% lower hybrid time |
+
+The mixed fallback scene still used all 4096 primary BVH rays. The legacy path was 1.071× the full-ray time; preflight was 1.010×. On this representative rejection case, the extra geometry scan costs less than rasterizing and discarding the partial buffer. The normal scenes show no consistent penalty at this resolution. Keep the preflight check for conservative fallback; the evidence supports avoiding wasted setup, not a general rendering speedup by the preflight scan itself.
 
 ## Limits and next step
 
 This prototype's timing is for its shared one-bounce direct-light harness, not `rt_render`'s production path tracer. It reports CPU harness time, primary/shadow ray counts, and pixel error; it does not measure GPU performance. Rasterization scans each primitive's projected bounds, so scenes with few saved primary rays can lose even when output remains exact.
 
-The output excludes stochastic camera jitter, depth of field, textured or normal-mapped shading, transparent visibility, indirect transport, and production MIS. Exact edge handling is deliberately delegated to BVH. Next, compare against a production-compatible deterministic primary sample mode and measure total CPU time before treating the ray-count reduction as a performance gain.
+The output excludes stochastic camera jitter, depth of field, textured or normal-mapped shading, transparent visibility, indirect transport, and production MIS. Exact edge handling is deliberately delegated to BVH.
