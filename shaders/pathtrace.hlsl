@@ -563,7 +563,7 @@ void accumulateLightMix(uint light,uint pixel,float3 contribution) {
 #endif
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex
 #if RT_PROBE == 7
-             ,out PathGuide guide
+             ,out PathGuide guide, Hit centerHit, bool reuseCenterHit
 #endif
              ) {
 #if RT_PROBE == 7
@@ -594,7 +594,16 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     uint environmentRng=hash(rng^pixelIndex^sampleId^0x9e3779b9u);
 #endif
     for(uint depth=1;depth<=dimensions.w;++depth) {
-        Hit h=intersect(o,d,1e-6,1e30,false);
+        Hit h;
+#if RT_PROBE == 7
+        if(depth==1 && reuseCenterHit) h=centerHit;
+        else {
+            if(depth==1 && intensity.z>.5) InterlockedAdd(counters[6],1u);
+            h=intersect(o,d,1e-6,1e30,false);
+        }
+#else
+        h=intersect(o,d,1e-6,1e30,false);
+#endif
 #ifdef RT_VOLUME
         float limit=h.found ? h.t : 1e30, collision;
         float target=-log(max(1-random(rng),2.98023224e-8))/volume[6];
@@ -1223,6 +1232,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     float guideX=(2*(float(id.x)+.5)/float(dimensions.x)-1)*lens.x;
     float guideY=(1-2*(float(id.y)+.5)/float(dimensions.y))*lens.x/lens.y;
     float3 guideDirection=normalize(forward.xyz+right.xyz*guideX+up.xyz*guideY);
+    if(intensity.z>.5) InterlockedAdd(counters[6],1u);
     Hit centerHit=intersect(eye.xyz,guideDirection,1e-6,1e30,false);
     if(centerHit.found) {
         Material centerMaterial=materials[centerHit.material];
@@ -1300,6 +1310,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         else { jitter.x=random(rng); jitter.y=random(rng); }
 #if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9 || RT_PROBE == 10
         jitter=.5;
+#endif
+#if RT_PROBE == 7
+        if(intensity.z>.5) jitter=.5;
 #endif
 #if RT_LANES <= 1
         if(pilot && groups.x!=21) jitter=pilotOffset(id.xy,s);
@@ -1394,7 +1407,8 @@ void main(uint3 id : SV_DispatchThreadID) {
 #else
 #if RT_PROBE == 7
         PathGuide sampleGuide;
-        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel,sampleGuide);
+        float3 sampleColor=trace(eye.xyz,d,rng,counts,omitted,bins,shadowRng,s,initial,pixelSpp,pixel,
+                                 sampleGuide,centerHit,intensity.w>.5);
         if(sampleGuide.kind==1 || sampleGuide.kind==2 || sampleGuide.kind==4) {
             specularSum+=sampleColor;
             if(!haveSpecularGuide) { specularGuide=sampleGuide; haveSpecularGuide=true; }

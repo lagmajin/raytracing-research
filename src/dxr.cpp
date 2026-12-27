@@ -536,6 +536,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
+        std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
@@ -566,7 +567,7 @@ int main(int argc,char** argv) {
         std::vector<float> history;
         float tau=0;
         float budget=0,roulette=0;
-        std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardFraction=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; double bound=0; bool eager=false, collect=true, wave=false; bool staticNoStats=false,noShadowTraversal=false;
+        std::string emitter="uniform",pathMode="off"; bool terminalNee=false,deviceLights=false,clearSegments=false,auditClear=false,guardTree=false,guardFraction=false,guardCV=false,emitterCV=false,requestFast=false,pathSobol=false; unsigned cameraFlags=0; int centerMode=0; double bound=0; bool eager=false, collect=true, wave=false; bool staticNoStats=false,noShadowTraversal=false;
         int checkerMode=0; bool stochasticAlbedo=false,stochasticNormal=false,lightMix=false,environmentNee=false,environmentShareSpecified=false;
         double environmentUniformShare=.1;
         std::string denoiseAovPath,emissionAovPath;
@@ -727,6 +728,10 @@ int main(int argc,char** argv) {
             else if(arg=="--camera-iid") cameraFlags=128;
             else if(arg=="--camera-strata") cameraFlags=128|256;
             else if(arg=="--camera-pair") cameraFlags=128|512;
+            else if(arg=="--camera-center" && centerMode==0) centerMode=2;
+            else if(arg=="--camera-center-no-reuse" && centerMode==0) centerMode=1;
+            else if(arg=="--camera-center" || arg=="--camera-center-no-reuse")
+                throw std::runtime_error("choose one camera-center mode");
             else if(arg=="--eager-shadows") eager=true;
             else if(arg=="--specialize") requestFast=true;
             else if(arg=="--compact-faces") compactFaces=true;
@@ -847,6 +852,8 @@ int main(int argc,char** argv) {
                std::filesystem::exists(prefix+".material.u32le"))
                 throw std::runtime_error("probe 7 ID AOV output exists; refusing to overwrite");
         }
+        if(centerMode && (probe!=7 || spp!=1 || cameraFlags || measures!=1))
+            throw std::runtime_error("camera-center modes require probe 7, exactly 1 spp, no other camera sampler, and --resident 1");
         if(guideAov) {
             const auto beauty=std::filesystem::absolute(argv[2]).lexically_normal();
             const auto statsPath=std::filesystem::absolute(std::string(argv[2])+".json").lexically_normal();
@@ -1804,9 +1811,9 @@ int main(int argc,char** argv) {
         if(temporalRis && !invalidateTemporalHistory) risHistory=d.buffer(spatialBytes,D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto readback=d.buffer(imageBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-        auto counter=d.buffer(24,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto counterRead=d.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-        uint32_t zero[6]{}; auto counterInit=d.upload(zero,sizeof(zero));
+        auto counter=d.buffer(28,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto counterRead=d.buffer(28,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        uint32_t zero[7]{}; auto counterInit=d.upload(zero,sizeof(zero));
         d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,sizeof(zero));
         D3D12_RESOURCE_BARRIER counterBarrier{}; counterBarrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         counterBarrier.Transition.pResource=counter.Get(); counterBarrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
@@ -1855,6 +1862,8 @@ int main(int argc,char** argv) {
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
         params.dimensions[2]=spp; params.dimensions[3]=depth;
         params.lens[0]=float(std::tan(scene.fov*pi/360)); params.lens[1]=float(scene.width)/scene.height; params.lens[2]=float(bound);
+        params.intensity[2]=centerMode ? 1.f : 0.f;
+        params.intensity[3]=centerMode==2 ? 1.f : 0.f;
         params.control[0]=seed; params.control[1]=rr; params.control[2]=cameraFlags|(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
         if(raygen) d.list->SetPipelineState1(state.Get());
         else d.list->SetPipelineState(pipeline.Get());
@@ -2228,10 +2237,14 @@ int main(int argc,char** argv) {
         }
           }
         if(capture) features.close();
-        D3D12_RANGE counterRange{0,24};
+        D3D12_RANGE counterRange{0,28};
         check(counterRead->Map(0,&counterRange,&ptr),"Map counters");
-        uint32_t counts[6]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
+        uint32_t counts[7]; std::memcpy(counts,ptr,sizeof(counts)); counterRead->Unmap(0,nullptr);
         if(counts[5]) throw std::runtime_error(auditClear ? "clear segment occluded" : "volume cell traversal failed");
+        if(centerMode) {
+            const uint64_t expected=mixPixels*uint64_t(centerMode==2 ? 1 : 2);
+            if(counts[6]!=expected) throw std::runtime_error("camera-center primary query counter mismatch");
+        }
         float maxBound=0; if(!temporalRis) std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
         D3D12_RANGE range{0,SIZE_T(imageBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
@@ -2444,8 +2457,10 @@ int main(int argc,char** argv) {
             for(size_t i=0;i<scene.materialNames.size();++i) stats<<(i?", ":"")<<jsonQuote(scene.materialNames[i]);
             stats<<"], \"files\": {\"primitive_id\": \"<prefix>.primitive.u32le\", \"material_id\": \"<prefix>.material.u32le\"}";
         }
+        if(centerMode) stats<<", \"camera_center\": true, \"center_hit_reused\": "<<(centerMode==2?"true":"false")
+                            <<", \"primary_intersection_queries\": "<<counts[6];
         stats<<", \"variable_spp\": "<<(!pixelBudget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<((cameraFlags&256u)?"true":"false")
-             <<", \"camera_sampler\": \"" <<cameraName(temporal?512:cameraFlags,spp)<<"\""
+             <<", \"camera_sampler\": \"" <<(centerMode?"center":cameraName(temporal?512:cameraFlags,spp))<<"\""
              <<", \"light_shadow_linking\": "<<(scene.hasLinks()?"true":"false")
              <<", \"light_mix\": "<<(lightMix?"true":"false")
              <<", \"environment_nee\": "<<(environmentNee?"true":"false")

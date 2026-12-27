@@ -4,7 +4,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "47f2c770fcfd3fa7680ed6423c7866c975dc26ed",
+      "commit": "6b56abe5b2ad8d5727daa8dc159d59f7d913222b",
       "topics": [
         "experiments/rendering/94-octree-vs-dda/note.md",
         "experiments/rendering/96-fp32-occupancy-boundary/note.md",
@@ -54,7 +54,9 @@
         "experiments/rendering/384-ml-window/note.md",
         "experiments/rendering/386-auto-window/note.md",
         "experiments/rendering/392-pilot/note.md",
-        "experiments/rendering/396-reprice/note.md"
+        "experiments/rendering/396-reprice/note.md",
+        "experiments/rendering/398-hybrid/note.md",
+        "experiments/rendering/402-switch/note.md"
       ]
     },
     {
@@ -157,7 +159,7 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "19c769e48f704cad4e1ed8d0e4bcb2bb81706100",
+      "commit": "4c3316df8cb4da636b65f0fca03719347815a35c",
       "topics": [
         "experiments/simulation/57-cie-multibounce/note.md",
         "experiments/simulation/58-measured-surfaces/note.md",
@@ -185,7 +187,9 @@
         "experiments/oled/112-independent-test/note.md",
         "experiments/oled/113-independent-test/note.md",
         "experiments/oled/114-independent-test/note.md",
-        "experiments/oled/115-independent-test/note.md"
+        "experiments/oled/115-independent-test/note.md",
+        "renderer/halogen122_curved.md",
+        "renderer/mercury125.html"
       ]
     },
     {

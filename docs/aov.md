@@ -27,6 +27,17 @@ python tools/id_matte.py out/dxr-id.pfm --material-name white --output out/dxr-w
 
 DXR ID・距離 AOV smoke test は GPU が使える環境で明示的に実行する。通常の CTest には登録していない。
 
+probe 7 の一次 Hit 再利用比較は、1 spp・`--resident 1` に限定して `--camera-center` と `--camera-center-no-reuse` を使う。両方とも画素中心をbeautyに使い、同じ乱数列を消費する。前者はガイド用に既に求めた `centerHit` を一次bounceへ渡し、後者は同じレイを一次bounceで再交差する対照である。DXR GPUカウンターはガイド照会を含め、対照で2×画素数、再利用で1×画素数の一次交差呼び出しを確認する。これは照会数の削減であり、同率のGPU時間短縮を意味しない。
+
+RTX 4070 Ti の32×24 smoke sceneでは両モードのbeauty PFMとprimitive/material IDが完全一致した。`.aov.raw` の最大差は `2.3841858e-7`（float32の丸め差）で、テスト許容値は `5e-6`。`tests/dxr_id_aov_cli.py` が再利用有無、照会数、出力 parity を確認する。この試験は中心レイの同一交差だけを対象とし、jitterされた一次レイ、複数 spp、レンズ効果、時間方向のサンプルには適用できない。通常の複数標本レンダーで中心Hitを使い回すと別のレイの交差結果を誤って流用するため、CLIもその組合せを拒否する。
+
+GPU時間もRTX 4070 Tiで比較した。`scenes/cornell.rt` の `size 64 64` だけを `size 512 512` に置き換えた一時sceneを使い、depth 5、1 spp、seed 987、`--no-stats --resident 1` で9 process pairを交互順に実行した。GPU dispatch時間の中央値は再利用 `0.302080 ms`、再交差対照 `0.329728 ms`、pairごとの対照/再利用比の中央値は `1.1204`（再利用側が中央値で約8.4%短い）。対照に `0.612352 ms` の外れ値が1件あり、同一scene・単一機器の短い計測なので一般的な高速化率とはみなさない。512²では一次交差呼び出し数が対照524,288から再利用262,144へ半減した。計測コマンドは次の2つを各pairで順序交替して実行する。
+
+```powershell
+build/rt_dxr.exe cornell-512.rt out/reuse.pfm 1 987 5 --probe 7 --no-stats --resident 1 --camera-center
+build/rt_dxr.exe cornell-512.rt out/control.pfm 1 987 5 --probe 7 --no-stats --resident 1 --camera-center-no-reuse
+```
+
 ```text
 python tests/dxr_id_aov_cli.py build/rt_dxr.exe build/rt_aov.exe
 ```

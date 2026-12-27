@@ -127,6 +127,41 @@ def main():
                 run([sys.executable, str(ROOT / "tools" / "id_matte.py"), str(output),
                      option, name, "--output", str(matte)])
                 assert np.array(Image.open(matte).convert("L")).max() == 255
+        center_outputs = []
+        for suffix, option, reused, expected_queries in (
+                ("center-reuse", "--camera-center", True, 32 * 24),
+                ("center-inline", "--camera-center-no-reuse", False, 2 * 32 * 24)):
+            output = root / f"{suffix}.pfm"
+            run([str(dxr), str(scene), str(output), "1", "987", "5", "--probe", "7",
+                 "--no-stats", "--resident", "1", option])
+            metadata = json.loads(Path(str(output) + ".json").read_text(encoding="utf-8"))
+            assert metadata["camera_center"] is True
+            assert metadata["center_hit_reused"] is reused
+            assert metadata["camera_sampler"] == "center"
+            assert metadata["primary_intersection_queries"] == expected_queries
+            assert metadata["spp"] == 1 and metadata["stats_enabled"] is False
+            center_outputs.append((output, metadata))
+        reused_output, reused_metadata = center_outputs[0]
+        inline_output, inline_metadata = center_outputs[1]
+        assert reused_output.read_bytes() == inline_output.read_bytes(), "center reuse changed beauty PFM"
+        center_raw_delta = 0.0
+        for suffix in (".aov.raw", ".primitive.u32le", ".material.u32le"):
+            reused_bytes = Path(str(reused_output) + suffix).read_bytes()
+            inline_bytes = Path(str(inline_output) + suffix).read_bytes()
+            if suffix == ".aov.raw":
+                reused_raw = np.frombuffer(reused_bytes, dtype="<f4")
+                inline_raw = np.frombuffer(inline_bytes, dtype="<f4")
+                center_raw_delta = float(np.max(np.abs(reused_raw-inline_raw)))
+                assert center_raw_delta <= 5e-6, f"center reuse changed {suffix}: max delta {center_raw_delta}"
+            else:
+                assert reused_bytes == inline_bytes, f"center reuse changed {suffix}"
+        for key in ("shadow_rays", "zero_skipped", "bounded_skipped", "bounce_rays"):
+            assert reused_metadata.get(key) == inline_metadata.get(key), f"center reuse changed {key}"
+        rejected_center = subprocess.run(
+            [str(dxr), str(scene), str(root / "center-invalid.pfm"), "2", "987", "5",
+             "--probe", "7", "--no-stats", "--resident", "1", "--camera-center"],
+            capture_output=True, text=True)
+        assert rejected_center.returncode != 0 and "exactly 1 spp" in rejected_center.stderr
         opacity = root / "opacity.pfm"
         opacity.write_bytes(b"PF\n1 1\n-1.0\n" + struct.pack("<3f", 0, 0, 0))
         alpha_scene = root / "alpha-scene.rt"
@@ -139,7 +174,8 @@ def main():
                                   capture_output=True, text=True)
         assert rejected.returncode != 0 and "ordinary opaque inline surface" in rejected.stderr
         assert not Path(str(rejected_output) + ".primitive.u32le").exists()
-    print(f"DXR probe-7 ID/distance AOV passed: exact CPU IDs, max distance error {max_primary_distance_error:.8g}, "
+    print(f"DXR probe-7 ID/distance and center reuse passed: exact CPU IDs, max distance error {max_primary_distance_error:.8g}, "
+          f"center primary queries 1536->768, exact beauty/ID parity, raw max delta {center_raw_delta:.8g}, "
           "compact-face parity, object/material matte, raw compatibility")
 
 
