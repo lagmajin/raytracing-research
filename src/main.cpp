@@ -41,7 +41,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
@@ -70,7 +70,7 @@ int main(int argc,char** argv) {
         int sphereMode=0,minLanes=2,rounds=0,repeats=0,tileRounds=0; double sphereGuardThreshold=1e-6; bool clearSegments=false,auditClear=false,guardBvh=false,guardFraction=false,guardCV=false,emitterCV=false,reciprocal=false,profilePack=false,cacheFaces=false,cacheLightGeometry=false,cacheCameraFrame=false;
         bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false,tileBvh=false;
         bool fold=false,eight=false,avx=false,nearFirst=false,sah=false,wide=false,simd=false; bool paired=false; int camera=0;
-        bool centerCamera=false,centerRaster=false,centerRasterRoi=false;
+        bool centerCamera=false,centerRaster=false,centerRasterRoi=false,centerRasterAuto=false;
         double sharedCameraX=.5,sharedCameraY=.5;
 #ifdef RT_WITH_EMBREE
         std::string backend="native",emitterMode="all";
@@ -112,10 +112,13 @@ int main(int argc,char** argv) {
                 centerCamera=true; centerRaster=a!="--camera-center";
                 camera=7;
             }
-            else if(a=="--camera-shared-jitter" || a=="--camera-shared-jitter-raster") {
+            else if(a=="--camera-shared-jitter" || a=="--camera-shared-jitter-raster" ||
+                    a=="--camera-shared-jitter-raster-auto") {
                 if(centerCamera || camera!=0) throw std::runtime_error("choose one camera sampler");
-                centerCamera=true; centerRaster=a=="--camera-shared-jitter-raster";
-                camera=8;
+                centerCamera=true;
+                centerRaster=a!="--camera-shared-jitter";
+                centerRasterAuto=a=="--camera-shared-jitter-raster-auto";
+                camera=centerRasterAuto?9:8;
             }
 #ifdef RT_WITH_EMBREE
             else if(a=="--embree-mode" && i+1<argc) backend=argv[++i];
@@ -323,12 +326,16 @@ int main(int argc,char** argv) {
             throw std::runtime_error("choose bound, budget, or shadow roulette");
         if(opt.rrGuide>0 && opt.rrDepth==0) throw std::runtime_error("rr guide requires rr depth");
         if(opt.rrAntithetic && opt.rrDepth==0) throw std::runtime_error("RR antithetic pairing requires rr depth");
-        if(camera==8) {
+        if(camera==8 || camera==9) {
             // One independently seeded subpixel point is shared by every pixel
             // in this frame. Keep it separate from each pixel's path RNG.
             Rng jitterRng(seed^0x8cb92baa3f3d8dd7ULL);
             sharedCameraX=jitterRng.uniform();
             sharedCameraY=jitterRng.uniform();
+            // The auto gate is a raster-selection policy, not a camera
+            // sampler. Both accepted and rejected frames use mode 8's exact
+            // shared-jitter path through the pixel loop.
+            if(camera==9) camera=8;
         }
         using clock=std::chrono::steady_clock;
         auto ms=[](auto a,auto b) { return std::chrono::duration<double,std::milli>(b-a).count(); };
@@ -580,9 +587,9 @@ int main(int argc,char** argv) {
             throw std::runtime_error("sample budget requires guard CV and path Sobol in single mode");
         const auto budget=readBudget(budgetPath,size_t(scene.width)*scene.height,spp);
         if(centerCamera && (spp!=1 || scene.aperture!=0 || !budget.empty() || edgePilot || paired ||
-                            opt.digitShift || (camera!=7 && camera!=8)))
+                            opt.digitShift || (camera!=7 && camera!=8 && camera!=9)))
             throw std::runtime_error("camera-center/shared-jitter modes require 1 spp, a pinhole camera, and no other camera sampler");
-        centerRasterRoi=centerRaster && regionEnabled;
+        centerRasterRoi=centerRaster && (regionEnabled || centerRasterAuto);
 #ifdef RT_WITH_EMBREE
         if(centerRaster && primaryPacket)
             throw std::runtime_error("camera-center-raster cannot use Embree primary packets");
@@ -632,6 +639,8 @@ int main(int argc,char** argv) {
         std::string cpuPrimaryFallbackReason;
         bool useCpuPrimaryRaster=false;
         double cpuPrimarySetupMs=0;
+        uint64_t cpuPrimaryGateProbes=0,cpuPrimaryGateHits=0;
+        size_t cpuPrimaryGateProjectedCandidates=0,cpuPrimaryGatePrimitiveLimit=0;
         std::vector<Vec> pixels(size_t(scene.width)*scene.height); Stats stats;
         double maxPixelBound=0;
         uint64_t primaryRasterTests=0,primaryRasterFallbacks=0;
@@ -752,7 +761,7 @@ int main(int argc,char** argv) {
                         uint32_t key=pathKey;
                         opt.sampleId=uint32_t(k); opt.scramble=key;
                         if(camera==7) { dx=dy=.5; }
-                        else if(camera==8) { dx=sharedCameraX; dy=sharedCameraY; }
+                        else if(camera==8 || camera==9) { dx=sharedCameraX; dy=sharedCameraY; }
                         else if(opt.digitShift) {
                             dx=(camera2d::cameraShift(k,0,key)+.5)/8388608.;
                             dy=(camera2d::cameraShift(k,1,key)+.5)/8388608.;
@@ -905,12 +914,53 @@ int main(int argc,char** argv) {
         double workerSetup=ms(poolStart,clock::now());
         if(centerRaster) {
             auto preparationStart=clock::now();
-            const CpuPrimaryRegion region{regionX,regionY,regionWidth,regionHeight};
-            useCpuPrimaryRaster=buildCpuPrimaryBuffer(scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason,
-                                                       centerRasterRoi?&region:nullptr,!centerRasterRoi,
-                                                       camera==8?sharedCameraX:.5,camera==8?sharedCameraY:.5);
+            const CpuPrimaryRegion region=regionEnabled
+                ?CpuPrimaryRegion{regionX,regionY,regionWidth,regionHeight}
+                :CpuPrimaryRegion{0,0,scene.width,scene.height};
+            const bool useProjectedCandidates=centerRasterRoi || centerRasterAuto;
+            if(centerRasterAuto) {
+                const uint64_t regionPixels=uint64_t(region.width)*uint64_t(region.height);
+                cpuPrimaryGatePrimitiveLimit=size_t(regionPixels/4);
+                if(regionPixels<1024) {
+                    cpuPrimaryFallbackReason="raster gate: region has fewer than 1024 pixels";
+                } else if(scene.primitives.size()>cpuPrimaryGatePrimitiveLimit) {
+                    cpuPrimaryFallbackReason="raster gate: scene primitive count exceeds one quarter of region pixels";
+                } else {
+                    const CameraFrame probeFrame=makeCameraFrame(scene);
+                    const int probeWidth=std::min(8,region.width),probeHeight=std::min(8,region.height);
+                    for(int j=0;j<probeHeight;j++) for(int i=0;i<probeWidth;i++) {
+                        const int x=region.x+std::min(region.width-1,int((i+.5)*region.width/probeWidth));
+                        const int y=region.y+std::min(region.height-1,int((j+.5)*region.height/probeHeight));
+                        const Ray ray=cameraRay(probeFrame,x+sharedCameraX,y+sharedCameraY);
+                        Hit hit; Stats probeStats;
+                        ++cpuPrimaryGateProbes;
+                        if(scene.intersect(ray,hit,probeStats,false,false,HitAttributes::Path))
+                            ++cpuPrimaryGateHits;
+                    }
+                    if(cpuPrimaryGateHits*4<cpuPrimaryGateProbes) {
+                        cpuPrimaryFallbackReason="raster gate: 8x8 coverage probes hit fewer than 25 percent";
+                    } else {
+                        useCpuPrimaryRaster=buildCpuPrimaryBuffer(
+                            scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason,
+                            useProjectedCandidates?&region:nullptr,!useProjectedCandidates,
+                            sharedCameraX,sharedCameraY,cpuPrimaryGatePrimitiveLimit);
+                        cpuPrimaryGateProjectedCandidates=cpuPrimaryBuffer.geometryPrimitivesScanned;
+                    }
+                }
+            } else {
+                useCpuPrimaryRaster=buildCpuPrimaryBuffer(
+                    scene,cpuPrimaryBuffer,true,&cpuPrimaryFallbackReason,
+                    centerRasterRoi?&region:nullptr,!centerRasterRoi,
+                    camera==8?sharedCameraX:.5,camera==8?sharedCameraY:.5);
+            }
             cpuPrimarySetupMs=ms(preparationStart,clock::now());
             renderStart=preparationStart;
+            if(centerRasterAuto && !useCpuPrimaryRaster) {
+                // Fall back to the reference loop itself, without leaving a
+                // per-pixel raster-path branch in an all-BVH auto-gated frame.
+                centerRaster=false;
+                centerRasterRoi=false;
+            }
             if(!useCpuPrimaryRaster)
                 std::cerr<<"camera-center raster fell back to BVH: "<<cpuPrimaryFallbackReason<<"\n";
         }
@@ -1023,7 +1073,7 @@ int main(int argc,char** argv) {
             scene.tileBvh=false;
         }
 #endif
-        if(!centerRaster) renderStart=clock::now();
+        if(!centerRaster && !centerRasterAuto) renderStart=clock::now();
         draw();
         auto t2=clock::now();
         std::filesystem::path out(argv[2]);
@@ -1075,9 +1125,16 @@ int main(int argc,char** argv) {
             <<", \"grid_cells\": "<<stats.gridCells<<", \"grid_jumps\": "<<stats.gridJumps
             <<", \"antithetic_camera\": "<<(paired?"true":"false")
             <<", \"camera_center\": "<<(camera==7?"true":"false")
-            <<", \"cpu_primary_raster_requested\": "<<(centerRaster?"true":"false")
+            <<", \"cpu_primary_raster_requested\": "<<((centerRaster||centerRasterAuto)?"true":"false")
             <<", \"cpu_primary_raster_used\": "<<(useCpuPrimaryRaster?"true":"false")
             <<", \"cpu_primary_roi_limited\": "<<(centerRasterRoi?"true":"false")
+            <<", \"cpu_primary_auto_gate\": "<<(centerRasterAuto?"true":"false")
+            <<", \"cpu_primary_gate_probes\": "<<cpuPrimaryGateProbes
+            <<", \"cpu_primary_gate_hits\": "<<cpuPrimaryGateHits
+            <<", \"cpu_primary_gate_projected_candidates\": "<<cpuPrimaryGateProjectedCandidates
+            <<", \"cpu_primary_gate_primitive_limit\": "<<cpuPrimaryGatePrimitiveLimit
+            <<", \"cpu_primary_gate_scene_primitives\": "<<scene.primitives.size()
+            <<", \"cpu_primary_fallback_reason\": \""<<cpuPrimaryFallbackReason<<"\""
             <<", \"cpu_primary_raster_setup_ms\": "<<cpuPrimarySetupMs
             <<", \"cpu_primary_buffer_bytes\": "<<cpuPrimaryBuffer.candidateBytes
             <<", \"cpu_primary_peak_scratch_bytes\": "<<cpuPrimaryBuffer.peakScratchBytes
@@ -1086,10 +1143,10 @@ int main(int argc,char** argv) {
             <<", \"cpu_primary_primitive_tests\": "<<primaryRasterTests
             <<", \"cpu_primary_bvh_fallbacks\": "<<primaryRasterFallbacks
             <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
-             <<", \"camera_sampler\": \"" <<(camera==8?"shared-jitter":camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
+             <<", \"camera_sampler\": \"" <<(centerRasterAuto?"shared-jitter-raster-auto":camera==8?"shared-jitter":camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp))<<"\""
              <<", \"camera_jitter\": ";
-        if(camera==8) json<<"["<<std::setprecision(17)<<sharedCameraX<<", "<<sharedCameraY<<"]";
+        if(camera==8 || camera==9) json<<"["<<std::setprecision(17)<<sharedCameraX<<", "<<sharedCameraY<<"]";
         else json<<"null";
         json<<", \"seed\": "<<seed<<", \"max_depth\": "<<opt.maxDepth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
             <<", \"rr_depth\": "<<opt.rrDepth<<", \"nee\": "<<(opt.nee?"true":"false")

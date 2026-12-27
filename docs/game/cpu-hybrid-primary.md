@@ -254,6 +254,38 @@ With 16 consecutive seeds on a horizontal edge between rows, accumulated coverag
 
 Timing includes raster setup in `render_ms`. Two order-interleaved 63-pair runs on the same 64×64 scenes gave raster/reference median render-time ratios of 0.837–0.885 for triangles and 0.944–0.965 for Cornell; wins ranged from 52–63/63 and 47–57/63 pairs. Process-time ratios were closer to parity (about 0.96–0.99 and 0.98). The run-to-run spread and small whole-process difference do not support a general speedup claim. Reproduce parity, edge correlation, and timing with `python tests/cpu_primary_shared_jitter.py path/to/rt_render.exe --bench-pairs 63`.
 
+## Opt-in screen-level raster gate
+
+`--camera-shared-jitter-raster-auto` is a separate experiment that uses the same seed-derived camera offset as `--camera-shared-jitter`. It decides whether to build raster candidates for this frame; if it declines, the pixel loop follows the ordinary shared-jitter BVH path. The gate is off in all existing modes and is not enabled by `tools/progressive.py`.
+
+The current conservative rule is:
+
+1. If the rendered region contains fewer than 1024 pixels, use BVH directly.
+2. If the scene has more than one primitive per four region pixels, use BVH directly.
+3. Otherwise, trace an 8×8 grid of BVH probe rays at the exact same subpixel offset as the final image. If fewer than 25% hit geometry, use BVH directly.
+4. If those checks pass, build the candidate buffer through the projected BVH region selection. The selected primitive count is checked against the same one-per-four-pixels bound before allocation and rasterization.
+
+The thresholds are an opt-in prototype calibrated only against the cases below, not a general cost model. The coverage probe estimates whether primary rays find geometry; it does not predict material cost, overlap, or future scene motion. Sparse but profitable geometry can be rejected, and other shape distributions may still be misclassified. It never changes pixel samples, and each auto result was compared with the same-seed shared-jitter all-BVH image.
+
+| Case | Region pixels | Scene primitives | 8×8 hit probes | Auto raster used | Auto/reference median `render_ms` | Raster/reference median `render_ms` | Auto setup median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `triangles.rt` | 4096 | 5 | 36/64 | yes | 0.809 | 0.807 | 0.128 ms |
+| `cornell.rt` | 4096 | 8 | 64/64 | yes | 0.937 | 0.959 | 0.167 ms |
+| 16×16 grid, 512 triangles + light | 256 | 513 | skipped before probes | no | 1.248 | 3.279 | 0.0003 ms |
+| 32×32 grid, 512 triangles + light | 1024 | 513 | skipped by shape density | no | 1.072 | 1.395 | 0.0002 ms |
+| 64×64 grid, 512 triangles + light | 4096 | 513 | 64/64 | yes | 0.468 | 0.628 | 0.236 ms |
+| 64×64 quarter-size grid, 512 triangles + light | 4096 | 513 | 4/64 | no | 1.037 | 0.993 | 0.022 ms |
+| 64×64 quarter-size grid, 128 triangles + light | 4096 | 129 | 16/64 | yes | 0.580 | 0.642 | 0.116 ms |
+| 64×64, 8×8 ROI, 128 triangles + light | 64 | 129 | skipped before probes | no | 1.424 | 0.959 | 0.0002 ms |
+
+There were 15 rotating-order process triples per case, 1 spp, seed 41, one worker, and exact PFM equality in every reference/raster/auto comparison. Synthetic renders used depth 1; the two repository scenes used depth 4. The two low-resolution `render_ms` ratios are noisy because each render is below 0.5 ms: whole-process auto/reference ratios were 1.046 and 0.969. For the 64×64 quarter-size ROI case, render-time ratio is also unstable, while whole-process ratio was 1.021. The gate's measured cost was 0.0002–0.0003 ms for early rejections and about 0.02 ms for the 4/64 sparse probe. The full 64×64 grid candidate path saved time in this workload; this does not establish a general speedup.
+
+Reproduce the generated scenes, alternating order, same-offset PFM checks, and raw JSON samples with:
+
+```powershell
+python tools/bench_cpu_primary_screen_gate.py build/rt_render.exe --pairs 15 --output docs/measurements/cpu-primary-screen-gate.json
+```
+
 ### Combining independently seeded one-sample frames
 
 `rt_render` currently writes complete images and has no progressive accumulation or resume-history format. A small external harness tests the math by rendering one sample per process, preserving each frame's seed, and accumulating its albedo guide. On a 32×32 horizontal silhouette, 16 shared-jitter frames gave the same 0.5 edge coverage as the 16-spp reference estimate; all 24 pixels in the measured row agreed within each frame (mean within-frame standard deviation 0). IID samples had 0.4765625 mean coverage and 0.4877 within-frame standard deviation. Against an independent 256-spp IID guide, this particular 16-pass shared set had MSE `3.74e-5`, versus `5.18e-4` for the IID set. This is one small edge fixture and seed interval, not a general image-quality result: shared offsets create coherent whole-row changes between passes, while IID creates spatially varying noise.

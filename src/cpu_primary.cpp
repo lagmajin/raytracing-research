@@ -121,7 +121,7 @@ std::vector<int> primitivesForRegion(const Scene& s,const CameraFrame& frame,con
 
 bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,std::string* reason,
                            const CpuPrimaryRegion* requestedRegion,bool identifySharedEdges,
-                           double sampleX,double sampleY) {
+                           double sampleX,double sampleY,size_t maxProjectedPrimitives) {
     out={};
     if(reason) reason->clear();
     const CpuPrimaryRegion region=requestedRegion?*requestedRegion:CpuPrimaryRegion{0,0,s.width,s.height};
@@ -136,6 +136,11 @@ bool buildCpuPrimaryBuffer(const Scene& s,CpuPrimaryBuffer& out,bool preflight,s
     size_t stackBytes=0;
     if(requestedRegion) selected=primitivesForRegion(s,frame,region,stackBytes,out.bvhNodesVisited);
     const std::vector<int>* selectedPtr=requestedRegion?&selected:nullptr;
+    if(selectedPtr) out.geometryPrimitivesScanned=selected.size();
+    if(maxProjectedPrimitives && selectedPtr && selected.size()>maxProjectedPrimitives) {
+        if(reason) *reason="raster gate: projected primitive candidates exceed one quarter of region pixels";
+        return false;
+    }
     if(!supported(s,reason,selectedPtr)) return false;
     if(preflight && !preflightProjection(s,frame,reason,selectedPtr)) return false;
     out.x0=region.x; out.y0=region.y; out.width=region.width; out.height=region.height;
