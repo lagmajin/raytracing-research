@@ -110,11 +110,11 @@ struct Device {
     }
 };
 
-struct Vertex { float p[3]; uint32_t primitive; };
+struct Vertex { float p[3]; uint32_t primitive,material; float n[3]; };
 struct alignas(16) CameraConstants {
-    float eye[4],forward[4],right[4],up[4],projection[4];
+    float eye[4],forward[4],right[4],up[4],projection[4],screen[4];
 };
-static_assert(sizeof(CameraConstants)==80);
+static_assert(sizeof(CameraConstants)==96);
 
 ComPtr<ID3D12Resource> colorTexture(ID3D12Device* device,UINT width,UINT height,DXGI_FORMAT format,
                                     D3D12_RESOURCE_STATES state) {
@@ -176,7 +176,11 @@ int main(int argc,char** argv) {
         for(size_t id=0;id<scene.primitives.size();++id) {
             const auto& primitive=scene.primitives[id];
             if(primitive.shape==Shape::Sphere) throw std::runtime_error("hybrid primary probe currently accepts triangles and quads only");
-            auto vertex=[&](Vec p) { vertices.push_back({{float(p.x),float(p.y),float(p.z)},uint32_t(id)}); };
+            Vec normal=unit(cross(primitive.u,primitive.v));
+            auto vertex=[&](Vec p) {
+                vertices.push_back({{float(p.x),float(p.y),float(p.z)},uint32_t(id),uint32_t(primitive.material),
+                                     {float(normal.x),float(normal.y),float(normal.z)}});
+            };
             vertex(primitive.p); vertex(primitive.p+primitive.u); vertex(primitive.p+primitive.v);
             if(primitive.shape==Shape::Quad) {
                 vertex(primitive.p+primitive.u); vertex(primitive.p+primitive.u+primitive.v); vertex(primitive.p+primitive.v);
@@ -191,6 +195,7 @@ int main(int argc,char** argv) {
         store(camera.eye,frame.eye); store(camera.forward,frame.forward); store(camera.right,frame.right); store(camera.up,frame.up);
         camera.projection[0]=float(frame.scale); camera.projection[1]=float(width)/height;
         camera.projection[2]=0.01f; camera.projection[3]=10000.f;
+        camera.screen[0]=float(width); camera.screen[1]=float(height);
 
         auto vb=d.buffer(vertices.size()*sizeof(Vertex),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
         void* mapped=nullptr; D3D12_RANGE noRead{0,0};
@@ -199,19 +204,25 @@ int main(int argc,char** argv) {
 
         auto primitiveTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_UINT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto depthOutput=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto positionTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto normalTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto materialTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_UINT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto depthBuffer=depthTexture(d.device.Get(),width,height);
-        D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{}; rtvDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV; rtvDesc.NumDescriptors=2;
+        D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{}; rtvDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV; rtvDesc.NumDescriptors=5;
         ComPtr<ID3D12DescriptorHeap> rtvHeap; check(d.device->CreateDescriptorHeap(&rtvDesc,IID_PPV_ARGS(&rtvHeap)),"Create RTV heap");
         const UINT rtvStride=d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         auto rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart();
         d.device->CreateRenderTargetView(primitiveTarget.Get(),nullptr,rtv);
         rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(depthOutput.Get(),nullptr,rtv);
+        rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(positionTarget.Get(),nullptr,rtv);
+        rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(normalTarget.Get(),nullptr,rtv);
+        rtv.ptr+=rtvStride; d.device->CreateRenderTargetView(materialTarget.Get(),nullptr,rtv);
         D3D12_DESCRIPTOR_HEAP_DESC dsvDesc{}; dsvDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV; dsvDesc.NumDescriptors=1;
         ComPtr<ID3D12DescriptorHeap> dsvHeap; check(d.device->CreateDescriptorHeap(&dsvDesc,IID_PPV_ARGS(&dsvHeap)),"Create DSV heap");
         d.device->CreateDepthStencilView(depthBuffer.Get(),nullptr,dsvHeap->GetCPUDescriptorHandleForHeapStart());
 
         D3D12_ROOT_PARAMETER rootParam{}; rootParam.ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        rootParam.Constants.ShaderRegister=0; rootParam.Constants.RegisterSpace=0; rootParam.Constants.Num32BitValues=20;
+        rootParam.Constants.ShaderRegister=0; rootParam.Constants.RegisterSpace=0; rootParam.Constants.Num32BitValues=24;
         rootParam.ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
         D3D12_ROOT_SIGNATURE_DESC rootDesc{}; rootDesc.NumParameters=1; rootDesc.pParameters=&rootParam;
         rootDesc.Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
@@ -220,7 +231,9 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12RootSignature> root; check(d.device->CreateRootSignature(0,rootBlob->GetBufferPointer(),rootBlob->GetBufferSize(),IID_PPV_ARGS(&root)),"Create root signature");
         const auto vs=readBytes(argv[2]),ps=readBytes(argv[3]);
         D3D12_INPUT_ELEMENT_DESC elements[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-                                              {"PRIMITIVE",0,DXGI_FORMAT_R32_UINT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
+                                              {"PRIMITIVE",0,DXGI_FORMAT_R32_UINT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"MATERIAL",0,DXGI_FORMAT_R32_UINT,0,16,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+                                              {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,20,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pso{}; pso.pRootSignature=root.Get();
         pso.VS={vs.data(),vs.size()}; pso.PS={ps.data(),ps.size()};
         pso.BlendState.AlphaToCoverageEnable=FALSE; pso.BlendState.IndependentBlendEnable=FALSE;
@@ -230,35 +243,40 @@ int main(int argc,char** argv) {
         pso.DepthStencilState.DepthEnable=TRUE; pso.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ALL;
         pso.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS;
         pso.InputLayout={elements,UINT(std::size(elements))}; pso.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pso.NumRenderTargets=2; pso.RTVFormats[0]=DXGI_FORMAT_R32_UINT; pso.RTVFormats[1]=DXGI_FORMAT_R32_FLOAT;
+        pso.NumRenderTargets=5; pso.RTVFormats[0]=DXGI_FORMAT_R32_UINT; pso.RTVFormats[1]=DXGI_FORMAT_R32_FLOAT;
+        pso.RTVFormats[2]=DXGI_FORMAT_R32G32B32A32_FLOAT; pso.RTVFormats[3]=DXGI_FORMAT_R32G32B32A32_FLOAT;
+        pso.RTVFormats[4]=DXGI_FORMAT_R32_UINT;
         pso.DSVFormat=DXGI_FORMAT_D32_FLOAT; pso.SampleDesc.Count=1;
         ComPtr<ID3D12PipelineState> pipeline; check(d.device->CreateGraphicsPipelineState(&pso,IID_PPV_ARGS(&pipeline)),"Create raster PSO");
 
         const float clearDepth=0.f;
         float clearMiss[4]{};
         rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart();
-        d.list->ClearRenderTargetView(rtv,clearMiss,0,nullptr);
-        rtv.ptr+=rtvStride; d.list->ClearRenderTargetView(rtv,&clearDepth,0,nullptr);
+        for(int i=0;i<5;++i) { d.list->ClearRenderTargetView(rtv,clearMiss,0,nullptr); rtv.ptr+=rtvStride; }
         d.list->ClearDepthStencilView(dsvHeap->GetCPUDescriptorHandleForHeapStart(),D3D12_CLEAR_FLAG_DEPTH,1.f,0,0,nullptr);
-        rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart(); D3D12_CPU_DESCRIPTOR_HANDLE rtvs[]={rtv,{rtv.ptr+rtvStride}};
+        rtv=rtvHeap->GetCPUDescriptorHandleForHeapStart(); D3D12_CPU_DESCRIPTOR_HANDLE rtvs[5];
+        for(auto& handle:rtvs) { handle=rtv; rtv.ptr+=rtvStride; }
         auto dsvHandle=dsvHeap->GetCPUDescriptorHandleForHeapStart();
-        d.list->OMSetRenderTargets(2,rtvs,FALSE,&dsvHandle);
+        d.list->OMSetRenderTargets(5,rtvs,FALSE,&dsvHandle);
         D3D12_VIEWPORT viewport{0,0,float(width),float(height),0,1}; D3D12_RECT scissor{0,0,LONG(width),LONG(height)};
         d.list->RSSetViewports(1,&viewport); d.list->RSSetScissorRects(1,&scissor);
         d.list->SetPipelineState(pipeline.Get()); d.list->SetGraphicsRootSignature(root.Get());
-        d.list->SetGraphicsRoot32BitConstants(0,20,&camera,0);
+        d.list->SetGraphicsRoot32BitConstants(0,24,&camera,0);
         D3D12_VERTEX_BUFFER_VIEW view{vb->GetGPUVirtualAddress(),UINT(vertices.size()*sizeof(Vertex)),sizeof(Vertex)};
         d.list->IASetVertexBuffers(0,1,&view); d.list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         d.list->DrawInstanced(UINT(vertices.size()),1,0,0);
 
-        D3D12_RESOURCE_BARRIER barriers[2]{};
-        for(int i=0;i<2;++i) { barriers[i].Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-            barriers[i].Transition.pResource=i==0?primitiveTarget.Get():depthOutput.Get();
+        ID3D12Resource* targets[]={primitiveTarget.Get(),depthOutput.Get(),positionTarget.Get(),normalTarget.Get(),materialTarget.Get()};
+        D3D12_RESOURCE_BARRIER barriers[5]{};
+        for(int i=0;i<5;++i) { barriers[i].Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            barriers[i].Transition.pResource=targets[i];
             barriers[i].Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
             barriers[i].Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;
             barriers[i].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE; }
-        d.list->ResourceBarrier(2,barriers);
+        d.list->ResourceBarrier(5,barriers);
         auto idsRead=readbackFor(d,primitiveTarget.Get()); auto depthRead=readbackFor(d,depthOutput.Get());
+        auto positionRead=readbackFor(d,positionTarget.Get()); auto normalRead=readbackFor(d,normalTarget.Get());
+        auto materialRead=readbackFor(d,materialTarget.Get());
         d.submit();
         D3D12_RANGE readRange{0,SIZE_T(idsRead.totalBytes)}; void* idMapped=nullptr;
         check(idsRead.buffer->Map(0,&readRange,&idMapped),"Map ID readback");
@@ -266,9 +284,18 @@ int main(int argc,char** argv) {
         D3D12_RANGE depthRange{0,SIZE_T(depthRead.totalBytes)}; void* depthMapped=nullptr;
         check(depthRead.buffer->Map(0,&depthRange,&depthMapped),"Map depth readback");
         const auto* depthPixels=static_cast<const uint8_t*>(depthMapped);
+        D3D12_RANGE positionRange{0,SIZE_T(positionRead.totalBytes)}; void* positionMapped=nullptr;
+        check(positionRead.buffer->Map(0,&positionRange,&positionMapped),"Map position readback");
+        const auto* positionPixels=static_cast<const uint8_t*>(positionMapped);
+        D3D12_RANGE normalRange{0,SIZE_T(normalRead.totalBytes)}; void* normalMapped=nullptr;
+        check(normalRead.buffer->Map(0,&normalRange,&normalMapped),"Map normal readback");
+        const auto* normalPixels=static_cast<const uint8_t*>(normalMapped);
+        D3D12_RANGE materialRange{0,SIZE_T(materialRead.totalBytes)}; void* materialMapped=nullptr;
+        check(materialRead.buffer->Map(0,&materialRange,&materialMapped),"Map material readback");
+        const auto* materialPixels=static_cast<const uint8_t*>(materialMapped);
 
-        uint64_t cpuHits=0,gpuHits=0,edgePixels=0,idMismatches=0,depthOverTolerance=0;
-        double maxDepthError=0;
+        uint64_t cpuHits=0,gpuHits=0,edgePixels=0,idMismatches=0,depthOverTolerance=0,positionOverTolerance=0,normalOverTolerance=0,materialMismatches=0;
+        double maxDepthError=0,maxPositionError=0,maxNormalError=0;
         Stats stats;
         for(UINT y=0;y<height;++y) for(UINT x=0;x<width;++x) {
             const size_t index=size_t(y)*width+x;
@@ -283,16 +310,32 @@ int main(int argc,char** argv) {
             if(gpuId==edgeId) { ++edgePixels; continue; }
             if(gpuId!=cpuId) { ++idMismatches; continue; }
             if(!cpuHit) continue;
-            double expected=hit.t*dot(ray.d,frame.forward);
-            double error=std::abs(double(gpuViewDepth)-expected);
+            float gpuPosition[4],gpuNormal[4]; uint32_t encodedMaterial;
+            std::memcpy(gpuPosition,positionPixels+positionRead.footprint.Offset+size_t(y)*positionRead.footprint.Footprint.RowPitch+size_t(x)*16,16);
+            std::memcpy(gpuNormal,normalPixels+normalRead.footprint.Offset+size_t(y)*normalRead.footprint.Footprint.RowPitch+size_t(x)*16,16);
+            std::memcpy(&encodedMaterial,materialPixels+materialRead.footprint.Offset+size_t(y)*materialRead.footprint.Footprint.RowPitch+size_t(x)*4,4);
+            double error=std::abs(double(gpuViewDepth)-hit.t);
             maxDepthError=std::max(maxDepthError,error);
-            if(error>5e-4) ++depthOverTolerance;
+            if(error>3e-5) ++depthOverTolerance;
+            Vec gpuP{gpuPosition[0],gpuPosition[1],gpuPosition[2]};
+            double positionError=length(gpuP-hit.p);
+            maxPositionError=std::max(maxPositionError,positionError);
+            if(positionError>3e-5) ++positionOverTolerance;
+            Vec gpuN{gpuNormal[0],gpuNormal[1],gpuNormal[2]};
+            double normalError=length(gpuN-hit.n);
+            maxNormalError=std::max(maxNormalError,normalError);
+            if(normalError>3e-5) ++normalOverTolerance;
+            if(encodedMaterial==0 || encodedMaterial-1!=uint32_t(scene.primitives[size_t(hit.primitive)].material)) ++materialMismatches;
         }
         idsRead.buffer->Unmap(0,nullptr); depthRead.buffer->Unmap(0,nullptr);
+        positionRead.buffer->Unmap(0,nullptr); normalRead.buffer->Unmap(0,nullptr); materialRead.buffer->Unmap(0,nullptr);
         std::cout<<"adapter="<<d.adapterName<<" size="<<width<<'x'<<height<<" cpu_hits="<<cpuHits
                  <<" gpu_hits="<<gpuHits<<" edge_fallback="<<edgePixels<<" id_mismatches="<<idMismatches
-                 <<" max_view_depth_error="<<maxDepthError<<" depth_over_5e-4="<<depthOverTolerance<<"\n";
-        if(idMismatches || depthOverTolerance) return 1;
+                 <<" material_mismatches="<<materialMismatches<<" max_ray_distance_error="<<maxDepthError
+                 <<" distance_over_3e-5="<<depthOverTolerance<<" max_position_error="<<maxPositionError
+                 <<" position_over_3e-5="<<positionOverTolerance<<" max_normal_error="<<maxNormalError
+                 <<" normal_over_3e-5="<<normalOverTolerance<<"\n";
+        if(idMismatches || materialMismatches || depthOverTolerance || positionOverTolerance || normalOverTolerance) return 1;
         return 0;
     } catch(const std::exception& e) { std::cerr<<"error: "<<e.what()<<'\n'; return 1; }
 }

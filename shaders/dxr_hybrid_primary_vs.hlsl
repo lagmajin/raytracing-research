@@ -9,12 +9,16 @@ cbuffer Camera : register(b0) {
 struct VSInput {
     float3 position : POSITION;
     uint primitive : PRIMITIVE;
+    uint material : MATERIAL;
+    float3 planeNormal : NORMAL;
 };
 
 struct VSOutput {
     float4 position : SV_POSITION;
     float3 worldPosition : WORLDPOS;
     nointerpolation uint primitive : PRIMITIVE;
+    nointerpolation uint material : MATERIAL;
+    nointerpolation float3 planeNormal : NORMAL;
 };
 
 VSOutput main(VSInput input) {
@@ -31,5 +35,7 @@ VSOutput main(VSInput input) {
                              clipZ, z);
     output.worldPosition = input.position;
     output.primitive = input.primitive;
+    output.material = input.material;
+    output.planeNormal = input.planeNormal;
     return output;
 }
