@@ -1184,3 +1184,38 @@ All three selected 48 edges and reused cached limits. The equal-width
 PFM and PNG matched the previous default byte for byte. Differences
 include noise. No speed claim, measured anisotropic fit, new Mitsuba or
 Vulkan comparison. No updated Issue proposal at experiment start.
+
+### Follow both yarn directions on a sheared chart
+
+Use `cloth-axes sheet uv` after surface-detail to orient each lateral
+Gaussian component along its own normalized geometric UV derivative.
+The default `orthogonal` preserves the previous perpendicular frame.
+The two random draws and packed DXR material size stay unchanged. The
+new mode takes the high bit of the fabric reduction word. The UV chart
+must represent yarns, which is not guaranteed for a texture atlas.
+
+For unit directions u,v and widths a,b the resulting covariance is
+a² uuᵀ + b² vvᵀ. Its trace remains a²+b². A chart with nearly parallel
+yarns can concentrate most spread along one direction. Auto mode uses
+ceil(hypot(a,b)) in micrometres as an orientation-independent upper
+bound on principal sigma, even if a=b. This can overbudget orthogonal
+charts. It does not guarantee a sufficient number of crossings.
+
+Use test_felt.py --preview probe.png. The last three rows of
+probe-axes.png show a straight chart following V, then a sheared chart
+with orthogonal and UV modes. Positions and blocker fixed, U=x-y and
+V=y in normalized coordinates, 0.5/4 mm widths. Mean linear RGB in
+shadow columns [35,38), 64×16, 512 spp, depth 2, seed 42:
+
+| backend | straight UV | shear orthogonal | shear UV |
+|---|---:|---:|---:|
+| CPU |0.000877|0.000862|0.024399|
+| DXR |0.000790|0.000820|0.024972|
+
+Bedroom RTX 4070 Ti Release DXR 1920×1080 384 spp seed 42, previous
+auto settings and --cloth-sigma-um 500 --cloth-cross-sigma-um 4000.
+Compare --cloth-axes orthogonal with --cloth-axes uv. Both chose 48.
+Previous orthogonal PFM and PNG unchanged. UV vs orthogonal linear
+RGB RMSE 0.007558, final RGB MAE 0.07591/255 and peak 8/255. One
+realization includes sampling differences. No speed or measured yarn
+claim. No new Vulkan or Mitsuba comparison or updated Issue proposal.

@@ -800,6 +800,14 @@ void Scene::load(const std::string& path) {
                 auto& mat=materials[names.at(name)];
                 mat.contact=op=="contact-shadow";
                 mat.geometricContact=!mat.contact;
+            } else if(op=="cloth-axes") {
+                std::string name,mode,extra;
+                if(!(in>>name>>mode) || !names.count(name) || (mode!="uv" && mode!="orthogonal") || (in>>extra))
+                    throw std::runtime_error("cloth-axes needs a material and uv or orthogonal");
+                auto& m=materials[names.at(name)];
+                if(m.detail!=14 && m.detail!=15 && m.detail!=18)
+                    throw std::runtime_error("cloth-axes requires felt-diffusion, felt-shell or felt-walk");
+                m.clothUvAxes=mode=="uv";
             } else if(op=="cloth-sigma-um") {
                 std::string name,first,second,extra;
                 if(!(in>>name>>first) || !names.count(name))
@@ -2492,7 +2500,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 double phi=2*pi*rng.uniform();
                 double radius=(m.clothSigmaUm/1000000.)*std::sqrt(-2*std::log(1-draw/.32));
                 double aspect=1;
-                if(m.clothSigmaUm!=m.clothCrossSigmaUm) {
+                if(m.clothUvAxes || m.clothSigmaUm!=m.clothCrossSigmaUm) {
                     // Use the geometric tangent plane, not the perturbed shading normal.
                     Vec du=prim.u*prim.uvV[1]-prim.v*prim.uvU[1];
                     if(dot(du,du)>1e-20) {
@@ -2500,7 +2508,12 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                         aspect=double(m.clothCrossSigmaUm)/m.clothSigmaUm;
                     }
                 }
-                Vec point=h.p+(t*std::cos(phi)+cross(ng,t)*(std::sin(phi)*aspect))*radius;
+                Vec across=cross(ng,t);
+                if(m.clothUvAxes) {
+                    Vec dv=prim.v*prim.uvU[0]-prim.u*prim.uvV[0];
+                    if(dot(dv,dv)>1e-20) across=unit(dv);
+                }
+                Vec point=h.p+(t*std::cos(phi)+across*(std::sin(phi)*aspect))*radius;
                 Vec q=point-prim.p;
                 double area=dot(cross(prim.u,prim.v),ng);
                 double u=dot(cross(q,prim.v),ng), v=dot(cross(prim.u,q),ng);

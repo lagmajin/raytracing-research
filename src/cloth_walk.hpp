@@ -203,6 +203,13 @@ inline void buildClothEdges(Scene& scene) {
     }
 }
 
+// The largest directional sigma cannot exceed the Frobenius norm of
+// the two scaled unit yarn directions, even for a severely sheared chart.
+inline uint16_t clothBudgetWidth(const Material& m) {
+    if(!m.clothUvAxes) return std::max(m.clothSigmaUm,m.clothCrossSigmaUm);
+    return uint16_t(std::ceil(std::hypot(double(m.clothSigmaUm),double(m.clothCrossSigmaUm))));
+}
+
 // Estimate crossings on each connected sheet, so an unrelated coarse
 // mesh with the same material cannot dilute a fine sheet's budget.
 inline void resolveClothWalkLimits(Scene& s) {
@@ -216,7 +223,7 @@ inline void resolveClothWalkLimits(Scene& s) {
     auto visit=[&](size_t root,bool patch) {
         if(seen[root]) return;
         const auto& material=s.materials[s.primitives[root].material];
-        const double reach=std::max(material.clothSigmaUm,material.clothCrossSigmaUm)/312500.; // 3.2 sigma in metres
+        const double reach=clothBudgetWidth(material)/312500.; // 3.2 sigma in metres
         stack.push_back(root);
         seen[root]=true;
         double twiceArea=0,sharedLength=0;

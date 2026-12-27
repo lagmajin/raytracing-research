@@ -113,6 +113,12 @@ cloth-rear-bounds on
         run(dense+f"cloth-sigma-um sheet {widths}\n", True)
         axis = json.loads(out.with_suffix(".pfm.json").read_text())
         assert axis["cloth_walk_cache_hit"] and axis["cloth_walk_edges"] == 64
+    diagonal = short+"cloth-axes sheet uv\n"
+    changed = run(diagonal, True)
+    info = json.loads(out.with_suffix(".pfm.json").read_text())
+    assert not info["cloth_walk_cache_hit"] and info["cloth_walk_edges"] == 91
+    assert changed == run(diagonal, True)
+    assert json.loads(out.with_suffix(".pfm.json").read_text())["cloth_walk_cache_hit"]
     # A second budget on a later material should not replace the first.
     pair = dense + ("material other fabric .3 .4 .5 .38\nsurface-detail other felt-walk\n"
                     "object separate\nobj other left.obj\nobj other right.obj\n")

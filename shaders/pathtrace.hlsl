@@ -833,7 +833,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         bool geometric=(m.texturePad.y&512)!=0 && h.quadIndex!=0xffffffffu;
         uint walkLimit=(m.texturePad.x>>8)&511u;
         uint sigmaUm=m.texturePad.x>>17;
-        uint crossSigma=m.reduced>>16;
+        bool useUvAxes=(m.reduced&0x80000000u)!=0;
+        uint crossSigma=(m.reduced>>16)&32767u;
         if((m.texturePad.x&255u)==2u) m.reduced&=65535u;
         m.texturePad.x&=255u;
         bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
@@ -1076,7 +1077,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         aspect=float(crossSigma)/float(sigmaUm==0 ? 2000u : sigmaUm);
                     }
                 }
-                float3 entry=p+radius*(t*cos(phi)+cross(ng,t)*(sin(phi)*aspect));
+                float3 across=cross(ng,t);
+                if(useUvAxes) {
+                    float3 dv=face.v*face.uvU.x-face.u*face.uvV.x;
+                    if(dot(dv,dv)>1e-20) across=normalize(dv);
+                }
+                float3 entry=p+radius*(t*cos(phi)+across*(sin(phi)*aspect));
                 float3 q=entry-face.p;
                 float area=dot(cross(face.u,face.v),ng);
                 float u=dot(cross(q,face.v),ng), v=dot(cross(face.u,q),ng);

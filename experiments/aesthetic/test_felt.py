@@ -56,15 +56,15 @@ def check(renderer, folder, preview=None):
     split = SCENE.replace("quad sheet -.1 -.1 0 .2 0 0 0 .2 0", "obj sheet split.obj")
     # Rotate the UV chart but leave the blocker and the triangle positions fixed.
     axis_rows = []
-    def oriented(rotate, widths):
+    def oriented(rotate, widths, shear=0, axes="orthogonal"):
         mesh = ["v -.1 -.1 0", "v .1 -.1 0", "v .1 .1 0", "v -.1 .1 0"]
         for u,v in ((0,0),(1,0),(1,1),(0,1)):
             if rotate:
                 u,v = v,1-u
-            mesh.append(f"vt {u} {v}")
+            mesh.append(f"vt {u-shear*v} {v}")
         mesh.extend(["f 1/1 2/2 3/3", "f 1/1 3/3 4/4"])
         (folder/"split.obj").write_text("\n".join(mesh)+"\n")
-        out_image = render("felt-walk", scene=split+f"cloth-sigma-um sheet {widths}\n")
+        out_image = render("felt-walk", scene=split+f"cloth-sigma-um sheet {widths}\ncloth-axes sheet {axes}\n")
         axis_rows.append(out_image)
         return out_image[:, 35:38].mean()
     oriented_means = [oriented(turn, widths) for turn in (False, True)
@@ -72,6 +72,12 @@ def check(renderer, folder, preview=None):
     print("oriented 4/.5 and .5/4, then rotated", *oriented_means, flush=True)
     a,b,c,d = oriented_means
     assert min(a,d) > 5*max(b,c) and abs(a/d-1) < .15
+    # U = x-y and V = y makes the physical V axis diagonal.
+    straight = oriented(False, "500 4000", axes="uv")
+    perpendicular = oriented(False, "500 4000", shear=1)
+    diagonal = oriented(False, "500 4000", shear=1, axes="uv")
+    print("V axis straight/perpendicular/diagonal", straight, perpendicular, diagonal, flush=True)
+    assert diagonal > 5*max(straight, perpendicular) and abs(straight-b) < .001
     (folder/"split.obj").write_text("""v 0 -.1 0
 v 0 .1 0
 v -.1 0 0
@@ -220,11 +226,11 @@ f 6/2 5/1 4/4
             rgb[18*i:18*i+16] = np.rint(255*np.sqrt(np.clip(row/.35, 0, 1)))
         Image.fromarray(rgb).resize((640, 10*len(rgb)), Image.Resampling.NEAREST).save(preview)
         # Magnify the shadow side at fixed exposure to compare the four orientations.
-        shadow = np.zeros((70, 32, 3), dtype=np.uint8)
+        shadow = np.zeros((18*len(axis_rows)-2, 32, 3), dtype=np.uint8)
         for i, row in enumerate(axis_rows):
             shadow[18*i:18*i+16] = np.rint(255*np.sqrt(np.clip(row[:,32:]/.05, 0, 1)))
         target = preview.with_name(preview.stem+"-axes.png")
-        Image.fromarray(shadow).resize((384, 840), Image.Resampling.NEAREST).save(target)
+        Image.fromarray(shadow).resize((384, 12*len(shadow)), Image.Resampling.NEAREST).save(target)
 
     coat = SCENE.replace("sheet fabric", "sheet varnish")
     pine = render("pine-coat", scene=coat)

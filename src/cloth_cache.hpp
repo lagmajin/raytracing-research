@@ -86,10 +86,10 @@ inline void cacheWalkLimits(Scene& s,const std::filesystem::path& parent,
     // Geometry is independent of diffusion distance. Keep the original
     // sidecar for defaults and verify the exact ordered profile otherwise.
     std::string profile;
-    // Only the wider axis enters the isotropic crossing budget.
+    // Cache the effective budget width, independent of the chart orientation.
     auto width=[&](size_t i) {
         const auto& m=s.materials[i];
-        return std::max(m.clothSigmaUm,m.clothCrossSigmaUm);
+        return clothBudgetWidth(m);
     };
     if(std::any_of(ids.begin(),ids.end(),[&](size_t i){return width(i)!=2000;})) {
         for(size_t i:ids) {
