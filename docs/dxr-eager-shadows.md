@@ -29,3 +29,11 @@ ratio は seed ごとの eager/default の中央値（括弧内は 3 seed の mi
 - 1 GPU / 1 driver / 3 scenes / 2 resolutions / 3 seeds / 固定設定のみ。画質は同一設定なら同じ（eager はゼロ寄与を余分に trace するだけ）だが、この probe では画像比較はしていない。
 
 生データ: [dxr-eager-shadows-256-512.json](measurements/dxr-eager-shadows-256-512.json)
+
+## 直接寄与が厳密に0の影レイを省く
+
+面光源の影レイを出す直前に、パス重み `beta` または材質 `tint` のRGBが厳密に0か調べる。どちらかが全チャンネル0なら、有限値の `DIRECT_TERM`、emitter radiance、可視性との積も0となり、遮蔽の有無は寄与を変えない。`unitValue` 単体の0判定は使わない。積の丸めやアンダーフローを理由に値を0と見なすと、後続の大きな放射輝度との積が非0となる場合を除外できないためである。条件成立時だけ `intersect` を省き、既存の影用RNG判定は同じ位置で実行するため後続サンプル列をずらさない。統計では `zero_skipped` に加算する。非有限の値を含むシーンは対象外。
+
+旧版と変更版のHLSLを別々のDXILへコンパイルして比較した。RTX 4070 Ti、64×64、depth 2、black diffuse plane＋白いarea light、stats 16 spp・5 seed。black面は直接寄与が常に0で、旧版は65,194〜65,201本の影レイを発行、変更版は0本にした。PFMは5 seed全てbyte一致。32 spp・resident 7のdispatch中央値は旧0.109472 ms、新0.082944 ms（約24.2%減）。この人工的な全黒面では影レイ発行を全て省けたため、差が見えた。
+
+Cornellでも同じseedで比較し、16 sppの影レイ数は旧・新で各seed一致（約50,150本）、PFMも全seed一致した。32 spp residentの時間中央値は0.235776 / 0.234976 msで差は約0.3%。通常の非ゼロ寄与シーンの高速化は確認できない。ゼロ寄与の見逃しを減らす安全な条件追加であり、全シーンの影レイ数を減らす案ではない。

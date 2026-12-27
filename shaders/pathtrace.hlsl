@@ -981,6 +981,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     float dist=length(sd);
                     if(dist>2e-5) {
                         float3 unitValue=beta*tint*DIRECT_TERM(pl,pdf,w);
+                        // Only exact zero path/material factors guarantee a zero finite-light contribution.
+                        bool zeroDirect=all(beta==0.0) || all(tint==0.0);
                         float qKeep=1;
                         if(lens.w!=0) {
                             float3 candidate=unitValue;
@@ -997,21 +999,25 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         }
                         if(float(shadowRng>>8)<qKeep*16777216.0) {
                             bool certified=false,visible=true;
+                            // Finite visibility cannot change an exact-zero direct contribution.
+                            if(zeroDirect) ++counts.y;
+                            else {
 #ifdef RT_ABLATE_NO_SHADOW_TRAVERSAL
-                            // Stage ablation only: keep every sampled direct-light contribution.
-                            // This biased image must not be used for quality comparisons.
+                                // Stage ablation only: keep every sampled direct-light contribution.
+                                // This biased image must not be used for quality comparisons.
 #else
-                            [branch] if(control.z & 33554432u) certified=clearSegment(so,lp,dist);
-                            [branch] if(!certified || groups.y!=0) {
-                                ++counts.x;
+                                [branch] if(control.z & 33554432u) certified=clearSegment(so,lp,dist);
+                                [branch] if(!certified || groups.y!=0) {
+                                    ++counts.x;
 #ifdef RT_LIGHT_LINK
-                                visible=!intersectLinked(so,sd/dist,1e-6,dist-2e-5,true,linkRecords[qi].lightBit).found;
+                                    visible=!intersectLinked(so,sd/dist,1e-6,dist-2e-5,true,linkRecords[qi].lightBit).found;
 #else
-                                visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
+                                    visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
 #endif
-                                if(certified && !visible) InterlockedOr(counters[5],1u);
+                                    if(certified && !visible) InterlockedOr(counters[5],1u);
+                                }
+#endif
                             }
-#endif
                             if(visible) {
 #ifdef RT_LIGHT_MIX
                                 float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
