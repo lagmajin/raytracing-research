@@ -127,9 +127,14 @@ float3 environmentRadiance(float3 direction) {
         float u=.5+atan2(direction.z,direction.x)/(2*PI);
         float v=acos(clamp(direction.y,-1,1))/PI;
         float2 p=float2(u*width,v*height)-.5;
-        int2 base=int2(floor(p)); float2 f=frac(p);
-        int x0=(base.x%int(width)+int(width))%int(width),x1=(x0+1)%int(width);
-        int y0=clamp(base.y,0,int(height)-1),y1=clamp(base.y+1,0,int(height)-1);
+        int2 base=int2(floor(p));
+        int w=int(width),h=int(height);
+        // u is in [0,1], so the bilinear base is in [-1,w-1].
+        int x0=base.x<0 ? w-1 : base.x;
+        int x1=x0+1; x1=x1>=w ? 0 : x1;
+        // v is in [0,1], so only one side of each clamp can be reached.
+        int y0=max(base.y,0),y1=min(base.y+1,h-1);
+        float2 f=frac(p);
         float3 a=lerp(environmentTexture.Load(int3(x0,y0,0)).rgb,environmentTexture.Load(int3(x1,y0,0)).rgb,f.x);
         float3 b=lerp(environmentTexture.Load(int3(x0,y1,0)).rgb,environmentTexture.Load(int3(x1,y1,0)).rgb,f.x);
         return lerp(a,b,f.y);
