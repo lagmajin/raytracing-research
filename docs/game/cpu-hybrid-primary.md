@@ -82,4 +82,26 @@ rt_hybrid_primary.exe scenes/triangles.rt --dump-reference cpu-primary.tsv
 
 `RT_PRIMARY_REFERENCE 1` records width/height, pixel center `(0.5, 0.5)`, top-down rows, and unit-camera-ray distance. Each row contains zero-based `x y`, the `Scene::primitives` index, ray distance (`Hit::t`), and a CPU raster-edge ambiguity flag. Misses use `UINT32_MAX` and distance zero. A quad keeps one scene primitive ID for both of its raster triangles. The header and render summary separately count edge-ambiguous and shared-edge-ambiguous pixels.
 
-The Vulkan comparison contract is the same pixel center, top-down row order, scene primitive ID, `UINT32_MAX` miss, and ray distance `length(worldPosition-eye)`. The latter equals CPU `Hit::t` for a normalized camera ray, subject to the GPU float tolerance. GPU edge sentinels are classified separately from misses. The CPU reference generator and format compile and emit the expected 4096 records for `scenes/triangles.rt`; a GPU image-to-reference comparison has not yet been run.
+The Vulkan comparison contract is the same pixel center, top-down row order, scene primitive ID, `UINT32_MAX` miss, and ray distance `length(worldPosition-eye)`. The latter equals CPU `Hit::t` for a normalized camera ray, subject to the GPU float tolerance. GPU edge sentinels are classified separately from misses. The CPU reference generator and format compile and emit the expected 4096 records for `scenes/triangles.rt`.
+
+The CPU verifier accepts the Vulkan G-buffer TSV and derives a CPU candidate from its primitive ID by intersecting just that primitive with the matching pixel-center camera ray. Edge and plane-fallback sentinels use the full CPU BVH. It compares candidate coverage and IDs with the full-BVH reference and separately measures GPU position/distance error. This input is only a measured GPU output; production use must not trust an external ID buffer without validating its origin and dimensions.
+
+```powershell
+$exe = "$env:TEMP\rt-hybrid-primary-build\source\Release\rt_hybrid_primary.exe"
+& $exe scenes/triangles.rt --dump-reference "$env:TEMP\cpu-primary.tsv"
+& $exe scenes/triangles.rt --verify-gpu "$env:TEMP\rt-nri-gbuffer-rayplane-64-v2.tsv"
+& $exe scenes/triangles.rt --dump-direct "$env:TEMP\cpu-direct.pfm" "$env:TEMP\cpu-shadow.tsv"
+```
+
+For the Vulkan v2 G-buffer generated at the same 64×64 pixel centers, both the interpolated-position and ray-plane-position TSVs had 2252 hits, 2252 usable IDs, 0 CPU coverage/ID mismatches, and 0 CPU reintersection errors. The TSV SHA-256 values were `ADDD19F8836C74BC1F9EF842156756E2FD45B704CCB5CFC5E64419936DFF69A1` (interpolated) and `552F9FAC926674898E1DDB25428954699A9453EAD53D1981B0E8215001ED4CE3` (ray-plane). Metrics below use componentwise L∞ position error and absolute ray-distance error against CPU `Hit::p`/`Hit::t`; threshold is strictly greater than `3e-5`.
+
+| Vulkan position method | Maximum position error | Maximum distance error | Position over threshold | Distance over threshold | Either over threshold |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Interpolated attributes | 2.54406e-4 | 2.73503e-4 | 999 | 746 | 1003 |
+| Ray-plane reconstruction | 9.65881e-7 | 9.99092e-7 | 0 | 0 | 0 |
+
+The CPU verifier's candidate path uses the GPU ID to choose one primitive, then recomputes its exact CPU intersection. That costs one primitive test for each usable GPU hit, plus a full BVH test for each explicit edge/plane fallback or failed primitive intersection. In three Release process runs with 21 order-swapped CPU pairs each (GPU render/readback and TSV I/O excluded), median candidate/full CPU times were about 0.365 for interpolated positions and 0.341 for ray-plane positions. These are CPU candidate-processing ratios, not end-to-end GPU hybrid speedups.
+
+The direct-reference export keeps the existing harness lighting model: one center camera sample, one `(0.5, 0.5)` area-light sample per eligible diffuse-surface/emitter pair, the same CPU BVH shadow ray, `point + normal*1e-7` origin offset, `tMin=1e-7`, and `tMax=distance-2e-7`. Its PFM is linear RGB float32, scale `-1.0`, little-endian, and bottom-up in the file, matching `src/rt.cpp::writePfm` and `tools/pfm.py`; the shadow-visibility TSV is top-down. The 64×64 triangle scene emitted 2252 visibility rows. An asymmetric 16×16 scene was read back with `tools/pfm.py::read_pfm`; geometry remained in the expected top rows, confirming the orientation.
+
+Still unverified: GPU direct-shadow PFM/mask parity, exact shared-edge behavior on the dedicated 8×8 scene, and occlusion where a nearer primitive has a different ID from the rear surface. GPU/CPU offset sensitivity is part of those comparisons; matching IDs alone does not establish matching visibility or color.
