@@ -153,3 +153,19 @@ python experiments/aesthetic/test_bedroom_loft.py build/rt_render.exe build-hybr
 - --fibers は BedsheetsBSDF を fabric と surface-detail fiber に設定する。[GraphicsLab の散乱利得](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/lib/ggx_energy.hlsli) を参考に、繊維層から抜ける割合 E(μ)=1−0.72α(1−μ) と余弦平均 A=1−0.72α/3 を仮定した。RGB 各成分の反射率 ρ に対し、π 倍 BRDF を ρ E(i)E(o)/A + [ρ² A/(1−ρ(1−A))] (1−E(i))(1−E(o))/(1−A) とした。後半は繰り返し散乱の等比級数。ρ=1 なら半球余弦積分は 1。個々の糸の光路、透過、実測した布の位相関数は含まない。白色炉テスト（48×32、256 spp、seed 42、微細な反射率変化 0.97〜1 を含む）の平均は CPU 0.984891、DXR 0.984898。
 - --outside は [GraphicsLab の大気モデル](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/lib/atmosphere.hlsli) の光学的厚みを簡略化し、空、雲、山並み、樹林を 2048×1024 の線形 PFM に生成する。材質の albedo-map を指定してから surface-detail panorama を使い、放射方向に応じた倍率をカメラ、反射、間接光、直接光サンプルに共用する。窓の外の幾何は無く、視点移動による近景の視差は生じない。光源強度に対する 0〜1 の倍率なので室内の明るさも変わる。二つの窓で画像を共有し、同一シーン読み込み中の同じパスの材質画像の読み込みとミップ生成を 2 回から 1 回に減らした。
 - RTX 4070 Ti、Release、インライン DXR、1920×1080、32 spp × 12、seed 42〜53、深度 8、OIDN 2.5.1 CPU、ACES。上の一括実行で追加版の準備 1.78 秒、描画 12 回と平均 46.43 秒、再構成 0.85 秒、撮影処理 1.45 秒。比較用のピンホール版は前節のシーンと OIDN 設定を再使用。小サイズの一括実行は CPU と DXR で 160×90、2 spp。Mitsuba 3 と Vulkan は未検証。
+
+## 木の塗膜、布の方向性、板ガラス、接触陰影
+
+```powershell
+python experiments/aesthetic/bedroom_effects.py out/bedroom-hd/bedroom/bedroom.rt --refined --interior --bevel-dir out/bedroom-rounded-v5 --all .5 --aperture .028 --focus 3.2 --blades 6 --ca .0008 --k1 -.005 --pupil-shift .51 --spherical .14 --spikes .18 --ghost .35 --highlight-rolloff --tone-map aces --spp 32 --passes 12 --seed 42 --bedding --fibers --outside --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe --dxr build-hybrid-preview-dxr/Release/rt_dxr.exe --output results/aesthetic/bedroom-dxr-layers --clearcoat --weave --glazing --contact
+python experiments/aesthetic/test_bedroom_layers.py build/rt_render.exe build-hybrid-preview-dxr/Release/rt_dxr.exe
+```
+
+- --clearcoat は木製家具と床の varnish に surface-detail coat を設定する。[GraphicsLab の塗膜と下地の分離](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/lib/coat_sampling.hlsli)を参考に、木目で変化する GGX の α を 0.72 倍（下限 0.125）にし、木地反射に入射・出射の Schlick 透過率と内部反射の係数 1/(1−ρ Favg) を掛けた。Favg は 0.04+0.96/21。角度ごとの粗面透過を積分した表を使わない近似で、厳密なエネルギー保存は未検証。
+- --weave は --fibers を含む。surface-detail weave で寝具の接平面上の二軸に別の強さの方位角変調を加える。単一散乱項に対して相反で、固定した出射方向に対し入射方位角で平均した倍率は 1。多重散乱項を維持する。軸はワールド座標から投影するため布の UV や縫い目には追従しない。
+- --glazing は --outside を含む。surface-detail glazing で無吸収の平行板（厚さ 6 mm、屈折率 1.5）を窓の発光面に重ねた。片面の反射率 F に対し、透過は (1−F)/(1+F)、反射は 2F/(1+F)。反射一本を表面と裏面に確率分配し、裏面では屈折角に応じて出発点をずらす。高次の反射位置は最初の裏面反射にまとめた。窓の端でガラスから出る経路や複層ガラスは含まない。
+- --contact は contact-shadow を指定した床、木製家具、布、壁などの一次ヒットで余弦分布の短いレイを一本追加。4 cm 以内の最近距離 d に応じ、寄与に 1−0.42(1−d/0.04)² を掛ける。既に光輸送で生じる遮蔽と重なる演出で、物理基準の比較では外す。
+
+前節と同じ Bedroom、RTX 4070 Ti、Release、インライン DXR、1920×1080、32 spp × 12、seed 42〜53、深度 8、OIDN、ACES。前回保存した基準と今回の四項目併用を同じ露出で比較した。ガラスによる減光を含む。GPU dispatch 合計は前回 7.08 秒、今回 8.46 秒。ビルドやテストが並行する別実行で、個別の負荷や速度差を確定する測定ではない。前節と同じピンホール比較も描画。CPU と DXR の一括 CLI は 160×90、2 spp でも確認した。
+
+検証用の小シーンで、木の正面付近の平均値は既存の wood に対して CPU 1.304 倍、DXR 1.304 倍。照明とカメラを 90 度回した布の平均値比は 1.705、1.704。壁際 2 列の平均値の接触陰影あり／なしは 0.871、0.868。斜めから映した細い発光帯の反射は両方とも x=96〜98 と 110〜113 の二峰。ガラスの白色炉も確認。室内の明るい窓では二重像は目立ちにくい。特殊な分割パス、Vulkan、Mitsuba 3 との比較は未検証。

@@ -1027,7 +1027,7 @@ int main(int argc,char** argv) {
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
             for(int k=0;k<2;k++) { g.uvScale[k]=float(m.uvScale[k]); g.uvOffset[k]=float(m.uvOffset[k]); }
             g.spectralColumn=m.spectralColumn;
-            g.pad[0]=uint32_t(m.finish); g.pad[1]=m.detail;
+            g.pad[0]=uint32_t(m.finish); g.pad[1]=m.detail | (m.contact ? 256u : 0u);
             g.textureLayer=m.albedoMap>=0 ? uint32_t(m.albedoMap+1) : 0;
             mats.push_back(g);
         }

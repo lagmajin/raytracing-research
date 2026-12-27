@@ -147,20 +147,33 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi) {
     if(m.finish==Finish::Plain) return m.color*ggxWeight(m,n,d,wi);
     double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
     double edge=x*x*x*x*x;
-    if(m.detail==6) {
+    if(m.detail==6 || m.detail==9) {
         // Cosine-averaged escape probability and repeated internal returns.
         double loss=.72*m.alpha, avg=1-loss/3;
         double v=1-loss*(1-std::clamp(-dot(n,d),0.,1.));
         double l=1-loss*(1-std::clamp(dot(n,wi),0.,1.));
+        double weave=1;
+        if(m.detail==9) {
+            Vec t=unit(cross(n,std::abs(n.z)<.95 ? Vec{0,0,1} : Vec{0,1,0})), b=cross(n,t);
+            weave+=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
+        }
         auto response=[&](double a) {
             double gain=a*a*avg/(1-a*(1-avg));
-            return a*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
+            return weave*a*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
         };
         return {response(m.color.x),response(m.color.y),response(m.color.z)};
     }
     if(m.finish==Finish::Fabric)
         return m.color*.94+Vec{1,1,1}*(edge*m.alpha+(m.detail==4 ? .065*std::pow(1-std::abs(dot(n,d)),2) : 0));
     double f=.04+.96*edge;
+    if(m.detail==8) {
+        // Schlick transmission at both interfaces, cosine mean F = .04+.96/21.
+        auto transmit=[](double mu){ return .96*(1-std::pow(1-std::clamp(mu,0.,1.),5)); };
+        double pass=transmit(-dot(n,d))*transmit(dot(n,wi));
+        auto base=[&](double a){return a*pass/(1-a*(.04+.96/21));};
+        Vec diffuse{base(m.color.x),base(m.color.y),base(m.color.z)};
+        return diffuse+Vec{1,1,1}*(f*ggxWeight(m,n,d,wi));
+    }
     return m.color*((1-f)*.96)+Vec{1,1,1}*(f*ggxWeight(m,n,d,wi));
 }
 
@@ -713,13 +726,20 @@ void Scene::load(const std::string& path) {
                     (m.kind!=Kind::Light && maxcomp(m.color)>1)) throw std::runtime_error("invalid color");
                 if(m.kind==Kind::Glass && (!(in>>m.ior) || m.ior<=1 || !std::isfinite(m.ior))) throw std::runtime_error("invalid ior");
                 names[name]=int(materials.size()); materials.push_back(m);
+            } else if(op=="contact-shadow") {
+                std::string name;
+                if(!(in>>name) || !names.count(name)) throw std::runtime_error("unknown contact material");
+                materials[names.at(name)].contact=true;
             } else if(op=="surface-detail") {
                 std::string name,style;
                 if(!(in>>name>>style) || !names.count(name)) throw std::runtime_error("invalid surface detail");
                 auto& m=materials[names.at(name)];
-                m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:style=="fiber"?6:style=="panorama"?7:0;
-                if(!m.detail || (m.detail==5 || m.detail==7)!=(m.kind==Kind::Light) ||
-                   (m.detail==6 && m.finish!=Finish::Fabric) || (m.detail==7 && m.albedoMap<0))
+                m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:style=="fiber"?6:style=="panorama"?7:
+                         style=="coat"?8:style=="weave"?9:style=="glazing"?10:0;
+                if(!m.detail || (m.detail==5 || m.detail==7 || m.detail==10)!=(m.kind==Kind::Light) ||
+                   ((m.detail==6 || m.detail==9) && m.finish!=Finish::Fabric) ||
+                   (m.detail==8 && m.finish!=Finish::Varnish) ||
+                   ((m.detail==7 || m.detail==10) && m.albedoMap<0))
                     throw std::runtime_error("incompatible surface detail");
             } else if(op=="photometry") {
                 std::string name,file;
@@ -1038,13 +1058,17 @@ void Scene::load(const std::string& path) {
 }
 
 
+static double paneFresnel(double mu) {
+    return .04+.96*std::pow(1-std::clamp(mu,0.,1.),5);
+}
 Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
     const auto& p=primitives.at(size_t(primitive));
     const auto& material=materials.at(size_t(p.material));
-    if(material.detail==7) {
+    if(material.detail==7 || material.detail==10) {
         double u=.5+std::atan2(outgoing.x,outgoing.z)/(2*pi);
         double v=.5+std::asin(std::clamp(outgoing.y,-1.,1.))/pi;
-        return material.color*sampleAlbedo(material.albedoMap,u,std::clamp(v,.001,.999),0);
+        double f=material.detail==10 ? paneFresnel(dot(unit(cross(p.u,p.v)),outgoing)) : 0;
+        return material.color*sampleAlbedo(material.albedoMap,u,std::clamp(v,.001,.999),0)*((1-f)/(1+f));
     }
     if(material.detail==5) {
         double t=std::clamp(.5-2.4*outgoing.y,0.,1.);
@@ -2240,11 +2264,12 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             h.n=prim.mappedNormalAt(h.p,h.n,encoded);
         }
         if(m.kind==Kind::GGX && normalVariance>0) m.alpha=std::sqrt(std::min(1.,m.alpha*m.alpha+normalVariance));
-        if(m.detail==1) {
+        if(m.detail==1 || m.detail==8) {
             double grain=std::clamp(1.6*m.color.x-.25,0.,1.);
             m.alpha=std::clamp(m.alpha+.16*(.55-grain),.14,.55);
+            if(m.detail==8) m.alpha=std::max(.125,m.alpha*.72);
             m.color=m.color*Vec{.85,.96,1.08}*(.90+.10*grain);
-        } else if(m.detail==2 || m.detail==3 || m.detail==6) {
+        } else if(m.detail==2 || m.detail==3 || m.detail==6 || m.detail==9) {
             bool linen=m.detail!=3;
             double u=h.p.x+.73*h.p.y, v=h.p.z+.51*h.p.y;
             double a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
@@ -2253,7 +2278,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             Vec bump=Vec{cos(a)*sin(b),.4*relief,cos(b)*sin(a)};
             h.n=unit(h.n+bump*(linen?.085:.026));
             double variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
-            m.color=m.color*(m.detail==6 ? .985+.015*relief : variation);
+            m.color=m.color*((m.detail==6 || m.detail==9) ? .985+.015*relief : variation);
         } else if(m.detail==4) {
             double comb=sin(131*h.p.x+4*sin(12*h.p.z));
             h.n=unit(h.n+Vec{.13+.07*comb,0,.025*cos(213*h.p.z)});
@@ -2277,6 +2302,18 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                     w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN));
                 addLight(h.primitive,beta*emittedRadiance*w,depth);
                 if(opt.probe && depth==2) opt.probe->direct=result;
+                if(m.detail==10 && depth<opt.maxDepth) {
+                    double mu=-dot(h.n,ray.d), f=paneFresnel(mu);
+                    Vec wi=ray.d+h.n*(2*mu), origin=h.p;
+                    // Front reflection or the internally reflected family, at the first return.
+                    if(rng.uniform()<.5*(1-f))
+                        origin=origin+(ray.d+h.n*mu)*(.012/std::sqrt(1.25+mu*mu));
+                    beta=beta*(2*f/(1+f));
+                    ray={offset(origin,h.n,wi),wi};
+                    previousDelta=true;
+                    ++stats.bounce;
+                    continue;
+                }
             }
             break;
         }
@@ -2299,6 +2336,15 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         bool front=dot(ray.d,h.n)<0;
         Vec n=front ? h.n : -h.n;
+        if(depth==1 && m.contact) {
+            Rng local(rng.state^0x94318e71u);
+            double u=local.uniform(), v=local.uniform();
+            Vec dir=cosineSample(n,u,v);
+            Hit occ;
+            ++stats.shadow;
+            if(s.intersect({offset(h.p,h.n,dir),dir,1e-6,.04},occ,stats,opt.brute,false,opt.hitAttributes))
+                beta=beta*(1-.42*std::pow(1-occ.t/.04,2));
+        }
         const bool rough=m.kind==Kind::GGX;
         if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;

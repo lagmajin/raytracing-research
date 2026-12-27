@@ -49,7 +49,7 @@ def interior(lines):
     return result
 
 
-def variant(source, folder, levels, seed, refined=False, bevel_dir=None, finishes=False):
+def variant(source, folder, levels, seed, refined=False, bevel_dir=None, finishes=False, clearcoat=False):
     rounded = set()
     if bevel_dir:
         meshes = json.loads((bevel_dir/"bevel.json").read_text())["meshes"]
@@ -74,7 +74,8 @@ def variant(source, folder, levels, seed, refined=False, bevel_dir=None, finishe
             t[2] = Path(os.path.relpath(asset, folder)).as_posix()
             if any(c.isspace() or c == "#" for c in t[2]):
                 raise ValueError("use asset/output paths without spaces or #")
-        if finishes and t[0] == "material" and t[1] in recipes and t[2] == "diffuse":
+        if (t[0] == "material" and t[1] in recipes and t[2] == "diffuse"
+                and (finishes or (clearcoat and recipes[t[1]][0] == "varnish"))):
             t[2], value = recipes[t[1]]
             t.append(str(value))
         if t[:2] == ["material", "AluminiumBSDF"]:
@@ -148,6 +149,10 @@ def main():
     p.add_argument("--focus", type=float, default=0, help="axial focus distance, zero uses target")
     p.add_argument("--aperture", type=float, default=0, help="pupil circumradius in scene units")
     p.add_argument("--blades", type=int, default=0, help="zero for disk, 3..32 for polygon")
+    p.add_argument("--clearcoat", action="store_true", help="layered wood finish")
+    p.add_argument("--weave", action="store_true", help="anisotropic bed linen")
+    p.add_argument("--glazing", action="store_true", help="6 mm two-interface window reflection")
+    p.add_argument("--contact", action="store_true", help="primary short-range contact shading")
     p.add_argument("--bedding", action="store_true", help="inflate Bedroom duvet and pillows")
     p.add_argument("--fibers", action="store_true", help="directional fiber multiple scattering")
     p.add_argument("--outside", action="store_true", help="distant forest and mountains through the windows")
@@ -182,6 +187,10 @@ def main():
         p.error("lens strengths must be 0..1, spherical -1..1")
     if args.interior:
         args.finishes = True
+    if args.weave:
+        args.fibers = True
+    if args.glazing:
+        args.outside = True
     if (args.spikes or args.ghost) and not args.refined:
         p.error("diffraction and ghosts require --refined")
     if (args.blades or args.focus or args.pupil_shift or args.spherical) and not args.aperture:
@@ -226,15 +235,36 @@ def main():
 
     original = render(scene, "original")
     raw = original
-    if (args.bedding or args.fibers or args.outside or args.aperture or args.bevel_dir
-            or args.finishes or any(levels[k] for k in SCENE)):
+    if (args.contact or args.bedding or args.fibers or args.outside or args.aperture or args.bevel_dir
+            or args.finishes or args.clearcoat or any(levels[k] for k in SCENE)):
         start = time.perf_counter()
-        modified = variant(scene, folder, levels, args.seed, args.refined, args.bevel_dir, args.finishes)
+        modified = variant(scene, folder, levels, args.seed, args.refined, args.bevel_dir, args.finishes, args.clearcoat)
         if args.interior:
             modified.write_text("\n".join(interior(modified.read_text().splitlines()))+"\n")
         if args.bedding or args.fibers or args.outside:
             from bedroom_loft import prepare
             prepare(modified, args.seed, args.bedding, args.fibers, args.outside, save_pfm)
+        if args.clearcoat or args.weave or args.glazing or args.contact:
+            styles = {}
+            if args.clearcoat:
+                styles.update(WoodFurnitureBSDF="coat", WoodFloorBSDF="coat")
+            if args.weave:
+                styles["BedsheetsBSDF"] = "weave"
+            lines = []
+            for line in modified.read_text().splitlines():
+                t = line.split()
+                if t and t[0] == "surface-detail":
+                    if args.glazing and t[2] == "panorama":
+                        styles[t[1]] = "glazing"
+                    if t[1] in styles:
+                        continue
+                lines.append(line)
+            lines.extend(f"surface-detail {material} {style}" for material, style in styles.items())
+            if args.contact:
+                for material in ("WoodFurnitureBSDF", "WoodFloorBSDF", "CarpetBSDF", "MatressBSDF",
+                                 "BedsheetsBSDF", "WallsBSDF", "Walls2BSDF"):
+                    lines.append(f"contact-shadow {material}")
+            modified.write_text("\n".join(lines)+"\n")
         if args.aperture:
             with modified.open("a") as out:
                 print(f"focus {args.focus}\naperture {args.aperture}\naperture-blades {args.blades}", file=out)
@@ -280,7 +310,8 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(bedding=args.bedding, fibers=args.fibers, outside=args.outside,
+    report = dict(clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+                  bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,
                   bevel_dir=str(args.bevel_dir) if args.bevel_dir else None, finishes=args.finishes,

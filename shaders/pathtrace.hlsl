@@ -118,13 +118,15 @@ float photometricScale(Quad q,float3 outgoing) {
     float b=lerp(photometryProfile[offset],photometryProfile[offset+1],tg);
     return lerp(a,b,tc);
 }
+float paneFresnel(float mu) { return .04+.96*pow(1-saturate(mu),5); }
 float3 emitterRadiance(Quad q,float3 outgoing) {
     Material emitter=materials[q.material];
 #ifdef RT_CHECKER
-    if(emitter.texturePad.y==7) {
+    if(emitter.texturePad.y==7 || emitter.texturePad.y==10) {
         float u=.5+atan2(outgoing.x,outgoing.z)/(2*PI);
         float v=.5+asin(clamp(outgoing.y,-1.,1.))/PI;
-        return emitter.color*checkerTexture.SampleLevel(checkerSampler,
+        float f=emitter.texturePad.y==10 ? paneFresnel(dot(normalize(cross(q.u,q.v)),outgoing)) : 0;
+        return emitter.color*((1-f)/(1+f))*checkerTexture.SampleLevel(checkerSampler,
             float3(u,clamp(v,.001,.999),emitter.textureLayer),0).rgb;
     }
 #endif
@@ -494,16 +496,25 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi) {
     if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
     float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
     float edge=x*x*x*x*x;
-    if(m.texturePad.y==6) {
+    if(m.texturePad.y==6 || m.texturePad.y==9) {
         float loss=.72*m.alpha, avg=1-loss/3;
         float v=1-loss*(1-saturate(-dot(n,d)));
         float l=1-loss*(1-saturate(dot(n,wi)));
         float3 gain=m.color*m.color*avg/(1-m.color*(1-avg));
-        return m.color*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
+        float weave=1;
+        if(m.texturePad.y==9) {
+            float3 t=normalize(cross(n,abs(n.z)<.95 ? float3(0,0,1) : float3(0,1,0))), b=cross(n,t);
+            weave+=.72*dot(t,d)*dot(t,wi)-.24*dot(b,d)*dot(b,wi);
+        }
+        return weave*m.color*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
     }
     if(m.texturePad.x==2) return m.color*.94+edge*m.alpha+
         (m.texturePad.y==4 ? .065*pow(saturate(1-abs(dot(n,d))),2) : 0);
     float f=.04+.96*edge;
+    if(m.texturePad.y==8) {
+        float pass=.96*.96*(1-pow(1-saturate(-dot(n,d)),5))*(1-pow(1-saturate(dot(n,wi)),5));
+        return m.color*pass/(1-m.color*(.04+.96/21))+f*ggxWeight(m,n,d,wi);
+    }
     return m.color*((1-f)*.96)+f*ggxWeight(m,n,d,wi);
 }
 // Same XZ occupancy proof as ClearSegments::clear. No closest-hit query
@@ -694,6 +705,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
         Material m=materials[h.material];
+        bool contact=(m.texturePad.y&256)!=0;
+        m.texturePad.y&=255;
 #if defined(RT_STOCHASTIC_ALBEDO) && defined(RT_STOCHASTIC_NORMAL)
         float2 sharedTextureSample=0;
         bool hasSharedTextureSample=m.kind!=3 && h.quadIndex!=0xffffffffu &&
@@ -756,11 +769,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         }
 #endif
-        if(m.texturePad.y==1) {
+        if(m.texturePad.y==1 || m.texturePad.y==8) {
             float grain=saturate(1.6*m.color.x-.25);
             m.alpha=clamp(m.alpha+.16*(.55-grain),.14,.55);
+            if(m.texturePad.y==8) m.alpha=max(.125,m.alpha*.72);
             m.color=m.color*float3(.85,.96,1.08)*(.90+.10*grain);
-        } else if(m.texturePad.y==2 || m.texturePad.y==3 || m.texturePad.y==6) {
+        } else if(m.texturePad.y==2 || m.texturePad.y==3 || m.texturePad.y==6 || m.texturePad.y==9) {
             bool linen=m.texturePad.y!=3;
             float u=p.x+.73*p.y, v=p.z+.51*p.y;
             float a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
@@ -769,7 +783,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float3 bump=float3(cos(a)*sin(b),.4*relief,cos(b)*sin(a));
             h.n=normalize(h.n+bump*(linen?.085:.026));
             float variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
-            m.color=m.color*(m.texturePad.y==6 ? .985+.015*relief : variation);
+            m.color=m.color*((m.texturePad.y==6 || m.texturePad.y==9) ? .985+.015*relief : variation);
         } else if(m.texturePad.y==4) {
             float comb=sin(131*p.x+4*sin(12*p.z));
             h.n=normalize(h.n+float3(.13+.07*comb,0,.025*cos(213*p.z)));
@@ -827,6 +841,16 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
                 }
 #endif
+                if(m.texturePad.y==10 && depth<dimensions.w) {
+                    float mu=-dot(h.n,d), f=paneFresnel(mu);
+                    if(random(rng)<.5*(1-f)) p+=(d+h.n*mu)*(.012*rsqrt(1.25+mu*mu));
+                    beta*=2*f/(1+f);
+                    d=reflect(d,h.n);
+                    o=offsetPoint(p,h.n,d);
+                    delta=true;
+                    ++counts.w;
+                    continue;
+                }
             }
             break;
         }
@@ -876,6 +900,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         bool front=dot(d,h.n)<0;
         float3 n=front ? h.n : -h.n;
+        if(depth==1 && contact) {
+            uint contactRng=hash(rng^0x94318e71u);
+            float u=random(contactRng), v=random(contactRng);
+            float3 dir=cosineSample(n,u,v);
+            Hit occ=intersect(offsetPoint(p,h.n,dir),dir,1e-6,.04,false);
+            ++counts.x;
+            if(occ.found) beta*=1-.42*pow(saturate(1-occ.t/.04),2);
+        }
         // GGX, separable Smith and unit Fresnel, cosine proposal.
         bool terminal=(control.z & 67108864u) && m.kind==0 && depth+1==dimensions.w;
         bool rough=m.kind==4;
