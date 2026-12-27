@@ -31,7 +31,6 @@ bool supported(const Scene& s,std::string* reason,const std::vector<int>* select
     if(s.medium.enabled) return reject("participating media are unsupported");
     if(s.hasLinks()) return reject("linked light/shadow transport is unsupported");
     if(!s.opacityPixels.empty()) return reject("opacity textures are unsupported");
-    if(!s.normalPixels.empty()) return reject("normal textures are unsupported");
     if(!s.albedoPixels.empty()) return reject("global albedo textures are unsupported");
     auto check=[&](const Primitive& p) {
         if(p.shape!=Shape::Triangle && p.shape!=Shape::Quad && p.shape!=Shape::Sphere)
