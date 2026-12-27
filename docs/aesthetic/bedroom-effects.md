@@ -1219,3 +1219,21 @@ Previous orthogonal PFM and PNG unchanged. UV vs orthogonal linear
 RGB RMSE 0.007558, final RGB MAE 0.07591/255 and peak 8/255. One
 realization includes sampling differences. No speed or measured yarn
 claim. No new Vulkan or Mitsuba comparison or updated Issue proposal.
+
+### Bound rear distance from both faces
+
+For opt-in cloth rear bounds (cache v4), use Euclidean box separation and
+the maximum of both face-plane interval gaps. A triangle can miss the
+other face even when its infinite plane intersects it. Keep the original
+guard and conditioning checks. A higher incumbent can prune fewer nodes.
+At 128 visits retry the old max-axis/source-plane search once, then fail
+open. This trades up to another 128 visits on cache misses for better bounds.
+
+Bedroom DXR RTX 4070 Ti Release, same UV run as above (1920×1080, 12×32 spp,
+seed 42). Compare v3/v4 bounds bytes after matching geometry and adjacency.
+Of 89,584 faces, 13,744 improved and none decreased (1,166 decreased without
+retry). At a hypothetical 3 mm limit, faces with bound ≤3 mm fell from
+43,349 to 39,978 (−7.78%). This uniformly counts faces, not actual ray
+traffic or GPU time. Transport PFM and final PNG matched byte for byte.
+CPU geometry tests cover diagonal boxes, reverse projection and crossing
+quads. No new Mitsuba comparison. GraphicsLab and provable-skips unchanged.

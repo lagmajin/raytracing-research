@@ -65,6 +65,12 @@ static void checkClothWalk() {
     boundClothRear(scene);
     check(scene.clothRearMM.at(0)==0,"submillimetre gap must trace");
     scene.primitives.clear();
+    triangle({0,0,0},{1,0,0},{0,1,0});
+    triangle({-.006,-.008,0},{-.006,-1,0},{-1,-.008,0});
+    classifyCloth(scene);
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==9,"diagonal box separation");
+    scene.primitives.clear();
     triangle({0,0,0},{1,0,1},{0,1,0});
     triangle({0,0,.014},{0,1,.014},{1,0,1.014});
     classifyCloth(scene);
@@ -80,9 +86,13 @@ static void checkClothWalk() {
     classifyCloth(scene);
     boundClothRear(scene);
     check(scene.clothRearMM.at(0)==5,"triangle projection excludes fourth corner");
+    check(scene.clothRearMM.at(1)==5,"reverse projection uses the opposing plane");
     scene.primitives[1].shape=Shape::Quad;
     boundClothRear(scene);
-    check(scene.clothRearMM.at(0)==0,"fourth quad corner crosses source plane");
+    check(scene.clothRearMM.at(0)==5,"quad crosses plane outside source triangle");
+    scene.primitives[0].shape=Shape::Quad;
+    boundClothRear(scene);
+    check(scene.clothRearMM.at(0)==0,"overlapping quads cross at fourth corner");
     scene.primitives[1].u={0,1,0};
     scene.primitives[1].v={0,0,-1};
     classifyCloth(scene);

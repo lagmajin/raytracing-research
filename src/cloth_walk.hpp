@@ -48,7 +48,7 @@ inline void classifyCloth(Scene& scene) {
     }
 }
 
-// Temporary per-material BVH. AABB separation along any single axis is
+// Temporary per-material BVH. Euclidean distance between boxes is
 // a lower bound on the distance between every pair of points in two faces.
 // A shared axis bit also rules out the required opposing normals.
 inline void boundClothRear(Scene& scene) {
@@ -105,45 +105,54 @@ inline void boundClothRear(Scene& scene) {
         if(!(guard<.03)) continue;
         auto query=[&](const Face& f) {
             if(!f.mask) return;
-            auto gap=[&](const Box& box) {
-                double d=0;
-                for(int k=0;k<3;++k)
-                    d=std::max({d,box.lo[k]-f.box.hi[k],f.box.lo[k]-box.hi[k]});
-                return d;
-            };
-            double best=.032+guard;
-            int remaining=128;
-            auto visit=[&](auto&& self,size_t index)->void {
-                if(best<guard+.001) return;
-                if(--remaining<0) { best=0; return; }
-                const Node& n=tree[index];
-                if((f.mask&n.common) || gap(n.box)>=best) return;
-                if(n.left) { self(self,n.left); self(self,n.right); return; }
-                for(size_t i=n.begin;i<n.end;++i) {
-                    const Face& other=faces[i];
-                    if((f.mask&other.mask) || !sameClothObject(scene,f.id,other.id)) continue;
-                    double lower=gap(other.box);
-                    if(lower>=best) continue;
-                    if(other.mask) {
-                        // Both cross products passed the conditioning check.
-                        // Leave slack against the shader's -0.8 threshold.
-                        if(dot(f.normal,other.normal)>-.7) continue;
-                        // Project all vertices onto the source normal. The
-                        // interval contains the whole convex target, even
-                        // when its world-space box overlaps the source box.
-                        const auto& q=scene.primitives[other.id];
-                        double a=dot(q.p-scene.primitives[f.id].p,f.normal);
-                        double u=dot(q.u,f.normal),v=dot(q.v,f.normal);
-                        double w=q.shape==Shape::Quad ? u+v : 0.;
-                        double lo=a+std::min({0.,u,v,w});
-                        double hi=a+std::max({0.,u,v,w});
-                        lower=std::max({lower,lo,-hi});
+            // A tighter leaf bound can keep more nodes alive. On overflow
+            // retry with the original pruning order and its own fixed cap.
+            for(bool tight:{true,false}) {
+                auto gap=[&](const Box& box) {
+                    double d=0;
+                    for(int k=0;k<3;++k) {
+                        double delta=std::max({0.,box.lo[k]-f.box.hi[k],f.box.lo[k]-box.hi[k]});
+                        d=tight ? d+delta*delta : std::max(d,delta);
                     }
-                    best=std::min(best,lower);
-                }
-            };
-            visit(visit,0);
-            scene.clothRearMM[f.id]=uint8_t(std::clamp((best-guard)*1000.,0.,31.));
+                    return tight ? std::sqrt(d) : d;
+                };
+                double best=.032+guard;
+                int remaining=128;
+                auto visit=[&](auto&& self,size_t index)->void {
+                    if(best<guard+.001) return;
+                    if(--remaining<0) { best=0; return; }
+                    const Node& n=tree[index];
+                    if((f.mask&n.common) || gap(n.box)>=best) return;
+                    if(n.left) { self(self,n.left); self(self,n.right); return; }
+                    for(size_t i=n.begin;i<n.end;++i) {
+                        const Face& other=faces[i];
+                        if((f.mask&other.mask) || !sameClothObject(scene,f.id,other.id)) continue;
+                        double lower=gap(other.box);
+                        if(lower>=best) continue;
+                        if(other.mask) {
+                            // Both cross products passed the conditioning check.
+                            // Leave slack against the shader's -0.8 threshold.
+                            if(dot(f.normal,other.normal)>-.7) continue;
+                            // Each plane independently bounds every point pair.
+                            // Take the maximum, since the axes can be correlated.
+                            auto planeGap=[&](const Face& plane,const Face& target) {
+                                const auto& q=scene.primitives[target.id];
+                                double a=dot(q.p-scene.primitives[plane.id].p,plane.normal);
+                                double u=dot(q.u,plane.normal),v=dot(q.v,plane.normal);
+                                double w=q.shape==Shape::Quad ? u+v : 0.;
+                                return std::max(a+std::min({0.,u,v,w}),-a-std::max({0.,u,v,w}));
+                            };
+                            lower=std::max(lower,planeGap(f,other));
+                            if(tight && lower<best) lower=std::max(lower,planeGap(other,f));
+                        }
+                        best=std::min(best,lower);
+                    }
+                };
+                visit(visit,0);
+                if(remaining<0 && tight) continue;
+                scene.clothRearMM[f.id]=uint8_t(std::clamp((best-guard)*1000.,0.,31.));
+                break;
+            }
         };
         // Independent reads of the finished tree, one output byte per face.
         size_t workers=std::max<size_t>(1,std::min<size_t>({8,faces.size()/4096,
