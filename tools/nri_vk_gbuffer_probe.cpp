@@ -238,6 +238,12 @@ struct alignas(16) GpuTriangleInfo {
     float c[4];
     uint32_t neighbors[4]; // triangles across edges opposite a, b, c
 };
+struct alignas(16) GpuTriangleInfoCompact {
+    uint32_t ids[4];
+    float normal[4];
+    uint32_t neighbors[4];
+};
+static_assert(sizeof(GpuTriangleInfoCompact) == 48);
 struct alignas(16) GpuLightInfo {
     float positionArea[4];
     float normal[4];
@@ -258,7 +264,8 @@ public:
     RayQueryPass(VkPhysicalDevice physical, VkDevice device, const Scene& scene,
                  const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
                  const GpuObjects& gbuffer, const char* shaderPath, uint32_t timestampValidBits,
-                 uint32_t benchmarkPairs, bool offsetOriginSegment, bool emitVisibility)
+                 uint32_t benchmarkPairs, bool offsetOriginSegment, bool emitVisibility,
+                 bool positionFetch, bool compactTrianglePositions)
         : physical_(physical), device_(device), scene_(scene), width_(uint32_t(scene.width)),
           height_(uint32_t(scene.height)), pixelCount_(size_t(width_) * height_) {
         getBufferAddress_ = load<PFN_vkGetBufferDeviceAddress>("vkGetBufferDeviceAddress");
@@ -270,6 +277,9 @@ public:
         timestampValidBits_ = timestampValidBits;
         offsetOriginSegment_ = offsetOriginSegment;
         emitVisibility_ = emitVisibility;
+        positionFetch_ = positionFetch;
+        positionFetchActive_ = positionFetch;
+        compactTrianglePositions_ = compactTrianglePositions;
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(physical_, &properties);
         timestampPeriodNs_ = properties.limits.timestampPeriod;
@@ -385,7 +395,7 @@ public:
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
         push.meta[0] = uint32_t(lights_.size()); push.meta[1] = width_; push.meta[2] = height_;
         push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
-                     | (emitVisibility_ ? 4u : 0u);
+                     | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u);
 
         if (emitVisibility_ && visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -443,6 +453,7 @@ public:
     }
 
     void setCpuPrepareMs(double milliseconds) { cpuPrepareMs_ = milliseconds; }
+    void setPositionFetchActive(bool active) { positionFetchActive_ = active; }
 
     double elapsedMs(uint32_t beginIndex, uint32_t endIndex) const {
         uint64_t timestamps[2]{};
@@ -500,10 +511,14 @@ public:
             if (!tsv) throw std::runtime_error("failed writing shadow visibility TSV");
         }
         std::cout << "direct_shadow=ok segment=" << (offsetOriginSegment_ ? "offset-origin" : "original")
+                  << " position_fetch=" << (positionFetch_ ? "enabled" : "disabled")
                   << " lights=" << lights_.size();
         if (visibilityPath)
             std::cout << " samples=" << visible + blocked << " visible=" << visible << " blocked=" << blocked;
         std::cout << " pfm=" << pfmPath << " visibility=" << (visibilityPath ? visibilityPath : "disabled") << "\n";
+        std::cout << "position_storage triangle_metadata_bytes=" << triangleMetadataBytes_
+                  << " source_vertex_bytes=" << vertexBufferBytes_
+                  << " as_storage_bytes=" << asStorageBytes_ << "\n";
         std::cout << std::fixed << std::setprecision(6)
                   << "direct_prepare mode=" << (fullPrimaryRay_ ? "full-ray" : "hybrid")
                   << " cpu_ms=" << cpuPrepareMs_ << "\n";
@@ -539,9 +554,11 @@ private:
         vkCheck(createAS_(device_, &create, nullptr, &handle), "vkCreateAccelerationStructureKHR");
         build.dstAccelerationStructure = handle;
         scratchSize = std::max(scratchSize, sizes.buildScratchSize);
+        asStorageBytes_ += sizes.accelerationStructureSize;
     }
     void init(const Scene& scene, const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
               const GpuObjects& gbuffer, const char* shaderPath) {
+        vertexBufferBytes_ = VkDeviceSize(vertices.size()) * sizeof(Vertex);
         if (scene.lights.empty()) throw std::runtime_error("direct-shadow probe requires at least one area light");
         if (scene.lights.size() > std::numeric_limits<uint32_t>::max())
             throw std::runtime_error("direct-shadow probe has too many area lights");
@@ -650,9 +667,26 @@ private:
                 }
             }
         }
-        triangleInfoBuffer_ = makeBuffer(physical_, device_, sizeof(GpuTriangleInfo) * triangleInfo.size(),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
-        std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), sizeof(GpuTriangleInfo) * triangleInfo.size());
+        if (compactTrianglePositions_) {
+            std::vector<GpuTriangleInfoCompact> compact;
+            compact.reserve(triangleInfo.size());
+            for (const GpuTriangleInfo& source : triangleInfo) {
+                GpuTriangleInfoCompact target{};
+                std::copy(std::begin(source.ids), std::end(source.ids), std::begin(target.ids));
+                std::copy(std::begin(source.normal), std::end(source.normal), std::begin(target.normal));
+                std::copy(std::begin(source.neighbors), std::end(source.neighbors), std::begin(target.neighbors));
+                compact.push_back(target);
+            }
+            triangleMetadataBytes_ = sizeof(GpuTriangleInfoCompact) * compact.size();
+            triangleInfoBuffer_ = makeBuffer(physical_, device_, triangleMetadataBytes_,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+            std::memcpy(triangleInfoBuffer_.mapped, compact.data(), size_t(triangleMetadataBytes_));
+        } else {
+            triangleMetadataBytes_ = sizeof(GpuTriangleInfo) * triangleInfo.size();
+            triangleInfoBuffer_ = makeBuffer(physical_, device_, triangleMetadataBytes_,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+            std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), size_t(triangleMetadataBytes_));
+        }
 
         VkDeviceSize scratchSize = 0;
         scratchAlignment_ = 128;
@@ -672,7 +706,8 @@ private:
         blasGeometry_.geometry.triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
         blasBuild_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
         blasBuild_.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-        blasBuild_.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        blasBuild_.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+            | (positionFetch_ ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR : 0);
         blasBuild_.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         blasBuild_.geometryCount = 1;
         blasBuild_.pGeometries = &blasGeometry_;
@@ -701,7 +736,8 @@ private:
         tlasGeometry_.geometry.instances.data.deviceAddress = bufferAddress(instanceBuffer_.buffer);
         tlasBuild_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
         tlasBuild_.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-        tlasBuild_.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        tlasBuild_.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+            | (positionFetch_ ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR : 0);
         tlasBuild_.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         tlasBuild_.geometryCount = 1;
         tlasBuild_.pGeometries = &tlasGeometry_;
@@ -725,13 +761,14 @@ private:
         visibility_ = makeBuffer(physical_, device_, visibilityBytes,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
 
-        VkDescriptorSetLayoutBinding bindings[10]{};
-        const VkDescriptorType types[10] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VkDescriptorSetLayoutBinding bindings[11]{};
+        const VkDescriptorType types[11] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
-        for (uint32_t i = 0; i < 10; ++i) {
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+        for (uint32_t i = 0; i < 11; ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorType = types[i];
             bindings[i].descriptorCount = 1;
@@ -743,7 +780,7 @@ private:
         vkCheck(vkCreateDescriptorSetLayout(device_, &descriptorInfo, nullptr, &descriptorLayout_), "vkCreateDescriptorSetLayout(ray query)");
         VkDescriptorPoolSize poolSizes[] = {
             {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5}, {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5},
         };
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = 1;
@@ -768,10 +805,12 @@ private:
         VkDescriptorBufferInfo triangleInfoDesc{triangleInfoBuffer_.buffer, 0, VK_WHOLE_SIZE};
         VkDescriptorBufferInfo visibilityInfo{visibility_.buffer, 0, VK_WHOLE_SIZE};
         VkDescriptorBufferInfo lightInfo{lightBuffer_.buffer, 0, VK_WHOLE_SIZE};
+        VkDescriptorBufferInfo vertexInfo{compactTrianglePositions_ ? vertexBuffer.buffer : triangleInfoBuffer_.buffer,
+                                          0, VK_WHOLE_SIZE};
         VkWriteDescriptorSetAccelerationStructureKHR asWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
         asWrite.accelerationStructureCount = 1;
         asWrite.pAccelerationStructures = &tlas_;
-        VkWriteDescriptorSet writes[10]{};
+        VkWriteDescriptorSet writes[11]{};
         for (size_t i = 0; i < std::size(inputInfos); ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[i].dstSet = descriptorSet_; writes[i].dstBinding = uint32_t(i);
@@ -796,6 +835,9 @@ private:
         writes[9] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         writes[9].dstSet = descriptorSet_; writes[9].dstBinding = 9; writes[9].descriptorCount = 1;
         writes[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[9].pBufferInfo = &lightInfo;
+        writes[10] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[10].dstSet = descriptorSet_; writes[10].dstBinding = 10; writes[10].descriptorCount = 1;
+        writes[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[10].pBufferInfo = &vertexInfo;
         vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         shader_ = makeShader(device_, shaderPath);
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(DirectPush)};
@@ -827,6 +869,12 @@ private:
     bool fullPrimaryRay_ = false;
     bool offsetOriginSegment_ = false;
     bool emitVisibility_ = true;
+    bool positionFetch_ = false;
+    bool positionFetchActive_ = false;
+    bool compactTrianglePositions_ = false;
+    VkDeviceSize triangleMetadataBytes_ = 0;
+    VkDeviceSize vertexBufferBytes_ = 0;
+    VkDeviceSize asStorageBytes_ = 0;
     bool outputInitialized_ = false;
     bool outputTransferSrc_ = false;
     bool visibilityInitialized_ = false;
@@ -917,9 +965,12 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             uint32_t timestampValidBits,
             const char* dumpPath, bool rayPlanePosition, const char* directShaderPath,
             const char* directPfmPath, const char* shadowVisibilityPath, bool fullPrimaryRay,
-            bool offsetOriginSegment, bool emitVisibility,
+            bool offsetOriginSegment, bool emitVisibility, bool positionFetch,
+            bool compactTrianglePositions,
             uint32_t benchmarkPairs, uint32_t benchmarkRepeats,
-            const char* fullPfmPath, const char* fullVisibilityPath) {
+            const char* fullPfmPath, const char* fullVisibilityPath,
+            bool positionFetchBenchmark, const char* bufferPfmPath, const char* bufferVisibilityPath,
+            const char* fetchPfmPath, const char* fetchVisibilityPath) {
     const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
@@ -1015,6 +1066,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     const std::vector<Vertex> vertices = buildVertices(scene);
     VkBufferUsageFlags vertexUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     if (directShadow) vertexUsage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    if (directShadow && compactTrianglePositions) vertexUsage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     gpu.vertices = makeBuffer(physical, device, sizeof(Vertex) * vertices.size(), vertexUsage,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, directShadow);
     std::memcpy(gpu.vertices.mapped, vertices.data(), sizeof(Vertex) * vertices.size());
@@ -1028,7 +1080,8 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     double cpuPrepareMs = 0.0;
     if (directShadow) {
         rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
-            gpu, directShaderPath, timestampValidBits, benchmarkPairs, offsetOriginSegment, emitVisibility);
+            gpu, directShaderPath, timestampValidBits, benchmarkPairs, offsetOriginSegment,
+            emitVisibility, positionFetch, compactTrianglePositions);
     }
 
     VkPipelineShaderStageCreateInfo shaderStages[2]{};
@@ -1177,6 +1230,60 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     VkCommandBuffer command = commands[0];
     vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(measure)");
     if (rayQueryPass) rayQueryPass->recordBuild(command);
+    if (positionFetchBenchmark) {
+        rayQueryPass->setPositionFetchActive(false);
+        for (uint32_t warmupPair = 0; warmupPair < 2; ++warmupPair) {
+            const bool fetchFirst = (warmupPair & 1u) != 0;
+            for (int position = 0; position < 2; ++position) {
+                rayQueryPass->setPositionFetchActive(position == 0 ? fetchFirst : !fetchFirst);
+                rayQueryPass->recordDispatch(command, scene, true, false);
+            }
+        }
+        struct SourceTimingSample { bool positionFetch; uint32_t begin; uint32_t end; uint32_t pair; };
+        std::vector<SourceTimingSample> sourceSamples;
+        uint32_t sampleIndex = 0;
+        for (uint32_t pair = 0; pair < benchmarkPairs; ++pair) {
+            const bool fetchFirst = (pair & 1u) != 0;
+            for (int position = 0; position < 2; ++position) {
+                const bool fetchMode = position == 0 ? fetchFirst : !fetchFirst;
+                rayQueryPass->setPositionFetchActive(fetchMode);
+                const uint32_t queryBegin = 2 + 2 * sampleIndex;
+                const uint32_t queryEnd = queryBegin + 1;
+                rayQueryPass->startWorkloadTimestamp(command, queryBegin);
+                for (uint32_t repeat = 0; repeat < benchmarkRepeats; ++repeat)
+                    rayQueryPass->recordDispatch(command, scene, true, false);
+                rayQueryPass->startWorkloadTimestamp(command, queryEnd);
+                sourceSamples.push_back({fetchMode, queryBegin, queryEnd, pair});
+                ++sampleIndex;
+            }
+        }
+        submitAndWait(command);
+        rayQueryPass->printAsBuildTiming();
+        for (const SourceTimingSample& sample : sourceSamples)
+            std::cout << std::fixed << std::setprecision(6)
+                      << "gpu_position_source_sample pair=" << sample.pair
+                      << " source=" << (sample.positionFetch ? "position-fetch" : "vertex-buffer")
+                      << " repeats=" << benchmarkRepeats
+                      << " total_ms=" << rayQueryPass->elapsedMs(sample.begin, sample.end)
+                      << " workload_ms=" << rayQueryPass->elapsedMs(sample.begin, sample.end) / benchmarkRepeats << "\n";
+
+        rayQueryPass->setPositionFetchActive(false);
+        vkCheck(vkResetFences(device, 1, &gpu.fence), "vkResetFences(vertex-buffer output)");
+        command = commands[1];
+        vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(vertex-buffer output)");
+        rayQueryPass->recordDispatch(command, scene, true, true);
+        submitAndWait(command);
+        rayQueryPass->writeOutputs(bufferPfmPath, bufferVisibilityPath);
+
+        rayQueryPass->setPositionFetchActive(true);
+        vkCheck(vkResetFences(device, 1, &gpu.fence), "vkResetFences(position-fetch output)");
+        command = commands[2];
+        vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(position-fetch output)");
+        rayQueryPass->recordDispatch(command, scene, true, true);
+        submitAndWait(command);
+        rayQueryPass->writeOutputs(fetchPfmPath, fetchVisibilityPath);
+        return;
+    }
     if (benchmarkPairs) {
         for (uint32_t warmupPair = 0; warmupPair < 2; ++warmupPair) {
             const bool fullFirst = (warmupPair & 1u) != 0;
@@ -1400,6 +1507,8 @@ int main(int argc, char** argv) {
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility]] "
                      "[--direct-mode hybrid|full-ray] "
+                     "[--position-fetch] "
+                     "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
                      "[--shadow-segment original|offset-origin] "
                      "[--direct-benchmark pairs full-image.pfm full-visibility.tsv] [--benchmark-repeats count]\n";
         return 2;
@@ -1414,10 +1523,17 @@ int main(int argc, char** argv) {
     bool offsetOriginSegment = false;
     bool shadowSegmentSpecified = false;
     bool noVisibility = false;
+    bool positionFetch = false;
+    bool compactTrianglePositions = false;
     uint32_t benchmarkPairs = 0;
+    uint32_t positionFetchBenchmarkPairs = 0;
     uint32_t benchmarkRepeats = 32;
     const char* fullPfmPath = nullptr;
     const char* fullVisibilityPath = nullptr;
+    const char* bufferPfmPath = nullptr;
+    const char* bufferVisibilityPath = nullptr;
+    const char* fetchPfmPath = nullptr;
+    const char* fetchVisibilityPath = nullptr;
     for (int i = 4; i < argc;) {
         const std::string option = argv[i++];
         if (option == "--dump-tsv" && i < argc && !dumpPath) {
@@ -1436,6 +1552,32 @@ int main(int argc, char** argv) {
             if (i < argc && argv[i][0] != '-') shadowVisibilityPath = argv[i++];
         } else if (option == "--no-visibility") {
             noVisibility = true;
+        } else if (option == "--position-fetch") {
+            positionFetch = true;
+            compactTrianglePositions = true;
+        } else if (option == "--position-fetch-benchmark" && i + 4 < argc && !positionFetchBenchmarkPairs) {
+            try {
+                const unsigned long parsed = std::stoul(argv[i++]);
+                if (parsed < 3 || parsed > 1000) throw std::runtime_error("pair count out of range");
+                positionFetchBenchmarkPairs = uint32_t(parsed);
+            } catch (const std::exception&) {
+                std::cerr << "position-fetch benchmark pair count must be between 3 and 1000\n";
+                return 2;
+            }
+            bufferPfmPath = argv[i++];
+            bufferVisibilityPath = argv[i++];
+            fetchPfmPath = argv[i++];
+            fetchVisibilityPath = argv[i++];
+            positionFetch = true;
+            compactTrianglePositions = true;
+        } else if (option == "--triangle-positions" && i < argc) {
+            const std::string source = argv[i++];
+            if (source == "vertex-buffer") compactTrianglePositions = true;
+            else if (source == "metadata") compactTrianglePositions = false;
+            else {
+                std::cerr << "triangle position source must be metadata or vertex-buffer\n";
+                return 2;
+            }
         } else if (option == "--direct-mode" && i < argc && !directModeSpecified) {
             const std::string mode = argv[i++];
             if (mode == "hybrid") fullPrimaryRay = false;
@@ -1495,6 +1637,19 @@ int main(int argc, char** argv) {
         std::cerr << "--no-visibility requires --direct-shadow\n";
         return 2;
     }
+    if (positionFetch && !directShaderPath) {
+        std::cerr << "--position-fetch requires --direct-shadow and a shader compiled with "
+                     "-DNRI_COMPACT_TRIANGLE_DATA=1 -DNRI_POSITION_FETCH=1\n";
+        return 2;
+    }
+    if (positionFetch) compactTrianglePositions = true;
+    if (positionFetchBenchmarkPairs) {
+        if (!positionFetch || !directShaderPath || benchmarkPairs || noVisibility) {
+            std::cerr << "--position-fetch-benchmark requires direct-shadow with visibility output and cannot be combined with --direct-benchmark\n";
+            return 2;
+        }
+        benchmarkPairs = positionFetchBenchmarkPairs;
+    }
     if (noVisibility && shadowVisibilityPath) {
         std::cerr << "--no-visibility cannot be combined with a visibility TSV path\n";
         return 2;
@@ -1543,8 +1698,9 @@ int main(int argc, char** argv) {
         VkPhysicalDevice physical = physicals.front();
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(physical, &properties);
-        const char* rayQueryExtensions[] = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+        std::vector<const char*> rayQueryExtensions = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
             VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME};
+        if (positionFetch) rayQueryExtensions.push_back(VK_KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME);
         if (directShaderPath) {
             uint32_t extensionCount = 0;
             vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, nullptr),
@@ -1561,13 +1717,18 @@ int main(int argc, char** argv) {
             VkPhysicalDeviceRayQueryFeaturesKHR supportedRay{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
             VkPhysicalDeviceAccelerationStructureFeaturesKHR supportedAS{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
             VkPhysicalDeviceVulkan12Features supported12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+            VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR supportedPositionFetch{
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR};
             supported12.pNext = &supportedAS;
             supportedAS.pNext = &supportedRay;
+            supportedRay.pNext = positionFetch ? &supportedPositionFetch : nullptr;
             VkPhysicalDeviceFeatures2 supported{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
             supported.pNext = &supported12;
             vkGetPhysicalDeviceFeatures2(physical, &supported);
             if (!supportedRay.rayQuery || !supportedAS.accelerationStructure || !supported12.bufferDeviceAddress)
                 throw std::runtime_error("ray query, acceleration structure, or buffer device address feature unavailable");
+            if (positionFetch && !supportedPositionFetch.rayTracingPositionFetch)
+                throw std::runtime_error("VK_KHR_ray_tracing_position_fetch is present but rayTracingPositionFetch is unsupported");
         }
         uint32_t familyCount = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &familyCount, nullptr);
@@ -1596,6 +1757,8 @@ int main(int argc, char** argv) {
         VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationFeatures{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
         VkPhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+        VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR positionFetchFeatures{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR};
         if (directShaderPath) {
             features13.pNext = &features12;
             features12.bufferDeviceAddress = VK_TRUE;
@@ -1603,14 +1766,18 @@ int main(int argc, char** argv) {
             accelerationFeatures.accelerationStructure = VK_TRUE;
             accelerationFeatures.pNext = &rayQueryFeatures;
             rayQueryFeatures.rayQuery = VK_TRUE;
+            if (positionFetch) {
+                rayQueryFeatures.pNext = &positionFetchFeatures;
+                positionFetchFeatures.rayTracingPositionFetch = VK_TRUE;
+            }
         }
         VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         deviceInfo.pNext = &features13;
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
         if (directShaderPath) {
-            deviceInfo.enabledExtensionCount = uint32_t(std::size(rayQueryExtensions));
-            deviceInfo.ppEnabledExtensionNames = rayQueryExtensions;
+            deviceInfo.enabledExtensionCount = uint32_t(rayQueryExtensions.size());
+            deviceInfo.ppEnabledExtensionNames = rayQueryExtensions.data();
         }
         vkCheck(vkCreateDevice(physical, &deviceInfo, nullptr, &device), "vkCreateDevice");
 
@@ -1637,9 +1804,11 @@ int main(int argc, char** argv) {
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         render(scene, argv[2], argv[3], physical, device, queue, queueFamily,
                timestampValidBits, dumpPath, rayPlanePosition, directShaderPath, directPfmPath,
-               shadowVisibilityPath, fullPrimaryRay, offsetOriginSegment, !noVisibility,
+               shadowVisibilityPath, fullPrimaryRay, offsetOriginSegment, !noVisibility, positionFetch,
+               compactTrianglePositions,
                benchmarkPairs, benchmarkRepeats,
-               fullPfmPath, fullVisibilityPath);
+               fullPfmPath, fullVisibilityPath, positionFetchBenchmarkPairs != 0,
+               bufferPfmPath, bufferVisibilityPath, fetchPfmPath, fetchVisibilityPath);
         nri::nriDestroyDevice(nriDevice);
         vkDestroyDevice(device, nullptr);
         vkDestroyInstance(instance, nullptr);

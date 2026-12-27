@@ -1,5 +1,8 @@
 #version 460
 #extension GL_EXT_ray_query : require
+#ifdef NRI_POSITION_FETCH
+#extension GL_EXT_ray_tracing_position_fetch : require
+#endif
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 const uint kMissId = 0xffffffffu;
@@ -25,10 +28,14 @@ layout(std430, set = 0, binding = 5) readonly buffer Materials {
 struct TriangleData {
     uvec4 ids;
     vec4 normal;
+#ifdef NRI_COMPACT_TRIANGLE_DATA
+    uvec4 neighbors; // triangles across edges opposite a, b, c
+#else
     vec4 a;
     vec4 b;
     vec4 c;
     uvec4 neighbors; // triangles across edges opposite a, b, c
+#endif
 };
 layout(std430, set = 0, binding = 6) readonly buffer Triangles {
     TriangleData triangles[];
@@ -42,6 +49,9 @@ struct LightData {
 };
 layout(std430, set = 0, binding = 9) readonly buffer Lights {
     LightData lights[];
+};
+layout(std430, set = 0, binding = 10) readonly buffer SourceVertices {
+    float vertexWords[];
 };
 
 layout(set = 0, binding = 7, rgba32f) writeonly uniform image2D outputImage;
@@ -64,10 +74,22 @@ vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
     return normalize(params.forwardAspect.xyz + params.right.xyz * dx + params.up.xyz * dy);
 }
 
-bool intersectTriangle(TriangleData triangle, vec3 ray, out float t, out vec3 barycentrics) {
-    vec3 a = triangle.a.xyz;
-    vec3 e0 = triangle.b.xyz - a;
-    vec3 e1 = triangle.c.xyz - a;
+void trianglePositions(uint triangleIndex, TriangleData triangle, out vec3 a, out vec3 b, out vec3 c) {
+#ifdef NRI_COMPACT_TRIANGLE_DATA
+    uint baseWord = triangleIndex * 42u; // three C++ Vertex records, fourteen 32-bit words each
+    a = vec3(vertexWords[baseWord], vertexWords[baseWord + 1u], vertexWords[baseWord + 2u]);
+    b = vec3(vertexWords[baseWord + 14u], vertexWords[baseWord + 15u], vertexWords[baseWord + 16u]);
+    c = vec3(vertexWords[baseWord + 28u], vertexWords[baseWord + 29u], vertexWords[baseWord + 30u]);
+#else
+    a = triangle.a.xyz;
+    b = triangle.b.xyz;
+    c = triangle.c.xyz;
+#endif
+}
+
+bool intersectTrianglePoints(vec3 a, vec3 b, vec3 c, vec3 ray, out float t, out vec3 barycentrics) {
+    vec3 e0 = b - a;
+    vec3 e1 = c - a;
     vec3 n = cross(e0, e1);
     float nLength = length(n);
     if (!(nLength > 1.0e-12)) return false;
@@ -88,6 +110,12 @@ bool intersectTriangle(TriangleData triangle, vec3 ray, out float t, out vec3 ba
     float bary2 = (d00 * d21 - d01 * d20) / determinant;
     barycentrics = vec3(1.0 - bary1 - bary2, bary1, bary2);
     return all(greaterThanEqual(barycentrics, vec3(-2.0e-6)));
+}
+
+bool intersectTriangle(TriangleData triangle, uint triangleIndex, vec3 ray, out float t, out vec3 barycentrics) {
+    vec3 a, b, c;
+    trianglePositions(triangleIndex, triangle, a, b, c);
+    return intersectTrianglePoints(a, b, c, ray, t, barycentrics);
 }
 
 void main() {
@@ -123,6 +151,11 @@ void main() {
         uint selectedTriangle = kMissId;
         uint selectedPrimitive = kMissId;
         float selectedT = 1.0e30;
+#ifdef NRI_POSITION_FETCH
+        vec3 selectedVertices[3];
+        bool selectedVerticesFromFetch = false;
+#endif
+        bool usePositionFetch = (params.meta.w & 8u) != 0u;
         while (rayQueryProceedEXT(primaryQuery)) {
             if (rayQueryGetIntersectionTypeEXT(primaryQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
                 continue;
@@ -130,9 +163,22 @@ void main() {
             uint candidatePrimitive = triangles[candidateTriangle].ids.x;
             float candidateT = rayQueryGetIntersectionTEXT(primaryQuery, false);
             if (selectedTriangle == kMissId || candidateT < selectedT) {
+#ifdef NRI_POSITION_FETCH
+                vec3 candidateVertices[3];
+                if (usePositionFetch)
+                    rayQueryGetIntersectionTriangleVertexPositionsEXT(primaryQuery, false, candidateVertices);
+#endif
                 selectedTriangle = candidateTriangle;
                 selectedPrimitive = candidatePrimitive;
                 selectedT = candidateT;
+#ifdef NRI_POSITION_FETCH
+                selectedVerticesFromFetch = usePositionFetch;
+                if (usePositionFetch) {
+                    selectedVertices[0] = candidateVertices[0];
+                    selectedVertices[1] = candidateVertices[1];
+                    selectedVertices[2] = candidateVertices[2];
+                }
+#endif
             }
         }
         // Ray traversal can omit the opposite side of an exact shared edge
@@ -140,8 +186,16 @@ void main() {
         TriangleData primaryTriangle = triangles[selectedTriangle];
         vec3 primaryBarycentrics;
         float primaryT;
-        if ((fullPrimaryRay || rasterPosition.w == 2.0)
-            && intersectTriangle(primaryTriangle, ray, primaryT, primaryBarycentrics)) {
+        bool primaryIntersection = false;
+#ifdef NRI_POSITION_FETCH
+        if (selectedVerticesFromFetch && (fullPrimaryRay || rasterPosition.w == 2.0))
+            primaryIntersection = intersectTrianglePoints(selectedVertices[0], selectedVertices[1], selectedVertices[2],
+                                                          ray, primaryT, primaryBarycentrics);
+        else
+#endif
+        if (fullPrimaryRay || rasterPosition.w == 2.0)
+            primaryIntersection = intersectTriangle(primaryTriangle, selectedTriangle, ray, primaryT, primaryBarycentrics);
+        if (primaryIntersection) {
             for (uint edge = 0u; edge < 3u; ++edge) {
                 if (abs(primaryBarycentrics[edge]) > 2.0e-6)
                     continue;
@@ -151,7 +205,7 @@ void main() {
                 TriangleData candidate = triangles[neighborIndex];
                 float candidateT;
                 vec3 candidateBarycentrics;
-                if (!intersectTriangle(candidate, ray, candidateT, candidateBarycentrics))
+                if (!intersectTriangle(candidate, neighborIndex, ray, candidateT, candidateBarycentrics))
                     continue;
                 float scale = max(1.0, max(abs(primaryT), abs(candidateT)));
                 float tieTolerance = 4.0 * 1.1920928955078125e-7 * scale;
