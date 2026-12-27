@@ -18,3 +18,17 @@ float3 sampleStochasticAlbedo(float2 uv,uint layer,float lod,inout uint rng) {
     pixel=(pixel%int2(width,height)+int2(width,height))%int2(width,height);
     return checkerTexture.Load(int4(pixel,int(layer),int(level))).rgb;
 }
+float3 sampleStochasticAlbedoShared(float2 uv,uint layer,float lod,float2 sample,inout uint rng) {
+    uint width,height,layers,levels;
+    checkerTexture.GetDimensions(0,width,height,layers,levels);
+    lod=clamp(lod,0.0,float(levels-1));
+    uint lower=(uint)floor(lod);
+    uint level=min(lower+(random(rng)<lod-float(lower) ? 1u : 0u),levels-1);
+    checkerTexture.GetDimensions(level,width,height,layers,levels);
+    float2 position=frac(uv)*float2(width,height)-0.5;
+    int2 base=(int2)floor(position);
+    float2 f=position-float2(base);
+    int2 pixel=base+int2(sample.x<f.x ? 1 : 0,sample.y<f.y ? 1 : 0);
+    pixel=(pixel%int2(width,height)+int2(width,height))%int2(width,height);
+    return checkerTexture.Load(int4(pixel,int(layer),int(level))).rgb;
+}

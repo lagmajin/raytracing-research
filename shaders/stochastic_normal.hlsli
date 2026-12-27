@@ -11,3 +11,13 @@ float3 sampleStochasticNormal(float2 uv,inout uint rng) {
     pixel=(pixel%int2(width,height)+int2(width,height))%int2(width,height);
     return normalTexture.Load(int3(pixel,0)).rgb;
 }
+float3 sampleStochasticNormalShared(float2 uv,float2 sample) {
+    uint width,height;
+    normalTexture.GetDimensions(width,height);
+    float2 position=frac(uv)*float2(width,height)-0.5;
+    int2 base=(int2)floor(position);
+    float2 f=position-float2(base);
+    int2 pixel=base+int2(sample.x<f.x ? 1 : 0,sample.y<f.y ? 1 : 0);
+    pixel=(pixel%int2(width,height)+int2(width,height))%int2(width,height);
+    return normalTexture.Load(int3(pixel,0)).rgb;
+}

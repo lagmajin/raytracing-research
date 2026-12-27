@@ -52,8 +52,10 @@ def main():
         assert max(abs(a-b) for a,b in zip(target,sampled))<.002,(target,sampled,filtered)
         # The nonlinear result should differ from normalizing the averaged map.
         assert max(abs(a-b) for a,b in zip(target,filtered))>.001,(target,filtered)
-        render(exe,d,scene+'normal-map four.pfm\n','conflict',1,dxr,
-               ('--stochastic-albedo','--stochastic-normal'),False)
+        combinedScene=scene+'normal-map four.pfm\nalbedo-map base four.pfm\n'
+        _,combinedMeta=render(exe,d,combinedScene,'combined',32,dxr,
+                              ('--stochastic-albedo','--stochastic-normal'))
+        assert combinedMeta['stochastic_albedo'] is True and combinedMeta['stochastic_normal'] is True
         print(('DXR' if dxr else 'CPU'),'filtered=',filtered,'stochastic=',sampled,'four-normal reference=',target)
 
 

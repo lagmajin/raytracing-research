@@ -509,6 +509,10 @@ if(WIN32)
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_STOCHASTIC_NORMAL=1 -Fo "${NOSTATS_SHADER}.checker.stochastic-normal" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl shaders/stochastic_normal.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       list(APPEND formula_variants "${NOSTATS_SHADER}.checker.stochastic-normal")
+      add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker.stochastic.stochastic-normal"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_STOCHASTIC_ALBEDO=1 -D RT_STOCHASTIC_NORMAL=1 -Fo "${NOSTATS_SHADER}.checker.stochastic.stochastic-normal" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl shaders/stochastic_albedo.hlsli shaders/stochastic_normal.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      list(APPEND formula_variants "${NOSTATS_SHADER}.checker.stochastic.stochastic-normal")
       set(NOSHADOW_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.nostats.noshadow")
       add_custom_command(OUTPUT "${NOSHADOW_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_ABLATE_NO_SHADOW_TRAVERSAL=1 -Fo "${NOSHADOW_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

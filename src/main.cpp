@@ -341,8 +341,6 @@ int main(int argc,char** argv) {
 #ifdef RT_REPLAY
         if(scene.hasLinks()) throw std::runtime_error("light/shadow linking is unavailable for replay");
 #endif
-        if(opt.stochasticAlbedo && opt.stochasticNormal)
-            throw std::runtime_error("--stochastic-albedo and --stochastic-normal cannot yet share correlated texture samples");
         if((opt.stochasticAlbedo || opt.stochasticNormal) && (environmentNee || opt.pathSobol || opt.prefixDepth || edgePilot ||
            !budgetPath.empty() || !motionPath.empty() || !spectrum.first.empty() || scene.medium.enabled ||
            emitterCV || guardCV || clearSegments || auditClear || rounds || repeats || tileRounds))

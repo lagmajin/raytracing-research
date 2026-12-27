@@ -18,6 +18,8 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [AOV の multi-channel EXR 出力と uint32 ID 保存](docs/export-exr.md)・[商用レンダラー機能の差分調査](docs/commercial-feature-gaps.md)
 
+[確率的テクスチャ選択で色と法線の抽選を共有](docs/game/stochastic-normal-render.md#色と法線の相関付き確率サンプル)
+
 [NRI の API 初期化とレイトレ capability probe](docs/nri-probe.md)
 
 [Carbon の小規模ビルド・相互運用実験](docs/carbon-experiment.md)

@@ -635,6 +635,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
         Material m=materials[h.material];
+#if defined(RT_STOCHASTIC_ALBEDO) && defined(RT_STOCHASTIC_NORMAL)
+        float2 sharedTextureSample=0;
+        bool hasSharedTextureSample=m.kind!=3 && h.quadIndex!=0xffffffffu &&
+            (m.kind==0 || (m.kind==4 && m.textureLayer!=0));
+        if(hasSharedTextureSample) sharedTextureSample=float2(random(rng),random(rng));
+#endif
 #ifdef RT_CHECKER
         coneRadius+=h.t*coneSpread;
         float normalVariance=smoothNormalVariance(h,p,coneRadius);
@@ -649,7 +655,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float3 bitangent=cross(h.n,tangent)*hand;
                 float2 materialUv=h.uv*m.uvScale+m.uvOffset;
 #ifdef RT_STOCHASTIC_NORMAL
+#if defined(RT_STOCHASTIC_ALBEDO)
+                float3 local=hasSharedTextureSample ? sampleStochasticNormalShared(materialUv,sharedTextureSample) : sampleStochasticNormal(materialUv,rng);
+#else
                 float3 local=sampleStochasticNormal(materialUv,rng)*2-1;
+#endif
+#if defined(RT_STOCHASTIC_ALBEDO)
+                local=local*2-1;
+#endif
 #else
                 float3 local=normalTexture.SampleLevel(checkerSampler,materialUv,0).xyz*2-1;
 #endif
@@ -673,7 +686,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float2 texcoord=intensity.y<0 ? h.uv*m.uvScale+m.uvOffset : checkerUv(p,h.n);
 #endif
 #ifdef RT_STOCHASTIC_ALBEDO
+#ifdef RT_STOCHASTIC_NORMAL
+            if(hasSharedTextureSample) m.color*=sampleStochasticAlbedoShared(texcoord,m.textureLayer,lod,sharedTextureSample,rng);
+            else m.color*=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,rng);
+#else
             m.color*=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,rng);
+#endif
 #else
             m.color*=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
 #endif

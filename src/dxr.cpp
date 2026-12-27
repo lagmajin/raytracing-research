@@ -1598,8 +1598,6 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Checker requires ordinary inline surface and --no-stats --static-no-stats");
         if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || med.enabled || formula || probe || mode || temporal || recursive || pairedResident))
             throw std::runtime_error("albedo-map currently requires the standard inline surface shader");
-        if(stochasticAlbedo && stochasticNormal)
-            throw std::runtime_error("--stochastic-albedo and --stochastic-normal cannot yet share correlated texture samples");
         if((stochasticAlbedo || stochasticNormal) && ((!imageAlbedo && stochasticAlbedo) || (!normalMapped && stochasticNormal) || !staticNoStats || collect || checkerMode || alphaCutout || ommAlpha || ommDemo ||
            requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || raygen || clustered || med.enabled ||
            formula || probe || mode || temporal || recursive || pairedResident || pathMode!="off" || !budgetPath.empty() ||

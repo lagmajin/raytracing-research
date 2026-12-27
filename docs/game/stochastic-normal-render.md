@@ -4,7 +4,7 @@
 
 CPU `rt_render` と DXR inline `rt_dxr` に、実験オプション `--stochastic-normal` を追加した。既存のnormal mapの双線形footprintから重みに従い1 texelを選び、その法線を復号・正規化してBRDFとレイを評価する。これまでの法線値を先に補間して正規化する方式とは、非線形のため期待値が一致しなくてよい。乱数2個とノイズが加わり、物理的な面の変位や任意の異方性footprintを再現するものではない。
 
-CPUは通常のRGB表面パスに限定する。DXRでは `--no-stats --static-no-stats` が必要で、画像normal mapと通常のinline surface shaderが対象。現行DXRのnormal mapはquad/triangleへ適用し、球のnormal mapはこの経路では適用しない。両backendとも色と法線を別々に抽選すると相関が失われ得るため `--stochastic-albedo` との併用を拒否する。Sobolなど未検証の高度なサンプリング、媒体、スペクトル、履歴系との組み合わせも拒否する。DXRとCPUの乱数・ハードウェア補間精度は同一ではない。デフォルトは従来方式のまま。
+CPUは通常のRGB表面パスに限定する。DXRでは `--no-stats --static-no-stats` が必要で、画像normal mapと通常のinline surface shaderが対象。現行DXRのnormal mapはquad/triangleへ適用し、球のnormal mapはこの経路では適用しない。色と法線は `--stochastic-albedo --stochastic-normal` で併用できる。Sobolなど未検証の高度なサンプリング、媒体、スペクトル、履歴系との組み合わせも拒否する。DXRとCPUの乱数・ハードウェア補間精度は同一ではない。デフォルトは従来方式のまま。
 
 `tests/stochastic_normal.py` は、UV変化が極小の1画素GGXシーンで、2×2の4法線をそれぞれ1×1固定normal mapにして高sppで4回描き、画像を1/4ずつ平均した参照と確率的方式を比べる。CPUとDXRの両方で一致許容を確認し、先に平均した法線の結果とは差があることも検査する。参照は有限標本であり、使用する既存の法線長に基づく粗さ補正を各評価で含む。CPU `tests/stochastic_albedo.cpp` は負UV・wrapを含む離散的なencoded値の期待値を別途検査する。
 
@@ -31,3 +31,9 @@ CPUとDXRの別々の4法線参照（各法線1024 spp、同seed群）を画素�
 python experiments/game/benchmark_stochastic_normal.py --backend cpu --out out/game/stochastic-normal-cpu-match --width 64 --spp 128 --sampled-spp 126 --reference-spp 1024
 python experiments/game/benchmark_stochastic_normal.py --backend dxr --out out/game/stochastic-normal-dxr-match --width 64 --spp 128 --sampled-spp 106 --reference-spp 1024
 ```
+
+## 色と法線の相関付き確率サンプル
+
+`--stochastic-albedo --stochastic-normal` の併用をCPUとDXRで許可した。両方のテクスチャが同じ面で参照される場合、色側のmip選択用に一様乱数を1個、色・法線両方のtexel位置に共通の一様乱数を2個使う。個々のテクスチャではx/yの周辺乱数が独立一様なので、それぞれのbilinear footprintからのtexel選択確率を保つ。別々に引く5個から3個に減るが、2つのtexel選択間には相関を作る。両方を使う非線形BRDFでは、その相関が画像分散を増減し得るため、乱数呼出し数だけから画質改善を結論しない。
+
+色mapの該当条件と有効なnormal map面で共有する。どちらか一方しか使わない面は従来の独立経路を使う。mipレベルは色mapのみで抽選し、normal mapはbase level固定という既存挙動を維持する。実素材での品質・時間測定は未実施であり、既定設定にはしない。

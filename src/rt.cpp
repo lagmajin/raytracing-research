@@ -2015,6 +2015,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             break;
         }
         const auto& prim=s.primitives[h.primitive]; auto m=s.materials[prim.material];
+        double sharedTextureX=0,sharedTextureY=0;
+        bool sharedTextureSample=false;
         coneRadius+=h.t*coneSpread;
         // Preserve the legacy global-map behavior for diffuse/unlit. GGX
         // accepts an explicitly assigned material map, used by glTF metals.
@@ -2023,8 +2025,14 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             double lod=s.albedoLod(m.albedoMap,prim,m,coneRadius);
             double u=h.uv[0]*m.uvScale[0]+m.uvOffset[0],v=h.uv[1]*m.uvScale[1]+m.uvOffset[1];
             if(opt.stochasticAlbedo) {
-                const double a=rng.uniform(),b=rng.uniform(),c=rng.uniform();
-                m.color=m.color*s.sampleAlbedoStochastic(m.albedoMap,u,v,lod,a,b,c);
+                const double a=rng.uniform();
+                if(opt.stochasticNormal && !s.normalPixels.empty() && m.kind!=Kind::Light) {
+                    sharedTextureX=rng.uniform(); sharedTextureY=rng.uniform(); sharedTextureSample=true;
+                    m.color=m.color*s.sampleAlbedoStochastic(m.albedoMap,u,v,lod,a,sharedTextureX,sharedTextureY);
+                } else {
+                    const double b=rng.uniform(),c=rng.uniform();
+                    m.color=m.color*s.sampleAlbedoStochastic(m.albedoMap,u,v,lod,a,b,c);
+                }
             } else m.color=m.color*s.sampleAlbedo(m.albedoMap,u,v,lod);
         }
         double normalVariance=smoothNormalVariance(prim,h.p,coneRadius);
@@ -2032,7 +2040,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             const double u=h.uv[0]*m.uvScale[0]+m.uvOffset[0],v=h.uv[1]*m.uvScale[1]+m.uvOffset[1];
             Vec encoded;
             if(opt.stochasticNormal) {
-                const double x=rng.uniform(),y=rng.uniform();
+                const double x=sharedTextureSample ? sharedTextureX : rng.uniform();
+                const double y=sharedTextureSample ? sharedTextureY : rng.uniform();
                 encoded=s.sampleNormalStochastic(u,v,x,y);
             } else encoded=s.sampleNormal(u,v);
             Vec tangentNormal=encoded*2-Vec{1,1,1};
