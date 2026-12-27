@@ -786,8 +786,8 @@ int main(int argc,char** argv) {
                !sequence.empty() || risCandidates || spatialRis || temporalRis || emitterCV || clearSegments || auditClear ||
                formula || (probe && probe!=7) || sampleLanes!=1)
                 throw std::runtime_error("--region requires ordinary single-frame inline tracing or probe 7");
-            if(regionOutputMode=="crop" && (probe==7 || denoiseAov || emissionAov || spectral || spectralPair))
-                throw std::runtime_error("--region-output crop supports beauty output only; AOV and spectral sidecars require full output");
+            if(regionOutputMode=="crop" && (probe==7 || emissionAov || spectral || spectralPair))
+                throw std::runtime_error("--region-output crop supports beauty and denoise AOV output; emission, spectral, and probe 7 sidecars require full output");
         }
         if(probe==7) {
             if(scene.primitives.size()>UINT32_MAX || scene.materials.size()>UINT32_MAX)
@@ -2261,8 +2261,17 @@ int main(int argc,char** argv) {
             }
             const std::filesystem::path prefix(denoiseAovPath);
             if(prefix.has_parent_path()) std::filesystem::create_directories(prefix.parent_path());
-            writePfm(denoiseAovPath+".albedo.pfm",scene.width,scene.height,albedo);
-            writePfm(denoiseAovPath+".normal.pfm",scene.width,scene.height,normal);
+            if(regionOutputMode=="crop") {
+                auto croppedAlbedo=cropImageRegion(albedo,size_t(scene.width),size_t(scene.height),
+                    size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
+                auto croppedNormal=cropImageRegion(normal,size_t(scene.width),size_t(scene.height),
+                    size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
+                writePfm(denoiseAovPath+".albedo.pfm",regionWidth,regionHeight,croppedAlbedo);
+                writePfm(denoiseAovPath+".normal.pfm",regionWidth,regionHeight,croppedNormal);
+            } else {
+                writePfm(denoiseAovPath+".albedo.pfm",scene.width,scene.height,albedo);
+                writePfm(denoiseAovPath+".normal.pfm",scene.width,scene.height,normal);
+            }
         }
         if(emissionAov) {
             const size_t n=pixels.size();

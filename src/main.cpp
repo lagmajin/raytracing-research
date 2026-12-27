@@ -322,8 +322,8 @@ int main(int argc,char** argv) {
                 throw std::runtime_error("--region must be a positive rectangle inside the scene resolution");
             if(edgePilot || !motionPath.empty())
                 throw std::runtime_error("--region is unavailable with edge pilot or motion rendering");
-            if(regionOutputMode=="crop" && (!denoiseAovPath.empty() || !emissionPath.empty() || !spectrum.second.empty() || spectrum.count))
-                throw std::runtime_error("--region-output crop supports beauty output only; AOV and spectral sidecars require full output");
+            if(regionOutputMode=="crop" && (!emissionPath.empty() || !spectrum.second.empty() || spectrum.count))
+                throw std::runtime_error("--region-output crop supports beauty and denoise AOV output; emission and spectral sidecars require full output");
         }
         if(!denoiseAovPath.empty()) {
             if(scene.medium.enabled || !spectrum.first.empty() || edgePilot || rounds || repeats || tileRounds || !motionPath.empty())
@@ -974,8 +974,17 @@ int main(int argc,char** argv) {
         if(!denoiseAovPath.empty()) {
             const std::filesystem::path prefix(denoiseAovPath);
             if(prefix.has_parent_path()) std::filesystem::create_directories(prefix.parent_path());
-            writePfm(denoiseAovPath+".albedo.pfm",scene.width,scene.height,denoiseAlbedo);
-            writePfm(denoiseAovPath+".normal.pfm",scene.width,scene.height,denoiseNormal);
+            if(regionOutputMode=="crop") {
+                auto albedo=cropImageRegion(denoiseAlbedo,size_t(scene.width),size_t(scene.height),
+                    size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
+                auto normal=cropImageRegion(denoiseNormal,size_t(scene.width),size_t(scene.height),
+                    size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
+                writePfm(denoiseAovPath+".albedo.pfm",outputWidth,outputHeight,albedo);
+                writePfm(denoiseAovPath+".normal.pfm",outputWidth,outputHeight,normal);
+            } else {
+                writePfm(denoiseAovPath+".albedo.pfm",scene.width,scene.height,denoiseAlbedo);
+                writePfm(denoiseAovPath+".normal.pfm",scene.width,scene.height,denoiseNormal);
+            }
         }
         std::ofstream json(std::string(argv[2])+".json");
         if(!json) throw std::runtime_error("cannot write stats");
