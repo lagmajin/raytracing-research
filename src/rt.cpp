@@ -1083,7 +1083,11 @@ Vec Scene::sampleAlbedoStochastic(int map,double u,double v,double lod,double le
     double x=(u-std::floor(u))*width-.5,y=(v-std::floor(v))*height-.5;
     const int x0=int(std::floor(x)),y0=int(std::floor(y));
     int ix=x0+int(xSample<x-x0),iy=y0+int(ySample<y-y0);
-    ix=(ix%width+width)%width; iy=(iy%height+height)%height;
+    // The bilinear footprint can only reach [-1,width] (and likewise for
+    // height), so one conditional wrap preserves repeat addressing without
+    // the pair of integer remainder operations. This also covers 1x1 maps.
+    if(ix<0) ix+=width; else if(ix>=width) ix-=width;
+    if(iy<0) iy+=height; else if(iy>=height) iy-=height;
     return (*mips)[li][size_t(iy)*width+ix];
 }
 double Scene::albedoLod(int map,const Primitive& primitive,const Material& material,double coneRadius) const {
@@ -1121,8 +1125,8 @@ Vec Scene::sampleNormalStochastic(double u,double v,double xSample,double ySampl
     const double x=(u-std::floor(u))*normalWidth-.5,y=(v-std::floor(v))*normalHeight-.5;
     const int x0=int(std::floor(x)),y0=int(std::floor(y));
     int ix=x0+int(xSample<x-x0),iy=y0+int(ySample<y-y0);
-    ix=(ix%normalWidth+normalWidth)%normalWidth;
-    iy=(iy%normalHeight+normalHeight)%normalHeight;
+    if(ix<0) ix+=normalWidth; else if(ix>=normalWidth) ix-=normalWidth;
+    if(iy<0) iy+=normalHeight; else if(iy>=normalHeight) iy-=normalHeight;
     return normalPixels[size_t(iy)*size_t(normalWidth)+size_t(ix)];
 }
 double Scene::sampleOpacity(double u,double v) const {
