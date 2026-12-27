@@ -677,7 +677,8 @@ float3 clothWeights(Quad f,float3 n,float area,float3 pos) {
 
 // Walk through adjacent faces without issuing another inline ray query.
 // If the target is unreachable, neither output is changed.
-void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges) {
+void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,float3 entryNormal,uint turnDegrees) {
+    float turnCos=turnDegrees ? cos(float(turnDegrees)*(PI/180.0)) : -1;
     uint id=face;
     float3 start=pos, previousNormal=0;
     uint previousFace=0xffffffffu;
@@ -690,6 +691,7 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges) {
         // Rotate on arrival. Avoid fetching and normalizing the next
         // triangle twice for every crossed edge.
         if(stepIndex>0) {
+            if(turnDegrees && dot(entryNormal,n)<turnCos-1e-6) return;
             float cosine=dot(previousNormal,n);
             // CPU adjacency enforces each material's cutoff (up to 90 degrees).
             // Guard FP32 reconstruction before dividing by 1 + cosine.
@@ -837,7 +839,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         uint sigmaUm=m.texturePad.x>>17;
         bool useUvAxes=(m.reduced&0x80000000u)!=0;
         uint crossSigma=(m.reduced>>16)&32767u;
-        if((m.texturePad.x&255u)==2u) m.reduced&=65535u;
+        uint turnDegrees=(m.reduced>>8)&255u;
+        if((m.texturePad.x&255u)==2u) m.reduced&=255u;
         m.texturePad.x&=255u;
         bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
         uint clothBase=(m.texturePad.y>>11)*2048u;
@@ -1091,7 +1094,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(u>=0 && v>=0 && u<=area && v<=area &&
                    (face.pad1==0 || u+v<=area)) p=entry;
                 else if(roomStyle==18 && face.pad1!=0)
-                    walkCloth(p,entryFace,entry,walkLimit==0 ? 48u : walkLimit);
+                    walkCloth(p,entryFace,entry,walkLimit==0 ? 48u : walkLimit,ng,turnDegrees);
                 else if(m.texturePad.y==15 && face.pad1!=0) {
                     float3 start=entry+ng*.002;
                     ++counts.w;

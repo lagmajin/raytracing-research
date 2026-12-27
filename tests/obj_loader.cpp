@@ -149,6 +149,25 @@ static void checkClothWalk() {
     walkCloth(scene,point,face,{0,0,-.25});
     check(face==0 && nearVec(point,{-.25,0,0}),"right angle return");
     scene.materials[0].clothFoldDegrees=0;
+    scene.primitives.clear();
+    // Same total 60 degree bend, split across two hinges.
+    Vec y{0,1,0}, mid=tip*.25, last{.5,0,std::sqrt(.75)};
+    Vec left{-1,0,0};
+    for(Vec right:{Vec{},mid,mid+last}) {
+        triangle(left-y,right-y,left+y);
+        triangle(left+y,right-y,right+y);
+        left=right;
+    }
+    buildClothEdges(scene);
+    face=1; point={-.25,0,0};
+    scene.materials[0].clothTurnDegrees=50;
+    walkCloth(scene,point,face,{.5,0,0});
+    check(face==1 && nearVec(point,{-.25,0,0}),"turn limit rolls back two hinges");
+    scene.materials[0].clothTurnDegrees=60;
+    walkCloth(scene,point,face,{.5,0,0});
+    check(face==4 && nearVec(point,mid+last*.25),"turn limit includes exact endpoint angle");
+    scene.materials[0].clothTurnDegrees=0;
+    face=0;
 
     scene.primitives.clear();
     for(int i=0;i<26;++i) {

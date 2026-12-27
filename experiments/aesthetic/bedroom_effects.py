@@ -155,6 +155,7 @@ def main():
     p.add_argument("--contact", action="store_true", help="use geometric visibility at contacts")
     p.add_argument("--legacy-shading", action="store_true", help="old world weave and contact darkening")
     p.add_argument("--cloth-cache", type=Path, help="trusted local directory for reusable cloth bounds")
+    p.add_argument("--cloth-turn-degrees", type=int, help="maximum normal deviation from the entry face (1..179)")
     p.add_argument("--cloth-fold-degrees", type=int, help="maximum adjacent face angle for felt-walk (1..90)")
     p.add_argument("--cloth-axes", choices=("orthogonal", "uv"),
                    help="orient the second diffusion axis perpendicular to U or along V")
@@ -224,6 +225,8 @@ def main():
         args.finishes = True
     if args.measured_room:
         args.clearcoat = True
+    if args.cloth_turn_degrees is not None and (args.felt != "walk" or not 1 <= args.cloth_turn_degrees <= 179):
+        p.error("--cloth-turn-degrees needs --felt walk and 1..179 degrees")
     if args.cloth_fold_degrees is not None and (args.felt != "walk" or not 1 <= args.cloth_fold_degrees <= 90):
         p.error("--cloth-fold-degrees needs --felt walk and 1..90 degrees")
     if args.cloth_axes and args.felt not in ("diffusion", "shell", "walk"):
@@ -413,6 +416,8 @@ def main():
                                  "BedsheetsBSDF", "WallsBSDF", "Walls2BSDF"):
                     mode = "contact-shadow" if args.legacy_shading else "contact-geometry"
                     lines.append(f"{mode} {material}")
+            if args.cloth_turn_degrees:
+                lines.append(f"cloth-turn-degrees BedsheetsBSDF {args.cloth_turn_degrees}")
             if args.cloth_fold_degrees:
                 lines.append(f"cloth-fold-degrees BedsheetsBSDF {args.cloth_fold_degrees}")
             if args.cloth_axes:
@@ -473,7 +478,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(cloth_fold_degrees=args.cloth_fold_degrees, object_runs=args.object_runs, cloth_axes=args.cloth_axes, cloth_cross_sigma_um=args.cloth_cross_sigma_um, cloth_sigma_um=args.cloth_sigma_um, cloth_walk_edges=args.cloth_walk_edges, uniform_volume=args.uniform_volume, batch_stats=args.batch_stats, cloth_rear_bounds=args.cloth_rear_bounds, gpu_sum=args.gpu_sum, gpu_tiles=args.gpu_tiles, indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(cloth_turn_degrees=args.cloth_turn_degrees, cloth_fold_degrees=args.cloth_fold_degrees, object_runs=args.object_runs, cloth_axes=args.cloth_axes, cloth_cross_sigma_um=args.cloth_cross_sigma_um, cloth_sigma_um=args.cloth_sigma_um, cloth_walk_edges=args.cloth_walk_edges, uniform_volume=args.uniform_volume, batch_stats=args.batch_stats, cloth_rear_bounds=args.cloth_rear_bounds, gpu_sum=args.gpu_sum, gpu_tiles=args.gpu_tiles, indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,

@@ -63,6 +63,18 @@ def check(renderer, folder, preview=None):
     print("fold", *(im[:, 33:36].mean() for im in folded), flush=True)
     np.testing.assert_array_equal(folded[0], folded[1])
     assert folded[2][:, 33:36].mean() > folded[0][:, 33:36].mean()+.001
+    # Replace one 60 degree fold by two 30 degree hinges 0.3 mm apart.
+    bent = []
+    for x,z in ((-.1,0), (0,0), (.0002598076,.00015), (.0502598076,.08675254)):
+        bent.extend([f"v {x} -.1 {z}", f"v {x} .1 {z}"])
+    for i in (1,3,5):
+        bent.extend([f"f {i} {i+2} {i+1}", f"f {i+1} {i+2} {i+3}"])
+    (folder/"split.obj").write_text("\n".join(bent)+"\n")
+    turns = [render("felt-walk", scene=split+"cloth-fold-degrees sheet 50\n"+suffix)
+             for suffix in ("", "cloth-turn-degrees sheet 50\n", "cloth-turn-degrees sheet 65\n")]
+    print("two folds", *(im[:, 33:36].mean() for im in turns), flush=True)
+    np.testing.assert_array_equal(turns[0], turns[2])
+    assert turns[0][:, 33:36].mean() > turns[1][:, 33:36].mean()+.001
     # Rotate the UV chart but leave the blocker and the triangle positions fixed.
     axis_rows = []
     def oriented(rotate, widths, shear=0, axes="orthogonal"):

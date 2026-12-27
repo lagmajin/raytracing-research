@@ -327,7 +327,9 @@ inline void resolveClothWalkLimits(Scene& s) {
 inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
     int id=face;
     const int maxEdges=int(s.clothWalkLimit(s.primitives[face].material));
-    Vec start=point, previousNormal{};
+    const int turnDegrees=s.materials[s.primitives[face].material].clothTurnDegrees;
+    const double turnCos=turnDegrees ? std::cos(turnDegrees*pi/180.) : -1.;
+    Vec start=point, previousNormal{}, entryNormal{};
     int previousFace=-1;
     for(int step=0;step<=maxEdges;++step) {
         const auto& f=s.primitives[id];
@@ -335,6 +337,10 @@ inline void walkCloth(const Scene& s,Vec& point,int& face,Vec target) {
         double area=length(n);
         if(!(area>1e-15)) return;
         n=n/area;
+        // Compare every visited face with the entry frame, including
+        // intermediate faces on paths that eventually turn back.
+        if(!step) entryNormal=n;
+        else if(turnDegrees && dot(entryNormal,n)<turnCos-1e-6) return;
         // Rotate on arrival so each visited triangle needs just one normal.
         if(step) {
             Vec axis=cross(previousNormal,n);

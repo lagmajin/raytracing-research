@@ -1347,3 +1347,35 @@ Default PNG matched the prior run. At 65°, 1,690 linear pixels changed,
 RMSE 0.000289. After denoising and display processing, 8,355 pixels
 changed, 8-bit channel MAE 0.00143, maximum 4. This is an artistic
 connectivity control, not a measured crease model. No new Mitsuba run.
+
+### Limit normal deviation over a complete cloth walk
+
+Optional scene line cloth-turn-degrees sheet 50 after surface-detail
+sheet felt-walk, or --cloth-turn-degrees 50 in bedroom_effects.py.
+Integer 1–179. Unlike cloth-fold-degrees, this compares every visited
+geometric normal to the entry normal, rolling back the displacement if
+any dot product falls below cos(limit) − 1e−6. This limits maximum
+deviation, not integrated curvature. It can reject an intermediate face
+even if the final normal returns to the initial direction. The adjacency
+and automatic edge budget are unchanged. DXR stores the angle in bits
+8–15 of the fabric reduction word. No new buffers or intersection queries.
+One threshold per walk and an extra dot test per crossing when enabled.
+The cutoff is a control for light leakage, not a physical absorption law.
+Subdividing a bend still changes geometry and sampling near its hinges.
+
+Release CPU and RTX 4070 Ti DXR, test_felt.py, 64×16, 512 spp, seed 42.
+Two 30° hinges 0.3 mm apart pass a 50° per-edge cutoff. With a 50°
+entry-relative limit, mean linear RGB in shadow columns 33–35 fell
+from 0.024419 to 0.000194 CPU and 0.024898 to 0.000136 DXR. At 65°
+the unrestricted results were reproduced exactly. obj_loader checks
+the inclusive 60° endpoint. Both cache suites passed.
+
+Bedroom DXR 1920×1080, 12×32 spp, seed 42, UV axes, indexed, GPU sum,
+automatic edge budget, object runs, same settings as above. At 500/4000 µm
+and default adjacency the 50° turn limit changed no linear pixels.
+At 4000/12000 µm with the per-edge cutoff fixed at 50°, adding the 50°
+turn limit changed 1,513 linear pixels (RMSE 0.0003163). Final PNG changed
+8,172 pixels, channel MAE 0.00139, maximum 4/255. Dispatch was 2041 vs
+1998 ms, one pair only, with 575 more bounces and 1,031 more shadow rays.
+No speed claim or new Mitsuba comparison. GraphicsLab and provable-skips
+unchanged.
