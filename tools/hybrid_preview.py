@@ -28,8 +28,17 @@ def main() -> int:
     parser.add_argument("--auto-exposure", action="store_true")
     parser.add_argument("--tone-map", choices=("linear", "reinhard", "reinhard-luminance"), default="reinhard")
     parser.add_argument("--light-mix-dir", type=Path, help="new directory for Vulkan Light Mix v2 layers")
+    parser.add_argument("--indirect-bounces", type=int, choices=range(1, 5),
+                        help="Vulkan diffuse bounce count beyond direct lighting (default off)")
+    parser.add_argument("--indirect-samples", type=int, help="paths per shaded pixel, 1..64 (default 8)")
     args = parser.parse_args()
     options = {}
+    if args.indirect_samples is not None and (not args.indirect_bounces or not 1 <= args.indirect_samples <= 64):
+        parser.error("--indirect-samples requires --indirect-bounces and a sample count of 1..64")
+    if args.indirect_bounces:
+        if args.backend != "vulkan":
+            parser.error("--indirect-bounces requires Vulkan")
+        options.update(indirect_bounces=args.indirect_bounces, indirect_samples=args.indirect_samples or 8)
     if args.light_mix_dir:
         if args.backend != "vulkan" or args.light_mix_dir.exists():
             parser.error("--light-mix-dir requires Vulkan and a new directory")

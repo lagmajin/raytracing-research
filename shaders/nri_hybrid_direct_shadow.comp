@@ -71,7 +71,7 @@ layout(push_constant) uniform Parameters {
     vec4 forwardAspect;
     vec4 right;
     vec4 up;
-    uvec4 meta; // light count, width, height, bit0=full primary, bit1=offset-origin, bit2=visibility output
+    uvec4 meta; // light count, indirect bounces, paths per pixel, flags
 } params;
 
 vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
@@ -164,6 +164,139 @@ bool intersectTriangle(TriangleData triangle, uint triangleIndex, vec3 ray, out 
     return intersectTrianglePoints(a, b, c, ray, t, barycentrics);
 }
 
+// Each invocation owns exactly one pixel, including all its path samples.
+void addLayer(uint pixel, uint layer, vec3 response) {
+    uint index = pixel * (params.meta.x + 1u) + layer;
+    state[index] = floatBitsToUint(uintBitsToFloat(state[index]) + vec4(response, 0.0));
+}
+
+// At a secondary vertex albedo already contains the camera-side path throughput / path count.
+vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
+                    vec3 geometricNormal, vec3 shadingNormal, vec3 albedo) {
+    uint lightCount = params.meta.x;
+    bool writeVisibility = (params.meta.w & 4u) != 0u;
+    bool writeLightMix = (params.meta.w & 16u) != 0u;
+    bool offsetOriginSegment = (params.meta.w & 2u) != 0u;
+    vec3 color = vec3(0.0);
+    for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex) {
+        LightData light = lights[lightIndex];
+        vec3 delta = light.positionArea.xyz - position;
+        float distanceToLight = length(delta);
+        if (!(distanceToLight > 3.0e-7)) continue;
+        vec3 wi = delta / distanceToLight;
+        float surfaceCosine = max(0.0, dot(shadingNormal, wi));
+        float lightCosine = max(0.0, dot(light.normal.xyz, -wi));
+        if (surfaceCosine == 0.0 || lightCosine == 0.0) continue;
+
+        float geometricSide = dot(geometricNormal, wi) >= 0.0 ? 1.0 : -1.0;
+        vec3 origin = position + geometricNormal * (geometricSide * 1.0e-7);
+        vec3 shadowDelta = offsetOriginSegment
+                         ? light.positionArea.xyz - origin
+                         : delta;
+        float shadowDistance = offsetOriginSegment ? length(shadowDelta) : distanceToLight;
+        if (!(shadowDistance > 3.0e-7)) continue;
+        vec3 shadowDirection = offsetOriginSegment ? shadowDelta / shadowDistance : wi;
+        rayQueryEXT shadowQuery;
+        rayQueryInitializeEXT(shadowQuery, sceneAS,
+                              gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                              0xffu, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
+        while (rayQueryProceedEXT(shadowQuery)) {
+            if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
+                continue;
+            uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, false);
+            uint candidatePrimitive = triangles[candidateTriangle].ids.x;
+            float candidateT = rayQueryGetIntersectionTEXT(shadowQuery, false);
+            bool receiverSelfHit = candidatePrimitive == sourcePrimitiveId && candidateT < 1.0e-5;
+            float lightEndpointTolerance = max(1.0e-5, shadowDistance * 1.0e-6);
+            bool sampledLightEndpoint = candidatePrimitive == light.meta.x
+                                     && shadowDistance - candidateT <= lightEndpointTolerance;
+            if (!receiverSelfHit && !sampledLightEndpoint)
+                rayQueryConfirmIntersectionEXT(shadowQuery);
+        }
+        bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+        uint blockerPrimitive = kMissId;
+        float blockerT = 0.0;
+        if (!visible) {
+            uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true);
+            blockerPrimitive = triangles[blockerTriangle].ids.x;
+            blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
+        }
+        if (writeVisibility) {
+            uint visibilityIndex = linearIndex * lightCount + lightIndex;
+            state[visibilityIndex] = uvec4(visible ? 1u : 2u, blockerPrimitive,
+                                           floatBitsToUint(blockerT), sourcePrimitiveId);
+        }
+        if (visible) {
+            float weight = surfaceCosine * lightCosine * light.positionArea.w
+                         / (3.14159265358979323846 * distanceToLight * distanceToLight);
+            color += albedo * light.emission.rgb * weight;
+            if (writeLightMix)
+                addLayer(linearIndex, lightIndex, albedo * weight);
+        }
+    }
+    return color;
+}
+
+// Fixed pixel/path/depth keys keep all walks independent of emitter RGB and of the mix switch.
+uint scramble(uint x) {
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    return x ^ (x >> 16u);
+}
+
+vec3 cosineDirection(vec3 n, uint key, uint path, uint depth) {
+    vec2 u = (vec2(scramble(key) >> 9u, scramble(key ^ 0x9e3779b9u) >> 9u) + 0.5) / 8388608.0;
+    // Rotate one Hammersley set per pixel only at the first bounce.
+    // Subsequent vertices use distinct random dimensions, not the same 2D pattern.
+    if (depth == 0u)
+        u = fract(u + vec2(float(path) / float(params.meta.z), float(bitfieldReverse(path)) * 2.3283064365386963e-10));
+    vec3 axis = abs(n.z) < 0.999 ? vec3(0,0,1) : vec3(0,1,0);
+    vec3 tangent = normalize(cross(axis, n));
+    float phi = 6.28318530718 * u.y;
+    return normalize(n * sqrt(1.0 - u.x) + sqrt(u.x) *
+                     (tangent * cos(phi) + cross(n, tangent) * sin(phi)));
+}
+
+vec3 diffuseWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
+                 vec3 shadingNormal, vec3 throughput) {
+    vec3 result = vec3(0);
+    uint key = scramble(pixel ^ 0xa511e9b3u);
+    for (uint depth = 0u; depth < params.meta.y; ++depth) {
+        // Lambertian f*cos/pdf cancels to albedo for cosine sampling.
+        if (!any(greaterThan(throughput, vec3(0)))) break;
+        uint sampleKey = depth == 0u ? key : key ^ scramble(4u * path + depth);
+        vec3 direction = cosineDirection(shadingNormal, sampleKey, path, depth);
+        if (dot(direction, geometricNormal) <= 0.0) break;
+        vec3 origin = position + geometricNormal * 1.0e-6;
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, 1.0e30);
+        while (rayQueryProceedEXT(query)) {}
+        if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) break;
+        uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+        TriangleData triangle = triangles[index];
+        MaterialData hit = materials[triangle.ids.y];
+        // All emitters were explicitly sampled at the previous vertex. Do not count them twice.
+        if (hit.kind == 1u) break;
+        position = origin + direction * rayQueryGetIntersectionTEXT(query, true);
+        vec2 bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
+        vec2 uv;
+        triangleAttributes(index, vec3(1.0 - bary.x - bary.y, bary), shadingNormal, uv);
+        throughput *= hit.diffuse.rgb * sampleAlbedo(hit, uv);
+        if (hit.kind == 2u) {
+            result += throughput;
+            if ((params.meta.w & 16u) != 0u) addLayer(pixel, params.meta.x, throughput);
+            break;
+        }
+        geometricNormal = normalize(triangle.normal.xyz);
+        if (dot(geometricNormal, direction) > 0.0) geometricNormal = -geometricNormal;
+        if (dot(shadingNormal, geometricNormal) < 0.0) shadingNormal = -shadingNormal;
+        result += directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput);
+    }
+    return result;
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 dimensions = imageSize(gPosition);
@@ -182,7 +315,6 @@ void main() {
             state[linearIndex * lightCount + lightIndex] = uvec4(0u);
     }
     bool fullPrimaryRay = (params.meta.w & 1u) != 0u;
-    bool offsetOriginSegment = (params.meta.w & 2u) != 0u;
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {
         imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
@@ -238,6 +370,10 @@ void main() {
 #endif
             }
         }
+        if (selectedTriangle == kMissId) {
+            imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+            return;
+        }
         // Ray traversal can omit the opposite side of an exact shared edge
         // under float rounding. Consult only actual CPU-built edge neighbors.
         TriangleData primaryTriangle = triangles[selectedTriangle];
@@ -277,10 +413,6 @@ void main() {
                 }
             }
         }
-        if (selectedTriangle == kMissId) {
-            imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
-            return;
-        }
         TriangleData triangle = triangles[selectedTriangle];
         sourcePrimitiveId = triangle.ids.x;
         materialId = triangle.ids.y;
@@ -311,63 +443,12 @@ void main() {
         return;
     }
 
-    vec3 color = vec3(0.0);
-    for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex) {
-        LightData light = lights[lightIndex];
-        vec3 delta = light.positionArea.xyz - position;
-        float distanceToLight = length(delta);
-        if (!(distanceToLight > 3.0e-7)) continue;
-        vec3 wi = delta / distanceToLight;
-        float surfaceCosine = max(0.0, dot(shadingNormal, wi));
-        float lightCosine = max(0.0, dot(light.normal.xyz, -wi));
-        if (surfaceCosine == 0.0 || lightCosine == 0.0) continue;
-
-        float geometricSide = dot(geometricNormal, wi) >= 0.0 ? 1.0 : -1.0;
-        vec3 origin = position + geometricNormal * (geometricSide * 1.0e-7);
-        vec3 shadowDelta = offsetOriginSegment
-                         ? light.positionArea.xyz - origin
-                         : delta;
-        float shadowDistance = offsetOriginSegment ? length(shadowDelta) : distanceToLight;
-        if (!(shadowDistance > 3.0e-7)) continue;
-        vec3 shadowDirection = offsetOriginSegment ? shadowDelta / shadowDistance : wi;
-        rayQueryEXT shadowQuery;
-        rayQueryInitializeEXT(shadowQuery, sceneAS,
-                              gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
-                              0xffu, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
-        while (rayQueryProceedEXT(shadowQuery)) {
-            if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
-                continue;
-            uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, false);
-            uint candidatePrimitive = triangles[candidateTriangle].ids.x;
-            float candidateT = rayQueryGetIntersectionTEXT(shadowQuery, false);
-            bool receiverSelfHit = candidatePrimitive == sourcePrimitiveId && candidateT < 1.0e-5;
-            float lightEndpointTolerance = max(1.0e-5, shadowDistance * 1.0e-6);
-            bool sampledLightEndpoint = candidatePrimitive == light.meta.x
-                                     && shadowDistance - candidateT <= lightEndpointTolerance;
-            if (!receiverSelfHit && !sampledLightEndpoint)
-                rayQueryConfirmIntersectionEXT(shadowQuery);
-        }
-        bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
-        uint blockerPrimitive = kMissId;
-        float blockerT = 0.0;
-        if (!visible) {
-            uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true);
-            blockerPrimitive = triangles[blockerTriangle].ids.x;
-            blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
-        }
-        if (writeVisibility) {
-            uint visibilityIndex = linearIndex * lightCount + lightIndex;
-            state[visibilityIndex] = uvec4(visible ? 1u : 2u, blockerPrimitive,
-                                           floatBitsToUint(blockerT), sourcePrimitiveId);
-        }
-        if (visible) {
-            vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv);
-            float weight = surfaceCosine * lightCosine * light.positionArea.w
-                         / (3.14159265358979323846 * distanceToLight * distanceToLight);
-            color += albedo * light.emission.rgb * weight;
-            if (writeLightMix)
-                state[linearIndex * (lightCount + 1u) + lightIndex] = floatBitsToUint(vec4(albedo * weight, 0.0));
-        }
+    vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv);
+    vec3 color = directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo);
+    if ((params.meta.w & 32u) != 0u) {
+        uint paths = params.meta.z;
+        for (uint path = 0u; path < paths; ++path)
+            color += diffuseWalk(linearIndex, path, position, geometricNormal, shadingNormal, albedo / float(paths));
     }
     imageStore(outputImage, pixel, vec4(color, 1.0));
 }

@@ -1,0 +1,10 @@
+size 48 48
+camera 0 0 0.6 0 0 0 0 1 0 52
+material receiver diffuse 0.8 0.8 0.8
+material bounce diffuse 0.85 0.4 0.2
+material left light 12 0 8
+material right light 4 6 10
+quad receiver -3 -3 0 6 0 0 0 6 0
+quad bounce -3 3 1 6 0 0 0 -6 0
+quad left -0.9 -0.2 0.35 0.4 0 0 0 0.4 0
+quad right 0.5 -0.2 0.35 0.4 0 0 0 0.4 0

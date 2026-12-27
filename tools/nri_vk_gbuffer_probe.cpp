@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -277,12 +278,16 @@ struct alignas(16) GpuLightInfo {
     float emission[4];
     uint32_t meta[4]; // scene primitive ID, reserved
 };
+struct IndirectOptions {
+    uint32_t bounces = 0;
+    uint32_t samples = 0;
+};
 struct DirectPush {
     float eyeScale[4];
     float forwardAspect[4];
     float right[4];
     float up[4];
-    uint32_t meta[4]; // light count, width, height, bit0=full primary, bit1=offset-origin segment
+    uint32_t meta[4]; // light count, indirect bounces, indirect samples, flags
 };
 static_assert(sizeof(DirectPush) == 80);
 
@@ -292,7 +297,7 @@ public:
                  const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
                  const GpuObjects& gbuffer, const char* shaderPath, uint32_t timestampValidBits,
                  uint32_t benchmarkPairs, bool offsetOriginSegment, bool emitVisibility,
-                 bool positionFetch, bool compactTrianglePositions, const char* mixDir)
+                 bool positionFetch, bool compactTrianglePositions, const char* mixDir, IndirectOptions indirect)
         : physical_(physical), device_(device), scene_(scene), width_(uint32_t(scene.width)),
           height_(uint32_t(scene.height)), pixelCount_(size_t(width_) * height_) {
         getBufferAddress_ = load<PFN_vkGetBufferDeviceAddress>("vkGetBufferDeviceAddress");
@@ -305,6 +310,7 @@ public:
         offsetOriginSegment_ = offsetOriginSegment;
         emitVisibility_ = emitVisibility;
         mixDir_ = mixDir;
+        indirect_ = indirect;
         positionFetch_ = positionFetch;
         positionFetchActive_ = positionFetch;
         compactTrianglePositions_ = compactTrianglePositions;
@@ -421,9 +427,10 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = width_; push.meta[2] = height_;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = indirect_.bounces; push.meta[2] = indirect_.samples;
         push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
-                     | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u);
+                     | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
+                     | (indirect_.bounces ? 32u : 0u);
 
         if ((emitVisibility_ || mixDir_) && visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -522,7 +529,8 @@ public:
         layer("remainder.pfm", visibility_, count + 1, count);
         std::ostringstream manifest;
         manifest << std::setprecision(9) << "{\n  \"format\": \"rt-light-mix-v2\", \"width\": " << width_
-                 << ", \"height\": " << height_ << ", \"spp\": 1, \"seed\": 0, \"max_depth\": 1,"
+                 << ", \"height\": " << height_ << ", \"spp\": 1, \"seed\": 0, \"max_depth\": " << (1 + indirect_.bounces)
+                 << ", \"indirect_bounces\": " << indirect_.bounces << ", \"indirect_samples\": " << indirect_.samples << ","
                  << "\n  \"environment_nee\": false, \"environment_uniform_share\": 0,"
                  << "\n  \"remainder\": \"remainder.pfm\", \"environment\": \"environment.pfm\", \"lights\": [\n";
         for (size_t i = 0; i < count; ++i) {
@@ -992,6 +1000,7 @@ private:
     double cpuPrepareMs_ = 0.0;
     bool fullPrimaryRay_ = false;
     bool offsetOriginSegment_ = false;
+    IndirectOptions indirect_;
     const char* mixDir_ = nullptr;
     bool emitVisibility_ = true;
     bool positionFetch_ = false;
@@ -1121,7 +1130,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
             uint32_t benchmarkPairs, uint32_t benchmarkRepeats,
             const char* fullPfmPath, const char* fullVisibilityPath,
             bool positionFetchBenchmark, const char* bufferPfmPath, const char* bufferVisibilityPath,
-            const char* fetchPfmPath, const char* fetchVisibilityPath, const char* mixDir) {
+            const char* fetchPfmPath, const char* fetchVisibilityPath, const char* mixDir, IndirectOptions indirect) {
     const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
@@ -1238,7 +1247,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     if (directShadow) {
         rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
             gpu, directShaderPath, timestampValidBits, benchmarkPairs, offsetOriginSegment,
-            emitVisibility, positionFetch, compactTrianglePositions, mixDir);
+            emitVisibility, positionFetch, compactTrianglePositions, mixDir, indirect);
     }
 
     VkPipelineShaderStageCreateInfo shaderStages[2]{};
@@ -1696,6 +1705,7 @@ int main(int argc, char** argv) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
+                     "[--indirect-bounces 1..4 [--indirect-samples 1..64]] "
                      "[--direct-mode hybrid|full-ray] "
                      "[--position-fetch] "
                      "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
@@ -1713,6 +1723,7 @@ int main(int argc, char** argv) {
     bool offsetOriginSegment = false;
     bool shadowSegmentSpecified = false;
     const char* mixDir = nullptr;
+    IndirectOptions indirect;
     bool noVisibility = false;
     bool positionFetch = false;
     bool compactTrianglePositions = false;
@@ -1741,6 +1752,18 @@ int main(int argc, char** argv) {
             directShaderPath = argv[i++];
             directPfmPath = argv[i++];
             if (i < argc && argv[i][0] != '-') shadowVisibilityPath = argv[i++];
+        } else if ((option == "--indirect-bounces" || option == "--indirect-samples") && i < argc) {
+            const bool isDepth = option == "--indirect-bounces";
+            auto& value = isDepth ? indirect.bounces : indirect.samples;
+            const char* input = argv[i++];
+            const char* end = input + std::strlen(input);
+            uint32_t parsed = 0;
+            const auto result = std::from_chars(input, end, parsed);
+            if (value || result.ec != std::errc{} || result.ptr != end || !parsed || parsed > (isDepth ? 4u : 64u)) {
+                std::cerr << "invalid or duplicate " << option << "\n";
+                return 2;
+            }
+            value = parsed;
         } else if (option == "--light-mix-dir" && i < argc && !mixDir) {
             mixDir = argv[i++];
         } else if (option == "--no-visibility") {
@@ -1825,6 +1848,19 @@ int main(int argc, char** argv) {
     if (shadowSegmentSpecified && !directShaderPath) {
         std::cerr << "--shadow-segment requires --direct-shadow\n";
         return 2;
+    }
+    if (indirect.samples && !indirect.bounces) {
+        std::cerr << "--indirect-samples requires --indirect-bounces\n";
+        return 2;
+    }
+    if (indirect.bounces) {
+        if (!directShaderPath || !noVisibility || benchmarkPairs || positionFetchBenchmarkPairs ||
+            (shadowSegmentSpecified && !offsetOriginSegment)) {
+            std::cerr << "indirect lighting requires --direct-shadow --no-visibility with offset-origin and no benchmark\n";
+            return 2;
+        }
+        offsetOriginSegment = true;
+        if (!indirect.samples) indirect.samples = 8;
     }
     if (mixDir && (!*mixDir || !noVisibility || !directShaderPath || benchmarkPairs || positionFetchBenchmarkPairs)) {
         std::cerr << "--light-mix-dir requires --direct-shadow and --no-visibility without benchmarks\n";
@@ -2005,7 +2041,7 @@ int main(int argc, char** argv) {
                compactTrianglePositions,
                benchmarkPairs, benchmarkRepeats,
                fullPfmPath, fullVisibilityPath, positionFetchBenchmarkPairs != 0,
-               bufferPfmPath, bufferVisibilityPath, fetchPfmPath, fetchVisibilityPath, mixDir);
+               bufferPfmPath, bufferVisibilityPath, fetchPfmPath, fetchVisibilityPath, mixDir, indirect);
         nri::nriDestroyDevice(nriDevice);
         vkDestroyDevice(device, nullptr);
         vkDestroyInstance(instance, nullptr);

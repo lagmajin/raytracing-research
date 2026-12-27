@@ -41,7 +41,8 @@ def _ensure_configured(build_dir: Path, root: Path) -> str:
     return _run(command, root, "Vulkan preview CMake configure")
 
 
-def render(scene: Path, output_pfm: Path, build_dir: Path, root: Path, *, light_mix_dir: Path | None = None) -> str:
+def render(scene: Path, output_pfm: Path, build_dir: Path, root: Path, *,
+           light_mix_dir: Path | None = None, indirect_bounces: int = 0, indirect_samples: int = 8) -> str:
     configure_log = _ensure_configured(build_dir, root)
     build_log = _run(["cmake", "--build", str(build_dir), "--config", "Release",
                       "--target", "rt_nri_vk_gbuffer_probe"],
@@ -57,6 +58,8 @@ def render(scene: Path, output_pfm: Path, build_dir: Path, root: Path, *, light_
         names = ", ".join(str(path) for path in missing)
         raise RuntimeError(f"Vulkan preview build did not produce required executable/shaders: {names}")
     extra = ["--light-mix-dir", str(light_mix_dir)] if light_mix_dir else []
+    if indirect_bounces:
+        extra.extend(["--indirect-bounces", str(indirect_bounces), "--indirect-samples", str(indirect_samples)])
     render_log = _run([str(executable), str(scene), str(vertex), str(fragment),
                        "--position-mode", "ray-plane", "--direct-shadow", str(compute),
                        str(output_pfm), "--no-visibility", "--shadow-segment", "offset-origin", *extra],
