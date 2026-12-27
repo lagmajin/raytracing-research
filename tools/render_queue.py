@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from rt_scene_manifest import build_manifest
 
 ROOT=Path(__file__).resolve().parents[1]
 FORBIDDEN_MULTI_OUTPUT_OPTIONS={'--light-mix','--motion','--sequence'}
@@ -26,6 +27,14 @@ def sha256_file(path):
         for block in iter(lambda:stream.read(1024*1024),b''):
             digest.update(block)
     return digest.hexdigest()
+
+
+def scene_inputs_sha256(scene):
+    """Hash the resolver's sorted root/include/asset records for resume safety."""
+    snapshot = build_manifest(scene, scene.parent / '.render-queue-input-snapshot.json')
+    canonical = json.dumps(snapshot['files'], ensure_ascii=False, sort_keys=True,
+                           separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(canonical).hexdigest()
 
 
 def resolve_path(value,base):
@@ -81,6 +90,10 @@ def load_jobs(manifest_path,cpu_exe,dxr_exe,report_path,allow_existing=False):
         output=resolve_path(output_value,base)
         if not scene.is_file():
             raise ValueError(f'job {job_id}: scene does not exist: {scene}')
+        try:
+            scene_inputs_hash=scene_inputs_sha256(scene)
+        except (OSError,ValueError) as exc:
+            raise ValueError(f'job {job_id}: cannot fingerprint scene dependencies: {exc}') from exc
         if any(type(item.get(key)) is not int or item[key]<minimum
                for key,minimum in (('spp',1),('seed',0),('depth',1))):
             raise ValueError(f'job {job_id}: spp/depth must be positive integers and seed must be non-negative')
@@ -107,7 +120,8 @@ def load_jobs(manifest_path,cpu_exe,dxr_exe,report_path,allow_existing=False):
                 raise ValueError(f'job {job_id}: refusing to overwrite existing output: {target}')
         planned.append({'id':job_id,'backend':backend,'scene':scene,'output':output,
             'spp':item['spp'],'seed':item['seed'],'depth':item['depth'],
-            'options':options,'timeout_seconds':timeout,'exe':exes[backend]})
+            'options':options,'timeout_seconds':timeout,'exe':exes[backend],
+            'scene_inputs_sha256':scene_inputs_hash})
     if report_path.resolve() in outputs:
         raise ValueError('report path collides with a job output')
     if not allow_existing and (report_path.exists() or report_path.is_symlink()):
@@ -131,6 +145,7 @@ def load_resume_report(path,jobs,manifest_path,manifest_hash):
                 entry.get('output')!=str(job['output']) or entry.get('command')!=command_for(job) or
                 entry.get('timeout_seconds')!=job['timeout_seconds'] or
                 entry.get('scene_sha256')!=sha256_file(job['scene']) or
+                entry.get('scene_inputs_sha256')!=job['scene_inputs_sha256'] or
                 entry.get('exe_sha256')!=sha256_file(job['exe'])):
             raise ValueError('resume report job configuration differs from the manifest or renderer')
         output=job['output']; metadata=Path(str(output)+'.json')
@@ -191,6 +206,7 @@ def run_queue(jobs,manifest_path,manifest_hash,report_path,stop_on_error=False,r
             'started_utc':utc_now(),'updated_utc':utc_now(),'status':'running',
             'jobs':[{'id':job['id'],'backend':job['backend'],'scene':str(job['scene']),
                      'output':str(job['output']),'scene_sha256':sha256_file(job['scene']),
+                     'scene_inputs_sha256':job['scene_inputs_sha256'],
                      'exe_sha256':sha256_file(job['exe']),'timeout_seconds':job['timeout_seconds'],
                      'status':'queued','command':command_for(job)}
                     for job in jobs]}

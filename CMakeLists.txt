@@ -750,6 +750,8 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/rt_scene_manifest_cli.py")
     add_test(NAME rt_scene_package_cli COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/rt_scene_package_cli.py" "$<TARGET_FILE:rt_render>")
+    add_test(NAME render_queue_resume_assets_cli COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/render_queue_resume_assets_cli.py" "$<TARGET_FILE:rt_render>")
     add_test(NAME scene_include_cpu COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_include_cli.py" "$<TARGET_FILE:rt_render>")
     if(Python3_VERSION VERSION_GREATER_EQUAL "3.10")
