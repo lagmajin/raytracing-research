@@ -23,3 +23,9 @@ Intel Core i7-13700KF、Clang 22.1.3、C++17 Release。旧版と変更版の `rt
 ## 判断
 
 miss childへの不要なscalar storeを省く変更をCPU BVHに採用した。比較したworkloadは平行rayに限定されるため、実際の描画への寄与は別に確認する必要がある。
+
+## 不採用: upper limit のloop-invariant化
+
+`min(limit, ray.hi)` をlane loopの外へ移す案も、entry-store変更の後に比較した。i7-13700KF / Clang 22.1.3 Release の平行ray probeでは、旧版・新版のpaired時間比中央値が1.062で、改善を確認できなかった（7組、比の範囲0.950〜1.198）。hit hash `807ef098faf0e343` とbox test数20,835,072は一致した。
+
+さらに Cornell の65×65、`--avx2 --compact8 --camera-strata --edge-pilot 4`、1 spp、depth 5、1 worker、resident 3でカメラrayとshadow rayを混ぜて計測した。primary 8,404、bounce 24,010、shadow 17,907、skipped 6,103は全runで一致し、PFM hashも全7組で一致した。paired時間比中央値は1.002、範囲0.702〜1.175で効果を判別できない。この案は採用せず、`std::min` の位置を元に戻した。
