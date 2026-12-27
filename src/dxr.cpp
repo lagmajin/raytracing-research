@@ -542,7 +542,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--gpu-sum] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         const auto loadStart=std::chrono::steady_clock::now();
@@ -595,7 +595,7 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            bool compatible=arg=="--batch-passes" || arg=="--rr-depth" ||
+            bool compatible=arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" ||
                 arg=="--compact-faces" || arg=="--compact-mesh";
@@ -840,6 +840,8 @@ int main(int argc,char** argv) {
             wavefrontBounce || wavefrontTransport || raygen || probe))
             throw std::runtime_error("photometric profiles currently require ordinary path tracing without CV, RIS, wavefront, or reflection-history experiments");
         uint32_t seed=uint32_t(std::stoull(argv[4]));
+        if(batchRequested && wave && !collect)
+            throw std::runtime_error("batch --wave-stats conflicts with --no-stats");
         if(batchRequested && !batchCompatible)
             throw std::runtime_error("batch requires unique inline beauty, roulette or compact mesh options");
         if(quarterIndirect && (halfIndirect || batchPasses<2 || spp%4))
@@ -2354,6 +2356,7 @@ int main(int argc,char** argv) {
         tickRange.End=24;
         // Keep AS, textures and PSO resident. Submit each seed separately for watchdog safety.
         std::vector<Vec> passSum;
+        uint64_t batchTotals[4]{};
         auto accumulatePass=[&] {
             void* source=nullptr;
             if(!gpuSum) {
@@ -2366,7 +2369,9 @@ int main(int argc,char** argv) {
             }
             D3D12_RANGE checked{0,28};
             check(counterRead->Map(0,&checked,&source),"Map batch counters");
-            bool failed=static_cast<const uint32_t*>(source)[5]!=0;
+            const auto* passCounts=static_cast<const uint32_t*>(source);
+            bool failed=passCounts[5]!=0;
+            for(int k=0;k<4;++k) batchTotals[k]+=passCounts[k];
             counterRead->Unmap(0,nullptr);
             if(failed) throw std::runtime_error("batch traversal failed");
         };
@@ -2805,6 +2810,9 @@ int main(int argc,char** argv) {
              <<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
              <<", \"batch_readback_bytes\": "<<(batchPasses>1 ? (gpuSum ? readBytes : imageBytes*batchPasses) : 0)
+             <<", \"batch_shadow_rays\": "<<batchTotals[0]<<", \"batch_zero_skipped\": "<<batchTotals[1]
+             <<", \"batch_bounded_skipped\": "<<batchTotals[2]<<", \"batch_bounce_rays\": "<<batchTotals[3]
+             <<", \"batch_totals_valid\": "<<(batchPasses>1 && collect?"true":"false")
              <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW

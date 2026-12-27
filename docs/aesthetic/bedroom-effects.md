@@ -802,7 +802,7 @@ at full HD, 384 spp. Columns count bounce rays including auxiliary probes.
 |142|61294554|61201954|92600|1866.8|1874.6|
 |242|61292776|61199795|92981|1825.5|1832.5|
 
-92,729 fewer per frame on average (0.151% of bounce count). No shadow
+92,729 fewer in the final 32 spp pass on average (0.151% of bounce count). No shadow
 count change. Nonzero faces 49,889 → 68,711, sparse table 100,216 →
 113,528 bytes. PFMs identical by seed and seed 42 final PNG identical.
 Two dispatches were slightly slower. No demonstrated time gain. Keep
@@ -810,3 +810,38 @@ opt-in. CPU geometry tests cover tilted slabs, crossing planes, the
 fourth quad corner and perpendicular normals. No new Mitsuba or Vulkan
 comparison. Issue #52's HDR region tolerance is independent of this
 byte-exact comparison and deferred.
+
+### Full batch counters and wave aggregation
+
+Correction for fc6c644 above. Unprefixed counters report the last pass
+only. With multiple passes and stats enabled, batch_totals_valid now
+indicates 64-bit CPU sums of the four existing 32-bit per-pass counters
+(batch_shadow_rays, batch_bounce_rays, batch_zero_skipped and
+batch_bounded_skipped). The GPU readback already checks traversal errors
+each pass. No extra transfer. A sum cannot recover a per-pass overflow.
+
+Use --batch-stats pixel (default), wave or off in bedroom_effects.py,
+corresponding to ordinary rt_dxr, --wave-stats or --no-stats. Wave sums
+integer counters and reduces maximum omitted bound before atomics.
+Disabling stats does not remove shader code. On 13×9 test_felt.py checks
+three passes against separate seeds and tests a GPU tile pilot separately.
+
+Repeat the preceding Full HD experiment (same hardware, settings, seeds).
+For this paired measurement the same executable read the original v2
+table from an isolated copy with its version tag updated to v3 after
+checking geometry equality. Original caches untouched. Last-pass counts
+agreed with the original runs. Rotate column order ABC, BCA, CAB.
+A uses v2 pixel counters, B v3 wave, C v3 pixel.
+
+| seed | A batch bounce | B and C batch bounce | A GPU ms | B GPU ms | C GPU ms |
+|---|---:|---:|---:|---:|---:|
+|42|735529921|734420418|1832.7|1818.8|1831.2|
+|142|735574965|734467355|1823.3|1817.7|1826.0|
+|242|735548919|734437379|1830.5|1819.1|1825.2|
+
+Mean reduction 1,109,551 bounce rays per 384 spp frame. All shadow
+counts and per-seed PFM bytes matched. A separate pixel/wave/off run
+gave matching images but variable timing (1810–3296 ms), so retain
+pixel as default. Seed 42 wave final PNG matched. DXR only, no new
+CPU, Vulkan or Mitsuba comparison. Issue #52's gloss/illuminance
+proposal needs a lighting experiment separate from this counter audit.

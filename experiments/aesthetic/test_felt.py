@@ -225,6 +225,36 @@ quad rear -.01 -.01 -.05 .02 0 0 0 .02 0
         # Exercise a partial thread group, odd pass count and pilot together.
         summed = ["--batch-passes", "3", "--gpu-tiles"]
         expected = render("felt-local", summed, tiny)
+        metadata = out.with_suffix(".pfm.json")
+        baseline = json.loads(metadata.read_text())
+        keys = ("shadow_rays", "bounce_rays", "zero_skipped", "bounded_skipped", "max_pixel_omitted_bound")
+        assert baseline["batch_totals_valid"]
+        for option in ("--wave-stats", "--no-stats"):
+            np.testing.assert_array_equal(expected, render("felt-local", summed+[option], tiny))
+            meta = json.loads(metadata.read_text())
+            assert meta["wave_stats"] == (option == "--wave-stats")
+            assert meta["stats_enabled"] == (option != "--no-stats")
+            assert meta["batch_totals_valid"] == meta["stats_enabled"]
+            for key in keys[:-1]:
+                assert meta["batch_"+key] == (baseline["batch_"+key] if meta["stats_enabled"] else 0)
+            for key in keys:
+                assert meta[key] == (baseline[key] if meta["stats_enabled"] else 0)
+        # Independently sum three ordinary dispatches, including partial waves.
+        render("felt-local", ["--batch-passes", "3", "--wave-stats"], tiny)
+        combined = json.loads(metadata.read_text())
+        totals = dict.fromkeys(keys[:-1], 0)
+        for seed in range(42,45):
+            subprocess.run([renderer, src, out, "512", str(seed), "2"], check=True,
+                           stdout=subprocess.DEVNULL)
+            single = json.loads(metadata.read_text())
+            assert not single["batch_totals_valid"]
+            for key in totals:
+                totals[key] += single[key]
+        for key, value in totals.items():
+            assert combined["batch_"+key] == value and combined[key] == single[key]
+        conflict = subprocess.run([renderer, src, out, "8", "42", "2", *flags,
+                                   "--wave-stats", "--no-stats"], capture_output=True, text=True)
+        assert conflict.returncode and "conflicts" in conflict.stderr
         unsupported = subprocess.run([renderer, src, out, "8", "42", "2", "--gpu-sum"],
                                      capture_output=True, text=True)
         assert unsupported.returncode and "--gpu-sum" in unsupported.stderr

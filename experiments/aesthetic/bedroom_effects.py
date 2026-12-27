@@ -164,6 +164,8 @@ def main():
     p.add_argument("--cost-shadow", action="store_true", help="cost-weighted DXR batch shadow roulette")
     p.add_argument("--measured-room", action="store_true", help="pine specular tint and RGL paint lobe")
     p.add_argument("--shadow-tiles", action="store_true", help="share stratified shadow coins on 16x16 tiles")
+    p.add_argument("--batch-stats", choices=("pixel", "wave", "off"), default="pixel",
+                   help="DXR batch ray counters per pixel, aggregated per wave, or disabled")
     p.add_argument("--gpu-sum", action="store_true", help="accumulate a DXR batch in GPU FP64, read back once")
     p.add_argument("--gpu-tiles", action="store_true", help="allocate indirect slots from a GPU-resident pilot")
     p.add_argument("--indirect-tiles", type=Path, help="DXR raw8 slots per 16x16 tile, mean two")
@@ -267,6 +269,10 @@ def main():
         rr.append("--compact-mesh" if args.dxr_mesh == "indexed" else "--compact-faces")
     if args.half_indirect:
         rr.append("--half-indirect")
+    if args.batch_stats != "pixel":
+        if not batch:
+            p.error("--batch-stats wave/off requires a DXR batch")
+        rr.append("--wave-stats" if args.batch_stats == "wave" else "--no-stats")
     if args.gpu_sum:
         rr.append("--gpu-sum")
     if args.gpu_tiles:
@@ -299,7 +305,8 @@ def main():
             if meta.get("batch_passes") != args.passes:
                 raise RuntimeError("renderer did not execute all passes")
             stats[name].append({k: meta[k] for k in ("backend", "adapter", "gpu_dispatch_ms",
-                                "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "homogeneous_medium") if k in meta})
+                                "stats_enabled", "wave_stats", "batch_totals_valid", "batch_shadow_rays",
+                                "batch_bounce_rays", "batch_zero_skipped", "batch_bounded_skipped", "scene_load_ms", "cloth_rear_cache_hit", "cloth_rear_table_bytes", "batch_passes", "gpu_sum", "batch_readback_bytes", "homogeneous_medium") if k in meta})
             times[name] = time.perf_counter()-start
             return path
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
@@ -414,7 +421,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(cloth_rear_bounds=args.cloth_rear_bounds, gpu_sum=args.gpu_sum, gpu_tiles=args.gpu_tiles, indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(batch_stats=args.batch_stats, cloth_rear_bounds=args.cloth_rear_bounds, gpu_sum=args.gpu_sum, gpu_tiles=args.gpu_tiles, indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,
