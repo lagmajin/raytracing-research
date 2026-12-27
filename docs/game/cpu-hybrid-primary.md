@@ -180,7 +180,7 @@ quad lamp -0.5 1.5 0.5  1 0 0  0 0 1
 
 Then render each mode with `rt_render.exe $scene out.pfm 1 41 3 --camera-center` or `--camera-center-raster`, adding `--denoise-aov out-guide` to both. Compare beauty and the generated `.albedo.pfm` and `.normal.pfm` files with `tools/pfm.py::read_pfm`.
 
-The GGX check covers a flat quad with an untextured material; the smooth-normal, albedo-map, and normal-map checks below cover imported triangles. Alpha/opacity, media, linked transport, and global albedo maps remain outside candidate preflight and use the all-BVH path.
+The GGX check covers a flat quad with an untextured material; the smooth-normal, albedo-map, and normal-map checks below cover imported triangles. Media and linked transport remain outside candidate preflight and use the all-BVH path.
 
 ## Smooth vertex normals from imported meshes
 
@@ -196,7 +196,7 @@ Per-material albedo maps are now allowed for supported opaque hits. The candidat
 
 A generated static glTF triangle with three distinct normals and UVs used a 4×4 sRGB PNG base-color texture, metallic factor 1, roughness factor 0.32, and a supported `KHR_texture_transform` scale/offset. `tools/gltf_to_rt.py --pbr-approx` converted it to the renderer scene and PFM texture. At 64×64, 1 spp, seed 41, max depth 3, all-BVH `--camera-center` and `--camera-center-raster` matched exactly: beauty, albedo guide, and normal guide each had max absolute difference 0 and zero differing components. The triangle covered 1100 pixels, with 1093 distinct albedo values after rounding to 3 decimals; the raster run reported 1100 candidate tests and no BVH fallbacks. This verifies the generated texture and UV transform reach the unchanged shading path; it is not a speedup measurement.
 
-The enabled case is a per-material base-color/albedo map on supported opaque triangle/quad materials. Global albedo maps, opacity maps, media, linked transport, and unhandled material/geometry remain all-BVH fallback cases. Opacity is deliberately excluded because a candidate ID cannot decide whether a textured surface is actually visible without applying the opacity test first.
+Per-material and global albedo maps use the same exact reconstructed hit UV before the usual material shading; the global map applies only where the renderer's normal shading path already applies it. Opacity is different because it can reject the nearest geometric candidate and expose another primitive.
 
 ## Tangent-space normal maps
 
@@ -204,4 +204,25 @@ Scene `normal-map` textures are now allowed for supported opaque hits. The candi
 
 For the same imported triangle and textured metallic material above, a 4×4 tangent-space normal PFM was added through `normal-map`. At 64×64, 1 spp, seed 41, max depth 3, beauty, albedo guide, and normal guide again matched the all-BVH center reference exactly (all max absolute differences 0). There were 1100 candidate tests and no BVH fallbacks. The normal map changed 3300 guide components relative to the same scene without the map (max absolute change 0.275344), confirming that mapped normals reached the primary guide. These checks establish output parity for filtered normal-map sampling; stochastic texture options are not separately benchmarked here.
 
-Opacity remains excluded because it changes visibility before a hit can be accepted. This does not validate every texture format, seam, degenerate UV basis, or material combination; the check used a finite 4×4 map on one supported triangle with valid UVs and a nondegenerate tangent basis.
+This does not validate every texture format, seam, degenerate UV basis, or material combination; the normal-map check used a finite 4×4 map on one supported triangle with valid UVs and a nondegenerate tangent basis.
+
+## Global albedo maps and opacity fallback
+
+Global albedo maps do not need a separate raster restriction: once the candidate has been re-intersected, its exact `Hit.uv` reaches the same global-map sampling code as the full-BVH path. The preflight restriction was unnecessary for this case and has been removed.
+
+Opacity needs a different rule. After re-intersecting the raster candidate, the primary path applies the existing material UV transform and `sampleOpacity`. An opaque candidate is reused normally. If its sampled opacity is below the threshold, candidate intersection returns failure and the caller runs a full BVH intersection, which can skip any number of transparent layers and find a deeper opaque surface or miss. A transparent candidate is never converted into a clear miss.
+
+The reproducible script `tests/cpu_primary_texture_fallback.py` creates and compares the following 1-spp, seed-41 center renders, including beauty and both denoise guides:
+
+| Case | Candidate tests | BVH fallbacks | Result |
+| --- | ---: | ---: | --- |
+| Global albedo on a diffuse quad | 380 | 20 edge pixels | Exact PFM parity; albedo guide contains multiple map values |
+| Opacity 0.349 in front of opaque back | 650 | 676 | Exact parity; center shows the back surface |
+| Opacity 0.350 in front of opaque back | 650 | 676 | Exact parity; center shows the back surface |
+| Opacity 0.351 in front of opaque back | 650 | 26 edge pixels | Exact parity; center shows the front surface |
+| Two transparent layers in front of opaque back | 650 | 676 | Exact parity; center shows the back surface |
+| glTF GGX, base-color texture/UV transform, smooth normals, normal map | 370 | 0 | Exact beauty, albedo-guide, and normal-guide parity |
+
+The opacity PFM stores float32 samples. The authored value `0.350` rounds to `0.349999994...`, below the renderer's double threshold `0.35`, so it follows the transparent fallback path. This is the finite-precision behavior of the existing renderer's comparison, and both center modes agree. The script also verifies that each raster mode actually ran and that the layered transparent surfaces reveal the expected back color.
+
+Run it after building `rt_render` with `python tests/cpu_primary_texture_fallback.py path/to/rt_render.exe`. The fixture is generated in a temporary directory, including a glTF mesh and texture passed through `tools/gltf_to_rt.py`; it does not depend on external assets. These are correctness checks and do not measure a speedup.

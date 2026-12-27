@@ -30,8 +30,6 @@ bool supported(const Scene& s,std::string* reason,const std::vector<int>* select
     if(s.aperture!=0) return reject("depth of field is unsupported");
     if(s.medium.enabled) return reject("participating media are unsupported");
     if(s.hasLinks()) return reject("linked light/shadow transport is unsupported");
-    if(!s.opacityPixels.empty()) return reject("opacity textures are unsupported");
-    if(!s.albedoPixels.empty()) return reject("global albedo textures are unsupported");
     auto check=[&](const Primitive& p) {
         if(p.shape!=Shape::Triangle && p.shape!=Shape::Quad && p.shape!=Shape::Sphere)
             return reject("scene contains unsupported primitive geometry");
@@ -276,6 +274,14 @@ bool intersectCpuPrimaryCandidate(const Scene& s,const Ray& ray,int primitive,Hi
     if(!p.intersect(ray,t,normal)) return false;
     hit.t=t; hit.p=ray.o+ray.d*t; hit.n=p.shadingNormalAt(hit.p,normal);
     hit.primitive=primitive; hit.uv=p.texcoordAt(hit.p,normal);
+    if(!s.opacityPixels.empty() && p.shape!=Shape::Sphere) {
+        const Material& material=s.materials[p.material];
+        // A rejected alpha candidate must let the caller retry the whole BVH;
+        // another opaque primitive may be visible behind this surface.
+        if(s.sampleOpacity(hit.uv[0]*material.uvScale[0]+material.uvOffset[0],
+                           hit.uv[1]*material.uvScale[1]+material.uvOffset[1])<s.opacityThreshold)
+            return false;
+    }
     return true;
 }
 
