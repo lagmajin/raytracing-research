@@ -115,6 +115,20 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
         if primitive_count < 0 or (primitive_hit_ids.size and int(primitive_hit_ids.max()) >= primitive_count):
             raise ValueError("primitive ID data is outside the metadata primitive range")
 
+    runs = metadata.get("primitive_object_runs")
+    if "primitive_object_runs" in metadata:
+        if ("primitive_objects" in metadata or not isinstance(runs, list) or
+                any(not isinstance(r, list) or len(r) != 2 or type(r[0]) is not int or
+                    r[0] <= 0 or not isinstance(r[1], str) for r in runs) or
+                sum(r[0] for r in runs) != primitive_count or primitive_count > 2**32):
+            raise ValueError("invalid primitive_object_runs")
+    def membership(ids, selected):
+        if selector == "primitive_name" and runs is not None:
+            ends = np.cumsum([r[0] for r in runs], dtype=np.uint64)
+            flags = np.array([r[1] in selected for r in runs] + [False])
+            return flags[np.searchsorted(ends, ids, side="right")]
+        return np.isin(ids, np.fromiter(selected, dtype=np.uint32))
+
     if domain == "material":
         if selector == "material_name":
             if names is None:
@@ -134,7 +148,12 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
                 raise ValueError(f"material ID must be in [0, {int(material_count) - 1}]")
             selected = set(values)
     else:
-        if selector == "primitive_name":
+        if selector == "primitive_name" and runs is not None:
+            selected = set(values)
+            unknown = selected.difference(r[1] for r in runs)
+            if unknown:
+                raise ValueError(f"unknown primitive object name: {min(unknown)}")
+        elif selector == "primitive_name":
             if primitive_names is None or primitive_count is None:
                 raise ValueError("primitive names are unavailable in this metadata")
             if len(primitive_names) != primitive_count:
@@ -198,7 +217,7 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
             pair_keys = records[:, 0].astype(np.uint64) * max(1, primitive_count or 1) + records[:, 1]
             if np.unique(pair_keys).size != pair_keys.size:
                 raise ValueError("object coverage contains duplicate pixel/primitive records")
-            keep = np.isin(records[:, 1], np.fromiter(selected_primitives, dtype=np.uint32))
+            keep = membership(records[:, 1], selected_primitives)
             np.add.at(coverage_counts, records[keep, 0], records[keep, 2])
         if coverage_counts.size and int(coverage_counts.max()) > samples:
             raise ValueError("selected object coverage exceeds samples_per_pixel")
@@ -208,7 +227,7 @@ def make_matte(prefix, selector, values, invert=False, output=None, overlay=None
             mask = 1.0 - mask
         coverage_path_resolved = coverage_path.resolve()
     else:
-        matched = (~miss_mask) & np.isin(ids, np.fromiter(selected, dtype=np.uint32))
+        matched = (~miss_mask) & membership(ids, selected)
         mask = ~matched if invert else matched
         matched_count = int(matched.sum())
         coverage_path_resolved = None

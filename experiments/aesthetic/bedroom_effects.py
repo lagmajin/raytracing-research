@@ -165,7 +165,7 @@ def main():
     p.add_argument("--felt", choices=("local", "diffusion", "shell", "walk"), help="RGL acrylic felt blend with optional lateral transport")
     p.add_argument("--pile", action="store_true", help="layered woven cloth with curved tuft geometry")
     p.add_argument("--pads", action="store_true", help="recessed felt pads below Bedroom metal feet")
-    p.add_argument("--dxr-mesh", choices=("paired", "compact", "indexed"), default="paired")
+    p.add_argument("--dxr-mesh", choices=("paired", "compact", "indexed", "trace"), default="paired")
     p.add_argument("--coherent-pairs", action="store_true", help="share indirect pair selection within each 16x16 tile")
     p.add_argument("--cost-shadow-tau", type=float, help="threshold for --cost-shadow (default 0.20, higher traces fewer shadows)")
     p.add_argument("--cost-shadow", action="store_true", help="cost-weighted DXR batch shadow roulette")
@@ -177,6 +177,7 @@ def main():
                    help="DXR batch ray counters per pixel, aggregated per wave, or disabled")
     p.add_argument("--submit-passes", type=int, choices=range(1, 5), default=1,
                    help="group GPU-summed passes after the first (longer GPU submissions)")
+    p.add_argument("--object-runs", action="store_true", help="write DXR primitive names as count/name pairs")
     p.add_argument("--gpu-sum", action="store_true", help="accumulate a DXR batch in GPU FP64, read back once")
     p.add_argument("--gpu-tiles", action="store_true", help="allocate indirect slots from a GPU-resident pilot")
     p.add_argument("--indirect-tiles", type=Path, help="DXR raw8 slots per 16x16 tile, mean two")
@@ -291,7 +292,12 @@ def main():
     rr = ["--rr-depth", str(args.rr_depth)] if args.rr_depth else []
 
     if args.dxr_mesh != "paired":
-        rr.append("--compact-mesh" if args.dxr_mesh == "indexed" else "--compact-faces")
+        rr.append({"compact": "--compact-faces", "indexed": "--compact-mesh",
+                   "trace": "--trace-mesh"}[args.dxr_mesh])
+    if args.object_runs:
+        if not args.dxr:
+            p.error("--object-runs requires DXR")
+        rr.append("--object-runs")
     if args.half_indirect:
         rr.append("--half-indirect")
     if args.batch_stats != "pixel":
@@ -462,7 +468,7 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(cloth_axes=args.cloth_axes, cloth_cross_sigma_um=args.cloth_cross_sigma_um, cloth_sigma_um=args.cloth_sigma_um, cloth_walk_edges=args.cloth_walk_edges, uniform_volume=args.uniform_volume, batch_stats=args.batch_stats, cloth_rear_bounds=args.cloth_rear_bounds, gpu_sum=args.gpu_sum, gpu_tiles=args.gpu_tiles, indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
+    report = dict(object_runs=args.object_runs, cloth_axes=args.cloth_axes, cloth_cross_sigma_um=args.cloth_cross_sigma_um, cloth_sigma_um=args.cloth_sigma_um, cloth_walk_edges=args.cloth_walk_edges, uniform_volume=args.uniform_volume, batch_stats=args.batch_stats, cloth_rear_bounds=args.cloth_rear_bounds, gpu_sum=args.gpu_sum, gpu_tiles=args.gpu_tiles, indirect_tiles=str(args.indirect_tiles) if args.indirect_tiles else None, albedo_budget=args.albedo_budget, shadow_tiles=args.shadow_tiles, quarter_indirect=args.quarter_indirect, dxr_mesh=args.dxr_mesh, coherent_pairs=args.coherent_pairs, measured_room=args.measured_room, cost_shadow=args.cost_shadow, half_indirect=args.half_indirect, felt=args.felt, pile=args.pile, pads=args.pads, rr_depth=args.rr_depth, final_only=args.final_only, batch=batch, legacy_shading=args.legacy_shading, clearcoat=args.clearcoat, weave=args.weave, glazing=args.glazing, contact=args.contact,
                   bedding=args.bedding, fibers=args.fibers, outside=args.outside,
                   interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,

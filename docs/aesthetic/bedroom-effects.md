@@ -1295,3 +1295,29 @@ v5 and v7 boundClothRear after one warmup each, ten calls per version.
 Mean CPU time was 75.28 → 76.42 ms, median 75.04 → 75.46 ms, excluding
 cache I/O. CPU and DXR felt/cache tests plus obj_loader cover the change.
 No new Mitsuba measurement.
+
+### Indexed geometry and object metadata costs
+
+DXR --trace-mesh (Bedroom --dxr-mesh trace) keeps the compact-mesh
+triangle packing and conditional vertex indexing, changing only the
+triangle BLAS hint from minimize-memory to prefer-fast-trace. Same v7
+Bedroom UV batch, RTX 4070 Ti Release, 1920×1080, 12×32 spp, seeds
+42/142/242/342, alternating order against --dxr-mesh indexed.
+The triangle allocation grew from 83,677,568 to 108,259,584 bytes.
+Dispatch grew from 2214.27 to 2266.38 ms (all four slower), mean
+linear RGB RMSE 0.001686. Different traversal can change hit selection.
+Keep indexed for these comparisons. The hint is for experiments.
+
+Separately, pass --object-runs to rt_dxr or bedroom_effects.py to replace
+primitive_objects in JSON with primitive_object_runs, ordered [count,name]
+pairs including empty names. Counts are positive and sum to primitive_count.
+The ID matte tool accepts both layouts and looks up runs by exclusive end.
+Use the default array when other readers require it or names change often.
+
+Same paired protocol with indexed mesh fixed. All PFM bytes and decoded
+names matched. Mean JSON size fell from 6,194,941 to 4,667 bytes. Python
+read_text plus json.loads took 42.07 vs 0.91 ms without expansion.
+Process launch through exit averaged 4433 vs 4307 ms (four paired savings
+81–232 ms), GPU dispatch 2221 vs 2216 ms. This targets host I/O and parsing.
+The full Bedroom wrapper also reproduced the prior final PNG. No new
+Mitsuba run. GraphicsLab and provable-skips unchanged.

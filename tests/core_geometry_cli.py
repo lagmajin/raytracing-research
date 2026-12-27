@@ -60,7 +60,7 @@ def exercise(exe, root, gpu):
     assert all(a * .5 == b for a, b in zip(pixels(base), pixels(half)))
     if gpu:
         assert meta["face_records"] == 9 and meta["input_triangles"] == 18
-        variants = ["--compact-faces", "--compact-faces --index-vertices", "--compact-mesh"]
+        variants = ["--compact-faces", "--compact-faces --index-vertices", "--compact-mesh", "--trace-mesh --object-runs"]
     else:
         variants = ["--brute", "--sah --binary-near --reciprocal --defer-hit", "--single8",
                     "--single8 --guard-faces --interval8 --sah-sparse --stream-pack",
@@ -72,6 +72,10 @@ def exercise(exe, root, gpu):
         if gpu:
             assert info["input_triangles"] == 15
             assert info["vertex_bytes"] + info["index_bytes"] < meta["vertex_bytes"] or "--index-vertices" in flags
+            if "--trace-mesh" in flags:
+                assert info["trace_mesh"] and info["triangle_blas_policy"] == "trace"
+                assert [name for count, name in info["primitive_object_runs"]
+                        for _ in range(count)] == meta["primitive_objects"]
             if flags == "--compact-mesh":
                 assert info["blas_policy"] == "trace" and info["triangle_blas_policy"] == "memory"
         elif "--guard-faces" in flags:

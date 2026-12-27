@@ -73,6 +73,19 @@ def main():
         object_pixels = np.array(Image.open(object_matte).convert("L")) == 255
         np.testing.assert_array_equal(object_pixels, np.isin(primitive_ids, [0, 2]))
 
+        packed_path = root / "packed-left.png"
+        encoded = dict(metadata)
+        encoded.pop("primitive_objects")
+        encoded["primitive_object_runs"] = [[2, "left"]]
+        metadata_path.write_text(json.dumps(encoded))
+        bad = run(prefix, "--object-name", "left", "--output", packed_path)
+        assert bad.returncode != 0 and "invalid primitive_object_runs" in bad.stderr
+        encoded["primitive_object_runs"] = [[1, "left"], [1, "right"], [1, "left"]]
+        metadata_path.write_text(json.dumps(encoded))
+        packed = run(prefix, "--object-name", "left", "--output", packed_path)
+        assert packed.returncode == 0, packed.stderr
+        np.testing.assert_array_equal(np.array(Image.open(packed_path).convert("L")) == 255, object_pixels)
+
         words = np.fromfile(Path(str(prefix) + ".object_coverage.u32le"), dtype="<u4")
         assert words.size % 3 == 0
         records = words.reshape((-1, 3))
@@ -86,6 +99,7 @@ def main():
         coverage_pixels = np.array(Image.open(coverage_matte).convert("L"))
         np.testing.assert_array_equal(coverage_pixels, expected_coverage)
         assert np.any((coverage_pixels > 0) & (coverage_pixels < 255)), "fixture should include fractional edge coverage"
+        metadata_path.write_text(json.dumps(metadata))
         material_coverage = root / "base-coverage.png"
         by_material_coverage = run(prefix, "--material-name", "base", "--coverage", "--output", material_coverage)
         assert by_material_coverage.returncode == 0, by_material_coverage.stderr

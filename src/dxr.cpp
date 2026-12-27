@@ -544,7 +544,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --compact-faces] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         const auto loadStart=std::chrono::steady_clock::now();
@@ -585,7 +585,7 @@ int main(int argc,char** argv) {
         int checkerMode=0; bool stochasticAlbedo=false,stochasticNormal=false,lightMix=false,environmentNee=false,environmentShareSpecified=false;
         double environmentUniformShare=.1;
         std::string denoiseAovPath,emissionAovPath;
-        bool compactFaces=false,indexVertices=false,compactMesh=false;
+        bool compactFaces=false,indexVertices=false,compactMesh=false,traceMesh=false,objectRuns=false;
         bool regionEnabled=false;
         int regionX=0,regionY=0,regionWidth=0,regionHeight=0;
         std::string regionOutputMode="full";
@@ -602,7 +602,7 @@ int main(int argc,char** argv) {
             bool compatible=arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
-                arg=="--compact-faces" || arg=="--compact-mesh";
+                arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
             if(!compatible || !batchOptions.insert(arg).second) batchCompatible=false;
             if(spectrum.consume(arg,i,argc,argv)) continue;
             if(arg=="--require-tier" && i+1<argc && requiredTier==0) {
@@ -789,6 +789,8 @@ int main(int argc,char** argv) {
             else if(arg=="--specialize") requestFast=true;
             else if(arg=="--compact-faces") compactFaces=true;
             else if(arg=="--compact-mesh") compactMesh=true;
+            else if(arg=="--trace-mesh") traceMesh=true;
+            else if(arg=="--object-runs") objectRuns=true;
             else if(arg=="--blas-policy" && i+1<argc) {
                 blasPolicy=argv[++i];
                 if(blasPolicy!="trace" && blasPolicy!="build" && blasPolicy!="memory")
@@ -1081,9 +1083,9 @@ int main(int argc,char** argv) {
             d.list->ResourceBarrier(1,&transfer);
         }
         std::vector<GMaterial> mats; std::vector<GQuad> quads; std::vector<GSphere> spheres;
-        if(compactMesh) {
-            if(blasPolicy!="trace" || compactFaces || indexVertices)
-                throw std::runtime_error("Use --compact-mesh alone or select individual geometry options");
+        if(compactMesh || traceMesh) {
+            if((compactMesh && traceMesh) || blasPolicy!="trace" || compactFaces || indexVertices)
+                throw std::runtime_error("Use --compact-mesh or --trace-mesh alone or select individual geometry options");
             compactFaces=true;
         }
         if((compactFaces || indexVertices || blasPolicy!="trace") && (clustered || ptlas || ommAlpha || ommDemo))
@@ -1179,7 +1181,7 @@ int main(int argc,char** argv) {
             }
             ++originalPrimitive;
         }
-        const bool meshPolicy=compactMesh && faces.singles;
+        const bool meshPolicy=(compactMesh || traceMesh) && faces.singles;
         if(meshPolicy || indexVertices) {
             faces.indexVertices(meshPolicy);
             indexVertices=faces.indexBytes()!=0;
@@ -1609,7 +1611,7 @@ int main(int argc,char** argv) {
             in.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; in.NumDescs=1; in.pGeometryDescs=&geom;
             // MINIMIZE_MEMORY on the separate procedural sphere BLAS can
             // cost more per ray even when the triangle data shrinks.
-            bool faceMemory=meshPolicy && geom.Type==D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+            bool faceMemory=meshPolicy && !traceMesh && geom.Type==D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
             in.Flags=blasPolicy=="build" ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD :
                      (faceMemory || blasPolicy=="memory") ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_MINIMIZE_MEMORY :
                                             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
@@ -2746,9 +2748,13 @@ int main(int argc,char** argv) {
         if(regionOutputMode=="crop") stats<<", \"width\": "<<regionWidth<<", \"height\": "<<regionHeight
             <<", \"region_output\": \"crop\""
             <<", \"canvas_width\": "<<scene.width<<", \"canvas_height\": "<<scene.height;
-        stats<<", \"primitive_count\": "<<scene.primitives.size()<<", \"primitive_objects\": [";
+        stats<<", \"primitive_count\": "<<scene.primitives.size()
+             <<(objectRuns ? ", \"primitive_object_runs\": [" : ", \"primitive_objects\": [");
+        auto objectName=[&](size_t id)->std::string_view {
+            return id<scene.primitiveObjects.size() ? std::string_view(scene.primitiveObjects[id]) : std::string_view{};
+        };
         for(size_t i=0;i<scene.primitives.size();++i) {
-            if(i>=scene.primitiveObjects.size() || scene.primitiveObjects[i].empty()) {
+            if(!objectRuns && objectName(i).empty()) {
                 // Preserve the per-primitive array and its exact separators.
                 // Avoid millions of formatted writes for unnamed OBJ faces.
                 static const std::string blanks=[] {
@@ -2765,7 +2771,13 @@ int main(int argc,char** argv) {
                 continue;
             }
             if(i) stats<<", ";
-            const auto& name=scene.primitiveObjects[i];
+            const auto name=objectName(i);
+            if(objectRuns) {
+                size_t end=i+1;
+                while(end<scene.primitives.size() && objectName(end)==name) ++end;
+                stats<<'['<<end-i<<',';
+                i=end-1;
+            }
             stats<<'"';
             for(unsigned char c:name) {
                 switch(c) {
@@ -2780,6 +2792,7 @@ int main(int argc,char** argv) {
                 }
             }
             stats<<'"';
+            if(objectRuns) stats<<']';
         }
         stats<<"]";
         if(probe==7) {
@@ -2806,7 +2819,7 @@ int main(int argc,char** argv) {
              <<", \"seed\": "<<seed<<", \"max_depth\": "<<depth<<scene.spectral.jsonFields()<<spectrum.jsonFields()
              <<", \"probe_effective_spp\": "<<((wavefrontPrimary || probe==5 || probe==6 || probe==8 || probe==9 || probe==10)?1:spp)
              <<", \"sphere_projection\": "<<(sphereProjection?"true":"false")
-             <<", \"compact_mesh\": "<<(compactMesh?"true":"false")<<", \"triangle_blas_policy\": \""<<(meshPolicy?"memory":blasPolicy)<<"\""
+             <<", \"compact_mesh\": "<<(compactMesh?"true":"false")<<", \"trace_mesh\": "<<(traceMesh?"true":"false")<<", \"triangle_blas_policy\": \""<<(meshPolicy && !traceMesh?"memory":blasPolicy)<<"\""
              <<", \"compact_faces\": "<<(compactFaces?"true":"false")<<", \"index_vertices\": "<<(indexVertices?"true":"false")
              <<", \"face_records\": "<<quads.size()<<", \"input_triangles\": "<<faces.triangles()
              <<", \"input_vertices\": "<<vertices.size()/3<<", \"vertex_bytes\": "<<vertices.size()*sizeof(float)
