@@ -134,3 +134,44 @@ Beauty matched exactly. Linear combined vs replay RMSE 7.40e-8 and max
 channels round-tripped. On the small quad scene above all layers compared
 to saved replay passed (CPU exact, DXR and Vulkan max below 1e-7).
 No CPU or Vulkan room timing, full suite or Mitsuba comparison.
+
+## Primary lobe capture
+
+Use --lobes instead of --single-pass with tools/transport_aov.py. It sets
+RT_TRANSPORT_AOV=lobes and writes Beauty plus seven additive RGB layers
+in one render. --exr adds a 27-channel file with reference RGB, seven
+named layers and combined RGB. Sum the seven layers in linear space.
+
+* diffuse includes base color, local cloth, paint and diffuse leaf transmission.
+* specular includes direct GGX highlights on uncoated rough conductors.
+* reflection includes indirect GGX reflection, mirrors and glass reflection.
+* refraction tracks the transmitted branch of a primary glass hit.
+* sss selects nonlocal cloth transport with a displaced shading point.
+* coat is the interface contribution from varnish. CPU and DXR carry
+  the per-channel interface / total ratio from the first scattering event
+  along the path, evaluated separately for each direct light direction.
+* visible contains camera-visible environment, unlit surfaces and emitters.
+
+These labels follow the camera event through later bounces. SSS here is
+a cloth diffusion approximation, not general volumetric subsurface scattering.
+Vulkan preview uses its single GGX response as coat on varnish. Felt now
+uses an isotropic tangent-plane Gaussian displacement on 32% of primary
+pixels projected onto nearby matching surfaces, with original albedo and
+normal. This affects ordinary Vulkan felt renders too. It can bridge narrow
+gaps and does not reproduce the CPU/DXR yarn walk. Rebuild SPIR-V and host
+together. Vulkan needs room for seven float4 records per pixel in a single
+storage buffer and cannot share it with Light Mix or visibility output.
+
+Run the commands above with scenes/transport_lobes.rt, CPU/DXR 128 spp
+seed 42 depth 6, Vulkan 3 bounces 8 samples MIS. Run
+python tests/transport_lobes.py out/lobe-render out/lobe-dxr out/lobe-vk
+to verify nonempty layers, panel positions and closure. Max absolute
+reconstruction errors 4.73e-7, 1.21e-6 and 2.38e-7 respectively. Previous
+four-depth captures also passed compare_transport_aov.py on all backends.
+
+Grey room Release inline DXR, RTX 4070 Ti, 1920x1080, 1024 spp seed 42
+depth 10, compact mesh, environment NEE, RR from 4, no stats. One dispatch
+8200 ms. Beauty exactly matched the previous depth capture. Combined vs
+Beauty RMSE 3.05e-7, max absolute 4.73e-5. ACES exposure 1.5 differed at
+92 pixels by one code. All 27 EXR channels round-tripped. No full-room
+CPU/Vulkan timings or Mitsuba comparison.

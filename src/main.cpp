@@ -47,7 +47,7 @@ int main(int argc,char** argv) {
         return 2;
     }
     try {
-        const bool transportAll=transport::selection()==transport::all;
+        const unsigned transportCount=transport::layerCount();
         int workers=1,edgePilot=0,tile=0;
         bool regionEnabled=false;
         int regionX=0,regionY=0,regionWidth=0,regionHeight=0;
@@ -735,8 +735,8 @@ int main(int argc,char** argv) {
         };
         motion::PixelReuse motionCache;
         auto poolStart=clock::now();
-        std::array<std::vector<Vec>,4> transportPixels;
-        if(transportAll) {
+        std::vector<std::vector<Vec>> transportPixels(transportCount);
+        if(transportCount) {
             if(regionEnabled || !motionPath.empty() || cameraSequenceCount || !spectrum.first.empty() ||
                spectralPair || emitterCV || edgePilot || rounds || repeats || tileRounds)
                 throw std::runtime_error("transport layers require a single full RGB frame");
@@ -808,8 +808,8 @@ int main(int argc,char** argv) {
                 auto cv=controls.at(index);
                 int covered=0;
                 if(spectrum.tails) std::fill(snapshots.begin(),snapshots.end(),Vec{});
-                std::array<Vec,4> transportSums{};
-                if(transportAll) opt.transportLayers=transportSums.data();
+                std::array<Vec,7> transportSums{};
+                if(transportCount) opt.transportLayers=transportSums.data();
                 std::array<Vec,4> depthSums{};
                 Vec sum{},emissionSum{},secondSum{},albedoSum{},normalSum{}; double boundBefore=stats.omittedBound;
                 double second=0;
@@ -957,7 +957,7 @@ int main(int argc,char** argv) {
                     continue;
                 }
                 pixels[index]=sum/double(pixelSpp);
-                if(transportAll) for(unsigned k=0;k<4;++k)
+                for(unsigned k=0;k<transportCount;++k)
                     transportPixels[k][index]=transportSums[k]/double(pixelSpp);
                 if(!denoiseAovPath.empty()) { denoiseAlbedo[index]=albedoSum/double(pixelSpp); denoiseNormal[index]=normalSum/double(pixelSpp); }
                 if(stats.movingPrimitives) {
@@ -1232,7 +1232,7 @@ int main(int argc,char** argv) {
                                           size_t(regionX),size_t(regionY),size_t(regionWidth),size_t(regionHeight));
             outputPixels=&croppedPixels;
         }
-        if(transportAll) for(unsigned k=0;k<4;++k)
+        for(unsigned k=0;k<transportCount;++k)
             writePfm(transport::layerPath(argv[2],k),outputWidth,outputHeight,transportPixels[k]);
         writePfm(argv[2],outputWidth,outputHeight,*outputPixels);
         if(spectralPair) writePfm(std::string(argv[2])+".second.pfm",scene.width,scene.height,secondPixels);

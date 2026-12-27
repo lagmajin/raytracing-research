@@ -5,12 +5,13 @@ from pathlib import Path
 
 import numpy as np
 
-from transport_aov import PASSES, read_pfm
+from transport_aov import LOBES, PASSES, read_pfm
 
 
 def compare(reference, candidate):
     results = {}
-    for name in ("beauty", *PASSES, "combined"):
+    layers = LOBES if (reference / "diffuse.pfm").exists() else PASSES
+    for name in ("beauty", *layers, "combined"):
         a = read_pfm(reference / (name + ".pfm"))
         b = read_pfm(candidate / (name + ".pfm"))
         if a.shape != b.shape:

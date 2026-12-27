@@ -2006,12 +2006,12 @@ int main(int argc,char** argv) {
         const bool capture=mode==18;
         if(capture && (!edgeHistory || pairedResident || measures>256 || bytes/16>(1u<<24)))
             throw std::runtime_error("capture needs edge mode, <=256 unpaired draws and <=2^24 pixels");
-        const bool transportAll=transport::selection()==transport::all;
-        if(transportAll && (lightMix || guideAov || spectral || temporal || gpuSum || gpuTiles || probe ||
+        const unsigned transportCount=transport::layerCount();
+        if(transportCount && (lightMix || guideAov || spectral || temporal || gpuSum || gpuTiles || probe ||
             sampleLanes!=1 || regionEnabled || wavefrontPrimary || risCandidates || raygen || fast ||
-            emitterCV || batchPasses!=1 || submitPasses!=1 || mixPixels>UINT32_MAX/5))
+            emitterCV || batchPasses!=1 || submitPasses!=1 || mixPixels>UINT32_MAX/(transportCount+1)))
             throw std::runtime_error("transport layers require standard full-frame RGB inline DXR");
-        const uint64_t extraAovBytes=transportAll ? bytes*4 : lightMix ? bytes*(scene.lights.size()+1) : guideAov ? bytes*3 : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*80 : 0;
+        const uint64_t extraAovBytes=transportCount ? bytes*transportCount : lightMix ? bytes*(scene.lights.size()+1) : guideAov ? bytes*3 : spectrum.count ? bytes*spectrum.count : spectralPair ? bytes : probe==7 ? uint64_t(scene.width)*scene.height*80 : 0;
         const uint64_t imageBytes=bytes*(frames+2*unsigned(capture))+extraAovBytes;
         bytes*=frames+capacity+2*unsigned(capture);
         const uint64_t tileBytes=gpuTiles ? ((uint64_t(scene.width)+15)/16)*((uint64_t(scene.height)+15)/16)*16 : 0;
@@ -2577,9 +2577,9 @@ int main(int argc,char** argv) {
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
-        if(transportAll) {
+        if(transportCount) {
             std::vector<Vec> layer(pixels.size());
-            for(unsigned k=0;k<4;++k) {
+            for(unsigned k=0;k<transportCount;++k) {
                 for(size_t i=0;i<layer.size();++i) {
                     const float* rgb=data+4*((k+1)*layer.size()+i);
                     layer[i]={rgb[0],rgb[1],rgb[2]};

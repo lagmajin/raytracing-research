@@ -739,9 +739,33 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,floa
         start+=fraction*(target-start);
     }
 }
+// Per invocation sums and per camera sample routing.
+static float3 lobeBins[7];
+static uint primaryLobe;
+static float3 coatShare;
+float3 layeredTint(uint depth, Material m,float3 n,float3 d,float3 wi,float3 warp,float3 weft,float coverage) {
+    float3 total=finishTint(m,n,d,wi,warp,weft,coverage);
+    if ((dimensions.w >> 24)==6u && depth==1 && m.texturePad.x==1) {
+        float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
+        float edge=x*x*x*x*x;
+        float3 spec=m.texturePad.y==16 ? float3(1.21444354,1.03830588,.74725057) : float3(1,1,1);
+        float3 coat=(spec*(1-edge)+edge)*((.04+.96*edge)*ggxWeight(m,n,d,wi));
+        coatShare=saturate(coat/max(total,1e-30));
+    }
+    return total;
+}
+
 float3 transportValue(uint endpoint, float3 value, inout float3 bins[4]) {
     uint passIndex = dimensions.w >> 24;
     uint layer = min(endpoint, 4u);
+    if (passIndex == 6u) {
+        uint index=endpoint==1 ? 6u : (primaryLobe==1 && endpoint>2 ? 2u : primaryLobe);
+        float3 coat=value*coatShare;
+        [unroll] for (uint j=0;j<7;++j)
+            if (j==index) lobeBins[j]+=value-coat;
+        lobeBins[5]+=coat;
+        return value;
+    }
     if (passIndex == 5u) {
         [unroll] for (uint i=0; i<4; ++i)
             if (i+1 == layer) bins[i] += value;
@@ -761,6 +785,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     bool primarySpecular=false;
 #endif
     float remaining=lens.z;
+    primaryLobe=0; coatShare=0;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
 #ifdef RT_CHECKER
@@ -1253,6 +1278,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         // GGX, separable Smith and unit Fresnel, cosine proposal.
         bool terminal=(control.z & 67108864u) && m.kind==0 && depth+1==(dimensions.w & 0xffffffu);
+        if(depth==1 && (dimensions.w >> 24)==6u) {
+            if(m.kind==1 || m.kind==2) primaryLobe=2;
+            else if(m.kind==4 && m.texturePad.x==0) primaryLobe=1;
+            else if(any(p!=localPoint)) primaryLobe=4;
+        }
         bool rough=m.kind==4;
 #ifdef RT_RIS_SPATIAL
         if(depth==1 && m.kind==0) {
@@ -1278,7 +1308,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float3 shadowOrigin=offsetPoint(p,h.n,envDirection);
                 ++counts.x;
                 if(!intersect(shadowOrigin,envDirection,1e-6,1e30,true).found) {
-                    float3 tint=rough ? finishTint(m,n,d,envDirection,warp,weft,coverage) : m.color;
+                    float3 tint=rough ? layeredTint(depth,m,n,d,envDirection,warp,weft,coverage) : m.color;
                     if(geometric) tint=tint*horizonMask(h.n,n,envDirection);
                     float3 environment=beta*tint*environmentRadiance(envDirection)*(cs/(PI*envPdf))*powerWeight(envPdf,bsdfPdf);
                     result+=transportValue(depth+1,environment,bins);
@@ -1352,7 +1382,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         if(cs>0 && projected>0 && (!geometric || dot(h.n,dir)>0)) {
                             float pl=cp*dist2/projected;
                             float pdf=terminal ? 0 : proposalPdf(m.alpha,mixWeight,n,d,dir);
-                            float3 tint=rough ? finishTint(m,n,d,dir,warp,weft,coverage) : m.color;
+                            float3 tint=rough ? layeredTint(depth,m,n,d,dir,warp,weft,coverage) : m.color;
                             if(geometric) tint=tint*horizonMask(h.n,n,dir);
                             float3 contribution=beta*tint*emitterRadiance(light,-dir)*
                                 DIRECT_TERM(pl,pdf,powerWeight(pl,pdf));
@@ -1409,7 +1439,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 // when selected blockers are invisible only to shadow rays.
                 pdf=0;
 #endif
-                float3 tint=rough ? finishTint(m,n,d,wi,warp,weft,coverage) : m.color;
+                float3 tint=rough ? layeredTint(depth,m,n,d,wi,warp,weft,coverage) : m.color;
                 if(geometric) tint=tint*horizonMask(h.n,n,wi);
                 bool contributes=cs>0 && projected>0;
                 bool skip=false;
@@ -1579,7 +1609,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             if(geometric) beta=beta*horizonMask(h.n,n,wi);
             previousPdf=proposalPdf(m.alpha,mixWeight,n,d,wi);
             if(rough && m.texturePad.x!=0) {
-                beta*=finishTint(m,n,d,wi,warp,weft,coverage)*(l/(PI*previousPdf));
+                beta*=layeredTint(depth,m,n,d,wi,warp,weft,coverage)*(l/(PI*previousPdf));
             } else {
                 beta*=m.color;
                 if(rough) {
@@ -1605,6 +1635,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float ci=clamp(-dot(d,n),0.0,1.0), ct, f=fresnel(ci,ei,et,ct);
             if(drawPath(rng,depth,3,sampleId,pixelKey)<f) wi=normalize(d+2*ci*n);
             else {
+                if(depth==1) primaryLobe=3;
                 float eta=ei/et;
 #if !(RT_FORMULA & 8)
                 ct=sqrt(max(0.0,1-eta*eta*(1-ci*ci)));
@@ -1740,6 +1771,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         haveGuide=true;
     }
 #endif
+    [unroll] for(uint j=0;j<7;j++) lobeBins[j]=0;
     float3 bins[4]; [unroll] for(uint b=0;b<4;b++) bins[b]=0;
 #ifdef RT_LIGHT_MIX
     uint mixStride=dimensions.x*dimensions.y;
@@ -1993,6 +2025,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     outputImage[(control.w+1)*stride+pixel]=float4(bins[1]/float(pixelSpp),1);
     return;
 #endif
+    if ((dimensions.w >> 24) == 6u) {
+        [unroll] for (uint j=0;j<7;++j)
+            outputImage[(j+1)*stride+pixel]=float4(lobeBins[j]/float(pixelSpp),1);
+    }
     if ((dimensions.w >> 24) == 5u) {
         [unroll] for (uint k=0; k<4; ++k)
             outputImage[(k+1)*stride+pixel]=float4(bins[k]/float(pixelSpp),1);

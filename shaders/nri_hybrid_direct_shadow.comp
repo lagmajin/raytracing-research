@@ -24,6 +24,7 @@ struct MaterialData {
     uint textureWidth;
     uint textureHeight;
     vec4 coeff[2];
+    uvec4 finishData;
 };
 layout(std430, set = 0, binding = 5) readonly buffer Materials {
     MaterialData materials[];
@@ -481,16 +482,23 @@ vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth,
 }
 
 // Private to one invocation, including all indirect samples.
-vec3 transportBins[4];
+vec3 transportBins[7];
+uint primaryLobe = 0u;
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
     imageStore(outputImage, pixel, beauty);
-    if ((params.meta.w >> 24u) == 5u)
-        for (uint k=0u; k<4u; ++k)
-            state[4u*index+k] = floatBitsToUint(vec4(transportBins[k],0));
+    uint mode = params.meta.w >> 24u;
+    uint count = mode == 6u ? 7u : mode == 5u ? 4u : 0u;
+    for (uint k=0u; k<count; ++k)
+            state[count*index+k] = floatBitsToUint(vec4(transportBins[k],0));
 }
 
 vec3 transportLayer(uint endpoint, vec3 value) {
     uint passIndex = params.meta.w >> 24u;
+    if (passIndex == 6u) {
+        uint layer = endpoint == 1u ? 6u : (primaryLobe == 1u && endpoint > 2u ? 2u : primaryLobe);
+        transportBins[layer] += value;
+        return value;
+    }
     if (passIndex == 5u) {
         transportBins[min(endpoint,4u)-1u] += value;
         return value;
@@ -522,6 +530,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 float eta = entering ? 1.0 / surface.diffuse.w : surface.diffuse.w;
                 if (dot(refract(incident, n, eta), face) > 0.0) n = face;
                 direction = dielectric(incident, n, eta, u, depth, path, throughput);
+                if (depth == 0u) primaryLobe = dot(direction,n) >= 0.0 ? 2u : 3u;
                 pathEvents |= dot(direction, n) >= 0.0 ? 1u : 2u;
             }
         } else {
@@ -598,7 +607,7 @@ void main() {
     ivec2 dimensions = imageSize(gPosition);
     if (pixel.x >= dimensions.x || pixel.y >= dimensions.y)
         return;
-    for (uint k=0u; k<4u; ++k) transportBins[k] = vec3(0);
+    for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
     uint lightCount = params.meta.x;
     bool writeVisibility = (params.meta.w & 4u) != 0u;
@@ -746,6 +755,33 @@ void main() {
     if ((material.kind == 0u || material.kind == 5u) && params.environment.y != 0u && dot(geometricNormal, cameraDirection) > 0.0) {
         geometricNormal = -geometricNormal;
         shadingNormal = -shadingNormal;
+    }
+    // Preview GGX has one reflective lobe, including on varnished surfaces.
+    if (material.kind == 3u || material.kind == 4u) primaryLobe = 2u;
+    if (material.kind == 5u && material.finishData.x == 0u) primaryLobe = 1u;
+    if (material.kind == 5u && material.finishData.x == 1u) primaryLobe = 5u;
+    // Thin felt diffusion. Project a Gaussian tangent displacement back onto
+    // the same material. Reject gaps and sharp folds, retaining local albedo.
+    if (material.finishData.y != 0u && uniform01(linearIndex ^ 0x83d1a31bu) < 0.32) {
+        float sigma = float(material.finishData.y) * 1e-6;
+        float radius = sigma * sqrt(-2.0*log(max(1e-7, uniform01(linearIndex ^ 0x1c264ad5u))));
+        float phi = 6.2831853 * uniform01(linearIndex ^ 0xa39eb731u);
+        vec3 axis = abs(geometricNormal.z)<0.9 ? vec3(0,0,1) : vec3(0,1,0);
+        vec3 t = normalize(cross(axis,geometricNormal));
+        vec3 shifted = position + radius*(t*cos(phi)+cross(geometricNormal,t)*sin(phi));
+        rayQueryEXT probe;
+        rayQueryInitializeEXT(probe, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu,
+                              shifted+sigma*geometricNormal, 1e-7, -geometricNormal, 2.0*sigma);
+        while (rayQueryProceedEXT(probe)) {}
+        if (rayQueryGetIntersectionTypeEXT(probe,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
+            uint j = rayQueryGetIntersectionPrimitiveIndexEXT(probe,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(probe,true);
+            TriangleData other = triangles[j];
+            if (other.ids.y==materialId && abs(dot(normalize(other.normal.xyz),geometricNormal))>0.95) {
+                position = shifted+(sigma-rayQueryGetIntersectionTEXT(probe,true))*geometricNormal;
+                sourcePrimitiveId = other.ids.x;
+                primaryLobe = 4u;
+            }
+        }
     }
     vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv, uvData.zw);
     vec3 color = vec3(0);

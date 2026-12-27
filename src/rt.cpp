@@ -2099,10 +2099,22 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
     };
     Vec result{}, beta{1,1,1}, previous{},previousN{};
     static const unsigned aov=transport::selection();
+    // Primary event persists through subsequent scattering. A varnish path
+    // carries a per-channel share for its base and its interface.
+    unsigned primary=0;
+    Vec coatShare{};
     auto accumulate=[&](int endpoint,Vec value) {
         if(opt.transportLayers) {
-            auto& layer=opt.transportLayers[std::min(endpoint,4)-1];
-            layer=layer+value;
+            if(aov==transport::lobes) {
+                unsigned index=endpoint==1 ? 6 : primary==1 && endpoint>2 ? 2 : primary;
+                Vec coat=value*coatShare;
+                auto* layers=opt.transportLayers;
+                layers[index]=layers[index]+(value-coat);
+                layers[5]=layers[5]+coat;
+            } else {
+                auto& layer=opt.transportLayers[std::min(endpoint,4)-1];
+                layer=layer+value;
+            }
         }
         result=result+value;
     };
@@ -2123,6 +2135,19 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         record(id,value);
         accumulate(lightDepth,value);
+    };
+    auto layeredTint=[&](int depth,const Material& mat,Vec n,Vec d,Vec wi,Vec warp,Vec weft,double coverage) {
+        Vec total=finishTint(mat,n,d,wi,warp,weft,coverage);
+        if(aov==transport::lobes && depth==1 && mat.finish==Finish::Varnish) {
+            double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
+            double edge=x*x*x*x*x, f=.04+.96*edge;
+            Vec white{1,1,1};
+            Vec spec=mat.detail==16 ? Vec{1.21444354,1.03830588,.74725057} : white;
+            Vec coat=(spec*(1-edge)+white*edge)*(f*ggxWeight(mat,n,d,wi));
+            auto share=[](double c,double t){ return t>0 ? std::clamp(c/t,0.,1.) : 0.; };
+            coatShare={share(coat.x,total.x),share(coat.y,total.y),share(coat.z,total.z)};
+        }
+        return total;
     };
     double coneRadius=0,coneSpread=std::tan(s.fov*pi/360)/std::max(1,s.width);
     // Each camera path receives its own budget.
@@ -2223,7 +2248,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(s.fold) combined=1/(pl+pb*(pb/pl));
             else w=powerHeuristic(pl,pb);
             factor=phase ? Vec{pb,pb,pb} : color*(cs/pi);
-            if(rough) factor=finishTint(*rough,n,forward,wi,warp,weft,coverage)*(cs/pi);
+            if(rough) factor=layeredTint(depth,*rough,n,forward,wi,warp,weft,coverage)*(cs/pi);
             if(geometric) factor=factor*horizonMask(geometricNormal,n,wi);
             // Nonnegative radiance and transmittance <= 1 give a bound before visibility.
             if(opt.directBound>0 || opt.directBudget>0 || opt.shadowRoulette>0) {
@@ -2678,6 +2703,11 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(s.intersect({offset(h.p,h.n,dir),dir,1e-6,.04},occ,stats,opt.brute,false,opt.hitAttributes))
                 beta=beta*(1-.42*std::pow(1-occ.t/.04,2));
         }
+        if(depth==1 && aov==transport::lobes) {
+            if(m.kind==Kind::Mirror || m.kind==Kind::Glass) primary=2;
+            else if(m.kind==Kind::GGX && m.finish==Finish::Plain) primary=1;
+            else if(dot(h.p-localPoint,h.p-localPoint)>0) primary=4;
+        }
         const bool rough=m.kind==Kind::GGX;
         if(rough && m.visible<0) m.visible=lightingMix(s,h.p,ray.d,n,m.alpha);
         const bool cosine=m.kind==Kind::Diffuse || rough;
@@ -2695,7 +2725,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 Hit sh; ++stats.shadow;
                 if(!s.intersect(shadow,sh,stats,opt.brute,true,opt.hitAttributes)) {
                     Vec factor=m.color*(cs/pi);
-                    if(rough) factor=finishTint(m,n,ray.d,wi,warp,weft,coverage)*(cs/pi);
+                    if(rough) factor=layeredTint(depth,m,n,ray.d,wi,warp,weft,coverage)*(cs/pi);
                     if(geometric) factor=factor*horizonMask(h.n,n,wi);
                     addEnvironment(depth+1,beta*factor*s.envRadiance(wi)*(powerHeuristic(envSample.pdf,bsdfPdf)/envSample.pdf));
                 }
@@ -2726,7 +2756,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(geometric) beta=beta*horizonMask(h.n,n,wi);
             previousPdf=proposalPdf(m.alpha,m.visible,n,ray.d,wi);
             if(rough && m.finish!=Finish::Plain) {
-                beta=beta*finishTint(m,n,ray.d,wi,warp,weft,coverage)*(l/(pi*previousPdf));
+                beta=beta*layeredTint(depth,m,n,ray.d,wi,warp,weft,coverage)*(l/(pi*previousPdf));
             } else {
                 beta=beta*m.color;
                 if(rough && s.fold && m.visible==1 && m.invLoss==0) {
@@ -2741,6 +2771,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             double ci=std::clamp(-dot(ray.d,n),0.0,1.0), ct, F=fresnel(ci,ei,et,ct);
             if(sample(depth,3)<F) wi=unit(ray.d+n*(2*ci));
             else {
+                if(depth==1) primary=3;
                 double eta=ei/et;
                 if(!s.fold) ct=std::sqrt(std::max(0.0,1-eta*eta*(1-ci*ci)));
                 wi=unit(ray.d*eta+n*(eta*ci-ct));
