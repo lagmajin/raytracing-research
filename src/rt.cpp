@@ -147,6 +147,17 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi) {
     if(m.finish==Finish::Plain) return m.color*ggxWeight(m,n,d,wi);
     double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
     double edge=x*x*x*x*x;
+    if(m.detail==6) {
+        // Cosine-averaged escape probability and repeated internal returns.
+        double loss=.72*m.alpha, avg=1-loss/3;
+        double v=1-loss*(1-std::clamp(-dot(n,d),0.,1.));
+        double l=1-loss*(1-std::clamp(dot(n,wi),0.,1.));
+        auto response=[&](double a) {
+            double gain=a*a*avg/(1-a*(1-avg));
+            return a*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
+        };
+        return {response(m.color.x),response(m.color.y),response(m.color.z)};
+    }
     if(m.finish==Finish::Fabric)
         return m.color*.94+Vec{1,1,1}*(edge*m.alpha+(m.detail==4 ? .065*std::pow(1-std::abs(dot(n,d)),2) : 0));
     double f=.04+.96*edge;
@@ -574,6 +585,7 @@ void Scene::load(const std::string& path) {
     normalPixels.clear(); normalWidth=normalHeight=0;
     opacityPixels.clear(); opacityWidth=opacityHeight=0; opacityThreshold=.35;
     std::unordered_map<std::string,int> names;
+    std::unordered_map<fs::path,int> materialImages;
     struct LinkRule { std::string light,object; bool include,shadow; };
     std::vector<LinkRule> linkRules;
     std::unordered_map<std::string,std::unordered_set<std::string>> objectSets;
@@ -705,8 +717,9 @@ void Scene::load(const std::string& path) {
                 std::string name,style;
                 if(!(in>>name>>style) || !names.count(name)) throw std::runtime_error("invalid surface detail");
                 auto& m=materials[names.at(name)];
-                m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:0;
-                if(!m.detail || (m.detail==5)!=(m.kind==Kind::Light))
+                m.detail=style=="wood"?1:style=="linen"?2:style=="paint"?3:style=="pile"?4:style=="sky"?5:style=="fiber"?6:style=="panorama"?7:0;
+                if(!m.detail || (m.detail==5 || m.detail==7)!=(m.kind==Kind::Light) ||
+                   (m.detail==6 && m.finish!=Finish::Fabric) || (m.detail==7 && m.albedoMap<0))
                     throw std::runtime_error("incompatible surface detail");
             } else if(op=="photometry") {
                 std::string name,file;
@@ -792,13 +805,22 @@ void Scene::load(const std::string& path) {
                 if(names.count(first)) { target=names.at(first); if(!(in>>file)) throw std::runtime_error("material albedo-map requires a PFM path"); }
                 else file=first;
                 fs::path full=file; if(full.is_relative()) full=fs::path(currentPath).parent_path()/full;
+                // Per-load only. Preserve independent scales and material properties.
+                if(target>=0) {
+                    auto cached=materialImages.find(full);
+                    if(cached!=materialImages.end()) {
+                        materials[target].albedoMap=cached->second;
+                        std::string extra; if(in>>extra) throw std::runtime_error("unexpected trailing input");
+                        continue;
+                    }
+                }
                 std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
                 if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale)) throw std::runtime_error("cannot read albedo map: "+file);
                 for(Vec& texel:pixels) {
                     if(texel.x<0 || texel.y<0 || texel.z<0 || texel.x>1 || texel.y>1 || texel.z>1) throw std::runtime_error("albedo map values must be in [0,1]");
                 }
                 if(target<0) { albedoPixels=std::move(pixels); albedoWidth=mapWidth; albedoHeight=mapHeight; buildMipChain(albedoPixels,albedoWidth,albedoHeight,albedoMips,albedoMipSize); }
-                else { int id=int(materialAlbedoMaps.size()); TextureImage image; image.width=mapWidth; image.height=mapHeight; image.pixels=std::move(pixels); buildMipChain(image.pixels,image.width,image.height,image.mips,image.mipSize); materialAlbedoMaps.push_back(std::move(image)); materials[target].albedoMap=id; }
+                else { int id=int(materialAlbedoMaps.size()); TextureImage image; image.width=mapWidth; image.height=mapHeight; image.pixels=std::move(pixels); buildMipChain(image.pixels,image.width,image.height,image.mips,image.mipSize); materialAlbedoMaps.push_back(std::move(image)); materials[target].albedoMap=id; materialImages.emplace(full,id); }
             } else if(op=="normal-map") {
                 std::string file;
                 if(!(in>>file)) throw std::runtime_error("normal-map requires a PFM path");
@@ -1019,6 +1041,11 @@ void Scene::load(const std::string& path) {
 Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
     const auto& p=primitives.at(size_t(primitive));
     const auto& material=materials.at(size_t(p.material));
+    if(material.detail==7) {
+        double u=.5+std::atan2(outgoing.x,outgoing.z)/(2*pi);
+        double v=.5+std::asin(std::clamp(outgoing.y,-1.,1.))/pi;
+        return material.color*sampleAlbedo(material.albedoMap,u,std::clamp(v,.001,.999),0);
+    }
     if(material.detail==5) {
         double t=std::clamp(.5-2.4*outgoing.y,0.,1.);
         return material.color*(Vec{1,.91,.78}*(1-t)+Vec{.48,.68,1}*t)*(.36+.64*t);
@@ -2217,8 +2244,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             double grain=std::clamp(1.6*m.color.x-.25,0.,1.);
             m.alpha=std::clamp(m.alpha+.16*(.55-grain),.14,.55);
             m.color=m.color*Vec{.85,.96,1.08}*(.90+.10*grain);
-        } else if(m.detail==2 || m.detail==3) {
-            bool linen=m.detail==2;
+        } else if(m.detail==2 || m.detail==3 || m.detail==6) {
+            bool linen=m.detail!=3;
             double u=h.p.x+.73*h.p.y, v=h.p.z+.51*h.p.y;
             double a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
             double b=linen ? 173*v+sin(34*u) : 572*v+2*sin(99*u);
@@ -2226,7 +2253,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             Vec bump=Vec{cos(a)*sin(b),.4*relief,cos(b)*sin(a)};
             h.n=unit(h.n+bump*(linen?.085:.026));
             double variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
-            m.color=m.color*variation;
+            m.color=m.color*(m.detail==6 ? .985+.015*relief : variation);
         } else if(m.detail==4) {
             double comb=sin(131*h.p.x+4*sin(12*h.p.z));
             h.n=unit(h.n+Vec{.13+.07*comb,0,.025*cos(213*h.p.z)});

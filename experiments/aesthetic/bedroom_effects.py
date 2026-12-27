@@ -148,6 +148,9 @@ def main():
     p.add_argument("--focus", type=float, default=0, help="axial focus distance, zero uses target")
     p.add_argument("--aperture", type=float, default=0, help="pupil circumradius in scene units")
     p.add_argument("--blades", type=int, default=0, help="zero for disk, 3..32 for polygon")
+    p.add_argument("--bedding", action="store_true", help="inflate Bedroom duvet and pillows")
+    p.add_argument("--fibers", action="store_true", help="directional fiber multiple scattering")
+    p.add_argument("--outside", action="store_true", help="distant forest and mountains through the windows")
     p.add_argument("--interior", action="store_true", help="Bedroom finishes, sky and surface detail")
     p.add_argument("--pupil-shift", type=float, default=0)
     p.add_argument("--spherical", type=float, default=0)
@@ -223,11 +226,15 @@ def main():
 
     original = render(scene, "original")
     raw = original
-    if args.aperture or args.bevel_dir or args.finishes or any(levels[k] for k in SCENE):
+    if (args.bedding or args.fibers or args.outside or args.aperture or args.bevel_dir
+            or args.finishes or any(levels[k] for k in SCENE)):
         start = time.perf_counter()
         modified = variant(scene, folder, levels, args.seed, args.refined, args.bevel_dir, args.finishes)
         if args.interior:
             modified.write_text("\n".join(interior(modified.read_text().splitlines()))+"\n")
+        if args.bedding or args.fibers or args.outside:
+            from bedroom_loft import prepare
+            prepare(modified, args.seed, args.bedding, args.fibers, args.outside, save_pfm)
         if args.aperture:
             with modified.open("a") as out:
                 print(f"focus {args.focus}\naperture {args.aperture}\naperture-blades {args.blades}", file=out)
@@ -273,7 +280,8 @@ def main():
                           vignette_edge_loss=1-(1+.11*levels["optics"])**-2,
                           scatter_mix=.016*levels["optics"], read_noise_sigma=.00025*levels["sensor"],
                           shot_variance_scale=levels["sensor"]**2/32768)
-    report = dict(interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
+    report = dict(bedding=args.bedding, fibers=args.fibers, outside=args.outside,
+                  interior=args.interior, pupil_shift=args.pupil_shift, spherical=args.spherical,
                   spikes=args.spikes, ghost=args.ghost, focus=args.focus, aperture=args.aperture, blades=args.blades, ca=args.ca, k1=args.k1,
                   bevel_dir=str(args.bevel_dir) if args.bevel_dir else None, finishes=args.finishes,
                   highlight_rolloff=args.highlight_rolloff, defocus_px=args.defocus_px,

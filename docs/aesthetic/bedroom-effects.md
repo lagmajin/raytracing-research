@@ -139,3 +139,17 @@ python experiments/aesthetic/pupil_interval.py build-hybrid-preview-dxr/Release/
 | 同じ入力、GPU dispatch 中央値 ms | 506.78 | 523.29 |
 
 Bedroom は上の variant.rt に対し rt_dxr variant.rt frame.pfm 32 61 8 の末尾にオプションを有無で切り替え、seed 61〜63 で各 1 回ずつ交互に実行。参照は seed 42〜53、384 spp の既定方式。いずれも OIDN と撮影処理の前。参照にもノイズが残る。遮断による早期終了が減るので単純な高速化にはならず、少数試行のため既定化を保留した。
+
+## 掛け布団の厚み、繊維の多重散乱、窓外の遠景
+
+```powershell
+python experiments/aesthetic/bedroom_effects.py out/bedroom-hd/bedroom/bedroom.rt --refined --interior --bevel-dir out/bedroom-rounded-v5 --all .5 --aperture .028 --focus 3.2 --blades 6 --ca .0008 --k1 -.005 --pupil-shift .51 --spherical .14 --spikes .18 --ghost .35 --highlight-rolloff --tone-map aces --spp 32 --passes 12 --seed 42 --bedding --fibers --outside --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe --dxr build-hybrid-preview-dxr/Release/rt_dxr.exe --output results/aesthetic/bedroom-dxr-valley
+python experiments/aesthetic/test_bedroom_loft.py build/rt_render.exe build-hybrid-preview-dxr/Release/rt_dxr.exe
+```
+
+三つのオプションは独立。元の OBJ は変更しない。比較は前節の室内＋レンズを基準にした。鋭さの比較には --aperture、--focus、--blades、--ca、--k1、--pupil-shift、--spherical、--spikes、--ghost を外したピンホールでも、前回版、寝具のみ変更、寝具と遠景を変更した版を描画した。
+
+- --bedding は Mesh041 の上下の面を、法線方向と位置から区別する。最初の上下を一緒に上げる変形では足元が浮いた。裏面をマットレス側へ寄せ、裾と折り返しへの変位を弱めた。UV の継ぎ目では同じ位置に同じ変位を与え、面積重みで法線を作り直す。変形前後の各面の外積の内積が正であることを検査する。全自己交差や他の物体との接触を解いた布シミュレーションではない。|x| < 0.14 m、|z−0.32| < 0.04 m で法線 y 成分が ±0.7 を超える上下の頂点群の高さ中央値の差は 1.95 → 65.21 mm。枕の Mesh034、068 の最高点は約 36 mm 上昇した。BlanketsBSDF は棚の畳んだ布なので除外。
+- --fibers は BedsheetsBSDF を fabric と surface-detail fiber に設定する。[GraphicsLab の散乱利得](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/lib/ggx_energy.hlsli) を参考に、繊維層から抜ける割合 E(μ)=1−0.72α(1−μ) と余弦平均 A=1−0.72α/3 を仮定した。RGB 各成分の反射率 ρ に対し、π 倍 BRDF を ρ E(i)E(o)/A + [ρ² A/(1−ρ(1−A))] (1−E(i))(1−E(o))/(1−A) とした。後半は繰り返し散乱の等比級数。ρ=1 なら半球余弦積分は 1。個々の糸の光路、透過、実測した布の位相関数は含まない。白色炉テスト（48×32、256 spp、seed 42、微細な反射率変化 0.97〜1 を含む）の平均は CPU 0.984891、DXR 0.984898。
+- --outside は [GraphicsLab の大気モデル](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/lib/atmosphere.hlsli) の光学的厚みを簡略化し、空、雲、山並み、樹林を 2048×1024 の線形 PFM に生成する。材質の albedo-map を指定してから surface-detail panorama を使い、放射方向に応じた倍率をカメラ、反射、間接光、直接光サンプルに共用する。窓の外の幾何は無く、視点移動による近景の視差は生じない。光源強度に対する 0〜1 の倍率なので室内の明るさも変わる。二つの窓で画像を共有し、同一シーン読み込み中の同じパスの材質画像の読み込みとミップ生成を 2 回から 1 回に減らした。
+- RTX 4070 Ti、Release、インライン DXR、1920×1080、32 spp × 12、seed 42〜53、深度 8、OIDN 2.5.1 CPU、ACES。上の一括実行で追加版の準備 1.78 秒、描画 12 回と平均 46.43 秒、再構成 0.85 秒、撮影処理 1.45 秒。比較用のピンホール版は前節のシーンと OIDN 設定を再使用。小サイズの一括実行は CPU と DXR で 160×90、2 spp。Mitsuba 3 と Vulkan は未検証。

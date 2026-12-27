@@ -60,11 +60,27 @@ int main() {
         check(s.lightPowers.size()==1 && std::abs(s.lightPowers[0]-1.0)<1e-12,
               "single mesh emitter normalizes selection power");
 
+        {
+            std::ofstream map("obj_shared.pfm",std::ios::binary);
+            const float white[3]={1,1,1};
+            map<<"PF\n1 1\n-1\n";
+            map.write(reinterpret_cast<const char*>(white),sizeof(white));
+        }
+        writeText(rt,"size 8 8\ncamera 0 0 5 0 0 0 0 1 0 40\n"
+                     "material a light 1 1 1\nmaterial b light 2 2 2\n"
+                     "albedo-map a obj_shared.pfm\nalbedo-map b obj_shared.pfm\n"
+                     "surface-detail a panorama\nsurface-detail b panorama\n"
+                     "quad a 0 0 0 1 0 0 0 1 0\nquad b 1 0 0 1 0 0 0 1 0\n");
+        s.load(rt);
+        check(s.materialAlbedoMaps.size()==1,"shared window panorama loaded once");
+        check(s.emissionRadiance(0,{0,0,1}).x==1 && s.emissionRadiance(1,{0,0,1}).x==2,
+              "shared panorama preserves distinct emitter colors");
         std::cout<<"obj materials tests passed\n";
     } catch(const std::exception& e) {
         std::cerr<<"obj materials test failure: "<<e.what()<<"\n";
         failures=1;
     }
+    std::remove("obj_shared.pfm");
     std::remove(obj.c_str());
     std::remove(rt.c_str());
     return failures;

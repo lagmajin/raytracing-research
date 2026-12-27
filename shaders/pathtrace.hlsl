@@ -120,6 +120,14 @@ float photometricScale(Quad q,float3 outgoing) {
 }
 float3 emitterRadiance(Quad q,float3 outgoing) {
     Material emitter=materials[q.material];
+#ifdef RT_CHECKER
+    if(emitter.texturePad.y==7) {
+        float u=.5+atan2(outgoing.x,outgoing.z)/(2*PI);
+        float v=.5+asin(clamp(outgoing.y,-1.,1.))/PI;
+        return emitter.color*checkerTexture.SampleLevel(checkerSampler,
+            float3(u,clamp(v,.001,.999),emitter.textureLayer),0).rgb;
+    }
+#endif
     if(emitter.texturePad.y==5) {
         float t=saturate(.5-2.4*outgoing.y);
         return emitter.color*lerp(float3(1,.91,.78),float3(.48,.68,1),t)*(.36+.64*t);
@@ -486,6 +494,13 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi) {
     if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
     float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
     float edge=x*x*x*x*x;
+    if(m.texturePad.y==6) {
+        float loss=.72*m.alpha, avg=1-loss/3;
+        float v=1-loss*(1-saturate(-dot(n,d)));
+        float l=1-loss*(1-saturate(dot(n,wi)));
+        float3 gain=m.color*m.color*avg/(1-m.color*(1-avg));
+        return m.color*v*l/avg+gain*(1-v)*(1-l)/(1-avg);
+    }
     if(m.texturePad.x==2) return m.color*.94+edge*m.alpha+
         (m.texturePad.y==4 ? .065*pow(saturate(1-abs(dot(n,d))),2) : 0);
     float f=.04+.96*edge;
@@ -745,8 +760,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float grain=saturate(1.6*m.color.x-.25);
             m.alpha=clamp(m.alpha+.16*(.55-grain),.14,.55);
             m.color=m.color*float3(.85,.96,1.08)*(.90+.10*grain);
-        } else if(m.texturePad.y==2 || m.texturePad.y==3) {
-            bool linen=m.texturePad.y==2;
+        } else if(m.texturePad.y==2 || m.texturePad.y==3 || m.texturePad.y==6) {
+            bool linen=m.texturePad.y!=3;
             float u=p.x+.73*p.y, v=p.z+.51*p.y;
             float a=linen ? 120*u+2*sin(31*v)+sin(19*u+18*v) : 630*u+3*sin(117*v);
             float b=linen ? 173*v+sin(34*u) : 572*v+2*sin(99*u);
@@ -754,7 +769,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float3 bump=float3(cos(a)*sin(b),.4*relief,cos(b)*sin(a));
             h.n=normalize(h.n+bump*(linen?.085:.026));
             float variation=linen ? .97+.03*relief : .988+.012*sin(19*u+sin(22*v))*cos(17*v)+.008*relief;
-            m.color=m.color*variation;
+            m.color=m.color*(m.texturePad.y==6 ? .985+.015*relief : variation);
         } else if(m.texturePad.y==4) {
             float comb=sin(131*p.x+4*sin(12*p.z));
             h.n=normalize(h.n+float3(.13+.07*comb,0,.025*cos(213*p.z)));
