@@ -580,7 +580,11 @@ if(WIN32)
       add_custom_command(OUTPUT "${HYBRID_PRIMARY_PS}"
         COMMAND "${DXC_EXECUTABLE}" -T ps_6_1 -E main -O3 -Fo "${HYBRID_PRIMARY_PS}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/dxr_hybrid_primary_ps.hlsl"
         DEPENDS shaders/dxr_hybrid_primary_ps.hlsl VERBATIM)
-      add_custom_target(dxr_hybrid_primary_shaders DEPENDS "${HYBRID_PRIMARY_VS}" "${HYBRID_PRIMARY_PS}")
+      set(HYBRID_SHADOW_SHADER "${CMAKE_CURRENT_BINARY_DIR}/dxr_hybrid_shadow.cs.dxil")
+      add_custom_command(OUTPUT "${HYBRID_SHADOW_SHADER}"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${HYBRID_SHADOW_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/dxr_hybrid_shadow.hlsl"
+        DEPENDS shaders/dxr_hybrid_shadow.hlsl VERBATIM)
+      add_custom_target(dxr_hybrid_primary_shaders DEPENDS "${HYBRID_PRIMARY_VS}" "${HYBRID_PRIMARY_PS}" "${HYBRID_SHADOW_SHADER}")
       add_executable(rt_dxr_hybrid_primary tools/dxr_hybrid_primary.cpp)
       target_link_libraries(rt_dxr_hybrid_primary PRIVATE rtcore d3d12 dxgi dxguid)
       add_dependencies(rt_dxr_hybrid_primary dxr_hybrid_primary_shaders)

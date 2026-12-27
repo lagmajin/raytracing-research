@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -98,6 +99,24 @@ struct Device {
         return out;
     }
 
+    void buildAS(const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inputs,
+                 ComPtr<ID3D12Resource>& result,ComPtr<ID3D12Resource>& scratch) {
+        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
+        device->GetRaytracingAccelerationStructurePrebuildInfo(&inputs,&info);
+        if(!info.ResultDataMaxSizeInBytes || !info.ScratchDataSizeInBytes)
+            throw std::runtime_error("invalid DXR acceleration structure size");
+        result=buffer(info.ResultDataMaxSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
+                      D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        scratch=buffer(info.ScratchDataSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
+                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC build{};
+        build.Inputs=inputs; build.DestAccelerationStructureData=result->GetGPUVirtualAddress();
+        build.ScratchAccelerationStructureData=scratch->GetGPUVirtualAddress();
+        list->BuildRaytracingAccelerationStructure(&build,0,nullptr);
+        D3D12_RESOURCE_BARRIER barrier{}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        barrier.UAV.pResource=result.Get(); list->ResourceBarrier(1,&barrier);
+    }
+
     void submit() {
         check(list->Close(),"Close command list");
         ID3D12CommandList* lists[]={list.Get()}; queue->ExecuteCommandLists(1,lists);
@@ -111,10 +130,19 @@ struct Device {
 };
 
 struct Vertex { float p[3]; uint32_t primitive,material; float n[3]; };
+struct alignas(16) TriangleInfo { uint32_t ids[4]; float normal[4],a[4],b[4],c[4]; uint32_t neighbors[4]; };
+struct alignas(16) MaterialData { float color[4]; uint32_t kind,pad[3]; };
+static_assert(sizeof(TriangleInfo)==96 && sizeof(MaterialData)==32);
 struct alignas(16) CameraConstants {
     float eye[4],forward[4],right[4],up[4],projection[4],screen[4];
 };
 static_assert(sizeof(CameraConstants)==96);
+struct alignas(16) ShadowConstants {
+    float eye[4],forward[4],right[4],up[4],projection[4];
+    float lightPositionArea[4],lightNormal[4],lightEmission[4];
+    uint32_t meta[4];
+};
+static_assert(sizeof(ShadowConstants)==144);
 
 ComPtr<ID3D12Resource> colorTexture(ID3D12Device* device,UINT width,UINT height,DXGI_FORMAT format,
                                     D3D12_RESOURCE_STATES state) {
@@ -143,6 +171,18 @@ ComPtr<ID3D12Resource> depthTexture(ID3D12Device* device,UINT width,UINT height)
     return resource;
 }
 
+ComPtr<ID3D12Resource> uavTexture(ID3D12Device* device,UINT width,UINT height,DXGI_FORMAT format) {
+    D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT; hp.CreationNodeMask=hp.VisibleNodeMask=1;
+    D3D12_RESOURCE_DESC desc{}; desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width=width; desc.Height=height; desc.DepthOrArraySize=1; desc.MipLevels=1;
+    desc.Format=format; desc.SampleDesc.Count=1; desc.Layout=D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    ComPtr<ID3D12Resource> resource;
+    check(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+          nullptr,IID_PPV_ARGS(&resource)),"Create UAV texture");
+    return resource;
+}
+
 struct Readback {
     ComPtr<ID3D12Resource> buffer;
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
@@ -166,27 +206,73 @@ Readback readbackFor(Device& d,ID3D12Resource* texture) {
 
 int main(int argc,char** argv) {
     try {
-        if(argc!=4) {
-            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil\n";
+        if(argc!=5) {
+            std::cerr<<"usage: rt_dxr_hybrid_primary scene.rt primary_vs.dxil primary_ps.dxil hybrid_shadow.cs.dxil\n";
             return 2;
         }
         Scene scene; scene.load(argv[1]); scene.build();
         if(scene.width<=0 || scene.height<=0) throw std::runtime_error("invalid scene dimensions");
         std::vector<Vertex> vertices;
+        std::vector<TriangleInfo> triangleInfos;
         for(size_t id=0;id<scene.primitives.size();++id) {
             const auto& primitive=scene.primitives[id];
             if(primitive.shape==Shape::Sphere) throw std::runtime_error("hybrid primary probe currently accepts triangles and quads only");
             Vec normal=unit(cross(primitive.u,primitive.v));
-            auto vertex=[&](Vec p) {
+            auto triangle=[&](Vec a,Vec b,Vec c) {
+                auto vertex=[&](Vec p) {
                 vertices.push_back({{float(p.x),float(p.y),float(p.z)},uint32_t(id),uint32_t(primitive.material),
                                      {float(normal.x),float(normal.y),float(normal.z)}});
+                };
+                vertex(a); vertex(b); vertex(c);
+                TriangleInfo info{}; info.ids[0]=uint32_t(id); info.ids[1]=uint32_t(primitive.material);
+                info.normal[0]=float(normal.x); info.normal[1]=float(normal.y); info.normal[2]=float(normal.z);
+                auto storePoint=[](float* dst,Vec p) { dst[0]=float(p.x); dst[1]=float(p.y); dst[2]=float(p.z); };
+                storePoint(info.a,a); storePoint(info.b,b); storePoint(info.c,c);
+                std::fill(std::begin(info.neighbors),std::end(info.neighbors),missId);
+                triangleInfos.push_back(info);
             };
-            vertex(primitive.p); vertex(primitive.p+primitive.u); vertex(primitive.p+primitive.v);
-            if(primitive.shape==Shape::Quad) {
-                vertex(primitive.p+primitive.u); vertex(primitive.p+primitive.u+primitive.v); vertex(primitive.p+primitive.v);
+            triangle(primitive.p,primitive.p+primitive.u,primitive.p+primitive.v);
+            if(primitive.shape==Shape::Quad)
+                triangle(primitive.p+primitive.u,primitive.p+primitive.u+primitive.v,primitive.p+primitive.v);
+        }
+        struct EdgeOwner { size_t triangle,edge; };
+        std::map<std::array<uint32_t,6>,EdgeOwner> edgeOwners;
+        constexpr size_t edgeCorners[3][2]={{1,2},{2,0},{0,1}};
+        auto vertexKey=[](const float* p) {
+            std::array<uint32_t,3> key{};
+            for(size_t axis=0;axis<3;++axis) {
+                float value=p[axis]==0.f ? 0.f : p[axis];
+                std::memcpy(&key[axis],&value,sizeof(value));
+            }
+            return key;
+        };
+        for(size_t triangle=0;triangle<triangleInfos.size();++triangle) {
+            auto& info=triangleInfos[triangle];
+            const float* points[3]={info.a,info.b,info.c};
+            for(size_t edge=0;edge<3;++edge) {
+                auto a=vertexKey(points[edgeCorners[edge][0]]);
+                auto b=vertexKey(points[edgeCorners[edge][1]]);
+                if(b<a) std::swap(a,b);
+                std::array<uint32_t,6> key{a[0],a[1],a[2],b[0],b[1],b[2]};
+                auto [owner,inserted]=edgeOwners.emplace(key,EdgeOwner{triangle,edge});
+                if(!inserted) {
+                    auto& other=triangleInfos[owner->second.triangle];
+                    if(other.neighbors[owner->second.edge]!=missId || info.neighbors[edge]!=missId)
+                        throw std::runtime_error("hybrid primary edge fallback requires manifold triangle edges");
+                    other.neighbors[owner->second.edge]=uint32_t(triangle);
+                    info.neighbors[edge]=uint32_t(owner->second.triangle);
+                }
             }
         }
         if(vertices.empty()) throw std::runtime_error("scene has no rasterizable triangles");
+        if(scene.hasLinks()) throw std::runtime_error("hybrid direct probe does not support light linking");
+        if(scene.lights.size()!=1) throw std::runtime_error("hybrid direct probe requires exactly one area light");
+        const int lightPrimitive=scene.lights.front();
+        const auto& light=scene.primitives.at(size_t(lightPrimitive));
+        if(light.shape!=Shape::Quad) throw std::runtime_error("hybrid direct probe requires a quad area light");
+        for(const auto& material:scene.materials)
+            if(material.kind!=Kind::Diffuse && material.kind!=Kind::Light && material.kind!=Kind::Unlit)
+                throw std::runtime_error("hybrid direct probe supports diffuse, light, and unlit materials only");
         Device d;
         const UINT width=UINT(scene.width),height=UINT(scene.height);
         const auto frame=makeCameraFrame(scene);
@@ -202,11 +288,49 @@ int main(int argc,char** argv) {
         check(vb->Map(0,&noRead,&mapped),"Map vertex buffer");
         std::memcpy(mapped,vertices.data(),vertices.size()*sizeof(Vertex)); vb->Unmap(0,nullptr);
 
+        auto triangleBuffer=d.buffer(triangleInfos.size()*sizeof(TriangleInfo),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        mapped=nullptr; check(triangleBuffer->Map(0,&noRead,&mapped),"Map triangle info buffer");
+        std::memcpy(mapped,triangleInfos.data(),triangleInfos.size()*sizeof(TriangleInfo)); triangleBuffer->Unmap(0,nullptr);
+        std::vector<MaterialData> materialData(scene.materials.size());
+        for(size_t i=0;i<scene.materials.size();++i) {
+            const auto& source=scene.materials[i]; auto& dst=materialData[i];
+            dst.color[0]=float(source.color.x); dst.color[1]=float(source.color.y); dst.color[2]=float(source.color.z);
+            dst.color[3]=1; dst.kind=uint32_t(source.kind);
+        }
+        auto materialBuffer=d.buffer(materialData.size()*sizeof(MaterialData),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        mapped=nullptr; check(materialBuffer->Map(0,&noRead,&mapped),"Map material buffer");
+        std::memcpy(mapped,materialData.data(),materialData.size()*sizeof(MaterialData)); materialBuffer->Unmap(0,nullptr);
+
+        D3D12_RAYTRACING_GEOMETRY_DESC geometry{}; geometry.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+        geometry.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
+        geometry.Triangles.VertexBuffer.StartAddress=vb->GetGPUVirtualAddress();
+        geometry.Triangles.VertexBuffer.StrideInBytes=sizeof(Vertex);
+        geometry.Triangles.VertexCount=UINT(vertices.size());
+        geometry.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS blasInputs{};
+        blasInputs.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+        blasInputs.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; blasInputs.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+        blasInputs.NumDescs=1; blasInputs.pGeometryDescs=&geometry;
+        ComPtr<ID3D12Resource> blas,blasScratch; d.buildAS(blasInputs,blas,blasScratch);
+        D3D12_RAYTRACING_INSTANCE_DESC instance{};
+        instance.Transform[0][0]=instance.Transform[1][1]=instance.Transform[2][2]=1.f;
+        instance.InstanceMask=0xff; instance.AccelerationStructure=blas->GetGPUVirtualAddress();
+        auto instanceBuffer=d.buffer(sizeof(instance),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        mapped=nullptr; check(instanceBuffer->Map(0,&noRead,&mapped),"Map TLAS instance");
+        std::memcpy(mapped,&instance,sizeof(instance)); instanceBuffer->Unmap(0,nullptr);
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS tlasInputs{};
+        tlasInputs.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+        tlasInputs.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY; tlasInputs.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+        tlasInputs.NumDescs=1; tlasInputs.InstanceDescs=instanceBuffer->GetGPUVirtualAddress();
+        ComPtr<ID3D12Resource> tlas,tlasScratch; d.buildAS(tlasInputs,tlas,tlasScratch);
+
         auto primitiveTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_UINT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto depthOutput=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto positionTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto normalTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_RENDER_TARGET);
         auto materialTarget=colorTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_UINT,D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto hybridOutput=uavTexture(d.device.Get(),width,height,DXGI_FORMAT_R32G32B32A32_FLOAT);
+        auto visibilityOutput=uavTexture(d.device.Get(),width,height,DXGI_FORMAT_R32_UINT);
         auto depthBuffer=depthTexture(d.device.Get(),width,height);
         D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{}; rtvDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV; rtvDesc.NumDescriptors=5;
         ComPtr<ID3D12DescriptorHeap> rtvHeap; check(d.device->CreateDescriptorHeap(&rtvDesc,IID_PPV_ARGS(&rtvHeap)),"Create RTV heap");
@@ -229,7 +353,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3DBlob> rootBlob,errors;
         check(D3D12SerializeRootSignature(&rootDesc,D3D_ROOT_SIGNATURE_VERSION_1,&rootBlob,&errors),"Serialize root signature");
         ComPtr<ID3D12RootSignature> root; check(d.device->CreateRootSignature(0,rootBlob->GetBufferPointer(),rootBlob->GetBufferSize(),IID_PPV_ARGS(&root)),"Create root signature");
-        const auto vs=readBytes(argv[2]),ps=readBytes(argv[3]);
+        const auto vs=readBytes(argv[2]),ps=readBytes(argv[3]),cs=readBytes(argv[4]);
         D3D12_INPUT_ELEMENT_DESC elements[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
                                               {"PRIMITIVE",0,DXGI_FORMAT_R32_UINT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
                                               {"MATERIAL",0,DXGI_FORMAT_R32_UINT,0,16,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
@@ -248,6 +372,72 @@ int main(int argc,char** argv) {
         pso.RTVFormats[4]=DXGI_FORMAT_R32_UINT;
         pso.DSVFormat=DXGI_FORMAT_D32_FLOAT; pso.SampleDesc.Count=1;
         ComPtr<ID3D12PipelineState> pipeline; check(d.device->CreateGraphicsPipelineState(&pso,IID_PPV_ARGS(&pipeline)),"Create raster PSO");
+
+        D3D12_DESCRIPTOR_HEAP_DESC shaderHeapDesc{}; shaderHeapDesc.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        shaderHeapDesc.NumDescriptors=9; shaderHeapDesc.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        ComPtr<ID3D12DescriptorHeap> shaderHeap;
+        check(d.device->CreateDescriptorHeap(&shaderHeapDesc,IID_PPV_ARGS(&shaderHeap)),"Create hybrid descriptor heap");
+        const UINT shaderStride=d.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        auto shaderCpu=shaderHeap->GetCPUDescriptorHandleForHeapStart();
+        D3D12_SHADER_RESOURCE_VIEW_DESC asView{}; asView.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        asView.ViewDimension=D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE;
+        asView.RaytracingAccelerationStructure.Location=tlas->GetGPUVirtualAddress();
+        d.device->CreateShaderResourceView(nullptr,&asView,shaderCpu); shaderCpu.ptr+=shaderStride;
+        auto textureView=[&](ID3D12Resource* resource,DXGI_FORMAT format) {
+            D3D12_SHADER_RESOURCE_VIEW_DESC view{}; view.Format=format; view.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+            view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            view.Texture2D.MipLevels=1; d.device->CreateShaderResourceView(resource,&view,shaderCpu); shaderCpu.ptr+=shaderStride;
+        };
+        textureView(positionTarget.Get(),DXGI_FORMAT_R32G32B32A32_FLOAT);
+        textureView(normalTarget.Get(),DXGI_FORMAT_R32G32B32A32_FLOAT);
+        textureView(primitiveTarget.Get(),DXGI_FORMAT_R32_UINT);
+        textureView(materialTarget.Get(),DXGI_FORMAT_R32_UINT);
+        auto bufferView=[&](ID3D12Resource* resource,UINT count,UINT stride) {
+            D3D12_SHADER_RESOURCE_VIEW_DESC view{}; view.Format=DXGI_FORMAT_UNKNOWN;
+            view.ViewDimension=D3D12_SRV_DIMENSION_BUFFER; view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            view.Buffer.NumElements=count; view.Buffer.StructureByteStride=stride;
+            d.device->CreateShaderResourceView(resource,&view,shaderCpu); shaderCpu.ptr+=shaderStride;
+        };
+        bufferView(triangleBuffer.Get(),UINT(triangleInfos.size()),sizeof(TriangleInfo));
+        bufferView(materialBuffer.Get(),UINT(materialData.size()),sizeof(MaterialData));
+        D3D12_UNORDERED_ACCESS_VIEW_DESC uav{}; uav.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;
+        uav.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; d.device->CreateUnorderedAccessView(hybridOutput.Get(),nullptr,&uav,shaderCpu);
+        shaderCpu.ptr+=shaderStride; uav.Format=DXGI_FORMAT_R32_UINT;
+        d.device->CreateUnorderedAccessView(visibilityOutput.Get(),nullptr,&uav,shaderCpu);
+
+        D3D12_DESCRIPTOR_RANGE ranges[2]{};
+        ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV; ranges[0].NumDescriptors=7;
+        ranges[0].BaseShaderRegister=0; ranges[0].RegisterSpace=0; ranges[0].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV; ranges[1].NumDescriptors=2;
+        ranges[1].BaseShaderRegister=0; ranges[1].RegisterSpace=0; ranges[1].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        D3D12_ROOT_PARAMETER computeParams[3]{};
+        computeParams[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        computeParams[0].DescriptorTable={1,&ranges[0]}; computeParams[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+        computeParams[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        computeParams[1].DescriptorTable={1,&ranges[1]}; computeParams[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+        computeParams[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        computeParams[2].Constants.ShaderRegister=0; computeParams[2].Constants.Num32BitValues=36;
+        computeParams[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+        D3D12_ROOT_SIGNATURE_DESC computeRootDesc{}; computeRootDesc.NumParameters=3; computeRootDesc.pParameters=computeParams;
+        ComPtr<ID3DBlob> computeRootBlob,computeErrors;
+        check(D3D12SerializeRootSignature(&computeRootDesc,D3D_ROOT_SIGNATURE_VERSION_1,&computeRootBlob,&computeErrors),"Serialize hybrid root signature");
+        ComPtr<ID3D12RootSignature> computeRoot;
+        check(d.device->CreateRootSignature(0,computeRootBlob->GetBufferPointer(),computeRootBlob->GetBufferSize(),IID_PPV_ARGS(&computeRoot)),"Create hybrid root signature");
+        D3D12_COMPUTE_PIPELINE_STATE_DESC computeDesc{}; computeDesc.pRootSignature=computeRoot.Get();
+        computeDesc.CS={cs.data(),cs.size()};
+        ComPtr<ID3D12PipelineState> computePipeline;
+        check(d.device->CreateComputePipelineState(&computeDesc,IID_PPV_ARGS(&computePipeline)),"Create hybrid compute PSO");
+
+        ShadowConstants shadow{};
+        std::copy_n(camera.eye,4,shadow.eye); std::copy_n(camera.forward,4,shadow.forward);
+        std::copy_n(camera.right,4,shadow.right); std::copy_n(camera.up,4,shadow.up);
+        shadow.projection[0]=float(frame.scale); shadow.projection[1]=float(width)/height;
+        shadow.projection[2]=float(width); shadow.projection[3]=float(height);
+        Vec lightCenter=light.p+(light.u+light.v)*.5;
+        store(shadow.lightPositionArea,lightCenter); shadow.lightPositionArea[3]=float(light.area());
+        store(shadow.lightNormal,unit(cross(light.u,light.v)));
+        store(shadow.lightEmission,scene.materials[size_t(light.material)].color);
+        shadow.meta[0]=uint32_t(lightPrimitive); shadow.meta[1]=width; shadow.meta[2]=height;
 
         const float clearDepth=0.f;
         float clearMiss[4]{};
@@ -272,11 +462,39 @@ int main(int argc,char** argv) {
             barriers[i].Transition.pResource=targets[i];
             barriers[i].Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
             barriers[i].Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;
-            barriers[i].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE; }
+            barriers[i].Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE; }
         d.list->ResourceBarrier(5,barriers);
+
+        ID3D12DescriptorHeap* computeHeaps[]={shaderHeap.Get()};
+        d.list->SetDescriptorHeaps(1,computeHeaps); d.list->SetPipelineState(computePipeline.Get());
+        d.list->SetComputeRootSignature(computeRoot.Get());
+        auto heapGpu=shaderHeap->GetGPUDescriptorHandleForHeapStart();
+        d.list->SetComputeRootDescriptorTable(0,heapGpu);
+        heapGpu.ptr+=size_t(shaderStride)*7;
+        d.list->SetComputeRootDescriptorTable(1,heapGpu);
+        d.list->SetComputeRoot32BitConstants(2,36,&shadow,0);
+        d.list->Dispatch((width+7)/8,(height+7)/8,1);
+        D3D12_RESOURCE_BARRIER uavBarriers[2]{};
+        uavBarriers[0].Type=uavBarriers[1].Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        uavBarriers[0].UAV.pResource=hybridOutput.Get(); uavBarriers[1].UAV.pResource=visibilityOutput.Get();
+        d.list->ResourceBarrier(2,uavBarriers);
+        D3D12_RESOURCE_BARRIER copyBarriers[7]{};
+        for(int i=0;i<7;++i) { copyBarriers[i].Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            copyBarriers[i].Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            if(i<5) {
+                copyBarriers[i].Transition.pResource=targets[i];
+                copyBarriers[i].Transition.StateBefore=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            } else {
+                copyBarriers[i].Transition.pResource=i==5?hybridOutput.Get():visibilityOutput.Get();
+                copyBarriers[i].Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            }
+            copyBarriers[i].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+        }
+        d.list->ResourceBarrier(7,copyBarriers);
         auto idsRead=readbackFor(d,primitiveTarget.Get()); auto depthRead=readbackFor(d,depthOutput.Get());
         auto positionRead=readbackFor(d,positionTarget.Get()); auto normalRead=readbackFor(d,normalTarget.Get());
         auto materialRead=readbackFor(d,materialTarget.Get());
+        auto outputRead=readbackFor(d,hybridOutput.Get()); auto visibilityRead=readbackFor(d,visibilityOutput.Get());
         d.submit();
         D3D12_RANGE readRange{0,SIZE_T(idsRead.totalBytes)}; void* idMapped=nullptr;
         check(idsRead.buffer->Map(0,&readRange,&idMapped),"Map ID readback");
@@ -293,9 +511,16 @@ int main(int argc,char** argv) {
         D3D12_RANGE materialRange{0,SIZE_T(materialRead.totalBytes)}; void* materialMapped=nullptr;
         check(materialRead.buffer->Map(0,&materialRange,&materialMapped),"Map material readback");
         const auto* materialPixels=static_cast<const uint8_t*>(materialMapped);
+        D3D12_RANGE outputRange{0,SIZE_T(outputRead.totalBytes)}; void* outputMapped=nullptr;
+        check(outputRead.buffer->Map(0,&outputRange,&outputMapped),"Map hybrid output readback");
+        const auto* outputPixels=static_cast<const uint8_t*>(outputMapped);
+        D3D12_RANGE visibilityRange{0,SIZE_T(visibilityRead.totalBytes)}; void* visibilityMapped=nullptr;
+        check(visibilityRead.buffer->Map(0,&visibilityRange,&visibilityMapped),"Map visibility readback");
+        const auto* visibilityPixels=static_cast<const uint8_t*>(visibilityMapped);
 
         uint64_t cpuHits=0,gpuHits=0,edgePixels=0,idMismatches=0,depthOverTolerance=0,positionOverTolerance=0,normalOverTolerance=0,materialMismatches=0;
-        double maxDepthError=0,maxPositionError=0,maxNormalError=0;
+        uint64_t visibilityMismatches=0,colorOverTolerance=0,cpuVisible=0,cpuBlocked=0,gpuVisible=0,gpuBlocked=0;
+        double maxDepthError=0,maxPositionError=0,maxNormalError=0,maxColorError=0;
         Stats stats;
         for(UINT y=0;y<height;++y) for(UINT x=0;x<width;++x) {
             const size_t index=size_t(y)*width+x;
@@ -307,6 +532,48 @@ int main(int argc,char** argv) {
             Hit hit; const bool cpuHit=scene.intersect(ray,hit,stats,false);
             const uint32_t cpuId=cpuHit?uint32_t(hit.primitive):missId;
             cpuHits+=cpuHit; gpuHits+=gpuId!=missId && gpuId!=edgeId;
+            uint32_t gpuVisibility=0; float gpuColor[4];
+            std::memcpy(&gpuVisibility,visibilityPixels+visibilityRead.footprint.Offset+size_t(y)*visibilityRead.footprint.Footprint.RowPitch+size_t(x)*4,4);
+            std::memcpy(gpuColor,outputPixels+outputRead.footprint.Offset+size_t(y)*outputRead.footprint.Footprint.RowPitch+size_t(x)*16,16);
+            Vec expectedColor{}; uint32_t expectedVisibility=0;
+            if(cpuHit) {
+                const auto& receiver=scene.materials[size_t(scene.primitives[size_t(hit.primitive)].material)];
+                if(receiver.kind==Kind::Light || receiver.kind==Kind::Unlit) expectedColor=receiver.color;
+                else {
+                    Vec toLight=lightCenter-hit.p; double distanceToLight=length(toLight);
+                    if(distanceToLight>1e-7) {
+                        Vec wi=toLight/distanceToLight;
+                        double cosineSurface=std::max(0.0,dot(hit.n,wi));
+                        double cosineLight=std::max(0.0,dot(unit(cross(light.u,light.v)),-wi));
+                        if(cosineSurface>0 && cosineLight>0) {
+                            const double selfTolerance=1e-5;
+                            const double endpointTolerance=std::max(1e-5,distanceToLight*1e-6);
+                            Ray shadow{hit.p+hit.n*1e-7,wi,1e-7,distanceToLight-2e-7};
+                            bool blocked=false;
+                            for(size_t primitiveId=0;primitiveId<scene.primitives.size();++primitiveId) {
+                                double t=shadow.hi; Vec n;
+                                if(!scene.primitives[primitiveId].intersect(shadow,t,n)) continue;
+                                if(int(primitiveId)==hit.primitive && t<selfTolerance) continue;
+                                if(int(primitiveId)==lightPrimitive && distanceToLight-t<=endpointTolerance) continue;
+                                blocked=true; break;
+                            }
+                            expectedVisibility=blocked?2u:1u;
+                            if(blocked) ++cpuBlocked;
+                            else {
+                                ++cpuVisible;
+                                expectedColor=receiver.color*scene.materials[size_t(light.material)].color
+                                    *(cosineSurface*cosineLight*light.area()/(pi*distanceToLight*distanceToLight));
+                            }
+                        }
+                    }
+                }
+            }
+            gpuVisible+=gpuVisibility==1; gpuBlocked+=gpuVisibility==2;
+            if(gpuVisibility!=expectedVisibility) ++visibilityMismatches;
+            Vec gpuRgb{gpuColor[0],gpuColor[1],gpuColor[2]};
+            double colorError=std::max({std::abs(gpuRgb.x-expectedColor.x),std::abs(gpuRgb.y-expectedColor.y),std::abs(gpuRgb.z-expectedColor.z)});
+            maxColorError=std::max(maxColorError,colorError);
+            if(colorError>5e-5) ++colorOverTolerance;
             if(gpuId==edgeId) { ++edgePixels; continue; }
             if(gpuId!=cpuId) { ++idMismatches; continue; }
             if(!cpuHit) continue;
@@ -334,8 +601,12 @@ int main(int argc,char** argv) {
                  <<" material_mismatches="<<materialMismatches<<" max_ray_distance_error="<<maxDepthError
                  <<" distance_over_3e-5="<<depthOverTolerance<<" max_position_error="<<maxPositionError
                  <<" position_over_3e-5="<<positionOverTolerance<<" max_normal_error="<<maxNormalError
-                 <<" normal_over_3e-5="<<normalOverTolerance<<"\n";
-        if(idMismatches || materialMismatches || depthOverTolerance || positionOverTolerance || normalOverTolerance) return 1;
+                 <<" normal_over_3e-5="<<normalOverTolerance<<" visibility(cpu/gpu)="<<cpuVisible<<'/'<<gpuVisible
+                 <<" visible_blocked="<<cpuBlocked<<'/'<<gpuBlocked<<" visibility_mismatches="<<visibilityMismatches
+                 <<" max_direct_color_error="<<maxColorError<<" color_over_5e-5="<<colorOverTolerance<<"\n";
+        outputRead.buffer->Unmap(0,nullptr); visibilityRead.buffer->Unmap(0,nullptr);
+        if(idMismatches || materialMismatches || depthOverTolerance || positionOverTolerance || normalOverTolerance ||
+           visibilityMismatches || colorOverTolerance) return 1;
         return 0;
     } catch(const std::exception& e) { std::cerr<<"error: "<<e.what()<<'\n'; return 1; }
 }
