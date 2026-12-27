@@ -1,0 +1,233 @@
+#version 460
+#extension GL_EXT_ray_query : require
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+const uint kMissId = 0xffffffffu;
+
+layout(set = 0, binding = 0, rgba32f) readonly uniform image2D gPosition;
+layout(set = 0, binding = 1, rgba32f) readonly uniform image2D gNormal;
+layout(set = 0, binding = 2, r32ui) readonly uniform uimage2D gMaterial;
+layout(set = 0, binding = 3, r32ui) readonly uniform uimage2D gPrimitive;
+layout(set = 0, binding = 4) uniform accelerationStructureEXT sceneAS;
+
+struct MaterialData {
+    vec4 diffuse;
+    vec4 emission;
+    uint kind;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+};
+layout(std430, set = 0, binding = 5) readonly buffer Materials {
+    MaterialData materials[];
+};
+
+struct TriangleData {
+    uvec4 ids;
+    vec4 normal;
+    vec4 a;
+    vec4 b;
+    vec4 c;
+};
+layout(std430, set = 0, binding = 6) readonly buffer Triangles {
+    TriangleData triangles[];
+};
+
+layout(set = 0, binding = 7, rgba32f) writeonly uniform image2D outputImage;
+layout(std430, set = 0, binding = 8) buffer Visibility {
+    uvec4 state[]; // x: 0=no ray, 1=visible, 2=blocked; y=blocker scene primitive; z=float bits for blocker t
+};
+
+layout(push_constant) uniform Parameters {
+    vec4 eyeScale;
+    vec4 forwardAspect;
+    vec4 right;
+    vec4 up;
+    vec4 lightPositionArea;
+    vec4 lightNormal;
+    vec4 lightEmission;
+    uvec4 meta; // light primitive ID, width, height, unused
+} params;
+
+vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
+    float dx = (2.0 * pixel.x / float(dimensions.x) - 1.0) * params.eyeScale.w;
+    float dy = (1.0 - 2.0 * pixel.y / float(dimensions.y))
+             * params.eyeScale.w * params.forwardAspect.w;
+    return normalize(params.forwardAspect.xyz + params.right.xyz * dx + params.up.xyz * dy);
+}
+
+bool samePlaneForTie(TriangleData a, TriangleData b) {
+    vec3 na = normalize(a.normal.xyz);
+    vec3 nb = normalize(b.normal.xyz);
+    float alignment = abs(dot(na, nb));
+    float coordinateScale = max(1.0, max(length(a.a.xyz), length(b.a.xyz)));
+    float planeDistance = abs(dot(na, b.a.xyz - a.a.xyz));
+    return alignment >= 1.0 - 8.0 * 1.1920928955078125e-7
+        && planeDistance <= 1.1920928955078125e-7 * coordinateScale;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dimensions = imageSize(gPosition);
+    if (pixel.x >= dimensions.x || pixel.y >= dimensions.y)
+        return;
+    uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
+    state[linearIndex] = uvec4(0u);
+    vec4 rasterPosition = imageLoad(gPosition, pixel);
+    if (rasterPosition.w == 0.0) {
+        imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
+
+    vec3 position = rasterPosition.xyz;
+    vec3 normal = normalize(imageLoad(gNormal, pixel).xyz);
+    uint materialId = imageLoad(gMaterial, pixel).x;
+    uint sourcePrimitiveId = imageLoad(gPrimitive, pixel).x;
+    if (rasterPosition.w > 1.5) {
+        // Raster edge and failed plane-solve pixels resolve their primary hit by RT.
+        vec3 ray = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
+        rayQueryEXT primaryQuery;
+        rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsNoOpaqueEXT, 0xffu,
+                              params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
+        uint selectedTriangle = kMissId;
+        uint selectedPrimitive = kMissId;
+        float selectedT = 1.0e30;
+        while (rayQueryProceedEXT(primaryQuery)) {
+            if (rayQueryGetIntersectionTypeEXT(primaryQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
+                continue;
+            uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery, false);
+            uint candidatePrimitive = triangles[candidateTriangle].ids.x;
+            float candidateT = rayQueryGetIntersectionTEXT(primaryQuery, false);
+            float scale = max(1.0, max(abs(selectedT), abs(candidateT)));
+            float tieTolerance = 4.0 * 1.1920928955078125e-7 * scale;
+            bool closer = candidateT < selectedT - tieTolerance;
+            bool tiedAndPreferred = abs(candidateT - selectedT) <= tieTolerance
+                                 && selectedTriangle != kMissId
+                                 && samePlaneForTie(triangles[selectedTriangle], triangles[candidateTriangle])
+                                 && candidatePrimitive > selectedPrimitive;
+            if (selectedTriangle == kMissId || closer || tiedAndPreferred) {
+                selectedTriangle = candidateTriangle;
+                selectedPrimitive = candidatePrimitive;
+                selectedT = candidateT;
+            }
+        }
+        // The CPU accepts exact shared edges with double precision, while a
+        // float RT traversal can see only one side of that edge. Recheck the
+        // compact triangle list within a small barycentric edge band and use
+        // scene primitive ID as a deterministic tie break.
+        for (uint triangleIndex = 0u;
+             rasterPosition.w == 2.0 && params.meta.w <= 4096u && triangleIndex < params.meta.w;
+             ++triangleIndex) {
+            TriangleData candidate = triangles[triangleIndex];
+            vec3 a = candidate.a.xyz;
+            vec3 e0 = candidate.b.xyz - a;
+            vec3 e1 = candidate.c.xyz - a;
+            vec3 n = cross(e0, e1);
+            float nLength = length(n);
+            if (!(nLength > 1.0e-12))
+                continue;
+            n /= nLength;
+            float denominator = dot(ray, n);
+            if (abs(denominator) < 1.0e-8)
+                continue;
+            float candidateT = dot(a - params.eyeScale.xyz, n) / denominator;
+            if (!(candidateT > 1.0e-6))
+                continue;
+            vec3 offset = params.eyeScale.xyz + ray * candidateT - a;
+            float d00 = dot(e0, e0);
+            float d01 = dot(e0, e1);
+            float d11 = dot(e1, e1);
+            float d20 = dot(offset, e0);
+            float d21 = dot(offset, e1);
+            float determinant = d00 * d11 - d01 * d01;
+            if (!(abs(determinant) > 1.0e-20))
+                continue;
+            float bary1 = (d11 * d20 - d01 * d21) / determinant;
+            float bary2 = (d00 * d21 - d01 * d20) / determinant;
+            float bary0 = 1.0 - bary1 - bary2;
+            const float edgeTolerance = 2.0e-6;
+            if (bary0 < -edgeTolerance || bary1 < -edgeTolerance || bary2 < -edgeTolerance)
+                continue;
+            float scale = max(1.0, max(abs(selectedT), abs(candidateT)));
+            float tieTolerance = 4.0 * 1.1920928955078125e-7 * scale;
+            bool closer = candidateT < selectedT - tieTolerance;
+            bool tiedAndPreferred = abs(candidateT - selectedT) <= tieTolerance
+                                 && selectedTriangle != kMissId
+                                 && samePlaneForTie(triangles[selectedTriangle], candidate)
+                                 && candidate.ids.x > selectedPrimitive;
+            if (selectedTriangle == kMissId || closer || tiedAndPreferred) {
+                selectedTriangle = triangleIndex;
+                selectedPrimitive = candidate.ids.x;
+                selectedT = candidateT;
+            }
+        }
+        if (selectedTriangle == kMissId) {
+            imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+            return;
+        }
+        TriangleData triangle = triangles[selectedTriangle];
+        sourcePrimitiveId = triangle.ids.x;
+        materialId = triangle.ids.y;
+        normal = normalize(triangle.normal.xyz);
+        position = params.eyeScale.xyz + ray * selectedT;
+    }
+
+    MaterialData material = materials[materialId];
+    if (material.kind == 1u) {
+        imageStore(outputImage, pixel, vec4(material.emission.rgb, 1.0));
+        return;
+    }
+    if (material.kind == 2u) {
+        imageStore(outputImage, pixel, vec4(material.diffuse.rgb, 1.0));
+        return;
+    }
+
+    vec3 delta = params.lightPositionArea.xyz - position;
+    float distanceToLight = length(delta);
+    if (!(distanceToLight > 1.0e-8)) {
+        imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
+    vec3 wi = delta / distanceToLight;
+    float surfaceCosine = max(0.0, dot(normal, wi));
+    float lightCosine = max(0.0, dot(params.lightNormal.xyz, -wi));
+    if (surfaceCosine == 0.0 || lightCosine == 0.0 || distanceToLight <= 3.0e-7) {
+        imageStore(outputImage, pixel, vec4(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
+
+    vec3 origin = position + normal * 1.0e-7;
+    rayQueryEXT shadowQuery;
+    rayQueryInitializeEXT(shadowQuery, sceneAS,
+                          gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                          0xffu, origin, 1.0e-7, wi, distanceToLight - 2.0e-7);
+    while (rayQueryProceedEXT(shadowQuery)) {
+        if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
+            continue;
+        uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, false);
+        uint candidatePrimitive = triangles[candidateTriangle].ids.x;
+        float candidateT = rayQueryGetIntersectionTEXT(shadowQuery, false);
+        bool receiverSelfHit = candidatePrimitive == sourcePrimitiveId && candidateT < 1.0e-5;
+        float lightEndpointTolerance = max(1.0e-5, distanceToLight * 1.0e-6);
+        bool sampledLightEndpoint = candidatePrimitive == params.meta.x
+                                 && distanceToLight - candidateT <= lightEndpointTolerance;
+        if (!receiverSelfHit && !sampledLightEndpoint)
+            rayQueryConfirmIntersectionEXT(shadowQuery);
+    }
+    bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+    uint blockerPrimitive = kMissId;
+    float blockerT = 0.0;
+    if (!visible) {
+        uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true);
+        blockerPrimitive = triangles[blockerTriangle].ids.x;
+        blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
+    }
+    state[linearIndex] = uvec4(visible ? 1u : 2u, blockerPrimitive, floatBitsToUint(blockerT), sourcePrimitiveId);
+    vec3 color = vec3(0.0);
+    if (visible) {
+        color = material.diffuse.rgb * params.lightEmission.rgb
+              * (surfaceCosine * lightCosine * params.lightPositionArea.w
+                 / (3.14159265358979323846 * distanceToLight * distanceToLight));
+    }
+    imageStore(outputImage, pixel, vec4(color, 1.0));
+}

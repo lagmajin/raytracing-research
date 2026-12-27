@@ -14,6 +14,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -152,12 +153,13 @@ struct GpuObjects {
 };
 
 Buffer makeBuffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSize size,
-                  VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, bool map) {
+                  VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, bool map,
+                  bool deviceAddress = false) {
     Buffer result{};
     result.device = device;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     info.size = size;
-    info.usage = usage;
+    info.usage = usage | (deviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0);
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     vkCheck(vkCreateBuffer(device, &info, nullptr, &result.buffer), "vkCreateBuffer");
     VkMemoryRequirements requirements{};
@@ -165,6 +167,11 @@ Buffer makeBuffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSize size,
     VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     allocation.allocationSize = requirements.size;
     allocation.memoryTypeIndex = memoryType(physical, requirements.memoryTypeBits, properties);
+    VkMemoryAllocateFlagsInfo addressFlags{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
+    if (deviceAddress) {
+        addressFlags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+        allocation.pNext = &addressFlags;
+    }
     vkCheck(vkAllocateMemory(device, &allocation, nullptr, &result.memory), "vkAllocateMemory(buffer)");
     vkCheck(vkBindBufferMemory(device, result.buffer, result.memory, 0), "vkBindBufferMemory");
     if (map) vkCheck(vkMapMemory(device, result.memory, 0, requirements.size, 0, &result.mapped), "vkMapMemory");
@@ -212,6 +219,463 @@ VkShaderModule makeShader(VkDevice device, const char* path) {
     vkCheck(vkCreateShaderModule(device, &info, nullptr, &shader), "vkCreateShaderModule");
     return shader;
 }
+
+struct alignas(16) GpuMaterial {
+    float diffuse[4];
+    float emission[4];
+    uint32_t kind;
+    uint32_t padding[3];
+};
+struct alignas(16) GpuTriangleInfo {
+    uint32_t ids[4]; // scene primitive, material, unused, unused
+    float normal[4];
+    float a[4];
+    float b[4];
+    float c[4];
+};
+struct DirectPush {
+    float eyeScale[4];
+    float forwardAspect[4];
+    float right[4];
+    float up[4];
+    float lightPositionArea[4];
+    float lightNormal[4];
+    float lightEmission[4];
+    uint32_t meta[4]; // light primitive, width, height, unused
+};
+static_assert(sizeof(DirectPush) == 128);
+
+class RayQueryPass {
+public:
+    RayQueryPass(VkPhysicalDevice physical, VkDevice device, const Scene& scene,
+                 const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
+                 const GpuObjects& gbuffer, const char* shaderPath)
+        : physical_(physical), device_(device), scene_(scene), width_(uint32_t(scene.width)),
+          height_(uint32_t(scene.height)), pixelCount_(size_t(width_) * height_) {
+        getBufferAddress_ = load<PFN_vkGetBufferDeviceAddress>("vkGetBufferDeviceAddress");
+        getBuildSizes_ = load<PFN_vkGetAccelerationStructureBuildSizesKHR>("vkGetAccelerationStructureBuildSizesKHR");
+        createAS_ = load<PFN_vkCreateAccelerationStructureKHR>("vkCreateAccelerationStructureKHR");
+        getASAddress_ = load<PFN_vkGetAccelerationStructureDeviceAddressKHR>("vkGetAccelerationStructureDeviceAddressKHR");
+        cmdBuildAS_ = load<PFN_vkCmdBuildAccelerationStructuresKHR>("vkCmdBuildAccelerationStructuresKHR");
+        destroyAS_ = load<PFN_vkDestroyAccelerationStructureKHR>("vkDestroyAccelerationStructureKHR");
+        init(scene, vertices, vertexBuffer, gbuffer, shaderPath);
+    }
+    RayQueryPass(const RayQueryPass&) = delete;
+    RayQueryPass& operator=(const RayQueryPass&) = delete;
+    ~RayQueryPass() {
+        if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
+        if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
+        if (descriptorPool_) vkDestroyDescriptorPool(device_, descriptorPool_, nullptr);
+        if (descriptorLayout_) vkDestroyDescriptorSetLayout(device_, descriptorLayout_, nullptr);
+        if (shader_) vkDestroyShaderModule(device_, shader_, nullptr);
+        if (tlas_ && destroyAS_) destroyAS_(device_, tlas_, nullptr);
+        if (blas_ && destroyAS_) destroyAS_(device_, blas_, nullptr);
+    }
+
+    void recordBuild(VkCommandBuffer command) {
+        blasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
+        const VkAccelerationStructureBuildRangeInfoKHR* blasRange = &blasRange_;
+        cmdBuildAS_(command, 1, &blasBuild_, &blasRange);
+        VkMemoryBarrier buildBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        buildBarrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        buildBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0,
+                             1, &buildBarrier, 0, nullptr, 0, nullptr);
+        tlasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
+        const VkAccelerationStructureBuildRangeInfoKHR* tlasRange = &tlasRange_;
+        cmdBuildAS_(command, 1, &tlasBuild_, &tlasRange);
+        VkMemoryBarrier tlasBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        tlasBarrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        tlasBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                             1, &tlasBarrier, 0, nullptr, 0, nullptr);
+    }
+
+    void recordDispatch(VkCommandBuffer command, const Scene& scene) {
+        const uint32_t inputImages[4] = {0, 1, 3, 4};
+        VkImageMemoryBarrier inputBarriers[std::size(inputImages)]{};
+        for (size_t i = 0; i < std::size(inputImages); ++i) {
+            inputBarriers[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            inputBarriers[i].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            inputBarriers[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            inputBarriers[i].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            inputBarriers[i].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            inputBarriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            inputBarriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            inputBarriers[i].image = gbufferImages_[inputImages[i]];
+            inputBarriers[i].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        }
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             0, 0, nullptr, 0, nullptr, uint32_t(std::size(inputImages)), inputBarriers);
+        VkImageMemoryBarrier outputBegin{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        outputBegin.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        outputBegin.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        outputBegin.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        outputBegin.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        outputBegin.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        outputBegin.image = outputImage_.image;
+        outputBegin.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &outputBegin);
+
+        const CameraFrame camera = makeCameraFrame(scene);
+        DirectPush push{};
+        push.eyeScale[0] = float(camera.eye.x); push.eyeScale[1] = float(camera.eye.y);
+        push.eyeScale[2] = float(camera.eye.z); push.eyeScale[3] = float(camera.scale);
+        push.forwardAspect[0] = float(camera.forward.x); push.forwardAspect[1] = float(camera.forward.y);
+        push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
+        push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
+        push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
+        const int lightId = scene.lights.front();
+        const Primitive& light = scene.primitives[size_t(lightId)];
+        const Vec lightPoint = light.sampleArea(.5, .5);
+        const Vec lightNormal = unit(cross(light.u, light.v));
+        const Vec emission = scene.emissionRadiance(lightId, -lightNormal);
+        push.lightPositionArea[0] = float(lightPoint.x); push.lightPositionArea[1] = float(lightPoint.y);
+        push.lightPositionArea[2] = float(lightPoint.z); push.lightPositionArea[3] = float(light.area());
+        push.lightNormal[0] = float(lightNormal.x); push.lightNormal[1] = float(lightNormal.y);
+        push.lightNormal[2] = float(lightNormal.z);
+        push.lightEmission[0] = float(emission.x); push.lightEmission[1] = float(emission.y);
+        push.lightEmission[2] = float(emission.z);
+        push.meta[0] = uint32_t(lightId); push.meta[1] = width_; push.meta[2] = height_;
+        push.meta[3] = triangleCount_;
+
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1,
+                                &descriptorSet_, 0, nullptr);
+        vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+        vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
+
+        VkImageMemoryBarrier outputEnd{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        outputEnd.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        outputEnd.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        outputEnd.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+        outputEnd.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        outputEnd.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        outputEnd.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        outputEnd.image = outputImage_.image;
+        outputEnd.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &outputEnd);
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {width_, height_, 1};
+        vkCmdCopyImageToBuffer(command, outputImage_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               outputReadback_.buffer, 1, &copy);
+        VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        visibilityBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        visibilityBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        visibilityBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        visibilityBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        visibilityBarrier.buffer = visibility_.buffer;
+        visibilityBarrier.offset = 0;
+        visibilityBarrier.size = VK_WHOLE_SIZE;
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                             0, 0, nullptr, 1, &visibilityBarrier, 0, nullptr);
+    }
+
+    void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
+        const auto* rgba = static_cast<const float*>(outputReadback_.mapped);
+        std::ofstream pfm(pfmPath, std::ios::binary);
+        if (!pfm) throw std::runtime_error(std::string("cannot create direct-light PFM: ") + pfmPath);
+        pfm << "PF\n" << width_ << " " << height_ << "\n-1.0\n";
+        for (uint32_t y = height_; y-- > 0;) for (uint32_t x = 0; x < width_; ++x) {
+            const size_t pixel = size_t(y) * width_ + x;
+            const float rgb[3] = {rgba[pixel * 4], rgba[pixel * 4 + 1], rgba[pixel * 4 + 2]};
+            pfm.write(reinterpret_cast<const char*>(rgb), sizeof(rgb));
+        }
+        if (!pfm) throw std::runtime_error("failed writing direct-light PFM");
+        std::ofstream tsv(visibilityPath);
+        if (!tsv) throw std::runtime_error(std::string("cannot create shadow visibility TSV: ") + visibilityPath);
+        const uint32_t* visibility = static_cast<const uint32_t*>(visibility_.mapped);
+        tsv << "RT_SHADOW_VISIBILITY 1\nsize " << width_ << " " << height_
+            << "\npixel_center 0.5 0.5\nrow_order top_down\n"
+            << "shadow_ray origin_offset=1e-7 t_min=1e-7 t_max=distance-2e-7\n"
+            << "sample_area 0.5 0.5\ncolumns x y light_primitive_id visible blocker_primitive_id blocker_t source_primitive_id\n";
+        uint64_t visible = 0, blocked = 0;
+        const uint32_t lightId = triangleLightId_;
+        for (uint32_t y = 0; y < height_; ++y) for (uint32_t x = 0; x < width_; ++x) {
+            const size_t base = (size_t(y) * width_ + x) * 4;
+            const uint32_t state = visibility[base];
+            if (!state) continue;
+            visible += state == 1;
+            blocked += state == 2;
+            float blockerT = 0.0f;
+            std::memcpy(&blockerT, &visibility[base + 2], sizeof(blockerT));
+            tsv << x << " " << y << " " << lightId << " " << (state == 1 ? 1 : 0) << " "
+                << visibility[base + 1] << " " << blockerT
+                << " " << visibility[base + 3] << "\n";
+        }
+        if (!tsv) throw std::runtime_error("failed writing shadow visibility TSV");
+        std::cout << "direct_shadow=ok samples=" << visible + blocked << " visible=" << visible
+                  << " blocked=" << blocked << " pfm=" << pfmPath << " visibility=" << visibilityPath << "\n";
+    }
+
+private:
+    template<class T> T load(const char* name) {
+        T function = reinterpret_cast<T>(vkGetDeviceProcAddr(device_, name));
+        if (!function) throw std::runtime_error(std::string("missing Vulkan ray-query function: ") + name);
+        return function;
+    }
+    VkDeviceAddress bufferAddress(VkBuffer buffer) const {
+        VkBufferDeviceAddressInfo info{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
+        info.buffer = buffer;
+        return getBufferAddress_(device_, &info);
+    }
+    VkDeviceAddress alignAddress(VkDeviceAddress address, VkDeviceSize alignment) const {
+        return (address + alignment - 1) & ~(VkDeviceAddress(alignment) - 1);
+    }
+    void createAccelerationStructure(VkAccelerationStructureTypeKHR type,
+                                     VkAccelerationStructureBuildGeometryInfoKHR& build,
+                                     uint32_t primitiveCount, VkAccelerationStructureKHR& handle,
+                                     Buffer& storage, VkDeviceSize& scratchSize) {
+        VkAccelerationStructureBuildSizesInfoKHR sizes{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+        getBuildSizes_(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build,
+                       &primitiveCount, &sizes);
+        storage = makeBuffer(physical_, device_, sizes.accelerationStructureSize,
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, true);
+        VkAccelerationStructureCreateInfoKHR create{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+        create.buffer = storage.buffer;
+        create.size = sizes.accelerationStructureSize;
+        create.type = type;
+        vkCheck(createAS_(device_, &create, nullptr, &handle), "vkCreateAccelerationStructureKHR");
+        build.dstAccelerationStructure = handle;
+        scratchSize = std::max(scratchSize, sizes.buildScratchSize);
+    }
+    void init(const Scene& scene, const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
+              const GpuObjects& gbuffer, const char* shaderPath) {
+        if (scene.lights.size() != 1) throw std::runtime_error("direct-shadow probe requires exactly one area light");
+        const int lightId = scene.lights.front();
+        triangleLightId_ = uint32_t(lightId);
+        for (const Material& material : scene.materials) {
+            if (material.albedoMap >= 0 || material.photometryOffset != UINT32_MAX)
+                throw std::runtime_error("direct-shadow probe does not support mapped or photometric materials");
+            if (material.kind != Kind::Diffuse && material.kind != Kind::Light && material.kind != Kind::Unlit)
+                throw std::runtime_error("direct-shadow probe supports diffuse, light, and unlit materials only");
+        }
+        std::vector<GpuMaterial> materials;
+        materials.reserve(scene.materials.size());
+        for (const Material& m : scene.materials) {
+            GpuMaterial gpu{};
+            gpu.diffuse[0] = float(m.color.x); gpu.diffuse[1] = float(m.color.y); gpu.diffuse[2] = float(m.color.z);
+            gpu.emission[0] = float(m.color.x); gpu.emission[1] = float(m.color.y); gpu.emission[2] = float(m.color.z);
+            gpu.kind = m.kind == Kind::Diffuse ? 0u : (m.kind == Kind::Light ? 1u : 2u);
+            materials.push_back(gpu);
+        }
+        materialBuffer_ = makeBuffer(physical_, device_, sizeof(GpuMaterial) * materials.size(),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        std::memcpy(materialBuffer_.mapped, materials.data(), sizeof(GpuMaterial) * materials.size());
+
+        std::vector<GpuTriangleInfo> triangleInfo;
+        triangleInfo.reserve(vertices.size() / 3);
+        for (size_t primitiveId = 0; primitiveId < scene.primitives.size(); ++primitiveId) {
+            const Primitive& p = scene.primitives[primitiveId];
+            const Vec normal = unit(cross(p.u, p.v));
+            const uint32_t triangles = p.shape == Shape::Quad ? 2u : 1u;
+            for (uint32_t tri = 0; tri < triangles; ++tri) {
+                GpuTriangleInfo info{};
+                info.ids[0] = uint32_t(primitiveId);
+                info.ids[1] = uint32_t(p.material);
+                info.normal[0] = float(normal.x); info.normal[1] = float(normal.y); info.normal[2] = float(normal.z);
+                const size_t vertexBase = triangleInfo.size() * 3;
+                float* points[3] = {info.a, info.b, info.c};
+                for (size_t vertex = 0; vertex < 3; ++vertex)
+                    std::copy(vertices[vertexBase + vertex].position,
+                              vertices[vertexBase + vertex].position + 3, points[vertex]);
+                triangleInfo.push_back(info);
+            }
+        }
+        if (triangleInfo.size() != vertices.size() / 3)
+            throw std::runtime_error("triangle metadata does not match G-buffer geometry");
+        triangleCount_ = uint32_t(triangleInfo.size());
+        triangleInfoBuffer_ = makeBuffer(physical_, device_, sizeof(GpuTriangleInfo) * triangleInfo.size(),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), sizeof(GpuTriangleInfo) * triangleInfo.size());
+
+        VkDeviceSize scratchSize = 0;
+        scratchAlignment_ = 128;
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR asProperties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+        VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        properties.pNext = &asProperties;
+        vkGetPhysicalDeviceProperties2(physical_, &properties);
+        scratchAlignment_ = asProperties.minAccelerationStructureScratchOffsetAlignment;
+        blasGeometry_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+        blasGeometry_.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+        blasGeometry_.flags = 0;
+        blasGeometry_.geometry.triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+        blasGeometry_.geometry.triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+        blasGeometry_.geometry.triangles.vertexData.deviceAddress = bufferAddress(vertexBuffer.buffer);
+        blasGeometry_.geometry.triangles.vertexStride = sizeof(Vertex);
+        blasGeometry_.geometry.triangles.maxVertex = uint32_t(vertices.size() - 1);
+        blasGeometry_.geometry.triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
+        blasBuild_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+        blasBuild_.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+        blasBuild_.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        blasBuild_.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+        blasBuild_.geometryCount = 1;
+        blasBuild_.pGeometries = &blasGeometry_;
+        blasRange_.primitiveCount = uint32_t(vertices.size() / 3);
+        createAccelerationStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                                    blasBuild_, blasRange_.primitiveCount, blas_, blasStorage_, scratchSize);
+
+        VkAccelerationStructureDeviceAddressInfoKHR blasAddressInfo{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+        blasAddressInfo.accelerationStructure = blas_;
+        VkAccelerationStructureInstanceKHR instance{};
+        instance.transform.matrix[0][0] = 1.0f; instance.transform.matrix[1][1] = 1.0f;
+        instance.transform.matrix[2][2] = 1.0f;
+        instance.instanceCustomIndex = 0;
+        instance.mask = 0xff;
+        instance.instanceShaderBindingTableRecordOffset = 0;
+        instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+        instance.accelerationStructureReference = getASAddress_(device_, &blasAddressInfo);
+        instanceBuffer_ = makeBuffer(physical_, device_, sizeof(instance),
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, true);
+        std::memcpy(instanceBuffer_.mapped, &instance, sizeof(instance));
+        tlasGeometry_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+        tlasGeometry_.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+        tlasGeometry_.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+        tlasGeometry_.geometry.instances.arrayOfPointers = VK_FALSE;
+        tlasGeometry_.geometry.instances.data.deviceAddress = bufferAddress(instanceBuffer_.buffer);
+        tlasBuild_ = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+        tlasBuild_.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+        tlasBuild_.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        tlasBuild_.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+        tlasBuild_.geometryCount = 1;
+        tlasBuild_.pGeometries = &tlasGeometry_;
+        tlasRange_.primitiveCount = 1;
+        createAccelerationStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
+                                    tlasBuild_, 1, tlas_, tlasStorage_, scratchSize);
+        scratch_ = makeBuffer(physical_, device_, scratchSize + scratchAlignment_,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, true);
+
+        gbufferImages_[0] = gbuffer.images[0].image;
+        gbufferImages_[1] = gbuffer.images[1].image;
+        gbufferImages_[3] = gbuffer.images[3].image;
+        gbufferImages_[4] = gbuffer.images[4].image;
+        outputImage_ = makeImage(physical_, device_, width_, height_, VK_FORMAT_R32G32B32A32_SFLOAT,
+            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        outputReadback_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        visibility_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * sizeof(uint32_t) * 4,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+
+        VkDescriptorSetLayoutBinding bindings[9]{};
+        const VkDescriptorType types[9] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+            VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+            VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+        for (uint32_t i = 0; i < 9; ++i) {
+            bindings[i].binding = i;
+            bindings[i].descriptorType = types[i];
+            bindings[i].descriptorCount = 1;
+            bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        }
+        VkDescriptorSetLayoutCreateInfo descriptorInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        descriptorInfo.bindingCount = uint32_t(std::size(bindings));
+        descriptorInfo.pBindings = bindings;
+        vkCheck(vkCreateDescriptorSetLayout(device_, &descriptorInfo, nullptr, &descriptorLayout_), "vkCreateDescriptorSetLayout(ray query)");
+        VkDescriptorPoolSize poolSizes[] = {
+            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5}, {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3},
+        };
+        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        poolInfo.maxSets = 1;
+        poolInfo.poolSizeCount = uint32_t(std::size(poolSizes));
+        poolInfo.pPoolSizes = poolSizes;
+        vkCheck(vkCreateDescriptorPool(device_, &poolInfo, nullptr, &descriptorPool_), "vkCreateDescriptorPool(ray query)");
+        VkDescriptorSetAllocateInfo setInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        setInfo.descriptorPool = descriptorPool_;
+        setInfo.descriptorSetCount = 1;
+        setInfo.pSetLayouts = &descriptorLayout_;
+        vkCheck(vkAllocateDescriptorSets(device_, &setInfo, &descriptorSet_), "vkAllocateDescriptorSets(ray query)");
+        const uint32_t imageIndices[4] = {0, 1, 3, 4};
+        VkDescriptorImageInfo inputInfos[std::size(imageIndices)]{};
+        for (size_t i = 0; i < std::size(imageIndices); ++i) {
+            inputInfos[i].imageView = gbuffer.images[imageIndices[i]].view;
+            inputInfos[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        }
+        VkDescriptorImageInfo outputInfo{};
+        outputInfo.imageView = outputImage_.view;
+        outputInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        VkDescriptorBufferInfo materialInfo{materialBuffer_.buffer, 0, VK_WHOLE_SIZE};
+        VkDescriptorBufferInfo triangleInfoDesc{triangleInfoBuffer_.buffer, 0, VK_WHOLE_SIZE};
+        VkDescriptorBufferInfo visibilityInfo{visibility_.buffer, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSetAccelerationStructureKHR asWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
+        asWrite.accelerationStructureCount = 1;
+        asWrite.pAccelerationStructures = &tlas_;
+        VkWriteDescriptorSet writes[9]{};
+        for (size_t i = 0; i < std::size(inputInfos); ++i) {
+            writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[i].dstSet = descriptorSet_; writes[i].dstBinding = uint32_t(i);
+            writes[i].descriptorCount = 1; writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            writes[i].pImageInfo = &inputInfos[i];
+        }
+        writes[4] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[4].pNext = &asWrite; writes[4].dstSet = descriptorSet_; writes[4].dstBinding = 4;
+        writes[4].descriptorCount = 1; writes[4].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        writes[5] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[5].dstSet = descriptorSet_; writes[5].dstBinding = 5; writes[5].descriptorCount = 1;
+        writes[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[5].pBufferInfo = &materialInfo;
+        writes[6] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[6].dstSet = descriptorSet_; writes[6].dstBinding = 6; writes[6].descriptorCount = 1;
+        writes[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[6].pBufferInfo = &triangleInfoDesc;
+        writes[7].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[7].dstSet = descriptorSet_; writes[7].dstBinding = 7; writes[7].descriptorCount = 1;
+        writes[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; writes[7].pImageInfo = &outputInfo;
+        writes[8] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[8].dstSet = descriptorSet_; writes[8].dstBinding = 8; writes[8].descriptorCount = 1;
+        writes[8].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[8].pBufferInfo = &visibilityInfo;
+        vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
+        shader_ = makeShader(device_, shaderPath);
+        VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(DirectPush)};
+        VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        layoutInfo.setLayoutCount = 1;
+        layoutInfo.pSetLayouts = &descriptorLayout_;
+        layoutInfo.pushConstantRangeCount = 1;
+        layoutInfo.pPushConstantRanges = &range;
+        vkCheck(vkCreatePipelineLayout(device_, &layoutInfo, nullptr, &pipelineLayout_), "vkCreatePipelineLayout(ray query)");
+        VkPipelineShaderStageCreateInfo stage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        stage.module = shader_;
+        stage.pName = "main";
+        VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        pipelineInfo.stage = stage;
+        pipelineInfo.layout = pipelineLayout_;
+        vkCheck(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline_), "vkCreateComputePipelines(ray query)");
+    }
+    VkPhysicalDevice physical_;
+    VkDevice device_;
+    const Scene& scene_;
+    uint32_t width_, height_;
+    uint32_t triangleCount_ = 0;
+    size_t pixelCount_;
+    uint32_t triangleLightId_ = 0;
+    VkDeviceSize scratchAlignment_ = 128;
+    PFN_vkGetBufferDeviceAddress getBufferAddress_ = nullptr;
+    PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes_ = nullptr;
+    PFN_vkCreateAccelerationStructureKHR createAS_ = nullptr;
+    PFN_vkGetAccelerationStructureDeviceAddressKHR getASAddress_ = nullptr;
+    PFN_vkCmdBuildAccelerationStructuresKHR cmdBuildAS_ = nullptr;
+    PFN_vkDestroyAccelerationStructureKHR destroyAS_ = nullptr;
+    VkAccelerationStructureGeometryKHR blasGeometry_{}, tlasGeometry_{};
+    VkAccelerationStructureBuildGeometryInfoKHR blasBuild_{}, tlasBuild_{};
+    VkAccelerationStructureBuildRangeInfoKHR blasRange_{}, tlasRange_{};
+    VkAccelerationStructureKHR blas_ = VK_NULL_HANDLE, tlas_ = VK_NULL_HANDLE;
+    Buffer blasStorage_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, triangleInfoBuffer_;
+    Buffer outputReadback_, visibility_;
+    Image outputImage_;
+    VkImage gbufferImages_[5]{};
+    VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
+    VkDescriptorSet descriptorSet_ = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkShaderModule shader_ = VK_NULL_HANDLE;
+};
 
 std::vector<Vertex> buildVertices(const Scene& scene) {
     if (scene.aperture != 0 || scene.medium.enabled)
@@ -273,7 +737,9 @@ CameraPush makeCameraPush(const Scene& scene, bool rayPlanePosition) {
 
 void render(const Scene& scene, const char* vertexPath, const char* fragmentPath,
             VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t queueFamily,
-            const char* dumpPath, bool rayPlanePosition) {
+            const char* dumpPath, bool rayPlanePosition, const char* directShaderPath,
+            const char* directPfmPath, const char* shadowVisibilityPath) {
+    const bool directShadow = directShaderPath != nullptr;
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
     const size_t pixels = size_t(width) * height;
     const VkFormat colorFormats[] = {
@@ -286,9 +752,12 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     GpuObjects gpu{};
     gpu.device = device;
     gpu.images.reserve(5);
-    for (int i = 0; i < 5; ++i)
-        gpu.images.push_back(makeImage(physical, device, width, height, colorFormats[i],
-            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT));
+    for (int i = 0; i < 5; ++i) {
+        VkImageUsageFlags imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (directShadow && (i == 0 || i == 1 || i == 3 || i == 4)) imageUsage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        gpu.images.push_back(makeImage(physical, device, width, height, colorFormats[i], imageUsage,
+                                       VK_IMAGE_ASPECT_COLOR_BIT));
+    }
     gpu.depth = makeImage(physical, device, width, height, VK_FORMAT_D32_SFLOAT,
         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
 
@@ -362,8 +831,10 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     vkCheck(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &gpu.pipelineLayout), "vkCreatePipelineLayout");
 
     const std::vector<Vertex> vertices = buildVertices(scene);
-    gpu.vertices = makeBuffer(physical, device, sizeof(Vertex) * vertices.size(), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+    VkBufferUsageFlags vertexUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    if (directShadow) vertexUsage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    gpu.vertices = makeBuffer(physical, device, sizeof(Vertex) * vertices.size(), vertexUsage,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, directShadow);
     std::memcpy(gpu.vertices.mapped, vertices.data(), sizeof(Vertex) * vertices.size());
     const VkDeviceSize pixelBytes = VkDeviceSize(pixels) * 16;
     const VkDeviceSize offsets[] = {0, pixelBytes, pixelBytes * 2, pixelBytes * 2 + pixels * 4,
@@ -371,6 +842,10 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     const VkDeviceSize readbackBytes = pixelBytes * 2 + pixels * 12;
     gpu.readback = makeBuffer(physical, device, readbackBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+    std::unique_ptr<RayQueryPass> rayQueryPass;
+    if (directShadow)
+        rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
+                                                       gpu, directShaderPath);
 
     VkPipelineShaderStageCreateInfo shaderStages[2]{};
     shaderStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -451,6 +926,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     vkCheck(vkCreateFence(device, &fenceInfo, nullptr, &gpu.fence), "vkCreateFence");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer");
+    if (rayQueryPass) rayQueryPass->recordBuild(command);
     VkClearValue clears[6]{};
     clears[0].color.float32[3] = 0;
     clears[1].color.float32[3] = 0;
@@ -485,12 +961,14 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
         vkCmdCopyImageToBuffer(command, gpu.images[attachment].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                gpu.readback.buffer, 1, &copy);
     }
+    if (rayQueryPass) rayQueryPass->recordDispatch(command, scene);
     vkCheck(vkEndCommandBuffer(command), "vkEndCommandBuffer");
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &command;
     vkCheck(vkQueueSubmit(queue, 1, &submit, gpu.fence), "vkQueueSubmit");
     vkCheck(vkWaitForFences(device, 1, &gpu.fence, VK_TRUE, 30'000'000'000ull), "vkWaitForFences");
+    if (rayQueryPass) rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
 
     const auto* bytes = static_cast<const uint8_t*>(gpu.readback.mapped);
     const float* positions = reinterpret_cast<const float*>(bytes + offsets[0]);
@@ -641,11 +1119,15 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
 int main(int argc, char** argv) {
     if (argc < 4) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
-                     "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv]\n";
+                     "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
+                     "[--direct-shadow compute.spv image.pfm visibility.tsv]\n";
         return 2;
     }
     bool rayPlanePosition = false;
     const char* dumpPath = nullptr;
+    const char* directShaderPath = nullptr;
+    const char* directPfmPath = nullptr;
+    const char* shadowVisibilityPath = nullptr;
     for (int i = 4; i < argc;) {
         const std::string option = argv[i++];
         if (option == "--dump-tsv" && i < argc && !dumpPath) {
@@ -658,10 +1140,18 @@ int main(int argc, char** argv) {
                 std::cerr << "position mode must be interpolate or ray-plane\n";
                 return 2;
             }
+        } else if (option == "--direct-shadow" && i + 2 < argc && !directShaderPath) {
+            directShaderPath = argv[i++];
+            directPfmPath = argv[i++];
+            shadowVisibilityPath = argv[i++];
         } else {
             std::cerr << "invalid or incomplete option: " << option << "\n";
             return 2;
         }
+    }
+    if (directShaderPath && !rayPlanePosition) {
+        std::cerr << "--direct-shadow requires --position-mode ray-plane\n";
+        return 2;
     }
     nri::Device* nriDevice = nullptr;
     VkInstance instance = VK_NULL_HANDLE;
@@ -687,6 +1177,32 @@ int main(int argc, char** argv) {
         VkPhysicalDevice physical = physicals.front();
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(physical, &properties);
+        const char* rayQueryExtensions[] = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+            VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME};
+        if (directShaderPath) {
+            uint32_t extensionCount = 0;
+            vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, nullptr),
+                    "vkEnumerateDeviceExtensionProperties(count)");
+            std::vector<VkExtensionProperties> extensions(extensionCount);
+            vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, extensions.data()),
+                    "vkEnumerateDeviceExtensionProperties");
+            for (const char* required : rayQueryExtensions) {
+                const bool available = std::any_of(extensions.begin(), extensions.end(), [required](const auto& extension) {
+                    return std::strcmp(extension.extensionName, required) == 0;
+                });
+                if (!available) throw std::runtime_error(std::string("required Vulkan extension unavailable: ") + required);
+            }
+            VkPhysicalDeviceRayQueryFeaturesKHR supportedRay{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+            VkPhysicalDeviceAccelerationStructureFeaturesKHR supportedAS{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+            VkPhysicalDeviceVulkan12Features supported12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+            supported12.pNext = &supportedAS;
+            supportedAS.pNext = &supportedRay;
+            VkPhysicalDeviceFeatures2 supported{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            supported.pNext = &supported12;
+            vkGetPhysicalDeviceFeatures2(physical, &supported);
+            if (!supportedRay.rayQuery || !supportedAS.accelerationStructure || !supported12.bufferDeviceAddress)
+                throw std::runtime_error("ray query, acceleration structure, or buffer device address feature unavailable");
+        }
         uint32_t familyCount = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &familyCount, nullptr);
         std::vector<VkQueueFamilyProperties> families(familyCount);
@@ -707,10 +1223,26 @@ int main(int argc, char** argv) {
         VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         features13.dynamicRendering = VK_TRUE;
         features13.synchronization2 = VK_TRUE;
+        VkPhysicalDeviceVulkan12Features features12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationFeatures{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+        VkPhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+        if (directShaderPath) {
+            features13.pNext = &features12;
+            features12.bufferDeviceAddress = VK_TRUE;
+            features12.pNext = &accelerationFeatures;
+            accelerationFeatures.accelerationStructure = VK_TRUE;
+            accelerationFeatures.pNext = &rayQueryFeatures;
+            rayQueryFeatures.rayQuery = VK_TRUE;
+        }
         VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         deviceInfo.pNext = &features13;
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
+        if (directShaderPath) {
+            deviceInfo.enabledExtensionCount = uint32_t(std::size(rayQueryExtensions));
+            deviceInfo.ppEnabledExtensionNames = rayQueryExtensions;
+        }
         vkCheck(vkCreateDevice(physical, &deviceInfo, nullptr, &device), "vkCreateDevice");
 
         nri::QueueFamilyVKDesc queueDesc{};
@@ -735,7 +1267,7 @@ int main(int argc, char** argv) {
         VkQueue queue = VK_NULL_HANDLE;
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         render(scene, argv[2], argv[3], physical, device, queue, queueFamily,
-               dumpPath, rayPlanePosition);
+               dumpPath, rayPlanePosition, directShaderPath, directPfmPath, shadowVisibilityPath);
         nri::nriDestroyDevice(nriDevice);
         vkDestroyDevice(device, nullptr);
         vkDestroyInstance(instance, nullptr);

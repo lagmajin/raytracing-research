@@ -1,0 +1,8 @@
+size 8 8
+camera 0 0 2  0 0 0  0 1 0  90
+material left diffuse 0.6 0.6 0.6
+material right diffuse 0.3 0.3 0.3
+material lamp light 8 8 8
+triangle left -1 1 0   2 0 0   0 -2 0
+triangle right 1 -1 0  -2 0 0  0 2 0
+quad lamp -0.5 -0.5 -2  1 0 0  0 1 0
