@@ -15,7 +15,7 @@ Both paths use the same simple one-bounce diffuse direct-light calculation. It i
 
 The raster pass projects vertices with the scene camera, splits each quad into two triangles, and reconstructs the world hit with perspective-correct screen barycentrics. Pixels within a small tolerance of a projected edge are marked ambiguous and sent through BVH. A primitive crossing the near plane forces the whole image to ray fallback because this prototype does not clip polygons.
 
-The raster path is enabled only for scenes containing triangles/quads with diffuse, light, or unlit materials, with no aperture, medium, opacity map, normal map, sphere, smooth vertex normals, or albedo map. Any unsupported geometry or material forces full-image fallback. Empty raster pixels also use a primary ray, so this version does not yet optimize misses.
+The raster path is enabled only for scenes with diffuse, light, or unlit materials, and with no aperture, medium, opacity map, normal map, smooth vertex normals, or albedo map. Triangles and quads are rasterized. A sphere's projected bounding cube marks a conservative screen rectangle for BVH fallback; this can over-cover, but cannot omit a sphere hit while the sphere stays wholly beyond the near plane. A sphere crossing the near plane forces full-image fallback. Other unsupported geometry or materials also force full-image fallback. Empty raster pixels use a primary ray, so this version does not yet optimize misses.
 
 ## Check
 
@@ -30,7 +30,9 @@ rt_hybrid_primary.exe scenes/cornell.rt
 
 On `scenes/triangles.rt` (64×64, pixel-center samples), the all-BVH reference issued 4096 primary rays and 2252 shadow rays. The hybrid issued 1844 primary fallback rays and the same 2252 shadow rays, so 2252 primary rays (55.0%) were replaced by raster visibility. Compared output RMSE was `1.78e-16`; maximum RGB absolute error was `2.45e-15`. These are floating-point differences in the custom one-bounce harness, not a production path-tracer image comparison.
 
-On `scenes/cornell.rt`, spheres are unsupported, so the hybrid used all 4096 primary BVH rays and matched the reference exactly. This confirms the conservative whole-scene fallback, not a speedup.
+On `scenes/cornell.rt`, sphere rectangles marked 979 unique pixels for BVH fallback. The hybrid used 1065 primary fallback rays, replacing 3031 of 4096 primary rays (74.0%). It kept all 3149 shadow rays and matched the all-ray harness with RMSE `7.66e-17` and maximum RGB absolute error `6.39e-16`. The remaining fallback pixels include misses and projected triangle edges. The small nonzero difference comes from reconstructing raster hits in floating point.
+
+A temporary scene with a sphere crossing the camera near plane selected full-image BVH fallback, as intended. Sphere bounds are a conservative fallback mask, not sphere rasterization or a measured speedup by themselves.
 
 ## Limits and next step
 

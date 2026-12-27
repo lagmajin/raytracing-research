@@ -19,13 +19,13 @@ struct GBufferPixel {
 };
 
 struct Counts {
-    uint64_t primaryRays=0, fallbackRays=0, shadowRays=0, rasterCandidates=0;
+    uint64_t primaryRays=0, fallbackRays=0, shadowRays=0;
 };
 
 bool supported(const Scene& s) {
     if(s.aperture!=0 || s.medium.enabled || !s.opacityPixels.empty() || !s.normalPixels.empty()) return false;
     for(const Primitive& p:s.primitives) {
-        if(p.shape==Shape::Sphere || p.hasNormals) return false;
+        if(p.hasNormals) return false;
         if(p.material<0 || size_t(p.material)>=s.materials.size()) return false;
         const Kind k=s.materials[p.material].kind;
         if(k!=Kind::Diffuse && k!=Kind::Light && k!=Kind::Unlit) return false;
@@ -34,12 +34,44 @@ bool supported(const Scene& s) {
     return true;
 }
 
-bool rasterize(const Scene& s,std::vector<GBufferPixel>& g) {
+bool rasterize(const Scene& s,std::vector<GBufferPixel>& g,uint64_t& sphereFallbackPixels) {
     const CameraFrame frame=makeCameraFrame(s);
     g.assign(size_t(s.width)*size_t(s.height),{});
     for(size_t pi=0;pi<s.primitives.size();++pi) {
         const Primitive& p=s.primitives[pi];
-        if(p.shape==Shape::Sphere || p.hasNormals) return false;
+        if(p.hasNormals) return false;
+        if(p.shape==Shape::Sphere) {
+            // The projected bounding cube encloses the sphere. Its pixels are
+            // conservative BVH fallback candidates; false positives are safe.
+            const Vec c=p.p-frame.eye;
+            const double cx=dot(c,frame.right),cy=dot(c,frame.up),cz=dot(c,frame.forward);
+            const double r=p.radius;
+            if(cz+r<=1e-7) continue;
+            // A camera/near-plane crossing needs clipping and is kept on all-ray mode.
+            if(cz-r<=1e-7) return false;
+            auto bounds=[](double a,double z,double radius,double scale,double offset,double extent) {
+                double lo=std::numeric_limits<double>::infinity();
+                double hi=-std::numeric_limits<double>::infinity();
+                for(double av:{a-radius,a+radius}) for(double zv:{z-radius,z+radius}) {
+                    const double screen=(av/(zv*scale)+offset)*extent;
+                    lo=std::min(lo,screen); hi=std::max(hi,screen);
+                }
+                return std::pair<double,double>{lo,hi};
+            };
+            const auto xb=bounds(cx,cz,r,frame.scale,1.0,.5*frame.width);
+            const auto yb=bounds(cy,cz,r,frame.scale*frame.height/frame.width,1.0,.5*frame.height);
+            const double sx0=std::max(0.0,xb.first),sx1=std::min(double(s.width),xb.second);
+            const double sy0=std::max(0.0,double(s.height)-yb.second),sy1=std::min(double(s.height),double(s.height)-yb.first);
+            const int x0=std::max(0,int(std::ceil(sx0-.5))),x1=std::min(s.width-1,int(std::floor(sx1-.5)));
+            const int y0=std::max(0,int(std::ceil(sy0-.5))),y1=std::min(s.height-1,int(std::floor(sy1-.5)));
+            for(int y=y0;y<=y1;y++) for(int x=x0;x<=x1;x++) {
+                GBufferPixel& px=g[size_t(y)*s.width+x];
+                if(!px.ambiguous) ++sphereFallbackPixels;
+                px.ambiguous=true;
+            }
+            continue;
+        }
+        if(p.shape!=Shape::Triangle && p.shape!=Shape::Quad) return false;
         const int triangleCount=p.shape==Shape::Quad?2:1;
         for(int tri=0;tri<triangleCount;tri++) {
         Vec v[3];
@@ -120,7 +152,8 @@ Vec shade(const Scene& s,int primitive,Vec point,Vec normal,Counts& counts) {
 void run(const std::string& path) {
     Scene s; s.load(path); s.build();
     std::vector<GBufferPixel> g;
-    const bool canRaster=supported(s) && rasterize(s,g);
+    uint64_t sphereFallbackPixels=0;
+    const bool canRaster=supported(s) && rasterize(s,g,sphereFallbackPixels);
     Counts fullCounts,hybridCounts;
     double maxError=0,sumSq=0;
     uint64_t compared=0, fallbackPixels=0,hitPixels=0;
@@ -153,7 +186,8 @@ void run(const std::string& path) {
         <<"size="<<s.width<<"x"<<s.height<<"\n"
         <<"full_primary_rays="<<fullCounts.primaryRays<<" hybrid_primary_fallback_rays="<<hybridCounts.fallbackRays<<"\n"
         <<"full_shadow_rays="<<fullCounts.shadowRays<<" hybrid_shadow_rays="<<hybridCounts.shadowRays<<"\n"
-        <<"raster_primary_pixels="<<hitPixels<<" fallback_pixels="<<fallbackPixels<<"\n"
+        <<"raster_primary_pixels="<<hitPixels<<" fallback_pixels="<<fallbackPixels
+        <<" sphere_candidate_pixels="<<sphereFallbackPixels<<"\n"
         <<"rmse="<<rmse<<" max_abs_error="<<maxError<<"\n";
 }
 }
