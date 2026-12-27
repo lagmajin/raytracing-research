@@ -45,7 +45,7 @@ def write_report(path,report):
             temp.unlink()
 
 
-def load_jobs(manifest_path,cpu_exe,dxr_exe,report_path):
+def load_jobs(manifest_path,cpu_exe,dxr_exe,report_path,allow_existing=False):
     raw=manifest_path.read_bytes()
     try:
         doc=json.loads(raw.decode('utf-8'))
@@ -92,16 +92,49 @@ def load_jobs(manifest_path,cpu_exe,dxr_exe,report_path):
             if key in reserved or key in outputs:
                 raise ValueError(f'job {job_id}: output path collision: {target}')
             outputs.add(key)
-            if target.exists() or target.is_symlink():
+            if not allow_existing and (target.exists() or target.is_symlink()):
                 raise ValueError(f'job {job_id}: refusing to overwrite existing output: {target}')
         planned.append({'id':job_id,'backend':backend,'scene':scene,'output':output,
             'spp':item['spp'],'seed':item['seed'],'depth':item['depth'],
             'options':options,'exe':exes[backend]})
     if report_path.resolve() in outputs:
         raise ValueError('report path collides with a job output')
-    if report_path.exists() or report_path.is_symlink():
+    if not allow_existing and (report_path.exists() or report_path.is_symlink()):
         raise ValueError(f'refusing to overwrite existing queue report: {report_path}')
     return hashlib.sha256(raw).hexdigest(),planned
+
+
+def load_resume_report(path,jobs,manifest_path,manifest_hash):
+    try:
+        report=json.loads(path.read_text(encoding='utf-8'))
+    except (OSError,ValueError) as exc:
+        raise ValueError(f'cannot read resume report: {exc}') from exc
+    if (not isinstance(report,dict) or report.get('version')!=1 or
+            report.get('manifest')!=str(manifest_path) or
+            report.get('manifest_sha256')!=manifest_hash or
+            not isinstance(report.get('jobs'),list) or len(report['jobs'])!=len(jobs)):
+        raise ValueError('resume report does not match this manifest')
+    for job,entry in zip(jobs,report['jobs']):
+        if (not isinstance(entry,dict) or entry.get('id')!=job['id'] or
+                entry.get('backend')!=job['backend'] or entry.get('scene')!=str(job['scene']) or
+                entry.get('output')!=str(job['output']) or entry.get('command')!=command_for(job) or
+                entry.get('scene_sha256')!=sha256_file(job['scene']) or
+                entry.get('exe_sha256')!=sha256_file(job['exe'])):
+            raise ValueError('resume report job configuration differs from the manifest or renderer')
+        output=job['output']; metadata=Path(str(output)+'.json')
+        if entry.get('status')=='completed':
+            if (not output.is_file() or not metadata.is_file() or
+                    entry.get('output_sha256')!=sha256_file(output) or
+                    entry.get('metadata_sha256')!=sha256_file(metadata)):
+                raise ValueError(f"completed job {job['id']} output is missing or changed")
+        elif output.exists() or output.is_symlink() or metadata.exists() or metadata.is_symlink():
+            raise ValueError(f"job {job['id']} has partial or unverified output; inspect and remove it before resuming")
+        else:
+            entry['status']='queued'
+            for key in ('error','return_code','stdout_tail','stderr_tail','started_utc',
+                        'finished_utc','duration_ms','output_sha256','metadata_sha256'):
+                entry.pop(key,None)
+    return report
 
 
 def command_for(job):
@@ -109,15 +142,23 @@ def command_for(job):
             str(job['seed']),str(job['depth']),*job['options']]
 
 
-def run_queue(jobs,manifest_path,manifest_hash,report_path,stop_on_error=False):
-    report={'version':1,'manifest':str(manifest_path),'manifest_sha256':manifest_hash,
-        'started_utc':utc_now(),'updated_utc':utc_now(),'status':'running',
-        'jobs':[{'id':job['id'],'backend':job['backend'],'scene':str(job['scene']),
-                 'output':str(job['output']),'status':'queued','command':command_for(job)}
-                for job in jobs]}
+def run_queue(jobs,manifest_path,manifest_hash,report_path,stop_on_error=False,report=None):
+    resuming=report is not None
+    if report is None:
+        report={'version':1,'manifest':str(manifest_path),'manifest_sha256':manifest_hash,
+            'started_utc':utc_now(),'updated_utc':utc_now(),'status':'running',
+            'jobs':[{'id':job['id'],'backend':job['backend'],'scene':str(job['scene']),
+                     'output':str(job['output']),'scene_sha256':sha256_file(job['scene']),
+                     'exe_sha256':sha256_file(job['exe']),'status':'queued','command':command_for(job)}
+                    for job in jobs]}
+    report['status']='running'
+    if resuming:
+        report['resumed_utc']=utc_now()
     write_report(report_path,report)
     failed=False
     for index,(job,entry) in enumerate(zip(jobs,report['jobs']),start=1):
+        if entry['status']=='completed':
+            continue
         if failed and stop_on_error:
             entry['status']='skipped'; entry['error']='stopped after a previous job failed'
             report['updated_utc']=utc_now(); write_report(report_path,report)
@@ -164,20 +205,27 @@ def main():
     parser.add_argument('--report',type=Path)
     parser.add_argument('--dry-run',action='store_true')
     parser.add_argument('--stop-on-error',action='store_true')
+    parser.add_argument('--resume',action='store_true',help='continue from a matching queue report')
     args=parser.parse_args()
     manifest=args.manifest.expanduser().resolve()
     if not manifest.is_file():
         parser.error(f'manifest does not exist: {manifest}')
     report=args.report.expanduser().resolve() if args.report else manifest.with_name(manifest.stem+'.queue-report.json')
     try:
-        manifest_hash,jobs=load_jobs(manifest,args.cpu_exe.expanduser(),args.dxr_exe.expanduser(),report)
+        manifest_hash,jobs=load_jobs(manifest,args.cpu_exe.expanduser(),args.dxr_exe.expanduser(),report,
+                                     allow_existing=args.resume)
+        resume_report=None
+        if args.resume:
+            if not report.is_file():
+                raise ValueError(f'--resume requires an existing queue report: {report}')
+            resume_report=load_resume_report(report,jobs,manifest,manifest_hash)
     except (OSError,ValueError) as exc:
         parser.error(str(exc))
     if args.dry_run:
         print(json.dumps([{'id':job['id'],'backend':job['backend'],'command':command_for(job)}
                           for job in jobs],indent=2))
         return 0
-    return run_queue(jobs,manifest,manifest_hash,report,args.stop_on_error)
+    return run_queue(jobs,manifest,manifest_hash,report,args.stop_on_error,resume_report)
 
 
 if __name__=='__main__':
