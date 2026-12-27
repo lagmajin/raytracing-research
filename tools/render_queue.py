@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import signal
 import shutil
 import subprocess
 import tempfile
@@ -167,6 +168,8 @@ def kill_process_tree(process):
             if taskkill:
                 subprocess.run([taskkill,'/PID',str(process.pid),'/T','/F'],capture_output=True,
                                text=True,encoding='utf-8',errors='replace',timeout=10,check=False)
+        elif os.name=='posix':
+            os.killpg(process.pid,signal.SIGKILL)
         else:
             process.kill()
     except (OSError,subprocess.TimeoutExpired):
@@ -208,7 +211,8 @@ def run_queue(jobs,manifest_path,manifest_hash,report_path,stop_on_error=False,r
         start=time.perf_counter()
         try:
             process=subprocess.Popen(command_for(job),cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                                     text=True,encoding='utf-8',errors='replace')
+                                     text=True,encoding='utf-8',errors='replace',
+                                     start_new_session=(os.name=='posix'))
             try:
                 stdout,stderr=process.communicate(timeout=job['timeout_seconds'])
             except subprocess.TimeoutExpired:
