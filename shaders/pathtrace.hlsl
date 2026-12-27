@@ -3,6 +3,7 @@
 #endif
 // DXR 1.1 inline ray tracing, Shader Model 6.5.
 struct Material { float3 color; uint kind; float ior, alpha, invLoss; uint reduced; float4 lo, hi; float2 uvScale,uvOffset; uint textureLayer; uint spectralColumn; uint2 texturePad; };
+// pad0 bit 31 tags exact-black emitters; light-tree/index readers mask it.
 struct Quad { float3 p; uint material; float3 u; uint pad0; float3 v; uint pad1; float2 uv0,uvU,uvV; float3 n0,nU,nV; };
 struct Sphere { float3 p; float radius; uint material; uint3 pad; };
 RaytracingAccelerationStructure world : register(t0);
@@ -725,7 +726,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
                 float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
 #ifdef RT_LIGHT_MIX
-                uint lightIndex=quads[h.quadIndex].pad0;
+                uint lightIndex=quads[h.quadIndex].pad0&0x7fffffffu;
                 if(lightIndex>0 && lightIndex<=control.w) {
                     float3 c=beta*emitterRadiance(quads[h.quadIndex],-d)*w;
                     accumulateLightMix(lightIndex-1,pixelIndex,c);
@@ -982,7 +983,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     if(dist>2e-5) {
                         float3 unitValue=beta*tint*DIRECT_TERM(pl,pdf,w);
                         // Only exact zero path/material factors guarantee a zero finite-light contribution.
-                        bool zeroDirect=all(beta==0.0) || all(tint==0.0);
+                        bool zeroDirect=all(beta==0.0) || all(tint==0.0) ||
+                                        (q.pad0&0x80000000u)!=0;
                         float qKeep=1;
                         if(lens.w!=0) {
                             float3 candidate=unitValue;

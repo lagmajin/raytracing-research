@@ -1,4 +1,5 @@
 // Packed 48-byte nodes after the original light index list.
+// Quad.pad0 bit 31 is a zero-radiance flag; the remaining bits hold an index or CDF.
 float treeScore(uint i,float3 p,uint level) {
     uint k=control.w+12*i;
     float3 center=asfloat(uint3(lights[k],lights[k+1],lights[k+2]));
@@ -44,14 +45,14 @@ uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
                 else index=mid+1;
             }
             target=lights[index];
-        } else index=quads[target].pad0;
+        } else index=quads[target].pad0&0x7fffffffu;
         uint prev=index>0 ? lights[row+index-1] : 0;
         pdf=float(lights[row+index]-prev)/8388608.;
         return target;
     }
     if(control.z & 65536u) {
         uint id=0, pos=0, level=0;
-        if(!sampleLight) pos=quads[target].pad0;
+        if(!sampleLight) pos=quads[target].pad0&0x7fffffffu;
         [loop] while(true) {
             uint k=control.w+id*12;
             uint leaf=lights[k+11];
@@ -71,7 +72,7 @@ uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
             uint lo=0,hi=control.w-1;
             while(lo<hi) {
                 uint mid=(lo+hi)/2;
-                if(u<asfloat(quads[lights[mid]].pad0)) hi=mid;
+                if(u<asfloat(quads[lights[mid]].pad0&0x7fffffffu)) hi=mid;
                 else lo=mid+1;
             }
             target=lights[lo];

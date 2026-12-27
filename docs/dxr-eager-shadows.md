@@ -37,3 +37,18 @@ ratio は seed ごとの eager/default の中央値（括弧内は 3 seed の mi
 旧版と変更版のHLSLを別々のDXILへコンパイルして比較した。RTX 4070 Ti、64×64、depth 2、black diffuse plane＋白いarea light、stats 16 spp・5 seed。black面は直接寄与が常に0で、旧版は65,194〜65,201本の影レイを発行、変更版は0本にした。PFMは5 seed全てbyte一致。32 spp・resident 7のdispatch中央値は旧0.109472 ms、新0.082944 ms（約24.2%減）。この人工的な全黒面では影レイ発行を全て省けたため、差が見えた。
 
 Cornellでも同じseedで比較し、16 sppの影レイ数は旧・新で各seed一致（約50,150本）、PFMも全seed一致した。32 spp residentの時間中央値は0.235776 / 0.234976 msで差は約0.3%。通常の非ゼロ寄与シーンの高速化は確認できない。ゼロ寄与の見逃しを減らす安全な条件追加であり、全シーンの影レイ数を減らす案ではない。
+
+## 黒色area emitterを選んだとき
+
+通常のゼロ寄与条件に、RGBが厳密に0のarea emitterを加えた。C++は `GQuad.pad0` の上位bitをマークとして使う。uniform/power/grid/treeのindexやCDFとして読む箇所ではbitを外してから解釈し、`pad1` のtriangle bitとは分離した。Light Mixでは同じbitを使わない。Light Mixのlayer index経路でマークを有効にしたときlayer PFMが変わったため、Light Mixでは黒色 emitterの早期終了を無効にして全layerのPFM一致を保つ。
+
+RTX 4070 Ti、64×64、depth 2、16 spp、5 seed。Cornellに黒RGBの面光源を1枚追加し、uniform light samplingで比較した。seedごとのPFMは全てbyte一致。statsのshadow-ray中央値は49,274→25,106（49.1%減）、`zero_skipped` は14,405→38,545になった。resident 7 dispatchのpaired 35 timestamp比中央値は0.9291（変更版約7.1%短縮、範囲0.9076–0.9569）。絶対中央値は0.130048→0.119808 ms。
+
+黒lightは次の二行を `scenes/cornell.rt` のコピーへ加えた（既存のwhite lampとは重ならない天井位置）。stats比較は `rt_dxr.exe mixed.rt output.pfm 16 SEED 2 --light-sampling uniform`、時間比較は同じコマンドへ `--no-stats --static-no-stats --resident 7` を付ける。旧・変更HLSLは別DXILへコンパイルし、同じ実行ファイルへ順に読み込ませて比べた。
+
+```text
+material blacklight light 0 0 0
+quad blacklight 0.48 1.98 -0.325 0.65 0 0 0 0 0.65
+```
+
+白いarea emitterだけのCornellではPFM byte一致。resident timestampの中央値は0.113664→0.112640 ms、paired比中央値0.9921で、差は短いdispatchのばらつき範囲にある。したがって効果は黒色lightをuniformで選択する条件に限る。power、tree、grid、spatialのライト選択でもPFMは一致し、linked-light場面とLight Mixの出力PFMも全ファイル一致した。これらは選択・出力契約の確認であり、別方式の速度効果は測っていない。

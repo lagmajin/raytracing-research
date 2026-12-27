@@ -1244,8 +1244,14 @@ int main(int argc,char** argv) {
         // bit after the selected light policy fills in the per-face payload.
         // lights[] follows scene.lights even after face reordering.
         for(size_t j=0;j<lights.size();++j) {
-            if(scene.primitives[scene.lights[j]].shape==Shape::Triangle)
+            const auto& primitive=scene.primitives[scene.lights[j]];
+            if(primitive.shape==Shape::Triangle)
                 quads[lights[j]].pad1|=0x80000000u;
+            const auto& color=scene.materials.at(size_t(quads[lights[j]].material)).color;
+            // pad0's high bit tags zero-radiance lights after their CDF/index payloads are written.
+            // Light Mix keeps pad0 exclusively for its one-based layer ID.
+            if(!lightMix && color.x==0 && color.y==0 && color.z==0)
+                quads[lights[j]].pad0|=0x80000000u;
         }
         auto matBuf=d.upload(mats), quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         ComPtr<ID3D12Resource> linkBuf;
