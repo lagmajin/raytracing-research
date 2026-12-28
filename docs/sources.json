@@ -1,5 +1,5 @@
 {
-  "reviewed_utc": "2026-12-27",
+  "reviewed_utc": "2026-12-28",
   "repositories": [
     {
       "name": "lagmajin/GraphicsLab",
@@ -24,7 +24,7 @@
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "1edbcb23f00f1993f205d55578441c20ce777317",
+      "commit": "cd3fbb48f21d3eb8db86c94058c147a7389625b5",
       "topics": [
         "experiments/control/21-component-dag-corridor-replay/note.md",
         "experiments/control/20-component-indexed-partial-replay/note.md",
@@ -85,7 +85,11 @@
         "experiments/rendering/402-switch/bounded/cpu-plan.json",
         "experiments/rendering/402-switch/bounded/plan.cpp",
         "experiments/rendering/402-switch/bounded/plan.md",
-        "experiments/rendering/402-switch/bounded/plan_cpu.py"
+        "experiments/rendering/402-switch/bounded/plan_cpu.py",
+        "experiments/rendering/402-switch/triangles/note.md",
+        "experiments/rendering/402-switch/mesh/note.md",
+        "experiments/control/22-incremental-component-closure/note.md",
+        "experiments/linear-algebra/309-rounded-bucket-neumann/note.md"
       ]
     },
     {
@@ -137,7 +141,7 @@
     {
       "name": "lagmajin/OzakiFluids",
       "branch": "main",
-      "commit": "af2d1deb042b565744e9385a4f94f7ad202588ab",
+      "commit": "dc1fc2b832ab5798b6dc68f5641eaa477c35af73",
       "topics": [
         "OZAKI_SCHEME.md",
         "MRT.md",
@@ -145,13 +149,16 @@
         "ozaki.cu",
         "FAIR.md",
         "precision_fair.cu",
-        "strictfair_check.jl"
+        "strictfair_check.jl",
+        "COMPLEX_TILES.md",
+        "PANEL_SHARE.md",
+        "PANEL_CACHE.md"
       ]
     },
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "main",
-      "commit": "2fefac9fd087bde1e5fd15b3775a32014205b2ce",
+      "commit": "f1b890996ade1c88a80034178a647dad710c106a",
       "topics": [
         "experiments/181-replicated-seedbase-ci/README.md",
         "experiments/153-window-efficiency-harness/README.md",
@@ -168,13 +175,16 @@
         "experiments/039-residual-variance-predictor",
         "experiments/040-visit-frequency-approximation",
         "experiments/041-second-moment-equation",
-        "experiments/123-lognormal-h1m"
+        "experiments/123-lognormal-h1m",
+        "experiments/186-win-certscan-status/README.md",
+        "experiments/187-win-ascale-probe/README.md",
+        "experiments/188-win-ascale-weak/README.md"
       ]
     },
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "1ed83ee2b3bc93e3f662cda1b4e547aa8da04838",
+      "commit": "19df69045ce7b5241e4850c5833de404a55253b0",
       "topics": [
         "experiments/neyman_optimal_allocation.jl",
         "experiments/antithetic_box.jl",
@@ -182,7 +192,10 @@
         "experiments/mimc_box.jl",
         "experiments/mimc_adaptive.jl",
         "experiments/symmetry_pairs.jl",
-        "experiments/history_step_budget.jl"
+        "experiments/history_step_budget.jl",
+        "experiments/sobol_sensitivity_bridge.jl",
+        "experiments/breeden_litzenberger_bridge.jl",
+        "experiments/lundberg_ruin_martingale_is_bridge.jl"
       ]
     },
     {
