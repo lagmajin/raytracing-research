@@ -1,5 +1,6 @@
 #pragma once
 #include "rt.hpp"
+#include "bvh_occupancy.hpp"
 #if defined(_MSC_VER)
 #include <intrin.h>
 #endif
@@ -70,7 +71,8 @@ inline FaceClass classifyFace(double u,double v,double det,bool triangle) {
 
 template<class Geometry>
 inline bool faceDistanceImpl(const Geometry& prim,Shape shape,const Ray& r,double& t,const FaceData* data,
-                         Vec* normal,FaceCoordinates* coords=nullptr,Stats* guard=nullptr) {
+                         Vec* normal,FaceCoordinates* coords=nullptr,Stats* guard=nullptr,
+                         const LeafMask* mask=nullptr,Stats* counters=nullptr) {
     const auto& u=prim.u;
     const auto& v=prim.v;
     Vec cr=data ? data->cr : cross(u,v);
@@ -79,8 +81,16 @@ inline bool faceDistanceImpl(const Geometry& prim,Shape shape,const Ray& r,doubl
     double d=dot(prim.p-r.o,cr)/denom;
     if(d<r.lo || d>std::min(r.hi,t)) return false;
     Vec w=r.o+r.d*d-prim.p;
+    double wu=dot(w,u), wv=dot(w,v);
+    if(mask && mask->bits!=~uint64_t(0)) {
+        ++counters->maskQueries;
+        if(emptyCell(*mask,wu,wv)) {
+            ++counters->maskRejected;
+            return false;
+        }
+    }
     double uu=data ? data->uu : dot(u,u), uv=data ? data->uv : dot(u,v);
-    double vv=data ? data->vv : dot(v,v), wu=dot(w,u), wv=dot(w,v);
+    double vv=data ? data->vv : dot(v,v);
     double det=data ? data->det : uu*vv-uv*uv;
     double numU=wu*vv-wv*uv,numV=wv*uu-wu*uv;
     if(guard) {

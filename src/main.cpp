@@ -4,6 +4,7 @@
 #endif
 #include <sstream>
 #include "rt.hpp"
+#include "bvh_occupancy.hpp"
 #include "cpu_primary.hpp"
 #include "image_region.hpp"
 #include "frame_workers.hpp"
@@ -49,7 +50,7 @@ int main(int argc,char** argv) {
         return 2;
     }
     try {
-        bool grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
+        bool occupancy8=false,grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -270,6 +271,7 @@ int main(int argc,char** argv) {
             else if(a=="--bvh-grid8") grid8=localBVH=true;
             else if(a=="--bvh-history") history8=prefetch8=true;
             else if(a=="--bvh-prefetch") prefetch8=true;
+            else if(a=="--bvh-occupancy") occupancy8=true;
             else if(a=="--bvh-lean") leanBVH=hotBVH=localBVH=true;
             else if(a=="--bvh-hot") hotBVH=localBVH=true;
             else if(a=="--quad-auto") autoQuad=primaryQuad=true;
@@ -629,6 +631,13 @@ int main(int argc,char** argv) {
         if(localBVH) scene.clusterCompact();
         if(grid8) scene.packGrid8();
         if(hotBVH) scene.cacheLeafFaces(leanBVH);
+        if(occupancy8) {
+            if(!leanBVH || bvhCompare || tileBvh || tileRounds)
+                throw std::runtime_error("--bvh-occupancy requires static --single8 --bvh-lean without paired or tile BVHs");
+            scene.leafMasks.reserve(scene.leanLeaves.size());
+            for(const auto& leaf:scene.leanLeaves)
+                scene.leafMasks.push_back(detail::makeLeafMask(leaf));
+        }
         // In paired lean runs, use the previous full leaf cache as the control.
         if(leanBVH && bvhCompare) scene.cacheLeafFaces();
         double customMs=ms(t0,clock::now());
@@ -677,7 +686,7 @@ int main(int argc,char** argv) {
         if(opt.quantized) scene.quantize();
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
         const size_t leafCacheBytes=leanBVH ? scene.leanLeaves.size()*sizeof(LeanLeaf) : scene.leafKeys.size()*sizeof(LeafKey)+scene.leafFaces.size()*sizeof(LeafFace);
-        activeBytes+=leafCacheBytes;
+        activeBytes+=leafCacheBytes+scene.leafMasks.size()*sizeof(LeafMask);
         activeBytes+=scene.gridNodes.size()*sizeof(Grid8)+scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8)+scene.tiledNodes.size()*sizeof(Tiled8);
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
             +scene.gridNodes.capacity()*sizeof(Grid8)+scene.compactNodes.capacity()*sizeof(Small8)+scene.tiledNodes.capacity()*sizeof(Tiled8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
@@ -1491,6 +1500,8 @@ int main(int argc,char** argv) {
             <<", \"defer_hit\": "<<(opt.hitAttributes==HitAttributes::Path?"true":"false")
             <<", \"deferred_hits\": "<<stats.deferredHits<<", \"resolved_hits\": "<<stats.resolvedHits
             <<", \"resolved_uvs\": "<<stats.resolvedUVs<<", \"mask_children\": "<<(maskChildren?"true":"false")
+            <<", \"occupancy_bytes\": "<<scene.leafMasks.size()*sizeof(LeafMask)
+            <<", \"occupancy_queries\": "<<stats.maskQueries<<", \"occupancy_rejected\": "<<stats.maskRejected
             <<", \"box_tests\": "<<stats.boxTests<<", \"primitive_tests\": "<<stats.primitiveTests
             <<", \"medium_segments\": "<<stats.mediumSegments<<", \"medium_scatters\": "<<stats.mediumScatters
             <<", \"reciprocal\": "<<reciprocal

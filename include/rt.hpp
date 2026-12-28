@@ -67,6 +67,10 @@ struct alignas(64) LeafFace {
     double vv,det;
 };
 static_assert(sizeof(LeafFace)==128);
+struct LeafMask {
+    uint64_t bits=~uint64_t(0);
+    float sx=0,sy=0,tx=0,ty=0;
+};
 struct LeafKey { int id; Shape shape; };
 // Five 16-byte blocks including the key. Recompute plane and Gram terms on demand.
 struct alignas(16) LeanLeaf {
@@ -116,6 +120,7 @@ struct Stats {
     std::vector<int>* leafVisits=nullptr;
     uint64_t cameraPackets=0,shadowPackets=0,shadowScalarFallbackCalls=0,shadowScalarFallbackRays=0,refineFallbacks=0;
 #endif
+    uint64_t maskQueries=0,maskRejected=0;
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t deferredHits=0,resolvedHits=0,resolvedUVs=0;
     uint64_t primaryQuads=0,quadNodes=0,quadBoxes=0,quadSaved=0,quadBypass=0,prefetchIssued=0,prefetchSkipped=0;
@@ -147,6 +152,7 @@ struct Stats {
         shadow+=b.shadow;
         shadowSkipped+=b.shadowSkipped;
         boxTests+=b.boxTests;
+        maskQueries+=b.maskQueries; maskRejected+=b.maskRejected;
         primitiveTests+=b.primitiveTests;
         deferredHits+=b.deferredHits;
         resolvedHits+=b.resolvedHits;
@@ -402,6 +408,7 @@ struct Scene {
     std::vector<LeafFace> leafFaces;
     std::vector<LeafKey> leafKeys;
     std::vector<LeanLeaf> leanLeaves;
+    std::vector<LeafMask> leafMasks;
     void cacheLeafFaces(bool lean=false);
     int sphereMode=0, minLanes=2;
     double sphereGuardThreshold=1e-6;
