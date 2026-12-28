@@ -141,6 +141,9 @@ MaterialData sceneMaterial(uint id) {
     else
 #endif
     if((sceneFeatures&8u)==0u) m.finishData.xyw=uvec3(0);
+#ifdef RT_ROOM_NODES
+    if(m.kind==1u)
+#endif
     if((sceneFeatures&32u)==0u) m.finishData.z=0u;
     return m;
 }
@@ -490,6 +493,9 @@ bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float
     trianglePositions(index,blocker,a,b,c);
     return blocksSegment(origin,dir,dist,a,b-a,c-a);
 }
+#ifdef RT_ROOM_NODES
+#include "room_nodes.glsl"
+#endif
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
                  vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts) {
     uint lightCount = sceneLights();
@@ -539,6 +545,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifdef RT_CUT_AUDIT
     cutStats.x++;
 #endif
+#ifdef RT_ROOM_NODES
+    float paneT=1.;
+#endif
     rayQueryEXT shadowQuery;
 #ifdef RT_TRIM_SHADOW
     // Preview only. A different primitive inside either endpoint band may be missed.
@@ -557,6 +566,14 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     while (rayQueryProceedEXT(shadowQuery)) {
         if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
             continue;
+#ifdef RT_ROOM_NODES
+        uint tri=rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery,false)+rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery,false);
+        uint mid=triangles[tri].ids.y;
+        if(materials[mid].finishData.z==kMissId) {
+            paneT*=1.-paneReflection(abs(dot(shadowDirection,normalize(triangles[tri].normal.xyz))),materials[mid].diffuse.w);
+            continue;
+        }
+#endif
 #if defined(RT_LEAN_MOTION) || defined(RT_ROOM_PRUNE)
         // Neither endpoint exception can apply in the open interior.
         float tHit = rayQueryGetIntersectionTEXT(shadowQuery, false);
@@ -604,6 +621,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     }
 #ifdef RT_CAST
     f.x*=movingExposure(origin,point);
+#endif
+#ifdef RT_ROOM_NODES
+    f.x*=paneT;
 #endif
     return profileScale(light,-wi) * f.x * surfaceCosine * lightCosine * light.positionArea.w
            / (3.14159265358979323846 * distanceToLight * distanceToLight);
@@ -1060,6 +1080,13 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 float u = (float(scramble(sampleKey ^ 0xb5297a4du) >> 9u) + 0.5) / 8388608.0;
                 float eta = entering ? 1.0 / surface.diffuse.w : surface.diffuse.w;
                 if (dot(refract(incident, n, eta), face) > 0.0) n = face;
+#ifdef RT_ROOM_NODES
+                if(surface.finishData.z==kMissId)
+                    // Secondary pane hits already selected the reflected branch below.
+                    direction=(depth>0u || u<paneReflection(abs(dot(incident,n)),surface.diffuse.w))
+                        ? reflect(incident,n) : incident;
+                else
+#endif
                 direction = dielectric(incident, n, eta, u, depth, path, throughput);
                 if (depth == 0u) primaryLobe = dot(direction,n) >= 0.0 ? 2u : 3u;
                 pathEvents |= dot(direction, n) >= 0.0 ? 1u : 2u;
@@ -1126,6 +1153,23 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, 1.0e30);
             while (rayQueryProceedEXT(query)) {}
         }
+#ifdef RT_ROOM_NODES
+        // A transmitted ray is straight. Retain the original origin, PDF,
+        // light distance and bounce budget for the complementary MIS weight.
+        if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
+            uint pane=rayQueryGetIntersectionPrimitiveIndexEXT(query,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(query,true);
+            uint mat=triangles[pane].ids.y;
+            if(materials[mat].finishData.z==kMissId) {
+                float R=paneReflection(abs(dot(direction,normalize(triangles[pane].normal.xyz))),materials[mat].diffuse.w);
+                float u=(float(scramble(sampleKey ^ 0x5cf94a13u)>>9u)+.5)/8388608.;
+                if(u>=R) {
+                    float after=uintBitsToFloat(floatBitsToUint(rayQueryGetIntersectionTEXT(query,true))+1u);
+                    rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT,0xffu,origin,after,direction,1.e30);
+                    while(rayQueryProceedEXT(query)) {}
+                }
+            }
+        }
+#endif
         if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
             result += transportLayer(depth + 2u, environmentLight(pixel, direction, throughput, depth+2u));
             break;
@@ -1195,6 +1239,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         travel += hitDistance;
         vec2 fp=rayFootprint(triangle,travel,direction);
         vec3 tint=surface.diffuse.rgb*sampleAlbedo(surface,uv,fp);
+#ifdef RT_ROOM_NODES
+        roomNodes(surface,position,geometricNormal,direction,shadingNormal,tint);
+#endif
         if(surface.finishData.w!=0u) {
             if(dot(geometricNormal,direction)>0.0) geometricNormal=-geometricNormal;
             if(dot(shadingNormal,geometricNormal)<0.0) shadingNormal=-shadingNormal;
@@ -1527,6 +1574,9 @@ void main() {
         }
     }
     vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv, uvData.zw);
+#ifdef RT_ROOM_NODES
+    roomNodes(material,position,geometricNormal,cameraDirection,shadingNormal,albedo);
+#endif
     prepareFinish(material,sourcePrimitiveId,rawUv,uvData.zw,cameraDirection,geometricNormal,shadingNormal,albedo);
     vec3 color = vec3(0);
     primaryBudget = 0u;

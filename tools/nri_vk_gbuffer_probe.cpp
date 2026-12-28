@@ -438,6 +438,7 @@ struct SamplingOptions {
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
     bool rayOnly=false;
+    const char* nodeFile=nullptr;
     const char* resolve=nullptr;
     bool cudaFilter=false, quickFilter=false;
     unsigned timingBatches=1;
@@ -1346,6 +1347,32 @@ private:
             }
             materials.push_back(gpu);
         }
+        // Binding 13 stores four vec4s per procedural closure. The photometry
+        // slot is free on non-emissive surfaces; offset zero means no graph.
+        if(sampling_.nodeFile) {
+            std::ifstream graph(sampling_.nodeFile);
+            std::string tag;
+            if(!(graph>>tag) || tag!="room_nodes_1" || !hasSpecId(readSpirv(shaderPath),96))
+                throw std::runtime_error("invalid room graph or missing node shader");
+            while(graph>>tag) {
+                auto it=std::find(scene.materialNames.begin(),scene.materialNames.end(),tag);
+                if(it==scene.materialNames.end()) throw std::runtime_error("unknown node material "+tag);
+                auto& m=materials.at(size_t(it-scene.materialNames.begin()));
+                if(m.reserved[0]) throw std::runtime_error("duplicate room material");
+                if(m.kind==4 && tag=="windowPane") {
+                    m.reserved[0]=UINT32_MAX;
+                    continue;
+                }
+                if(m.kind!=0 && m.kind!=5) throw std::runtime_error("unsupported procedural closure");
+                m.reserved[0]=uint32_t(textureTexels.size()+1);
+                for(int k=0;k<4;++k) {
+                    std::array<float,4> t{};
+                    for(auto& v:t) if(!(graph>>v) || !std::isfinite(v) || std::abs(v)>10000)
+                        throw std::runtime_error("invalid room graph parameter");
+                    textureTexels.push_back(t);
+                }
+            }
+        }
         if (textureTexels.empty()) textureTexels.push_back({1, 1, 1, 1});
         const VkDeviceSize textureBytes = VkDeviceSize(textureTexels.size()) * sizeof(textureTexels[0]);
         if (textureBytes > deviceStorageRange)
@@ -2013,6 +2040,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         throw std::runtime_error("--timing-reference requires --ray-only and at least two timing batches");
     // The room shader uses a four-slot RNG stride between paths. Deep walks
     // are safe only with one path and no fixed-size history or AOV layout.
+    if(sampling.nodeFile && (!sampling.resolve || !sampling.packedVertices || !compactTrianglePositions))
+        throw std::runtime_error("room nodes require packed room resolve");
     if(sampling.bounces>4 && (!sampling.resolve || sampling.samples!=1))
         throw std::runtime_error("deep walks require --room-resolve and one indirect sample");
     if(sampling.resolve && (!sampling.rayOnly || sampling.timingStream || sampling.timingReference ||
@@ -2861,7 +2890,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--room-resolve resolve.spv box|quick|cuda] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--room-nodes graph.txt] [--room-resolve resolve.spv box|quick|cuda] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -3063,6 +3092,8 @@ int main(int argc, char** argv) {
             sampling.ambiguousEdges = true;
         } else if (option == "--timing-reference" && i < argc) {
             sampling.timingReference=argv[i++];
+        } else if (option == "--room-nodes" && i<argc) {
+            sampling.nodeFile=argv[i++];
         } else if (option == "--room-resolve" && i+1<argc) {
             sampling.resolve=argv[i++];
             std::string mode=argv[i++];

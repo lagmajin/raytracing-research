@@ -11,12 +11,19 @@ from mathutils import Vector, Matrix, Euler
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
+parser.add_argument('--gpu-nodes',action='store_true',help='emit procedural graph sidecar for Vulkan')
+parser.add_argument('--pane',action='store_true',help='add a thin glass pane at the Classroom window')
 parser.add_argument('--nodes',action='store_true',help='convert supported Blender 4 surface nodes')
 parser.add_argument('--cycles-room',action='store_true',help='Classroom sky probe and legacy shaders')
 parser.add_argument('--classroom',action='store_true',help='Classroom UV maps and proxy emitters')
 parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.pane and not (args.cycles_room and args.gpu_nodes):
+    parser.error('--pane requires --cycles-room --gpu-nodes')
+if args.gpu_nodes:
+    from blender_detail import record, detail
+    args.nodes=True
 if args.cycles_room:
     args.nodes=args.warm_room=True
 if args.warm_room:
@@ -72,6 +79,9 @@ def write_map(image,path,grain):
 
 with ExitStack() as stack:
     out=stack.enter_context(args.output.open('w',encoding='utf8',newline='\n'))
+    if args.gpu_nodes:
+        graph=stack.enter_context(args.output.with_suffix('.nodes').open('w',encoding='utf8'))
+        print('room_nodes_1',file=graph)
     if args.classroom or args.nodes:
         objpath=args.output.with_suffix('.obj')
         geometry=stack.enter_context(objpath.open('w',encoding='utf8',newline='\n'))
@@ -168,6 +178,12 @@ with ExitStack() as stack:
         verts=[matrix@v.co for v in mesh.vertices]
         if args.classroom and verts and obj.material_slots:
             name=obj.material_slots[0].name
+            if args.pane and name=='dayLight_portal' and obj.name=='windows':
+                lo=Vector(min(v[i] for v in verts) for i in range(3))
+                hi=Vector(max(v[i] for v in verts) for i in range(3))
+                print('material windowPane glass 1 1 1 1.52',file=out)
+                print('quad windowPane',(lo.x+hi.x)/2,lo.y,lo.z,0,hi.y-lo.y,0,0,0,hi.z-lo.z,file=out)
+                print('windowPane',file=graph)
             if args.photographic and name in ('dayLight_portal','wallClock_Glass'):
                 continue
             if name in ('dayLight_portal','blackBoardLight'):
@@ -201,19 +217,32 @@ with ExitStack() as stack:
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 if key not in converted:
                     entry=surface(m)
+                    if args.gpu_nodes and not entry and detail(m):
+                        output=next(n for n in m.node_tree.nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output)
+                        root=output.inputs['Surface'].links[0].from_node
+                        if root.type=='BSDF_PRINCIPLED':
+                            base=root.inputs['Base Color']
+                            entry=(coating('ggx' if root.inputs['Metallic'].default_value>=.5 else 'varnish',
+                                           (1,1,1) if base.is_linked else base.default_value[:3],
+                                           max(.125,root.inputs['Roughness'].default_value**2)),None)
                     if args.cycles_room:
                         if m.name=='schoolDesk_metal':
                             entry=('ggx .25 .24 .23 .125',None)
+                            if args.gpu_nodes and mesh.uv_layers.active:
+                                bare=next((n.image for n in m.node_tree.nodes if n.type=='TEX_IMAGE'
+                                           and n.image and n.image.name.startswith('base_bareMetal')),None)
+                                if bare:
+                                    entry=('ggx .34 .34 .33 .125',bare)
                         elif m.name=='schoolDesk_plastic':
                             base=next(n for n in m.node_tree.nodes if n.type=='RGB').outputs[0].default_value
                             entry=(coating('varnish',[v*.35 for v in base[:3]],.30),None)
                         elif m.name=='woodFloor' and entry:
                             # Calibrated diffuse gain for the room varnish model.
-                            entry=('varnish .18 .147 .115 .20',entry[1])
+                            entry=('varnish .16 .13 .10 .20' if args.gpu_nodes else 'varnish .18 .147 .115 .20',entry[1])
                         elif m.name=='whitePaintedWindow':
                             entry=('diffuse .72 .66 .59',None)
                         elif m.name=='paintedCeiling':
-                            entry=('diffuse .49 .44 .37',None)
+                            entry=('diffuse .57 .49 .39' if args.gpu_nodes else 'diffuse .49 .44 .37',None)
                         elif m.name=='varnishedWoodDoor':
                             entry=('varnish .51 .45 .38 .15',None)
                     converted[key]=None
@@ -225,6 +254,8 @@ with ExitStack() as stack:
                             path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
                             write_map(image,path,False)
                             print('albedo-map',tag,path.name,file=out)
+                        if args.gpu_nodes and not finish.startswith('glass'):
+                            record(graph,m,tag)
                         converted[key]=tag
                         print('converted',m.name,finish)
                 if converted[key]:
@@ -255,6 +286,8 @@ with ExitStack() as stack:
                         finish='varnish .42 .32 .24 .19' if 'Desk' in m.name else 'varnish .42 .36 .30 .25'
                     if args.warm_room:
                         finish='varnish .32 .28 .24 .18'
+                    if args.gpu_nodes and args.cycles_room and m.name=='teacherDesk_wood':
+                        finish='varnish .12 .09 .063 .19'
                     if args.photographic and m.name=='schoolDesk_wood':
                         # Source desks use a diffuse closure. Approximate the
                         # random blend by choosing one authored mapping per instance.
@@ -264,6 +297,8 @@ with ExitStack() as stack:
                             if node.type=='MAPPING' and node.vector_type=='TEXTURE':
                                 loc,rot,scale=(socket.default_value for socket in node.inputs[1:4])
                                 mappings[tag].append(Matrix.LocRotScale(Vector(loc),Euler(rot),Vector(scale)).inverted())
+                    if args.gpu_nodes and wood:
+                        record(graph,m,tag)
                     print('material',tag,finish if wood else 'diffuse 1 1 1',file=out)
                     print('albedo-map',tag,path.name,file=out)
                 slots.append(maps[m.name])

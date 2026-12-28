@@ -10,6 +10,7 @@ parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--oidn',type=Path,help='optional oidnDenoise executable')
 parser.add_argument('--device',choices=('cpu','cuda','default'),default='cpu')
+parser.add_argument('--gpu-nodes',action='store_true')
 parser.add_argument('--resolve',choices=('box','quick','cuda'))
 parser.add_argument('--bounces',type=int,choices=range(1,9),default=4)
 parser.add_argument('--frames',type=int,default=32)
@@ -33,6 +34,11 @@ if args.bounces>4 and not args.resolve:
     parser.error('deep walks require --resolve')
 cmd[cmd.index('--indirect-bounces')+1]=str(args.bounces)
 cmd[7]=build/'cuts/roomdense.spv'
+if args.gpu_nodes:
+    if not args.resolve:
+        parser.error('--gpu-nodes requires --resolve')
+    cmd[7]=build/'cuts/roomnodes.spv'
+    cmd+=['--room-nodes',args.scene.with_suffix('.nodes')]
 cmd[cmd.index('--area-samples')+1]='2'
 cmd+=['--gpu-mean','--resident-frames',str(args.frames),'--direct-mode','full-ray','--mis',
       '--shadow-segment','offset-origin','--ray-only','--packed-vertices',
