@@ -62,11 +62,20 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             cmd += ['--'+mode,'--resident',str(repeats)]
             metric = 'gpu_dispatch_ms'
         else:
+            dense=variant in ('roomdense','roomlocal')
+            packed=dense or variant in ('roompacked','roomfast')
+            if dense:
+                cmd+=['--triangle-positions','vertex-buffer']
+            if packed:
+                if not ray_only or mode!='roomhq':
+                    raise ValueError('packed shader requires full-ray room rendering')
+                cmd+=['--packed-vertices']
             if paired:
-                cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts/roomhq.spv')]
+                ref='roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
+                cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if batches>1:
                 cmd+=['--timing-batches',str(batches)]
-            if variant not in ('roomhq','roomstrip','roomprune'):
+            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal'):
                 raise ValueError('unknown room shader')
             shader=variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
@@ -118,6 +127,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                                          for t in re.findall(r'reference_ms=([0-9.]+)',p.stdout)]
                     if len(row['reference_ms'])!=batches-1:
                         raise RuntimeError('incomplete paired timings')
+            row['triangle_bytes']=int(re.search(r'triangle_metadata_bytes=(\d+)',p.stdout).group(1))
+            row['vertex_bytes']=int(re.search(r'source_vertex_bytes=(\d+)',p.stdout).group(1))
             row['ray_only']=ray_only
             row['gbuffer_bytes']=int(re.search(r'gbuffer_device_bytes=(\d+)',p.stdout).group(1))
         return row, im

@@ -22,20 +22,26 @@ quad l -.4 2.5 -.4 .8 0 0 0 0 .8
     cmd=command('vulkan',build,folder,output,'--local-scene')
     cmd[cmd.index('--area-samples')+1]='2'
     cmd+=['--mis','--shadow-segment','offset-origin','--resident-frames','3','--gpu-mean']
-    for mode in ('roomhq','roomstrip','roomprune'):
+    refs={'roompacked':'roompacked','roomfast':'roompacked','roomdense':'roomdense','roomlocal':'roomdense'}
+    for mode in ('roomhq','roomstrip','roomprune','roomtail',*refs):
         cmd[7]=build/'cuts'/(mode+'.spv')
         args=cmd+['--direct-mode','full-ray','--ray-only']
+        if mode in refs:
+            args.append('--packed-vertices')
+        if mode in ('roomdense','roomlocal'):
+            args+=['--triangle-positions','vertex-buffer']
         if mode=='roomhq':
             subprocess.run(args,check=True,stdout=subprocess.DEVNULL)
             expected=output.read_bytes()
         output.unlink()
-        args+=['--timing-batches','3','--timing-reference',build/'cuts/roomhq.spv']
+        args+=['--timing-batches','3','--timing-reference',build/'cuts'/(refs.get(mode,'roomhq')+'.spv')]
         p=subprocess.run(args,check=True,capture_output=True,text=True)
         if p.stdout.count('reference_ms=')!=2:
             raise ValueError('missing reference timings')
         if p.stdout.count('resident_batch=')!=2 or output.read_bytes()!=expected:
             raise ValueError(mode+' changed accumulated pixels or batch count')
-    for args in (cmd+['--timing-batches','2'],cmd+['--timing-batches','101']):
+    full=cmd+['--direct-mode','full-ray','--ray-only']
+    for args in (full,full+['--packed-vertices'],cmd+['--timing-batches','2'],cmd+['--timing-batches','101']):
         if subprocess.run(args,capture_output=True).returncode==0:
             raise ValueError('invalid batch mode accepted')
 print('Resident GPU accumulation and partial strips passed')

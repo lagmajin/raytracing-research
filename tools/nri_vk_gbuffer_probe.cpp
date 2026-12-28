@@ -60,6 +60,10 @@ constexpr float kNearPlane = 0.01f;
 constexpr float kFarPlane = 1000.0f;
 constexpr float kRayPlaneMinCosine = 0.1f;
 
+struct RayVertex {
+    float position[3], shadingNormal[3], uv[2];
+};
+static_assert(sizeof(RayVertex)==32);
 struct Vertex {
     float position[3];
     float normal[3]; // flat geometric normal
@@ -326,21 +330,25 @@ void cachedPipeline(VkDevice device,const VkPhysicalDeviceProperties& props,
 // Previous versions derive the film extent from the G-buffer. Their
 // full-ray path would silently render only a single pixel with placeholders.
 constexpr uint32_t rayOnlySpecId = 90;
-bool hasRayOnlyContract(const std::vector<uint32_t>& code) {
+bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     constexpr uint32_t opDecorate=71, specId=1;
     for(size_t i=5;i<code.size();) {
         uint32_t n=code[i]>>16;
         if(!n || n>code.size()-i) return false;
         if(n==4 && (code[i]&0xffffu)==opDecorate && code[i+2]==specId &&
-           code[i+3]==rayOnlySpecId) return true;
+           code[i+3]==id) return true;
         i+=n;
     }
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false) {
     const std::vector<uint32_t> code = readSpirv(path);
-    if(rayOnly && !hasRayOnlyContract(code))
+    if(packed && compact!=hasSpecId(code,92))
+        throw std::runtime_error("packed shader must match --triangle-positions");
+    if(packed!=hasSpecId(code,91))
+        throw std::runtime_error("shader vertex layout does not match --packed-vertices");
+    if(rayOnly && !hasSpecId(code,rayOnlySpecId))
         throw std::runtime_error("--ray-only requires a rebuilt direct shadow shader with SpecId 90");
     if(entry) entry->add(code.data(),code.size()*sizeof(uint32_t));
     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -412,6 +420,8 @@ struct StaticUploads {
 #include "vk_relax.hpp"
 #endif
 struct SamplingOptions {
+    bool packedVertices=false;
+    VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
     bool rayOnly=false;
     unsigned timingBatches=1;
     const char* timingReference=nullptr;
@@ -1068,7 +1078,7 @@ private:
     }
     void init(const Scene& scene, const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
               const GpuObjects& gbuffer, const char* shaderPath) {
-        vertexBufferBytes_ = VkDeviceSize(vertices.size()) * sizeof(Vertex);
+        vertexBufferBytes_ = VkDeviceSize(vertices.size()) * sampling_.vertexStride();
         if (sampling_.envImportance && scene.envPixels.empty())
             throw std::runtime_error("--env-importance requires a latitude-longitude envmap");
         if (scene.lights.empty() && !scene.hasEnv())
@@ -1277,6 +1287,10 @@ private:
                 }
                 info.normal[0] = float(normal.x); info.normal[1] = float(normal.y); info.normal[2] = float(normal.z);
                 const size_t vertexBase = triangleInfo.size() * 3;
+                if(sampling_.packedVertices && compactTrianglePositions_) {
+                    // Cache material class in the unused fourth adjacency lane.
+                    info.neighbors[3]=materials[info.ids[1]].kind+1u;
+                }
                 float* points[3] = {info.a, info.b, info.c};
                 for (size_t vertex = 0; vertex < 3; ++vertex)
                     std::copy(vertices[vertexBase + vertex].position,
@@ -1383,8 +1397,8 @@ private:
             auto& geometry = mesh.geometry.geometry.triangles;
             geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
             geometry.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-            geometry.vertexData.deviceAddress = bufferAddress(vertexBuffer.buffer) + VkDeviceSize(range.first)*3*sizeof(Vertex);
-            geometry.vertexStride = sizeof(Vertex);
+            geometry.vertexData.deviceAddress = bufferAddress(vertexBuffer.buffer) + VkDeviceSize(range.first)*3*sampling_.vertexStride();
+            geometry.vertexStride = sampling_.vertexStride();
             geometry.maxVertex = range.count*3 - 1;
             geometry.indexType = VK_INDEX_TYPE_NONE_KHR;
             mesh.build = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
@@ -1604,7 +1618,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -1632,7 +1646,7 @@ private:
                 return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
             });
         if(sampling_.timingReference) {
-            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true);
+            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_);
             pipelineInfo.stage.module=reference;
             auto result=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&referencePipeline_);
             vkDestroyShaderModule(device_,reference,nullptr);
@@ -1857,6 +1871,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             const char* fetchPfmPath, const char* fetchVisibilityPath, const char* mixDir, SamplingOptions sampling) {
     const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
+    if(sampling.packedVertices && !sampling.rayOnly)
+        throw std::runtime_error("--packed-vertices requires --ray-only");
     if(sampling.timingReference && (!sampling.rayOnly || sampling.timingBatches<2))
         throw std::runtime_error("--timing-reference requires --ray-only and at least two timing batches");
     if(sampling.timingBatches>1 && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
@@ -1996,17 +2012,26 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     std::cout<<"gbuffer_device_bytes="<<rasterBytes<<" ray_only="<<rayOnly<<"\n";
 
     const std::vector<Vertex> vertices = buildVertices(scene);
-    if (directShadow && vertices.size() > limits.maxStorageBufferRange / sizeof(Vertex))
+    if (directShadow && vertices.size() > limits.maxStorageBufferRange / sampling.vertexStride())
         throw std::runtime_error("vertex data exceeds Vulkan storage buffer range");
     StaticUploads geometry;
     VkBufferUsageFlags vertexUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     if (directShadow) vertexUsage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
     if (directShadow) vertexUsage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    gpu.vertices = makeBuffer(physical, device, sizeof(Vertex) * vertices.size(), vertexUsage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+    const VkDeviceSize vertexBytes=sampling.vertexStride()*vertices.size();
+    gpu.vertices = makeBuffer(physical, device, vertexBytes, vertexUsage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, directShadow);
-    std::memcpy(gpu.vertices.mapped, vertices.data(), sizeof(Vertex) * vertices.size());
+    if(sampling.packedVertices) {
+        auto* dst=static_cast<RayVertex*>(gpu.vertices.mapped);
+        for(const auto& v:vertices) {
+            std::memcpy(dst->position,v.position,sizeof(v.position));
+            std::memcpy(dst->shadingNormal,v.shadingNormal,sizeof(v.shadingNormal));
+            std::memcpy(dst->uv,v.uv,sizeof(v.uv));
+            ++dst;
+        }
+    } else std::memcpy(gpu.vertices.mapped,vertices.data(),vertexBytes);
     if(sampling.localScene)
-        geometry.promote(physical,device,gpu.vertices,sizeof(Vertex)*vertices.size(),vertexUsage,true);
+        geometry.promote(physical,device,gpu.vertices,vertexBytes,vertexUsage,true);
     const VkDeviceSize pixelBytes = VkDeviceSize(pixels) * 16;
     const VkDeviceSize scalarBytes = VkDeviceSize(pixels) * 4;
     const VkDeviceSize offsets[] = {0, pixelBytes, pixelBytes * 2, pixelBytes * 2 + scalarBytes,
@@ -2678,7 +2703,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--timing-reference compatible.spv] [--ray-only] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--timing-reference compatible.spv] [--ray-only [--packed-vertices]] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2860,6 +2885,8 @@ int main(int argc, char** argv) {
             sampling.nrdInput=option=="--nrd-input";
         } else if (option == "--interactive") {
             sampling.interactive=sampling.pipeline=sampling.localScene=true;
+        } else if (option == "--packed-vertices") {
+            sampling.packedVertices=true;
         } else if (option == "--ray-only") {
             sampling.rayOnly=true;
         } else if (option == "--local-scene") {

@@ -131,12 +131,24 @@ vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
     return normalize(params.forwardAspect.xyz + params.right.xyz * dx + params.up.xyz * dy);
 }
 
+#ifdef RT_RAY_VERTEX
+// SpecId 91 identifies the 32-byte full-ray ABI to the host.
+layout(constant_id=91) const uint vertexStrideWords=8u;
+#ifdef NRI_COMPACT_TRIANGLE_DATA
+layout(constant_id=92) const uint normalWord=3u;
+#else
+const uint normalWord=3u;
+#endif
+#else
+const uint vertexStrideWords=40u;
+const uint normalWord=14u;
+#endif
 void trianglePositions(uint triangleIndex, TriangleData triangle, out vec3 a, out vec3 b, out vec3 c) {
 #ifdef NRI_COMPACT_TRIANGLE_DATA
-    uint baseWord = triangleIndex * 120u; // three C++ Vertex records, forty 32-bit words each
+    uint baseWord = triangleIndex * (3u*vertexStrideWords);
     a = vec3(vertexWords[baseWord], vertexWords[baseWord + 1u], vertexWords[baseWord + 2u]);
-    b = vec3(vertexWords[baseWord + 40u], vertexWords[baseWord + 41u], vertexWords[baseWord + 42u]);
-    c = vec3(vertexWords[baseWord + 80u], vertexWords[baseWord + 81u], vertexWords[baseWord + 82u]);
+    b = vec3(vertexWords[baseWord + 1u*vertexStrideWords + 0u], vertexWords[baseWord + 1u*vertexStrideWords + 1u], vertexWords[baseWord + 1u*vertexStrideWords + 2u]);
+    c = vec3(vertexWords[baseWord + 2u*vertexStrideWords + 0u], vertexWords[baseWord + 2u*vertexStrideWords + 1u], vertexWords[baseWord + 2u*vertexStrideWords + 2u]);
 #else
     a = triangle.a.xyz;
     b = triangle.b.xyz;
@@ -145,16 +157,16 @@ void trianglePositions(uint triangleIndex, TriangleData triangle, out vec3 a, ou
 }
 
 void triangleAttributes(uint triangleIndex, vec3 barycentrics, out vec3 shadingNormal, out vec2 uv) {
-    uint baseWord = triangleIndex * 120u;
-    uint b = baseWord + 40u;
-    uint c = baseWord + 80u;
-    vec3 n0 = vec3(vertexWords[baseWord + 14u], vertexWords[baseWord + 15u], vertexWords[baseWord + 16u]);
-    vec3 n1 = vec3(vertexWords[b + 14u], vertexWords[b + 15u], vertexWords[b + 16u]);
-    vec3 n2 = vec3(vertexWords[c + 14u], vertexWords[c + 15u], vertexWords[c + 16u]);
+    uint baseWord = triangleIndex * (3u*vertexStrideWords) + normalWord;
+    uint b = baseWord + vertexStrideWords;
+    uint c = b + vertexStrideWords;
+    vec3 n0 = vec3(vertexWords[baseWord + 0u], vertexWords[baseWord + 1u], vertexWords[baseWord + 2u]);
+    vec3 n1 = vec3(vertexWords[b + 0u], vertexWords[b + 1u], vertexWords[b + 2u]);
+    vec3 n2 = vec3(vertexWords[c + 0u], vertexWords[c + 1u], vertexWords[c + 2u]);
     shadingNormal = normalize(n0 * barycentrics.x + n1 * barycentrics.y + n2 * barycentrics.z);
-    vec2 uv0 = vec2(vertexWords[baseWord + 17u], vertexWords[baseWord + 18u]);
-    vec2 uv1 = vec2(vertexWords[b + 17u], vertexWords[b + 18u]);
-    vec2 uv2 = vec2(vertexWords[c + 17u], vertexWords[c + 18u]);
+    vec2 uv0 = vec2(vertexWords[baseWord + 3u], vertexWords[baseWord + 4u]);
+    vec2 uv1 = vec2(vertexWords[b + 3u], vertexWords[b + 4u]);
+    vec2 uv2 = vec2(vertexWords[c + 3u], vertexWords[c + 4u]);
     uv = uv0 * barycentrics.x + uv1 * barycentrics.y + uv2 * barycentrics.z;
 }
 
@@ -1037,6 +1049,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 throughput *= f.x * l / (3.14159265359 * previousPdf);
             }
         }
+#ifdef RT_ROOM_TAIL
+        if(all(equal(throughput,vec3(0))) && (params.meta.w & 512u)==0u && params.up.w>=-1.0 &&
+           (scenePaths()&0x06080000u)==0u) break;
+#endif
         if(paired) {
             if(all(equal(throughput,vec3(0)))) break;
             // The initial throughput already contains 1 / path count.
@@ -1097,6 +1113,18 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             frameGuide.xyz=reflect(dot(hitN,direction)<0.0?hitN:-hitN,n);
             virtualZ=dot(position-params.eyeScale.xyz+incident*hitDistance,params.forwardAspect.xyz);
         }
+#ifdef RT_ROOM_TAIL
+        // At the depth limit a delta surface has neither emission nor NEE.
+        // No texture, vertex attributes or next-direction sampling can contribute.
+        if(depth+1u==bounces) {
+#ifdef RT_LOCAL_HIT
+            uint kind=(triangle.neighbors.w & 255u)-1u;
+#else
+            uint kind=materials[triangle.ids.y].kind;
+#endif
+            if(kind==3u || kind==4u) break;
+        }
+#endif
         surface = sceneMaterial(triangle.ids.y);
         geometricNormal = normalize(triangle.normal.xyz);
         if (surface.kind == 1u) {
