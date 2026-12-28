@@ -284,7 +284,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     if(adaptive && phase==0u && step==0u) {
         if(sampleNo>samples) {
             WF_DIM dim=wfDimensions();
-            if(live && (wfFlags()&96u)!=0u) wfStore(i,wfFilter(i,size,dim,samples));
+            // Literal arguments let both shader compilers specialize the
+            // inner stencil without a storage selection branch per tap.
+            if(wfTiled(dim)) {
+                i=wfFillTile(base,lane,size,dim,samples);
+                wfStore(i,wfFilter(i,size,dim,samples,true));
+            } else if(live && (wfFlags()&96u)!=0u) wfStore(i,wfFilter(i,size,dim,samples,false));
             else if(live) wfStore(i,adaptiveResolve(WF_DIM(i%dim.x,i/dim.x),dim,true,false,false,false,false));
             return;
         }

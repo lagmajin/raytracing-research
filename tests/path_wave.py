@@ -20,7 +20,7 @@ def main():
                          .replace("material lamp", "surface-optics cloth fiber-sheen\nsurface-optics wood layered-wood\nmaterial lamp"))
         output = scene.with_suffix(".pfm")
 
-        def render(depth, *modes, empty=False, spp="8"):
+        def render(depth, *modes, empty=False, spp="8", pixels=97*65):
             cmd = [args.exe, scene]
             if args.shaders:
                 cmd += [args.shaders / "nri_gbuffer.vert.spv", args.shaders / "nri_gbuffer.frag.spv",
@@ -32,7 +32,7 @@ def main():
                 cmd += [output, spp, "42", str(depth), "--no-stats"]
             subprocess.run(cmd + list(modes), check=True, stdout=subprocess.PIPE)
             data = output.read_bytes().split(b"\n", 3)[-1]
-            values = struct.unpack("<%df" % (97*65*3), data)
+            values = struct.unpack("<%df" % (pixels*3), data)
             assert (max(values) == 0 if empty else max(values) > 0) and all(math.isfinite(x) and x >= 0 for x in values)
             return data
 
@@ -64,6 +64,14 @@ def main():
                 local = render(4, "--path-optics", *options, spp=cap)
                 assert local == render(4, "--path-global", "--path-optics", *options, spp=cap), "retired plane mismatch"
         original = scene.read_text()
+        # Aligned full tiles and a single group with a clamped halo.
+        for width, height in ((96, 64), (8, 8)):
+            scene.write_text(original.replace("size 97 65", f"size {width} {height}"))
+            def tiled(*opts):
+                return render(4, "--path-half", "--path-optics", "--path-split",
+                              *opts, spp="6", pixels=width*height)
+            assert tiled("--path-neural") == tiled("--path-neural", "--path-global")
+            assert tiled() != tiled("--path-neural")
         for tag in ("surface-optics cloth fiber-sheen", "surface-optics wood layered-wood"):
             scene.write_text(original.replace(tag, ""))
             assert render(4, "--path-wave") != render(4, "--path-optics"), tag

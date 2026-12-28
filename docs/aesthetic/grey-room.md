@@ -1957,3 +1957,61 @@ changed .179 to .182 DXR and .181 to .184 Vulkan, Bedroom floor
 .071 to .069 and .074 to .071. Use 5 for preview only. Bedroom DXR
 cached6 varied from 193.77 to 279.13 ms. No stable speedup claim.
 No animation, alpha, CPU, full suite or Mitsuba validation.
+
+## Shared tile split resolve at six samples
+
+Wavefront split filtering now uses one 8x8 output group per 12x12
+clamped input tile for dimensions divisible by eight. Other extents,
+neural-only filtering, WF_LINEAR_FILTER and WF_PRECOMPUTE_LOG retain
+linear dispatch indexing. No new dispatch or full-frame allocation.
+Each group stages log specular and log RGB luminance, linear diffuse,
+normal/depth and albedo/roughness. A group barrier precedes any miss
+return. Diffuse remodulation and log encoding still depend on the center.
+
+For 64 active pixels with full 5x5 support, four distinct float4 fields
+per tap give 6400 logical neighborhood reads versus 576 cooperative
+loads (102400 to 9216 bytes, 91% fewer). Excludes separate center and
+moment loads, assumes repeated mean access coalesced by compiler.
+Adds 9 KiB shared memory per group, shared reads and a barrier. Not a
+DRAM bandwidth measurement. Early rejects, misses, cache hits and lower
+occupancy reduce or reverse the gain.
+
+RTX 4070 Ti driver 621.47, Release DXC cs_6_5 and Vulkan 1.2 glslang,
+same settings as the previous comparison, 1920x1080, 6 spp cap,
+--path-global --path-half --path-optics --path-adaptive --path-split
+--path-neural. Compare 2810212 to tiled, no guide or precomputed planes.
+GPU render timings in ms (DXR dispatch, Vulkan workload), old/new/new/old
+in separate processes. Excludes scene setup. All final PFM files matched
+the corresponding baseline byte for byte, including all border pixels.
+Absolute and relative RGB error zero. ACES exposure 3. The sofa and floor
+detail projections and errors against the 64 spp reference are unchanged.
+
+|Scene/API|Old render|Tiled render|Change in elapsed time|
+|---|---:|---:|---:|
+|Grey DXR|171.52|171.16|-0.2%|
+|Grey Vulkan|530.42|541.74|+2.1%|
+|Bedroom DXR|221.33|220.14|-0.5%|
+|Bedroom Vulkan|699.78|654.78|-6.4%|
+
+For a filter microbenchmark, local instrumentation moved the start
+timestamp to immediately before pass 1 of the adaptive final dispatches.
+Repeat only that dispatch and its existing barrier 48 times, then divide
+elapsed GPU time by 48. No feedback from plane zero. Vulkan includes
+one amortized output copy dispatch. Four process measurements per
+variant, two from development and two from the final ABBA comparison.
+The timing hosts are temporary and not part of the shipping binaries.
+
+|Scene/API|Old mean ms|Tiled mean ms|Old median ms|Tiled median ms|
+|---|---:|---:|---:|---:|
+|Grey DXR|.8247|.7761|.8877|.8199|
+|Grey Vulkan|1.1488|.9706|1.2011|1.0553|
+|Bedroom DXR|.9361|.8707|.9406|.8693|
+|Bedroom Vulkan|1.1549|1.1556|1.2234|1.1220|
+
+Bedroom Vulkan tiled ranged .835 to 1.543 ms. The median improved
+but the mean was flat. Repeated dispatches measure warm steady state.
+The filter accounts for much less than 1% of these render times.
+Full-render variation is larger than the expected savings. No evidence
+for a reliable full-render speedup. tests/path_wave.py --check-model
+passed for both APIs including 8x8, 96x64 and 97x65. No full suite,
+CPU, Mitsuba, motion or alpha comparison.

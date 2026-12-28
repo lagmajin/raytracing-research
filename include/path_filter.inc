@@ -10,18 +10,52 @@ void wfPrepareFilter(uint i,uint size,uint samples) {
     wfStore(size+i,F(log(1.0+10.0*spec),signalY(log(1.0+10.0*rgb))));
     wfStore(wfSpec(size,i),F(rgb-spec,0));
 }
-F wfFilter(uint i,uint size,WF_DIM dim,uint samples) {
+// 8x8 output with a two-pixel halo. Only final resolve accesses this
+// storage. No group may write plane zero before the separate retire pass.
+WF_SHARED F wfTileLog[144];
+WF_SHARED F wfTileBody[144];
+WF_SHARED F wfTileGuide[144];
+WF_SHARED F wfTileSurface[144];
+bool wfTiled(WF_DIM dim) {
+#if defined(WF_PRECOMPUTE_LOG) || defined(WF_LINEAR_FILTER)
+    return false;
+#else
+    return wfSplit() && ((dim.x|dim.y)&7u)==0u;
+#endif
+}
+uint wfFillTile(uint base,uint lane,uint size,WF_DIM dim,uint samples) {
+    uint tilesX=dim.x/8u;
+    uint x=((base/64u)%tilesX)*8u, y=((base/64u)/tilesX)*8u;
+    for(uint k=lane;k<144u;k+=64u) {
+        uint col=uint(clamp(int(x+k%12u)-2,0,int(dim.x)-1));
+        uint row=uint(clamp(int(y+k/12u)-2,0,int(dim.y)-1));
+        uint j=row*dim.x+col;
+        F avg=queueMean(j);
+        V rgb=max(avg.xyz,V(0,0,0));
+        V spec=min(rgb,wfLoad(wfSpec(size,j)).xyz*(float(samples)/avg.w));
+        wfTileLog[k]=F(log(1.0+10.0*spec),signalY(log(1.0+10.0*rgb)));
+        wfTileBody[k]=F(rgb-spec,0);
+        wfTileGuide[k]=resolveGuide(j,size);
+        wfTileSurface[k]=wfLoad(wfAlbedo(size,j));
+    }
+    WF_SYNC;
+    return (y+lane/8u)*dim.x+x+lane%8u;
+}
+F wfFilter(uint i,uint size,WF_DIM dim,uint samples,bool tiled) {
+    uint tileBase=((i/dim.x)&7u)*12u+(i&7u);
 #ifdef WF_PRECOMPUTE_LOG
     bool cached=wfSplit();
 #else
     bool cached=false;
 #endif
-    F center=queueMean(i), guide=resolveGuide(i,size);
-    bool split=wfSplit();
+    F center=queueMean(i), guide;
+    if(tiled) guide=wfTileGuide[tileBase+26u]; else guide=resolveGuide(i,size);
+    bool split=tiled || wfSplit();
     bool neural=(wfFlags()&64u)!=0u;
     if(split && guide.w<=0.0) return center;
     F a=F(1,1,1,1);
-    if(split) a=wfLoad(wfAlbedo(size,i));
+    if(tiled) a=wfTileSurface[tileBase+26u];
+    else if(split) a=wfLoad(wfAlbedo(size,i));
     float uncertainty=0.0;
     if(split) {
         float y=signalY(center.xyz);
@@ -37,8 +71,10 @@ F wfFilter(uint i,uint size,WF_DIM dim,uint samples) {
         int col=clamp(int(i%dim.x)+dx,0,int(dim.x)-1);
         int row=clamp(int(i/dim.x)+dy,0,int(dim.y)-1);
         uint j=uint(row)*dim.x+uint(col);
+        uint k=tileBase+uint((dy+2)*12+dx+2);
         F features;
-        if(cached) features=wfLoad(size+j);
+        if(tiled) features=wfTileLog[k];
+        else if(cached) features=wfLoad(size+j);
         else {
             V rgbLog=log(1.0+10.0*max(queueMean(j).xyz,zero));
             features=F(rgbLog,signalY(rgbLog));
@@ -54,18 +90,23 @@ F wfFilter(uint i,uint size,WF_DIM dim,uint samples) {
         float wd=1.0,ws=1.0;
         V reflected=zero;
         if(split) {
-            F g=resolveGuide(j,size);
+            F g;
+            if(tiled) g=wfTileGuide[k]; else g=resolveGuide(j,size);
             float cosine=dot(guide.xyz,g.xyz);
             float depth=abs(g.w-guide.w)/max(guide.w,1e-6);
             if(j!=i && (g.w<=0.0 || cosine<0.9 || depth>0.04)) continue;
-            F b=wfLoad(wfAlbedo(size,j));
+            F b;
+            if(tiled) b=wfTileSurface[k]; else b=wfLoad(wfAlbedo(size,j));
             V edge=a.xyz-b.xyz;
             float similarity=1.0/(1.0+800.0*depth*depth+24.0*abs(a.w-b.w));
             wd=similarity/(1.0+5.0*dot(edge,edge));
             ws=similarity/(1.0+36.0*max(0.0,1.0-cosine)/(a.w*a.w+0.05)
                 +float(dx*dx+dy*dy)*0.24/(a.w*a.w+0.08+0.55*uncertainty));
             V body;
-            if(cached) {
+            if(tiled) {
+                reflected=features.xyz;
+                body=wfTileBody[k].xyz;
+            } else if(cached) {
                 reflected=features.xyz;
                 body=wfLoad(wfSpec(size,j)).xyz;
             } else {
