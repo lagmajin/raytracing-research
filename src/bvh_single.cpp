@@ -75,7 +75,16 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
 #endif
             {
                 int id;
-                if(!s.leafKeys.empty()) {
+                if(!s.leanLeaves.empty()) {
+                    const auto& p=s.leanLeaves[first];
+                    id=p.id;
+                    stats.tested(id);
+                    if(p.shape==Shape::Sphere)
+                        found=detail::sphereDistance(s.primitives[id],r,h.t);
+                    else
+                        found=detail::faceDistanceImpl(p,p.shape,r,h.t,nullptr,nullptr,nullptr,
+                                                       s.guardFaces ? &stats : nullptr);
+                } else if(!s.leafKeys.empty()) {
                     auto key=s.leafKeys[first];
                     id=key.id<0 ? ~key.id : key.id;
                     stats.tested(id);

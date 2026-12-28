@@ -233,7 +233,16 @@ void Scene::packSpheres() {
     else if(compact) pack(compactNodes);
     else pack(packed);
 }
-void Scene::cacheLeafFaces() {
+void Scene::cacheLeafFaces(bool lean) {
+    if(lean) {
+        leanLeaves.resize(order.size());
+        for(size_t i=0;i<order.size();++i) {
+            int id=order[i];
+            const auto& p=primitives[id];
+            leanLeaves[i]={id,p.shape,p.p,p.u,p.v};
+        }
+        return;
+    }
     leafKeys.resize(order.size());
     leafFaces.resize(order.size());
     for(size_t i=0;i<order.size();++i) {

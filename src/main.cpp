@@ -49,7 +49,7 @@ int main(int argc,char** argv) {
         return 2;
     }
     try {
-        bool bvhCompare=false,localBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
+        bool bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -267,6 +267,7 @@ int main(int argc,char** argv) {
 #endif
             }
             else if(a=="--bvh-compare") bvhCompare=true;
+            else if(a=="--bvh-lean") leanBVH=hotBVH=localBVH=true;
             else if(a=="--bvh-hot") hotBVH=localBVH=true;
             else if(a=="--quad-auto") autoQuad=primaryQuad=true;
             else if(a=="--bvh-local") localBVH=true;
@@ -619,7 +620,9 @@ int main(int argc,char** argv) {
         if(bvhCompare) throw std::runtime_error("BVH comparison cannot replay");
 #endif
         if(localBVH) scene.clusterCompact();
-        if(hotBVH) scene.cacheLeafFaces();
+        if(hotBVH) scene.cacheLeafFaces(leanBVH);
+        // In paired lean runs, use the previous full leaf cache as the control.
+        if(leanBVH && bvhCompare) scene.cacheLeafFaces();
         double customMs=ms(t0,clock::now());
         if(tileRounds) {
             if(!compact || tileBvh || repeats || rounds || skipCustom)
@@ -665,7 +668,7 @@ int main(int argc,char** argv) {
         size_t fullBytes=scene.nodes.size()*sizeof(Node);
         if(opt.quantized) scene.quantize();
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
-        const size_t leafCacheBytes=scene.leafKeys.size()*sizeof(LeafKey)+scene.leafFaces.size()*sizeof(LeafFace);
+        const size_t leafCacheBytes=leanBVH ? scene.leanLeaves.size()*sizeof(LeanLeaf) : scene.leafKeys.size()*sizeof(LeafKey)+scene.leafFaces.size()*sizeof(LeafFace);
         activeBytes+=leafCacheBytes;
         activeBytes+=scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8)+scene.tiledNodes.size()*sizeof(Tiled8);
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
@@ -1267,20 +1270,23 @@ int main(int argc,char** argv) {
             const bool compare=taskCompare || bvhCompare;
             const bool useQuads=primaryQuad;
             std::vector<LeafKey> hidden;
+            std::vector<LeanLeaf> hiddenLean;
             for(int i=-1;i<repeats;i++) {
                 for(int j=0;j<(compare?2:1);++j) {
                     bool control=compare && j==(i<0 ? 0 : i%2);
                     activeSchedule=control && taskCompare ? &baseline : &schedule;
                     if(bvhCompare && control) {
-                        primaryQuad=false;
-                        hidden.swap(scene.leafKeys);
+                        if(!leanBVH) primaryQuad=false;
+                        if(leanBVH) hiddenLean.swap(scene.leanLeaves);
+                        else hidden.swap(scene.leafKeys);
                     }
                     auto start=clock::now();
                     draw();
                     auto elapsed=ms(start,clock::now());
                     if(bvhCompare && control) {
                         primaryQuad=useQuads;
-                        hidden.swap(scene.leafKeys);
+                        if(leanBVH) hiddenLean.swap(scene.leanLeaves);
+                        else hidden.swap(scene.leafKeys);
                     }
                     verify(reference);
                     if(bvhCompare && (expected.boxTests!=stats.boxTests ||

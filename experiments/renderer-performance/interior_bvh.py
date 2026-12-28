@@ -13,10 +13,16 @@ parser.add_argument("--root", type=Path, default=Path("out/interiors"))
 parser.add_argument("--workers", type=int, default=16)
 parser.add_argument("--spp", type=int, default=1)
 parser.add_argument("--runs", type=int, default=5)
-parser.add_argument("--paired", action="store_true", help="compare hot leaves and adaptive packets against clustered BVH8")
+group = parser.add_mutually_exclusive_group()
+group.add_argument("--lean", action="store_true", help="compare lean against hot with identical packet settings")
+group.add_argument("--paired", action="store_true", help="compare hot leaves and adaptive packets against clustered BVH8")
 args = parser.parse_args()
 modes = ("local", "hot", "auto", "adaptive", "forced") if args.paired else ("base", "local", "quad", "both")
-with (args.root/("paired-bvh.csv" if args.paired else "bvh.csv")).open("w", newline="") as stream:
+filename = "paired-bvh.csv" if args.paired else "bvh.csv"
+if args.lean:
+    modes = ("lean", "lean-auto")
+    filename = "lean-bvh.csv"
+with (args.root/filename).open("w", newline="") as stream:
     writer = csv.writer(stream)
     writer.writerow(["scene","mode","workers","spp","build_ms","median_ms","primary_quads",
                      "quad_nodes","quad_boxes","box_tests","packed_groups","sha256","resident_ms",
@@ -32,6 +38,10 @@ with (args.root/("paired-bvh.csv" if args.paired else "bvh.csv")).open("w", newl
                 cmd.append("--bvh-local")
             if mode in ("quad", "both", "forced"):
                 cmd.append("--primary-quad")
+            if args.lean:
+                cmd += ["--bvh-lean", "--bvh-compare"]
+                if mode == "lean-auto":
+                    cmd.append("--quad-auto")
             if args.paired and mode != "local":
                 cmd += ["--bvh-compare", "--bvh-local"]
                 if mode in ("hot", "adaptive"):

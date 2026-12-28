@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as tmp:
         scene.write_text(source.replace("size 96 64", f"size {width} 37"))
         reference = None
         for mode in ([], ["--bvh-local"], ["--primary-quad"], ["--bvh-local","--primary-quad"],
-                     ["--bvh-hot"], ["--quad-auto"], ["--bvh-hot","--quad-auto"]):
+                     ["--bvh-lean"], ["--bvh-lean","--quad-auto"], ["--bvh-hot"], ["--quad-auto"], ["--bvh-hot","--quad-auto"]):
             if "--bvh-hot" in mode or "--quad-auto" in mode:
                 mode += ["--resident", "1", "--bvh-compare"]
             subprocess.run([args.exe, scene, frame, "3", "42", "4", "--single8", "--tile", "16",
@@ -31,6 +31,9 @@ with tempfile.TemporaryDirectory() as tmp:
             assert data["primary_quads"] + data["quad_bypass"] == (37*(width//4) if packet else 0)
             if "--quad-auto" in mode and width == 97:
                 assert data["quad_bypass"] > 0
+            if "--bvh-lean" in mode:
+                lean_bytes = data["leaf_cache_bytes"]
+                assert lean_bytes > 0 and lean_bytes % 80 == 0
             if "--bvh-hot" in mode:
-                assert data["leaf_cache_bytes"] > 0
+                assert data["leaf_cache_bytes"] * 80 == lean_bytes * 136
     print("Full packets, tile tails and subsequent samples OK")

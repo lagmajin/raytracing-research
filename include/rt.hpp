@@ -68,6 +68,13 @@ struct alignas(64) LeafFace {
 };
 static_assert(sizeof(LeafFace)==128);
 struct LeafKey { int id; Shape shape; };
+// Five 16-byte blocks including the key. Recompute plane and Gram terms on demand.
+struct alignas(16) LeanLeaf {
+    int id;
+    Shape shape;
+    Vec p,u,v;
+};
+static_assert(sizeof(LeanLeaf)==80);
 struct Primitive {
     Shape shape; int material=0; Vec p,u,v; double radius=0;
     std::array<double,2> uv0{0,0},uvU{1,0},uvV{0,1};
@@ -371,7 +378,8 @@ struct Scene {
     std::vector<FaceData> faceData;
     std::vector<LeafFace> leafFaces;
     std::vector<LeafKey> leafKeys;
-    void cacheLeafFaces();
+    std::vector<LeanLeaf> leanLeaves;
+    void cacheLeafFaces(bool lean=false);
     int sphereMode=0, minLanes=2;
     double sphereGuardThreshold=1e-6;
     std::vector<int> packetByFirst;
