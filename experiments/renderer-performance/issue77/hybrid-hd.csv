@@ -1,0 +1,3 @@
+scene,width,spp,workers,mode,assisted_rows,primary,bounce,shadow,sha256,cold_ms,resident_ms,control_ms,tile,p_workers,p_weighted_tiles,queue_claims,stolen_tiles
+led-optics-optics,1920,1,16,pe+split,0,2073600,5700044,4258478,e0cafb1b69e5f03c9902289d3a02fd305d86a2682a6dcf86b86957dd4784a534,3394.64,"[3703.95, 3571.63, 3844.48, 3977.9]","[3246.76, 3290.63, 3472.48, 3583.35]",16,8,5731,2032,1042
+bedroom,1920,1,16,pe+split,0,2073600,5439376,4011290,8f44e5f4f6a726c03a67bbe0ffb2f7d59be9fa76151f6fa4e7baddf4e017053f,5004.64,"[5469.2, 4974.48, 5863.91, 6697.2]","[4415.01, 4331.34, 4444.15, 4780.88]",16,8,5678,2034,1091

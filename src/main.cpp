@@ -24,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include "worker_placement.hpp"
 
 // Headerless top-to-bottom RGB float32, explicitly little endian.
 static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>& pixels) {
@@ -43,11 +44,12 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
+        bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
         bool regionEnabled=false;
@@ -263,6 +265,9 @@ int main(int argc,char** argv) {
                 if(workers!=1) throw std::runtime_error("capture replay requires one worker");
 #endif
             }
+            else if(a=="--task-pe-auto") taskAuto=true;
+            else if(a=="--task-pe") taskPE=true;
+            else if(a=="--task-split") taskSplit=true;
             else if(a=="--task-compare") taskCompare=true;
             else if(a=="--task-dynamic") taskDynamic=true;
             else if(a=="--task-assist") taskAssist=true;
@@ -729,6 +734,14 @@ int main(int argc,char** argv) {
                               taskDynamic,taskAssist,taskHistory);
         if(taskCompare && (!repeats || !motionPath.empty()))
             throw std::runtime_error("task comparison requires --resident with a fixed scene");
+        if(taskPE && taskAuto) throw std::runtime_error("choose one hybrid placement mode");
+        if((taskPE || taskAuto || taskSplit) && (!tile || taskChunk!=1 || taskDynamic || taskAssist || taskHistory))
+            throw std::runtime_error("use --task-pe or --task-split with --tile and no other scheduling policy");
+        WorkerPlacement placement(taskPE ? workers : taskAuto ? 1 : 0);
+        if((taskPE || taskAuto) && placement.masks.empty())
+            std::cerr<<"No usable hybrid topology, using unpinned equal weights\n";
+        if(taskAuto) schedule.configure(taskSplit,{},placement.fastMask,WorkerPlacement::currentWeight);
+        else schedule.configure(taskSplit,placement.weights);
         TileSchedule* activeSchedule=&schedule;
         std::ostringstream controlTimes;
         double firstDrawMs=0;
@@ -772,6 +785,7 @@ int main(int argc,char** argv) {
             for(auto& layer:transportPixels) layer.resize(pixels.size());
         }
         auto renderRows=[&](int worker,Options opt) {
+            WorkerPin pin(taskPE && activeSchedule==&schedule && !placement.masks.empty() ? placement.masks[worker] : 0);
             std::vector<Vec> transportSums(transportCount);
             Stats stats;
             uint64_t primaryRasterTests=0,primaryRasterFallbacks=0;
@@ -1356,6 +1370,10 @@ int main(int argc,char** argv) {
             <<", \"shadow_scalar_fallback_calls\": "<<stats.shadowScalarFallbackCalls
             <<", \"shadow_scalar_fallback_rays\": "<<stats.shadowScalarFallbackRays
 #endif
+            <<", \"task_pe\": "<<taskPE<<", \"task_split\": "<<taskSplit
+            <<", \"task_pe_auto\": "<<taskAuto<<", \"hybrid_available\": "<<(placement.fastMask!=0)
+            <<", \"p_workers\": "<<(taskPE ? placement.fast : 0)<<", \"p_weighted_tiles\": "<<schedule.fastTiles
+            <<", \"queue_claims\": "<<schedule.queueClaims<<", \"stolen_tiles\": "<<schedule.stolenTiles
             <<", \"workers\": "<<workers<<", \"task_dynamic\": "<<taskDynamic<<", \"task_assist\": "<<taskAssist
             <<", \"task_history\": "<<taskHistory<<", \"assisted_rows\": "<<schedule.assistedRows
             <<", \"first_draw_ms\": "<<firstDrawMs<<", \"task_chunk\": "<<taskChunk<<", \"tile\": "<<tile<<", \"worker_setup_ms\": "<<workerSetup

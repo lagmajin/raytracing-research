@@ -103,3 +103,92 @@ and limited to Bedroom with larger tiles. Grouping work can increase the
 tail, while ordering by noisy timings can sacrifice spatial locality.
 The experiment does not isolate cache misses, OS scheduling, P/E placement
 or clocks. No evidence for the issue's 10% adoption threshold.
+
+## Hybrid CPU placement and private/public ranges
+
+Issue 77 follow-up. All new flags require --tile 16 or 32 and the
+default chunk, without the earlier dynamic, row-assist or history modes.
+Only opt-in CPU scheduling changes. All claims are whole tiles.
+
+* --task-pe enumerates permitted logical processors with the Windows
+  processor-core topology API. It selects one logical processor per core
+  in descending EfficiencyClass order before filling SMT siblings. The
+  caller and pool workers save and restore their individual affinity masks
+  around candidate work. A first thread on a highest-class core gets
+  weight 2, others 1. This is a heuristic, not a calibrated speed ratio.
+  Global and public batch targets are twice the weight.
+* --task-pe-auto leaves placement to Windows. At each shared claim it
+  samples the executing processor against a mask of highest-class cores,
+  requesting four tiles there or two elsewhere. A migration after sampling
+  affects only chunk size. Private prefixes use equal initial partitions.
+* Homogeneous or unavailable topology, multiple processor groups, unsupported
+  platforms and insufficient allowed logical CPUs for pinning fall back to
+  unpinned equal weights with a warning. Failure of an actual pin raises
+  an error. In particular, no assumption that SMT implies a P core.
+* --task-split partitions the raster-order ID range by cumulative weight.
+  The first quarter (rounded down) of each range belongs only to its worker.
+  The remainder has a separate 64-byte-aligned atomic cursor. After its
+  private prefix the owner tries its own public queue, then the others in
+  cyclic order. Split alone uses four tiles per refill. Near exhaustion the
+  public batch shrinks to one. Private work cannot be stolen, so a stalled
+  owner can still delay completion. No dynamic push or reclamation.
+
+All range boundaries are initialized before FrameWorkers releases the
+pass. For each queue the relaxed fetch-add returns a unique starting ID.
+The claimant clips to the immutable upper bound. A stale load can cause an
+extra failed claim but not overlap. Exhaustion is monotone until the next
+rendezvous. Concurrent thieves do not rely on a single-thief algorithm.
+queue_claims counts fetch-add attempts (including failed claims), not
+loads, fences, cache misses or whole-program synchronization. stolen_tiles
+counts other workers' public tiles. p_weighted_tiles counts all work of
+weight-2 pinned workers or public claims on sampled high-class CPUs in
+auto mode, excluding its private prefix. Counters are from the final draw.
+
+### Measurement
+
+Same fixed CPU scenes, Release x64, i7-13700KF, 8 P and 8 E physical
+cores, 24 logical CPUs, 16 workers, 16x16 tiles, 1 spp, seed 42, depth 4.
+Median draw time in ms for four interleaved pairs per policy, alternating
+control-first and candidate-first after warmup. Pinning overhead included.
+The baseline is the single-tile global queue under normal OS scheduling.
+Every comparison includes its own baseline. No setup or image I/O.
+Reproduce with the paired command above using --trials 4 --spp 1 and:
+
+* --modes pe split pe+split (hybrid.csv)
+* --modes pe-auto pe-auto+split (automatic.csv)
+* --width 1920 --modes pe+split (hybrid-hd.csv)
+* --width 1920 --modes pe-auto+split (automatic-hd.csv)
+
+Raw files are in issue77/. The pinned and split series preceded the
+addition of automatic placement. The automatic series includes an extra
+topology availability column. The 16-worker baseline takes 936 atomic
+claims at 640x360 and 8176 at 1920x1080 (one per tile and one terminating
+attempt per worker).
+
+|Scene|Width|Flags|Control|Trial|Time saved|Atomic claims|Stolen tiles|
+|---|---:|---|---:|---:|---:|---:|---:|
+|Grey|640|pe|370.22|394.86|-6.66%|318|0|
+|Grey|640|split|374.52|386.15|-3.10%|240|103|
+|Grey|640|pe+split|372.10|408.91|-9.89%|286|107|
+|Bedroom|640|pe|506.34|536.32|-5.92%|324|0|
+|Bedroom|640|split|509.74|505.95|+0.74%|240|157|
+|Bedroom|640|pe+split|503.76|575.67|-14.28%|277|171|
+|Grey|640|pe-auto|381.13|385.96|-1.27%|287|0|
+|Grey|640|pe-auto+split|408.84|411.58|-0.67%|271|95|
+|Bedroom|640|pe-auto|515.03|519.11|-0.79%|279|0|
+|Bedroom|640|pe-auto+split|515.72|540.32|-4.77%|265|125|
+|Grey|1920|pe+split|3381.56|3774.22|-11.61%|2032|1042|
+|Bedroom|1920|pe+split|4429.58|5666.56|-27.93%|2034|1091|
+|Grey|1920|pe-auto+split|3250.47|3158.43|+2.83%|1867|1133|
+|Bedroom|1920|pe-auto+split|4118.54|4256.85|-3.36%|1767|1096|
+
+All full-HD candidate PFMs matched the independent baseline files from
+the preceding experiment byte for byte. Every paired draw also checked
+RGB and primary/bounce/shadow counts. Standalone scheduler stress now
+covers 15 policies, 3600 passes, with affinity restoration checks on
+supported hosts. No TSan or cross-platform runtime test.
+
+Do not change the default. Fewer shared read-modify-writes did not
+predict a consistent frame time reduction. The comparison cannot
+separate migration, pinning, memory locality, clock state and imbalance.
+Small median differences are inconclusive with only four pairs.

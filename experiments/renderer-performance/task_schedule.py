@@ -24,7 +24,8 @@ args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 with (args.output/"runs.csv").open("w", newline="") as stream:
     writer = csv.writer(stream)
-    writer.writerow(["scene","width","spp","workers","mode","assisted_rows","primary","bounce","shadow","sha256","cold_ms","resident_ms","control_ms","tile"])
+    writer.writerow(["scene","width","spp","workers","mode","assisted_rows","primary","bounce","shadow","sha256","cold_ms","resident_ms","control_ms","tile",
+                     "p_workers","p_weighted_tiles","queue_claims","stolen_tiles","hybrid_available"])
     for src in args.scenes:
         # Keep the temporary descriptor beside its relative texture and mesh paths.
         text = src.read_text()
@@ -57,7 +58,8 @@ with (args.output/"runs.csv").open("w", newline="") as stream:
                     ref = statistics.median(controls)
                 median = statistics.median(times)
                 writer.writerow([src.stem,args.width,args.spp,args.workers,mode,data["assisted_rows"],*counts,
-                                 digest,data["first_draw_ms"],json.dumps(times),json.dumps(controls),args.tile])
+                                 digest,data["first_draw_ms"],json.dumps(times),json.dumps(controls),args.tile,
+                                 data["p_workers"],data["p_weighted_tiles"],data["queue_claims"],data["stolen_tiles"],data["hybrid_available"]])
                 stream.flush()
                 print(src.stem,mode,data["first_draw_ms"],ref,median,round(100*(1-median/ref),2),data["assisted_rows"],flush=True)
         finally:
