@@ -1378,3 +1378,74 @@ and the largest reference RMSE increase. No default change.
 Odd 107x83 active_queue.py --hybrid-cache --filter detail-denoise
 matched mask and compact on both APIs, mixed and empty. C++17
 shadow_witness passed. No animation, full suite or Mitsuba run.
+
+## World-space diffuse reservoirs and variance-guided refresh
+
+Run grey_moments.py --world-gi for a paired comparison with
+--hybrid-cache. Optional --previous-camera EX EY EZ TX TY TZ adds
+one prior-view dispatch for the world mode only. Camera up and FOV
+stay fixed. Static scene, pinhole, GPU mean, adaptive beauty only.
+Modes are alternatives: world GI keeps band shadow reuse and the VK
+static G-buffer. It replaces the hybrid cache policy, including its
+sparse shadow map and 4x4 hierarchy. DXR uses regular primary queries.
+These are whole-mode comparisons, not isolated ReSTIR speedups.
+
+The cache stores world-space receiver and second vertex positions
+indexed by the previous view. For each current diffuse point, project
+to that view and try the corresponding sample and a horizontal
+neighbor. Require the same receiver face, same facing side, a nearby
+point (at most 1.5% of link length and a depth-scaled pixel radius),
+diffuse second hit and a fresh unobstructed segment. Reject grazing
+and back-side changes. Shift the contribution by the second surface
+solid-angle Jacobian and receiver cosine ratio. Reject a combined
+ratio outside [0.8,1.25]. Each valid old reservoir represents one
+proposal after normalization. This is a limited ReSTIR GI variant:
+local albedo and returning radiance are assumed constant, no full
+BSDF/MIS reevaluation, no unbiasedness claim. Contributions already
+include path sampling weights. Resample proportional to positive
+luminance and normalize the winner by total weight / (count times
+winner luminance). Blend 1/8 of this estimate into the fresh mean
+only when reusing indirect lighting. Direct lighting remains fresh.
+
+Track Welford RGB squared error and count for fresh continuations
+only. Require at least six, luminance <= 0.15, and zero-based pass
+>=7 DXR or >=5 VK. Normalize estimated squared error of the mean
+by max(0.0009, squared RGB mean length). Below 0.065 refresh every
+fourth pass. Below 0.22 DXR or 0.65 VK refresh every other pass.
+Trace above that. Adaptive beauty statistics still see correlated
+inputs. Thresholding introduces selection bias and rare emitters
+can be missed. No reuse across moving geometry, arbitrary cuts or
+separate processes. Previous view is reconstructed each invocation,
+not a persistent scene-wide probe grid. Current moments/reservoir
+cost 3 float4 planes (94.92 MiB at 1080p). Optional history adds
+three more planes and 64 bytes. No history readback.
+
+Windows Release, RTX 4070 Ti. Same 1080p inputs, seed, references
+and caps as hybrid cache. A = hybrid cache, B = world GI without
+prior. ABBA twice, median GPU workload in ms. C = B with a prior
+pose offset from current by eye X -0.12 on Grey or +0.12 on Bedroom
+and target Z +0.04 on both. One C observation including preparation,
+not a timing comparison. Display RGB MAE uses ACES x3, 8 bit.
+RMSE compares to the existing high-sample reference per API.
+
+| scene | API | A / B ms | GPU change | C ms | MAE A:B / B:C | display RMSE A / B / C | linear RMSE A / B / C |
+|---|---|---|---:|---:|---|---|---|
+| Grey | DXR | 856.56 / 853.34 | -0.38% | 943.14 | 0.5724 / 0.0024 | 6.378 / 6.532 / 6.532 | 0.013953 / 0.014005 / 0.014005 |
+| Grey | VK | 767.33 / 792.76 | +3.31% | 515.21 | 0.1865 / 0.0049 | 10.901 / 10.978 / 10.975 | 0.024093 / 0.024111 / 0.024111 |
+| Bedroom | DXR | 840.05 / 828.48 | -1.38% | 899.18 | 0.1194 / 0.0016 | 6.311 / 6.336 / 6.336 | 0.112349 / 0.112356 / 0.112355 |
+| Bedroom | VK | 827.86 / 863.14 | +4.26% | 1098.18 | 0.1426 / 0.0105 | 7.562 / 7.645 / 7.656 | 0.473023 / 0.472979 / 0.472975 |
+
+The small DXR reductions overlap run variation. VK regressed.
+Do not infer a motion speedup from C: Grey VK workload changed
+sharply between runs. All B display RMSE values rose. Across A:B,
+0.16–0.37% of pixels differ by more than eight in any channel.
+Keep the option experimental. Earlier first reuse on VK pass 4
+increased Bedroom display RMSE to 8.158. Earlier DXR pass 5 on
+Grey reached 6.728. Both were rejected. Grey prior X +0.12 gave
+no observable reuse in a pilot, motivating the opposite direction.
+Changing the sign tests an overlapping pose, not a general camera path.
+
+tests/active_queue.py --world-gi --filter detail-denoise on 107x83
+passed for both APIs. Mask and compact results matched for mixed
+and empty frames. A reversed prior matched cold start byte for byte.
+No long motion sequence, full suite, CPU renderer or Mitsuba run.

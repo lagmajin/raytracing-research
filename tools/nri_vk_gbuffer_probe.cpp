@@ -1253,6 +1253,7 @@ private:
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
             const VkDeviceSize bytes = plane + (sampling_.varianceGuard ? plane+16 : 0)
+                + (sampling_.cacheFlags==0x00200000u ? (sampling_.previousCamera ? 5 : 3)*plane : 0)
                 + ((sampling_.cacheFlags&0x00400000u) ? 16ull*((width_+3ull)/4)*((height_+3ull)/4) : 0)
                 + ((sampling_.cacheFlags&0x01800000u) ? plane : 0)
                 + ((sampling_.cacheFlags&0x00800000u) ? std::min<VkDeviceSize>(plane,65536ull*16) : 0)
@@ -2349,7 +2350,8 @@ int main(int argc, char** argv) {
             } catch (const std::exception&) { return 2; }
             i+=6; sampling.previousCamera=true;
         } else if (option == "--shared-shadow" || option == "--band-shadow" || option == "--screen-reuse" ||
-                   option == "--hybrid-cache" || option == "--radiance-cache" || option == "--hybrid-shadow-map" || option == "--hierarchical-z") {
+                   option == "--world-gi" || option == "--hybrid-cache" || option == "--radiance-cache" || option == "--hybrid-shadow-map" || option == "--hierarchical-z") {
+            if(option=="--world-gi") sampling.cacheFlags=0x00200000u;
             if(option=="--hybrid-cache") sampling.cacheFlags=0x01c00000u;
             if(option=="--radiance-cache") sampling.cacheFlags=0x01000000u;
             if(option=="--hybrid-shadow-map") sampling.cacheFlags=0x00800000u;
@@ -2593,7 +2595,7 @@ int main(int argc, char** argv) {
         Scene scene;
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
-        if (sampling.screenReuse && (sampling.previousCamera || fullPrimaryRay || !sampling.gpuMean || benchmarkPairs))
+        if (sampling.screenReuse && ((sampling.previousCamera && sampling.cacheFlags!=0x00200000u) || fullPrimaryRay || !sampling.gpuMean || benchmarkPairs))
             throw std::runtime_error("--screen-reuse requires fixed hybrid GPU mean");
         if (sampling.previousCamera && (!sampling.bandShadow || !sampling.gpuMean))
             throw std::runtime_error("--previous-camera requires --band-shadow and GPU mean");

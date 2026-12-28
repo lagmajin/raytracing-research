@@ -76,5 +76,57 @@ MOM_RGBA reflectionHistory(MOM_RGBA h,float n,MOM_RGB reflection,MOM_RGB value) 
     MOM_RGB sampleRGB=clamp(reflection,MOM_RGB(0.0,0.0,0.0),value);
     return MOM_RGBA(h.xyz+(sampleRGB-h.xyz)/(n+1.0),max(h.w,signalY(value)));
 }
+// Diffuse path reservoir. Each candidate is already divided by its
+// sampling PDF. Keep the weighted winner and fresh-only RGB moments.
+// Reconnect a locally Lambertian segment. Convert the solid angle
+// at the old receiver to the new one, then update the receiver cosine.
+// The local albedo and incident radiance are assumed constant.
+float giShift(MOM_RGB oldSegment,MOM_RGB segment,MOM_RGB receiver,MOM_RGB source) {
+    float a=length(oldSegment), b=length(segment);
+    if(min(a,b)<0.001) return 0.0;
+    MOM_RGB u=oldSegment/a, v=segment/b;
+    float cu=dot(source,u), cv=dot(source,v);
+    float ru=dot(receiver,u), rv=dot(receiver,v);
+    if(cu*cv<=0.0 || min(abs(cu),abs(cv))<0.1 || min(ru,rv)<0.1) return 0.0;
+    float ratio=(cv/cu)*(a/b)*(a/b)*(rv/ru);
+    return ratio>=0.8 && ratio<=1.25 ? ratio : 0.0;
+}
+bool giOffer(inout MOM_RGBA pool,MOM_RGB value,float u) {
+    float w=max(0.0,signalY(value));
+    pool.w+=w;
+    if(u*pool.w>=w) return false;
+    pool.xyz=value;
+    return true;
+}
+MOM_RGB giEstimate(MOM_RGBA pool,float count) {
+    return pool.xyz*(pool.w/max(1e-20,count*signalY(pool.xyz)));
+}
+void giFresh(inout MOM_RGBA avg,inout MOM_RGBA stats,MOM_RGB value) {
+    MOM_RGB delta=value-avg.xyz;
+    avg.w+=1.0;
+    avg.xyz+=delta/avg.w;
+    stats.x+=dot(delta,value-avg.xyz);
+}
+bool giReady(MOM_RGBA avg,MOM_RGBA stats,uint passId) {
+    if(passId<5u || avg.w<6.0 || signalY(avg.xyz)>0.15) return false;
+    // Compare estimated squared standard error with a scene-linear floor.
+    float norm2=max(0.0009,dot(avg.xyz,avg.xyz));
+    float e=stats.x/(avg.w*(avg.w-1.0)*norm2);
+#ifdef GL_core_profile
+    // Keep path counts coherent on even passes. Refresh low-variance paths and
+    // outliers at different rates between these shared replay passes.
+    if(e<0.065) return (passId%4u)!=3u;
+    if(e<0.65) return (passId&1u)==0u;
+#else
+    if(e<0.065) return (passId%4u)!=1u;
+    if(e<0.22) return (passId&1u)==0u;
+#endif
+    return false;
+}
+MOM_RGB giReplay(MOM_RGBA avg,MOM_RGBA stats,MOM_RGBA pool) {
+    // Each validated temporal reservoir counts as one proposal, never
+    // as an independent observation in the error estimate.
+    return avg.xyz*0.875+giEstimate(pool,avg.w+stats.z)*0.125;
+}
 #undef MOM_RGB
 #undef MOM_RGBA

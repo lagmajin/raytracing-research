@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--band-shadow", action="store_true")
     parser.add_argument("--screen-reuse", action="store_true")
     parser.add_argument("--hybrid-cache", action="store_true")
+    parser.add_argument("--world-gi", action="store_true")
     args = parser.parse_args()
     shaders = args.shaders
     base = (Path(__file__).resolve().parents[1]/"scenes/transport_light_mix.rt").read_text()
@@ -41,6 +42,8 @@ def main():
                             "--area-samples", "4", "--indirect-bounces", "2", "--indirect-samples", "2"]
                 else:
                     cmd += [output, "2", "42", "5", "--batch-passes", str(passes), "--submit-passes", "4"]
+                if args.world_gi:
+                    cmd += ["--world-gi", "--previous-camera", "0.15", "1", "4.3", "0", "1", "0"]
                 if args.hybrid_cache:
                     cmd.append("--hybrid-cache")
                 if args.screen_reuse:
@@ -65,6 +68,17 @@ def main():
                     count = json.loads(output.with_suffix(".pfm.json").read_text())["evaluated_pixel_passes"]
                 records.append((count, output.read_bytes()))
             assert records[0] == records[1], "guard and queue differ"
+            if args.world_gi and not empty:
+                # Flip the prior view away from the scene. An invalid prior
+                # must produce exactly the cold-start image.
+                start = cmd.index("--previous-camera")
+                cold = cmd[:start] + cmd[start+7:]
+                flipped = cold + ["--previous-camera", "0", "1", "4.3", "0", "1", "9"]
+                def render(options):
+                    subprocess.run(options+["--adaptive-error", "0.12", mode],
+                                   check=True, stdout=subprocess.PIPE, text=True)
+                    return output.read_bytes()
+                assert render(cold) == render(flipped), "history leaked across a camera cut"
             if empty:
                 assert count == width*height*8, count
             else:
