@@ -19,6 +19,7 @@ __declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
 #include "scene_features.hpp"
 #include "pipeline_store.hpp"
 #include "scene_upload.hpp"
+#include "live_view.hpp"
 #include "cloth_slots.hpp"
 #include "image_region.hpp"
 #include "environment_distribution.hpp"
@@ -578,6 +579,7 @@ struct CheckerTexture {
     }
 };
 #include "dxr_stream.hpp"
+#include "dxr_preview.hpp"
 int main(int argc,char** argv) {
     if(argc<6) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
@@ -599,7 +601,8 @@ int main(int argc,char** argv) {
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
-        bool pipelineSetup=false,copyQueue=false,framePipeline=false;
+        int presentFrames=-1;
+        bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
@@ -650,6 +653,14 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(arg=="--present" && i+1<argc) {
+                presentFrames=std::stoi(argv[++i]);
+                if(presentFrames<0) throw std::runtime_error("expected a non-negative frame count");
+                interactive=pipelineSetup=localScene=true;
+                continue;
+            }
+            if(arg=="--interactive") { interactive=pipelineSetup=localScene=true; continue; }
+            if(arg=="--local-scene") { localScene=true; continue; }
             if(arg=="--path-guide") { pathWave=true; pathFlags|=136u; continue; }
             if(arg=="--path-split" || arg=="--path-neural") {
                 pathWave=true;
@@ -962,6 +973,12 @@ int main(int argc,char** argv) {
         if(framePipeline && (batchPasses<2 || gpuTiles))
             throw std::runtime_error("--frame-pipeline requires a beauty batch of at least two passes without GPU tiles");
         if(copyQueue && gpuSum) throw std::runtime_error("--copy-queue requires CPU readback");
+        if(interactive) {
+            if(measures || batchPasses!=1 || pathWave || copyQueue || probe ||
+               formula || mode || !sequence.empty() || gpuMean || gpuSum || pairedResident)
+                throw std::runtime_error("--interactive requires a single plain beauty dispatch");
+            measures=1;
+        }
         std::future<std::unique_ptr<Device>> initializing;
 #ifndef RT_AGILITY_PREVIEW
         // The preview runtime must enable experimental features before device creation.
@@ -1717,6 +1734,26 @@ int main(int argc,char** argv) {
                 channel=scaled;
             }
             previousMatBuf=d.upload(previousMats);
+        }
+        if(localScene) {
+            // Device::buffer retains both resources through the initial fence.
+            auto promote=[&](ComPtr<ID3D12Resource>& src) {
+                auto target=d.buffer(src->GetDesc().Width,D3D12_HEAP_TYPE_DEFAULT,
+                                     D3D12_RESOURCE_STATE_COPY_DEST);
+                d.list->CopyResource(target.Get(),src.Get());
+                D3D12_RESOURCE_BARRIER b{};
+                b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                b.Transition.pResource=target.Get();
+                b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+                b.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+                d.list->ResourceBarrier(1,&b);
+                src=std::move(target);
+            };
+            promote(quadBuf);
+            promote(matBuf);
+            promote(sphereBuf);
+            promote(photometryBuf);
+            if(!deviceLights && !mode && !temporal && trajectory.empty()) promote(lightBuf);
         }
         ComPtr<ID3D12Resource> stagedLights;
         if(deviceLights) {
@@ -2875,11 +2912,21 @@ int main(int argc,char** argv) {
         }
         const int extra=batchPasses-1;
         const int iterations=extra ? extra : measures;
-        for(int iteration=extra ? 0 : -3;iterations && iteration<iterations;++iteration) {
+        LiveView live;
+        if(interactive && (commands.size()!=1 || imageBytes!=bytes || frames!=1 || baselineMask))
+            throw std::runtime_error("interactive mode requires one full image");
+        std::unique_ptr<PreviewWindow> preview;
+        if(presentFrames>=0) preview=std::make_unique<PreviewWindow>(d,scene.width,scene.height);
+        int displayed=0;
+        const auto displayStart=Timer::now();
+        for(int iteration=interactive || extra ? 0 : -3;
+            preview ? ((!presentFrames || displayed<presentFrames) && preview->poll(live,f,r,u)) :
+            interactive ? live.next() : (iterations && iteration<iterations); ++iteration) {
           const bool paired=pairedResident || baselineMask || formula || probeBase;
           for(int part=0;part<(paired?2:1);++part) {
             bool compare=paired && part==((iteration+4)%2);
             Params dispatch=extra ? commands.front() : params;
+            if(interactive) store3(dispatch.eye,scene.eye+live.offset);
             if(extra) dispatch.control[0]+=unsigned(iteration+1);
             if(gpuMean) dispatch.temporal[2]+=unsigned(iteration+1);
             if(capture && iteration>=0) dispatch.control[0]+=unsigned(iteration);
@@ -2896,6 +2943,7 @@ int main(int argc,char** argv) {
                 lightBuf->Unmap(0,nullptr);
             }
             const int slot=extra ? iteration%submitPasses : 0;
+            if(preview) preview->acquire();
             if(slot==0) {
                 check(d.allocator->Reset(),"Reset allocator");
                 check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase) ? referencePSO.Get() : pipeline.Get()),"Reset list");
@@ -2965,7 +3013,8 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
-            if(!gpuSum && !copyQueue && (!gpuMean || iteration+1==extra))
+            if(preview) preview->draw(d.list.Get(),output.Get());
+            if((!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra))
                 d.list->CopyBufferRegion(readback.Get(),0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
@@ -2982,6 +3031,11 @@ int main(int argc,char** argv) {
 #endif
             d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
             d.list->ResolveQueryData(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,ticks.Get(),24*slot);
+            if(preview) {
+                preview->present();
+                ++displayed;
+                continue;
+            }
             if(extra && slot+1<submitPasses && iteration+1<extra) continue;
             if(extra) ++tailSubmits;
             double waitMs=0;
@@ -3033,11 +3087,32 @@ int main(int argc,char** argv) {
                 features.write(static_cast<const char*>(record),std::streamsize(imageBytes));
                 readback->Unmap(0,nullptr);
             }
+            if(interactive) {
+                if(live.save) {
+                    std::vector<Vec> frame(size_t(scene.width)*scene.height);
+                    D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
+                    void* raw=nullptr;
+                    check(readback->Map(0,&readRange,&raw),"Map interactive view");
+                    auto values=static_cast<const float*>(raw);
+                    for(size_t i=0;i<frame.size();++i)
+                        frame[i]={values[4*i],values[4*i+1],values[4*i+2]};
+                    readback->Unmap(0,nullptr);
+                    writePfm(argv[2],scene.width,scene.height,frame);
+                }
+                std::cout<<"view_done gpu_ms="<<elapsed<<" wall_ms="<<wall<<std::endl;
+                continue;
+            }
             if(iteration>=0 && !compare)
                 stages<<(iteration?",":"")<<"["<<copyMs<<","<<waitMs<<"]";
             if(iteration>=0) (compare?baseline:samples)<<(iteration?",":"")<<"["<<elapsed<<","<<wall<<"]";
         }
           }
+        if(preview) {
+            preview->drain();
+            const double seconds=std::chrono::duration<double>(Timer::now()-displayStart).count();
+            std::cout<<"present_calls="<<displayed<<" seconds="<<seconds<<" present_fps="<<displayed/seconds<<std::endl;
+        }
+        if(interactive) return 0;
         if(capture) features.close();
         double tailMs=extra ? std::chrono::duration<double,std::milli>(Timer::now()-tailStart).count() : 0;
         size_t lastOffset=extra ? size_t((extra-1)%submitPasses)*28 : 0;
@@ -3420,6 +3495,7 @@ int main(int argc,char** argv) {
              <<", \"gpu_mean\": "<<(gpuMean?"true":"false")
              <<", \"adaptive_error\": "<<adaptiveError<<", \"evaluated_pixel_passes\": "<<evaluated
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
+             <<", \"local_scene\": "<<localScene
              <<", \"pipeline_setup\": "<<(pipelineSetup?"true":"false")
              <<", \"frame_pipeline\": "<<(framePipeline?"true":"false")
              <<", \"copy_queue\": "<<(copyQueue?"true":"false")

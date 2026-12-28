@@ -124,3 +124,42 @@ RTX 4070 Ti、Windows、既存の build-hybrid-preview-dxr と build-hybrid-prev
 |---|---:|---:|---:|---:|
 |Bathroom|7.11 ms|2.70 s|696.30 ms|4.64 s|
 |Kitchen|10.00 ms|4.01 s|417.53 ms|10.06 s|
+
+## GPU常駐プレビューとメモリ配置
+
+Windows、RTX 4070 Ti、Release、1920×1080、同じカメラと入力を使った。DXRは --compact-mesh --no-stats、seed 42、深度4、Vulkanは上記の hybrid direct-shadow、面光源ごとに1サンプル。API間で処理が違うため各API内で比較する。
+
+### 操作
+
+```powershell
+build-hybrid-preview-dxr/Release/rt_dxr.exe out/interiors/bathroom/bathroom.rt unused.pfm 1 42 4 --compact-mesh --no-stats --present 0
+python experiments/renderer-performance/live_view.py dxr build-hybrid-preview-dxr --count 100
+python experiments/renderer-performance/live_view.py vulkan build-hybrid-preview-vulkan --count 12
+python experiments/renderer-performance/dxr_memory.py build-hybrid-preview-dxr/Release/rt_dxr.exe
+```
+
+DXRの --present N はN回の表示要求で終了し、0なら継続。WASDで前後左右、Q/Eで上下、Rでリセット、Escで終了。GPUでReinhardとsRGB変換を行い、フルHDのバックバッファをウィンドウに表示する。PFM保存は行わない。2組のコマンドリストとアロケータを交替し、再利用時だけフェンスを待つ。出力は同じキューで順序を維持する。各更新のRGBA32F全画面読み戻しは33,177,600 Bから0 Bに減る。小さいカウンタと時刻のコピーは残る。
+
+両APIの --interactive は標準入力を使う単一の静的beauty用。--pipeline-setup と --local-scene を有効にして初回構築後に view_ready を返す。1行ごとに view 0.05 0 0 のように元のカメラからのワールド座標差を指定する。view は指定PFMを更新、step は読み戻しまで、trace は画像をGPU上に残し、quit で終了。移動中もASとパイプラインを再利用する。Vulkanの操作はこのコマンド経路のみ。キャッシュ付きGI、積算や複数出力との併用は検証対象外。
+
+### 実測
+
+初期化はデバイス作成と読み込みを重ね、遅延テクスチャを最大4並列で復号。DXRの --pipeline-setup のみを切り替え、通常→並列→並列→通常の各2回の起動から保存・終了までの平均はBathroom 2.36→2.03秒、Kitchen 4.01→3.20秒。純粋な初期化時間ではない。初回PSO生成などの影響は大きく、別ビルドの初回準備に9.08秒かかった例もある。
+
+DXRの --local-scene は静的な形状、材質、測光、ライトのSRVをDEFAULTヒープに転送する。通常と --local-scene --pipeline-setup の比較は各100フレーム×2回の平均。[元データ](../experiments/renderer-performance/dxr_memory.csv)。
+
+|シーン|GPU dispatch ms|読み戻し込み ms|カメラ移動100回の応答 fps|
+|---|---:|---:|---:|
+|Bathroom|10.23→4.76|13.49→6.98|118.27|
+|Kitchen|13.00→4.76|14.92→6.62|118.24|
+
+移動は別実行のstep往復。ウィンドウ表示は含まない。Vulkanの --local-scene は頂点、三角形情報、テクスチャ、材質をDEVICE_LOCALへ転送する。配置だけを変更し順序を反転した2回ずつのGPU workloadはBathroom 717.71 / 654.84→33.35 / 34.60 ms、Kitchen 462.20 / 362.73→121.36 / 123.28 ms。初期転送はworkload外。ホスト可視メモリからの繰り返し読み込みを避けた効果と整合するが、PCIe転送量は未測定。VRAMと初期転送の費用が増える。移動12回のstep往復は27.55 / 18.49 fps。両APIとも移動時に画像が変わり、復帰後は各APIの元PFMとバイト一致した。
+
+|DXR表示要求/秒、各240フレーム|1 spp|2 spp|4 spp|
+|---|---:|---:|---:|
+|Bathroom|176.50|89.95|70.38|
+|Kitchen|59.16|57.75|29.93|
+
+固定視点、初期化を除き最終GPU完了待ちを含む。Present(0,0) の呼び出し速度で、60 Hzの実機では全フレームの表示はできない。ウィンドウ合成や他の負荷で変動する。[表示なしのサンプル数別測定](../experiments/renderer-performance/live_quality.csv)では1・4・16・64 sppで従来のPFMと一致。2 sppは比較用の旧画像なし。プレビュー変換後の画面のバイト一致は検証していない。
+
+参考にしたのは[NVIDIAのVulkanメモリ配置と同期](https://developer.nvidia.com/blog/vulkan-dos-donts/)、[MicrosoftのD3D12同期](https://learn.microsoft.com/en-us/windows/win32/direct3d12/executing-and-synchronizing-command-lists)、[Presentの仕様](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present)。[AilaとLaineの探索効率の分析](https://research.nvidia.com/publication/2009-08_understanding-efficiency-ray-traversal-gpus)も参照し、メモリ帯域だけで速度差を説明せず、API内で測定区間を分けた。

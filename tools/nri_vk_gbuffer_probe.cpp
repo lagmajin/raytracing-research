@@ -4,6 +4,7 @@
 #include "scene_features.hpp"
 #include "pipeline_store.hpp"
 #include "scene_upload.hpp"
+#include "live_view.hpp"
 #include "nri_vk_instances.hpp"
 
 #ifdef RT_PARALLEL_READBACK
@@ -362,7 +363,32 @@ struct alignas(16) GpuLightInfo {
     uint32_t meta[4]; // scene primitive ID, first triangle, is triangle, profile offset + 1
     float axis[4];
 };
+struct StaticUploads {
+    struct Copy { Buffer source; VkBuffer target; VkDeviceSize size; };
+    std::vector<Copy> pending;
+    void promote(VkPhysicalDevice physical,VkDevice device,Buffer& src,VkDeviceSize bytes,
+                 VkBufferUsageFlags usage,bool address=false) {
+        auto target=makeBuffer(physical,device,bytes,usage|VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,address);
+        pending.push_back({std::move(src),target.buffer,bytes});
+        src=std::move(target);
+    }
+    void record(VkCommandBuffer cmd) const {
+        if(pending.empty()) return;
+        for(const auto& c:pending) {
+            VkBufferCopy region{0,0,c.size};
+            vkCmdCopyBuffer(cmd,c.source.buffer,c.target,1,&region);
+        }
+        VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT;
+        vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                             0,1,&b,0,nullptr,0,nullptr);
+    }
+};
+
 struct SamplingOptions {
+    bool localScene=false,interactive=false;
     bool specializeScene=true,materialWave=false,materialSer=false,pathWave=false,forceBins=false;
     uint32_t pathOptions=0;
     uint32_t pathPlanes() const { return (pathOptions&32u ? 2 : 0)+(pathOptions&16u ? 3 : 0)+(pathOptions&4u ? 7 : 8); }
@@ -454,7 +480,12 @@ public:
         for (auto& mesh : meshes_) if (mesh.handle) destroyAS_(device_, mesh.handle, nullptr);
     }
 
+    void resetFrame(VkCommandBuffer command) {
+        if(timestampPool_) vkCmdResetQueryPool(command,timestampPool_,2,2);
+        uploads_.pending.clear();
+    }
     void recordBuild(VkCommandBuffer command) {
+        uploads_.record(command);
         if (timestampPool_) {
             vkCmdResetQueryPool(command, timestampPool_, 0, timestampQueryCount_);
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestampPool_, 0);
@@ -1177,10 +1208,10 @@ private:
         if (textureBytes > deviceStorageRange)
             throw std::runtime_error("combined albedo and environment textures exceed this device's maxStorageBufferRange");
         textureBuffer_ = makeBuffer(physical_, device_, textureBytes,
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(textureBuffer_.mapped, textureTexels.data(), size_t(textureBytes));
         materialBuffer_ = makeBuffer(physical_, device_, sizeof(GpuMaterial) * materials.size(),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(materialBuffer_.mapped, materials.data(), sizeof(GpuMaterial) * materials.size());
 
         std::vector<GpuTriangleInfo> triangleInfo;
@@ -1274,13 +1305,18 @@ private:
             }
             triangleMetadataBytes_ = sizeof(GpuTriangleInfoCompact) * compact.size();
             triangleInfoBuffer_ = makeBuffer(physical_, device_, triangleMetadataBytes_,
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
             std::memcpy(triangleInfoBuffer_.mapped, compact.data(), size_t(triangleMetadataBytes_));
         } else {
             triangleMetadataBytes_ = sizeof(GpuTriangleInfo) * triangleInfo.size();
             triangleInfoBuffer_ = makeBuffer(physical_, device_, triangleMetadataBytes_,
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
             std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), size_t(triangleMetadataBytes_));
+        }
+        if(sampling_.localScene) {
+            uploads_.promote(physical_,device_,textureBuffer_,textureBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            uploads_.promote(physical_,device_,materialBuffer_,materials.size()*sizeof(GpuMaterial),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            uploads_.promote(physical_,device_,triangleInfoBuffer_,triangleMetadataBytes_,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         }
 
         VkDeviceSize scratchSize = 0;
@@ -1605,6 +1641,7 @@ private:
     bool offsetOriginSegment_ = false;
     GpuMaterial environment_{};
     SamplingOptions sampling_;
+    StaticUploads uploads_;
     unsigned transportCount_ = 0;
     const char* mixDir_ = nullptr;
     bool emitVisibility_ = true;
@@ -1858,12 +1895,15 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     const std::vector<Vertex> vertices = buildVertices(scene);
     if (directShadow && vertices.size() > limits.maxStorageBufferRange / sizeof(Vertex))
         throw std::runtime_error("vertex data exceeds Vulkan storage buffer range");
+    StaticUploads geometry;
     VkBufferUsageFlags vertexUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     if (directShadow) vertexUsage |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
     if (directShadow) vertexUsage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    gpu.vertices = makeBuffer(physical, device, sizeof(Vertex) * vertices.size(), vertexUsage,
+    gpu.vertices = makeBuffer(physical, device, sizeof(Vertex) * vertices.size(), vertexUsage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, directShadow);
     std::memcpy(gpu.vertices.mapped, vertices.data(), sizeof(Vertex) * vertices.size());
+    if(sampling.localScene)
+        geometry.promote(physical,device,gpu.vertices,sizeof(Vertex)*vertices.size(),vertexUsage,true);
     const VkDeviceSize pixelBytes = VkDeviceSize(pixels) * 16;
     const VkDeviceSize scalarBytes = VkDeviceSize(pixels) * 4;
     const VkDeviceSize offsets[] = {0, pixelBytes, pixelBytes * 2, pixelBytes * 2 + scalarBytes,
@@ -2087,6 +2127,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     }
     VkCommandBuffer command = commands[0];
     vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(measure)");
+    geometry.record(command);
     if (rayQueryPass) rayQueryPass->recordBuild(command);
     if (positionFetchBenchmark) {
         rayQueryPass->setPositionFetchActive(false);
@@ -2277,13 +2318,34 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     }
     submitAndWait(command);
     if (rayQueryPass) {
-        rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
+        if(!sampling.interactive) rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
         rayQueryPass->printAsBuildTiming();
         std::cout << std::fixed << std::setprecision(6)
                   << "gpu_workload mode=" << (fullPrimaryRay ? "full-ray" : "hybrid")
                   << " workload_ms=" << rayQueryPass->elapsedMs(2, 3)
                   << " frames=" << sampling.frames << " copy_queue=" << sampling.transfer
                   << " pipeline_setup=" << sampling.pipeline << "\n";
+    }
+    if(sampling.interactive) {
+        geometry.pending.clear();
+        rt::LiveView view;
+        const Vec eye=scene.eye,target=scene.target;
+        while(view.next()) {
+            auto start=std::chrono::steady_clock::now();
+            scene.eye=eye+view.offset;
+            scene.target=target+view.offset;
+            vkCheck(vkResetFences(device,1,&gpu.fence),"reset view fence");
+            vkCheck(vkResetCommandBuffer(command,0),"reset view");
+            vkCheck(vkBeginCommandBuffer(command,&begin),"begin view");
+            rayQueryPass->resetFrame(command);
+            rayQueryPass->startWorkloadTimestamp(command,2);
+            if(!fullPrimaryRay) recordRaster(command);
+            rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,view.readback,3);
+            submitAndWait(command);
+            double wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            if(view.save) rayQueryPass->writeOutputs(directPfmPath,shadowVisibilityPath);
+            std::cout<<"view_done gpu_ms="<<rayQueryPass->elapsedMs(2,3)<<" wall_ms="<<wall<<std::endl;
+        }
     }
     if (sampling.guides) {
         std::ofstream stream(sampling.guides, std::ios::binary);
@@ -2636,6 +2698,10 @@ int main(int argc, char** argv) {
             sampling.average = sampling.transfer = sampling.overlap = true;
         } else if (option == "--average-frames") {
             sampling.average = true;
+        } else if (option == "--interactive") {
+            sampling.interactive=sampling.pipeline=sampling.localScene=true;
+        } else if (option == "--local-scene") {
+            sampling.localScene=true;
         } else if (option == "--pipeline-setup") {
             sampling.pipeline = true;
         } else if (option == "--copy-queue") {
@@ -2834,6 +2900,12 @@ int main(int argc, char** argv) {
     VkDevice device = VK_NULL_HANDLE;
     try {
         Scene scene;
+        if(sampling.localScene && !directShaderPath)
+            throw std::runtime_error("local scene requires --direct-shadow");
+        if(sampling.interactive && (!noVisibility || sampling.frames!=1 || sampling.transfer ||
+            sampling.guides || sampling.gpuMean || sampling.average || benchmarkPairs || mixDir ||
+            sampling.pathWave || sampling.cacheFlags || sampling.ssaa!=1))
+            throw std::runtime_error("interactive requires one plain --no-visibility beauty frame");
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
         sampling.giScene=argv[1];
