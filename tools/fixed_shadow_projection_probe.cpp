@@ -42,7 +42,10 @@ FixedEndpoint quantize(const Endpoint& e, int bits) {
 
 int fixedFloor(const FixedEndpoint& e, int y, int sign, int bits, int bias) {
     const int z = e.r - y * e.t;
-    return (sign * z + bias) >> bits;
+    const std::int64_t value = std::int64_t(sign) * z + bias;
+    const std::int64_t scale = std::int64_t(1) << bits;
+    return value >= 0 ? static_cast<int>(value >> bits)
+                      : -static_cast<int>((-value + scale - 1) >> bits);
 }
 
 Endpoint edgeEndpoint(const std::array<int, 3>& a,
