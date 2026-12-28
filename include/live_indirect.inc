@@ -14,6 +14,11 @@ LS L3 liveDirect=L3(0.0,0.0,0.0);
 LS L3 lastDirect=L3(0.0,0.0,0.0),lastIndirect=L3(0.0,0.0,0.0);
 LS float directN=0.0,indirectN=0.0;
 
+#ifdef RT_MOTION_GI
+LS uint giMotionpriorPixel=0u;
+LS float giMotionpriorDepth=0.0;
+LS bool giMotionpriorValid=false;
+#endif
 bool beginIndirect(uint index,uint width,uint height,uint frame,L3 direct,L4 guide,
                     L3 origin,L3 front,L3 axisX,L3 axisY,float scale) {
     liveSplit=true;
@@ -28,6 +33,9 @@ bool beginIndirect(uint index,uint width,uint height,uint frame,L3 direct,L4 gui
                 dot(axisX-px,axisX-px)>0.0;
     L2 dim=L2(float(width),float(height));
     L2 q=L2(float(index%width)+0.5,float(index/width)+0.5);
+#ifdef RT_MOTION_GI
+    L2 center=q;
+#endif
     float z=guide.w;
     if(moving) {
         L2 xy=(q-0.5*dim)*(2.0*scale/dim.x);
@@ -44,16 +52,31 @@ bool beginIndirect(uint index,uint width,uint height,uint frame,L3 direct,L4 gui
     if(v.w>=0.0) return false; // non-diffuse history
     directN=floor(-v.w/512.0);
     indirectN=-v.w-directN*512.0;
+#ifdef RT_MOTION_GI
+    // The low nine bits store an eight-bit count and a hold flag.
+    // A reprojected point must get a fresh sample after one skipped update.
+    bool stale=indirectN>=256.0;
+    if(stale) indirectN-=256.0;
+    giMotionpriorPixel=k-src;
+    giMotionpriorDepth=z;
+    giMotionpriorValid=true;
+    bool close=dot(q-center,q-center)<64.0 && dot(g.xyz,guide.xyz)>0.99 &&
+               abs(g.w-z)<=max(0.0002,0.003*z);
+#endif
     L2 r=GI_READ(v.x),b=GI_READ(v.z),green=GI_READ(v.y);
     lastDirect=L3(r.x,green.x,b.x);
     lastIndirect=L3(r.y,green.y,b.y);
     directN=min(directN,moving?7.0:254.0);
     indirectN=min(indirectN,moving?7.0:254.0);
     // Adjacent pixels in a wave take the same expensive branch. Rebuild
-    // after disocclusion before allowing reuse. Motion always refreshes GI.
+    // after disocclusion before allowing reuse. Only the legacy mode always refreshes GI during motion.
     uint phase=((index%width)/8u+(index/width)/8u+frame)&1u;
+#ifdef RT_MOTION_GI
+    liveHeld=!stale && close && phase==0u && indirectN>=6.0;
+#else
     liveHeld=!moving && phase==0u && indirectN>=6.0 &&
              abs(g.w-z)<=max(0.0002,0.005*z) && dot(g.xyz,guide.xyz)>0.985;
+#endif
     return liveHeld;
 }
 
@@ -74,12 +97,23 @@ L3 resolveIndirect(uint index,uint area,uint width,uint dst,L3 color,L4 guide) {
     }
     d=clamp(d,0.0,65504.0);
     i=clamp(i,0.0,65504.0);
+    float storedCount=indirectN;
+#ifdef RT_MOTION_GI
+    if(liveHeld) storedCount+=256.0;
+#endif
     LIVE_SET(dst+index,L4(GI_PACK(d.x,i.x),GI_PACK(d.y,i.y),GI_PACK(d.z,i.z),
-                          -((directN+1.0)*512.0+indirectN)));
+                          -((directN+1.0)*512.0+storedCount)));
     LIVE_SET(dst+area+index,guide);
     // Filter only the displayed estimate. Keeping the raw history prevents
     // cumulative blur. Previous-frame neighbors are read-only at this point.
+#ifdef RT_MOTION_GI
+    if(giMotionpriorValid && directN>=2.0) {
+        // Neighbors must be addressed in the previous pose, including depth.
+        index=giMotionpriorPixel;
+        guide.w=giMotionpriorDepth;
+#else
     if(directN>7.0) {
+#endif
         L3 sum=i;
         float mass=1.0;
         uint x=index%width,y=index/width;
@@ -101,6 +135,15 @@ L3 resolveIndirect(uint index,uint area,uint width,uint dst,L3 color,L4 guide) {
             sum+=weight*L3(red.y,green.y,blue.y);
             mass+=weight;
         }
+#ifdef RT_MOTION_GI
+        // Reduce isolated bright GI only when multiple compatible neighbors
+        // agree. Keep modifications out of accumulated samples.
+        if(mass>2.25) {
+            L3 luma=L3(0.2126,0.7152,0.0722);
+            float cap=0.35+5.0*dot(sum-i,luma)/(mass-1.0);
+            sum-=i*(1.0-min(1.0,cap/max(1e-8,dot(i,luma))));
+        }
+#endif
         i=sum/mass;
     }
     return d+i;

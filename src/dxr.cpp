@@ -625,7 +625,7 @@ int main(int argc,char** argv) {
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
-        bool indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
+        bool motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -685,7 +685,8 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
-            if(arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view") {
+            if(arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view" || arg=="--motion-gi-view") {
+                motionHistory=arg=="--motion-gi-view";
                 indirectHistory=arg=="--gi-view";
                 haarHistory=arg=="--haar-view";
                 liveHistory=interactive=pipelineSetup=localScene=true;
@@ -2189,7 +2190,7 @@ int main(int argc,char** argv) {
             std::cerr<<"retaining existing traversal for this shader family\n";
             projectedShadows=transportPolicy=false;
         }
-        auto shader=liveHistory ? loadComputeBinary(indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=liveHistory ? loadComputeBinary(motionHistory ? RT_DXR_SHADER_PATH ".live.motion" : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+".wave"+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         if(pathWave) shader=loadComputeBinary(pathPrefix+"0");

@@ -121,7 +121,7 @@ if(RT_ENABLE_NRI_PROBE)
     add_custom_target(rt_projected_vk
       COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/cuts"
       VERBATIM)
-    foreach(mode base proj audit0 audit1 point window policy combined haar paths paths_policy livegi)
+    foreach(mode base proj audit0 audit1 point window policy combined haar paths paths_policy livegi motiongi)
       set(flags "")
       if(mode MATCHES "^(proj|audit1|point|window|combined)$")
         list(APPEND flags -DRT_PROJECTED_CUTS=1)
@@ -137,6 +137,9 @@ if(RT_ENABLE_NRI_PROBE)
         if(mode STREQUAL "paths_policy")
           list(APPEND flags -DRT_TRANSPORT_POLICY=1)
         endif()
+      endif()
+      if(mode STREQUAL "motiongi")
+        list(APPEND flags -DRT_LIVE_INDIRECT=1 -DRT_MOTION_GI=1)
       endif()
       if(mode STREQUAL "livegi")
         list(APPEND flags -DRT_LIVE_INDIRECT=1)
@@ -403,6 +406,10 @@ if(WIN32)
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1
           -Fo "${DXR_SHADER}.live" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/live_history.inc include/surface_optics.inc include/frame_moments.inc VERBATIM)
+      add_custom_target(rt_motion_gi_dxr
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1 -D RT_LIVE_INDIRECT=1 -D RT_MOTION_GI=1
+          -Fo "${DXR_SHADER}.live.motion" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        VERBATIM)
       add_custom_target(rt_live_gi_dxr
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1 -D RT_LIVE_INDIRECT=1
           -Fo "${DXR_SHADER}.live.gi" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

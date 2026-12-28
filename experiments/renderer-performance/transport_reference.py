@@ -2,9 +2,7 @@
 from transport_sweep import command,root,out,read_pfm,Path,json,np,subprocess
 
 
-def reference(api,room):
-    f=out/f'reference-{api}-{room}.pfm'
-    cmd=command(api,Path('build-hybrid-preview-'+api),root/room,f,'--local-scene')
+def reference_settings(api,cmd):
     if api=='dxr':
         cmd[3:5]=['128','8019']
     else:
@@ -16,6 +14,12 @@ def reference(api,room):
         cmd[cmd.index('--area-samples')+1]='64'
         cmd[cmd.index('--indirect-samples')+1]='64'
         cmd+=['--mis','--shadow-segment','offset-origin','--gpu-mean','--resident-frames','2']
+
+
+def reference(api,room):
+    f=out/f'reference-{api}-{room}.pfm'
+    cmd=command(api,Path('build-hybrid-preview-'+api),root/room,f,'--local-scene')
+    reference_settings(api,cmd)
     p=subprocess.run(cmd,capture_output=True,text=True)
     if p.returncode:
         raise RuntimeError(p.stderr[-600:])
