@@ -355,8 +355,10 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(packed && roomQueue!=hasSpecId(code,98))
+        throw std::runtime_error("room queue shader requires --room-nodes and GPU mean");
     if(packed && compact!=hasSpecId(code,92))
         throw std::runtime_error("packed shader must match --triangle-positions");
     if(packed!=hasSpecId(code,91))
@@ -713,14 +715,31 @@ public:
         push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags(); push.meta[2] = sampling_.samples;
         push.meta[3] = shadingFlags(fullPrimaryRay);
 
-        const bool select = sampling_.varianceGuard && sampleFrame_>=5;
+        // SpecId 98 uses binding 8 first for GI, then for the resolved RGB.
+        // Acquire it before the first dispatch after a CUDA-filtered batch.
+        if (roomQueue_ && released_) {
+            VkBufferMemoryBarrier acquire{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+            acquire.buffer=visibility_.buffer;
+            acquire.size=VK_WHOLE_SIZE;
+            acquire.srcQueueFamilyIndex=VK_QUEUE_FAMILY_EXTERNAL;
+            acquire.dstQueueFamilyIndex=sampling_.families[0];
+            acquire.dstAccessMask=VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,traceStages(),
+                                 0,0,nullptr,1,&acquire,0,nullptr);
+            released_=false;
+        }
+        // The live set can shrink only at the same checkpoints as the shader.
+        const bool roomIndirect=roomQueue_ && sampleFrame_>=32;
+        const bool select = (sampling_.varianceGuard && sampleFrame_>=5) ||
+                            (roomIndirect && sampleFrame_%8==0);
+        const bool indirect = roomIndirect || (select && sampling_.compactActive);
         const VkDeviceSize queueOffset = VkDeviceSize(pixelCount_)*16;
         // Bits 21:20 encode split (10), suppression (01), smooth (11).
         if (sampling_.resample && !sampling_.splitDenoise) push.meta[3] |= 1u<<20;
         if (sampling_.adaptiveDenoise) push.meta[3] |= 1u<<21;
         if (sampling_.varianceGuard) push.meta[3] |= 1u<<17;
-        if (sampling_.compactActive) push.meta[3] |= 1u<<18;
-        if (select && sampling_.compactActive) {
+        if (indirect) push.meta[3] |= 1u<<18;
+        if (select && indirect) {
             // The previous indirect draw and its shader must finish reading the header.
             VkMemoryBarrier reuse{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             reuse.srcAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
@@ -738,7 +757,7 @@ public:
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityWaw.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            if (sampling_.history || sampling_.adaptiveError) visibilityWaw.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
+            if (roomQueue_ || sampling_.history || sampling_.adaptiveError) visibilityWaw.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
             visibilityWaw.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             visibilityWaw.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             visibilityWaw.buffer = visibility_.buffer;
@@ -840,7 +859,7 @@ public:
                                     &frames_[active_].descriptors,0,nullptr);
             VkStridedDeviceAddressRegionKHR empty{};
             traceRays_(command,&raygen_,&empty,&empty,&empty,width_,height_,1);
-        } else if (select && sampling_.compactActive)
+        } else if (indirect)
             vkCmdDispatchIndirect(command,visibility_.buffer,queueOffset+4);
         else vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
         if (copyOutputs && sampling_.resample) {
@@ -863,7 +882,7 @@ public:
                 vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             }
         }
-        visibilityInitialized_ = sampling_.history || emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
+        visibilityInitialized_ = roomQueue_ || sampling_.history || emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
 #ifdef RT_LIVE_NRD
         if(relax_) relax_->record(command,visibility_.buffer,frames_[active_].image.image,scene);
 #endif
@@ -920,6 +939,7 @@ public:
         VkMemoryBarrier image{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         image.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
         image.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+        if(roomQueue_) image.dstAccessMask|=VK_ACCESS_SHADER_WRITE_BIT;
         vkCmdPipelineBarrier(cmd,compute,compute,0,1,&image,0,nullptr,0,nullptr);
         vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,resolvePipeline_);
         vkCmdDispatch(cmd,(filmWidth()+7)/8,(filmHeight()+7)/8,1);
@@ -949,7 +969,10 @@ public:
 #endif
     }
 
-    void swapTimingPipeline() { std::swap(pipeline_,referencePipeline_); }
+    void swapTimingPipeline() {
+        std::swap(pipeline_,referencePipeline_);
+        std::swap(roomQueue_,referenceRoomQueue_);
+    }
     void selectFrame(unsigned frame) {
         active_ = sampling_.overlap ? frame%2 : 0;
         sampleFrame_ = frame;
@@ -1392,15 +1415,29 @@ private:
             if(!(graph>>tag) || (tag!="room_nodes_1" && tag!="room_nodes_2") || !hasSpecId(nodeCode,96))
                 throw std::runtime_error("invalid room graph or missing node shader");
             const bool extended=tag=="room_nodes_2";
+            roomQueue_=hasSpecId(nodeCode,98);
+            referenceRoomQueue_=sampling_.timingReference && hasSpecId(readSpirv(sampling_.timingReference),98);
+            if((roomQueue_ || referenceRoomQueue_) && !sampling_.gpuMean)
+                throw std::runtime_error("room stream compaction requires GPU mean");
             std::array<std::array<float,4>,4> portals{};
             if(extended) {
                 for(auto& row:portals) for(auto& v:row)
                     if(!(graph>>v) || !std::isfinite(v)) throw std::runtime_error("invalid room openings");
             }
             while(graph>>tag) {
+                const bool cameraHidden=extended && tag=="camera_hidden";
+                if(cameraHidden && !(graph>>tag))
+                    throw std::runtime_error("camera_hidden requires a light material");
                 auto it=std::find(scene.materialNames.begin(),scene.materialNames.end(),tag);
                 if(it==scene.materialNames.end()) throw std::runtime_error("unknown node material "+tag);
                 auto& m=materials.at(size_t(it-scene.materialNames.begin()));
+                if(cameraHidden) {
+                    // Emissive proxy geometry has no fabric diffusion radius.
+                    if(m.kind!=1 || m.diffusionUm!=0)
+                        throw std::runtime_error("camera_hidden requires a distinct light material");
+                    m.diffusionUm=UINT32_MAX;
+                    continue;
+                }
                 if(m.reserved[0]) throw std::runtime_error("duplicate room material");
                 if(m.kind==4 && tag=="windowPane") {
                     m.reserved[0]=UINT32_MAX;
@@ -1698,9 +1735,19 @@ private:
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,sampling_.nrdInput);
             } else if(sampling_.resolve) {
                 VkDeviceSize bytes=VkDeviceSize(filmWidth())*filmHeight()*16, allocation{};
+                VkBufferUsageFlags usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+                if(roomQueue_ || referenceRoomQueue_) {
+                    // One per-pixel GI plane, dispatch header, then one queue entry per pixel.
+                    bytes=(2ull*pixelCount_+1)*16;
+                    const auto& limits=deviceProperties.limits;
+                    if((pixelCount_+8191ull)/8192>limits.maxComputeWorkGroupCount[1] ||
+                       limits.maxComputeWorkGroupCount[0]<128)
+                        throw std::runtime_error("room compact queue exceeds dispatch limits");
+                    usage|=VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+                    std::cout<<"room_stream_bytes="<<bytes<<std::endl;
+                }
                 if(bytes>deviceStorageRange) throw std::runtime_error("resolve exceeds storage range");
-                visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|
-                    VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,false,
+                visibility_=makeBuffer(physical_,device_,bytes,usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,false,
                     sampling_.cudaFilter ? &allocation : nullptr);
 #ifdef RT_ROOM_OIDN
                 if(sampling_.cudaFilter) {
@@ -1815,7 +1862,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -1830,7 +1877,8 @@ private:
         // Never bake the changing prior-pose/bank flags into the pipeline.
         featureMask_=SceneFeatures(scene).flags | (sampling_.materialWave ? 0x80000000u : 0u);
         // Resident A/B tests found a regression for the four-bounce mean.
-        const bool fixedBeauty=(sampling_.bounces==1 || sampling_.probeDeepBeauty) &&
+        // Per-pass compact/select flags must remain dynamic even at one bounce.
+        const bool fixedBeauty=!roomQueue_ && !referenceRoomQueue_ && (sampling_.bounces==1 || sampling_.probeDeepBeauty) &&
             sampling_.rayOnly && !sampling_.adaptiveError && !sampling_.varianceGuard &&
             !sampling_.compactActive && !sampling_.resample && !sampling_.adaptiveDenoise && !sampling_.interactive;
         const uint32_t data[]={featureMask_,uint32_t(lights_.size()),sampling_.samples,
@@ -1864,7 +1912,7 @@ private:
             });
         if(sampling_.executableStats) reportExecutable(device_,pipeline_);
         if(sampling_.timingReference) {
-            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_);
+            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_);
             pipelineInfo.stage.module=reference;
             auto result=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&referencePipeline_);
             vkDestroyShaderModule(device_,reference,nullptr);
@@ -1959,6 +2007,7 @@ private:
     } frames_[2];
     unsigned active_ = 0, sampleFrame_ = 0;
     bool visibilityInitialized_ = false;
+    bool roomQueue_ = false, referenceRoomQueue_ = false;
     VkDeviceSize scratchAlignment_ = 128;
     PFN_vkGetBufferDeviceAddress getBufferAddress_ = nullptr;
     PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes_ = nullptr;

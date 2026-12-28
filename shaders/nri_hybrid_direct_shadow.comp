@@ -828,6 +828,9 @@ uint drawLamp(uint pixel,uint key,vec3 p,vec3 n,uint first,out float correction)
 }
 #endif
 
+#ifdef RT_ROOM_TREE
+#include "room_tree.glsl"
+#endif
 vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     vec3 geometricNormal, vec3 shadingNormal, vec3 albedo, uint vertexKey, MaterialData m, vec3 incident, uint continuations) {
     vec3 color=vec3(0), totalCoat=vec3(0);
@@ -847,9 +850,19 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
     uint picked=kMissId;
     // Classroom exports the sun first. Keep that light deterministic.
     // This partition also works if another scene has a different order.
-    if(vertexKey!=0u && sceneLights()>2u && sceneLights()<=9u &&
+    bool sampleLights=vertexKey!=0u;
+#ifdef RT_ROOM_TREE
+    // A deterministic pilot retains full primary lighting before switching
+    // to a single compensated draw alongside the sun on later passes.
+    sampleLights=sampleLights || (sceneLights()==9u && params.right.w>=24.);
+#endif
+    if(sampleLights && sceneLights()>2u && sceneLights()<=9u &&
        (roomFlags()&20u)==0u && (roomFlags()>>24u)==0u &&
        sceneSamples()==1u) {
+#ifdef RT_ROOM_TREE
+        if(sceneLights()==9u) picked=treeLamp(linearIndex,vertexKey,position,shadingNormal,correction);
+        else
+#endif
         picked=drawLamp(linearIndex,vertexKey,position,shadingNormal,1u,correction);
         if(picked!=kMissId) endLight=2u;
     }
@@ -1071,7 +1084,19 @@ bool giCompactMode() { return (scenePaths()&0x00100000u)!=0u; }
 
 #define LIVE_GLSL
 #include "../include/live_history.inc"
+#ifdef RT_ROOM_SPATIAL
+uint diffuseId=kMissId;
+vec3 indirectPilot=vec3(0);
+#endif
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+#ifdef RT_ROOM_SPATIAL
+    // Invalidate the entire pilot on disocclusion, including camera misses.
+    if(params.right.w<16.) {
+        uvec4 prior=params.right.w==0. ? uvec4(0,0,0,diffuseId) : state[index];
+        vec3 sum=uintBitsToFloat(prior.xyz)+indirectPilot;
+        state[index]=uvec4(floatBitsToUint(sum),prior.w==diffuseId ? diffuseId : kMissId);
+    }
+#endif
 #ifdef RT_CUT_AUDIT
     imageStore(outputImage,pixel,vec4(cutStats,1));
     return;
@@ -1472,6 +1497,9 @@ uint materialBin(uint i,uint size) {
 #include "../include/active_queue.inc"
 #endif
 
+#ifdef RT_ROOM_STREAM
+#include "room_stream.glsl"
+#endif
 void main() {
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
     ivec2 dimensions = imageSize(outputImage);
@@ -1479,6 +1507,12 @@ void main() {
     bool detailMode=(roomFlags() & guardedBit)==0u;
 #ifndef RT_SER
     if ((roomFlags() & selectBit)!=0u) {
+#ifdef RT_ROOM_STREAM
+        if(streamEnabled!=0u) {
+            streamSelect(pixel,dimensions,uint(dimensions.x*dimensions.y));
+            return;
+        }
+#endif
         selectPixels(gl_GlobalInvocationID.xy,uvec2(dimensions),roomAccumulation(),compact,
                      (roomFlags() & resolveBit)!=0u ? uint(params.right.w) : 0u,(roomFlags() & publishBit)!=0u,detailMode);
         return;
@@ -1523,7 +1557,7 @@ void main() {
         float scale=max(.0004,dot(pilot.rgb,pilot.rgb));
         float denom=scale*float(passId)*float(passId-1u);
         quietPixel=pilot.w<.0225*denom;
-#ifndef RT_ROOM_FIXED_SPP
+#if !defined(RT_ROOM_FIXED_SPP) && !defined(RT_ROOM_STREAM)
         // Freeze only after a long pilot. Alpha is private to this path.
         if(pilot.w<0.) return;
         if(passId>=32u && (passId&7u)==0u && scale<2. && pilot.w<.0025*denom) {
@@ -1593,6 +1627,10 @@ void main() {
             if (rayQueryGetIntersectionTypeEXT(primaryQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
                 continue;
             uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery, false) + rayQueryGetIntersectionInstanceCustomIndexEXT(primaryQuery, false);
+#ifdef RT_ROOM_NODES
+            // Lighting proxies still participate in NEE and secondary paths.
+            if(materials[triangles[candidateTriangle].ids.y].finishData.y==kMissId) continue;
+#endif
             float candidateT = rayQueryGetIntersectionTEXT(primaryQuery, false);
             if (selectedTriangle == kMissId || candidateT < selectedT) {
 #ifdef NRI_POSITION_FETCH
@@ -1863,6 +1901,22 @@ void main() {
         return;
     }
 #endif
+#ifdef RT_ROOM_SPATIAL
+    bool matte=material.kind==0u && material.finishData.w==0u && min(albedo.x,min(albedo.y,albedo.z))>.025;
+    if(matte) diffuseId=sourcePrimitiveId;
+    // Read only the completed pilot, never the live neighbor accumulator.
+    if(matte && quietPixel && passId>=16u && (passId&3u)==2u && (dimensions.x&1)==0) {
+        uvec4 neighbor=state[linearIndex^1u];
+        uvec4 self=state[linearIndex];
+        vec3 x=uintBitsToFloat(self.xyz)/16., y=uintBitsToFloat(neighbor.xyz)/16.;
+        if(self.w==diffuseId && neighbor.w==diffuseId &&
+           dot(y-x,y-x)<.04*max(.0004,dot(x,x))) {
+            color+=albedo*y;
+            storeTransport(pixel,linearIndex,vec4(color,0));
+            return;
+        }
+    }
+#endif
     if(worldReplay) color+=giReplay(avg,stats,giPool);
     else if(replay) color+=history.xyz;
     else if ((roomFlags() & 32u) != 0u) {
@@ -1908,6 +1962,9 @@ void main() {
         state[historySlot]=floatBitsToUint(vec4(mix(history.xyz,color-directOnly,1.0/n),n));
     }
     if (frameGlossy && material.finishData.w==0u) frameReflection=color;
+#ifdef RT_ROOM_SPATIAL
+    if(matte && passId<16u) indirectPilot=(color-directOnly)/albedo;
+#endif
     frameIndirect = length(color-directOnly);
     frameBounceY = signalY(max(color-directOnly,vec3(0)));
     // The RGB readback discards alpha. Integers through 2^24 are exact in float.

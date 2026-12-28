@@ -132,7 +132,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "0d85c90252bef97b0b611629206203e09ba56e9b",
+      "commit": "567d209b15b5dbb27c9234d71050bb928734b8fd",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -153,6 +153,7 @@
         "experiments/optimization/18-tree-center/note.md",
         "experiments/proof/21-checkpoint-drift/note.md",
         "experiments/rendering/96-dynamic-checkpoint/note.md",
+        "experiments/rendering/98-multislots/note.md",
         "experiments/rendering/97-guarded-prediction/note.md",
         "experiments/optimization/21-rental-dual/note.md",
         "experiments/proof/24-window-regret/note.md",

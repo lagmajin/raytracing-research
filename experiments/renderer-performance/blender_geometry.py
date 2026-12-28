@@ -12,6 +12,7 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--cycles-nodes',action='store_true',help='gradient noise, LUTs and anisotropic GGX')
+parser.add_argument('--fixture-mesh',action='store_true',help='Classroom render-level luminous shades and camera-hidden light proxies')
 parser.add_argument('--openings',action='store_true',help='restrict sky to the Classroom portals and sample them')
 parser.add_argument('--gpu-nodes',action='store_true',help='emit procedural graph sidecar for Vulkan')
 parser.add_argument('--pane',action='store_true',help='add a thin glass pane at the Classroom window')
@@ -23,6 +24,8 @@ parser.add_argument('--photographic',action='store_true',help='Classroom sun, ap
 args=parser.parse_args()
 if args.cycles_nodes:
     args.gpu_nodes=True
+if args.fixture_mesh and not (args.cycles_nodes and args.cycles_room):
+    parser.error('--fixture-mesh requires --cycles-nodes --cycles-room')
 if args.openings and not (args.cycles_nodes and args.cycles_room):
     parser.error('--openings requires --cycles-nodes --cycles-room')
 if args.pane and not (args.cycles_room and args.gpu_nodes):
@@ -40,6 +43,15 @@ if args.photographic:
     args.classroom=True
 bpy.ops.wm.open_mainfile(filepath=str(args.scene.resolve()),load_ui=False,use_scripts=False)
 s=bpy.context.scene
+if args.fixture_mesh:
+    # Interactive depsgraph evaluation uses viewport subdivision. Match the
+    # authored render setting for the linked lamp shade, not unrelated meshes.
+    for obj in bpy.data.objects:
+        if any(slot.name=='ceillingLamp_light' for slot in obj.material_slots):
+            for mod in obj.modifiers:
+                if mod.type=='SUBSURF' and mod.show_render:
+                    mod.levels=mod.render_levels
+    bpy.context.view_layer.update()
 if args.cycles_room:
     from blender_sky import portal_map
     sky_path=args.output.with_suffix('.sky.pfm')
@@ -92,6 +104,8 @@ with ExitStack() as stack:
         print('room_nodes_2' if args.cycles_nodes else 'room_nodes_1',file=graph)
         if args.cycles_nodes:
             openings(graph,s,args.openings)
+            if args.fixture_mesh:
+                print('camera_hidden testLight',file=graph)
     if args.classroom or args.nodes:
         objpath=args.output.with_suffix('.obj')
         geometry=stack.enter_context(objpath.open('w',encoding='utf8',newline='\n'))
@@ -146,8 +160,17 @@ with ExitStack() as stack:
     print('material testLight light','237 201 161' if args.cycles_room else '265 227 183' if args.photographic else lamp,file=out)
     if args.classroom:
         shade=args.output.with_suffix('.mtlx')
+        glow='6,5.4,4.8'
+        if args.fixture_mesh:
+            # Linear RGB approximation of the authored blackbody. The visible
+            # shade and camera-hidden area proxy are separate objects.
+            node=bpy.data.materials['ceillingLamp_light'].node_tree.nodes['Emission']
+            temperature=node.inputs['Color'].links[0].from_node.inputs['Temperature'].default_value
+            if abs(temperature-5000)>1:
+                raise ValueError('expected Classroom 5000 K lamp shade')
+            glow=','.join(str(x*node.inputs['Strength'].default_value) for x in (1.21,.96,.76))
         shade.write_text('<materialx version="1.38"><constant name="shade" type="color3">'
-                         '<input name="value" type="color3" value="6,5.4,4.8"/></constant></materialx>')
+                         f'<input name="value" type="color3" value="{glow}"/></constant></materialx>')
         print('material glow materialx',shade.name,'shade',file=out)
         print('material daylight light 6.5 6.5 7.2',file=out)
         print('material chalklight light 4.5 4.2 3.6',file=out)

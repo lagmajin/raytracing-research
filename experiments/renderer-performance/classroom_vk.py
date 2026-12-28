@@ -20,7 +20,16 @@ parser.add_argument('--adaptive-grain',action='store_true',help='visible coat wi
 parser.add_argument('--local-budget',action='store_true',help='variance-guided paths and light sampling')
 parser.add_argument('--paired-grain',action='store_true',help='alternate resident timings against adaptive grain')
 parser.add_argument('--fixed-budget',action='store_true',help='use local budget but disable early pixel stopping')
+parser.add_argument('--tree-mode',choices=('tree','mask','stream','reuse'),help='hierarchical lighting plus optional queue and GI')
+parser.add_argument('--paired-fixed',action='store_true',help='compare a tree mode against fixed-budget')
 args=parser.parse_args()
+if args.paired_fixed and (not args.tree_mode or args.paired_grain):
+    parser.error('--paired-fixed requires --tree-mode without --paired-grain')
+if args.tree_mode:
+    if args.fixed_budget:
+        parser.error('--tree-mode selects its own budget')
+    args.local_budget=True
+args.paired_grain |= args.paired_fixed
 if args.fixed_budget:
     args.local_budget=True
 if args.paired_grain and not args.local_budget:
@@ -59,6 +68,8 @@ if args.gpu_nodes:
         shader='roomgrain'
     if args.local_budget:
         shader='roomfixed' if args.fixed_budget else 'roomadapt'
+    if args.tree_mode:
+        shader='room'+args.tree_mode
     cmd[7]=build/'cuts'/(shader+'.spv')
     cmd+=['--room-nodes',args.scene.with_suffix('.nodes')]
 cmd[cmd.index('--area-samples')+1]='2'
@@ -66,7 +77,7 @@ cmd+=['--gpu-mean','--resident-frames',str(args.frames),'--direct-mode','full-ra
       '--shadow-segment','offset-origin','--ray-only','--packed-vertices',
       '--triangle-positions','vertex-buffer','--timing-batches','8' if args.paired_grain else '5']
 if args.paired_grain:
-    cmd+=['--timing-reference',build/'cuts/roomgrain.spv']
+    cmd+=['--timing-reference',build/'cuts'/('roomfixed.spv' if args.paired_fixed else 'roomgrain.spv')]
 if args.resolve:
     if args.oidn:
         parser.error('choose resident resolve or offline OIDN')

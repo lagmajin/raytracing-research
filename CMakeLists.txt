@@ -153,6 +153,22 @@ if(RT_ENABLE_NRI_PROBE)
         -DRT_ROOM_PRUNE=1 -DNRI_COMPACT_TRIANGLE_DATA=1 -DRT_RAY_VERTEX=1
         -DRT_MATCHED_CENTER=1 -DRT_ROOM_MATERIALS=1 -DRT_ROOM_NODES=1 -DRT_ROOM_VISIBLE=1 -DRT_ROOM_GRAIN=1 -DRT_ROOM_ADAPT=1 -DRT_ROOM_FIXED_SPP=1
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomfixed.spv"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
+        -DRT_ROOM_PRUNE=1 -DNRI_COMPACT_TRIANGLE_DATA=1 -DRT_RAY_VERTEX=1
+        -DRT_MATCHED_CENTER=1 -DRT_ROOM_MATERIALS=1 -DRT_ROOM_NODES=1 -DRT_ROOM_VISIBLE=1 -DRT_ROOM_GRAIN=1 -DRT_ROOM_ADAPT=1 -DRT_ROOM_TREE=1 -DRT_ROOM_FIXED_SPP=1
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomtree.spv"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
+        -DRT_ROOM_PRUNE=1 -DNRI_COMPACT_TRIANGLE_DATA=1 -DRT_RAY_VERTEX=1
+        -DRT_MATCHED_CENTER=1 -DRT_ROOM_MATERIALS=1 -DRT_ROOM_NODES=1 -DRT_ROOM_VISIBLE=1 -DRT_ROOM_GRAIN=1 -DRT_ROOM_ADAPT=1 -DRT_ROOM_TREE=1
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roommask.spv"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
+        -DRT_ROOM_PRUNE=1 -DNRI_COMPACT_TRIANGLE_DATA=1 -DRT_RAY_VERTEX=1
+        -DRT_MATCHED_CENTER=1 -DRT_ROOM_MATERIALS=1 -DRT_ROOM_NODES=1 -DRT_ROOM_VISIBLE=1 -DRT_ROOM_GRAIN=1 -DRT_ROOM_ADAPT=1 -DRT_ROOM_TREE=1 -DRT_ROOM_STREAM=1
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomstream.spv"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
+        -DRT_ROOM_PRUNE=1 -DNRI_COMPACT_TRIANGLE_DATA=1 -DRT_RAY_VERTEX=1
+        -DRT_MATCHED_CENTER=1 -DRT_ROOM_MATERIALS=1 -DRT_ROOM_NODES=1 -DRT_ROOM_VISIBLE=1 -DRT_ROOM_GRAIN=1 -DRT_ROOM_ADAPT=1 -DRT_ROOM_TREE=1 -DRT_ROOM_STREAM=1 -DRT_ROOM_SPATIAL=1
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomreuse.spv"
       VERBATIM)
     foreach(mode base proj audit0 audit1 point window policy combined haar paths paths_policy livegi motiongi leanmotion matched pairedmotion roomhq roomstrip roomprune roomtail roompacked roomfast roomdense roomlocal roomauto roomrapid roomtrim castref castcert castplane)
       set(flags "")
