@@ -121,7 +121,7 @@ if(RT_ENABLE_NRI_PROBE)
     add_custom_target(rt_projected_vk
       COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/cuts"
       VERBATIM)
-    foreach(mode base proj audit0 audit1 point window policy combined haar paths paths_policy livegi motiongi leanmotion matched pairedmotion)
+    foreach(mode base proj audit0 audit1 point window policy combined haar paths paths_policy livegi motiongi leanmotion matched pairedmotion roomhq castref castcert castplane)
       set(flags "")
       if(mode MATCHES "^(proj|audit1|point|window|combined)$")
         list(APPEND flags -DRT_PROJECTED_CUTS=1)
@@ -140,6 +140,18 @@ if(RT_ENABLE_NRI_PROBE)
       endif()
       if(mode STREQUAL "pairedmotion")
         list(APPEND flags -DRT_LIVE_INDIRECT=1 -DRT_MOTION_GI=1 -DRT_LEAN_MOTION=1 -DRT_TEMPORAL_PAIR=1)
+      endif()
+      if(mode STREQUAL "castplane")
+        list(APPEND flags -DRT_CAST_PLANE=1)
+      endif()
+      if(mode MATCHES "^(roomhq|castref|castcert|castplane)$")
+        list(APPEND flags -DRT_MATCHED_CENTER=1 -DRT_ROOM_MATERIALS=1)
+        if(NOT mode STREQUAL "roomhq")
+          list(APPEND flags -DRT_CAST=1)
+        endif()
+        if(mode STREQUAL "castcert")
+          list(APPEND flags -DRT_CAST_CERT=1)
+        endif()
       endif()
       if(mode STREQUAL "matched")
         list(APPEND flags -DRT_MATCHED_CENTER=1)
@@ -415,6 +427,23 @@ if(WIN32)
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1
           -Fo "${DXR_SHADER}.live" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/live_history.inc include/surface_optics.inc include/frame_moments.inc VERBATIM)
+      add_custom_target(rt_room_dxr)
+      foreach(mode roomhq castref castcert castplane)
+        set(cast_flags -D RT_CHECKER=1 -D RT_MATCHED_CENTER=1)
+        if(NOT mode STREQUAL "roomhq")
+          list(APPEND cast_flags -D RT_CAST=1)
+        endif()
+        if(mode STREQUAL "castplane")
+          list(APPEND cast_flags -D RT_CAST_PLANE=1)
+        endif()
+        if(mode STREQUAL "castcert")
+          list(APPEND cast_flags -D RT_CAST_CERT=1)
+        endif()
+        add_custom_command(TARGET rt_room_dxr POST_BUILD
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${cast_flags}
+            -Fo "${DXR_SHADER}.${mode}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          VERBATIM)
+      endforeach()
       add_custom_target(rt_matched_dxr
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_MATCHED_CENTER=1
           -Fo "${DXR_SHADER}.matched" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

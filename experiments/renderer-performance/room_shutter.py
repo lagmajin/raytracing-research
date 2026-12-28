@@ -1,0 +1,120 @@
+"""Native textured room and moving caster tests. Run from repository root."""
+from pathlib import Path
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+import numpy as np
+from PIL import Image, ImageDraw
+from live_indirect import command, root, out, read_pfm, display
+
+dest = out / 'shutter'
+dest.mkdir(exist_ok=True)
+rooms = ('kitchen', 'bathroom')
+modes = ('roomhq','castref','castcert','castplane')
+
+
+def material_scene(folder):
+    xml = ET.parse(folder/'scene_v3.xml')
+    layers = {}
+    for node in xml.findall('bsdf'):
+        name = next(x.get('id') for x in node.iter('bsdf') if x.get('id'))
+        for x in node.iter('bsdf'):
+            if x.get('type') in ('plastic','roughplastic'):
+                alpha = x.find("float[@name='alpha']")
+                layers[name] = max(.125, float(alpha.get('value')) if alpha is not None else .125)
+    lines = []
+    for line in (folder/(folder.name+'.rt')).read_text().splitlines():
+        a = line.split()
+        if line.startswith('size '):
+            line = 'size 3840 2160'
+        if line.startswith('material ') and a[1] in layers:
+            assert a[2]=='diffuse'
+            line = ' '.join(a[:2]+['varnish']+a[3:6]+[str(layers[a[1]])])
+        lines.append(line)
+    return '\n'.join(lines)+'\n'
+
+
+def native(room, api, mode, repeats=7):
+    folder = root/room
+    quality=mode=='quality32'
+    key = f'{room}-{api}-{mode}'
+    if quality:
+        repeats=1 if api=='dxr' else 8
+        mode='roomhq'
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        f = Path(tmp)/'color.pfm'
+        cmd = command(api, Path('build-hybrid-preview-'+api), folder, f, '--local-scene')
+        if api=='dxr':
+            if quality:
+                cmd[3]='8'
+            cmd[5]='6' if quality else '3'
+            cmd += ['--'+mode,'--resident',str(repeats)]
+            metric = 'gpu_dispatch_ms'
+        else:
+            cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(mode+'.spv')
+            cmd[cmd.index('--area-samples')+1]='2'
+            cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
+            if quality:
+                cmd.append('--gpu-mean')
+            cmd += ['--resident-frames',str(repeats),'--pipeline-setup','--direct-mode','full-ray','--mis','--shadow-segment','offset-origin']
+            metric = 'workload_ms'
+        text=material_scene(folder)
+        with tempfile.NamedTemporaryFile(mode='w',dir=folder,suffix='.rt',delete=False) as file:
+            file.write(text)
+        cmd[1]=file.name
+        try:
+            start=time.perf_counter()
+            p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+            wall=time.perf_counter()-start
+            (dest/(key+'.log')).write_text(p.stdout, encoding='utf8')
+            if p.returncode:
+                raise RuntimeError(p.stdout[-800:])
+        finally:
+            Path(file.name).unlink()
+        ms=float(re.search(metric+r'=([0-9.]+)',p.stdout).group(1))
+        if api=='dxr':
+            samples=json.loads(Path(str(f)+'.json').read_text())['resident_ms']
+            assert len(samples)==repeats
+            ms=float(np.mean([x[0] for x in samples]))
+        else:
+            samples=[]
+            if not quality:
+                ms/=repeats
+        im=read_pfm(f,dtype=np.float32)
+        assert im.shape==(2160,3840,3)
+        digest=hashlib.sha256(im).hexdigest()
+        im=im.reshape(1080,2,1920,2,3).mean(axis=(1,3))
+        Image.fromarray(display(im)).save(dest/(key+'.png'))
+        row=dict(room=room,api=api,mode='quality32' if quality else mode,ms=ms,wall_s=wall,mean=float(im.mean()),
+                 peak_rgb=float(im.max()),sha256=digest,repeats=repeats,dxr_samples=samples)
+        return row, im
+
+
+if __name__=='__main__':
+    for room in rooms:
+        if '--quality' in sys.argv:
+            for api in ('dxr','vulkan'):
+                row,_=native(room,api,'quality32')
+                print(json.dumps(row),flush=True)
+            continue
+        for api in sys.argv[1:] or ('dxr','vulkan'):
+            for mode in modes:
+                row, im = native(room,api,mode)
+                if mode=='roomhq':
+                    plain=im
+                elif mode=='castref':
+                    ref=im
+                    row['shutter_mse']=float(np.mean((plain-ref)**2,dtype=np.float64))
+                else:
+                    diff=im-ref
+                    row.update(mse=float(np.mean(diff**2,dtype=np.float64)),
+                               peak=float(np.max(np.abs(diff))),
+                               changed=int(np.count_nonzero(np.any(diff!=0,axis=2))))
+                print(json.dumps(row),flush=True)

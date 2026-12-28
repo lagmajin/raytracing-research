@@ -98,6 +98,10 @@ uint sceneSamples() { return fixedSamples==kMissId ? params.meta.z : fixedSample
 uint scenePaths() { return fixedPaths==kMissId ? params.meta.y : fixedPaths; }
 MaterialData sceneMaterial(uint id) {
     MaterialData m=materials[id];
+#ifdef RT_MATCHED_CENTER
+    if(m.finishData.x==1u && m.finishData.w==0u) m.finishData.w=kMissId;
+    else
+#endif
     if((sceneFeatures&8u)==0u) m.finishData.xyw=uvec3(0);
     if((sceneFeatures&32u)==0u) m.finishData.z=0u;
     return m;
@@ -243,6 +247,13 @@ float directionalAlbedo(MaterialData m, float c) {
 // directional response at the light sample and at the continuation.
 void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 incident,
                    vec3 ng,inout vec3 n,inout vec3 albedo) {
+#ifdef RT_MATCHED_CENTER
+    if(m.finishData.w==kMissId) {
+        m.diffuse.rgb=albedo;
+        albedo=vec3(1);
+        return;
+    }
+#endif
     if (m.finishData.w==0u) return;
     vec3 t=sfAxis(n,texels[m.finishData.w-1u+id].xyz);
     if (m.finishData.x==2u) {
@@ -261,6 +272,19 @@ void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 inci
 bool splitFilter() { return ((params.meta.w >> 20u)&3u)==2u; }
 vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
     coat=vec3(0);
+#ifdef RT_MATCHED_CENTER
+    // Dielectric top layer over diffuse pigment, sampled with cosine PDF.
+    if(m.finishData.w==kMissId) {
+        float v=max(0.0,-dot(n,incident)), l=max(0.0,dot(n,wi));
+        vec3 h=wi-incident;
+        float z=clamp((v+l)*(v+l)/max(1e-20,dot(h,h)),0.0,1.0);
+        float a2=m.emission.w*m.emission.w, q=1.0+(a2-1.0)*z;
+        float gv=v+sqrt(a2+(1.0-a2)*v*v), gl=l+sqrt(a2+(1.0-a2)*l*l);
+        float f=0.04+0.96*pow(1.0-sqrt(clamp(0.5*(1.0-dot(incident,wi)),0.0,1.0)),5.0);
+        coat=vec3(f*a2/(q*q*gv*gl));
+        return m.diffuse.rgb*((1.0-f)*0.96)+coat;
+    }
+#endif
     if (m.finishData.w==0u) return vec3(1);
     vec3 t=m.coeff[0].xyz;
     if (m.finishData.x==2u) {
@@ -374,6 +398,9 @@ float screenDepth(uint i,uint w) {
     vec4 p=imageLoad(gPosition,ivec2(i%w,i/w));
     return p.w==1.0 ? length(p.xyz-params.eyeScale.xyz) : 0.0;
 }
+#ifdef RT_CAST
+#include "../include/moving_caster.inc"
+#endif
 #include "../include/shadow_witness.inc"
 #ifdef RT_CUT_AUDIT
 vec3 cutStats=vec3(0);
@@ -426,6 +453,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     float lightCosine = max(0.0, dot(light.normal.xyz, -wi));
     if (surfaceCosine == 0.0 || lightCosine == 0.0) return 0.0;
 
+#ifdef RT_ROOM_MATERIALS
+    if(dot(geometricNormal,wi)<=0.0 || dot(shadingNormal,incident)>=0.0) return 0.0;
+#endif
     float geometricSide = dot(geometricNormal, wi) >= 0.0 ? 1.0 : -1.0;
     vec3 origin = position + geometricNormal * (geometricSide * 1.0e-7);
     vec3 shadowDelta = offsetOriginSegment
@@ -487,15 +517,15 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
     uint blockerPrimitive = kMissId;
     float blockerT = 0.0;
-    if (!visible) {
+    if (!visible && (reuse || mapped || writeVisibility)) {
         uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, true);
         if(reuse) {
             if((scenePaths()&0x10000000u)!=0u && primaryBlocker!=blockerTriangle)
                 backupBlocker=primaryBlocker;
             primaryBlocker=blockerTriangle;
         }
-        blockerPrimitive = triangles[blockerTriangle].ids.x;
-        blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
+        if(writeVisibility) blockerPrimitive = triangles[blockerTriangle].ids.x;
+        if(writeVisibility || mapped) blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
         if(mapped && params.right.w==1.0 && blockerTriangle<0x1000000u)
             atomicMin(state[mapSlot].x,mapDepth(shadowDistance-blockerT)|blockerTriangle);
     }
@@ -510,6 +540,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         float pLight = distanceToLight * distanceToLight / (lightCosine * light.positionArea.w);
         f.x *= powerWeight(counts.x * pLight, counts.y * continuationPdf(f.y, wi));
     }
+#ifdef RT_CAST
+    f.x*=movingExposure(origin,point);
+#endif
     return profileScale(light,-wi) * f.x * surfaceCosine * lightCosine * light.positionArea.w
            / (3.14159265358979323846 * distanceToLight * distanceToLight);
 }
@@ -1063,6 +1096,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #endif
                     throughput *= powerWeight(nB * previousPdf, nL * pLight);
                 }
+#ifdef RT_CAST
+                throughput*=movingExposure(origin,origin+direction*hitDistance);
+#endif
                 if (surface.finishData.z!=0u) throughput*=hitScale(triangle.ids.x,-direction);
                 mixHit(pixel,triangle.ids.x,depth+2u,throughput*surface.emission.rgb);
                 result += transportLayer(depth + 2u, throughput * surface.emission.rgb);
@@ -1098,6 +1134,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         // Preserve the authored geometric orientation for glass entry/exit.
         if ((surface.kind == 0u || surface.kind == 5u) && dot(geometricNormal, direction) > 0.0) geometricNormal = -geometricNormal;
         if (dot(shadingNormal, geometricNormal) < 0.0) shadingNormal = -shadingNormal;
+#ifdef RT_ROOM_MATERIALS
+        if(dot(shadingNormal,direction)>=0.0 && (surface.kind==0u || surface.kind==5u))
+            shadingNormal=geometricNormal;
+#endif
         if ((surface.kind == 0u || surface.kind == 5u))
             result += transportLayer(depth + 3u, directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput, 1u + path * 4u + depth, surface, incident, uint(depth + 1u < bounces)));
     }
@@ -1234,7 +1274,6 @@ void main() {
         rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsNoOpaqueEXT, 0xffu,
                               params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
         uint selectedTriangle = kMissId;
-        uint selectedPrimitive = kMissId;
         float selectedT = 1.0e30;
         vec3 selectedBarycentrics = vec3(0.0);
 #ifdef NRI_POSITION_FETCH
@@ -1246,7 +1285,6 @@ void main() {
             if (rayQueryGetIntersectionTypeEXT(primaryQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
                 continue;
             uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery, false) + rayQueryGetIntersectionInstanceCustomIndexEXT(primaryQuery, false);
-            uint candidatePrimitive = triangles[candidateTriangle].ids.x;
             float candidateT = rayQueryGetIntersectionTEXT(primaryQuery, false);
             if (selectedTriangle == kMissId || candidateT < selectedT) {
 #ifdef NRI_POSITION_FETCH
@@ -1255,7 +1293,6 @@ void main() {
                     rayQueryGetIntersectionTriangleVertexPositionsEXT(primaryQuery, false, candidateVertices);
 #endif
                 selectedTriangle = candidateTriangle;
-                selectedPrimitive = candidatePrimitive;
                 selectedT = candidateT;
                 vec2 candidateBary = rayQueryGetIntersectionBarycentricsEXT(primaryQuery, false);
                 selectedBarycentrics = vec3(1.0 - candidateBary.x - candidateBary.y,
@@ -1277,6 +1314,7 @@ void main() {
         // Ray traversal can omit the opposite side of an exact shared edge
         // under float rounding. Consult only actual CPU-built edge neighbors.
         TriangleData primaryTriangle = triangles[selectedTriangle];
+        uint selectedPrimitive = primaryTriangle.ids.x;
         vec3 primaryBarycentrics;
         float primaryT;
         bool primaryIntersection = false;
@@ -1369,6 +1407,14 @@ void main() {
         geometricNormal = -geometricNormal;
         shadingNormal = -shadingNormal;
     }
+#ifdef RT_ROOM_MATERIALS
+    // The room importer unwraps two-sided diffuse and coated objects.
+    if(material.kind==0u || material.kind==5u) {
+        if(dot(geometricNormal,cameraDirection)>0.0) geometricNormal=-geometricNormal;
+        if(dot(shadingNormal,geometricNormal)<0.0) shadingNormal=-shadingNormal;
+        if(dot(shadingNormal,cameraDirection)>=0.0) shadingNormal=geometricNormal;
+    }
+#endif
     // Preview GGX has one reflective lobe, including on varnished surfaces.
     frameGlossy = material.kind == 3u || material.kind == 4u || material.kind == 5u;
     if (material.kind == 3u || material.kind == 4u) primaryLobe = 2u;

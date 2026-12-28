@@ -625,6 +625,7 @@ int main(int argc,char** argv) {
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
+        const char* roomShader=nullptr;
         bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
@@ -685,6 +686,13 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
+            if(arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
+                pipelineSetup=true;
+                roomShader=arg=="--roomhq" ? RT_DXR_SHADER_PATH ".roomhq" :
+                           arg=="--castref" ? RT_DXR_SHADER_PATH ".castref" :
+                           arg=="--castplane" ? RT_DXR_SHADER_PATH ".castplane" : RT_DXR_SHADER_PATH ".castcert";
+                continue;
+            }
             if(arg=="--matched-center") {
                 matchedCenter=true;
                 continue;
@@ -1142,6 +1150,12 @@ int main(int argc,char** argv) {
                std::filesystem::exists(prefix+".material.u32le"))
                 throw std::runtime_error("probe 7 ID AOV output exists; refusing to overwrite");
         }
+        if(roomShader && (argc!=(measures?12:10) || !compactMesh || collect || !localScene ||
+                          std::count(argv+6,argv+argc,std::string("--no-stats"))!=1 ||
+                          scene.medium.enabled || std::none_of(scene.materials.begin(),scene.materials.end(),
+                              [](const auto& m){return m.albedoMap>=0;}) || !scene.normalPixels.empty() ||
+                          !scene.envPixels.empty() || scene.hasLinks()))
+            throw std::runtime_error("room benchmark requires mapped interiors, --compact-mesh --no-stats --local-scene with optional --resident N");
         if(matchedCenter && (argc!=10 || spp!=1 || !compactMesh || collect || !localScene ||
                              scene.medium.enabled || !scene.albedoPixels.empty() || !scene.normalPixels.empty() ||
                              !scene.envPixels.empty() || scene.hasLinks()))
@@ -2199,7 +2213,7 @@ int main(int argc,char** argv) {
             std::cerr<<"retaining existing traversal for this shader family\n";
             projectedShadows=transportPolicy=false;
         }
-        auto shader=matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? RT_DXR_SHADER_PATH ".live.motion" : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? RT_DXR_SHADER_PATH ".live.motion" : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+".wave"+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         if(pathWave) shader=loadComputeBinary(pathPrefix+"0");

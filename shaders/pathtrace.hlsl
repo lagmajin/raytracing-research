@@ -230,6 +230,9 @@ float3 depthTile(uint tile,uint w,uint h) { return outputImage[tileBase(w,h)+til
 float screenDepth(uint i,uint w) {
     return outputImage[7u*w*dimensions.y+i].x;
 }
+#ifdef RT_CAST
+#include "../include/moving_caster.inc"
+#endif
 #include "../include/shadow_witness.inc"
 #if !defined(RT_ALPHA_CUTOUT) && !defined(RT_OMM) && !defined(RT_LIGHT_LINK) && !defined(RT_CLUSTERED)
 #define RT_OPAQUE_WITNESS
@@ -1251,6 +1254,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(depth==1) bins[3]+=emitterRadiance(quads[h.quadIndex],-d);
 #endif
                 float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
+#ifdef RT_CAST
+                if(depth>1) w*=movingExposure(o,p);
+#endif
 #ifdef RT_TRANSPORT_POLICY
                 if(bsdfOnly) w=1;
 #endif
@@ -1809,6 +1815,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     result+=transportValue(depth+1,unitValue*(intensity[li]/qKeep),bins);
                                 } else {
                                     float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
+#ifdef RT_CAST
+                                    [branch] if(any(c!=0.0)) c*=movingExposure(so,lp);
+#endif
 #ifdef RT_VOLUME
                                     c*=attenuation(p,wi,sqrt(d2));
 #endif

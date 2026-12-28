@@ -3,6 +3,7 @@
 #include "replay.hpp"
 #endif
 #include "rt.hpp"
+#include <memory>
 #include "cloth_walk.hpp"
 #include "cloth_cache.hpp"
 #include "texture_io.hpp"
@@ -311,7 +312,9 @@ static Vec readVec(std::istringstream& in) {
 // through the stream buffer once per character. Only split lines need a copy.
 class ObjLines {
     std::ifstream input;
-    std::vector<char> block=std::vector<char>(256*1024);
+    static constexpr size_t capacity=256*1024;
+    // Only [0,gcount()) is inspected, including the last short refill.
+    std::unique_ptr<char[]> block{new char[capacity]};
     size_t pos=0, end=0;
     std::string spill;
 public:
@@ -322,13 +325,13 @@ public:
         spill.clear();
         for(;;) {
             if(pos==end) {
-                input.read(block.data(),std::streamsize(block.size()));
+                input.read(block.get(),std::streamsize(capacity));
                 if(input.bad()) throw std::runtime_error("OBJ read failed");
                 pos=0;
                 end=size_t(input.gcount());
                 if(!end) { line=spill; return !spill.empty(); }
             }
-            const char* start=block.data()+pos;
+            const char* start=block.get()+pos;
             const char* nl=static_cast<const char*>(std::memchr(start,'\n',end-pos));
             if(nl) {
                 size_t len=size_t(nl-start);
@@ -627,13 +630,17 @@ static void transformObjRange(Scene& scene,size_t first,size_t end,const std::ar
                                   rowMajor[3],rowMajor[7],rowMajor[11]};
     double det=a[0]*(a[4]*a[8]-a[5]*a[7])-a[1]*(a[3]*a[8]-a[5]*a[6])+a[2]*(a[3]*a[7]-a[4]*a[6]);
     if(!std::isfinite(det) || std::abs(det)<1e-15) throw std::runtime_error("singular OBJ instance transform");
+    const bool identity=a==std::array<double,12>{1,0,0,0,1,0,0,0,1,0,0,0};
     // Inverse transpose, used for authored vertex normals.
     double inv[9]={ (a[4]*a[8]-a[5]*a[7])/det,(a[2]*a[7]-a[1]*a[8])/det,(a[1]*a[5]-a[2]*a[4])/det,
                     (a[5]*a[6]-a[3]*a[8])/det,(a[0]*a[8]-a[2]*a[6])/det,(a[2]*a[3]-a[0]*a[5])/det,
                     (a[3]*a[7]-a[4]*a[6])/det,(a[1]*a[6]-a[0]*a[7])/det,(a[0]*a[4]-a[1]*a[3])/det };
     auto normal=[&](Vec n) { return unit(Vec{inv[0]*n.x+inv[3]*n.y+inv[6]*n.z,inv[1]*n.x+inv[4]*n.y+inv[7]*n.z,inv[2]*n.x+inv[5]*n.y+inv[8]*n.z}); };
     for(size_t i=first;i<end;++i) {
-        auto& p=scene.primitives[i]; p.p=affinePoint(a,p.p); p.u=affineVector(a,p.u); p.v=affineVector(a,p.v);
+        auto& p=scene.primitives[i];
+        if(!identity) {
+            p.p=affinePoint(a,p.p); p.u=affineVector(a,p.u); p.v=affineVector(a,p.v);
+        }
         if(p.hasNormals) {
             Vec n0=normal(p.normal0),n1=normal(p.normal0+p.normalU),n2=normal(p.normal0+p.normalV);
             p.normal0=n0; p.normalU=n1-n0; p.normalV=n2-n0;
