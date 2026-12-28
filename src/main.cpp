@@ -7,6 +7,7 @@
 #include "cpu_primary.hpp"
 #include "image_region.hpp"
 #include "frame_workers.hpp"
+#include "tile_schedule.hpp"
 #include "camera2d.h"
 #include "emitter_cv.hpp"
 #include "sample_budget.hpp"
@@ -42,12 +43,13 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
-        int workers=1,edgePilot=0,tile=0;
+        bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
+        int workers=1,edgePilot=0,tile=0,taskChunk=1;
         bool regionEnabled=false;
         int regionX=0,regionY=0,regionWidth=0,regionHeight=0;
         std::string regionOutputMode="full";
@@ -260,6 +262,17 @@ int main(int argc,char** argv) {
 #ifdef RT_REPLAY
                 if(workers!=1) throw std::runtime_error("capture replay requires one worker");
 #endif
+            }
+            else if(a=="--task-compare") taskCompare=true;
+            else if(a=="--task-dynamic") taskDynamic=true;
+            else if(a=="--task-assist") taskAssist=true;
+            else if(a=="--task-history") taskHistory=true;
+            else if(a=="--task-chunk" && i+1<argc) {
+                std::string value=argv[++i];
+                size_t used=0;
+                taskChunk=std::stoi(value,&used);
+                if(used!=value.size() || taskChunk<0 || taskChunk>256)
+                    throw std::runtime_error("expected task chunk 0 (static) or 1..256");
             }
             else if(a=="--tile" && i+1<argc) {
                 tile=std::stoi(argv[++i]);
@@ -703,12 +716,22 @@ int main(int argc,char** argv) {
         std::ostringstream timings,tileTimings;
         struct alignas(64) Result { Stats counters; double bound=0; uint64_t primaryRasterTests=0,primaryRasterFallbacks=0; };
         std::vector<Result> results(workers);
-        std::atomic<int> nextTask{0};
         const int tileWidth=tile?tile:scene.width;
         const int tileHeight=tile?tile:1;
         const int tileColumns=(scene.width+tileWidth-1)/tileWidth;
         const int tileRows=(scene.height+tileHeight-1)/tileHeight;
         const int tileCount=tileColumns*tileRows;
+        if((taskDynamic || taskAssist || taskHistory) && (!tile || taskChunk!=1))
+            throw std::runtime_error("task policies require --tile 16 or 32 and default chunk");
+        if(taskHistory && (!motionPath.empty() || edgePilot || centerTemporalRasterBatch))
+            throw std::runtime_error("task history requires fixed-camera passes");
+        TileSchedule schedule(tileCount,tileHeight,tileColumns,scene.height,workers,taskChunk,
+                              taskDynamic,taskAssist,taskHistory);
+        if(taskCompare && (!repeats || !motionPath.empty()))
+            throw std::runtime_error("task comparison requires --resident with a fixed scene");
+        TileSchedule* activeSchedule=&schedule;
+        std::ostringstream controlTimes;
+        double firstDrawMs=0;
         std::vector<Vec> secondPixels(spectralPair ? pixels.size() : 0);
         std::vector<std::vector<Vec>> depthPixels(spectrum.count);
         for(auto& image:depthPixels) image.resize(pixels.size());
@@ -773,14 +796,14 @@ int main(int argc,char** argv) {
             Hit primaryHits[8];
             Rng saved[8]={Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0)};
 #endif
-            int serialTask=0;
-            auto advance=[&](){return workers==1 ? serialTask++ : nextTask.fetch_add(1,std::memory_order_relaxed);};
-            for(int task=advance();task<tileCount;task=advance()) {
+            auto& tasks=*activeSchedule;
+            for(auto job=tasks.next(worker);job.task<tileCount;job=tasks.next(worker)) {
+              const int task=job.task;
               const int x0=(task%tileColumns)*tileWidth;
               const int x1=std::min(scene.width,x0+tileWidth);
               const int y0=(task/tileColumns)*tileHeight;
-              const int y1=std::min(scene.height,y0+tileHeight);
-              for(int y=y0;y<y1;++y) {
+              const int y1=std::min(scene.height,y0+job.limit);
+              for(int y=y0+job.first;y<y1;++y) {
                for(int x=x0;x<x1;++x) {
                 size_t index=size_t(y)*scene.width+x;
                 if(regionEnabled && (x<regionX || y<regionY ||
@@ -994,6 +1017,7 @@ int main(int argc,char** argv) {
                }
 #endif
               }
+              tasks.complete(worker,task);
             }
             if(stats.movingPrimitives && !motionCache.samples.empty()) motionCache.storedByWorker[worker]=stored;
             stats.sobolPackets=sobolCache.packets;
@@ -1056,9 +1080,10 @@ int main(int argc,char** argv) {
                 std::cerr<<"camera-center raster fell back to BVH: "<<cpuPrimaryFallbackReason<<"\n";
         }
         auto runPass=[&]() {
-            nextTask.store(0,std::memory_order_relaxed);
+            activeSchedule->begin();
             primaryRasterTests=primaryRasterFallbacks=0;
             pool.draw();
+            activeSchedule->finish();
             for(const auto& result:results) {
                 stats.accumulate(result.counters);
                 maxPixelBound=std::max(maxPixelBound,result.bound);
@@ -1156,15 +1181,27 @@ int main(int argc,char** argv) {
 #else
         if(repeats && rounds) throw std::runtime_error("choose one resident measurement");
         if(repeats) {
+            auto coldStart=clock::now();
             draw();
+            firstDrawMs=ms(coldStart,clock::now());
             const auto reference=pixels;
+            const auto expected=stats;
+            TileSchedule baseline(tileCount,tileHeight,tileColumns,scene.height,workers,1,false,false,false);
             for(int i=-1;i<repeats;i++) {
-                auto start=clock::now();
-                draw();
-                auto elapsed=ms(start,clock::now());
-                verify(reference);
-                if(i>=0) timings<<","<<elapsed;
+                for(int j=0;j<(taskCompare?2:1);++j) {
+                    bool control=taskCompare && (j==i%2 || (i<0 && j==0));
+                    activeSchedule=control ? &baseline : &schedule;
+                    auto start=clock::now();
+                    draw();
+                    auto elapsed=ms(start,clock::now());
+                    verify(reference);
+                    if(taskCompare && (expected.primary!=stats.primary || expected.bounce!=stats.bounce ||
+                                       expected.shadow!=stats.shadow))
+                        throw std::runtime_error("schedule changed ray counts");
+                    if(i>=0) (control ? controlTimes : timings)<<","<<elapsed;
+                }
             }
+            activeSchedule=&schedule;
         }
         if(rounds) {
             if(!scene.avx || scene.compactNodes.empty() || sphereMode!=2 || minLanes!=3 ||
@@ -1319,7 +1356,10 @@ int main(int argc,char** argv) {
             <<", \"shadow_scalar_fallback_calls\": "<<stats.shadowScalarFallbackCalls
             <<", \"shadow_scalar_fallback_rays\": "<<stats.shadowScalarFallbackRays
 #endif
-            <<", \"workers\": "<<workers<<", \"tile\": "<<tile<<", \"worker_setup_ms\": "<<workerSetup
+            <<", \"workers\": "<<workers<<", \"task_dynamic\": "<<taskDynamic<<", \"task_assist\": "<<taskAssist
+            <<", \"task_history\": "<<taskHistory<<", \"assisted_rows\": "<<schedule.assistedRows
+            <<", \"first_draw_ms\": "<<firstDrawMs<<", \"task_chunk\": "<<taskChunk<<", \"tile\": "<<tile<<", \"worker_setup_ms\": "<<workerSetup
+            <<", \"task_control_ms\": ["<<(taskCompare ? controlTimes.str().substr(1) : "")<<"]"
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_tile_ms\": ["<<(tileRounds ? tileTimings.str().substr(1) : "")<<"]"
