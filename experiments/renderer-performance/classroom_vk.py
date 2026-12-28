@@ -22,7 +22,22 @@ parser.add_argument('--paired-grain',action='store_true',help='alternate residen
 parser.add_argument('--fixed-budget',action='store_true',help='use local budget but disable early pixel stopping')
 parser.add_argument('--tree-mode',choices=('tree','mask','stream','reuse'),help='hierarchical lighting plus optional queue and GI')
 parser.add_argument('--paired-fixed',action='store_true',help='compare a tree mode against fixed-budget')
+parser.add_argument('--fixture-mode',choices=('point','shell','day','diag'),help='Classroom point-fixtures input')
+parser.add_argument('--paired-tree',action='store_true',help='compare with fixed 48-spp tree shader')
 args=parser.parse_args()
+if args.paired_tree and (not args.fixture_mode or args.paired_fixed or args.paired_grain):
+    parser.error('--paired-tree requires --fixture-mode alone')
+if args.fixture_mode:
+    if args.fixture_mode=='diag' and (args.resolve!='box' or args.paired_tree or args.paired_grain or args.paired_fixed):
+        parser.error('diag requires unpaired --resolve box')
+    if args.tree_mode:
+        parser.error('choose either fixture or tree mode')
+    with args.scene.with_suffix('.nodes').open(encoding='utf8') as graph:
+        header=[graph.readline().split()[:1] for _ in range(12)]
+    if header.count(['point_radial'])!=7 or ['lamp_shade'] not in header:
+        parser.error('export Classroom using --point-fixtures first')
+    args.tree_mode='tree'
+    args.paired_fixed=args.paired_tree
 if args.paired_fixed and (not args.tree_mode or args.paired_grain):
     parser.error('--paired-fixed requires --tree-mode without --paired-grain')
 if args.tree_mode:
@@ -70,14 +85,16 @@ if args.gpu_nodes:
         shader='roomfixed' if args.fixed_budget else 'roomadapt'
     if args.tree_mode:
         shader='room'+args.tree_mode
+    if args.fixture_mode:
+        shader='room'+args.fixture_mode
     cmd[7]=build/'cuts'/(shader+'.spv')
     cmd+=['--room-nodes',args.scene.with_suffix('.nodes')]
 cmd[cmd.index('--area-samples')+1]='2'
 cmd+=['--gpu-mean','--resident-frames',str(args.frames),'--direct-mode','full-ray','--mis',
       '--shadow-segment','offset-origin','--ray-only','--packed-vertices',
-      '--triangle-positions','vertex-buffer','--timing-batches','8' if args.paired_grain else '5']
+      '--triangle-positions','vertex-buffer','--timing-batches','8' if args.paired_grain else '1' if args.fixture_mode=='diag' else '5']
 if args.paired_grain:
-    cmd+=['--timing-reference',build/'cuts'/('roomfixed.spv' if args.paired_fixed else 'roomgrain.spv')]
+    cmd+=['--timing-reference',build/'cuts'/('roomtree.spv' if args.paired_tree else 'roomfixed.spv' if args.paired_fixed else 'roomgrain.spv')]
 if args.resolve:
     if args.oidn:
         parser.error('choose resident resolve or offline OIDN')

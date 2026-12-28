@@ -355,8 +355,10 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(roomDiagnostic!=hasSpecId(code,99))
+        throw std::runtime_error("room diagnostic shader requires --room-nodes and unpaired box resolve");
     if(packed && roomQueue!=hasSpecId(code,98))
         throw std::runtime_error("room queue shader requires --room-nodes and GPU mean");
     if(packed && compact!=hasSpecId(code,92))
@@ -757,7 +759,7 @@ public:
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityWaw.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            if (roomQueue_ || sampling_.history || sampling_.adaptiveError) visibilityWaw.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
+            if (roomQueue_ || roomDiagnostic_ || sampling_.history || sampling_.adaptiveError) visibilityWaw.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
             visibilityWaw.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             visibilityWaw.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             visibilityWaw.buffer = visibility_.buffer;
@@ -882,7 +884,7 @@ public:
                 vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             }
         }
-        visibilityInitialized_ = roomQueue_ || sampling_.history || emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
+        visibilityInitialized_ = roomQueue_ || roomDiagnostic_ || sampling_.history || emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
 #ifdef RT_LIVE_NRD
         if(relax_) relax_->record(command,visibility_.buffer,frames_[active_].image.image,scene);
 #endif
@@ -956,8 +958,14 @@ public:
             b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
             b.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
             vkCmdPipelineBarrier(cmd,compute,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,1,&b,0,nullptr);
-            VkBufferCopy copy{0,0,VkDeviceSize(filmWidth())*filmHeight()*16};
+            VkBufferCopy copy{0,0,VkDeviceSize(filmWidth())*filmHeight()*16*resolvePlanes()};
             vkCmdCopyBuffer(cmd,visibility_.buffer,frames_[0].staging.buffer,1,&copy);
+            if(roomDiagnostic_) {
+                b.buffer=frames_[0].staging.buffer;
+                b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+                b.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
+                vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,0,nullptr,1,&b,0,nullptr);
+            }
         }
     }
 
@@ -1024,6 +1032,10 @@ public:
 
     uint32_t filmWidth() const { return width_ / sampling_.ssaa; }
     uint32_t filmHeight() const { return height_ / sampling_.ssaa; }
+    // Binding 8 plane zero is reserved for the final box resolve. The other
+    // planes hold running linear RGB means, never passed through OIDN.
+    static constexpr const char* diagnosticNames_[]={"emission","point","window","direct","indirect"};
+    size_t resolvePlanes() const { return roomDiagnostic_ ? 1+std::size(diagnosticNames_) : 1; }
 
     // Resolve linear radiance before display conversion. Stream one output row,
     // so the host never needs an extra high-resolution film per light.
@@ -1107,6 +1119,14 @@ public:
         const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
         if(sampling_.resolve) {
             resolveFilm(pfmPath,[&](size_t i){ return Vec{rgba[4*i],rgba[4*i+1],rgba[4*i+2]}; });
+            if(roomDiagnostic_) {
+                for(size_t k=0;k<std::size(diagnosticNames_);++k) {
+                    auto path=std::filesystem::path(pfmPath);
+                    path.replace_extension(std::string(diagnosticNames_[k])+".pfm");
+                    const auto* plane=rgba+4*(1+k)*pixelCount_;
+                    resolveFilm(path.string(),[&](size_t i){ return Vec{plane[4*i],plane[4*i+1],plane[4*i+2]}; });
+                }
+            }
             return;
         }
         if (sampling_.gpuMean) {
@@ -1416,6 +1436,14 @@ private:
                 throw std::runtime_error("invalid room graph or missing node shader");
             const bool extended=tag=="room_nodes_2";
             roomQueue_=hasSpecId(nodeCode,98);
+            roomDiagnostic_=hasSpecId(nodeCode,99);
+            if(roomDiagnostic_) {
+                if(roomQueue_ || !sampling_.resolve || sampling_.ssaa!=1 || !sampling_.gpuMean ||
+                   sampling_.timingReference || sampling_.cudaFilter || sampling_.quickFilter)
+                    throw std::runtime_error("room diagnostics require unpaired --gpu-mean --ssaa 1 and --room-resolve <shader> box without compact queue");
+                if(pixelCount_>deviceStorageRange/(16*resolvePlanes()) || pixelCount_>UINT32_MAX/resolvePlanes())
+                    throw std::runtime_error("room diagnostic planes exceed storage range");
+            }
             referenceRoomQueue_=sampling_.timingReference && hasSpecId(readSpirv(sampling_.timingReference),98);
             if((roomQueue_ || referenceRoomQueue_) && !sampling_.gpuMean)
                 throw std::runtime_error("room stream compaction requires GPU mean");
@@ -1425,12 +1453,51 @@ private:
                     if(!(graph>>v) || !std::isfinite(v)) throw std::runtime_error("invalid room openings");
             }
             while(graph>>tag) {
+                const bool point=extended && tag=="point_radial";
+                const bool shade=extended && tag=="lamp_shade";
+                if((point || shade) && !(graph>>tag))
+                    throw std::runtime_error("missing luminaire material");
                 const bool cameraHidden=extended && tag=="camera_hidden";
                 if(cameraHidden && !(graph>>tag))
                     throw std::runtime_error("camera_hidden requires a light material");
                 auto it=std::find(scene.materialNames.begin(),scene.materialNames.end(),tag);
                 if(it==scene.materialNames.end()) throw std::runtime_error("unknown node material "+tag);
                 auto& m=materials.at(size_t(it-scene.materialNames.begin()));
+                if(shade) {
+                    if(m.kind!=2) throw std::runtime_error("lamp shade requires unlit material");
+                    m.diffusionUm=UINT32_MAX-1;
+                    continue;
+                }
+                if(point) {
+                    float v[8];
+                    for(float& f:v)
+                        if(!(graph>>f) || !std::isfinite(f)) throw std::runtime_error("invalid radial point");
+                    if(m.kind!=1 || v[3]<=0 || v[4]<0 || std::min({v[5],v[6],v[7]})<0)
+                        throw std::runtime_error("invalid point source");
+                    const auto id=size_t(it-scene.materialNames.begin());
+                    GpuLightInfo* match=nullptr;
+                    float best=.25f*.25f;
+                    for(auto& l:lights_) {
+                        if(scene.primitives[l.meta[0]].material!=id || l.normal[3]!=0 || l.meta[3]) continue;
+                        float dist=0;
+                        for(int c=0;c<3;c++) {
+                            float d=v[c]-l.positionArea[c];
+                            dist+=d*d;
+                        }
+                        if(dist<best) {best=dist;match=&l;}
+                    }
+                    if(!match) throw std::runtime_error("missing nearby point proxy");
+                    for(int c=0;c<3;c++) {
+                        if(m.coeff[3]!=0 && m.coeff[c]!=v[5+c]) throw std::runtime_error("point material has inconsistent power");
+                        m.coeff[c]=v[5+c];
+                        match->axis[c]=v[c];
+                    }
+                    m.coeff[3]=1;
+                    match->normal[3]=v[3];
+                    match->axis[3]=v[4];
+                    match->emission[3]=float(id);
+                    continue;
+                }
                 if(cameraHidden) {
                     // Emissive proxy geometry has no fabric diffusion radius.
                     if(m.kind!=1 || m.diffusionUm!=0)
@@ -1683,7 +1750,7 @@ private:
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
                 sampling_.copyQueue ? sampling_.families : nullptr);
             const VkDeviceSize readPixels=sampling_.resolve ? VkDeviceSize(filmWidth())*filmHeight() : pixelCount_;
-            frames_[i].staging = makeBuffer(physical_, device_, readPixels * 16,
+            frames_[i].staging = makeBuffer(physical_, device_, readPixels * 16 * resolvePlanes(),
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         }
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
@@ -1734,7 +1801,8 @@ private:
                     sampling_.nrdInput ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT :
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,sampling_.nrdInput);
             } else if(sampling_.resolve) {
-                VkDeviceSize bytes=VkDeviceSize(filmWidth())*filmHeight()*16, allocation{};
+                VkDeviceSize bytes=VkDeviceSize(filmWidth())*filmHeight()*16*resolvePlanes(), allocation{};
+                if(roomDiagnostic_) std::cout<<"room_diagnostic_bytes="<<bytes<<std::endl;
                 VkBufferUsageFlags usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
                 if(roomQueue_ || referenceRoomQueue_) {
                     // One per-pixel GI plane, dispatch header, then one queue entry per pixel.
@@ -1862,7 +1930,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2008,6 +2076,7 @@ private:
     unsigned active_ = 0, sampleFrame_ = 0;
     bool visibilityInitialized_ = false;
     bool roomQueue_ = false, referenceRoomQueue_ = false;
+    bool roomDiagnostic_ = false;
     VkDeviceSize scratchAlignment_ = 128;
     PFN_vkGetBufferDeviceAddress getBufferAddress_ = nullptr;
     PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes_ = nullptr;

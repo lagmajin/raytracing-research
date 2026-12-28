@@ -12,6 +12,7 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--cycles-nodes',action='store_true',help='gradient noise, LUTs and anisotropic GGX')
+parser.add_argument('--point-fixtures',action='store_true',help='export Classroom point lights and shade metadata')
 parser.add_argument('--fixture-mesh',action='store_true',help='Classroom render-level luminous shades and camera-hidden light proxies')
 parser.add_argument('--openings',action='store_true',help='restrict sky to the Classroom portals and sample them')
 parser.add_argument('--gpu-nodes',action='store_true',help='emit procedural graph sidecar for Vulkan')
@@ -24,6 +25,8 @@ parser.add_argument('--photographic',action='store_true',help='Classroom sun, ap
 args=parser.parse_args()
 if args.cycles_nodes:
     args.gpu_nodes=True
+if args.point_fixtures:
+    args.fixture_mesh=True
 if args.fixture_mesh and not (args.cycles_nodes and args.cycles_room):
     parser.error('--fixture-mesh requires --cycles-nodes --cycles-room')
 if args.openings and not (args.cycles_nodes and args.cycles_room):
@@ -106,6 +109,36 @@ with ExitStack() as stack:
             openings(graph,s,args.openings)
             if args.fixture_mesh:
                 print('camera_hidden testLight',file=graph)
+            if args.point_fixtures:
+                print('lamp_shade glow',file=graph)
+                count=0
+                for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+                    obj=inst.object
+                    if obj.type!='LIGHT' or obj.data.type!='POINT':
+                        continue
+                    light=obj.data
+                    power=light.energy/(4*math.pi)
+                    smooth=0.
+                    if obj.name=='Point.001':
+                        tag='testLight'
+                        nodes=light.node_tree.nodes
+                        fall=next(n for n in nodes if n.type=='LIGHT_FALLOFF')
+                        bb=next(n for n in nodes if n.type=='BLACKBODY')
+                        if abs(bb.inputs['Temperature'].default_value-5000)>1:
+                            raise ValueError('expected 5000 K lamp')
+                        power*=fall.inputs['Strength'].default_value
+                        smooth=fall.inputs['Smooth'].default_value
+                        color=Vector((1.21,.96,.76))
+                    elif obj.name=='coridor_ceilingLight':
+                        tag='hall'
+                        color=Vector(light.color)
+                    else:
+                        continue
+                    print('point_radial',tag,xyz(inst.matrix_world.translation),
+                          light.shadow_soft_size,smooth,xyz(power*color),file=graph)
+                    count+=1
+                if count!=7:
+                    raise ValueError('expected six classroom points and one hall point')
     if args.classroom or args.nodes:
         objpath=args.output.with_suffix('.obj')
         geometry=stack.enter_context(objpath.open('w',encoding='utf8',newline='\n'))

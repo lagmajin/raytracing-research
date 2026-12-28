@@ -552,6 +552,9 @@ bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float
 }
 #ifdef RT_ROOM_NODES
 #include "room_nodes.glsl"
+#ifdef RT_ROOM_POINT
+#include "room_fixture.glsl"
+#endif
 #endif
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
                  vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts,out vec4 lightSample) {
@@ -564,6 +567,19 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     vec3 wi = delta / distanceToLight;
     float surfaceCosine = max(0.0, dot(shadingNormal, wi));
     float lightCosine = max(0.0, dot(light.normal.xyz, -wi));
+#ifdef RT_ROOM_POINT
+    if(radial(light)) {
+        lightCosine=1.;
+        counts=vec2(0);
+        uint seed=linearIndex^scramble(lightIndex+uint(params.right.w)*47u)^floatBitsToUint(position.x);
+        float radius=min(light.normal.w,.9*distanceToLight);
+        point+=softEndpoint(wi,radius,seed);
+#ifdef RT_ROOM_DAY
+        // Use the front disk of the diffuser for the visibility segment.
+        point-=wi*radius;
+#endif
+    }
+#endif
     if (surfaceCosine == 0.0 || lightCosine == 0.0) return 0.0;
 
 #ifdef RT_ROOM_MATERIALS
@@ -626,6 +642,18 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifdef RT_ROOM_NODES
         uint tri=rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery,false)+rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery,false);
         uint mid=triangles[tri].ids.y;
+#ifdef RT_ROOM_POINT
+        if(proxy(materials[mid])) continue;
+        if(shadeMesh(materials[mid])) {
+#ifdef RT_ROOM_SHELL
+            // Restrict shell attenuation to its own light. The authored
+            // shade is invisible to shadows from unrelated emitters.
+            if(radial(light) && shadowDistance-rayQueryGetIntersectionTEXT(shadowQuery,false)<.45)
+                paneT*=shell(dot(shadowDirection,normalize(triangles[tri].normal.xyz)));
+#endif
+            continue;
+        }
+#endif
         if(materials[mid].finishData.z==kMissId) {
             paneT*=1.-paneReflection(abs(dot(shadowDirection,normalize(triangles[tri].normal.xyz))),materials[mid].diffuse.w);
             continue;
@@ -687,6 +715,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #endif
 #ifdef RT_ROOM_NODES
     f.x*=paneT;
+#endif
+#ifdef RT_ROOM_POINT
+    if(radial(light)) return f.x*surfaceCosine/(3.14159265359*(distanceToLight*distanceToLight+light.axis.w));
 #endif
     return profileScale(light,-wi) * f.x * surfaceCosine * lightCosine * light.positionArea.w
            / (3.14159265358979323846 * distanceToLight * distanceToLight);
@@ -793,6 +824,10 @@ uint directStrategy(MaterialData m,vec3 p,vec3 n,vec3 incident) {
 #ifdef RT_ROOM_ADAPT
 // Previous passes only. Do not use the current sample to choose its budget.
 bool quietPixel=false;
+#ifdef RT_ROOM_DIAG
+layout(constant_id=99) const uint diagnostic=1u;
+vec3 dEmit=vec3(0),dPoint=vec3(0),dWindow=vec3(0),dDirect=vec3(0),dIndirect=vec3(0);
+#endif
 #endif
 #if defined(RT_TRANSPORT_POLICY) || defined(RT_ROOM_ADAPT)
 // Importance on secondary vertices, retaining support at every lamp.
@@ -854,7 +889,11 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #ifdef RT_ROOM_TREE
     // A deterministic pilot retains full primary lighting before switching
     // to a single compensated draw alongside the sun on later passes.
+#ifdef RT_ROOM_DAY
+    sampleLights=sampleLights || sceneLights()==9u;
+#else
     sampleLights=sampleLights || (sceneLights()==9u && params.right.w>=24.);
+#endif
 #endif
     if(sampleLights && sceneLights()>2u && sceneLights()<=9u &&
        (roomFlags()&20u)==0u && (roomFlags()>>24u)==0u &&
@@ -876,7 +915,29 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         vec3 weighted=vec3(0);
         vec3 coated=vec3(0), coat=vec3(0);
         vec4 lightSample;
+#ifdef RT_ROOM_POINT
+        if(radial(light)) {
+            light.positionArea.xyz=light.axis.xyz;
+            light.emission.rgb=intensity(light);
+#ifdef RT_ROOM_DAY
+            if(light.axis.w>0.) {
+                // Downward redistribution by a reflective upper shade.
+                vec3 toReceiver=position-light.axis.xyz;
+                float mu=normalize(toReceiver).z;
+                // Both lobes average to one over the sphere.
+                float down=max(-mu,0.);
+                light.emission.rgb*=.45*(1.-mu)+3.3*down*down;
+            }
+#endif
+        }
+#ifdef RT_ROOM_DAY
+        if(roomAreaSamples()<=1u) {
+#else
+        if(radial(light) || roomAreaSamples()<=1u) {
+#endif
+#else
         if (roomAreaSamples() <= 1u) {
+#endif
             float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                 shadingNormal, i, light, light.positionArea.xyz, m, incident, vec2(0),lightSample);
             if(w>0.0) {
@@ -936,6 +997,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 }
 #endif
                 vec3 point = samplePoint(light, a, b, c, uv);
+#ifdef RT_ROOM_DAY
+                if(radial(light)) point=light.positionArea.xyz;
+#endif
                 float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                      shadingNormal, i, light, point, m, incident, vec2(count, (roomFlags() & 64u) != 0u ? continuations : 0u),lightSample);
                 if(w>0.0) {
@@ -955,6 +1019,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         }
 #endif
         vec3 contribution=albedo*light.emission.rgb*weighted;
+#ifdef RT_ROOM_DIAG
+        if(vertexKey==0u && radial(light)) dPoint+=contribution;
+#endif
         color+=contribution;
         totalCoat+=light.emission.rgb*coated;
         if (vertexKey==0u) coatShare=coated/max(weighted,vec3(1e-30));
@@ -1025,6 +1092,17 @@ vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint
     vec3 a = mix(environmentTexel(base), environmentTexel(base + ivec2(1,0)), f.x);
     vec3 b = mix(environmentTexel(base + ivec2(0,1)), environmentTexel(base + ivec2(1,1)), f.x);
     vec3 radiance = throughput * mix(a, b, f.y);
+#ifdef RT_ROOM_DAY
+    // Calibrated Classroom sky multiplier for the main opening.
+    if(endpoint>1u && direction.x>0. && windowEnabled()) radiance*=.68/.56;
+#endif
+#ifdef RT_ROOM_DIAG
+    if(endpoint>1u) {
+        dWindow+=radiance;
+        if(endpoint==2u) dDirect-=radiance;
+        else dIndirect-=radiance;
+    }
+#endif
     if ((roomFlags() >> 24u)==7u) mixContribution(pixel,0u,endpoint,radiance);
     if ((roomFlags() & 16u) != 0u) addLayer(pixel, sceneLights() + 1u, radiance);
     return radiance;
@@ -1089,6 +1167,17 @@ uint diffuseId=kMissId;
 vec3 indirectPilot=vec3(0);
 #endif
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+#ifdef RT_ROOM_DIAG
+    if(diagnostic!=0u) {
+        vec3 bins[5]=vec3[5](dEmit,dPoint,dWindow,dDirect-dPoint,dIndirect);
+        ivec2 dims=imageSize(outputImage);
+        for(uint k=0u;k<5u;++k) {
+            uint slot=(k+1u)*uint(dims.x*dims.y)+index;
+            vec3 prev=params.right.w==0. ? vec3(0) : uintBitsToFloat(state[slot].xyz);
+            state[slot]=floatBitsToUint(vec4(prev+(bins[k]-prev)/(params.right.w+1.),0));
+        }
+    }
+#endif
 #ifdef RT_ROOM_SPATIAL
     // Invalidate the entire pilot on disocclusion, including camera misses.
     if(params.right.w<16.) {
@@ -1180,6 +1269,11 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
 }
 
 vec3 transportLayer(uint endpoint, vec3 value) {
+#ifdef RT_ROOM_DIAG
+    if(endpoint==1u) dEmit+=value;
+    else if(endpoint==2u) dDirect+=value;
+    else dIndirect+=value;
+#endif
     uint passIndex = roomFlags() >> 24u;
     if (passIndex == 7u) return value;
     if (passIndex == 6u) {
@@ -1285,6 +1379,20 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
            (scenePaths()&0x06080000u)==0u) break;
 #endif
 #ifdef RT_ROOM_GRAIN
+#ifdef RT_ROOM_DAY
+        // One lottery per tile, with an independent shift per bounce.
+        // Keep high-energy paths and compensate every surviving branch.
+        if(!paired && depth>=1u && !delta) {
+            float power=max(throughput.x,max(throughput.y,throughput.z))*float(sceneSamples());
+            float q=clamp(power,depth==1u?.625:.50,1.);
+            uint tile=gl_WorkGroupID.x+gl_NumWorkGroups.x*gl_WorkGroupID.y;
+            uint shift=scramble(tile^scramble(depth+0x79b143u)^scramble(path));
+            uint stepId=uint(params.right.w)*(depth==1u?0x9e3779b9u:0x6a09e667u);
+            float u=float((shift+stepId)>>9u)/8388608.;
+            if(u>=q) break;
+            throughput/=q;
+        }
+#else
         // Only reduce diffuse tails. Retain the original MIS probabilities
         // and compensate surviving paths with the actual ticket probability.
         if(!paired && depth>=1u && !delta && surface.kind==0u && !lacquer(surface)) {
@@ -1299,6 +1407,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             if(p==0.) break;
             throughput/=p;
         }
+#endif
 #endif
         if(paired) {
             if(all(equal(throughput,vec3(0)))) break;
@@ -1346,6 +1455,13 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
             uint pane=rayQueryGetIntersectionPrimitiveIndexEXT(query,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(query,true);
             uint mat=triangles[pane].ids.y;
+#ifdef RT_ROOM_POINT
+            if(proxy(materials[mat])) {
+                float after=uintBitsToFloat(floatBitsToUint(rayQueryGetIntersectionTEXT(query,true))+1u);
+                rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT,0xffu,origin,after,direction,1.e30);
+                while(rayQueryProceedEXT(query)) {}
+            } else
+#endif
             if(materials[mat].finishData.z==kMissId) {
                 float R=paneReflection(abs(dot(direction,normalize(triangles[pane].normal.xyz))),materials[mat].diffuse.w);
                 float u=(float(scramble(sampleKey ^ 0x5cf94a13u)>>9u)+.5)/8388608.;
@@ -1438,6 +1554,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             if(dot(shadingNormal,geometricNormal)<0.0) shadingNormal=-shadingNormal;
             prepareFinish(surface,triangle.ids.x,uv,fp,direction,geometricNormal,shadingNormal,tint);
         }
+#ifdef RT_ROOM_POINT
+        if(shadeMesh(materials[triangle.ids.y])) tint=shadeGlow(tint,shadingNormal,direction);
+#endif
         throughput*=tint;
         if(paired && all(equal(throughput,vec3(0)))) break;
         if (surface.kind == 2u) {
@@ -1630,6 +1749,9 @@ void main() {
 #ifdef RT_ROOM_NODES
             // Lighting proxies still participate in NEE and secondary paths.
             if(materials[triangles[candidateTriangle].ids.y].finishData.y==kMissId) continue;
+#ifdef RT_ROOM_POINT
+            if(proxy(materials[triangles[candidateTriangle].ids.y])) continue;
+#endif
 #endif
             float candidateT = rayQueryGetIntersectionTEXT(primaryQuery, false);
             if (selectedTriangle == kMissId || candidateT < selectedT) {
@@ -1747,6 +1869,9 @@ void main() {
         return;
     }
     if (material.kind == 2u) {
+#ifdef RT_ROOM_POINT
+        if(shadeMesh(materials[materialId])) material.diffuse.rgb=shadeGlow(material.diffuse.rgb,shadingNormal,cameraDirection);
+#endif
         if (writeLightMix)
             state[linearIndex * layerStride() + lightCount] =
                 floatBitsToUint(vec4(material.diffuse.rgb, 0.0));

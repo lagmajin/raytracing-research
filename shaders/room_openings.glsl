@@ -21,7 +21,13 @@ float windowShare(vec3 p,vec3 n,MaterialData m) {
     vec4 a=windowCorner(0);
     vec3 d=a.xyz+vec3(0,windowSize(0)*.5)-p;
     if(d.x<.05) return 0.;
+#ifdef RT_ROOM_DAY
+    // Give diffuse paths near the opening a larger guide probability.
+    float share=mix(a.w,.32,clamp(1.-d.x*.25,0.,1.));
+    return share*max(0.,dot(n,normalize(d)));
+#else
     return a.w*max(0.,dot(n,normalize(d)));
+#endif
 }
 float windowPdf(float bsdf,vec3 p,vec3 d,float share) {
     if(share==0.) return bsdf;

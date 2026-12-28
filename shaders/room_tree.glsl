@@ -2,10 +2,20 @@
 // contain (hall, board) and three rows of two ceiling lights. This is an
 // importance proposal only. Incorrect grouping cannot remove a lamp.
 float treePower(uint i) {
+#ifdef RT_ROOM_POINT
+    if(radial(lights[i])) return dot(intensity(lights[i]),vec3(.2126,.7152,.0722));
+#endif
     return dot(lights[i].emission.rgb,vec3(.2126,.7152,.0722))*lights[i].positionArea.w;
 }
 
 float treeLeaf(uint i,vec3 p,vec3 n) {
+#ifdef RT_ROOM_POINT
+    if(radial(lights[i])) {
+        vec3 to=lights[i].axis.xyz-p;
+        float r2=max(dot(to,to),1.e-8);
+        return treePower(i)*max(0.,dot(n,to))*inversesqrt(r2)/(r2+lights[i].axis.w);
+    }
+#endif
     vec3 d=lights[i].positionArea.xyz-p;
     float inv=1./max(dot(d,d),1.e-8);
     return treePower(i)*(max(0.,dot(n,d))*inv)*(max(0.,-dot(lights[i].normal.xyz,d))*inv);
@@ -16,12 +26,18 @@ uint treeLamp(uint pixel,uint key,vec3 p,vec3 n,out float correction) {
     // Spread receiver cosine and distance over the row's half width.
     vec3 a=lights[3].positionArea.xyz-p;
     vec3 b=lights[8].positionArea.xyz-p;
+#ifdef RT_ROOM_POINT
+    if(radial(lights[3])) { a=lights[3].axis.xyz-p; b=lights[8].axis.xyz-p; }
+#endif
     vec3 center=.5*(a+b);
     float halfWidth=.5*abs(a.x-b.x);
     vec3 y=vec3(a.y,center.y,b.y);
     vec3 inv=1./max(vec3(1.e-8),y*y+dot(center.xz,center.xz)+halfWidth*halfWidth);
     vec3 projected=max(vec3(0),y*n.y+dot(center.xz,n.xz)+.5*halfWidth*abs(n.x));
     vec3 rows=(projected*inv)*(2.*treePower(3)*max(0.,center.z)*inv);
+#ifdef RT_ROOM_POINT
+    if(radial(lights[3])) rows=2.*treePower(3)*projected*sqrt(inv)*inv/(1.+lights[3].axis.w*inv);
+#endif
     float hall=treeLeaf(1u,p,n),board=treeLeaf(2u,p,n);
     vec4 w=vec4(hall+board,rows);
     float sum=dot(w,vec4(1));
