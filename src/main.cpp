@@ -5,6 +5,7 @@
 #include <sstream>
 #include "rt.hpp"
 #include "bvh_occupancy.hpp"
+#include "bvh_auto.hpp"
 #include "cpu_primary.hpp"
 #include "image_region.hpp"
 #include "frame_workers.hpp"
@@ -45,12 +46,12 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--bvh-branch-mask] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--bvh-branch-mask|--bvh-branch-auto] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
-        bool branchMask=false,occupancy8=false,grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
+        bool branchAuto=false,branchMask=false,occupancy8=false,grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -271,6 +272,7 @@ int main(int argc,char** argv) {
             else if(a=="--bvh-grid8") grid8=localBVH=true;
             else if(a=="--bvh-history") history8=prefetch8=true;
             else if(a=="--bvh-prefetch") prefetch8=true;
+            else if(a=="--bvh-branch-auto") branchAuto=interval8=true;
             else if(a=="--bvh-branch-mask") branchMask=interval8=true;
             else if(a=="--bvh-occupancy") occupancy8=true;
             else if(a=="--bvh-lean") leanBVH=hotBVH=localBVH=true;
@@ -632,11 +634,20 @@ int main(int argc,char** argv) {
         if(localBVH) scene.clusterCompact();
         if(grid8) scene.packGrid8();
         if(hotBVH) scene.cacheLeafFaces(leanBVH);
-        if(branchMask) {
+        BranchTrial trial;
+        if(branchAuto && (branchMask || taskCompare || regionEnabled || centerRaster ||
+                          edgePilot || paired || spectrum.count || cameraSequenceCount || !budgetPath.empty()))
+            throw std::runtime_error("--bvh-branch-auto requires a full static frame without forced mask, paired, pilot or budget modes");
+#ifdef RT_REPLAY
+        if(branchAuto) throw std::runtime_error("branch tuning cannot replay");
+#endif
+        if(branchAuto || branchMask) {
             if(!single8 || !localBVH || !motionPath.empty() || bvhCompare || !compact ||
                scene.compactNodes.empty() || !scene.intervalBounds || !scene.avx)
                 throw std::runtime_error("--bvh-branch-mask requires AVX2 static --single8 --bvh-local or --bvh-lean");
+            auto begin=clock::now();
             scene.buildBranchSlabs();
+            trial.build=ms(begin,clock::now());
         }
         if(occupancy8) {
             if(!leanBVH || bvhCompare || tileBvh || tileRounds)
@@ -839,6 +850,8 @@ int main(int argc,char** argv) {
 #endif
             for(auto& layer:transportPixels) layer.resize(pixels.size());
         }
+        std::vector<int> probeTiles;
+        int jobCount=tileCount;
         auto renderRows=[&](int worker,Options opt) {
             WorkerPin pin(taskPE && activeSchedule==&schedule && !placement.masks.empty() ? placement.masks[worker] : 0);
             std::vector<Vec> transportSums(transportCount);
@@ -868,8 +881,8 @@ int main(int argc,char** argv) {
             Hit quadHits[4];
             Ray quadRays[4];
             auto& tasks=*activeSchedule;
-            for(auto job=tasks.next(worker);job.task<tileCount;job=tasks.next(worker)) {
-              const int task=job.task;
+            for(auto job=tasks.next(worker);job.task<jobCount;job=tasks.next(worker)) {
+              const int task=probeTiles.empty()?job.task:probeTiles[job.task];
               // Keep prediction local to this job, independent of worker order.
               unsigned skipGroups=0;
               bool packetGroup=false;
@@ -913,7 +926,7 @@ int main(int argc,char** argv) {
                 std::array<Vec,4> depthSums{};
                 Vec sum{},emissionSum{},secondSum{},albedoSum{},normalSum{}; double boundBefore=stats.omittedBound;
                 double second=0;
-                const int pixelSpp=pilot ? (edgePilot==21 ? 4 : 1)
+                const int pixelSpp=!probeTiles.empty()?1:pilot ? (edgePilot==21 ? 4 : 1)
                     : camera==13 ? 1 : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
                 auto* cache=motionCache.samples.empty() ? nullptr : &motionCache.samples[index];
@@ -1122,7 +1135,7 @@ int main(int argc,char** argv) {
                }
 #endif
               }
-              tasks.complete(worker,task);
+              tasks.complete(worker,job.task);
             }
             if(stats.movingPrimitives && !motionCache.samples.empty()) motionCache.storedByWorker[worker]=stored;
             stats.sobolPackets=sobolCache.packets;
@@ -1256,6 +1269,59 @@ int main(int argc,char** argv) {
             }
             runPass();
         };
+        if(branchAuto) {
+            auto start=clock::now();
+            const size_t slabBytes=scene.branchSlabs.capacity()*sizeof(BranchSlab);
+            probeTiles=branchProbes(tileCount,tileWidth*tileHeight);
+            std::vector<BranchSlab> hidden;
+            if(!scene.branchSlabs.empty() && probeTiles.size()>=size_t(workers)) {
+                trial.tiles=jobCount=int(probeTiles.size());
+                TileSchedule sample(jobCount,tileHeight,jobCount,tileHeight,workers,1,false,false,false);
+                activeSchedule=&sample;
+                std::vector<Vec> reference;
+                reference.reserve(size_t(jobCount)*tileWidth*tileHeight);
+                auto probe=[&](bool mask,bool capture) {
+                    // The pool is idle here. Swapping the sidecar changes
+                    // traversal without rebuilding or copying any BVH nodes.
+                    if(mask!=!scene.branchSlabs.empty()) scene.branchSlabs.swap(hidden);
+                    auto begin=clock::now();
+                    runPass();
+                    double elapsed=ms(begin,clock::now());
+                    size_t pos=0;
+                    for(int task:probeTiles) {
+                        int x0=task%tileColumns*tileWidth,y0=task/tileColumns*tileHeight;
+                        for(int y=y0;y<std::min(scene.height,y0+tileHeight);++y)
+                            for(int x=x0;x<std::min(scene.width,x0+tileWidth);++x) {
+                                Vec v=pixels[size_t(y)*scene.width+x];
+                                if(capture) reference.push_back(v);
+                                else {
+                                    auto r=reference[pos++];
+                                    if(v.x!=r.x || v.y!=r.y || v.z!=r.z) trial.equal=false;
+                                }
+                            }
+                    }
+                    return elapsed;
+                };
+                probe(false,true);
+                probe(true,false);
+                for(int i=0;i<4;++i) {
+                    bool first=i==1 || i==2;
+                    for(bool mask:{first,!first})
+                        (mask?trial.masked:trial.simd)[i]=probe(mask,false);
+                }
+                activeSchedule=&schedule;
+                branchMask=trial.choose();
+            }
+            if(branchMask && scene.branchSlabs.empty()) scene.branchSlabs.swap(hidden);
+            if(!branchMask) {
+                std::vector<BranchSlab>().swap(scene.branchSlabs);
+                activeBytes-=slabBytes;
+            }
+            std::vector<BranchSlab>().swap(hidden);
+            probeTiles.clear();
+            jobCount=tileCount;
+            trial.elapsed=ms(start,clock::now());
+        }
         if(!motionPath.empty()) {
             motion::render(scene,argv[2],motionPath,motionPolicy,customMs,draw,stats,pixels,motionCache,workers,spp,seed,motionReseed);
             return 0;
@@ -1508,6 +1574,10 @@ int main(int argc,char** argv) {
             <<", \"defer_hit\": "<<(opt.hitAttributes==HitAttributes::Path?"true":"false")
             <<", \"deferred_hits\": "<<stats.deferredHits<<", \"resolved_hits\": "<<stats.resolvedHits
             <<", \"resolved_uvs\": "<<stats.resolvedUVs<<", \"mask_children\": "<<(maskChildren?"true":"false")
+            <<", \"branch_auto\": "<<(branchAuto?"true":"false")
+            <<", \"branch_probe_tiles\": "<<trial.tiles<<", \"branch_probe_ms\": "<<trial.elapsed
+            <<", \"branch_build_ms\": "<<trial.build<<", \"branch_probe_wins\": "<<trial.wins
+            <<", \"branch_probe_equal\": "<<(trial.equal?"true":"false")<<", \"branch_probe_ratio\": "<<trial.ratio
             <<", \"branch_mask\": "<<(branchMask?"true":"false")
             <<", \"branch_bytes\": "<<scene.branchSlabs.capacity()*sizeof(BranchSlab)
             <<", \"branch_queries\": "<<stats.branchQueries<<", \"branch_rejected\": "<<stats.branchRejected
