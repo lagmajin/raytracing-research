@@ -39,10 +39,14 @@ def main():
     parser.add_argument("--screen-reuse", action="store_true", help="compare band mode and static visibility reuse")
     parser.add_argument("--hybrid-cache", action="store_true", help="compare screen reuse and cached indirect transport")
     parser.add_argument("--world-gi", action="store_true", help="compare hybrid cache and variance-guided diffuse reservoirs")
+    parser.add_argument("--scene-specialization", action="store_true",
+                        help="compare compact GI with scene specialization disabled and enabled")
     parser.add_argument("--compact-gi", action="store_true", help="compare FP32 and compact GI modes")
     parser.add_argument("--previous-camera", type=float, nargs=6, action="append",
                         help="prior eye and target, repeat oldest first for compact GI")
     args = parser.parse_args()
+    if args.scene_specialization:
+        args.compact_gi = True
     if args.compact_gi:
         args.world_gi = True
     if len(args.previous_camera or []) > 1 and not args.compact_gi:
@@ -97,14 +101,17 @@ def main():
         modes = ("screen", "cached")
     if args.world_gi:
         modes = ("world", "packed") if args.compact_gi else ("cached", "world")
+    if args.scene_specialization:
+        modes = ("generic", "specialized")
     results = {key: [] for key in modes}
+    gpu_times = {key: [] for key in modes}
     evaluated = {}
 
     def run(key):
         ref = key == "reference"
         mode = key
         target = out/(mode+".pfm")
-        if key in ("paired", "controlled", "shared", "band", "screen", "cached", "world", "packed"):
+        if key in ("paired", "controlled", "shared", "band", "screen", "cached", "world", "packed", "generic", "specialized"):
             key = "detail"
         n = ((24 if args.paired_rr else 64) if vk else 256) if ref else frames
         if key in ("fast","split"):
@@ -151,7 +158,9 @@ def main():
             cmd.append("--shadow-cv")
         elif mode == "shared":
             cmd.append("--shared-shadow")
-        elif mode in ("world", "packed"):
+        elif mode in ("world", "packed", "generic", "specialized"):
+            if mode == "generic":
+                cmd.append("--no-scene-specialization")
             cmd.append("--world-gi" if mode=="world" else "--compact-gi")
             poses = args.previous_camera or []
             for pose in (poses[-1:] if mode=="world" else poses):
@@ -188,6 +197,8 @@ def main():
             print(json.dumps(entry), file=log)
         if not ref:
             results[key].append(ms)
+            if gpu is not None:
+                gpu_times[key].append(gpu)
             if (args.fireflies or args.split or args.feedback or args.iterative or args.detail) and evaluated.setdefault(key, count) != count:
                 raise ValueError(f"non-repeatable sample count for {key}")
         print(key, round(ms, 2), round(count/pixels, 3), flush=True)
@@ -205,7 +216,11 @@ def main():
     rgb = {key: read_pfm(out/(key+".pfm")) for key in [*keys, "reference"]}
     if not all(x.shape == (1080,1920,3) and np.isfinite(x).all() for x in rgb.values()):
         raise ValueError("invalid HDR output")
-    if args.fireflies:
+    if args.scene_specialization:
+        print("median GPU ms", {k: round(median(times), 3) for k, times in gpu_times.items()})
+        np.testing.assert_array_equal(rgb["generic"], rgb["specialized"])
+        compare = (*keys, "reference")
+    elif args.fireflies:
         if evaluated["denoise"] != evaluated["resample"]:
             raise ValueError("final denoise changed adaptive stopping")
         if evaluated["fast"] > evaluated["denoise"]:

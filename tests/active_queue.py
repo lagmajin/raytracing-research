@@ -85,8 +85,13 @@ def main():
                                    check=True, stdout=subprocess.PIPE, text=True)
                     return output.read_bytes()
                 if args.compact_gi:
+                    specialized = cold if shaders else cold + ["--no-stats"]
+                    baseline = render(specialized + ["--no-scene-specialization"])
+                    assert render(specialized) == baseline, "scene specialization differs"
                     if not shaders:
-                        assert render(cold + ["--no-stats"]) == render(cold), "static GI differs"
+                        meta = json.loads(output.with_suffix(".pfm.json").read_text())
+                        assert meta["scene_profile"] == ".surface", meta["scene_profile"]
+                        assert baseline == render(cold), "static GI differs"
                     cache = Path(tmp)/"history.rgi"
                     assert render(cold + ["--gi-save", cache]) == render(cold)
                     assert cache.stat().st_size == 128 + 48*width*height
@@ -112,6 +117,18 @@ def main():
                     bad = subprocess.run(loaded + ["--adaptive-error", "0.12", mode],
                                          capture_output=True, text=True)
                     assert bad.returncode and "Damaged GI cache" in bad.stderr + bad.stdout
+                    # Keep geometry and lights fixed while removing closures.
+                    plain = data.replace("surface-detail cloth felt-walk", "")
+                    plain = re.sub(r"(?m)^material (cloth|wood) .*", r"material \1 diffuse .6 .5 .4", plain)
+                    opaque = re.sub(r"(?m)^material (glass|mirror) .*", r"material \1 diffuse .6 .5 .4", plain)
+                    for contents, expected in ((plain, ".plain"), (opaque, ".opaque")):
+                        scene.write_text(contents)
+                        generic = render(specialized + ["--no-scene-specialization"])
+                        assert render(specialized) == generic, expected
+                        if not shaders:
+                            meta = json.loads(output.with_suffix(".pfm.json").read_text())
+                            assert meta["scene_profile"] == expected
+                    scene.write_text(data)
                 assert render(cold) == render(flipped), "history leaked across a camera cut"
             if empty:
                 assert count == width*height*8, count

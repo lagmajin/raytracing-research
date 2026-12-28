@@ -86,7 +86,10 @@ cbuffer Params : register(b0) {
 #include "spectral.hlsli"
 #endif
 #include "stochastic_texture_index.hlsli"
-#ifdef RT_NO_STATS
+#ifdef RT_SCENE_UNIFORM
+// Uniform emitter and default camera/path sampling. Keep dispatch bits.
+#define control uint4(control.xy,control.z & 0xc79u,control.w)
+#elif defined(RT_NO_STATS)
 // Preserve transport options while making counter collection and wave reduction unreachable.
 #define control uint4(control.xy,control.z & ~6u,control.w)
 #endif
@@ -98,6 +101,9 @@ cbuffer Params : register(b0) {
 #endif
 static const float PI = 3.14159265358979323846;
 float photometricScale(Quad q,float3 outgoing) {
+#ifdef RT_SCENE_PLAIN
+    return 1;
+#endif
     uint encodedOffset=materials[q.material].reduced;
     if(encodedOffset==0) return 1;
     float3 normal=normalize(cross(q.u,q.v));
@@ -137,7 +143,7 @@ float3 emitterRadiance(Quad q,float3 outgoing) {
     return emitter.color*photometricScale(q,outgoing);
 }
 float3 environmentRadiance(float3 direction) {
-#ifdef RT_CHECKER
+#if defined(RT_CHECKER) && !defined(RT_SCENE_PLAIN)
     if(photometryProfile[3]>0) {
         uint width,height; environmentTexture.GetDimensions(width,height);
         float u=.5+atan2(direction.z,direction.x)/(2*PI);
@@ -1023,6 +1029,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
         Material m=materials[h.material];
+#ifdef RT_SCENE_PLAIN
+        m.texturePad=0;
+#endif
+#ifdef RT_SCENE_OPAQUE
+        if(m.kind==1 || m.kind==2) m.kind=0;
+#endif
         if(depth==1) {
             glossyPath=m.kind==1 || m.kind==2 || m.kind==4;
             frameGlossy=frameGlossy || glossyPath;

@@ -580,6 +580,29 @@ if(WIN32)
       add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker.staticgi"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_GI_STATIC=1 -Fo "${NOSTATS_SHADER}.checker.staticgi" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      # Bound the DXIL set. Other combinations keep the generic static GI binary.
+      foreach(profile surface plain opaque)
+        set(profile_defs -D RT_NO_STATS=1 -D RT_GI_STATIC=1 -D RT_SCENE_UNIFORM=1)
+        if(NOT profile STREQUAL "surface")
+          list(APPEND profile_defs -D RT_SCENE_PLAIN=1)
+        endif()
+        if(profile STREQUAL "opaque")
+          list(APPEND profile_defs -D RT_SCENE_OPAQUE=1)
+        endif()
+        foreach(texture base checker)
+          set(output "${NOSTATS_SHADER}")
+          set(defs ${profile_defs})
+          if(texture STREQUAL "checker")
+            string(APPEND output ".checker")
+            list(APPEND defs -D RT_CHECKER=1)
+          endif()
+          string(APPEND output ".staticgi.${profile}")
+          add_custom_command(OUTPUT "${output}"
+            COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${defs} -Fo "${output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+            DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          list(APPEND formula_variants "${output}")
+        endforeach()
+      endforeach()
       list(APPEND formula_variants "${NOSTATS_SHADER}.staticgi" "${NOSTATS_SHADER}.checker.staticgi")
       add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker.stochastic"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_STOCHASTIC_ALBEDO=1 -Fo "${NOSTATS_SHADER}.checker.stochastic" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

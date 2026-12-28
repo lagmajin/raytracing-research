@@ -10,6 +10,7 @@
 #endif
 #include "rt.hpp"
 #include "gi_file.hpp"
+#include "scene_features.hpp"
 #include "scene_upload.hpp"
 #include "cloth_slots.hpp"
 #include "image_region.hpp"
@@ -317,7 +318,7 @@ static std::vector<char> loadComputeBinary(const std::string& file) {
     if(!f) throw std::runtime_error("Cannot read shader");
     return bytes;
 }
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false,bool linked=false,bool lightMix=false,bool environmentNee=false,bool denoiseAov=false,bool uniformVolume=false,bool staticGI=false) {
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false,bool linked=false,bool lightMix=false,bool environmentNee=false,bool denoiseAov=false,bool uniformVolume=false,bool staticGI=false,const char* profile="") {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -356,7 +357,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(staticGI && (file==RT_DXR_SHADER_PATH || file==std::string(RT_DXR_SHADER_PATH)+".checker" ||
                     file==std::string(RT_DXR_SHADER_PATH)+".nostats" || file==std::string(RT_DXR_SHADER_PATH)+".nostats.checker")) {
         const bool textured=file.size()>=8 && file.compare(file.size()-8,8,".checker")==0;
-        file=std::string(RT_DXR_SHADER_PATH)+".nostats"+(textured?".checker":"")+".staticgi";
+        file=std::string(RT_DXR_SHADER_PATH)+".nostats"+(textured?".checker":"")+".staticgi"+profile;
     }
     return loadComputeBinary(file);
 }
@@ -581,6 +582,7 @@ int main(int argc,char** argv) {
         bool resample=false,adaptiveDenoise=false,splitDenoise=false,feedbackDenoise=false,iterativeDenoise=false,detailDenoise=false,pairedRR=false,shadowCV=false,sharedShadow=false,screenReuse=false,bandShadow=false,previousCamera=false;
         Vec oldEye{},oldTarget{};
         std::vector<std::pair<Vec,Vec>> giViews;
+        bool specializeScene=true;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
         bool pipelineSetup=false,copyQueue=false,framePipeline=false;
@@ -634,6 +636,7 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(arg=="--no-scene-specialization") { specializeScene=false; continue; }
             if(arg=="--world-gi" || arg=="--compact-gi") {
                 cacheFlags=arg=="--compact-gi" ? 0x3000u : 0x2000u;
                 arg="--band-shadow";
@@ -2040,8 +2043,11 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
+        const SceneFeatures sceneFeatures(scene);
         const bool staticGI=cacheFlags==0x3000u && !collect && !previousCamera && !giLoad && !giSave;
-        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        const char* profile=staticGI && specializeScene && emitter=="uniform" && cameraFlags==0
+            ? sceneFeatures.uniformProfile() : "";
+        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         size_t wavefrontTraceShaderBytes=0;
@@ -3222,6 +3228,7 @@ int main(int argc,char** argv) {
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
              <<", \"checker_mode\": \""<<(checkerMode==2 ? "cone" : checkerMode==1 ? "fixed" : "off")<<"\", \"checker_mip_bytes\": "<<(checkerMode ? 349524 : 0)
              <<", \"alpha_cutout_mode\": \""<<(ommAlpha?"omm":alphaCutout?"texture":"off")<<"\", \"omm_demo\": "<<(ommDemo?"true":"false")<<", \"omm_array_resource_width_bytes\": "<<ommArrayBytes
+             <<", \"scene_features\": "<<sceneFeatures.flags<<", \"scene_profile\": \""<<profile<<"\""
              <<", \"static_no_stats\": "<<(staticNoStats?"true":"false")<<", \"ablate_no_shadow_traversal\": "<<(noShadowTraversal?"true":"false")<<", \"sample_lanes\": "<<sampleLanes<<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
              <<", \"wavefront_primary\": "<<(wavefrontPrimary?"true":"false")<<", \"wavefront_ray_bytes\": "<<(wavefrontPrimary?wavefrontRayBytes:0)
              <<", \"wavefront_generate_shader_bytes\": "<<(wavefrontPrimary?shader.size():0)<<", \"wavefront_intersect_shader_bytes\": "<<wavefrontTraceShaderBytes

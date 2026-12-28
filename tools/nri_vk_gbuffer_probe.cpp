@@ -1,6 +1,7 @@
 #include "../include/transport_aov.h"
 #include "rt.hpp"
 #include "gi_file.hpp"
+#include "scene_features.hpp"
 #include "scene_upload.hpp"
 #include "nri_vk_instances.hpp"
 
@@ -304,6 +305,7 @@ struct alignas(16) GpuLightInfo {
     float axis[4];
 };
 struct SamplingOptions {
+    bool specializeScene=true;
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
@@ -424,6 +426,9 @@ public:
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, queryIndex);
     }
 
+    uint32_t pathFlags() const {
+        return sampling_.bounces | sampling_.cacheFlags | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u);
+    }
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
                         bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX) {
         fullPrimaryRay_ = fullPrimaryRay;
@@ -489,7 +494,7 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = sampling_.bounces | sampling_.cacheFlags | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u); push.meta[2] = sampling_.samples;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags(); push.meta[2] = sampling_.samples;
         push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
                      | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
                      | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
@@ -834,7 +839,7 @@ public:
         }
         std::cout << "direct_shadow=ok segment=" << (offsetOriginSegment_ ? "offset-origin" : "original")
                   << " position_fetch=" << (positionFetch_ ? "enabled" : "disabled")
-                  << " lights=" << lights_.size();
+                  << " lights=" << lights_.size() << " scene_features=" << featureMask_ << " specialized=" << sampling_.specializeScene;
         if (visibilityPath)
             std::cout << " samples=" << visible + blocked << " visible=" << visible << " blocked=" << blocked;
         std::cout << " pfm=" << pfmPath << " visibility=" << (visibilityPath ? visibilityPath : "disabled") << "\n";
@@ -1397,11 +1402,19 @@ private:
         stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
         stage.module = shader_;
         stage.pName = "main";
+        // Never bake the changing prior-pose/bank flags into the pipeline.
+        featureMask_=SceneFeatures(scene).flags;
+        const uint32_t data[]={featureMask_,uint32_t(lights_.size()),sampling_.samples,
+            (sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags()};
+        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4}};
+        VkSpecializationInfo spec{4,entries,sizeof(data),data};
+        if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;
         pipelineInfo.layout = pipelineLayout_;
         vkCheck(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline_), "vkCreateComputePipelines(ray query)");
     }
+    uint32_t featureMask_=0;
     VkPhysicalDevice physical_;
     VkDevice device_;
     const Scene& scene_;
@@ -2366,6 +2379,8 @@ int main(int argc, char** argv) {
             sampling.resample = sampling.varianceGuard = true;
         } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
+        } else if (option=="--no-scene-specialization") {
+            sampling.specializeScene=false;
         } else if (option == "--previous-camera" && i+6<=argc) {
             try {
                 sampling.oldEye={std::stod(argv[i]),std::stod(argv[i+1]),std::stod(argv[i+2])};

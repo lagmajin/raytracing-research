@@ -1581,3 +1581,61 @@ channel. All films finite. Display reference RMSE rose under 1% but
 increased in every case. At most 0.079% of pixels differed by more
 than eight in any channel. Keep experimental. No long motion test,
 full suite, CPU or Mitsuba comparison in this pass.
+
+## Automatic scene specialization
+
+SceneFeatures conservatively unions all declared material kinds, finishes,
+contact/detail flags, measured emitter profiles, triangle lights, environment
+maps, opacity and the medium flag. Unused materials may inhibit optimization.
+--no-scene-specialization keeps the previous shader policy for A/B tests.
+
+DXR uses the existing fixed-view compact GI path with --no-stats, default
+camera/path flags and uniform emitter selection. Six build-time DXIL files
+(782028 bytes total on this build) cover base and textured versions of
+.surface (HDR environment, finishes, detail or photometry), .plain (no
+such features), and .opaque (also no ideal mirror or glass). The first
+profile keeps the environment texture and measured light distribution.
+All three remove unused sampler modes. Other combinations, including
+volume, opacity, prior views and .rgi I/O keep the previous dispatch path.
+Check scene_features, scene_profile and shader_bytes in the PFM sidecar.
+
+Vulkan uses SPIR-V specialization IDs 80 through 83 for feature mask,
+light count, sample count and path flags. Prior poses and GI export retain
+dynamic path flags because the history bank can change within one submission.
+The probe continues to reject participating media and opacity maps.
+No volume integrator was added. Pipeline creation and driver compilation
+can dominate short runs. Only GPU dispatch/workload time is compared below.
+
+Reproduce with experiments/aesthetic/grey_moments.py --scene-specialization
+using the two inputs above and the corresponding build and reference
+files. Windows Release RTX 4070 Ti, 1920x1080, ABBA twice, four GPU
+measurements per mode. DXR 16 passes of 4 spp, seed 42, depth 10,
+RR 4, threshold 0.18. Vulkan 9 frames, 2 area samples, 2 paths,
+3 bounces, threshold 0.26. Both use compact GI, active queue and detail
+denoise. The reference for equality is the previous compact result,
+not an independent physical ground truth.
+
+
+| Scene | API | Generic ms | Specialized ms | GPU time reduction | Evaluated pixel passes, both |
+|---|---|---:|---:|---:|---:|
+| Grey | DXR | 1123.04 | 996.05 | 11.31% | 20689221 |
+| Grey | Vulkan | 1410.39 | 1372.74 | 2.67% | 15124054 |
+| Bedroom | DXR | 1216.67 | 1139.77 | 6.32% | 20860867 |
+| Bedroom | Vulkan | 1434.63 | 1287.18 | 10.28% | 14358782 |
+
+The saved A/B linear RGB arrays matched each other and the preceding
+bcdeb1d images exactly in all four cases. ACES x3 RGB8 differences
+were zero. DXIL bytes went from 194416 to 163264 (Grey, .surface)
+and 121076 (Bedroom, .plain). Vulkan used eight and two lights
+respectively. Vulkan timings overlap considerably. An earlier run
+gave reductions of 1.30% and 7.39%. Do not extrapolate to latency
+of a single invocation. Grey DXR's first specialized process took
+11.20 seconds including setup, later invocations 2.41 to 2.52 seconds.
+
+Both APIs passed tests/active_queue.py --compact-gi --filter detail-denoise
+including matched geometry with layered, plain glass and opaque materials,
+generic parity, empty queues and persistence. Six extra DXIL variants
+and both Vulkan triangle layouts compiled. Compact Vulkan triangle
+layout was compile-only. No CPU, Mitsuba, full-suite or volumetric
+benchmark. Reviewed nuclear-transport-research Exp192 on sampling seed
+replication. No change to seeds or estimator in this specialization.

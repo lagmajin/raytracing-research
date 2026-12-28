@@ -81,6 +81,21 @@ layout(push_constant) uniform Parameters {
     uvec4 environment; // texel offset, width, height, area samples
 } params;
 
+// IDs match RayQueryPass. Default values keep the unspecialized shader.
+layout(constant_id=80) const uint sceneFeatures=0xffffffffu;
+layout(constant_id=81) const uint fixedLights=0xffffffffu;
+layout(constant_id=82) const uint fixedSamples=0xffffffffu;
+layout(constant_id=83) const uint fixedPaths=0xffffffffu;
+uint sceneLights() { return fixedLights==kMissId ? params.meta.x : fixedLights; }
+uint sceneSamples() { return fixedSamples==kMissId ? params.meta.z : fixedSamples; }
+uint scenePaths() { return fixedPaths==kMissId ? params.meta.y : fixedPaths; }
+MaterialData sceneMaterial(uint id) {
+    MaterialData m=materials[id];
+    if((sceneFeatures&8u)==0u) m.finishData.xyw=uvec3(0);
+    if((sceneFeatures&32u)==0u) m.finishData.z=0u;
+    return m;
+}
+
 vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
     float dx = (2.0 * pixel.x / float(dimensions.x) - 1.0) * params.eyeScale.w;
     float dy = (1.0 - 2.0 * pixel.y / float(dimensions.y))
@@ -190,7 +205,7 @@ bool intersectTriangle(TriangleData triangle, uint triangleIndex, vec3 ray, out 
 }
 
 uint layerStride() {
-    return params.meta.x + 1u + uint(params.environment.y != 0u);
+    return sceneLights() + 1u + uint(params.environment.y != 0u);
 }
 
 // Each invocation owns exactly one pixel, including all its path samples.
@@ -252,7 +267,7 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
 }
 vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi) {
     float l = max(0.0, dot(n, wi));
-    if (m.kind != 5u || m.finishData.w!=0u) return vec2(1.0, l / 3.14159265359);
+    if ((sceneFeatures&4u)==0u || m.kind != 5u || m.finishData.w!=0u) return vec2(1.0, l / 3.14159265359);
     float v = max(0.0, -dot(n, incident));
     vec3 h = wi - incident;
     float z = min(1.0, (v+l)*(v+l) / max(1e-20, dot(h,h)));
@@ -322,7 +337,7 @@ float powerWeight(float selected, float other) {
 
 // Type C. C0 follows the authored U edge.
 float profileScale(LightData light, vec3 outgoing) {
-    if (light.meta.w==0u) return 1.0;
+    if ((sceneFeatures&32u)==0u || light.meta.w==0u) return 1.0;
     float z=dot(light.normal.xyz,outgoing);
     if (z<=0.0) return 0.0;
     vec2 xy=vec2(dot(outgoing,light.axis.xyz),dot(outgoing,cross(light.normal.xyz,light.axis.xyz)));
@@ -336,7 +351,7 @@ float profileScale(LightData light, vec3 outgoing) {
 }
 
 float hitScale(uint primitive,vec3 outgoing) {
-    for (uint i=0u;i<params.meta.x;++i)
+    for (uint i=0u;i<sceneLights();++i)
         if (lights[i].meta.x==primitive) return profileScale(lights[i],outgoing);
     return 0.0;
 }
@@ -345,7 +360,7 @@ float hitScale(uint primitive,vec3 outgoing) {
 #define RT_DEPTH_TILES
 uint tileBase(uint w,uint h) {
     uint area=w*h;
-    return (params.meta.y&0x00800000u)!=0u ? 7u*area+1u+min(area,65536u) : 6u*area+1u;
+    return (scenePaths()&0x00800000u)!=0u ? 7u*area+1u+min(area,65536u) : 6u*area+1u;
 }
 vec3 depthTile(uint tile,uint w,uint h) { return uintBitsToFloat(state[tileBase(w,h)+tile].xyz); }
 float screenDepth(uint i,uint w) {
@@ -363,7 +378,7 @@ bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float
 }
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
                  vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts) {
-    uint lightCount = params.meta.x;
+    uint lightCount = sceneLights();
     bool writeVisibility = (params.meta.w & 4u) != 0u;
     bool offsetOriginSegment = (params.meta.w & 2u) != 0u;
     vec3 delta = point - position;
@@ -382,7 +397,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     float shadowDistance = offsetOriginSegment ? length(shadowDelta) : distanceToLight;
     if (!(shadowDistance > 3.0e-7)) return 0.0;
     vec3 shadowDirection = offsetOriginSegment ? shadowDelta / shadowDistance : wi;
-    bool reuse=(params.meta.y&0x40000000u)!=0u && !writeVisibility && counts.x>1.0;
+    bool reuse=(scenePaths()&0x40000000u)!=0u && !writeVisibility && counts.x>1.0;
     if(reuse && primaryBlocker!=0xffffffffu) {
         if(cachedShadow(primaryBlocker,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
 #ifndef RT_ONE_WITNESS
@@ -390,7 +405,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #endif
     }
     uint mapSlot=0u;
-    bool mapped=reuse && (params.meta.y&0x00800000u)!=0u && params.right.w>0.0;
+    bool mapped=reuse && (scenePaths()&0x00800000u)!=0u && params.right.w>0.0;
     if(mapped) {
         uvec2 dims=uvec2(imageSize(gPosition));
         uint pixels=dims.x*dims.y;
@@ -424,7 +439,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     if (!visible) {
         uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, true);
         if(reuse) {
-            if((params.meta.y&0x10000000u)!=0u && primaryBlocker!=blockerTriangle)
+            if((scenePaths()&0x10000000u)!=0u && primaryBlocker!=blockerTriangle)
                 backupBlocker=primaryBlocker;
             primaryBlocker=blockerTriangle;
         }
@@ -454,7 +469,7 @@ uint pathEvents;
 uvec3 eventCounts = uvec3(0);
 
 vec3 samplePoint(LightData light, vec3 a, vec3 b, vec3 c, vec2 uv) {
-    if (light.meta.z != 0u) uv = sqrt(uv.x) * vec2(1.0 - uv.y, uv.y);
+    if ((sceneFeatures&64u)!=0u && light.meta.z != 0u) uv = sqrt(uv.x) * vec2(1.0 - uv.y, uv.y);
     return a + (b - a) * uv.x + (c - a) * uv.y;
 }
 
@@ -464,7 +479,7 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
     uint budget = params.environment.w;
     if ((params.meta.w & 256u) == 0u) return budget;
     bool noisy = false;
-    for (uint i = 0u; i < params.meta.x; ++i) {
+    for (uint i = 0u; i < sceneLights(); ++i) {
         LightData light = lights[i];
         vec3 a, b, c;
         trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
@@ -486,7 +501,7 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
 // instead of multiplying the area sample budget by the path count at each bounce.
 uint primaryLobe = 0u;
 vec3 coatShare=vec3(0);
-uint sourceStride() { return 7u*(params.meta.x+2u); }
+uint sourceStride() { return 7u*(sceneLights()+2u); }
 uint componentFor(uint endpoint) {
     return endpoint==1u ? 6u : (primaryLobe==1u && endpoint>2u ? 2u : primaryLobe);
 }
@@ -501,7 +516,7 @@ void mixContribution(uint pixel, uint source, uint endpoint, vec3 value) {
 }
 void mixHit(uint pixel, uint primitive, uint endpoint, vec3 value) {
     if ((params.meta.w >> 24u)!=7u) return;
-    for (uint i=0u; i<params.meta.x; ++i)
+    for (uint i=0u; i<sceneLights(); ++i)
         if (lights[i].meta.x==primitive) {
             mixContribution(pixel,i+2u,endpoint,value);
             return;
@@ -512,7 +527,7 @@ void mixHit(uint pixel, uint primitive, uint endpoint, vec3 value) {
 vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     vec3 geometricNormal, vec3 shadingNormal, vec3 albedo, uint vertexKey, MaterialData m, vec3 incident, uint continuations) {
     vec3 color=vec3(0), totalCoat=vec3(0);
-    for (uint i = 0u; i < params.meta.x; ++i) {
+    for (uint i = 0u; i < sceneLights(); ++i) {
         LightData light = lights[i];
         vec3 weighted=vec3(0);
         vec3 coated=vec3(0), coat=vec3(0);
@@ -558,11 +573,11 @@ vec3 sampleBsdf(MaterialData m, vec3 incident, vec3 n, uint key, uint path, uint
     // Rotate one Hammersley set per pixel only at the first bounce.
     // Subsequent vertices use distinct random dimensions, not the same 2D pattern.
     if (depth == 0u)
-        u = fract(u + vec2(float(path) / float(params.meta.z), float(bitfieldReverse(path)) * 2.3283064365386963e-10));
+        u = fract(u + vec2(float(path) / float(sceneSamples()), float(bitfieldReverse(path)) * 2.3283064365386963e-10));
     vec3 axis = abs(n.z) < 0.999 ? vec3(0,0,1) : vec3(0,1,0);
     vec3 tangent = normalize(cross(axis, n));
     float phi = 6.28318530718 * u.y;
-    if (m.kind == 5u && m.finishData.w==0u) {
+    if ((sceneFeatures&4u)!=0u && m.kind == 5u && m.finishData.w==0u) {
         float a = m.emission.w;
         vec3 v = normalize(-incident*a + n*((1.0-a)*max(0.0,-dot(n,incident))));
         float z = 1.0 - u.x*(1.0+dot(n,v));
@@ -592,7 +607,7 @@ vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint
     vec3 b = mix(environmentTexel(base + ivec2(0,1)), environmentTexel(base + ivec2(1,1)), f.x);
     vec3 radiance = throughput * mix(a, b, f.y);
     if ((params.meta.w >> 24u)==7u) mixContribution(pixel,0u,endpoint,radiance);
-    if ((params.meta.w & 16u) != 0u) addLayer(pixel, params.meta.x + 1u, radiance);
+    if ((params.meta.w & 16u) != 0u) addLayer(pixel, sceneLights() + 1u, radiance);
     return radiance;
 }
 
@@ -610,13 +625,13 @@ vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth,
     if (F >= 1.0) return reflect(incident, n);
     // At the first vertex all paths see the same boundary. Allocate both lobes
     // and divide by their actual fractions, keeping the total path budget fixed.
-    if (depth == 0u && params.meta.z > 1u && F > 0.0) {
-        uint count = clamp(uint(round(F * float(params.meta.z))), 1u, params.meta.z - 1u);
+    if (depth == 0u && sceneSamples() > 1u && F > 0.0) {
+        uint count = clamp(uint(round(F * float(sceneSamples()))), 1u, sceneSamples() - 1u);
         if (path < count) {
-            throughput *= F * float(params.meta.z) / float(count);
+            throughput *= F * float(sceneSamples()) / float(count);
             return reflect(incident, n);
         }
-        throughput *= (1.0 - F) * float(params.meta.z) / float(params.meta.z - count);
+        throughput *= (1.0 - F) * float(sceneSamples()) / float(sceneSamples() - count);
     } else if (randomValue < F) {
         return reflect(incident, n);
     }
@@ -644,20 +659,20 @@ vec4 giGlossRecord(MaterialData material,vec3 tint,vec3 n,vec3 view,vec3 wi) {
     vec2 f=scattering(material,n,view,wi);
     return vec4(tint*(f.x*max(0.0,dot(n,wi))/3.14159265359),-continuationPdf(f.y,wi));
 }
-bool giCompactMode() { return (params.meta.y&0x00100000u)!=0u; }
+bool giCompactMode() { return (scenePaths()&0x00100000u)!=0u; }
 
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
-    if((params.meta.y&0x04080000u)!=0u) {
+    if((scenePaths()&0x04080000u)!=0u) {
         ivec2 dims=imageSize(gPosition);
         uint base=6u*uint(dims.x*dims.y)+1u;
-        if(giCompactMode() && (params.meta.y&0x00080000u)!=0u) base+=3u*uint(dims.x*dims.y)+4u;
+        if(giCompactMode() && (scenePaths()&0x00080000u)!=0u) base+=3u*uint(dims.x*dims.y)+4u;
         if(index==0u) {
             state[base]=floatBitsToUint(params.eyeScale);
             state[base+1u]=floatBitsToUint(params.forwardAspect);
             state[base+2u]=floatBitsToUint(params.right);
             state[base+3u]=floatBitsToUint(params.up);
         }
-        if((params.meta.y&0x00200000u)!=0u) {
+        if((scenePaths()&0x00200000u)!=0u) {
             uint area=uint(dims.x*dims.y), slot=base+4u+index;
             state[slot]=floatBitsToUint(giPoint);
             state[slot+area]=floatBitsToUint(giVertex);
@@ -665,7 +680,7 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         } else {
             state[base+4u+index]=uvec4(primaryBlocker,backupBlocker,floatBitsToUint(frameGuide.w),0u);
         }
-        if((params.meta.y&0x04000000u)!=0u) return;
+        if((scenePaths()&0x04000000u)!=0u) return;
     }
     if (params.up.w != 0.0) {
         vec4 previous = vec4(0), moments = vec4(0);
@@ -729,12 +744,12 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     coatShare=vec3(0);
     uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
     float travel = length(position - params.eyeScale.xyz);
-    uint bounces=params.meta.y & 0x0007ffffu;
-    bool paired=(params.meta.y & 0x80000000u)!=0u;
+    uint bounces=scenePaths() & 0x0007ffffu;
+    bool paired=(scenePaths() & 0x80000000u)!=0u;
     for (uint depth = 0u; depth < bounces; ++depth) {
         if (!any(greaterThan(throughput, vec3(0)))) break;
         uint sampleKey = depth == 0u ? key : key ^ scramble(4u * path + depth);
-        bool delta = surface.kind == 3u || surface.kind == 4u;
+        bool delta = (sceneFeatures&3u)!=0u && (surface.kind == 3u || surface.kind == 4u);
         vec3 direction;
         float previousPdf = 0.0;
         if (delta) {
@@ -743,7 +758,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             vec3 face = entering ? geometricNormal : -geometricNormal;
             // Avoid crossing the wrong side of the boundary under smooth normals.
             if (dot(incident, n) >= 0.0 || dot(reflect(incident, n), face) <= 0.0) n = face;
-            if (surface.kind == 3u) {
+            if ((sceneFeatures&2u)==0u || surface.kind == 3u) {
                 direction = reflect(incident, n);
             } else {
                 float u = (float(scramble(sampleKey ^ 0xb5297a4du) >> 9u) + 0.5) / 8388608.0;
@@ -775,8 +790,8 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             if(all(equal(throughput,vec3(0)))) break;
             // The initial throughput already contains 1 / path count.
             if(depth>=1u && !delta) {
-                float energy=max(throughput.r,max(throughput.g,throughput.b))*float(params.meta.z);
-                bool cv=(params.meta.y&0x40000000u)!=0u && (params.meta.w>>24u)==0u && (params.meta.w&16u)==0u;
+                float energy=max(throughput.r,max(throughput.g,throughput.b))*float(sceneSamples());
+                bool cv=(scenePaths()&0x40000000u)!=0u && (params.meta.w>>24u)==0u && (params.meta.w&16u)==0u;
                 float q=max(energy,cv ? (depth==1u ? 0.75 : 0.5) : (depth==1u ? 0.8125 : 0.625));
                 float survival=pairedSurvival(key,path,depth+1u,q);
                 if(cv && depth==1u) {
@@ -792,11 +807,11 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         vec3 origin = position + geometricNormal * (side * 1.0e-6);
         rayQueryEXT query;
         float limitT=1.0e30;
-        if((params.meta.y&0x06000000u)==0x02000000u && depth==0u &&
+        if((scenePaths()&0x06000000u)==0x02000000u && depth==0u &&
            (surface.kind==3u || surface.kind==5u) && side>0.0) {
             uvec2 dims=uvec2(imageSize(gPosition));
             limitT=reflectionLimit(origin-params.eyeScale.xyz,direction,params.forwardAspect.xyz,
-                params.right.xyz,params.up.xyz,params.eyeScale.w,dims.x,dims.y,(params.meta.y&0x00400000u)!=0u && params.right.w>1.0);
+                params.right.xyz,params.up.xyz,params.eyeScale.w,dims.x,dims.y,(scenePaths()&0x00400000u)!=0u && params.right.w>1.0);
         }
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, limitT);
         while (rayQueryProceedEXT(query)) {}
@@ -809,10 +824,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             break;
         }
         uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
-        if(depth==0u && (params.meta.y&0x04080000u)!=0u && materials[triangles[index].ids.y].kind==0u)
+        if(depth==0u && (scenePaths()&0x04080000u)!=0u && materials[triangles[index].ids.y].kind==0u)
             giNext=vec4(origin+direction*rayQueryGetIntersectionTEXT(query,true),uintBitsToFloat(index+1u));
         TriangleData triangle = triangles[index];
-        surface = materials[triangle.ids.y];
+        surface = sceneMaterial(triangle.ids.y);
         geometricNormal = normalize(triangle.normal.xyz);
         if (surface.kind == 1u) {
             float lightCos = -dot(direction, geometricNormal);
@@ -820,7 +835,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 if (!delta) {
                     float t = rayQueryGetIntersectionTEXT(query, true);
                     float pLight = t*t / (lightCos * triangle.normal.w);
-                    float nB = depth == 0u ? float(params.meta.z) : 1.0;
+                    float nB = depth == 0u ? float(sceneSamples()) : 1.0;
                     float nL = depth == 0u ? float(primaryBudget) : 1.0;
                     throughput *= powerWeight(nB * previousPdf, nL * pLight);
                 }
@@ -828,7 +843,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 mixHit(pixel,triangle.ids.x,depth+2u,throughput*surface.emission.rgb);
                 result += transportLayer(depth + 2u, throughput * surface.emission.rgb);
                 if ((params.meta.w & 16u) != 0u)
-                    for (uint i = 0u; i < params.meta.x; ++i)
+                    for (uint i = 0u; i < sceneLights(); ++i)
                         if (lights[i].meta.x == triangle.ids.x) {
                             addLayer(pixel, i, throughput);
                             break;
@@ -853,7 +868,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if (surface.kind == 2u) {
             if ((params.meta.w >> 24u)==7u) mixContribution(pixel,1u,depth+2u,throughput);
             result += transportLayer(depth + 2u, throughput);
-            if ((params.meta.w & 16u) != 0u) addLayer(pixel, params.meta.x, throughput);
+            if ((params.meta.w & 16u) != 0u) addLayer(pixel, sceneLights(), throughput);
             break;
         }
         incident = direction;
@@ -925,14 +940,14 @@ void main() {
     }
     for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
-    bool share=(params.meta.y&0x20000000u)!=0u && splitFilter();
+    bool share=(scenePaths()&0x20000000u)!=0u && splitFilter();
     uint passId=uint(params.right.w);
-    if((params.meta.y&0x00400000u)!=0u && passId==1u) {
+    if((scenePaths()&0x00400000u)!=0u && passId==1u) {
         uint w=uint(dimensions.x), h=uint(dimensions.y);
         if(linearIndex<((w+3u)/4u)*((h+3u)/4u))
             state[tileBase(w,h)+linearIndex]=floatBitsToUint(vec4(reduceDepthTile(linearIndex,w,h),0));
     }
-    if((params.meta.y&0x00800000u)!=0u && passId==0u && linearIndex<65536u)
+    if((scenePaths()&0x00800000u)!=0u && passId==0u && linearIndex<65536u)
         state[7u*size+1u+linearIndex].x=0xffffffffu;
     bool publish=share && witnessWriter(uint(pixel.x),uint(pixel.y),passId);
     if(share) {
@@ -942,7 +957,7 @@ void main() {
     }
     if ((params.meta.w >> 24u)==7u)
         for (uint k=0u; k<sourceStride(); ++k) state[linearIndex*sourceStride()+k]=uvec4(0);
-    uint lightCount = params.meta.x;
+    uint lightCount = sceneLights();
     bool writeVisibility = (params.meta.w & 4u) != 0u;
     bool writeLightMix = (params.meta.w & 16u) != 0u;
     if (writeLightMix) {
@@ -1067,7 +1082,7 @@ void main() {
 
     frameGuide=vec4(shadingNormal,length(position-params.eyeScale.xyz));
 #ifndef RT_NO_REPROJECT
-    if((params.meta.y&0x0c200000u)==0x08000000u && passId==0u) {
+    if((scenePaths()&0x0c200000u)==0x08000000u && passId==0u) {
         uint base=6u*size+1u;
         vec3 dv=position-uintBitsToFloat(state[base].xyz);
         uint addr=priorPixel(dv,uintBitsToFloat(state[base+1u].xyz),uintBitsToFloat(state[base+2u].xyz),
@@ -1082,7 +1097,7 @@ void main() {
         }
     }
 #endif
-    MaterialData material = materials[materialId];
+    MaterialData material = sceneMaterial(materialId);
     if (material.kind == 1u) {
         float gain=material.finishData.z!=0u ? hitScale(sourcePrimitiveId,-cameraDirection) : 1.0;
         material.emission.rgb*=gain;
@@ -1144,7 +1159,7 @@ void main() {
     primaryBudget = 0u;
     if (material.kind == 0u || material.kind == 5u) {
         primaryBudget = chooseBudget(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, material, cameraDirection);
-        color = transportLayer(2u, directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, params.meta.z));
+        color = transportLayer(2u, directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, sceneSamples()));
     }
     if(publish) state[size+1u+linearIndex].w=primaryBlocker;
     frameGuide.xyz=shadingNormal;
@@ -1152,17 +1167,17 @@ void main() {
         material.kind==5u ? sqrt(clamp(material.emission.w,0.0,1.0)) : (frameGlossy ? 0.0 : 1.0));
     frameReflection=color*coatShare;
     vec3 directOnly = color;
-    bool cacheDiffuse=(params.meta.y&0x01000000u)!=0u && material.kind==0u && material.finishData.w==0u;
+    bool cacheDiffuse=(scenePaths()&0x01000000u)!=0u && material.kind==0u && material.finishData.w==0u;
     uint historySlot=6u*size+1u+linearIndex;
     vec4 history=vec4(0);
     if(cacheDiffuse && passId>0u) history=uintBitsToFloat(state[historySlot]);
     bool replay=cacheDiffuse && history.w>=6.0 && (passId&1u)==0u && signalY(history.xyz)<0.15;
     bool giDelta=material.kind==3u || material.kind==4u;
     bool giGloss=material.kind==5u;
-    bool worldGI=(params.meta.y&0x00200000u)!=0u && material.finishData.w==0u &&
+    bool worldGI=(scenePaths()&0x00200000u)!=0u && material.finishData.w==0u &&
         (material.kind==0u || (giCompactMode() && (giDelta || giGloss)));
     vec4 avg=vec4(0), stats=vec4(0);
-    uint slot=historySlot+((params.meta.y&0x08000000u)!=0u ? (giCompactMode() ? 6u*size+8u : 3u*size+4u) : 0u);
+    uint slot=historySlot+((scenePaths()&0x08000000u)!=0u ? (giCompactMode() ? 6u*size+8u : 3u*size+4u) : 0u);
     if(worldGI && passId>0u) {
         stats=uintBitsToFloat(state[slot+size]);
         if(giCompactMode()) {
@@ -1172,9 +1187,9 @@ void main() {
             avg=uintBitsToFloat(state[slot]);
             giPool=uintBitsToFloat(state[slot+2u*size]);
         }
-    } else if(worldGI && (params.meta.y&0x08000000u)!=0u && (giCompactMode() || (params.meta.y&0x04000000u)==0u)) {
+    } else if(worldGI && (scenePaths()&0x08000000u)!=0u && (giCompactMode() || (scenePaths()&0x04000000u)==0u)) {
         uint base=6u*size+1u;
-        if(giCompactMode() && (params.meta.y&0x04080000u)==0x04000000u) base+=3u*size+4u;
+        if(giCompactMode() && (scenePaths()&0x04080000u)==0x04000000u) base+=3u*size+4u;
         vec3 dv=position-uintBitsToFloat(state[base].xyz);
         uint addr=priorPixel(dv,uintBitsToFloat(state[base+1u].xyz),uintBitsToFloat(state[base+2u].xyz),
             uintBitsToFloat(state[base+3u].xyz),params.eyeScale.w,uint(dimensions.x),uint(dimensions.y));
@@ -1201,7 +1216,7 @@ void main() {
                 if(giCompactMode()) giUnpack(state[oldSlot+2u*size],surfaceRecord,prior);
                 float u=float(scramble(linearIndex^neighbor^0x7c54d801u)>>8u)/16777216.0;
                 float mass=1.0;
-                vec3 estimate=giEstimate(prior,float(params.meta.z));
+                vec3 estimate=giEstimate(prior,float(sceneSamples()));
                 vec3 shifted=estimate*shift;
                 if(giCompactMode() && !giDelta) {
                     float oldCos=dot(n,normalize(endpoint.xyz-old.xyz));
@@ -1226,7 +1241,7 @@ void main() {
     if(worldReplay) color+=giReplay(avg,stats,giPool);
     else if(replay) color+=history.xyz;
     else if ((params.meta.w & 32u) != 0u) {
-        uint paths = params.meta.z;
+        uint paths = sceneSamples();
         for (uint path = 0u; path < paths; ++path) {
             pathEvents = 0u;
             giNext=vec4(0);
@@ -1245,7 +1260,7 @@ void main() {
         }
     }
     if(worldGI && !worldReplay) {
-        if((params.meta.y&0x04000000u)==0u) {
+        if((scenePaths()&0x04000000u)==0u) {
             state[slot+size]=floatBitsToUint(stats);
             if(giCompactMode()) state[slot]=giPack(avg,giPool);
             else {
@@ -1253,13 +1268,13 @@ void main() {
                 state[slot+2u*size]=floatBitsToUint(giPool);
             }
         }
-        if((params.meta.y&0x04080000u)!=0u) {
+        if((scenePaths()&0x04080000u)!=0u) {
             giPoint=vec4(position,uintBitsToFloat(sourcePrimitiveId));
             if(giCompactMode() && floatBitsToUint(giVertex.w)!=0u) {
                 vec3 n=dot(shadingNormal,cameraDirection)<0.0 ? shadingNormal : -shadingNormal;
                 vec3 wi=normalize(giVertex.xyz-position);
                 giSurface=giGloss ? giGlossRecord(material,albedo,n,cameraDirection,wi) : vec4(albedo,dot(n,wi));
-                giPool.w*=float(params.meta.z)/max(1.0,avg.w+stats.z);
+                giPool.w*=float(sceneSamples())/max(1.0,avg.w+stats.z);
             }
         }
     }
