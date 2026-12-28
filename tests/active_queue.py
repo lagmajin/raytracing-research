@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 
@@ -84,9 +85,25 @@ def main():
                                    check=True, stdout=subprocess.PIPE, text=True)
                     return output.read_bytes()
                 if args.compact_gi:
+                    if not shaders:
+                        assert render(cold + ["--no-stats"]) == render(cold), "static GI differs"
                     cache = Path(tmp)/"history.rgi"
                     assert render(cold + ["--gi-save", cache]) == render(cold)
                     assert cache.stat().st_size == 128 + 48*width*height
+                    # The front panels at z=0 are GGX on the left and glass
+                    # in the middle. Check actual reservoir endpoints, not RGB alone.
+                    blob = cache.read_bytes()
+                    plane = 16*width*height
+                    glossy = transmitted = 0
+                    for offset in range(128, 128+plane, 16):
+                        x, y, z, _ = struct.unpack_from("<3fI", blob, offset)
+                        _, _, end_z, vertex = struct.unpack_from("<3fI", blob, offset+plane)
+                        if not vertex or abs(z)>1e-4 or not 0.1<y<1.5:
+                            continue
+                        tag = struct.unpack_from("<e", blob, offset+2*plane+6)[0]
+                        glossy += -1.2<x<-0.75 and tag<0 and end_z>0
+                        transmitted += -0.24<x<0.21 and tag<0 and end_z<0
+                    assert glossy and transmitted, (glossy, transmitted)
                     loaded = cold + ["--gi-load", cache]
                     assert render(loaded) == render(loaded + ["--gi-save", Path(tmp)/"next.rgi"])
                     damaged = bytearray(cache.read_bytes())

@@ -640,6 +640,10 @@ bool frameGlossy = false;
 float frameIndirect = 0.0;
 vec4 giPoint=vec4(0), giVertex=vec4(0), giPool=vec4(0);
 vec4 giNext=vec4(0), giSurface=vec4(0);
+vec4 giGlossRecord(MaterialData material,vec3 tint,vec3 n,vec3 view,vec3 wi) {
+    vec2 f=scattering(material,n,view,wi);
+    return vec4(tint*(f.x*max(0.0,dot(n,wi))/3.14159265359),-continuationPdf(f.y,wi));
+}
 bool giCompactMode() { return (params.meta.y&0x00100000u)!=0u; }
 
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
@@ -1153,7 +1157,10 @@ void main() {
     vec4 history=vec4(0);
     if(cacheDiffuse && passId>0u) history=uintBitsToFloat(state[historySlot]);
     bool replay=cacheDiffuse && history.w>=6.0 && (passId&1u)==0u && signalY(history.xyz)<0.15;
-    bool worldGI=(params.meta.y&0x00200000u)!=0u && material.kind==0u && material.finishData.w==0u;
+    bool giDelta=material.kind==3u || material.kind==4u;
+    bool giGloss=material.kind==5u;
+    bool worldGI=(params.meta.y&0x00200000u)!=0u && material.finishData.w==0u &&
+        (material.kind==0u || (giCompactMode() && (giDelta || giGloss)));
     vec4 avg=vec4(0), stats=vec4(0);
     uint slot=historySlot+((params.meta.y&0x08000000u)!=0u ? (giCompactMode() ? 6u*size+8u : 3u*size+4u) : 0u);
     if(worldGI && passId>0u) {
@@ -1175,36 +1182,47 @@ void main() {
             uint neighbor=k==0u ? addr : (addr^1u);
             if(neighbor/uint(dimensions.x)!=addr/uint(dimensions.x)) continue;
             uint oldSlot=base+4u+neighbor;
-            vec4 old=uintBitsToFloat(state[oldSlot]), endpoint=uintBitsToFloat(state[oldSlot+size]);
+            vec4 old=uintBitsToFloat(state[oldSlot]);
+            if(state[oldSlot].w!=sourcePrimitiveId || (giDelta && !giSameRay(position-old.xyz,dv,cameraDirection))) continue;
+            vec4 endpoint=uintBitsToFloat(state[oldSlot+size]);
             vec3 segment=endpoint.xyz-position;
-            float len=length(segment);
+            float len2=dot(segment,segment), radius=3.0*params.eyeScale.w/float(dimensions.x);
             vec3 n=dot(shadingNormal,cameraDirection)<0.0 ? shadingNormal : -shadingNormal;
-            if(state[oldSlot+size].w!=0u && state[oldSlot].w==sourcePrimitiveId && dot(n,dv)<0.0 &&
-               length(position-old.xyz)<min(0.015*len,3.0*params.eyeScale.w*length(dv)/float(dimensions.x)) &&
-               dot(n,segment)>0.0 && len>0.001) {
-                vec3 sourceN=normalize(triangles[state[oldSlot+size].w-1u].normal.xyz);
-                float shift=giShift(endpoint.xyz-old.xyz,segment,n,sourceN);
-                if(shift==0.0) continue;
+            if(state[oldSlot+size].w!=0u && dot(n,dv)<0.0 &&
+               dot(position-old.xyz,position-old.xyz)<min(0.000225*len2,radius*radius*dot(dv,dv)) &&
+               (giDelta || dot(n,segment)>0.0) && len2>1e-6) {
+                float len=sqrt(len2), shift=1.0;
+                if(!giDelta) {
+                    vec3 sourceN=normalize(triangles[state[oldSlot+size].w-1u].normal.xyz);
+                    shift=giShift(endpoint.xyz-old.xyz,segment,n,sourceN);
+                    if(shift==0.0) continue;
+                }
+                vec4 prior=uintBitsToFloat(state[oldSlot+2u*size]), surfaceRecord=vec4(0);
+                if(giCompactMode()) giUnpack(state[oldSlot+2u*size],surfaceRecord,prior);
+                float u=float(scramble(linearIndex^neighbor^0x7c54d801u)>>8u)/16777216.0;
+                float mass=1.0;
+                vec3 estimate=giEstimate(prior,float(params.meta.z));
+                vec3 shifted=estimate*shift;
+                if(giCompactMode() && !giDelta) {
+                    float oldCos=dot(n,normalize(endpoint.xyz-old.xyz));
+                    if(giGloss) {
+                        vec4 record=giGlossRecord(material,albedo,n,cameraDirection,segment/len);
+                        shifted=giGlossMIS(estimate,surfaceRecord,record,shift*oldCos/dot(n,segment/len),mass);
+                    } else shifted=giDiffuseMIS(estimate,surfaceRecord,albedo,shift,oldCos,mass);
+                }
+                if(mass==0.0 || prior.w<=0.0) continue;
                 rayQueryEXT checkRay;
                 rayQueryInitializeEXT(checkRay,sceneAS,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,
-                    0xffu,position+n*1e-6,1e-6,segment/len,len*0.9999);
+                    0xffu,position+n*(dot(n,segment)>0.0 ? 1e-6 : -1e-6),1e-6,segment/len,len*0.9999);
                 while(rayQueryProceedEXT(checkRay)) {}
                 if(rayQueryGetIntersectionTypeEXT(checkRay,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
-                    vec4 prior=uintBitsToFloat(state[oldSlot+2u*size]), surfaceRecord=vec4(0);
-                    if(giCompactMode()) giUnpack(state[oldSlot+2u*size],surfaceRecord,prior);
-                    float u=float(scramble(linearIndex^neighbor^0x7c54d801u)>>8u)/16777216.0;
-                    float mass=1.0;
-                    vec3 estimate=giEstimate(prior,float(params.meta.z));
-                    vec3 shifted=estimate*shift;
-                    if(giCompactMode()) shifted=giDiffuseMIS(estimate,surfaceRecord,albedo,
-                        shift,dot(n,normalize(endpoint.xyz-old.xyz)),mass);
                     if(giOffer(giPool,shifted,u)) giVertex=endpoint;
                     stats.z+=mass;
                 }
             }
         }
     }
-    bool worldReplay=worldGI && giReady(avg,stats,passId,giCompactMode());
+    bool worldReplay=worldGI && ((giGloss || giDelta) ? giDirectionalReady(avg,stats,passId) : giReady(avg,stats,passId,giCompactMode()));
     if(worldReplay) color+=giReplay(avg,stats,giPool);
     else if(replay) color+=history.xyz;
     else if ((params.meta.w & 32u) != 0u) {
@@ -1239,7 +1257,8 @@ void main() {
             giPoint=vec4(position,uintBitsToFloat(sourcePrimitiveId));
             if(giCompactMode() && floatBitsToUint(giVertex.w)!=0u) {
                 vec3 n=dot(shadingNormal,cameraDirection)<0.0 ? shadingNormal : -shadingNormal;
-                giSurface=vec4(albedo,dot(n,normalize(giVertex.xyz-position)));
+                vec3 wi=normalize(giVertex.xyz-position);
+                giSurface=giGloss ? giGlossRecord(material,albedo,n,cameraDirection,wi) : vec4(albedo,dot(n,wi));
                 giPool.w*=float(params.meta.z)/max(1.0,avg.w+stats.z);
             }
         }

@@ -1515,3 +1515,69 @@ on 107x83 including mask/queue parity, reversed camera, chained export
 and damaged file rejection. All four full-HD saves left linear RGB
 unchanged. Reloading the same view changed linear RGB by RMSE 0.0000142
 to 0.0004111 relative to cold B. All values were finite.
+
+## Directional compact GI
+
+Use --compact-gi as above. Rebuild .rgi files after changing shaders.
+The compact path now handles single-lobe GGX and ideal mirror/glass
+receivers in addition to diffuse ones. No extra storage plane. A GGX
+winner stores RGB f*cos and negative proposal PDF. For solid-angle
+Jacobian J, the candidate gain is J*(f*cos)new/(f*cos)old and effective
+mass is 2/(1 + J*pNew/pOld). Reject gains or density ratios outside
+(0.8,1.25), grazing, tiny and occluded candidates. This is still
+self-normalized and biased. Layered closures have no new GGX estimator.
+
+For delta events preserve the sampled Fresnel branch including its
+transport weight. The spatial Jacobian for a diffuse proposal does not
+apply. Only reconnect the same receiver and incident direction within
+1e-6 scene units and 1e-6 direction-vector distance, with visibility
+checked on the outgoing side. Otherwise trace fresh paths. Within the
+view, replay the pixel reservoir only after 12 fresh observations with
+low energy and variance on even passes. This can miss rare highlights.
+No manifold shifts through moving glass or rough transmission.
+
+Check primitive, squared distance, orientation and MIS validity before
+occlusion. Compare variance numerators with scaled bounds, avoiding
+division. Quiet converged pixels can bypass the pilot filter under a
+stricter threshold for specular and indirect paths. DXR can reuse a
+low-error diffuse prefix at pass indices four and six with at least
+16 fresh samples. The no-statistics, static-view DXR specialization
+removes prior-view and export branches. The two plain and textured
+variants are selected only for the matching base shaders without file
+I/O or prior poses. A normal shader handles the other combinations.
+The fixed-view textured DXIL falls from 207520 bytes to 194416 bytes.
+This includes compiling out counters. Size is not a timing estimate.
+The initial version without these last scheduling changes increased
+Grey DXR time from 1098.44 to 1138.91 ms and Bedroom DXR from 1128.70
+to 1147.39 ms. A decrease in pixel passes alone does not imply speedup.
+Reviewed nuclear-transport-research Exp190 on zero mass and second
+moments. No change to path roulette or reference normalization.
+
+tests/active_queue.py --compact-gi --filter detail-denoise checks
+actual GGX reflected and glass transmitted positions in exported
+reservoirs on the mixed film. Also verifies compact vs mask parity,
+reversed camera, save/load and damaged file rejection on both APIs.
+
+
+Same Windows Release RTX 4070 Ti scenes and sampling as above, 1920x1080.
+A = 3b3eadd compact GI. B = directional compact GI. Both use
+--compact-active --detail-denoise. DXR uses --no-stats. ABBA twice,
+median GPU dispatch/workload times, excludes setup and disk. Vulkan
+timing ranges overlap. DXR B matched the new generic shader exactly
+on both linear films. A matched all four previous compact films.
+Generic DXR alone measured 1202.43 to 1223.59 and 1148.01 to 1166.09 ms
+in a separate comparison. The gain depends on static specialization.
+C includes generation of the two prior views described above, one run.
+
+| Scene | API | A / B ms | reduction | C ms | RGB8 MAE / edge MAE | linear relative L2 | display reference RMSE A / B | linear reference RMSE A / B |
+|---|---|---|---:|---:|---|---|---|---|
+| Grey | DXR | 1191.78 / 1067.84 | 10.40% | 1438.96 | 0.1457 / 0.1852 | 0.2064% | 6.577 / 6.617 | 0.0140219 / 0.0140283 |
+| Grey | VK | 1056.28 / 1040.62 | 1.48% | 1380.68 | 0.0659 / 0.1185 | 0.1377% | 10.935 / 10.970 | 0.0241049 / 0.0241203 |
+| Bedroom | DXR | 1148.97 / 1022.50 | 11.01% | 1382.89 | 0.0166 / 0.1520 | 0.0280% | 6.348 / 6.384 | 0.1123561 / 0.1123591 |
+| Bedroom | VK | 1136.90 / 1080.17 | 4.99% | 1368.44 | 0.0057 / 0.0719 | 0.0308% | 7.598 / 7.622 | 0.4729523 / 0.4729657 |
+
+ACES x3. Edge = horizontal step over 20 in any reference A display
+channel. All films finite. Display reference RMSE rose under 1% but
+increased in every case. At most 0.079% of pixels differed by more
+than eight in any channel. Keep experimental. No long motion test,
+full suite, CPU or Mitsuba comparison in this pass.

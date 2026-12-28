@@ -117,6 +117,25 @@ MOM_RGB giDiffuseMIS(MOM_RGB estimate,MOM_RGBA oldSurface,MOM_RGB tint,
     mass=2.0/(1.0+densityRatio);
     return estimate*(tint/oldSurface.xyz)*(densityRatio*mass);
 }
+// Glossy records hold f*cos and negative proposal PDF. Transform
+// the old density to the new solid angle before balancing proposals.
+MOM_RGB giGlossMIS(MOM_RGB value,MOM_RGBA prior,MOM_RGBA current,float jac,out float mass) {
+    mass=0.0;
+    if(prior.w>=-0.0001 || current.w>=-0.0001 ||
+       min(prior.x,min(prior.y,prior.z))<0.0001) return MOM_RGB(0.0,0.0,0.0);
+    float ratio=jac*current.w/prior.w;
+    MOM_RGB gain=jac*current.xyz/prior.xyz;
+    if(!(ratio>0.8 && ratio<1.25 && min(gain.x,min(gain.y,gain.z))>0.8 &&
+         max(gain.x,max(gain.y,gain.z))<1.25)) return MOM_RGB(0.0,0.0,0.0);
+    mass=2.0/(1.0+ratio);
+    return value*gain*mass;
+}
+// Delta paths have discrete support. Only reuse the same view ray and
+// receiver. The sampled Fresnel branch and eta weight are already in RGB.
+bool giSameRay(MOM_RGB offset,MOM_RGB view,MOM_RGB incident) {
+    MOM_RGB error=normalize(view)-incident;
+    return dot(offset,offset)<1e-12 && dot(error,error)<1e-12;
+}
 // Diffuse path reservoir. Each candidate is already divided by its
 // sampling PDF. Keep the weighted winner and fresh-only RGB moments.
 // Reconnect a locally Lambertian segment. Convert the solid angle
@@ -152,21 +171,27 @@ bool giReady(MOM_RGBA avg,MOM_RGBA stats,uint passId,bool adaptiveGI) {
     if(passId<5u || avg.w<6.0 || signalY(avg.xyz)>0.15) return false;
     // Compare estimated squared standard error with a scene-linear floor.
     float norm2=max(0.0009,dot(avg.xyz,avg.xyz));
-    float e=stats.x/(avg.w*(avg.w-1.0)*norm2);
+    float denom=avg.w*(avg.w-1.0)*norm2;
+    float e=stats.x;
     // Low-error diffuse tails can go longer between refreshes.
     // At least one of every six passes still follows a new path.
-    if(adaptiveGI && avg.w>=8.0 && e<0.030 && norm2<0.018)
+    if(adaptiveGI && avg.w>=8.0 && e<0.030*denom && norm2<0.018)
         return passId%6u!=5u;
 #ifdef GL_core_profile
     // Keep path counts coherent on even passes. Refresh low-variance paths and
     // outliers at different rates between these shared replay passes.
-    if(e<0.065) return (passId%4u)!=3u;
-    if(e<0.65) return (passId&1u)==0u;
+    if(e<0.065*denom) return (passId%4u)!=3u;
+    if(e<0.65*denom) return (passId&1u)==0u;
 #else
-    if(e<0.065) return (passId%4u)!=1u;
-    if(e<0.22) return (passId&1u)==0u;
+    if(e<0.065*denom) return (passId%4u)!=1u;
+    if(e<0.22*denom) return (passId&1u)==0u;
 #endif
     return false;
+}
+// Do not freeze rare Fresnel branches or sharp highlights on a short prefix.
+bool giDirectionalReady(MOM_RGBA avg,MOM_RGBA stats,uint passId) {
+    if(avg.w<12.0 || (passId&1u)!=0u || signalY(avg.xyz)>0.12) return false;
+    return stats.x<0.012*avg.w*(avg.w-1.0)*max(0.0001,dot(avg.xyz,avg.xyz));
 }
 MOM_RGB giReplay(MOM_RGBA avg,MOM_RGBA stats,MOM_RGBA pool) {
     // Each validated temporal reservoir counts as one proposal, never

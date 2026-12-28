@@ -18,8 +18,8 @@ Q_SHARED uint queueCount, queueBase;
 bool noisyNeighbor(uint i, uint size, float tolerance) {
     Q4 mean = queueMean(i);
     Q4 m = queueMoments(i,size);
-    float limit = tolerance * max(length(mean.xyz),0.02);
-    return m.x+m.y+m.z > 2.25 * mean.w * (mean.w-1.0) * limit * limit;
+    float limit2 = tolerance*tolerance*max(dot(mean.xyz,mean.xyz),0.0004);
+    return m.x+m.y+m.z > 2.25 * mean.w * (mean.w-1.0) * limit2;
 }
 
 bool needsPass(uint i, Q2 dim, float tolerance) {
@@ -41,16 +41,18 @@ void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack, uint feedbackPass, 
     uint i = xy.y*dim.x+xy.x, size=dim.x*dim.y;
     bool take = false;
     if (valid) {
-        // Quiet direct diffuse pixels can bypass the expensive
-        // split-filter pilot. Keep spikes, dark and bounced pixels.
+        // Quiet pixels can bypass the split-filter pilot. Keep
+        // spike holds and deep shadows on the full path.
         bool settled=false;
         if(giCompactMode() && iterative && feedbackPass>=5u) {
             Q4 m=queueMoments(i,size);
-            if(m.w==9.0) {
+            if(m.w>=9.0 && m.w==floor(m.w)) {
                 Q4 avg=queueMean(i);
                 float y=signalY(avg.xyz);
-                settled=y>0.02 && y<0.15 &&
-                    meanNoise(avg,m,resolveSignal(i,size))<0.15*tolerance*tolerance*y*y;
+                // Keep strict bounds on indirect and view-dependent paths.
+                float gate=m.w==9.0 ? 0.20 : 0.035;
+                settled=y>0.012 && y<0.18 &&
+                    meanNoise(avg,m,resolveSignal(i,size))<gate*tolerance*tolerance*y*y;
             }
         }
         if(settled) {
