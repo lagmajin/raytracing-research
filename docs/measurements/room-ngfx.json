@@ -1,0 +1,146 @@
+{
+  "kitchen-roomprofile": {
+    "label": "kitchen-roomprofile",
+    "ngfx_exit": 1,
+    "counters_unavailable": true,
+    "sha256": "15686b86061eb10ae762d3e9959607ff3c024a04c7282b21d78f8c0b55937402",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "72"
+    ],
+    "sections": [
+      "main_4"
+    ],
+    "static_instructions": 6890,
+    "local_loads": 30,
+    "local_stores": 17,
+    "code": [
+      {
+        "bytes": 112000,
+        "sha256": "a8e6e4436bfc8b55bc10953cd764d7c0bd88e3dd71a044054d00ca101354c7ba"
+      }
+    ],
+    "compact": false
+  },
+  "kitchen-roompanels": {
+    "label": "kitchen-roompanels",
+    "ngfx_exit": 1,
+    "counters_unavailable": true,
+    "sha256": "3b28dbafdfa927ca54858fa368adda6296c9341df4e74214399dedc061d52952",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "80"
+    ],
+    "sections": [
+      "main_4"
+    ],
+    "static_instructions": 6898,
+    "local_loads": 0,
+    "local_stores": 0,
+    "code": [
+      {
+        "bytes": 112128,
+        "sha256": "860e3fb01cc44f6d5d1172a4748a08810622e32935a14b29c6892abf968b12eb"
+      }
+    ],
+    "compact": false
+  },
+  "kitchen-remap": {
+    "label": "kitchen-remap",
+    "ngfx_exit": 1,
+    "counters_unavailable": true,
+    "sha256": "f6e04d877b6349deabe737a0b30ca36d5b910a824f7a9b4c0f7a2badb261c58a",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "80"
+    ],
+    "sections": [
+      "main_2"
+    ],
+    "static_instructions": 6922,
+    "local_loads": 0,
+    "local_stores": 0,
+    "code": [
+      {
+        "bytes": 112512,
+        "sha256": "72a5a7046ac48196d85ed9faac1c8c88cc7b48d8a19a38e71e5c971f47159eef"
+      }
+    ],
+    "compact": true
+  },
+  "bathroom-roomopenings": {
+    "label": "bathroom-roomopenings",
+    "ngfx_exit": 1,
+    "counters_unavailable": true,
+    "sha256": "66b68d9c1e49efee2c1b301071d242acee43beb6b9e7edb5baf3388929c8a56c",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "80"
+    ],
+    "sections": [
+      "main_4"
+    ],
+    "static_instructions": 10360,
+    "local_loads": 0,
+    "local_stores": 0,
+    "code": [
+      {
+        "bytes": 167552,
+        "sha256": "d943ebe961ea72ccb675805daeac1be7060ba1e22ce1bb7ae7dd65f3ebe16cf6"
+      }
+    ],
+    "compact": false
+  },
+  "bathroom-roomprofile": {
+    "label": "bathroom-roomprofile",
+    "ngfx_exit": 1,
+    "compact": true,
+    "code": [
+      {
+        "bytes": 107008,
+        "sha256": "d0fc5cbfec670991f344b795e1cc01ce2032c0ad6eabfee39467e83896600761"
+      }
+    ],
+    "counters_unavailable": true,
+    "sha256": "79bfd9682c270fe9fa690b6836b8ac70b7630ebf154d85c6f86f3de3a2e16fd4",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "80"
+    ],
+    "sections": [
+      "main_2"
+    ],
+    "static_instructions": 6578,
+    "local_loads": 0,
+    "local_stores": 0
+  },
+  "kitchen-roomopenings": {
+    "code": [
+      {
+        "bytes": 112512,
+        "sha256": "72a5a7046ac48196d85ed9faac1c8c88cc7b48d8a19a38e71e5c971f47159eef"
+      }
+    ],
+    "registers": [
+      "80"
+    ],
+    "static_instructions": 6922,
+    "local_loads": 0,
+    "local_stores": 0
+  }
+}

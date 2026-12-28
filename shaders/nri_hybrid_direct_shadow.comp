@@ -1034,7 +1034,26 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 }
 #endif
                 vec3 point = samplePoint(light, a, b, c, uv);
-#ifdef RT_ROOM_PANELS
+#ifdef RT_ROOM_OPENINGS
+                // Negative height denotes four joined side walls around a lamp.
+                float h=light.emission.w, plane=light.normal.w;
+                if(h!=0. && all(lessThanEqual(max(abs(position),abs(point)),vec3(16)))) {
+                    if(h<0. && point.y>plane+.001 && point.y<plane-h-.001 && position.y<plane-.001 &&
+                       all(greaterThan(point.xz,light.axis.xy+.001)) && all(lessThan(point.xz,light.axis.zw-.001))) {
+                        vec2 exitXZ=point.xz+(position.xz-point.xz)*((plane-point.y)/(position.y-point.y));
+                        if(any(lessThan(exitXZ,light.axis.xy-.0002)) ||
+                           any(greaterThan(exitXZ,light.axis.zw+.0002))) continue;
+                    }
+                    if(h>0. && point.z<plane-.01 && position.z>plane+.001) {
+                        vec2 slope=(position.xy-point.xy)/(position.z-point.z);
+                        vec2 hit=point.xy+slope*(plane-point.z);
+                        vec2 guard=.0002+abs(slope)*.00001;
+                        float dx=max(light.axis.x-hit.x,hit.x-light.axis.y);
+                        if(dx>guard.x && dx<h-guard.x &&
+                           hit.y>light.axis.z+guard.y && hit.y<light.axis.w-guard.y) continue;
+                    }
+                }
+#elif defined(RT_ROOM_PANELS)
                 // Reject only through the interior of the detected YZ panel.
                 if(light.emission.w>0. && all(lessThanEqual(max(abs(position),abs(point)),vec3(16)))) {
                     float plane=light.normal.w;

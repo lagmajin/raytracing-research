@@ -41,8 +41,10 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None):
     folder = root/room
+    if openings and (not panels or shared_query):
+        raise ValueError("openings require a dedicated panel profile")
     if shared_query and not panels:
         raise ValueError("shared query requires the panel profile")
     if panels and (api!='vulkan' or not still):
@@ -98,8 +100,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid','roomtrim','roomprofile'):
                 raise ValueError('unknown room shader')
             if panels:
-                cmd.append('--room-panels')
-            shader='roomquery' if shared_query else 'roompanels' if panels else 'roomstill' if still else variant if mode=='roomhq' else mode
+                cmd.append('--room-openings' if openings else '--room-panels')
+            shader='roomopenings' if openings else 'roomquery' if shared_query else 'roompanels' if panels else 'roomstill' if still else variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
@@ -116,6 +118,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             file.write(text)
         cmd[1]=file.name
         try:
+            if trace is not None:
+                return trace(cmd)
             start=time.perf_counter()
             p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
             wall=time.perf_counter()-start

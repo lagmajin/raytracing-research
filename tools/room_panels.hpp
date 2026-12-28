@@ -63,4 +63,77 @@ size_t select(const std::vector<Vertex>& vertices,std::vector<Light>& lights,flo
     }
     return std::count_if(scores.begin(),scores.end(),[](float s){return s>0;});
 }
+// Only exact axis-aligned rectangle pairs. Require the four side walls
+// to share the same slab limits, including all vertical corner seams.
+struct Wall {
+    float plane, lo, hi, bottom, top;
+    int axis;
+};
+
+template<class Vertex>
+bool wall(const Vertex* v, Wall& w) {
+    const auto a=v[0].position;
+    int axis=a[0]==v[1].position[0] && a[0]==v[2].position[0] ? 0 : 2;
+    int u=2-axis;
+    if(a[axis]!=v[1].position[axis] || a[axis]!=v[2].position[axis]) return false;
+    w={a[axis],a[u],a[u],a[1],a[1],axis};
+    for(int i=0;i<6;++i) {
+        auto b=v[i].position;
+        if(b[axis]!=w.plane || !(std::abs(b[1])<=16 && std::abs(b[u])<=16 && std::abs(w.plane)<=16)) return false;
+        w.lo=std::min(w.lo,b[u]); w.hi=std::max(w.hi,b[u]);
+        w.bottom=std::min(w.bottom,b[1]); w.top=std::max(w.top,b[1]);
+    }
+    if(w.hi-w.lo<.01f || w.top-w.bottom<.01f) return false;
+    unsigned mask[2]={};
+    for(int i=0;i<6;++i) {
+        auto b=v[i].position;
+        if((b[u]!=w.lo && b[u]!=w.hi) || (b[1]!=w.bottom && b[1]!=w.top)) return false;
+        mask[i/3]|=1u<<((b[u]==w.hi)+2*(b[1]==w.top));
+    }
+    unsigned shared=mask[0]&mask[1];
+    return (mask[0]|mask[1])==15 && (shared==6 || shared==9);
+}
+
+template<class Vertex,class Light>
+size_t openings(const std::vector<Vertex>& vertices,std::vector<Light>& lights) {
+    size_t count=0;
+    for(size_t t=0;t+6<=vertices.size();t+=3) {
+        Wall w;
+        if(!wall(&vertices[t],w)) continue;
+        if(w.axis==2 && w.hi-w.lo>1 && w.top-w.bottom>1 && t+12<=vertices.size()) {
+            Wall other;
+            if(wall(&vertices[t+6],other) && other.axis==2 && std::abs(w.plane-other.plane)<.000004f) {
+                auto left=w.lo<other.lo?w:other, right=w.lo<other.lo?other:w;
+                float width=std::min(left.hi-left.lo,right.hi-right.lo);
+                float low=std::max(left.bottom,right.bottom), high=std::min(left.top,right.top);
+                for(auto& l:lights) {
+                    auto c=l.positionArea;
+                    if(l.meta[3] || l.emission[3]!=0 || width<1 || !(c[0]>left.hi && c[0]<right.lo &&
+                       c[1]>low && c[1]<high && c[2]<w.plane-.02f && c[2]>w.plane-1.f)) continue;
+                    l.normal[3]=w.plane; l.emission[3]=width;
+                    l.axis[0]=left.hi; l.axis[1]=right.lo; l.axis[2]=low; l.axis[3]=high;
+                    ++count;
+                }
+            }
+        }
+        if(t+24>vertices.size() || w.axis!=2) continue;
+        Wall x,z,y;
+        if(!wall(&vertices[t+6],x) || x.axis!=0 || !wall(&vertices[t+12],z) || z.axis!=2 ||
+           !wall(&vertices[t+18],y) || y.axis!=0) continue;
+        if(w.bottom!=x.bottom || w.bottom!=z.bottom || w.bottom!=y.bottom ||
+           w.top!=x.top || w.top!=z.top || w.top!=y.top ||
+           w.lo!=z.lo || w.hi!=z.hi || x.lo!=y.lo || x.hi!=y.hi ||
+           w.lo!=std::min(x.plane,y.plane) || w.hi!=std::max(x.plane,y.plane) ||
+           x.lo!=std::min(w.plane,z.plane) || x.hi!=std::max(w.plane,z.plane)) continue;
+        for(auto& l:lights) {
+            auto c=l.positionArea;
+            if(l.meta[3] || l.emission[3]!=0 || !(c[0]>w.lo && c[0]<w.hi && c[2]>x.lo &&
+               c[2]<x.hi && c[1]>w.bottom && c[1]<w.top)) continue;
+            l.normal[3]=w.bottom; l.emission[3]=w.bottom-w.top;
+            l.axis[0]=w.lo; l.axis[1]=x.lo; l.axis[2]=w.hi; l.axis[3]=x.hi;
+            ++count;
+        }
+    }
+    return count;
+}
 } // namespace room_panels

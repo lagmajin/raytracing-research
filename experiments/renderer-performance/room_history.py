@@ -12,7 +12,7 @@ import numpy as np
 from room_shutter import native, dest, root, material_scene, display
 
 
-def fingerprint(room, api, still=False, panels=False):
+def fingerprint(room, api, still=False, panels=False, openings=False):
     # Cache only on an unambiguous NVIDIA machine. Other systems can still train.
     gpu = subprocess.check_output(['nvidia-smi','--query-gpu=uuid,driver_version',
                                    '--format=csv,noheader'],text=True).strip()
@@ -26,6 +26,8 @@ def fingerprint(room, api, still=False, panels=False):
         files.append('pathtrace.dxil.roomstill' if api=='dxr' else 'cuts/roomstill.spv')
     if panels:
         files.append('cuts/roompanels.spv')
+    if openings:
+        files.append('cuts/roomopenings.spv')
     folder = root/room
     scene = material_scene(folder)
     key = hashlib.sha256((gpu + api + scene).encode())
@@ -39,13 +41,15 @@ def fingerprint(room, api, still=False, panels=False):
     return key.hexdigest()
 
 
-def render(room, api, candidate, capture=None, still=False, panels=False):
+def render(room, api, candidate, capture=None, still=False, panels=False, openings=False):
     if still:
         # Compare to the previous accepted pipeline, including Bathroom fallback.
         options = (dict(dxr_profile=not candidate) if api=='dxr' else
                    dict(variant='roomtrim' if room=='bathroom' else 'roomprofile',ray_only=True,batches=9))
         return native(room,api,'roomhq',32 if api=='dxr' else 6,
-                      **options,still=candidate,panels=panels and candidate,capture=capture)[0]
+                      **options,still=candidate or (openings and room=='kitchen'),
+                      panels=(panels and candidate) or (openings and room=='kitchen'),
+                      openings=openings and candidate,capture=capture)[0]
     options = (dict(dxr_profile=candidate) if api=='dxr' else
                dict(variant='roomprofile' if candidate else 'roomtrim',ray_only=True,batches=9))
     return native(room,api,'roomhq',32 if api=='dxr' else 6,**options,capture=capture)[0]
@@ -87,21 +91,24 @@ def decide(rows, errors, exact):
                 baseline_ms=median(times[::3]), candidate_ms=median(times[1:3]))
 
 
-def run(room, api, train, exact=False, still=False, panels=False, max_reuse=None):
+def run(room, api, train, exact=False, still=False, panels=False, max_reuse=None, openings=False):
+    if openings:
+        panels=True
+        exact=True
     if panels:
         if api!='vulkan':
             raise ValueError('panels require Vulkan')
         still=True
-    prefix=f'{room}-{api}' + ('-panels' if panels else '-still' if still else '')
+    prefix=f'{room}-{api}' + ('-openings' if openings else '-panels' if panels else '-still' if still else '')
     path = dest/f'{prefix}-policy.json'
-    key = fingerprint(room,api,still,panels)
+    key = fingerprint(room,api,still,panels,openings)
     if not train and path.exists():
         policy = json.loads(path.read_text())
         uses=policy.get('uses',0)
         if policy.get('key')==key and (max_reuse is None or uses<max_reuse):
             decision = decide(policy['rows'],policy['errors'],exact)
             choice = decision['profile']
-            row = render(room,api,choice,still=still,panels=panels)
+            row = render(room,api,choice,still=still,panels=panels,openings=openings)
             if row['sha256']==policy['rows'][int(choice)]['sha256']:
                 policy['uses']=uses+1
                 path.write_text(json.dumps(policy,indent=2))
@@ -112,16 +119,16 @@ def run(room, api, train, exact=False, still=False, panels=False, max_reuse=None
                             warm_ms=observed,relative_to_training=observed/reference)
             # Unexpected HDR changes invalidate the learned choice.
             path.unlink()
-            render(room,api,False,still=still,panels=panels)
+            render(room,api,False,still=still,panels=panels,openings=openings)
             return dict(reused=False,profile=False,invalidated=True)
     rows = []
     for i, candidate in enumerate((False,True,True,False)):
         name = dest/f'{prefix}-history{i}'
-        rows.append(render(room,api,candidate,name.with_suffix('.npy') if i<2 else None,still=still,panels=panels))
+        rows.append(render(room,api,candidate,name.with_suffix('.npy') if i<2 else None,still=still,panels=panels,openings=openings))
         shutil.copyfile(dest/f'{room}-{api}-roomhq.png',name.with_suffix('.png'))
     errors = error(*(np.load(dest/f'{prefix}-history{i}.npy',mmap_mode='r') for i in (0,1)))
     decision = decide(rows, errors, exact)
-    if fingerprint(room,api,still,panels)!=key:
+    if fingerprint(room,api,still,panels,openings)!=key:
         raise RuntimeError('inputs changed during profiling')
     path.write_text(json.dumps(dict(key=key,rows=rows,errors=errors,decision=decision),indent=2))
     if decision['profile']:
@@ -137,8 +144,9 @@ if __name__=='__main__':
     parser.add_argument('--exact',action='store_true',help='require identical linear HDR hashes')
     parser.add_argument('--still',action='store_true',help='compare with the previous accepted static-room profile')
     parser.add_argument('--panels',action='store_true',help='test static Vulkan panel occlusion against the previous profile')
+    parser.add_argument('--openings',action='store_true',help='compare Vulkan openings with the previous choice, requiring identical HDR')
     parser.add_argument('--max-reuse',type=int,help='retrain after this many cached launches, even if inputs have not changed')
     args=parser.parse_args()
     if args.max_reuse is not None and args.max_reuse<0:
         parser.error('max-reuse must be nonnegative')
-    print(run(args.room,args.api,args.train,args.exact,args.still,args.panels,args.max_reuse))
+    print(run(args.room,args.api,args.train,args.exact,args.still,args.panels,args.max_reuse,args.openings))

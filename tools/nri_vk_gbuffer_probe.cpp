@@ -475,7 +475,7 @@ struct SamplingOptions {
     bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
-    bool rayOnly=false, roomPanels=false;
+    bool rayOnly=false, roomPanels=false, roomOpenings=false;
     const char* nodeFile=nullptr;
     const char* resolve=nullptr;
     bool cudaFilter=false, quickFilter=false;
@@ -1608,7 +1608,7 @@ private:
                sampling_.bounces!=1 || sampling_.areaSamples!=2 || lights_.size()>16)
                 throw std::runtime_error("room panels require a fixed full-ray preview");
             auto start=pso::Clock::now();
-            auto count=room_panels::select(vertices,lights_,float(scene.eye.x));
+            auto count=sampling_.roomOpenings ? room_panels::openings(vertices,lights_) : room_panels::select(vertices,lights_,float(scene.eye.x));
             std::cout<<"room_panels="<<count<<" panel_build_ms="
                      <<std::chrono::duration<double,std::milli>(pso::Clock::now()-start).count()<<'\n';
         }
@@ -3282,6 +3282,8 @@ int main(int argc, char** argv) {
             sampling.filmPair=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
+        } else if (option == "--room-openings") {
+            sampling.roomOpenings=sampling.roomPanels=true;
         } else if (option == "--room-panels") {
             sampling.roomPanels=true;
         } else if (option == "--ray-only") {

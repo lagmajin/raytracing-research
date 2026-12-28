@@ -23,5 +23,35 @@ int main() {
     if(!reject(5,v[1]) || !reject(4,{{1.000001f,1,1}}) ||
        !reject(4,{{1,1,.9f}}) || !reject(3,v[1]) ||
        !reject(0,{{std::numeric_limits<float>::quiet_NaN(),0,0}})) return 3;
+    std::vector<Vertex> walls;
+    auto face=[&](int axis,float plane,float lo,float hi) {
+        for(int c:{0,1,3,0,3,2}) {
+            Vertex b{};
+            b.position[axis]=plane;
+            b.position[1]=(c&2)?1.f:0.f;
+            b.position[2-axis]=(c&1)?hi:lo;
+            walls.push_back(b);
+        }
+    };
+    face(2,1,0,1); face(0,1,0,1); face(2,0,0,1); face(0,0,0,1);
+    auto detect=[&]() {
+        std::vector<Lamp> test(2);
+        for(auto& lamp:test) for(int c=0;c<3;++c) lamp.positionArea[c]=.5f;
+        test[1].meta[3]=1;
+        auto count=room_panels::openings(walls,test);
+        return count==1 && test[0].emission[3]<0 && !test[1].emission[3];
+    };
+    if(!detect()) return 4;
+    for(size_t i=18;i<24;++i) walls[i].position[0]=.000001f;
+    if(detect()) return 5; // A seam can leak, even if both triangles moved together.
+    walls.resize(18);
+    if(detect()) return 6;
+    walls.clear();
+    face(2,1,-3,-1); face(2,1,1,4);
+    for(auto& b:walls) b.position[1]*=2; // window search requires height > 1
+    std::vector<Lamp> window(1);
+    window[0].positionArea[1]=window[0].positionArea[2]=.5f;
+    if(room_panels::openings(walls,window)!=1 || window[0].emission[3]!=2 ||
+       window[0].axis[0]!=-1 || window[0].axis[1]!=1) return 7;
     return 0;
 }
