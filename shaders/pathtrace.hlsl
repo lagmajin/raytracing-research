@@ -743,6 +743,8 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,floa
 }
 // Per invocation sums and per camera sample routing.
 static float3 lobeBins[7];
+static bool frameGlossy;
+static float3 frameIndirect;
 static uint primaryLobe;
 static float3 coatShare;
 float3 layeredTint(uint depth, Material m,float3 n,float3 d,float3 wi,float3 warp,float3 weft,float coverage) {
@@ -809,6 +811,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
     float remaining=lens.z;
     mixPixel=pixelIndex; primaryLobe=0; coatShare=0;
+    float3 firstLighting=0;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
 #ifdef RT_CHECKER
@@ -903,6 +906,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
         Material m=materials[h.material];
+        if(depth==1 && (m.kind==1 || m.kind==2 || m.kind==4)) frameGlossy=true;
 #ifdef RT_VOLUME
         // No material textures or BSDF can contribute after the final
         // intersection, except for emission and unlit surfaces.
@@ -1600,6 +1604,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 }
             }
         }
+        if(depth==1) firstLighting=result;
         if(terminal) break;
         // The random offset is independent of the surface used to set the budget.
         // Each pair or quartet has one eligible index. Leave emission, first
@@ -1716,6 +1721,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         [unroll] for(uint t=0;t<4;++t) if(cutoffs[t]>lastRecorded) bins[t]+=result;
     }
 #endif
+    frameIndirect+=max(result-firstLighting,0);
     return result;
 }
 #include "mirror_history.hlsli"
@@ -1732,18 +1738,47 @@ void RayGen() {
 groupshared float4 partial[64*RT_LANES];
 groupshared uint4 partialCounts[64*RT_LANES];
 #endif
+#if RT_LANES <= 1
+float4 queueMean(uint i) { return outputImage[i]; }
+float4 queueMoments(uint i,uint size) { return outputImage[size+i]; }
+void queueWrite(uint size,uint slot,uint value) { counters[11+slot]=value; }
+uint queueReserve(uint size,uint count) {
+    uint base;
+    InterlockedAdd(counters[7],count,base);
+    InterlockedMax(counters[9],(base+count+8191u)/8192u);
+    return base;
+}
+#include "../include/active_queue.inc"
+#endif
 [numthreads(8,8,RT_LANES)]
 void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
+    uint schedule=temporal.z>>16u;
+    bool guarded = schedule==0xacc1u || schedule==0xacc2u;
+#ifndef RT_SER
+    if(schedule==0xacc3u || schedule==0xacc4u) {
+        selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u);
+        return;
+    }
+    if(schedule==0xacc2u && (temporal.z&65535u)>=5u) {
+        uint slot=((id.y/8u)*128u+id.x/8u)*64u+(id.y%8u)*8u+id.x%8u;
+        if(slot>=counters[7]) return;
+        uint original=counters[11+slot];
+        id.xy=uint2(original%dimensions.x,original/dimensions.x);
+    }
+#endif
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
+    if(schedule==0xacc1u && (temporal.z&65535u)>=5u) {
+        if(!counters[11+id.y*dimensions.x+id.x]) return;
+    }
 #endif
     uint pixel=id.y*dimensions.x+id.x;
 #if RT_LANES <= 1
     // Non-temporal beauty batches reserve this tag for in-place accumulation.
-    bool frameMean = (temporal.z >> 16u) == 0xacc0u;
+    bool frameMean = guarded || schedule == 0xacc0u;
     bool firstMean = (temporal.z & 65535u) == 0u;
-    if(frameMean && !firstMean && asfloat(temporal.y)>0) {
+    if(!guarded && frameMean && !firstMean && asfloat(temporal.y)>0) {
         if(outputImage[pixel].w < 0) return;
     }
 #endif
@@ -2206,7 +2241,9 @@ void main(uint3 id : SV_DispatchThreadID) {
             previous = outputImage[pixel];
             if(tolerance>0) moments = outputImage[stride+pixel];
         }
-        outputImage[pixel] = updateMoments(sum/float(pixelSpp), previous, moments, tolerance);
+        if(guarded) outputImage[pixel] = guardedMoments(sum/float(pixelSpp), previous, moments,
+            tolerance, frameGlossy, length(frameIndirect)/float(pixelSpp));
+        else outputImage[pixel] = updateMoments(sum/float(pixelSpp), previous, moments, tolerance);
         if(tolerance>0) outputImage[stride+pixel] = moments;
     } else
 #endif

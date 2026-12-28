@@ -577,6 +577,12 @@ vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth,
 
 // Private to one invocation, including all indirect samples.
 vec3 transportBins[7];
+const uint guardedBit = 1u << 17u;
+const uint compactBit = 1u << 18u;
+const uint selectBit = 1u << 19u;
+bool frameGlossy = false;
+float frameIndirect = 0.0;
+
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
     if (params.up.w != 0.0) {
         vec4 previous = vec4(0), moments = vec4(0);
@@ -584,7 +590,9 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
             previous = imageLoad(outputImage, pixel);
             if (params.up.w > 0.0) moments = uintBitsToFloat(state[index]);
         }
-        beauty = updateMoments(beauty.rgb, previous, moments, params.up.w);
+        if ((params.meta.w & guardedBit)!=0u)
+            beauty = guardedMoments(beauty.rgb, previous, moments, params.up.w, frameGlossy, frameIndirect);
+        else beauty = updateMoments(beauty.rgb, previous, moments, params.up.w);
         if (params.up.w > 0.0) state[index] = floatBitsToUint(moments);
     }
     imageStore(outputImage, pixel, beauty);
@@ -722,12 +730,39 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     return result;
 }
 
+vec4 queueMean(uint i) {
+    uint width = uint(imageSize(outputImage).x);
+    return imageLoad(outputImage,ivec2(i%width,i/width));
+}
+vec4 queueMoments(uint i,uint size) { return uintBitsToFloat(state[i]); }
+void queueWrite(uint size,uint slot,uint value) { state[size+1u+slot].x=value; }
+uint queueReserve(uint size,uint count) {
+    uint base = atomicAdd(state[size].x,count);
+    atomicMax(state[size].z,(base+count+8191u)/8192u);
+    return base;
+}
+#include "../include/active_queue.inc"
+
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 dimensions = imageSize(gPosition);
+    bool compact = (params.meta.w & compactBit) != 0u;
+    if ((params.meta.w & selectBit)!=0u) {
+        selectPixels(gl_GlobalInvocationID.xy,uvec2(dimensions),params.up.w,compact);
+        return;
+    }
+    uint size = uint(dimensions.x)*uint(dimensions.y);
+    if (compact && params.right.w>=5.0) {
+        uint slot = (gl_WorkGroupID.y*128u+gl_WorkGroupID.x)*64u+gl_LocalInvocationIndex;
+        if (slot>=state[size].x) return;
+        uint i = state[size+1u+slot].x;
+        pixel=ivec2(i%uint(dimensions.x),i/uint(dimensions.x));
+    }
     if (pixel.x >= dimensions.x || pixel.y >= dimensions.y)
         return;
-    if (params.up.w > 0.0 && params.right.w > 0.0) {
+    if ((params.meta.w & guardedBit)!=0u) {
+        if (!compact && params.right.w>=5.0 && state[size+1u+uint(pixel.y*dimensions.x+pixel.x)].x==0u) return;
+    } else if (params.up.w > 0.0 && params.right.w > 0.0) {
         if (imageLoad(outputImage, pixel).w < 0.0) return;
     }
     for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
@@ -886,6 +921,7 @@ void main() {
         shadingNormal = -shadingNormal;
     }
     // Preview GGX has one reflective lobe, including on varnished surfaces.
+    frameGlossy = material.kind == 3u || material.kind == 4u || material.kind == 5u;
     if (material.kind == 3u || material.kind == 4u) primaryLobe = 2u;
     if (material.kind == 5u && material.finishData.x == 0u) primaryLobe = 1u;
     if (material.kind == 5u && material.finishData.x == 1u && material.finishData.w==0u) primaryLobe = 5u;
@@ -920,6 +956,7 @@ void main() {
         primaryBudget = chooseBudget(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, material, cameraDirection);
         color = transportLayer(2u, directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, params.meta.z));
     }
+    vec3 directOnly = color;
     if ((params.meta.w & 32u) != 0u) {
         uint paths = params.meta.z;
         for (uint path = 0u; path < paths; ++path) {
@@ -930,6 +967,7 @@ void main() {
                 eventCounts += uvec3(pathEvents & 1u, (pathEvents >> 1u) & 1u, (pathEvents >> 2u) & 1u);
         }
     }
+    frameIndirect = length(color-directOnly);
     // The RGB readback discards alpha. Integers through 2^24 are exact in float.
     uint marker = primaryBudget == 0u ? 0u : (primaryBudget == params.environment.w - 4u ? 2u : 1u);
     uint packed = marker | (eventCounts.x << 2u) | (eventCounts.y << 9u) | (eventCounts.z << 16u);

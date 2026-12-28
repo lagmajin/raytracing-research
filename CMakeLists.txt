@@ -116,14 +116,14 @@ if(RT_ENABLE_NRI_PROBE)
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
       COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_GBUFFER_SHADOW_SPV}"
-      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc include/active_queue.inc
       VERBATIM)
     set(RT_NRI_COMPACT_SPV "${RT_NRI_SHADER_OUTPUT_DIR}/nri_hybrid_direct_shadow.compact.spv")
     add_custom_command(OUTPUT "${RT_NRI_COMPACT_SPV}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
       COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp -DNRI_COMPACT_TRIANGLE_DATA=1
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_COMPACT_SPV}"
-      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc include/active_queue.inc
       VERBATIM)
     add_custom_target(rt_nri_vk_gbuffer_shaders DEPENDS
       "${RT_NRI_GBUFFER_VERT_SPV}" "${RT_NRI_GBUFFER_FRAG_SPV}" "${RT_NRI_GBUFFER_SHADOW_SPV}" "${RT_NRI_COMPACT_SPV}")
@@ -308,19 +308,19 @@ if(WIN32)
       set(DXR_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil")
       add_custom_command(OUTPUT "${DXR_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${DXR_SHADER}.spectraldepths"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_SPECTRAL=1 -D RT_SPECTRAL_DEPTHS=1 -Fo "${DXR_SHADER}.spectraldepths" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/spectral.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/spectral.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${DXR_SHADER}.spectralpair"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_SPECTRAL=1 -D RT_SPECTRAL_PAIR=1 -Fo "${DXR_SHADER}.spectralpair" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/spectral.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/spectral.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${DXR_SHADER}.spectral"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_SPECTRAL=1 -Fo "${DXR_SHADER}.spectral" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/spectral.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/spectral.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${DXR_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -Fo "${DXR_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       foreach(link_variant normal checker nostats nostats_checker)
         set(link_args -D RT_LIGHT_LINK=1)
         set(link_output "${DXR_SHADER}")
@@ -335,7 +335,7 @@ if(WIN32)
         string(APPEND link_output ".link")
         add_custom_command(OUTPUT "${link_output}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${link_args} -Fo "${link_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${link_output}")
       endforeach()
       # Same-sample first-hit albedo/normal output, independent of probe 7.
@@ -364,7 +364,7 @@ if(WIN32)
             string(APPEND guide_output ".denoise")
             add_custom_command(OUTPUT "${guide_output}"
               COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${guide_args} -Fo "${guide_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-              DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+              DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
             list(APPEND formula_variants "${guide_output}")
            endforeach()
           endforeach()
@@ -384,16 +384,16 @@ if(WIN32)
         string(APPEND mix_output ".mix")
         add_custom_command(OUTPUT "${mix_output}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${mix_args} -Fo "${mix_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${mix_output}")
       endforeach()
       set(ALPHA_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_alpha.dxil")
       add_custom_command(OUTPUT "${ALPHA_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_ALPHA_CUTOUT=1 -Fo "${ALPHA_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${ALPHA_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_ALPHA_CUTOUT=1 -D RT_CHECKER=1 -Fo "${ALPHA_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       # Existing alpha-only files keep their names. Combined variants use the
       # common shader prefix and the same suffix order as readShader().
       foreach(alpha_variant link checker_link nostats_link nostats_checker_link nostats_mix nostats_checker_mix nostats_link_mix nostats_checker_link_mix)
@@ -418,7 +418,7 @@ if(WIN32)
         endif()
         add_custom_command(OUTPUT "${alpha_output}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${alpha_args} -Fo "${alpha_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${alpha_output}")
       endforeach()
       # Opt-in environment NEE shares existing texture, alpha, linking and
@@ -456,7 +456,7 @@ if(WIN32)
                 string(APPEND env_output ".envnee")
                 add_custom_command(OUTPUT "${env_output}"
                   COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${env_args} -Fo "${env_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-                  DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+                  DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
                 list(APPEND formula_variants "${env_output}")
               endforeach()
             endforeach()
@@ -544,15 +544,15 @@ if(WIN32)
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E ${entry} -O3 -D RT_NO_STATS=1 -D RT_WAVEFRONT_PRIMARY=1
             ${compact_define}
             -Fo "${output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h
             include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       endforeach()
       add_custom_command(OUTPUT "${RIS_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_RIS=1 -Fo "${RIS_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${RIS_SHADER}.nostats"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_RIS=1 -D RT_NO_STATS=1 -Fo "${RIS_SHADER}.nostats" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       set(SPATIAL_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.spatial")
       foreach(entry main spatialMain temporalMain)
         if(entry STREQUAL "main")
@@ -565,54 +565,54 @@ if(WIN32)
         add_custom_command(OUTPUT "${SPATIAL_SHADER}.${suffix}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E ${entry} -O3 -D RT_RIS=1 -D RT_RIS_SPATIAL=1 -D RT_NO_STATS=1
             -Fo "${SPATIAL_SHADER}.${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${SPATIAL_SHADER}.${suffix}")
       endforeach()
       add_custom_command(OUTPUT "${NOSTATS_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -Fo "${NOSTATS_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -Fo "${NOSTATS_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker.stochastic"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_STOCHASTIC_ALBEDO=1 -Fo "${NOSTATS_SHADER}.checker.stochastic" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/stochastic_albedo.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/stochastic_albedo.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       list(APPEND formula_variants "${NOSTATS_SHADER}.checker.stochastic")
       add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker.stochastic-normal"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_STOCHASTIC_NORMAL=1 -Fo "${NOSTATS_SHADER}.checker.stochastic-normal" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/stochastic_normal.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/stochastic_normal.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       list(APPEND formula_variants "${NOSTATS_SHADER}.checker.stochastic-normal")
       add_custom_command(OUTPUT "${NOSTATS_SHADER}.checker.stochastic.stochastic-normal"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_CHECKER=1 -D RT_STOCHASTIC_ALBEDO=1 -D RT_STOCHASTIC_NORMAL=1 -Fo "${NOSTATS_SHADER}.checker.stochastic.stochastic-normal" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/stochastic_albedo.hlsli shaders/stochastic_normal.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/stochastic_albedo.hlsli shaders/stochastic_normal.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       list(APPEND formula_variants "${NOSTATS_SHADER}.checker.stochastic.stochastic-normal")
       set(NOSHADOW_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.nostats.noshadow")
       add_custom_command(OUTPUT "${NOSHADOW_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_NO_STATS=1 -D RT_ABLATE_NO_SHADOW_TRAVERSAL=1 -Fo "${NOSHADOW_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       set(SPECIAL_SHADER "${CMAKE_CURRENT_BINARY_DIR}/fast_surface.dxil")
       add_custom_command(OUTPUT "${SPECIAL_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_FAST_SURFACE=1 -Fo "${SPECIAL_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       foreach(mask 1 2 4 8 15 32)
         set(variant "${DXR_SHADER}.${mask}")
         add_custom_command(OUTPUT "${variant}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_FORMULA=${mask} -Fo "${variant}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${variant}")
       endforeach()
       foreach(probe 1 2 3 4 5 6 7 8 9 10)
         set(variant "${DXR_SHADER}.probe${probe}")
         add_custom_command(OUTPUT "${variant}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_PROBE=${probe} -Fo "${variant}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${variant}")
       endforeach()
       foreach(lanes 2 4)
         set(variant "${DXR_SHADER}.lanes${lanes}")
         add_custom_command(OUTPUT "${variant}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_LANES=${lanes} -Fo "${variant}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${variant}")
       endforeach()
       set(MIRROR_FILTER "${CMAKE_CURRENT_BINARY_DIR}/mirror_filter.dxil")
@@ -623,11 +623,11 @@ if(WIN32)
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
       add_custom_command(OUTPUT "${VOLUME_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -D RT_CHECKER=1
           -Fo "${VOLUME_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
       add_custom_command(OUTPUT "${DXR_SHADER}.sum"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}.sum" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/batch_sum.hlsl"
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/batch_sum.hlsl" VERBATIM)
@@ -642,7 +642,7 @@ if(WIN32)
         add_custom_command(OUTPUT "${VOLUME_SHADER}${suffix}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${volume_args}
             -Fo "${VOLUME_SHADER}${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
+          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
       endforeach()
       add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}" "${VOLUME_SHADER}.checker"
         "${VOLUME_SHADER}.uniform" "${VOLUME_SHADER}.uniform.checker")
@@ -693,12 +693,12 @@ if(WIN32)
           set(CLUSTER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace_cluster.dxil")
           add_custom_command(OUTPUT "${CLUSTER_SHADER}"
             COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T cs_6_10 -HV 2021 -E main -O3 -D RT_CLUSTERED=1 -Fo "${CLUSTER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+            DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
           add_custom_target(dxr_cluster_shader DEPENDS "${CLUSTER_SHADER}")
           set(SER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/raygen.dxil")
           add_custom_command(OUTPUT "${SER_SHADER}"
             COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T lib_6_9 -HV 2021 -O3 -D RT_SER=1 -Fo "${SER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+            DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
           add_custom_target(dxr_ser_shader DEPENDS "${SER_SHADER}")
           add_executable(rt_dxr_agility src/dxr.cpp src/agility_exports.cpp)
           target_include_directories(rt_dxr_agility BEFORE PRIVATE "${RT_AGILITY_INCLUDE}")
@@ -718,17 +718,17 @@ if(WIN32)
             add_custom_command(OUTPUT "${OMM_RENDER_SHADER}"
               COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_OMM=1
                 -Fo "${OMM_RENDER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-              DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h
+              DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h
                 include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
             add_custom_command(OUTPUT "${ALPHA_RENDER_SHADER}"
               COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_ALPHA_CUTOUT=1
                 -Fo "${ALPHA_RENDER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-              DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h
+              DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h
                 include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
             add_custom_command(OUTPUT "${OMM_ALPHA_RENDER_SHADER}"
               COMMAND "${RT_OMM_DXC_DIR}/bin/x64/dxc.exe" -T cs_6_9 -HV 2021 -E main -O3 -D RT_OMM=1 -D RT_ALPHA_CUTOUT=1
                 -Fo "${OMM_ALPHA_RENDER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-              DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h
+              DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h
                 include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
             add_custom_target(dxr_omm_shader DEPENDS "${OMM_RENDER_SHADER}" "${ALPHA_RENDER_SHADER}" "${OMM_ALPHA_RENDER_SHADER}")
             add_dependencies(rt_dxr_agility dxr_omm_shader)

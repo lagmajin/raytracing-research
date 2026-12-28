@@ -1,0 +1,53 @@
+"""Exercise empty and partial indirect draws on an odd film spanning two dispatch rows."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("--shaders", type=Path, help="Vulkan SPIR-V directory, omit for DXR")
+    args = parser.parse_args()
+    shaders = args.shaders
+    base = (Path(__file__).resolve().parents[1]/"scenes/transport_light_mix.rt").read_text()
+    width, height, passes = 107, 83, 12
+    with tempfile.TemporaryDirectory() as tmp:
+        scene = Path(tmp)/"test.rt"
+        for empty in (False, True):
+            data = re.sub(r"(?m)^size .*", f"size {width} {height}", base)
+            if empty:
+                data = re.sub(r"(?m)^camera .*", "camera 0 1 4.3 0 1 9 0 1 0 38", data)
+            scene.write_text(data)
+            records = []
+            for mode in ("--variance-guard", "--compact-active"):
+                output = Path(tmp)/(mode[2:]+".pfm")
+                cmd = [args.exe, scene]
+                if shaders:
+                    cmd += [shaders/"nri_gbuffer.vert.spv", shaders/"nri_gbuffer.frag.spv",
+                            "--position-mode", "ray-plane", "--direct-shadow",
+                            shaders/"nri_hybrid_direct_shadow.comp.spv", output,
+                            "--no-visibility", "--resident-frames", str(passes),
+                            "--area-samples", "4", "--indirect-bounces", "2", "--indirect-samples", "2"]
+                else:
+                    cmd += [output, "2", "42", "5", "--batch-passes", str(passes), "--submit-passes", "4"]
+                proc = subprocess.run(cmd+["--adaptive-error", "0.12", mode],
+                                      check=True, stdout=subprocess.PIPE, text=True)
+                if shaders:
+                    count = int(re.search(r"evaluated_pixel_passes=(\d+)", proc.stdout)[1])
+                else:
+                    count = json.loads(output.with_suffix(".pfm.json").read_text())["evaluated_pixel_passes"]
+                records.append((count, output.read_bytes()))
+            assert records[0] == records[1], "guard and queue differ"
+            if empty:
+                assert count == width*height*8, count
+            else:
+                assert width*height*5 < count < width*height*passes, count
+            print("empty" if empty else "mixed", count, "OK")
+
+
+if __name__ == "__main__":
+    main()

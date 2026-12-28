@@ -23,6 +23,9 @@ def main():
     parser.add_argument("scene", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--error", default=0.08, type=float)
+    parser.add_argument("--queue", action="store_true", help="compare adaptive, guarded and compact dispatch")
+    parser.add_argument("--guard-error", type=float, help="override tolerance only for guarded and compact modes")
+    parser.add_argument("--reference", type=Path, help="reuse a matching high-sample PFM")
     args = parser.parse_args()
     vk = args.api == "vk"
     out = args.out
@@ -31,7 +34,8 @@ def main():
     executable = args.build/"Release"/("rt_nri_vk_gbuffer_probe.exe" if vk else "rt_dxr.exe")
     frames = 16 if vk else 32
     pixels = 1920*1080
-    results = {key: [] for key in ("host", "fixed", "adaptive")}
+    modes = ("adaptive", "guarded", "compact") if args.queue else ("host", "fixed", "adaptive")
+    results = {key: [] for key in modes}
 
     def run(key):
         ref = key == "reference"
@@ -50,8 +54,13 @@ def main():
         cmd += ["--pipeline-setup", "--frame-pipeline" if key == "host" else "--gpu-mean"]
         if not vk and key != "host":
             cmd += ["--submit-passes", "4"]
-        if key == "adaptive":
-            cmd += ["--adaptive-error", str(args.error)]
+        if key in ("adaptive", "guarded", "compact"):
+            tolerance = args.guard_error if key != "adaptive" and args.guard_error is not None else args.error
+            cmd += ["--adaptive-error", str(tolerance)]
+        if key == "guarded":
+            cmd += ["--variance-guard"]
+        if key == "compact":
+            cmd += ["--compact-active"]
         start = time.perf_counter()
         proc = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
         ms = 1000*(time.perf_counter()-start)
@@ -67,9 +76,11 @@ def main():
                 count = meta["evaluated_pixel_passes"]
         if size != pixels*16*(n if key == "host" else 1):
             raise ValueError("unexpected image transfer size")
-        if not 0 < count <= pixels*n or (key != "adaptive" and count != pixels*n):
+        if not 0 < count <= pixels*n or (key in ("reference", "host", "fixed") and count != pixels*n):
             raise ValueError("unexpected evaluated pass count")
-        entry = dict(mode=key, ms=ms, passes=count/pixels, bytes=size,
+        gpu = float(re.search(r"workload_ms=([0-9.]+)", proc.stdout)[1]) if vk and key!="host" else (
+            None if vk else meta["gpu_dispatch_ms"])
+        entry = dict(gpu_ms=gpu, mode=key, ms=ms, passes=count/pixels, bytes=size,
                      command=list(map(str,cmd)), stdout=proc.stdout)
         with (out/"runs.jsonl").open("a") as log:
             print(json.dumps(entry), file=log)
@@ -77,7 +88,11 @@ def main():
             results[key].append(ms)
         print(key, round(ms, 2), round(count/pixels, 3), flush=True)
 
-    run("reference")
+    if args.reference:
+        import shutil
+        shutil.copyfile(args.reference, out/"reference.pfm")
+    else:
+        run("reference")
     keys = list(results)
     for i in range(len(keys)):
         for key in keys[i:]+keys[:i]:
@@ -86,17 +101,22 @@ def main():
     rgb = {key: read_pfm(out/(key+".pfm")) for key in [*keys, "reference"]}
     if not all(x.shape == (1080,1920,3) and np.isfinite(x).all() for x in rgb.values()):
         raise ValueError("invalid HDR output")
-    np.testing.assert_allclose(rgb["host"], rgb["fixed"], rtol=2e-5, atol=1e-6)
+    if args.queue:
+        np.testing.assert_array_equal(rgb["guarded"], rgb["compact"])
+        compare = ("adaptive","compact","reference")
+    else:
+        np.testing.assert_allclose(rgb["host"], rgb["fixed"], rtol=2e-5, atol=1e-6)
+        compare = ("fixed","adaptive","reference")
     screen = {key: display(value, 3.0, "aces") for key,value in rgb.items()}
-    for key in ("fixed", "adaptive", "reference"):
+    for key in compare:
         delta = screen[key].astype(float)-screen["reference"]
         print(key, "linear RMSE", np.mean((rgb[key]-rgb["reference"])**2)**0.5,
               "display MAE", np.abs(delta).mean(), "display RMSE", np.mean(delta**2)**0.5)
         Image.fromarray(screen[key]).save(out/(key+".png"))
-    crops = [np.hstack([screen[key][y:y+320,x:x+512] for key in ("fixed","adaptive","reference")])
+    crops = [np.hstack([screen[key][y:y+320,x:x+512] for key in compare])
              for x,y in [(1300,490),(680,735)]]
     Image.fromarray(np.vstack(crops)).save(out/"crops.png")
-    Image.fromarray(np.hstack([screen["fixed"],screen["adaptive"]])).save(out/"pair.png")
+    Image.fromarray(np.hstack([screen[k] for k in compare[:2]])).save(out/"pair.png")
 
 
 if __name__ == "__main__":

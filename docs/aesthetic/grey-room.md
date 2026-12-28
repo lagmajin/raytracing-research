@@ -471,3 +471,64 @@ and 0.03024 to 0.02911 respectively. Bright outliers and clipping can
 change the ranking. Vulkan fixed was slower despite much lower transfer.
 Timing combines scheduling, memory and shading changes. Three trials
 cannot isolate their individual costs. No full suite or Mitsuba run.
+
+### Variance guard and active pixel dispatch
+
+For GPU means with --adaptive-error, --variance-guard runs a selection
+pass then masks a dense trace. --compact-active applies the same guard
+and builds a GPU work list instead. Both are optional. Five initial
+passes run dense. Each later pass reads the previous mean and Welford
+M2 before any new samples are written. A local candidate stays active
+if one of its four axial neighbors exceeds 1.5 times the base relative
+standard error target (using that neighbor's mean). This can cross
+material edges and is a heuristic, not a bound on bias.
+
+For dim pixels (previous RGB length below 0.035), glossy primary hits
+and substantial indirect return, multiply the local tolerance by the
+smallest applicable factor of 0.70, 0.65 and 0.80 and require at least
+eight passes. The indirect proxy compares the RGB norm of the residual
+after direct lighting to 35% of the pass norm. DXR includes early returns
+before the first lighting checkpoint in this proxy. Bright emitters can
+therefore receive extra samples. Material and indirect flags persist.
+
+Each 8x8 group reserves space once for its active lanes. Dispatch width
+is 128 groups, height is ceil(active/8192), including zero. Padding
+lanes exit before tracing. Pixel IDs restore camera coordinates and RNG.
+DXR copies 12 argument bytes on-device before ExecuteIndirect. Vulkan
+uses vkCmdDispatchIndirect on the storage buffer header. The selector
+still visits every pixel. The list or mask uses 4 bytes per pixel on DXR
+and one 16-byte storage record per pixel on Vulkan. No CPU queue readback.
+
+Use the previous grey_moments.py invocation with --queue, optionally
+--reference <matching-reference.pfm> and --guard-error <value>.
+Three cyclic trials per configuration on the same 1920x1080 room,
+RTX 4070 Ti, Windows Release with oneTBB. The original adaptive mode
+always uses 0.08. Caps and references match the GPU means section.
+All three modes use the same build within each API. The baseline
+PFMs matched the previous revision. Guarded and compact PFMs matched
+exactly in all runs. Timings include setup and output. GPU timestamps
+cover dispatches on DXR and the hybrid workload on Vulkan.
+
+| API / guard error | Previous / dense / compact wall ms | Same GPU ms | Previous / new mean passes | Display RMSE |
+|---|---|---|---|---|
+| DXR 0.08 | 2267 / 2395 / 2348 | 1208 / 1388 / 1342 | 21.81 / 28.63 | 9.14 / 8.29 |
+| DXR 0.18 | 2137 / 2083 / 1871 | 1198 / 1081 / 897 | 21.81 / 18.33 | 9.14 / 8.94 |
+| Vulkan 0.08 | 6014 / 7112 / 7176 | 4135 / 5175 / 5240 | 9.96 / 12.97 | 9.03 / 8.00 |
+| Vulkan 0.18 | 6248 / 6234 / 6305 | 4454 / 4419 / 4471 | 9.96 / 10.35 | 9.03 / 8.34 |
+| Vulkan 0.26 | 6392 / 5964 / 5709 | 4561 / 4088 / 3851 | 9.96 / 9.13 | 9.03 / 8.70 |
+
+The faster settings were explored on this room, not chosen on held-out
+data. Display MAE went from 5.32 to 5.46 (DXR 0.18) and 4.50 to 4.55
+(Vulkan 0.26). Linear RMSE went from 0.03028 to 0.02936 and 0.02911 to
+0.02879 respectively. At equal 0.08, more work reduced display error
+but raised linear RMSE to 0.03173 and 0.02984. Isolated LED outliers
+remain. The queue alone is not consistently profitable. Neither setting
+is enabled by default. Small trial counts, startup variation (including
+a 6.28 s first DXR baseline), single seeds and noisy references limit
+precision. No full suite or Mitsuba comparison.
+
+Run python tests/active_queue.py <rt_dxr.exe> or pass the Vulkan
+probe with --shaders <nri-shaders>. On a 107x83 mixed-material fixture
+the mask and queue agreed on 97303 pixel passes (DXR) and 87669 (VK).
+Turning the camera away produced 71048 on both, exactly eight per
+pixel with four subsequent empty indirect dispatches.

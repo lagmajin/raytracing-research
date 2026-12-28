@@ -563,14 +563,14 @@ int main(int argc,char** argv) {
     if(argc<6) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
-        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative]]\n";
+        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative [--variance-guard | --compact-active]]]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene;
-        bool gpuMean=false;
+        bool gpuMean=false,varianceGuard=false,compactActive=false;
         float adaptiveError=0;
         bool pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -623,11 +623,13 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            bool compatible=arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
+            bool compatible=arg=="--variance-guard" || arg=="--compact-active" || arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
             if(!compatible || !batchOptions.insert(arg).second) batchCompatible=false;
+            if(arg=="--variance-guard") { varianceGuard=true; continue; }
+            if(arg=="--compact-active") { compactActive=varianceGuard=true; continue; }
             if(spectrum.consume(arg,i,argc,argv)) continue;
             if(arg=="--require-tier" && i+1<argc && requiredTier==0) {
                 std::string tier=argv[++i];
@@ -926,6 +928,8 @@ int main(int argc,char** argv) {
         const bool tileBudget=!indirectTiles.empty();
         if(tileBudget && (albedoBudget || quarterIndirect || halfIndirect || batchPasses<2 || spp%8))
             throw std::runtime_error("--indirect-tiles needs a batch, spp divisible by eight and no other indirect budget");
+        if(varianceGuard && !adaptiveError)
+            throw std::runtime_error("guarded sampling requires --adaptive-error");
         if(gpuMean && (batchPasses<2 || gpuSum || gpuTiles || asyncReadback || copyQueue ||
                        halfIndirect || quarterIndirect || albedoBudget || tileBudget || costShadow))
             throw std::runtime_error("--gpu-mean requires a plain beauty batch without other accumulation or budget modes");
@@ -2155,10 +2159,24 @@ int main(int argc,char** argv) {
                 check(copies[i]->Close(),"Close copy");
             }
         });
-        auto counter=d.buffer(28,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        // Seven statistics words, then live count, Dispatch(x,y,z), and pixel IDs.
+        if(varianceGuard && mixPixels>65535ull*8192)
+            throw std::runtime_error("active queue exceeds indirect dispatch limits");
+        const UINT headerBytes=varianceGuard ? 44 : 28;
+        ComPtr<ID3D12Resource> activeArgs;
+        ComPtr<ID3D12CommandSignature> activeSignature;
+        if(compactActive) {
+            activeArgs=d.buffer(12,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+            D3D12_INDIRECT_ARGUMENT_DESC arg{};
+            arg.Type=D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH;
+            D3D12_COMMAND_SIGNATURE_DESC sig{};
+            sig.ByteStride=12; sig.NumArgumentDescs=1; sig.pArgumentDescs=&arg;
+            check(d.device->CreateCommandSignature(&sig,nullptr,IID_PPV_ARGS(&activeSignature)),"Active dispatch signature");
+        }
+        auto counter=d.buffer(headerBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto counterRead=d.buffer(28*submitPasses,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
-        uint32_t zero[7]{}; auto counterInit=d.upload(zero,sizeof(zero));
-        d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,sizeof(zero));
+        uint32_t zero[11]{0,0,0,0,0,0,0,0,128,0,1}; auto counterInit=d.upload(zero,headerBytes);
+        d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,headerBytes);
         D3D12_RESOURCE_BARRIER counterBarrier{}; counterBarrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         counterBarrier.Transition.pResource=counter.Get(); counterBarrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
@@ -2307,7 +2325,7 @@ int main(int argc,char** argv) {
             ranks<<(frame?",":"")<<rank;
             priors<<(frame?",":"")<<prior;
             if(gpuMean) {
-                params.temporal[2]=0xacc00000u;
+                params.temporal[2]=compactActive ? 0xacc20000u : varianceGuard ? 0xacc10000u : 0xacc00000u;
                 std::memcpy(&params.temporal[1],&adaptiveError,sizeof(adaptiveError));
             }
             commands.push_back(params);
@@ -2425,6 +2443,8 @@ int main(int argc,char** argv) {
                 }
                 if(wfTiming) d.list->ResolveQueryData(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,wfStageCount*2,wfTicks.Get(),0);
             } else if(raygen) d.list->DispatchRays(&rays);
+            else if(compactActive && (cmd.temporal[2]&65535u)>=5u)
+                d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),0,nullptr,0);
             else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
             if(spatialRis) dispatchSpatial();
         };
@@ -2640,7 +2660,7 @@ int main(int argc,char** argv) {
             counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_SOURCE;
             counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;
             d.list->ResourceBarrier(1,&counterBarrier);
-            d.list->CopyResource(counter.Get(),counterInit.Get());
+            d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,headerBytes);
             counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
             counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             d.list->ResourceBarrier(1,&counterBarrier);
@@ -2648,6 +2668,28 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Ray tracing dispatch");
 #endif
+            if(varianceGuard && iteration>=4) {
+                Params select=dispatch;
+                select.temporal[2]=compactActive ? 0xacc40000u : 0xacc30000u;
+                d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&select,0);
+                d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                d.uavBarrier();
+                if(compactActive) {
+                    // The list remains a UAV. Only the three argument words
+                    // transition to indirect state in a separate resource.
+                    auto transition=[&](ID3D12Resource* resource,D3D12_RESOURCE_STATES from,D3D12_RESOURCE_STATES to) {
+                        auto b=counterBarrier;
+                        b.Transition.pResource=resource;
+                        b.Transition.StateBefore=from; b.Transition.StateAfter=to;
+                        d.list->ResourceBarrier(1,&b);
+                    };
+                    if(iteration>4) transition(activeArgs.Get(),D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,D3D12_RESOURCE_STATE_COPY_DEST);
+                    transition(counter.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+                    d.list->CopyBufferRegion(activeArgs.Get(),0,counter.Get(),32,12);
+                    transition(counter.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    transition(activeArgs.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+                }
+            }
             dispatchRender(dispatch, wfStageCount && iteration>=0 && !compare);
             sumPass(false);
 #ifdef RT_PIX_EVENTS
@@ -3094,6 +3136,8 @@ int main(int argc,char** argv) {
              <<", \"cloth_walk_edges\": "<<scene.clothWalkEdges<<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
              <<", \"batch_tail_submissions\": "<<tailSubmits<<", \"batch_tail_ms\": "<<tailMs
              <<", \"submit_passes\": "<<submitPasses
+             <<", \"variance_guard\": "<<(varianceGuard?"true":"false")
+             <<", \"compact_active\": "<<(compactActive?"true":"false")
              <<", \"gpu_mean\": "<<(gpuMean?"true":"false")
              <<", \"adaptive_error\": "<<adaptiveError<<", \"evaluated_pixel_passes\": "<<evaluated
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")

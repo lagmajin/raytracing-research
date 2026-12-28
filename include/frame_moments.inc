@@ -25,5 +25,23 @@ MOM_RGBA updateMoments(MOM_RGB value, MOM_RGBA previous, inout MOM_RGBA moments,
     }
     return MOM_RGBA(mean,n);
 }
+// Guarded mode keeps counts positive. Pack the quiet streak, the observed
+// primary material and a local convergence candidate into the spare channel.
+MOM_RGBA guardedMoments(MOM_RGB value, MOM_RGBA previous, inout MOM_RGBA moments,
+                        float tolerance, bool glossy, float indirect) {
+    uint flags = uint(moments.w);
+    glossy = glossy || (flags & 2u) != 0u;
+    bool bounced = indirect > 0.35 * length(value) || (flags & 4u) != 0u;
+    moments.w = float(flags & 1u);
+    float scale = glossy ? 0.65 : 1.0;
+    if (bounced) scale = min(scale, 0.8);
+    if (length(previous.xyz) < 0.035) scale = min(scale, 0.7);
+    MOM_RGBA mean = updateMoments(value, previous, moments, tolerance * scale);
+    float minimum = glossy || bounced || length(mean.xyz) < 0.035 ? 8.0 : 5.0;
+    bool candidate = mean.w < 0.0 && -mean.w >= minimum;
+    mean.w = abs(mean.w);
+    moments.w += (glossy ? 2.0 : 0.0) + (bounced ? 4.0 : 0.0) + (candidate ? 8.0 : 0.0);
+    return mean;
+}
 #undef MOM_RGB
 #undef MOM_RGBA

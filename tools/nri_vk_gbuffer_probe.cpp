@@ -305,6 +305,7 @@ struct alignas(16) GpuLightInfo {
 struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
+    bool varianceGuard = false, compactActive = false;
     bool pipeline = false, transfer = false, ambiguousEdges = false;
     uint32_t frames = 1, families[2]{};
     VkQueue copyQueue = VK_NULL_HANDLE;
@@ -490,6 +491,24 @@ public:
                      | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u)
                      | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
 
+        const bool select = sampling_.varianceGuard && sampleFrame_>=5;
+        const VkDeviceSize queueOffset = VkDeviceSize(pixelCount_)*16;
+        if (sampling_.varianceGuard) push.meta[3] |= 1u<<17;
+        if (sampling_.compactActive) push.meta[3] |= 1u<<18;
+        if (select && sampling_.compactActive) {
+            // The previous indirect draw and its shader must finish reading the header.
+            VkMemoryBarrier reuse{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            reuse.srcAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            reuse.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&reuse,0,nullptr,0,nullptr);
+            uint32_t header[4]{0,128,0,1};
+            vkCmdUpdateBuffer(command,visibility_.buffer,queueOffset,sizeof(header),header);
+            reuse.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            reuse.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&reuse,0,nullptr,0,nullptr);
+        }
         if (visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -507,8 +526,21 @@ public:
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1,
                                 &frames_[active_].descriptors, 0, nullptr);
+        if (select) {
+            auto selection = push;
+            selection.meta[3] |= 1u<<19;
+            vkCmdPushConstants(command,pipelineLayout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(selection),&selection);
+            vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+            VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            ready.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+            ready.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
+        }
         vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-        vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
+        if (select && sampling_.compactActive)
+            vkCmdDispatchIndirect(command,visibility_.buffer,queueOffset+4);
+        else vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
         visibilityInitialized_ = emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
@@ -1170,8 +1202,12 @@ private:
         if (sampling_.adaptiveError) {
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
-            if (plane > deviceStorageRange) throw std::runtime_error("moment plane exceeds device limit");
-            visibility_ = makeBuffer(physical_, device_, plane, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            const VkDeviceSize bytes = plane + (sampling_.varianceGuard ? plane+16 : 0);
+            if (bytes > deviceStorageRange || (sampling_.varianceGuard && pixelCount_>65535ull*8192))
+                throw std::runtime_error("moment plane or active queue exceeds device limit");
+            VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+            if (sampling_.compactActive) usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            visibility_ = makeBuffer(physical_, device_, bytes, usage,
                                      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
         } else {
             visibility_ = makeBuffer(physical_, device_, visibilityBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -2157,7 +2193,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2250,6 +2286,10 @@ int main(int argc, char** argv) {
             sampling.envImportance = true;
         } else if (option == "--mis") {
             sampling.mis = true;
+        } else if (option == "--variance-guard") {
+            sampling.varianceGuard = true;
+        } else if (option == "--compact-active") {
+            sampling.varianceGuard = sampling.compactActive = true;
         } else if (option == "--gpu-mean") {
             sampling.gpuMean = true;
         } else if (option == "--adaptive-error" && i < argc) {
@@ -2463,6 +2503,8 @@ int main(int argc, char** argv) {
         Scene scene;
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
+        if (sampling.varianceGuard && !sampling.adaptiveError)
+            throw std::runtime_error("guarded sampling requires --adaptive-error");
         if (sampling.gpuMean && sampling.average) throw std::runtime_error("choose one averaging mode");
         if ((sampling.gpuMean || sampling.average) && (sampling.frames < 2 || !noVisibility || sampling.adaptive ||
             sampling.events || sampling.guides || mixDir || transport::selection()))
