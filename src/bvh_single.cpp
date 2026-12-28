@@ -54,6 +54,24 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
                         next=closest;
                     }
                 }
+#if defined(__x86_64__) || defined(_M_X64)
+                // Overlap the nearest pending sibling with the active subtree.
+                // Never interpret a negative inline leaf as an array index.
+                if(s.prefetch8 && size>first) {
+                    int sibling=stack[size-1].id;
+                    if(sibling>=0) {
+                        auto p=reinterpret_cast<const char*>(&s.compactNodes[sibling]);
+                        _mm_prefetch(p,_MM_HINT_T0);
+                        _mm_prefetch(p+64,_MM_HINT_T0);
+                        _mm_prefetch(p+128,_MM_HINT_T0);
+                        _mm_prefetch(p+192,_MM_HINT_T0);
+                    } else if(!s.leanLeaves.empty()) {
+                        auto p=reinterpret_cast<const char*>(&s.leanLeaves[s.leafBegin(~sibling)]);
+                        _mm_prefetch(p,_MM_HINT_T0);
+                        _mm_prefetch(p+64,_MM_HINT_T0);
+                    }
+                }
+#endif
                 // The float mask compares against a rounded upper endpoint.
                 // Match the generic stack's final double-precision recheck.
                 if(!useInterval || next.t<=h.t) {

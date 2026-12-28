@@ -219,12 +219,22 @@ struct BvhBuildStats {
     bool packFallback=false;
 };
 struct Node { Box box; int left=-1,right=-1,begin=0,end=0; };
+// Float planes are read in aligned groups of four. Interval AVX uses loadu.
+#ifdef RT_BVH_DENSE_NODES
+template<class T> struct alignas(sizeof(T)*4) Packed8 {
+#else
 template<class T> struct alignas(32) Packed8 {
+#endif
     T lo[3][8]{},hi[3][8]{};
     int child[8]{},count=0;
 };
 using Node8=Packed8<double>;
 using Small8=Packed8<float>;
+#ifdef RT_BVH_DENSE_NODES
+static_assert(sizeof(Small8)==240 && alignof(Small8)==16);
+#else
+static_assert(sizeof(Small8)==256);
+#endif
 // Two four-child blocks, with all six bound planes adjacent per block.
 struct alignas(32) Tiled8 {
     struct alignas(32) Block { float lo[3][4]{},hi[3][4]{}; } block[2];
@@ -386,6 +396,7 @@ struct Scene {
     std::vector<Sphere4> sphereBlocks;
     void packSpheres();
     bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false;
+    bool prefetch8=false;
     std::vector<Small8> compactNodes;
     bool tileBvh=false;
     std::vector<Tiled8> tiledNodes;

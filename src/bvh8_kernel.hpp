@@ -21,8 +21,8 @@ static inline unsigned intervalMask8Impl(const Small8& n,const IntervalRay8& ray
     auto hi=_mm256_set1_ps(limit>1e21 ? INFINITY : float(limit));
     for(int a=0;a<3;++a) {
         auto inv=_mm256_set1_ps(ray.inverse[a]);
-        auto x=_mm256_mul_ps(_mm256_sub_ps(_mm256_load_ps(n.lo[a]),_mm256_set1_ps(ray.originHi[a])),inv);
-        auto y=_mm256_mul_ps(_mm256_sub_ps(_mm256_load_ps(n.hi[a]),_mm256_set1_ps(ray.originLo[a])),inv);
+        auto x=_mm256_mul_ps(_mm256_sub_ps(_mm256_loadu_ps(n.lo[a]),_mm256_set1_ps(ray.originHi[a])),inv);
+        auto y=_mm256_mul_ps(_mm256_sub_ps(_mm256_loadu_ps(n.hi[a]),_mm256_set1_ps(ray.originLo[a])),inv);
         lo=_mm256_max_ps(lo,_mm256_min_ps(x,y));
         hi=_mm256_min_ps(hi,_mm256_max_ps(x,y));
     }

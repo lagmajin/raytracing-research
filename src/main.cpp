@@ -49,7 +49,7 @@ int main(int argc,char** argv) {
         return 2;
     }
     try {
-        bool bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
+        bool prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -267,6 +267,7 @@ int main(int argc,char** argv) {
 #endif
             }
             else if(a=="--bvh-compare") bvhCompare=true;
+            else if(a=="--bvh-prefetch") prefetch8=true;
             else if(a=="--bvh-lean") leanBVH=hotBVH=localBVH=true;
             else if(a=="--bvh-hot") hotBVH=localBVH=true;
             else if(a=="--quad-auto") autoQuad=primaryQuad=true;
@@ -602,7 +603,8 @@ int main(int argc,char** argv) {
         auto t0=clock::now();
         if(skipCustom) scene.prepareLights();
         else scene.build();
-        if((localBVH || primaryQuad) && (!single8 || scene.compactNodes.empty() || !motionPath.empty()))
+        scene.prefetch8=prefetch8;
+        if((prefetch8 || localBVH || primaryQuad) && (!single8 || scene.compactNodes.empty() || !motionPath.empty()))
             throw std::runtime_error("local BVH and primary quads require --single8 and a static scene");
         if(primaryQuad && (!scene.avx || interval8 || scene.hasLinks() || !scene.opacityPixels.empty() ||
            scene.medium.enabled || camera || scene.aperture || regionEnabled || !budgetPath.empty() ||
@@ -1515,6 +1517,7 @@ int main(int argc,char** argv) {
             <<", \"face_outside\": "<<stats.faceOutside<<", \"face_divided\": "<<stats.faceDivided
             <<", \"leaf_cache_bytes\": "<<leafCacheBytes<<", \"quad_auto\": "<<autoQuad
             <<", \"quad_saved_groups\": "<<stats.quadSaved<<", \"quad_bypass\": "<<stats.quadBypass
+            <<", \"bvh_prefetch\": "<<prefetch8<<", \"compact_node_bytes\": "<<sizeof(Small8)
             <<", \"bvh_local\": "<<localBVH<<", \"primary_quads\": "<<stats.primaryQuads
             <<", \"quad_nodes\": "<<stats.quadNodes<<", \"quad_boxes\": "<<stats.quadBoxes
             <<", \"single8\": "<<(single8?"true":"false")<<", \"single_queries\": "<<stats.singleQueries

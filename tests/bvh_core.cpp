@@ -201,6 +201,7 @@ void rayCorpus() {
         s.tileBvh=mode==9;
         s.interval8=(mode==10 || mode==11 || mode==13);
         s.single8=mode>=12;
+        s.prefetch8=mode==13;
         s.guardFaces=(mode%2==1 || mode==12);
         s.sphereMode=mode==8 ? 2 : mode==11 ? 3 : 0;
         s.build();
