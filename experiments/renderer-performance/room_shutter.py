@@ -41,8 +41,10 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False):
     folder = root/room
+    if shared_query and not panels:
+        raise ValueError("shared query requires the panel profile")
     if panels and (api!='vulkan' or not still):
         raise ValueError('panel culling requires Vulkan still mode')
     if still and (mode!='roomhq' or dxr_profile or (api=='vulkan' and variant not in ('roomtrim','roomprofile'))):
@@ -82,6 +84,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 cmd+=['--packed-vertices']
             if paired:
                 ref=variant if still else 'roomtrim' if variant=='roomprofile' else 'roomrapid' if variant=='roomtrim' else 'roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
+                if shared_query:
+                    ref='roompanels'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
                 cmd+=['--no-pipeline-cache','--executable-stats']
@@ -95,7 +99,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 raise ValueError('unknown room shader')
             if panels:
                 cmd.append('--room-panels')
-            shader='roompanels' if panels else 'roomstill' if still else variant if mode=='roomhq' else mode
+            shader='roomquery' if shared_query else 'roompanels' if panels else 'roomstill' if still else variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'

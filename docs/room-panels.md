@@ -50,3 +50,32 @@ No timing is imputed for the unselected shader and no transfer guarantee
 is assumed. After retraining, Kitchen Vulkan measured 6.340 ms vs 6.153
 (+3.0%), Bathroom DXR still 4.687 vs 4.229 (+10.8%). Both reused their
 own validated HDR hash. Single launches do not establish persistent drift.
+
+### One shadow query site instead of two
+
+Build rt_projected_vk and run
+`python experiments/renderer-performance/room_query.py`.
+[Second series](measurements/room-query.json) compares roompanels and
+roomquery on both scenes, even where the policy would not select panels.
+Same device and static preview as above. 22 resident pairs after two
+warmups, six frames per batch. Separate final image and statistics runs.
+Both images matched their linear HDR baseline exactly on both series.
+
+The RT_SHARED_QUERY experiment selects opacity and endpoint distances at
+initialization. Short segments still use the candidate loop. Do not simply
+discard them even though a Kitchen pilot showed no changed pixels.
+spirv-val passed on both Vulkan 1.2 modules. spirv-dis counted 7 to 6
+OpRayQueryInitializeKHR sites and 7 to 6 OpRayQueryProceedKHR sites.
+This removes no dynamic rays. Driver executable sizes in bytes:
+
+| Scene | Binary | Shared memory | First medians ms | Repeat medians ms | Repeat wins |
+|---|---|---|---|---|---|
+| Kitchen |112128 to 104192|8464 to 7952|6.325 to 6.425|5.968 to 5.952|13/22|
+| Bathroom |166144 to 155136|6416 to 5904|4.900 to 4.906|4.483 to 4.521|12/22|
+
+No consistent timing benefit. Leave the policy unchanged. Selected
+pipelines retain their previous SPIR-V. Register count stayed at 80,
+no SASS or verified spill reduction. Separately, unroll hints on the
+lamp and sample loops gave the same Kitchen register count and binary
+size as roompanels. Early per-light hemisphere tests showed no clear
+additional gain in short comparisons against roomprofile.

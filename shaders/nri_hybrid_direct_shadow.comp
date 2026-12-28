@@ -646,6 +646,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifdef RT_TRIM_SHADOW
     // Preview only. A different primitive inside either endpoint band may be missed.
     float endT = shadowDistance - max(1.0e-5, shadowDistance*1.0e-6);
+#ifndef RT_SHARED_QUERY
     if (endT > 1.0e-5) {
         rayQueryInitializeEXT(shadowQuery, sceneAS,
             gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
@@ -653,10 +654,21 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         while (rayQueryProceedEXT(shadowQuery)) {}
     } else
 #endif
+#endif
     {
+#if defined(RT_SHARED_QUERY) && defined(RT_TRIM_SHADOW)
+    // Share one traversal site. Only short segments need candidate callbacks
+    // to distinguish self hits and sampled light endpoints.
+    bool farSegment = endT > 1.0e-5;
+    uint opacity = farSegment ? gl_RayFlagsOpaqueEXT : gl_RayFlagsNoOpaqueEXT;
+    rayQueryInitializeEXT(shadowQuery, sceneAS, opacity | gl_RayFlagsTerminateOnFirstHitEXT,
+                          0xffu, origin, farSegment ? 1.0e-5 : 1.0e-7, shadowDirection,
+                          farSegment ? endT : shadowDistance - 2.0e-7);
+#else
     rayQueryInitializeEXT(shadowQuery, sceneAS,
                           gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
                           0xffu, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
+#endif
     while (rayQueryProceedEXT(shadowQuery)) {
         if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
             continue;

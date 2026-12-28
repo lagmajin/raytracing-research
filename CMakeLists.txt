@@ -306,6 +306,11 @@ if(RT_ENABLE_NRI_PROBE)
             -DRT_ROOM_STRIP=32u -DRT_ROOM_PANELS=1
             "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
             -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roompanels.spv" VERBATIM)
+        add_custom_command(TARGET rt_projected_vk POST_BUILD
+          COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp ${flags}
+            -DRT_ROOM_STRIP=32u -DRT_ROOM_PANELS=1 -DRT_SHARED_QUERY=1
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
+            -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomquery.spv" VERBATIM)
       endif()
     endforeach()
     add_custom_command(OUTPUT "${RT_NRI_GBUFFER_SHADOW_SPV}"
