@@ -515,6 +515,7 @@ float3 feltResponse(float a,float b,float cosine) {
 #undef FELT_TERM
     return max(0.,value);
 }
+#include "../include/surface_optics.inc"
 float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 weft,float coverage) {
     if(m.texturePad.y==17) {
         float3 slope=float3(.56657041,.47098410,.41356393)*.55;
@@ -744,7 +745,16 @@ static float3 lobeBins[7];
 static uint primaryLobe;
 static float3 coatShare;
 float3 layeredTint(uint depth, Material m,float3 n,float3 d,float3 wi,float3 warp,float3 weft,float coverage) {
+    if(m.texturePad.y==22u) {
+        float coat=sfWoodCoat(n,warp,-d,wi,m.alpha);
+        float3 wood=m.color*sfWoodBase(n,-d,wi)+coat;
+        if((dimensions.w >> 24)>=6u && depth==1) coatShare=coat/max(wood,1e-30);
+        return wood;
+    }
+    bool sheen=m.texturePad.x==3u;
+    if(sheen) m.texturePad.x=2u;
     float3 total=finishTint(m,n,d,wi,warp,weft,coverage);
+    if(sheen) return total*.94+(m.color*.65+.35)*sfSheen(n,warp,-d,wi);
     if ((dimensions.w >> 24)>=6u && depth==1 && m.texturePad.x==1) {
         float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
         float edge=x*x*x*x*x;
@@ -906,8 +916,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         uint turnDegrees=(m.reduced>>8)&255u;
         bool followFrame=(m.reduced&2u)!=0;
         bool pairedAlbedo=(m.reduced&4u)!=0 && m.textureLayer!=0;
-        if((m.texturePad.x&255u)==2u) m.reduced&=1u;
-        m.texturePad.x&=255u;
+        bool surfaceOptics=(m.texturePad.x&128u)!=0;
+        if((m.texturePad.x&127u)==2u) m.reduced&=1u;
+        m.texturePad.x&=127u;
         bool singleSidedCloth=(m.texturePad.y&1024u)!=0;
         uint clothBase=(m.texturePad.y>>11)*2048u;
         m.texturePad.y&=255;
@@ -1279,6 +1290,24 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 warp=normalize(warp);
                 weft=normalize(weft);
             } else m.texturePad.y=6;
+        }
+        if(surfaceOptics) {
+            if(dot(warp,warp)<1e-16 && h.quadIndex!=0xffffffffu) {
+                Quad face=quads[h.quadIndex];
+                warp=face.u*face.uvV.y-face.v*face.uvU.y;
+            }
+            warp=sfAxis(n,warp);
+            if(m.texturePad.x==2u) {
+#ifdef RT_CHECKER
+                float radius=coneRadius+h.t*coneSpread;
+#else
+                float radius=h.t*lens.x/dimensions.x;
+#endif
+                float3 bump=sfClothNormal(n,warp,h.uv.x*m.uvScale.x,h.uv.y*m.uvScale.y,radius);
+                if(dot(bump,d)<0 && dot(bump,h.n)>0) n=bump;
+                warp=sfAxis(n,warp);
+                m.texturePad.x=3u;
+            } else m.texturePad.y=22u;
         }
         if(depth==1 && contact) {
             uint contactRng=hash(rng^0x94318e71u);

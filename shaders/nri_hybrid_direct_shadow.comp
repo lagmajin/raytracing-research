@@ -1,4 +1,6 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
+#include "../include/surface_optics.inc"
 #extension GL_EXT_ray_query : require
 #ifdef NRI_POSITION_FETCH
 #extension GL_EXT_ray_tracing_position_fetch : require
@@ -214,9 +216,39 @@ float directionalAlbedo(MaterialData m, float c) {
 }
 
 // x = BRDF times pi (excluding RGB), y = solid-angle density of the continuation.
+// For opt-in finishes, sample a cosine proposal and evaluate the same
+// directional response at the light sample and at the continuation.
+void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 incident,
+                   vec3 ng,inout vec3 n,inout vec3 albedo) {
+    if (m.finishData.w==0u) return;
+    vec3 t=sfAxis(n,texels[m.finishData.w-1u+id].xyz);
+    if (m.finishData.x==2u) {
+        vec3 bump=sfClothNormal(n,t,uv.x*m.uvTransform.x,uv.y*m.uvTransform.y,max(footprint.x,footprint.y));
+        if (dot(bump,incident)<0.0 && dot(bump,ng)>0.0) n=bump;
+        t=sfAxis(n,t);
+    } else {
+        float grain=clamp(1.9*albedo.g+.5*albedo.r,0.0,1.0);
+        m.emission.w=clamp(m.emission.w+.18*(.45-grain),.125,.55);
+        albedo*=vec3(.85,.96,1.08)*(.90+.10*grain);
+    }
+    m.coeff[0].xyz=t;
+    m.diffuse.rgb=albedo;
+    albedo=vec3(1);
+}
+vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out float coat) {
+    coat=0.0;
+    if (m.finishData.w==0u) return vec3(1);
+    vec3 t=m.coeff[0].xyz;
+    if (m.finishData.x==2u) {
+        float weave=1.0+.48*dot(incident,t)*dot(wi,t)-.16*dot(incident,cross(n,t))*dot(wi,cross(n,t));
+        return .94*weave*m.diffuse.rgb+(.35+.65*m.diffuse.rgb)*sfSheen(n,t,-incident,wi);
+    }
+    coat=sfWoodCoat(n,t,-incident,wi,m.emission.w);
+    return m.diffuse.rgb*sfWoodBase(n,-incident,wi)+coat;
+}
 vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi) {
     float l = max(0.0, dot(n, wi));
-    if (m.kind != 5u) return vec2(1.0, l / 3.14159265359);
+    if (m.kind != 5u || m.finishData.w!=0u) return vec2(1.0, l / 3.14159265359);
     float v = max(0.0, -dot(n, incident));
     vec3 h = wi - incident;
     float z = min(1.0, (v+l)*(v+l) / max(1e-20, dot(h,h)));
@@ -403,13 +435,19 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
 // Secondary vertices already average over paths. Draw one independent point there
 // instead of multiplying the area sample budget by the path count at each bounce.
 uint primaryLobe = 0u;
+vec3 coatShare=vec3(0);
 uint sourceStride() { return 7u*(params.meta.x+2u); }
 uint componentFor(uint endpoint) {
     return endpoint==1u ? 6u : (primaryLobe==1u && endpoint>2u ? 2u : primaryLobe);
 }
 void mixContribution(uint pixel, uint source, uint endpoint, vec3 value) {
     uint address = pixel*sourceStride()+7u*source+componentFor(endpoint);
-    state[address] = floatBitsToUint(vec4(uintBitsToFloat(state[address]).rgb+value,0));
+    vec3 coat=value*coatShare;
+    state[address] = floatBitsToUint(vec4(uintBitsToFloat(state[address]).rgb+(value-coat),0));
+    if (any(greaterThan(coat,vec3(0)))) {
+        uint slot=pixel*sourceStride()+7u*source+5u;
+        state[slot]=floatBitsToUint(vec4(uintBitsToFloat(state[slot]).rgb+coat,0));
+    }
 }
 void mixHit(uint pixel, uint primitive, uint endpoint, vec3 value) {
     if ((params.meta.w >> 24u)!=7u) return;
@@ -423,13 +461,18 @@ void mixHit(uint pixel, uint primitive, uint endpoint, vec3 value) {
 
 vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     vec3 geometricNormal, vec3 shadingNormal, vec3 albedo, uint vertexKey, MaterialData m, vec3 incident, uint continuations) {
-    vec3 color = vec3(0.0);
+    vec3 color=vec3(0), totalCoat=vec3(0);
     for (uint i = 0u; i < params.meta.x; ++i) {
         LightData light = lights[i];
-        float weight = 0.0;
+        vec3 weighted=vec3(0);
+        float coated=0.0, coat=0.0;
         if (params.environment.w <= 1u) {
-            weight = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
+            float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                 shadingNormal, i, light, light.positionArea.xyz, m, incident, vec2(0));
+            if(w>0.0) {
+                weighted=w*finishResponse(m,shadingNormal,incident,normalize(light.positionArea.xyz-position),coat);
+                coated=w*coat;
+            }
         } else {
             uint count = vertexKey == 0u ? primaryBudget : 1u;
             vec3 a, b, c;
@@ -439,18 +482,24 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             for (uint j = 0u; j < count; ++j) {
                 vec2 uv = fract(shift + vec2(float(j) / float(count), float(bitfieldReverse(j)) * 2.3283064365386963e-10));
                 vec3 point = samplePoint(light, a, b, c, uv);
-                weight += areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
+                float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                      shadingNormal, i, light, point, m, incident, vec2(count, (params.meta.w & 64u) != 0u ? continuations : 0u));
+                if(w>0.0) {
+                    weighted+=w*finishResponse(m,shadingNormal,incident,normalize(point-position),coat);
+                    coated+=w*coat;
+                }
             }
-            weight /= float(count);
+            weighted/=float(count); coated/=float(count);
         }
-        if (weight > 0.0) {
-            color += albedo * light.emission.rgb * weight;
-            if ((params.meta.w >> 24u)==7u)
-                mixContribution(linearIndex,i+2u,vertexKey==0u ? 2u : 3u,albedo*light.emission.rgb*weight);
-            if ((params.meta.w & 16u) != 0u) addLayer(linearIndex, i, albedo * weight);
-        }
+        vec3 contribution=albedo*light.emission.rgb*weighted;
+        color+=contribution;
+        totalCoat+=light.emission.rgb*coated;
+        if (vertexKey==0u) coatShare=coated/max(weighted,vec3(1e-30));
+        if ((params.meta.w & 16u) != 0u) addLayer(linearIndex,i,albedo*weighted);
+        if ((params.meta.w >> 24u)==7u)
+            mixContribution(linearIndex,i+2u,vertexKey==0u ? 2u : 3u,contribution);
     }
+    if(vertexKey==0u) coatShare=totalCoat/max(color,vec3(1e-30));
     return color;
 }
 
@@ -463,7 +512,7 @@ vec3 sampleBsdf(MaterialData m, vec3 incident, vec3 n, uint key, uint path, uint
     vec3 axis = abs(n.z) < 0.999 ? vec3(0,0,1) : vec3(0,1,0);
     vec3 tangent = normalize(cross(axis, n));
     float phi = 6.28318530718 * u.y;
-    if (m.kind == 5u) {
+    if (m.kind == 5u && m.finishData.w==0u) {
         float a = m.emission.w;
         vec3 v = normalize(-incident*a + n*((1.0-a)*max(0.0,-dot(n,incident))));
         float z = 1.0 - u.x*(1.0+dot(n,v));
@@ -540,7 +589,9 @@ vec3 transportLayer(uint endpoint, vec3 value) {
     if (passIndex == 7u) return value;
     if (passIndex == 6u) {
         uint layer = componentFor(endpoint);
-        transportBins[layer] += value;
+        vec3 coat=value*coatShare;
+        transportBins[layer] += value-coat;
+        transportBins[5] += coat;
         return value;
     }
     if (passIndex == 5u) {
@@ -553,6 +604,7 @@ vec3 transportLayer(uint endpoint, vec3 value) {
 vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident) {
     vec3 result = vec3(0);
+    coatShare=vec3(0);
     uint key = scramble(pixel ^ 0xa511e9b3u);
     float travel = length(position - params.eyeScale.xyz);
     for (uint depth = 0u; depth < params.meta.y; ++depth) {
@@ -585,6 +637,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 direction = sampleBsdf(surface, incident, shadingNormal, sampleKey, path, depth);
             float l = dot(shadingNormal, direction);
             if (dot(direction, geometricNormal) <= 0.0 || l <= 0.0) break;
+            float coat;
+            vec3 response=finishResponse(surface,shadingNormal,incident,direction,coat);
+            if(depth==0u) coatShare=coat/max(response,vec3(1e-30));
+            throughput*=response;
             vec2 f = scattering(surface, shadingNormal, incident, direction);
             previousPdf = continuationPdf(f.y, direction);
             if (surface.kind == 5u || (params.meta.w & 128u) != 0u) {
@@ -632,7 +688,14 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         vec2 uv;
         triangleAttributes(index, vec3(1.0 - bary.x - bary.y, bary), shadingNormal, uv);
         travel += rayQueryGetIntersectionTEXT(query, true);
-        throughput *= surface.diffuse.rgb * sampleAlbedo(surface, uv, rayFootprint(triangle, travel, direction));
+        vec2 fp=rayFootprint(triangle,travel,direction);
+        vec3 tint=surface.diffuse.rgb*sampleAlbedo(surface,uv,fp);
+        if(surface.finishData.w!=0u) {
+            if(dot(geometricNormal,direction)>0.0) geometricNormal=-geometricNormal;
+            if(dot(shadingNormal,geometricNormal)<0.0) shadingNormal=-shadingNormal;
+            prepareFinish(surface,triangle.ids.x,uv,fp,direction,geometricNormal,shadingNormal,tint);
+        }
+        throughput*=tint;
         if (surface.kind == 2u) {
             if ((params.meta.w >> 24u)==7u) mixContribution(pixel,1u,depth+2u,throughput);
             result += transportLayer(depth + 2u, throughput);
@@ -812,7 +875,7 @@ void main() {
     // Preview GGX has one reflective lobe, including on varnished surfaces.
     if (material.kind == 3u || material.kind == 4u) primaryLobe = 2u;
     if (material.kind == 5u && material.finishData.x == 0u) primaryLobe = 1u;
-    if (material.kind == 5u && material.finishData.x == 1u) primaryLobe = 5u;
+    if (material.kind == 5u && material.finishData.x == 1u && material.finishData.w==0u) primaryLobe = 5u;
     // Thin felt diffusion. Project a Gaussian tangent displacement back onto
     // the same material. Reject gaps and sharp folds, retaining local albedo.
     if (material.finishData.y != 0u && uniform01(linearIndex ^ 0x83d1a31bu) < 0.32) {
@@ -837,6 +900,7 @@ void main() {
         }
     }
     vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv, uvData.zw);
+    prepareFinish(material,sourcePrimitiveId,rawUv,uvData.zw,cameraDirection,geometricNormal,shadingNormal,albedo);
     vec3 color = vec3(0);
     primaryBudget = 0u;
     if (material.kind == 0u || material.kind == 5u) {

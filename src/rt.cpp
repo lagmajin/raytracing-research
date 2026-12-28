@@ -171,6 +171,7 @@ static Vec feltResponse(double a,double b,double cosine) {
 #undef FELT_TERM
     return {std::max(0.,value.x),std::max(0.,value.y),std::max(0.,value.z)};
 }
+#include "surface_optics.inc"
 static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp,Vec weft,double coverage) {
     if(m.detail==17) {
         // Separable fit to the paint's directional-hemispherical reflectance.
@@ -882,6 +883,15 @@ void Scene::load(const std::string& path) {
                    ((m.detail==8 || m.detail==16 || m.detail==19 || m.detail==20) && m.finish!=Finish::Varnish) ||
                    ((m.detail==7 || m.detail==10) && m.albedoMap<0))
                     throw std::runtime_error("incompatible surface detail");
+            } else if(op=="surface-optics") {
+                std::string name,model;
+                if(!(in>>name>>model) || !names.count(name))
+                    throw std::runtime_error("surface-optics requires a known material and model");
+                auto& m=materials[names.at(name)];
+                if(!((model=="fiber-sheen" && m.finish==Finish::Fabric) ||
+                     (model=="layered-wood" && m.finish==Finish::Varnish)))
+                    throw std::runtime_error("fiber-sheen needs fabric, layered-wood needs varnish");
+                m.surfaceOptics=true;
             } else if(op=="photometry") {
                 std::string name,file;
                 if(!(in>>name>>file) || !names.count(name))
@@ -2137,7 +2147,20 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         accumulate(lightDepth,value,aov==transport::mix ? unsigned(s.lightIndices.at(id)+2) : 0);
     };
     auto layeredTint=[&](int depth,const Material& mat,Vec n,Vec d,Vec wi,Vec warp,Vec weft,double coverage) {
+        if(mat.surfaceOptics && mat.finish==Finish::Varnish) {
+            double coat=sfWoodCoat(n,warp,-d,wi,mat.alpha);
+            Vec total=mat.color*sfWoodBase(n,-d,wi)+Vec{coat,coat,coat};
+            if(aov>=transport::lobes && depth==1) {
+                auto share=[&](double x){ return x>0 ? coat/x : 0.; };
+                coatShare={share(total.x),share(total.y),share(total.z)};
+            }
+            return total;
+        }
         Vec total=finishTint(mat,n,d,wi,warp,weft,coverage);
+        if(mat.surfaceOptics && mat.finish==Finish::Fabric) {
+            double sheen=sfSheen(n,warp,-d,wi);
+            return total*.94+(mat.color*.65+Vec{.35,.35,.35})*sheen;
+        }
         if(aov>=transport::lobes && depth==1 && mat.finish==Finish::Varnish) {
             double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
             double edge=x*x*x*x*x, f=.04+.96*edge;
@@ -2693,6 +2716,15 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 warp=unit(warp);
                 weft=unit(weft);
             } else m.detail=6;
+        }
+        if(m.surfaceOptics) {
+            if(dot(warp,warp)<1e-16) warp=prim.u*prim.uvV[1]-prim.v*prim.uvU[1];
+            warp=sfAxis(n,warp);
+            if(m.finish==Finish::Fabric) {
+                Vec bump=sfClothNormal(n,warp,h.uv[0]*m.uvScale[0],h.uv[1]*m.uvScale[1],coneRadius);
+                if(dot(bump,ray.d)<0 && dot(bump,h.n)>0) n=bump;
+                warp=sfAxis(n,warp);
+            }
         }
         if(depth==1 && m.contact) {
             Rng local(rng.state^0x94318e71u);

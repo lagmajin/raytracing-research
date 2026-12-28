@@ -39,7 +39,7 @@ struct Box {
 };
 enum class Kind { Diffuse, Mirror, Glass, Light, GGX, Unlit };
 enum class Finish : uint32_t { Plain, Varnish, Fabric };
-struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; std::array<double,2> uvScale{1,1},uvOffset{0,0}; int albedoMap=-1; uint32_t spectralColumn=UINT32_MAX,photometryOffset=UINT32_MAX; Finish finish=Finish::Plain; uint32_t detail=0; bool contact=false, geometricContact=false; uint16_t clothSigmaUm=2000, clothCrossSigmaUm=2000; bool clothUvAxes=false; uint8_t clothFoldDegrees=0, clothTurnDegrees=0; bool clothFollowFrame=false, clothPairedAlbedo=false; };
+struct Material { Kind kind; Vec color; double ior=1.5, alpha=1, invLoss=0; std::array<double,8> coeff{}; bool reduced=false; double visible=0; std::array<double,2> uvScale{1,1},uvOffset{0,0}; int albedoMap=-1; uint32_t spectralColumn=UINT32_MAX,photometryOffset=UINT32_MAX; Finish finish=Finish::Plain; bool surfaceOptics=false; uint32_t detail=0; bool contact=false, geometricContact=false; uint16_t clothSigmaUm=2000, clothCrossSigmaUm=2000; bool clothUvAxes=false; uint8_t clothFoldDegrees=0, clothTurnDegrees=0; bool clothFollowFrame=false, clothPairedAlbedo=false; };
 // Use row offsets so the inline DXR path needs no stride parameter.
 struct SpectralStep { Vec ratio; uint32_t next; };
 struct SpectralPair { Vec first,second; };
