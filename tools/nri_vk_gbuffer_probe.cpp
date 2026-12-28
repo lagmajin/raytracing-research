@@ -306,7 +306,7 @@ struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
-    bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false;
+    bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false;
     bool pipeline = false, transfer = false, ambiguousEdges = false;
     uint32_t frames = 1, families[2]{};
     VkQueue copyQueue = VK_NULL_HANDLE;
@@ -535,6 +535,7 @@ public:
             selection.meta[3] |= 1u<<19;
             // Reuse the resolve bit during selection and publish bit during resolve.
             if (sampling_.feedbackDenoise) selection.meta[3] |= 1u<<22;
+            if (sampling_.iterativeDenoise) selection.meta[3] |= 1u<<23;
             vkCmdPushConstants(command,pipelineLayout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(selection),&selection);
             vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -559,6 +560,9 @@ public:
                 auto resolve = push;
                 resolve.meta[3] |= 1u<<phase;
                 if (sampling_.feedbackDenoise && phase==22) resolve.meta[3] |= 1u<<23;
+                // The full-frame resolve does not use compact dispatch.
+                resolve.meta[3] &= ~(1u<<18);
+                if (sampling_.iterativeDenoise) resolve.meta[3] |= 1u<<18;
                 vkCmdPushConstants(command,pipelineLayout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(resolve),&resolve);
                 vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             }
@@ -2216,7 +2220,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2311,6 +2315,9 @@ int main(int argc, char** argv) {
             sampling.mis = true;
         } else if (option == "--firefly-resample") {
             sampling.resample = sampling.varianceGuard = true;
+        } else if (option == "--iterative-denoise") {
+            sampling.iterativeDenoise = sampling.feedbackDenoise = sampling.splitDenoise =
+                sampling.adaptiveDenoise = sampling.resample = sampling.varianceGuard = true;
         } else if (option == "--feedback-denoise") {
             sampling.feedbackDenoise = sampling.splitDenoise = sampling.adaptiveDenoise =
                 sampling.resample = sampling.varianceGuard = true;

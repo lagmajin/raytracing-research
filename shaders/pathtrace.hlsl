@@ -1776,8 +1776,10 @@ uint queueReserve(uint size,uint count) {
     InterlockedMax(counters[9],(base+count+8191u)/8192u);
     return base;
 }
+float pilotRead(uint i,uint size) { return outputImage[4*size+i].y; }
+void pilotWrite(uint i,uint size,float value) { outputImage[4*size+i].y=value; }
 float feedbackRead(uint i,uint size) { return outputImage[4*size+i].x; }
-void feedbackWrite(uint i,uint size,float value) { outputImage[4*size+i]=float4(value,0,0,0); }
+void feedbackWrite(uint i,uint size,float value) { outputImage[4*size+i].x=value; }
 float4 resolveSignal(uint i,uint size) { return outputImage[2*size+i]; }
 float4 resolveSurface(uint i,uint size) { return outputImage[5*size+i]; }
 float4 resolveReflection(uint i,uint size) { return outputImage[6*size+i]; }
@@ -1790,6 +1792,8 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+    bool iterative=schedule==0xace3u || schedule==0xace4u || schedule==0xacf6u;
+    if(iterative) schedule-=16u;
     bool feedback=schedule==0xacd3u || schedule==0xacd4u || schedule==0xace6u;
     if(feedback) schedule-=16u;
     splitFilter=schedule==0xacd6u || schedule==0xacd7u || schedule==0xacd8u;
@@ -1800,11 +1804,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(schedule==0xacc5u || schedule==0xacc6u) {
         if(id.x<dimensions.x && id.y<dimensions.y)
             outputImage[4*dimensions.x*dimensions.y+id.y*dimensions.x+id.x]=
-                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u,splitFilter,feedback);
+                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u,splitFilter,feedback,iterative);
         return;
     }
     if(schedule==0xacc3u || schedule==0xacc4u) {
-        selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u,feedback ? temporal.z&65535u : 0u);
+        selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u,feedback ? temporal.z&65535u : 0u,iterative);
         return;
     }
     if((schedule==0xacc2u || schedule==0xacc8u) && (temporal.z&65535u)>=5u) {

@@ -733,3 +733,82 @@ tests/active_queue.py --filter feedback-denoise the odd-size mask
 and compact results agreed byte for byte at 97295 mixed pixel passes
 DXR, 87686 VK and 71048 empty each. Tested the relevant DXR compute
 variants and VK hybrid probe, no full suite, CPU or Mitsuba rerun.
+
+## Repeated split residual feedback
+
+--iterative-denoise uses the same GPU mean and adaptive error setup as
+--feedback-denoise. Checkpoints follow passes 5, 7, 10 and 13 when a
+further pass exists. Each uses a 3x3 split estimate from the immutable
+snapshot. Compare the correction to the raw mean and the change in
+filtered luminance since the last usable checkpoint. Combine both
+squared differences with the estimated variance. A negative decision
+pauses the pixel until the next checkpoint. Zero delegates to the
+ordinary guard. Positive decisions explicitly resume previously
+paused pixels with large changes. Spike holds take priority.
+Very noisy active pixels skip the pilot when the variance term alone
+is large relative to raw brightness. Paused pixels remain eligible
+for reevaluation. No filtered value enters the raw running statistics.
+
+The scratch output on DXR holds the decision and last pilot luminance.
+Vulkan uses the y and z words of queue slots, independent of compact
+IDs in x. Extra image readbacks and full-resolution allocations are
+both zero. The price is more neighborhood reads and computation in
+the selection pass. Final filter weights and support were tuned too.
+Performance and quality numbers measure the combination.
+
+Use experiments/aesthetic/grey_moments.py with --iterative, --guard-error
+0.18 (DXR) or 0.26 (VK), adding --bedroom for Bedroom patch coordinates.
+The Grey & White Room uses the previous LED setup. Bedroom is SlykDrako's
+[CC0 scene](http://www.blendswap.com/blends/view/17385) from
+[Bitterli's archive](https://benedikt-bitterli.me/resources/), converted
+at 1920x1080 with its original diffuse sheet and wood maps and window
+emitters. Sheet detail measures printed texture, not a fiber BSDF.
+Reference per backend and scene as above (DXR 1024 spp, VK 64 frames
+and 16 area samples). Display is ACES at 3x. Compare the same Release
+binary and frame caps (DXR 16 x 4, VK 9 with area 2). Windows, RTX
+4070 Ti, ABBA twice, four-trial medians. Single seed and tuning on both
+scenes limit generalization. References retain noise and some VK
+samples can be correlated.
+
+| scene | API | mode | passes | process ms | GPU ms | linear RMSE | display RMSE | bright |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| room | dxr | feedback | 11.901 | 2391.3 | 1357.5 | 0.013662 | 6.116 | 33 |
+| room | dxr | iterative | 11.375 | 2295.3 | 1266.9 | 0.013813 | 6.092 | 33 |
+| room | vk | feedback | 7.721 | 5709.7 | 3792.1 | 0.020832 | 7.559 | 4 |
+| room | vk | iterative | 7.418 | 5559.3 | 3641.6 | 0.020854 | 7.523 | 4 |
+| bed | dxr | feedback | 13.585 | 3016.2 | 1385.9 | 0.114596 | 5.835 | 260 |
+| bed | dxr | iterative | 12.350 | 2742.9 | 1239.7 | 0.113214 | 5.736 | 215 |
+| bed | vk | feedback | 7.763 | 8649.3 | 4672.7 | 0.375956 | 4.906 | 15 |
+| bed | vk | iterative | 7.094 | 8131.2 | 4311.8 | 0.375860 | 4.885 | 19 |
+
+| scene | API | patch | single contrast | single error | repeated contrast | repeated error |
+|---|---|---|---:|---:|---:|---:|
+| room | dxr | sofa | 0.3736 | 4.4739 | 0.3620 | 4.4630 |
+| room | dxr | floor | 0.2369 | 3.5254 | 0.2341 | 3.4561 |
+| room | vk | sofa | 0.7392 | 2.8271 | 0.7389 | 2.7728 |
+| room | vk | floor | 0.2177 | 7.4555 | 0.2075 | 7.4478 |
+| bed | dxr | sheet | 0.2182 | 1.5598 | 0.2130 | 1.3896 |
+| bed | dxr | floor | 0.4533 | 2.8856 | 0.4562 | 2.5609 |
+| bed | dxr | wardrobe | 0.0859 | 2.7938 | 0.0883 | 2.3525 |
+| bed | vk | sheet | 0.6300 | 1.5827 | 0.5980 | 1.5059 |
+| bed | vk | floor | 0.6171 | 2.9741 | 0.5955 | 2.8602 |
+| bed | vk | wardrobe | 0.5076 | 2.9777 | 0.4826 | 2.9102 |
+
+Detail metrics follow the preceding section. Bedroom patches (x,y,w,h)
+are sheet (1040,817,174,78), floor (1400,1010,280,60), wardrobe
+(512,400,100,205). Error fell on all ten patches but aligned contrast
+also fell on eight. This can mean softer details. Display RMSE fell
+in each case. Grey-room linear error increased slightly and Bedroom
+VK had four more bright residual pixels. These checks do not imply
+that every region or every scene benefits.
+
+The first drift-based schedule increased Bedroom DXR work from
+28,169,997 to 28,439,980 pixel passes. Restricting forced resumption
+to lagging pixels, tightening detail thresholds and skipping redundant
+guard checks brought it down to 25,608,369. Median GPU time dropped
+6.7% DXR and 4.0% VK in the grey room, 10.5% DXR and 7.7% VK in
+Bedroom. Timing variation can be comparable to small differences.
+tests/active_queue.py --filter iterative-denoise matched masked and
+compact outputs exactly on the odd-size fixture (96805 DXR, 86338 VK,
+71048 empty on both). Relevant Release variants ran on hardware.
+No full suite, CPU or Mitsuba rerun.
