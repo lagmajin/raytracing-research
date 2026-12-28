@@ -11,6 +11,8 @@ from mathutils import Vector, Matrix, Euler
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
+parser.add_argument('--cycles-nodes',action='store_true',help='gradient noise, LUTs and anisotropic GGX')
+parser.add_argument('--openings',action='store_true',help='restrict sky to the Classroom portals and sample them')
 parser.add_argument('--gpu-nodes',action='store_true',help='emit procedural graph sidecar for Vulkan')
 parser.add_argument('--pane',action='store_true',help='add a thin glass pane at the Classroom window')
 parser.add_argument('--nodes',action='store_true',help='convert supported Blender 4 surface nodes')
@@ -19,10 +21,16 @@ parser.add_argument('--classroom',action='store_true',help='Classroom UV maps an
 parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.cycles_nodes:
+    args.gpu_nodes=True
+if args.openings and not (args.cycles_nodes and args.cycles_room):
+    parser.error('--openings requires --cycles-nodes --cycles-room')
 if args.pane and not (args.cycles_room and args.gpu_nodes):
     parser.error('--pane requires --cycles-room --gpu-nodes')
 if args.gpu_nodes:
     from blender_detail import record, detail
+    if args.cycles_nodes:
+        from blender_lut import record, openings, rough_image
     args.nodes=True
 if args.cycles_room:
     args.nodes=args.warm_room=True
@@ -81,7 +89,9 @@ with ExitStack() as stack:
     out=stack.enter_context(args.output.open('w',encoding='utf8',newline='\n'))
     if args.gpu_nodes:
         graph=stack.enter_context(args.output.with_suffix('.nodes').open('w',encoding='utf8'))
-        print('room_nodes_1',file=graph)
+        print('room_nodes_2' if args.cycles_nodes else 'room_nodes_1',file=graph)
+        if args.cycles_nodes:
+            openings(graph,s,args.openings)
     if args.classroom or args.nodes:
         objpath=args.output.with_suffix('.obj')
         geometry=stack.enter_context(objpath.open('w',encoding='utf8',newline='\n'))
@@ -217,14 +227,19 @@ with ExitStack() as stack:
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 if key not in converted:
                     entry=surface(m)
-                    if args.gpu_nodes and not entry and detail(m):
+                    rough_uv=args.cycles_nodes and rough_image(m) is not None
+                    if args.gpu_nodes and not entry and (detail(m) or rough_uv):
                         output=next(n for n in m.node_tree.nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output)
                         root=output.inputs['Surface'].links[0].from_node
                         if root.type=='BSDF_PRINCIPLED':
                             base=root.inputs['Base Color']
+                            from blender_surface import albedo
+                            try:
+                                pigment,base_image=albedo(base)
+                            except ValueError:
+                                pigment,base_image=(1,1,1),None
                             entry=(coating('ggx' if root.inputs['Metallic'].default_value>=.5 else 'varnish',
-                                           (1,1,1) if base.is_linked else base.default_value[:3],
-                                           max(.125,root.inputs['Roughness'].default_value**2)),None)
+                                           pigment,max(.125,root.inputs['Roughness'].default_value**2)),base_image)
                     if args.cycles_room:
                         if m.name=='schoolDesk_metal':
                             entry=('ggx .25 .24 .23 .125',None)
@@ -248,7 +263,9 @@ with ExitStack() as stack:
                     converted[key]=None
                     if entry and (entry[1] is None or mesh.uv_layers.active):
                         finish,image=entry
-                        tag=('map' if image else 'node')+'n'+str(len(converted))
+                        if rough_uv and not mesh.uv_layers.active:
+                            raise ValueError('missing UVs for roughness map '+m.name)
+                        tag=('map' if image or rough_uv else 'node')+'n'+str(len(converted))
                         print('material',tag,finish,file=out)
                         if image:
                             path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')

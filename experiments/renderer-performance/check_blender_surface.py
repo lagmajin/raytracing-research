@@ -49,4 +49,28 @@ assert len(graph)==16 and graph[:2]==(37,3) and graph[4:7]==(.25,.5,.75)
 assert graph[14]==.0625
 bump.invert=True
 assert detail(m)[14]==-.0625
-print('Principled, linked texture and procedural graph tests passed')
+from io import StringIO
+from blender_lut import record
+
+# Two chained ramps with an interior point, and an independent UV map.
+second=nodes.new('ShaderNodeValToRGB')
+second.color_ramp.interpolation='EASE'
+second.color_ramp.elements.new(.75).color=(1,.25,.5,1)
+tree.links.new(ramp.outputs[0],second.inputs[0])
+tree.links.new(second.outputs[0],p.inputs['Base Color'])
+tree.links.new(image.outputs['Color'],p.inputs['Roughness'])
+image.image.pixels[:]=[.25,.25,.25,1]*2+[.75,.75,.75,1]*2
+p.inputs['Anisotropic'].default_value=.4
+buf=StringIO()
+record(buf,m,'probe')
+rows=buf.getvalue().splitlines()
+assert len(rows)==3+256+128*128
+assert abs(float(rows[1].split()[1])-.4)<1e-5
+assert list(map(float,rows[2].split()))[:2]==[1,1]
+for i in (0,73,152,255):
+    a=ramp.color_ramp.evaluate(i/255)
+    expected=second.color_ramp.evaluate(.2126*a[0]+.7152*a[1]+.0722*a[2])
+    actual=list(map(float,rows[3+i].split()))
+    assert max(abs(x-y) for x,y in zip(actual[:3],expected[:3]))<1e-5
+assert float(rows[259].split()[0])>float(rows[-1].split()[0])
+print('Principled, chained ramps, UV roughness, anisotropy and bump passed')

@@ -322,6 +322,27 @@ void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 inci
     m.diffuse.rgb=albedo;
     albedo=vec3(1);
 }
+#ifdef RT_ROOM_NODES
+// D times separable Smith masking (pi factored out). The original
+// isotropic VNDF remains the proposal, so its PDF is kept in scattering().
+float roomGGX(MaterialData m,vec3 n,vec3 v,vec3 l,float iso) {
+    if(m.finishData.z==0u) return iso;
+    vec4 cfg=texels[m.finishData.z+3u];
+    if(cfg.y==0.) return iso;
+    vec3 t=normalize(cross(abs(n.x)<.98?vec3(1,0,0):vec3(0,1,0),n));
+    float a=6.28318530718*cfg.z;
+    t=t*cos(a)+cross(n,t)*sin(a);
+    mat3 axes=transpose(mat3(t,cross(n,t),n));
+    vec3 V=axes*v,L=axes*l;
+    if(V.z<=0. || L.z<=0.) return 0.;
+    float aspect=sqrt(1.-.9*clamp(cfg.y,0.,1.));
+    vec2 alpha=clamp(m.emission.w*vec2(1./aspect,aspect),vec2(.025),vec2(1.));
+    vec3 H=normalize(V+L)/vec3(alpha,1.);
+    float d=dot(H,H);
+    float gv=V.z+length(V*vec3(alpha,1.)),gl=L.z+length(L*vec3(alpha,1.));
+    return 1./(alpha.x*alpha.y*d*d*gv*gl);
+}
+#endif
 bool splitFilter() { return ((roomFlags() >> 20u)&3u)==2u; }
 vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
     coat=vec3(0);
@@ -335,6 +356,9 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
         float gv=v+sqrt(a2+(1.0-a2)*v*v), gl=l+sqrt(a2+(1.0-a2)*l*l);
         float f=0.04+0.96*pow(1.0-sqrt(clamp(0.5*(1.0-dot(incident,wi)),0.0,1.0)),5.0);
         coat=vec3(f*a2/(q*q*gv*gl));
+#ifdef RT_ROOM_NODES
+        coat=vec3(f*roomGGX(m,n,-incident,wi,a2/(q*q*gv*gl)));
+#endif
         return m.diffuse.rgb*((1.0-f)*0.96)+coat;
     }
 #endif
@@ -361,6 +385,9 @@ vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi) {
     float gl = l + sqrt(a2 + (1.0 - a2) * l * l);
     float base = a2 / (q*q*gv);
     float f = base / gl;
+#ifdef RT_ROOM_NODES
+    f=roomGGX(m,n,-incident,wi,f);
+#endif
     if (m.diffuse.w > 0.0)
         f += m.diffuse.w * (1.0 - directionalAlbedo(m,v)) * (1.0 - directionalAlbedo(m,l));
     return vec2(f, base / 6.28318530718);
@@ -389,6 +416,9 @@ float continuationPdf(float bsdfPdf, vec3 wi) {
 
 float uniform01(uint seed) { return (float(scramble(seed) >> 9u) + 0.5) / 8388608.0; }
 
+#ifdef RT_ROOM_NODES
+#include "room_openings.glsl"
+#endif
 vec3 sampleSky(uint seed) {
     float pick = uniform01(seed ^ 0x128a3b6du);
     vec2 uv = vec2(uniform01(seed ^ 0x17d021fdu), uniform01(seed ^ 0xb8790da5u));
@@ -617,7 +647,11 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     vec2 f = scattering(m, shadingNormal, incident, wi);
     if (counts.y > 0.0 && dot(geometricNormal, wi) > 0.0) {
         float pLight = distanceToLight * distanceToLight / (lightCosine * light.positionArea.w);
-        f.x *= powerWeight(counts.x * pLight, counts.y * continuationPdf(f.y, wi));
+        float pdf=continuationPdf(f.y,wi);
+#ifdef RT_ROOM_NODES
+        pdf=windowPdf(pdf,position,wi,windowShare(position,shadingNormal,m));
+#endif
+        f.x *= powerWeight(counts.x * pLight, counts.y * pdf);
     }
 #ifdef RT_CAST
     f.x*=movingExposure(origin,point);
@@ -890,7 +924,16 @@ vec3 environmentTexel(ivec2 p) {
     return texels[params.environment.x + uint(y * size.x + x)].rgb;
 }
 
-vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint) {
+vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint,vec3 start) {
+#ifdef RT_ROOM_NODES
+    // Classroom hides its exterior sky emitter from camera rays.
+    if(windowEnabled()) {
+        int slot=direction.x>0.?0:1;
+        if(endpoint==1u && texels[texels.length()-3+2*slot].z==0.) return vec3(0);
+        float travelToOpening;
+        if(!crossesWindow(start,direction,slot,travelToOpening)) return vec3(0);
+    }
+#endif
     if (params.environment.y == 0u) return vec3(0);
     vec2 uv = envUv(normalize(direction));
     vec2 t = uv * vec2(params.environment.yz) - 0.5;
@@ -1093,6 +1136,13 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             }
         } else {
             uint skyKey = key ^ scramble(4u * path + depth + 0x39b301abu);
+            float share=0.;
+#ifdef RT_ROOM_NODES
+            share=windowShare(position,shadingNormal,surface);
+            if(share>0. && uniform01(skyKey)<share)
+                direction=windowDirection(position,skyKey);
+            else
+#endif
             if ((roomFlags() & 128u) != 0u && uniform01(skyKey) < 0.5)
                 direction = sampleSky(skyKey);
             else
@@ -1105,7 +1155,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             throughput*=response;
             vec2 f = scattering(surface, shadingNormal, incident, direction);
             previousPdf = continuationPdf(f.y, direction);
-            if (surface.kind == 5u || (roomFlags() & 128u) != 0u) {
+#ifdef RT_ROOM_NODES
+            previousPdf=windowPdf(previousPdf,position,direction,share);
+#endif
+            if (share>0. || surface.kind == 5u || (roomFlags() & 128u) != 0u) {
                 throughput *= f.x * l / (3.14159265359 * previousPdf);
             }
         }
@@ -1171,7 +1224,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         }
 #endif
         if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
-            result += transportLayer(depth + 2u, environmentLight(pixel, direction, throughput, depth+2u));
+            result += transportLayer(depth + 2u, environmentLight(pixel, direction, throughput, depth+2u,position));
             break;
         }
         uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
@@ -1240,7 +1293,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         vec2 fp=rayFootprint(triangle,travel,direction);
         vec3 tint=surface.diffuse.rgb*sampleAlbedo(surface,uv,fp);
 #ifdef RT_ROOM_NODES
-        roomNodes(surface,position,geometricNormal,direction,shadingNormal,tint);
+        roomNodes(surface,position,uv,geometricNormal,direction,shadingNormal,tint);
 #endif
         if(surface.finishData.w!=0u) {
             if(dot(geometricNormal,direction)>0.0) geometricNormal=-geometricNormal;
@@ -1381,7 +1434,7 @@ void main() {
     vec3 cameraDirection = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {
-        storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u)), 0.0));
+        storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u,params.eyeScale.xyz)), 0.0));
         return;
     }
 
@@ -1438,7 +1491,7 @@ void main() {
             }
         }
         if (selectedTriangle == kMissId) {
-            storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u)), 0.0));
+            storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u,params.eyeScale.xyz)), 0.0));
             return;
         }
         // Ray traversal can omit the opposite side of an exact shared edge
@@ -1575,7 +1628,7 @@ void main() {
     }
     vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv, uvData.zw);
 #ifdef RT_ROOM_NODES
-    roomNodes(material,position,geometricNormal,cameraDirection,shadingNormal,albedo);
+    roomNodes(material,position,rawUv,geometricNormal,cameraDirection,shadingNormal,albedo);
 #endif
     prepareFinish(material,sourcePrimitiveId,rawUv,uvData.zw,cameraDirection,geometricNormal,shadingNormal,albedo);
     vec3 color = vec3(0);

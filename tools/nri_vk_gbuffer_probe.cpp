@@ -1352,8 +1352,14 @@ private:
         if(sampling_.nodeFile) {
             std::ifstream graph(sampling_.nodeFile);
             std::string tag;
-            if(!(graph>>tag) || tag!="room_nodes_1" || !hasSpecId(readSpirv(shaderPath),96))
+            if(!(graph>>tag) || (tag!="room_nodes_1" && tag!="room_nodes_2") || !hasSpecId(readSpirv(shaderPath),96))
                 throw std::runtime_error("invalid room graph or missing node shader");
+            const bool extended=tag=="room_nodes_2";
+            std::array<std::array<float,4>,4> portals{};
+            if(extended) {
+                for(auto& row:portals) for(auto& v:row)
+                    if(!(graph>>v) || !std::isfinite(v)) throw std::runtime_error("invalid room openings");
+            }
             while(graph>>tag) {
                 auto it=std::find(scene.materialNames.begin(),scene.materialNames.end(),tag);
                 if(it==scene.materialNames.end()) throw std::runtime_error("unknown node material "+tag);
@@ -1365,13 +1371,19 @@ private:
                 }
                 if(m.kind!=0 && m.kind!=5) throw std::runtime_error("unsupported procedural closure");
                 m.reserved[0]=uint32_t(textureTexels.size()+1);
-                for(int k=0;k<4;++k) {
+                // V2 appends two control vectors, a 256-entry color/roughness
+                // table and optionally a 128x128 UV scalar field.
+                size_t count=extended ? 262 : 4;
+                for(size_t k=0;k<count;++k) {
                     std::array<float,4> t{};
                     for(auto& v:t) if(!(graph>>v) || !std::isfinite(v) || std::abs(v)>10000)
                         throw std::runtime_error("invalid room graph parameter");
+                    if(k==4 && t[3]>0.5f) count+=128*128;
                     textureTexels.push_back(t);
                 }
+                if(!extended) textureTexels.push_back({0,0,0,0});
             }
+            textureTexels.insert(textureTexels.end(),portals.begin(),portals.end());
         }
         if (textureTexels.empty()) textureTexels.push_back({1, 1, 1, 1});
         const VkDeviceSize textureBytes = VkDeviceSize(textureTexels.size()) * sizeof(textureTexels[0]);
