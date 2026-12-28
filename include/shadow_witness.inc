@@ -46,4 +46,29 @@ uint priorPixel(SV3 delta, SV3 f, SV3 r, SV3 upAxis, float scale, uint w, uint h
     if(!(x>=0.0 && y>=0.0 && x<float(w) && y<float(h))) return 0xffffffffu;
     return uint(y)*w+uint(x);
 }
+#ifdef RT_SCREEN_DEPTH
+// Two-level radial Hi-Z. Reduce only visited cells, then descend to
+// the projected texel. A crossing is a search bound, never proof.
+float reflectionLimit(SV3 origin, SV3 dir, SV3 f, SV3 r, SV3 upAxis,
+                      float scale, uint w, uint h) {
+    float t=max(0.001,length(origin)*0.025);
+    for(uint stepId=0u;stepId<6u;++stepId) {
+        SV3 v=origin+t*dir;
+        uint i=priorPixel(v,f,r,upAxis,scale,w,h);
+        if(i==0xffffffffu) break;
+        uint x=(i%w)&~1u, y=(i/w)&~1u;
+        uint j=y*w+x, dx=min(1u,w-1u-x), dy=min(1u,h-1u-y)*w;
+        float a=screenDepth(j,w), b=screenDepth(j+dx,w);
+        float c=screenDepth(j+dy,w), d=screenDepth(j+dy+dx,w);
+        float nearZ=min(min(a,b),min(c,d)), farZ=max(max(a,b),max(c,d));
+        float z=length(v);
+        if(z>=nearZ && z<=farZ+0.45*t) {
+            float gap=z-screenDepth(i,w);
+            if(gap>=0.0 && gap<0.45*t) return t*1.01;
+        }
+        t*=2.0;
+    }
+    return 1.0e30;
+}
+#endif
 #undef SV3

@@ -16,6 +16,7 @@ def main():
     parser.add_argument("--shadow-cv", action="store_true")
     parser.add_argument("--shared-shadow", action="store_true")
     parser.add_argument("--band-shadow", action="store_true")
+    parser.add_argument("--screen-reuse", action="store_true")
     args = parser.parse_args()
     shaders = args.shaders
     base = (Path(__file__).resolve().parents[1]/"scenes/transport_light_mix.rt").read_text()
@@ -39,6 +40,8 @@ def main():
                             "--area-samples", "4", "--indirect-bounces", "2", "--indirect-samples", "2"]
                 else:
                     cmd += [output, "2", "42", "5", "--batch-passes", str(passes), "--submit-passes", "4"]
+                if args.screen_reuse:
+                    cmd.append("--screen-reuse" if mode == "--compact-active" else "--band-shadow")
                 if args.band_shadow:
                     cmd.append("--band-shadow")
                     if mode == "--compact-active":

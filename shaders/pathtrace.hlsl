@@ -217,6 +217,10 @@ uint faceSlot(uint instanceId, uint primitive) {
     uint firstSingle=2*(instanceId-2);
     return primitive+(primitive-min(primitive,firstSingle));
 }
+#define RT_SCREEN_DEPTH
+float screenDepth(uint i,uint w) {
+    return outputImage[7u*w*dimensions.y+i].x;
+}
 #include "../include/shadow_witness.inc"
 #if !defined(RT_ALPHA_CUTOUT) && !defined(RT_OMM) && !defined(RT_LIGHT_LINK) && !defined(RT_CLUSTERED)
 #define RT_OPAQUE_WITNESS
@@ -873,7 +877,38 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             h=intersect(o,d,1e-6,1e30,false);
         }
 #else
-        h=intersect(o,d,1e-6,1e30,false);
+        float limitT=1e30;
+#ifdef RT_OPAQUE_WITNESS
+        bool screen=(control.y&0x00020000u)!=0;
+        bool seedPass=(temporal.z&65535u)==0;
+        uint visibility=7u*dimensions.x*dimensions.y+pixelIndex;
+        [branch] if(screen && !seedPass) {
+            if(depth==1) {
+                // Jitter can move the ray off this face. Reuse its plane
+                // only as a bound and still find any closer geometry.
+                float4 rec=outputImage[visibility];
+                float invT=dot(d,rec.yzw);
+                if(invT>1e-29 && invT<1e6) limitT=1.01/invT;
+            } else if(depth==2 && delta && dot(d,previousN)>0) {
+                limitT=reflectionLimit(o-eye.xyz,d,forward.xyz,right.xyz,up.xyz,lens.x,dimensions.x,dimensions.y);
+            }
+        }
+#endif
+        h=intersect(o,d,1e-6,limitT,false);
+        [branch] if(!h.found && limitT<1e30) h=intersect(o,d,1e-6,1e30,false);
+#ifdef RT_OPAQUE_WITNESS
+        if(screen && seedPass && depth==1 && sampleId==0) {
+            float4 rec=0;
+            if(h.found && h.quadIndex!=0xffffffffu) {
+                Quad face=quads[h.quadIndex];
+                // Store the visible face as an eye-relative plane n.X=1.
+                float3 plane=cross(face.u,face.v);
+                float scale=dot(face.p-o,plane);
+                if(abs(scale)>1e-20) rec=float4(h.t,plane/scale);
+            }
+            outputImage[visibility]=rec;
+        }
+#endif
 #endif
 #ifdef RT_VOLUME
         float limit=h.found ? h.t : 1e30, collision;
@@ -1781,7 +1816,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x0003ffffu;
+        uint rrDepth=control.y&0x0001ffffu;
         if((control.y&0x00800000u)!=0 && depth>=2u) {
             // Limit amplification before the ordinary roulette depth.
             float energy=peak*etaScale;

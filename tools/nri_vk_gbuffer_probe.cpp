@@ -306,7 +306,7 @@ struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
-    bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false, detailDenoise = false, pairedRR = false, shadowCV = false, sharedShadow = false, bandShadow = false, previousCamera = false;
+    bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false, detailDenoise = false, pairedRR = false, shadowCV = false, sharedShadow = false, screenReuse = false, bandShadow = false, previousCamera = false;
     Vec oldEye{}, oldTarget{};
     bool pipeline = false, transfer = false, ambiguousEdges = false;
     uint32_t frames = 1, families[2]{};
@@ -485,7 +485,7 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = sampling_.bounces | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u); push.meta[2] = sampling_.samples;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = sampling_.bounces | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u); push.meta[2] = sampling_.samples;
         push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
                      | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
                      | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
@@ -2049,7 +2049,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         const bool last = frame + 1 == sampling.frames;
         if (sampling.gpuMean) rayQueryPass->selectFrame(frame);
         if (!fullPrimaryRay) {
-            recordRaster(command);
+            if (!sampling.screenReuse || frame==0) recordRaster(command);
             if (last && (!directShadow || sampling.guides)) recordGbufferReadback(command);
         }
         if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, last, last ? 3 : UINT32_MAX);
@@ -2344,8 +2344,9 @@ int main(int argc, char** argv) {
                 sampling.oldTarget={std::stod(argv[i+3]),std::stod(argv[i+4]),std::stod(argv[i+5])};
             } catch (const std::exception&) { return 2; }
             i+=6; sampling.previousCamera=true;
-        } else if (option == "--shared-shadow" || option == "--band-shadow") {
-            if(option == "--band-shadow") sampling.bandShadow=true;
+        } else if (option == "--shared-shadow" || option == "--band-shadow" || option == "--screen-reuse") {
+            if(option == "--screen-reuse") sampling.screenReuse=true;
+            if(option != "--shared-shadow") sampling.bandShadow=true;
             sampling.sharedShadow = sampling.shadowCV = sampling.pairedRR = sampling.detailDenoise = sampling.iterativeDenoise =
                 sampling.feedbackDenoise = sampling.splitDenoise = sampling.adaptiveDenoise = sampling.resample = sampling.varianceGuard = true;
         } else if (option == "--shadow-cv") {
@@ -2582,6 +2583,8 @@ int main(int argc, char** argv) {
         Scene scene;
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
+        if (sampling.screenReuse && (sampling.previousCamera || fullPrimaryRay || !sampling.gpuMean || benchmarkPairs))
+            throw std::runtime_error("--screen-reuse requires fixed hybrid GPU mean");
         if (sampling.previousCamera && (!sampling.bandShadow || !sampling.gpuMean))
             throw std::runtime_error("--previous-camera requires --band-shadow and GPU mean");
         if (sampling.varianceGuard && !sampling.adaptiveError)

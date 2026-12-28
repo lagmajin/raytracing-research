@@ -1272,3 +1272,51 @@ against ground truth. Prefer testing reuse of a static visibility
 buffer across identical camera samples before expanding raster work.
 Invalidate on jitter, lens, pose or geometry changes. Measure raster
 cost separately and inspect edges before selecting a default.
+
+## Static visibility reuse and screen-guided reflection
+
+Use grey_moments.py --screen-reuse to compare --band-shadow (A)
+and --screen-reuse (B). Requires fixed pinhole GPU mean, adaptive
+passes, no previous camera and Vulkan hybrid primary visibility.
+The new option includes band mode. Defaults unchanged.
+
+Vulkan rasterizes the G-buffer once per resident batch, reducing nine
+raster passes to one. Edge and invalid-plane RT fallbacks remain.
+DXR jitter changes primary directions. Store first-pass visible plane
+n.X=1 in eye-relative coordinates and radial depth in one float4 per
+pixel (31.64 MiB at 1080p). Later primary rays use 1.01/(n.d) as a
+tentative upper bound. No surface shading or radiance is copied.
+
+Both paths project up to six exponentially spaced points on eligible
+first reflections. Two-level radial Hi-Z reduces visited 2x2 cells
+on demand, then tests the projected pixel in the depth interval.
+This is a sparse SSR hit proposal, not a full mip pyramid or screen
+color lookup. Verify the closest hit by tracing to the proposed limit.
+Retry without the bound on a miss. Offscreen and uncertain samples
+use ordinary RT. A false positive can cost an extra query. This
+does not eliminate a ray per accepted reflection. Static views only.
+
+Windows Release RTX 4070 Ti, same 1920x1080 band commands as above,
+DXR 16 passes x 4, Vulkan 9 frames, ABBA twice. GPU medians in ms.
+All four screen outputs per case matched the paired baseline PFM
+byte for byte. This tests parity at one seed, not physical accuracy.
+
+| scene | API | A | B | GPU time change |
+|---|---|---:|---:|---:|
+| Grey | VK | 1054.43 | 1005.05 | -4.68% |
+| Bedroom | VK | 1412.59 | 1018.37 | -27.91% |
+| Grey | DXR | 994.36 | 1018.74 | +2.45% |
+| Bedroom | DXR | 850.61 | 885.16 | +4.06% |
+
+Grey VK baseline ranged from 694 to 1063 ms. Small changes overlap
+run variation. These are combined results, no isolated SSR speedup
+claim. DXR still verifies jittered visibility and incurs extra traffic.
+Keep opt-in. Discarded an early DXR run during shader rebuild and
+recompiled default, checker and no-stats variants before comparison.
+tests/active_queue.py --screen-reuse --filter detail-denoise passed
+on both APIs (107x83 mixed and empty). tests/shadow_witness.cpp
+checks depth crossing, tile rejection, offscreen and singleton axes.
+No moving camera, full suite, CPU renderer or Mitsuba comparison.
+
+Reviewed camera-research optics invariant tests and nuclear-transport
+Exp189 tail correction. Neither changes the visibility algorithm.

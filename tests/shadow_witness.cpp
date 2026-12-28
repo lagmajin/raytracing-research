@@ -12,7 +12,14 @@ float dot(float3 a,float3 b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
 float3 cross(float3 a,float3 b) {
     return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
 }
+float3 operator+(float3 a,float3 b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
+float3 operator*(float s,float3 a) { return {s*a.x,s*a.y,s*a.z}; }
+float length(float3 v) { return std::sqrt(dot(v,v)); }
 using std::max;
+using std::min;
+#define RT_SCREEN_DEPTH
+float ranges[9]{};
+float screenDepth(uint i,uint) { return ranges[i]; }
 #include "../include/shadow_witness.inc"
 
 int main() {
@@ -33,6 +40,14 @@ int main() {
     if(project({0,0,-1})!=~0u || project({0,0,0})!=~0u) return 10;
     if(project({1,0,1})!=~0u || project({0,-.5f,1})!=~0u) return 11;
     if(project({-1,.5f,1})!=0 || project({NAN,0,1})!=~0u) return 12;
+    // A nearby depth in the tile alone must not shorten traversal.
+    ranges[0]=1.09f;
+    if(reflectionLimit(a,d,d,u,v,1,3,3)<1e29f) return 13;
+    ranges[4]=1.09f;
+    float bound=reflectionLimit(a,d,d,u,v,1,3,3);
+    if(!(bound>0.1f && bound<0.102f)) return 14;
+    if(reflectionLimit({2,0,1},d,d,u,v,1,3,3)<1e29f) return 15;
+    if(reflectionLimit(a,d,d,u,v,1,1,1)!=bound) return 16;
     auto hit=[&](float x,float y,float length) {
         return blocksSegment({x,y,0},d,length,a,u,v);
     };
