@@ -745,7 +745,9 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,floa
 static float3 lobeBins[7];
 static bool frameGlossy;
 static float3 frameIndirect;
-static float4 frameGuide;
+static float4 frameGuide, frameSurface;
+static float3 frameReflection;
+static bool splitFilter;
 static float frameGlossY, frameBounceY;
 static uint primaryLobe;
 static float3 coatShare;
@@ -753,14 +755,19 @@ float3 layeredTint(uint depth, Material m,float3 n,float3 d,float3 wi,float3 war
     if(m.texturePad.y==22u) {
         float coat=sfWoodCoat(n,warp,-d,wi,m.alpha);
         float3 wood=m.color*sfWoodBase(n,-d,wi)+coat;
-        if((dimensions.w >> 24)>=6u && depth==1) coatShare=coat/max(wood,1e-30);
+        if(((dimensions.w >> 24)>=6u || splitFilter) && depth==1) coatShare=coat/max(wood,1e-30);
         return wood;
     }
     bool sheen=m.texturePad.x==3u;
     if(sheen) m.texturePad.x=2u;
     float3 total=finishTint(m,n,d,wi,warp,weft,coverage);
-    if(sheen) return total*.94+(m.color*.65+.35)*sfSheen(n,warp,-d,wi);
-    if ((dimensions.w >> 24)>=6u && depth==1 && m.texturePad.x==1) {
+    if(sheen) {
+        float3 fiber=(m.color*.65+.35)*sfSheen(n,warp,-d,wi);
+        total=total*.94+fiber;
+        if(splitFilter && depth==1) coatShare=saturate(fiber/max(total,1e-30));
+        return total;
+    }
+    if (((dimensions.w >> 24)>=6u || splitFilter) && depth==1 && m.texturePad.x==1) {
         float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
         float edge=x*x*x*x*x;
         float3 spec=m.texturePad.y==16 ? float3(1.21444354,1.03830588,.74725057) : float3(1,1,1);
@@ -780,6 +787,8 @@ void addSourceLobe(uint source, uint component, float3 value) {
 float3 transportValue(uint endpoint, float3 value, inout float3 bins[4], uint source=0) {
     uint passIndex = dimensions.w >> 24;
     uint layer = min(endpoint, 4u);
+    if(splitFilter && endpoint>1)
+        frameReflection+=primaryLobe!=0 ? value : value*coatShare;
     if (passIndex >= 6u) {
         uint index=endpoint==1 ? 6u : (primaryLobe==1 && endpoint>2 ? 2u : primaryLobe);
         float3 coat=value*coatShare;
@@ -1332,6 +1341,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         // GGX, separable Smith and unit Fresnel, cosine proposal.
         bool terminal=(control.z & 67108864u) && m.kind==0 && depth+1==(dimensions.w & 0xffffffu);
+        if(depth==1 && splitFilter) {
+            if(sampleId==0) {
+                frameGuide.xyz=n;
+                // Negative roughness tags a jittered weave in the private guide.
+                float r=m.kind==4 ? sqrt(saturate(m.alpha)) : (glossyPath ? 0 : 1);
+                frameSurface=float4(max(m.color,0),m.texturePad.x==3u ? -max(r,0.001) : r);
+            }
+            primaryLobe=(m.kind==1 || m.kind==2 || (m.kind==4 && m.texturePad.x==0 && m.texturePad.y!=22u)) ? 1 : 0;
+        }
         if(depth==1 && (dimensions.w >> 24)>=6u) {
             if(m.kind==1 || m.kind==2) primaryLobe=2;
             else if(m.kind==4 && m.texturePad.x==0) primaryLobe=1;
@@ -1760,6 +1778,8 @@ uint queueReserve(uint size,uint count) {
 }
 #include "../include/active_queue.inc"
 float4 resolveSignal(uint i,uint size) { return outputImage[2*size+i]; }
+float4 resolveSurface(uint i,uint size) { return outputImage[5*size+i]; }
+float4 resolveReflection(uint i,uint size) { return outputImage[6*size+i]; }
 float4 resolveGuide(uint i,uint size) { return outputImage[3*size+i]; }
 #include "../include/adaptive_resolve.inc"
 #endif
@@ -1768,13 +1788,15 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+    splitFilter=schedule==0xacd6u || schedule==0xacd7u || schedule==0xacd8u;
+    if(splitFilter) schedule-=16u;
     bool refine = schedule==0xacc7u || schedule==0xacc8u;
     bool guarded = refine || schedule==0xacc1u || schedule==0xacc2u;
 #ifndef RT_SER
     if(schedule==0xacc5u || schedule==0xacc6u) {
         if(id.x<dimensions.x && id.y<dimensions.y)
             outputImage[4*dimensions.x*dimensions.y+id.y*dimensions.x+id.x]=
-                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u);
+                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u,splitFilter);
         return;
     }
     if(schedule==0xacc3u || schedule==0xacc4u) {
@@ -2272,6 +2294,19 @@ void main(uint3 id : SV_DispatchThreadID) {
                        tolerance,moments,signals,oldMoments.w,oldMoments.x+oldMoments.y+oldMoments.z);
             outputImage[2*stride+pixel]=signals;
             if(firstMean) outputImage[3*stride+pixel]=frameGuide;
+            if(splitFilter) {
+                float4 history=0;
+                // Average jittered texture guides, avoiding one random texel per pixel.
+                if(!firstMean) {
+                    history=outputImage[6*stride+pixel];
+                    float4 prior=outputImage[5*stride+pixel];
+                    frameSurface.xyz=prior.xyz+(frameSurface.xyz-prior.xyz)/(previous.w+1.0);
+                    frameSurface.w=prior.w;
+                }
+                outputImage[5*stride+pixel]=frameSurface;
+                outputImage[6*stride+pixel]=reflectionHistory(history,previous.w,
+                    frameReflection/float(pixelSpp),sum/float(pixelSpp));
+            }
         }
         if(tolerance>0) outputImage[stride+pixel] = moments;
     } else

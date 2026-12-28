@@ -71,5 +71,10 @@ void refineStop(MOM_RGBA previous, MOM_RGB value, float glossy, float indirect,
         moments.w = float(uint(moments.w)&6u);
     moments.w += remaining/16.0;
 }
+// RGB running reflection mean and the brightest unfiltered pass.
+MOM_RGBA reflectionHistory(MOM_RGBA h,float n,MOM_RGB reflection,MOM_RGB value) {
+    MOM_RGB sampleRGB=clamp(reflection,MOM_RGB(0.0,0.0,0.0),value);
+    return MOM_RGBA(h.xyz+(sampleRGB-h.xyz)/(n+1.0),max(h.w,signalY(value)));
+}
 #undef MOM_RGB
 #undef MOM_RGBA

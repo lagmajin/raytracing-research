@@ -597,3 +597,76 @@ the previous implementation's stored room results.
 tests/active_queue.py with each --filter on both APIs matched mask
 vs queue exactly (mixed 97303 DXR and 87718 VK, empty 71048 each).
 No full suite, CPU or Mitsuba rerun for these GPU-only modes.
+
+## Split denoising and highlight support
+
+Use --split-denoise in place of --adaptive-denoise. Both require
+--adaptive-error. The new mode keeps the same sampling decisions
+and adds two float4 planes (63.28 MiB extra at 1080p) for albedo
+and roughness, reflected radiance and maximum observed pass luminance.
+Normals and hit distances reuse the existing guide. Only the resolved
+beauty crosses to the host. Existing filters remain selectable.
+
+The primary response partitions contributions before filtering.
+For wood and cloth, use the direction-dependent coat or sheen share.
+Single-lobe glossy and delta materials go to the view-dependent side
+(including glass transmission). The remainder is the diffuse estimate.
+This is a denoising approximation, not a full decomposition of all AOVs.
+DXR averages jittered albedo from sample zero of each pass.
+Vulkan records the initial raster/ray-plane guide. Geometry guides
+remain first-frame estimates and may disagree near silhouettes.
+
+A 5x5 gather remodulates diffuse neighbors by the center-to-neighbor
+albedo ratio with a 0.055 floor. Reflection stays in RGB. Both weights
+use normal, depth, roughness and albedo edges. An initially narrow
+specular filter left speckles on the floor. Letting high uncertainty
+broaden that filter reduced the Vulkan short-run floor detail RMSE
+from 9.56 to 7.45. A bright unstable pixel must also have a dominant
+pass (>31% of accumulated luminance) and little stable nearby support
+before clipping. This heuristic cannot prove the origin of a highlight.
+Rare caustics can still be lost and repeated spikes can survive.
+
+Use the LED room and --guard-error settings above with --split
+instead of --fireflies. Windows Release, RTX 4070 Ti, 1920x1080,
+three cyclic trials per mode, medians. Fast is the preceding combined
+filter, split has the same cap, short lowers the cap. Same references
+and exposure as above. Single seed, possible Vulkan sample correlation,
+startup and clock variation limit timing and error comparisons.
+
+| API | mode | cap | passes | process ms | GPU ms | linear RMSE | display RMSE | bright |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| DXR | fast | 20 | 14.279 | 2595 | 1528 | .01377 | 6.210 | 38 |
+| DXR | split | 20 | 14.279 | 2604 | 1537 | .01372 | 6.108 | 32 |
+| DXR | short | 16 | 12.546 | 2390 | 1324 | .01403 | 6.350 | 42 |
+| VK | fast | 11 | 8.404 | 6611 | 4239 | .02075 | 7.225 | 4 |
+| VK | split | 11 | 8.404 | 6109 | 4018 | .02077 | 7.337 | 2 |
+| VK | short | 9 | 7.984 | 5893 | 3796 | .02084 | 7.617 | 4 |
+
+Detail is display gray minus the four-neighbor mean after clipping
+each patch to its 99th percentile. Projection onto the reference
+detail divided by its squared norm measures aligned contrast (1 for
+reference). It can include shared noise. Report contrast / detail RMSE
+for the sofa (1510,746,240,52) and floor (700,950,210,100).
+
+| API | patch | fast | split | short |
+|---|---|---|---|---|
+| DXR | sofa | .309 / 4.60 | .344 / 4.46 | .342 / 4.47 |
+| DXR | floor | .110 / 4.11 | .213 / 3.70 | .214 / 3.64 |
+| VK | sofa | .604 / 3.39 | .718 / 2.77 | .718 / 2.77 |
+| VK | floor | .169 / 7.52 | .207 / 7.38 | .215 / 7.45 |
+
+DXR short initially lost weave contrast (.258). Retaining the first
+roughness and weakening smoothing on jittered woven surfaces restored
+it. Short reduced GPU time by 13.4% DXR and 10.5% VK relative to fast
+but increased global display RMSE. No general equal-budget speedup
+is claimed. On bright edges (reference gray >190, horizontal neighbors
+both >165, at least one side at distance three <145), losses over
+40 levels stayed at 6/5624 DXR and 11/6230 VK in all modes. This
+includes windows and is not ground truth for specular highlights.
+
+Both backends passed tests/active_queue.py --filter split-denoise
+on mixed and empty fixtures. VK timed before the DXR-only signed
+roughness adjustment reproduced both split PFMs exactly after rebuild.
+Verified affected Release variants on hardware, no CPU, Mitsuba or
+full regression sweep. Baseline measured in the same build, not
+bit-identical to the previous binary.

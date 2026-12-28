@@ -236,15 +236,18 @@ void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 inci
     m.diffuse.rgb=albedo;
     albedo=vec3(1);
 }
-vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out float coat) {
-    coat=0.0;
+bool splitFilter() { return ((params.meta.w >> 20u)&3u)==2u; }
+vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
+    coat=vec3(0);
     if (m.finishData.w==0u) return vec3(1);
     vec3 t=m.coeff[0].xyz;
     if (m.finishData.x==2u) {
         float weave=1.0+.48*dot(incident,t)*dot(wi,t)-.16*dot(incident,cross(n,t))*dot(wi,cross(n,t));
-        return .94*weave*m.diffuse.rgb+(.35+.65*m.diffuse.rgb)*sfSheen(n,t,-incident,wi);
+        vec3 sheen=(.35+.65*m.diffuse.rgb)*sfSheen(n,t,-incident,wi);
+        if(splitFilter()) coat=sheen;
+        return .94*weave*m.diffuse.rgb+sheen;
     }
-    coat=sfWoodCoat(n,t,-incident,wi,m.emission.w);
+    coat=vec3(sfWoodCoat(n,t,-incident,wi,m.emission.w));
     return m.diffuse.rgb*sfWoodBase(n,-incident,wi)+coat;
 }
 vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi) {
@@ -466,7 +469,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
     for (uint i = 0u; i < params.meta.x; ++i) {
         LightData light = lights[i];
         vec3 weighted=vec3(0);
-        float coated=0.0, coat=0.0;
+        vec3 coated=vec3(0), coat=vec3(0);
         if (params.environment.w <= 1u) {
             float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                 shadingNormal, i, light, light.positionArea.xyz, m, incident, vec2(0));
@@ -584,7 +587,8 @@ const uint resampleBit = 1u << 20u;
 const uint denoiseBit = 1u << 21u;
 const uint resolveBit = 1u << 22u;
 const uint publishBit = 1u << 23u;
-vec4 frameGuide = vec4(0);
+vec4 frameGuide = vec4(0), frameSurface = vec4(0);
+vec3 frameReflection = vec3(0);
 float frameBounceY = 0.0;
 bool frameGlossy = false;
 float frameIndirect = 0.0;
@@ -601,7 +605,7 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         if ((params.meta.w & guardedBit)!=0u)
             beauty = guardedMoments(beauty.rgb, previous, moments, params.up.w, frameGlossy, frameIndirect);
         else beauty = updateMoments(beauty.rgb, previous, moments, params.up.w);
-        if ((params.meta.w & resampleBit)!=0u) {
+        if ((params.meta.w & (resampleBit|denoiseBit))!=0u) {
             ivec2 dim = imageSize(outputImage);
             uint size = uint(dim.x)*uint(dim.y);
             uint address = 2u*size+1u+index;
@@ -611,6 +615,12 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
             refineStop(previous,value,frameGlossy ? signalY(value) : 0.0,frameBounceY,
                        params.up.w,moments,signals,oldMoments.w,oldMoments.x+oldMoments.y+oldMoments.z);
             state[address] = floatBitsToUint(signals);
+            if (splitFilter()) {
+                vec4 history=vec4(0);
+                if (params.right.w>0.0) history=uintBitsToFloat(state[address+3u*size]);
+                else state[address+2u*size]=floatBitsToUint(frameSurface);
+                state[address+3u*size]=floatBitsToUint(reflectionHistory(history,previous.w,frameReflection,value));
+            }
         }
         if (params.up.w > 0.0) state[index] = floatBitsToUint(moments);
     }
@@ -674,7 +684,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 direction = sampleBsdf(surface, incident, shadingNormal, sampleKey, path, depth);
             float l = dot(shadingNormal, direction);
             if (dot(direction, geometricNormal) <= 0.0 || l <= 0.0) break;
-            float coat;
+            vec3 coat;
             vec3 response=finishResponse(surface,shadingNormal,incident,direction,coat);
             if(depth==0u) coatShare=coat/max(response,vec3(1e-30));
             throughput*=response;
@@ -762,6 +772,8 @@ uint queueReserve(uint size,uint count) {
 }
 #include "../include/active_queue.inc"
 vec4 resolveSignal(uint i,uint size) { return uintBitsToFloat(state[2u*size+1u+i]); }
+vec4 resolveSurface(uint i,uint size) { return uintBitsToFloat(state[4u*size+1u+i]); }
+vec4 resolveReflection(uint i,uint size) { return uintBitsToFloat(state[5u*size+1u+i]); }
 vec4 resolveGuide(uint i,uint size) { return uintBitsToFloat(state[3u*size+1u+i]); }
 #include "../include/adaptive_resolve.inc"
 
@@ -778,7 +790,7 @@ void main() {
         if (any(greaterThanEqual(pixel,dimensions))) return;
         uint scratch = size+1u+uint(pixel.y*dimensions.x+pixel.x);
         if ((params.meta.w & resolveBit)!=0u)
-            state[scratch]=floatBitsToUint(adaptiveResolve(uvec2(pixel),uvec2(dimensions),(params.meta.w & denoiseBit)!=0u));
+            state[scratch]=floatBitsToUint(adaptiveResolve(uvec2(pixel),uvec2(dimensions),(params.meta.w & denoiseBit)!=0u,splitFilter()));
         else imageStore(outputImage,pixel,uintBitsToFloat(state[scratch]));
         return;
     }
@@ -987,17 +999,24 @@ void main() {
         primaryBudget = chooseBudget(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, material, cameraDirection);
         color = transportLayer(2u, directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, params.meta.z));
     }
+    frameGuide.xyz=shadingNormal;
+    frameSurface=vec4(material.finishData.w!=0u ? material.diffuse.rgb : albedo,
+        material.kind==5u ? sqrt(clamp(material.emission.w,0.0,1.0)) : (frameGlossy ? 0.0 : 1.0));
+    frameReflection=color*coatShare;
     vec3 directOnly = color;
     if ((params.meta.w & 32u) != 0u) {
         uint paths = params.meta.z;
         for (uint path = 0u; path < paths; ++path) {
             pathEvents = 0u;
-            color += traceWalk(linearIndex, path, position, geometricNormal, shadingNormal,
+            vec3 bounce = traceWalk(linearIndex, path, position, geometricNormal, shadingNormal,
                                albedo / float(paths), material, cameraDirection);
+            color+=bounce;
+            frameReflection+=bounce*coatShare;
             if ((params.meta.w & 512u) != 0u)
                 eventCounts += uvec3(pathEvents & 1u, (pathEvents >> 1u) & 1u, (pathEvents >> 2u) & 1u);
         }
     }
+    if (frameGlossy && material.finishData.w==0u) frameReflection=color;
     frameIndirect = length(color-directOnly);
     frameBounceY = signalY(max(color-directOnly,vec3(0)));
     // The RGB readback discards alpha. Integers through 2^24 are exact in float.

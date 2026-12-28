@@ -23,6 +23,7 @@ def main():
     parser.add_argument("scene", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--error", default=0.08, type=float)
+    parser.add_argument("--split", action="store_true", help="compare previous fast filter with separated lobes")
     parser.add_argument("--fireflies", action="store_true", help="compare previous queue, resampling, full and reduced-budget filtering")
     parser.add_argument("--queue", action="store_true", help="compare adaptive, guarded and compact dispatch")
     parser.add_argument("--guard-error", type=float, help="override tolerance only for guarded and compact modes")
@@ -38,6 +39,10 @@ def main():
     modes = ("adaptive", "guarded", "compact") if args.queue else ("host", "fixed", "adaptive")
     if args.fireflies:
         modes = ("compact", "resample", "denoise", "fast")
+    if args.split:
+        if args.fireflies or args.queue:
+            parser.error("--split is a separate comparison")
+        modes = ("fast", "split", "short")
     results = {key: [] for key in modes}
     evaluated = {}
 
@@ -45,8 +50,10 @@ def main():
         ref = key == "reference"
         target = out/(key+".pfm")
         n = (64 if vk else 256) if ref else frames
-        if key == "fast":
+        if key in ("fast","split"):
             n = 11 if vk else 20
+        if key == "short":
+            n = 9 if vk else 16
         cmd = [executable, args.scene]
         if vk:
             cmd += [shaders/"nri_gbuffer.vert.spv", shaders/"nri_gbuffer.frag.spv",
@@ -60,15 +67,17 @@ def main():
         cmd += ["--pipeline-setup", "--frame-pipeline" if key == "host" else "--gpu-mean"]
         if not vk and key != "host":
             cmd += ["--submit-passes", "4"]
-        if key in ("adaptive", "guarded", "compact", "resample", "denoise", "fast"):
+        if key in ("adaptive", "guarded", "compact", "resample", "denoise", "fast", "split", "short"):
             tolerance = args.guard_error if key != "adaptive" and args.guard_error is not None else args.error
             cmd += ["--adaptive-error", str(tolerance)]
         if key == "guarded":
             cmd += ["--variance-guard"]
-        if key in ("compact", "resample", "denoise", "fast"):
+        if key in ("compact", "resample", "denoise", "fast", "split", "short"):
             cmd += ["--compact-active"]
         if key == "resample":
             cmd += ["--firefly-resample"]
+        if key in ("split", "short"):
+            cmd += ["--split-denoise"]
         if key in ("denoise", "fast"):
             cmd += ["--adaptive-denoise"]
         start = time.perf_counter()
@@ -96,7 +105,7 @@ def main():
             print(json.dumps(entry), file=log)
         if not ref:
             results[key].append(ms)
-            if args.fireflies and evaluated.setdefault(key, count) != count:
+            if (args.fireflies or args.split) and evaluated.setdefault(key, count) != count:
                 raise ValueError(f"non-repeatable sample count for {key}")
         print(key, round(ms, 2), round(count/pixels, 3), flush=True)
 
@@ -119,6 +128,9 @@ def main():
         if evaluated["fast"] > evaluated["denoise"]:
             raise ValueError("shorter run evaluated more samples")
         compare = (*keys, "reference")
+    elif args.split:
+        assert evaluated["fast"] == evaluated["split"] >= evaluated["short"]
+        compare = (*keys, "reference")
     elif args.queue:
         np.testing.assert_array_equal(rgb["guarded"], rgb["compact"])
         compare = ("adaptive","compact","reference")
@@ -134,6 +146,19 @@ def main():
         Image.fromarray(screen[key]).save(out/(key+".png"))
     if args.fireflies:
         compare = ("compact", "fast", "denoise", "reference")
+    if args.split:
+        compare = ("fast","short","split","reference")
+        # Project high-frequency display structure onto a fixed reference.
+        # A value of one matches reference contrast along that direction.
+        for region,x,y,w,h in [("sofa",1510,746,240,52),("floor",700,950,210,100)]:
+            def detail(key):
+                a=screen[key][y:y+h,x:x+w].astype(float).mean(axis=2)
+                a=np.clip(a,0,np.percentile(a,99))
+                return (a[1:-1,1:-1]-(a[:-2,1:-1]+a[2:,1:-1]+a[1:-1,:-2]+a[1:-1,2:])*.25).ravel()
+            ref=detail("reference")
+            for key in compare:
+                d=detail(key)
+                print(region,key,"contrast",d@ref/max(ref@ref,1e-12),"detail RMSE",np.mean((d-ref)**2)**.5)
     crops = [np.hstack([screen[key][y:y+320,x:x+512] for key in compare])
              for x,y in [(1300,490),(680,735)]]
     Image.fromarray(np.vstack(crops)).save(out/"crops.png")
