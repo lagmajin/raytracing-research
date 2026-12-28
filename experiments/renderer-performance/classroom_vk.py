@@ -17,7 +17,16 @@ parser.add_argument('--frames',type=int,default=32)
 parser.add_argument('--standard',action='store_true',help='Blender Standard sRGB, exposure 0, gamma 1')
 parser.add_argument('--visible-coat',action='store_true',help='VNDF and filtered indirect nodes')
 parser.add_argument('--adaptive-grain',action='store_true',help='visible coat with wood direction and indirect roulette')
+parser.add_argument('--local-budget',action='store_true',help='variance-guided paths and light sampling')
+parser.add_argument('--paired-grain',action='store_true',help='alternate resident timings against adaptive grain')
+parser.add_argument('--fixed-budget',action='store_true',help='use local budget but disable early pixel stopping')
 args=parser.parse_args()
+if args.fixed_budget:
+    args.local_budget=True
+if args.paired_grain and not args.local_budget:
+    parser.error('--paired-grain requires --local-budget')
+if args.local_budget:
+    args.adaptive_grain=True
 if args.adaptive_grain:
     args.visible_coat=True
 if args.visible_coat and not args.gpu_nodes:
@@ -43,17 +52,40 @@ cmd[7]=build/'cuts/roomdense.spv'
 if args.gpu_nodes:
     if not args.resolve:
         parser.error('--gpu-nodes requires --resolve')
-    cmd[7]=build/'cuts'/('roomgrain.spv' if args.adaptive_grain else 'roomvisible.spv' if args.visible_coat else 'roomnodes.spv')
+    shader='roomnodes'
+    if args.visible_coat:
+        shader='roomvisible'
+    if args.adaptive_grain:
+        shader='roomgrain'
+    if args.local_budget:
+        shader='roomfixed' if args.fixed_budget else 'roomadapt'
+    cmd[7]=build/'cuts'/(shader+'.spv')
     cmd+=['--room-nodes',args.scene.with_suffix('.nodes')]
 cmd[cmd.index('--area-samples')+1]='2'
 cmd+=['--gpu-mean','--resident-frames',str(args.frames),'--direct-mode','full-ray','--mis',
       '--shadow-segment','offset-origin','--ray-only','--packed-vertices',
-      '--triangle-positions','vertex-buffer','--timing-batches','5']
+      '--triangle-positions','vertex-buffer','--timing-batches','8' if args.paired_grain else '5']
+if args.paired_grain:
+    cmd+=['--timing-reference',build/'cuts/roomgrain.spv']
 if args.resolve:
     if args.oidn:
         parser.error('choose resident resolve or offline OIDN')
     cmd+=['--room-resolve',build/'cuts/resolve.spv',args.resolve]
-subprocess.run(cmd,check=True)
+if args.paired_grain:
+    import re
+    from statistics import median
+    result=subprocess.run(cmd,stdout=subprocess.PIPE,text=True)
+    print(result.stdout,end='')
+    result.check_returncode()
+    pairs=[(float(a),float(b)) for a,b in re.findall(
+        r'resident_batch=\d+ batch_ms=([0-9.eE+-]+) reference_ms=([0-9.eE+-]+)',result.stdout)]
+    if len(pairs)!=7 or any(min(a,b)<=0 for a,b in pairs):
+        raise RuntimeError('expected seven positive timestamp pairs')
+    ratios=[a/b for a,b in pairs[1:]]
+    center=median(ratios)
+    print(f'paired_ratio={center:.5f} paired_mad={median(abs(x-center) for x in ratios):.5f}')
+else:
+    subprocess.run(cmd,check=True)
 Image.fromarray(encode(read_pfm(pfm))).save(args.output)
 if args.oidn:
     clean=pfm.with_name(pfm.stem+'-clean.pfm')

@@ -3,6 +3,10 @@
 bool lacquer(MaterialData m) { return m.finishData.w==kMissId; }
 float coatChance(float v) { return .16+.44*pow(1.-clamp(v,0.,1.),5.); }
 #ifdef RT_ROOM_GRAIN
+#ifdef RT_ROOM_ADAPT
+// SpecId 97 requests CPU preprocessing of the albedo alpha channel.
+layout(constant_id=97) const uint packedGrain=1u;
+#endif
 vec2 grainUV(uint i) {
     uint word=i*vertexStrideWords+normalWord+3u;
     return vec2(vertexWords[word],vertexWords[word+1u]);
@@ -23,9 +27,20 @@ void prepareGrain(inout MaterialData m,uint tri,vec2 uv,vec3 n,vec3 original) {
         vec2 scale=m.uvTransform.xy*vec2(size);
         vec2 texel=fract(uv*m.uvTransform.xy+m.uvTransform.zw)*vec2(size)-.5;
         ivec2 p=ivec2(floor(texel));
-        float a=grainLuma(m,p,size),b=grainLuma(m,p+ivec2(1,0),size);
-        float c=grainLuma(m,p+ivec2(0,1),size),d=grainLuma(m,p+1,size);
-        vec2 g=vec2(b-a,c-a)+(a-b-c+d)*fract(texel).yx;
+        vec2 g;
+#ifdef RT_ROOM_ADAPT
+        if(packedGrain!=0u) {
+            ivec2 r=wrapTexel(p,size);
+            int bits=floatBitsToInt(texels[m.textureOffset+uint(r.y*size.x+r.x)].w);
+            vec3 coeff=vec3(bitfieldExtract(bits,0,9),bitfieldExtract(bits,9,9),bitfieldExtract(bits,18,9));
+            g=(coeff.xy+coeff.z*fract(texel).yx)*(exp2(float((bits>>27)-11))/255.);
+        } else
+#endif
+        {
+            float a=grainLuma(m,p,size),b=grainLuma(m,p+ivec2(1,0),size);
+            float c=grainLuma(m,p+ivec2(0,1),size),d=grainLuma(m,p+1,size);
+            g=vec2(b-a,c-a)+(a-b-c+d)*fract(texel).yx;
+        }
         if(dot(g,g)>1.e-5) {
             vec3 x,y,z;
             trianglePositions(tri,triangles[tri],x,y,z);

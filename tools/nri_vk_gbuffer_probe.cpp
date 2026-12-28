@@ -384,6 +384,39 @@ struct alignas(16) GpuMaterial {
     uint32_t finish, diffusionUm, reserved[2];
 };
 static_assert(sizeof(GpuMaterial) == 112);
+
+// Pack the three coefficients of the bilinear luminance derivative in
+// otherwise unused albedo alpha. A shared exponent preserves faint grain.
+// Keep bits 27..30 in [1,14] so even a float copy stays finite and normal.
+static void bakeGrain(const GpuMaterial& m,std::vector<std::array<float,4>>& texels) {
+    const size_t w=m.textureWidth,h=m.textureHeight;
+    auto* image=texels.data()+m.textureOffset;
+    auto luma=[](const auto& p){return .2126f*p[0]+.7152f*p[1]+.0722f*p[2];};
+    for(size_t y=0;y<h;++y) {
+        auto* top=image+y*w;
+        const auto* bottom=image+(y+1==h ? 0 : y+1)*w;
+        float a=luma(top[0]), c=luma(bottom[0]);
+        for(size_t x=0;x<w;++x) {
+            const size_t next=x+1==w ? 0 : x+1;
+            const float b=luma(top[next]), d=luma(bottom[next]);
+            const float gx=b-a,gy=c-a,cross=(d-c)-gx;
+            const float peak=std::max({std::abs(gx),std::abs(gy),std::abs(cross)});
+            uint32_t bits=0;
+            std::memcpy(&bits,&peak,sizeof(bits));
+            const int power=std::clamp(int(bits>>23)-126,-10,3);
+            const float scale=255.f*float(1<<(3-power))*.125f;
+            auto encode=[scale](float value){
+                if(!std::isfinite(value)) return 0u;
+                const float v=std::clamp(value*scale,-255.f,255.f);
+                return uint32_t(int(v+(v<0 ? -.5f : .5f)))&511u;
+            };
+            bits=encode(gx)|(encode(gy)<<9)|(encode(cross)<<18)|(uint32_t(power+11)<<27);
+            std::memcpy(&top[x][3],&bits,sizeof(bits));
+            a=b;
+            c=d;
+        }
+    }
+}
 struct alignas(16) GpuTriangleInfo {
     uint32_t ids[4]; // scene primitive, material, unused, unused
     float normal[4];
@@ -838,7 +871,10 @@ public:
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
 
         if(sampling_.resolve) {
-            if(timestampEndIndex!=UINT32_MAX) recordResolve(command,copyOutputs);
+            // Paired timing uses 2/3/4 for A and B. Defer resolve (3/4)
+            // and CUDA ownership transfer to the final unpaired candidate.
+            if(timestampEndIndex!=UINT32_MAX && (!sampling_.timingReference || copyOutputs))
+                recordResolve(command,copyOutputs);
             return;
         }
         if (!copyOutputs) return;
@@ -1352,7 +1388,8 @@ private:
         if(sampling_.nodeFile) {
             std::ifstream graph(sampling_.nodeFile);
             std::string tag;
-            if(!(graph>>tag) || (tag!="room_nodes_1" && tag!="room_nodes_2") || !hasSpecId(readSpirv(shaderPath),96))
+            const auto nodeCode=readSpirv(shaderPath);
+            if(!(graph>>tag) || (tag!="room_nodes_1" && tag!="room_nodes_2") || !hasSpecId(nodeCode,96))
                 throw std::runtime_error("invalid room graph or missing node shader");
             const bool extended=tag=="room_nodes_2";
             std::array<std::array<float,4>,4> portals{};
@@ -1382,6 +1419,20 @@ private:
                     textureTexels.push_back(t);
                 }
                 if(!extended) textureTexels.push_back({0,0,0,0});
+            }
+            if(extended && (hasSpecId(nodeCode,97) ||
+               (sampling_.timingReference && hasSpecId(readSpirv(sampling_.timingReference),97)))) {
+                const auto start=std::chrono::steady_clock::now();
+                size_t pixels=0;
+                for(const auto& m:materials) {
+                    if(m.finish!=1 || m.reserved[1]!=0 || m.kind!=5 || !m.reserved[0] ||
+                       std::min(m.textureWidth,m.textureHeight)<2 ||
+                       textureTexels[m.reserved[0]+3][1]<=0.f) continue;
+                    bakeGrain(m,textureTexels);
+                    pixels+=size_t(m.textureWidth)*m.textureHeight;
+                }
+                std::cout<<"grain_texels="<<pixels<<" grain_precompute_ms="
+                         <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
             }
             textureTexels.insert(textureTexels.end(),portals.begin(),portals.end());
         }
@@ -2056,7 +2107,10 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         throw std::runtime_error("room nodes require packed room resolve");
     if(sampling.bounces>4 && (!sampling.resolve || sampling.samples!=1))
         throw std::runtime_error("deep walks require --room-resolve and one indirect sample");
-    if(sampling.resolve && (!sampling.rayOnly || sampling.timingStream || sampling.timingReference ||
+    if(sampling.resolve && sampling.timingReference &&
+       (!sampling.nodeFile || !sampling.gpuMean || !hasSpecId(readSpirv(sampling.timingReference),96)))
+        throw std::runtime_error("paired room resolve requires GPU mean and compatible room node shaders");
+    if(sampling.resolve && (!sampling.rayOnly || sampling.timingStream ||
        sampling.overlap || sampling.copyQueue || sampling.resample || sampling.giSave || sampling.giLoad || sampling.nrdInput))
         throw std::runtime_error("room resolve requires plain ray-only beauty");
     if((sampling.resolve || sampling.timingBatches>1) && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
@@ -2592,7 +2646,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         }
         if(sampling.timingStream) continue;
         submitAndWait(command);
-        rayQueryPass->afterResolve(false);
+        if(!paired) rayQueryPass->afterResolve(false);
         const unsigned start=referenceFirst ? 3 : 2;
         std::cout<<"resident_batch="<<batch<<" batch_ms="<<rayQueryPass->elapsedMs(start,start+1);
         if(paired) std::cout<<" reference_ms="<<rayQueryPass->elapsedMs(5-start,6-start);
