@@ -1111,7 +1111,14 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 if(!knownClear)
 #endif
                 if(h!=0. && all(lessThanEqual(max(abs(position),abs(point)),vec3(16)))) {
-                    if(h<0. && point.y>plane+.001 && point.y<plane-h-.001 && position.y<plane-.001 &&
+#ifdef RT_SIDE_EXIT
+                    // Stop at the receiver if it lies strictly between the caps.
+                    bool insideSlab=position.y>plane+.001 && position.y<plane-h-.001;
+                    bool testExit=insideSlab || position.y<plane-.001;
+#else
+                    bool testExit=position.y<plane-.001;
+#endif
+                    if(h<0. && point.y>plane+.001 && point.y<plane-h-.001 && testExit &&
                        all(greaterThan(point.xz,light.axis.xy+.001)) && all(lessThan(point.xz,light.axis.zw-.001))) {
 #ifdef RT_ROOM_CONNECTIONS
                         // Compare the weighted exit coordinate without a division.
@@ -1120,7 +1127,11 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                         if(any(greaterThan((low-position.xz)*down,(point.xz-low)*up)) ||
                            any(greaterThan((position.xz-high)*down,(high-point.xz)*up))) continue;
 #else
-                        vec2 exitXZ=point.xz+(position.xz-point.xz)*((plane-point.y)/(position.y-point.y));
+                        vec2 exitXZ=
+#ifdef RT_SIDE_EXIT
+                            insideSlab ? position.xz :
+#endif
+                            point.xz+(position.xz-point.xz)*((plane-point.y)/(position.y-point.y));
                         if(any(lessThan(exitXZ,light.axis.xy-.0002)) ||
                            any(greaterThan(exitXZ,light.axis.zw+.0002))) continue;
 #endif

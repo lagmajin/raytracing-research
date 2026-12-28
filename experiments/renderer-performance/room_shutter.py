@@ -42,6 +42,9 @@ def material_scene(folder, native_hd=False):
 
 
 def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False):
+    profiles={True:"openingsfast", "side":"sideexit", "before":"openingscount", "after":"sidecount"}
+    if fast_openings and fast_openings not in profiles:
+        raise ValueError("unknown opening profile")
     if fast_openings and (api!='vulkan' or stereo is not False or not (still and panels and openings and offsets and ray_only) or fixed_primary or beam or connections):
         raise ValueError("fast openings require uncached Vulkan room path")
     if connections and (stereo is not False or not still or fixed_primary or beam or not offsets):
@@ -129,7 +132,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 if film_step is not None:
                     ref='filmtrace'
                 if stereo or beam or connections or fast_openings:
-                    ref='roomopenings'
+                    ref='openingsfast' if fast_openings=='side' else 'roomopenings'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
                 cmd+=['--no-pipeline-cache','--executable-stats']
@@ -161,7 +164,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 cmd.append('--room-connections')
                 shader='roomconnections'
             if fast_openings:
-                shader="roomfast"
+                shader=profiles[fast_openings]
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
