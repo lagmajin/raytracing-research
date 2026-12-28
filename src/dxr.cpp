@@ -625,7 +625,7 @@ int main(int argc,char** argv) {
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
-        bool motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
+        bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -685,7 +685,12 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
-            if(arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view" || arg=="--motion-gi-view") {
+            if(arg=="--matched-center") {
+                matchedCenter=true;
+                continue;
+            }
+            if(arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view" || arg=="--motion-gi-view" || arg=="--lean-gi-view") {
+                leanHistory=arg=="--lean-gi-view";
                 motionHistory=arg=="--motion-gi-view";
                 indirectHistory=arg=="--gi-view";
                 haarHistory=arg=="--haar-view";
@@ -1137,6 +1142,10 @@ int main(int argc,char** argv) {
                std::filesystem::exists(prefix+".material.u32le"))
                 throw std::runtime_error("probe 7 ID AOV output exists; refusing to overwrite");
         }
+        if(matchedCenter && (argc!=10 || spp!=1 || !compactMesh || collect || !localScene ||
+                             scene.medium.enabled || !scene.albedoPixels.empty() || !scene.normalPixels.empty() ||
+                             !scene.envPixels.empty() || scene.hasLinks()))
+            throw std::runtime_error("--matched-center requires an untextured comparison scene, 1 spp, --compact-mesh --no-stats --local-scene only");
         if(centerMode && (probe!=7 || spp!=1 || cameraFlags || measures!=1))
             throw std::runtime_error("camera-center modes require probe 7, exactly 1 spp, no other camera sampler, and --resident 1");
         if(guideAov) {
@@ -2190,7 +2199,7 @@ int main(int argc,char** argv) {
             std::cerr<<"retaining existing traversal for this shader family\n";
             projectedShadows=transportPolicy=false;
         }
-        auto shader=liveHistory ? loadComputeBinary(motionHistory ? RT_DXR_SHADER_PATH ".live.motion" : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? RT_DXR_SHADER_PATH ".live.motion" : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+".wave"+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         if(pathWave) shader=loadComputeBinary(pathPrefix+"0");

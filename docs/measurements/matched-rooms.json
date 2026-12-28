@@ -1,0 +1,60 @@
+{
+  "size": [
+    1920,
+    1080
+  ],
+  "spp": 4,
+  "max_depth": 3,
+  "device": "RTX 4070 Ti",
+  "reference": "Mitsuba 3.10 cuda_ad_rgb diffuse, fixed subpixel centers",
+  "results": [
+    {
+      "room": "kitchen",
+      "mode": "mitsuba",
+      "mean": 1.061722755432129,
+      "mse": 0.0
+    },
+    {
+      "room": "kitchen",
+      "mode": "dxr",
+      "mean": 1.0619444847106934,
+      "mse": 0.18147894740104675
+    },
+    {
+      "room": "kitchen",
+      "mode": "vulkan",
+      "mean": 1.0376874208450317,
+      "mse": 0.6169131994247437
+    },
+    {
+      "room": "kitchen",
+      "mode": "original",
+      "mean": 1.126484990119934,
+      "mse": 0.43262171745300293
+    },
+    {
+      "room": "bathroom",
+      "mode": "mitsuba",
+      "mean": 2.756159543991089,
+      "mse": 0.0
+    },
+    {
+      "room": "bathroom",
+      "mode": "dxr",
+      "mean": 2.7553963661193848,
+      "mse": 3.518704414367676
+    },
+    {
+      "room": "bathroom",
+      "mode": "vulkan",
+      "mean": 2.759162425994873,
+      "mse": 6.550229549407959
+    },
+    {
+      "room": "bathroom",
+      "mode": "original",
+      "mean": 2.9248127937316895,
+      "mse": 13.592838287353516
+    }
+  ]
+}

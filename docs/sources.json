@@ -132,8 +132,9 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "768eb36c681ab7139b895c666232614b4da8df3b",
+      "commit": "44ef3d8b8d2f615e00117dff7a9ebd0d5c2c5c32",
       "topics": [
+        "experiments/sampling/30-temporal-math/note.md",
         "experiments/rendering/60-raytracer-total-time/note.md",
         "experiments/rendering/61-bounce-mixture/note.md",
         "experiments/rendering/68-total-time-sweep/note.md",

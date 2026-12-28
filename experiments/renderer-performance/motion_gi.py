@@ -4,7 +4,9 @@ import numpy as np
 from PIL import Image
 from live_indirect import command,root,out,update,read_pfm,Path,display
 
-dest=out/'motion'
+paired='--paired' in sys.argv
+lean='--lean' in sys.argv or paired
+dest=out/('paired' if paired else 'lean' if lean else 'motion')
 dest.mkdir(exist_ok=True)
 
 
@@ -17,6 +19,15 @@ def test(api,room,mode,timing=False):
         cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/('livegi.spv' if mode=='previous' else 'motiongi.spv')
         cmd[cmd.index('--area-samples')+1]='2'
         cmd+=['--mis','--shadow-segment','offset-origin']
+    if lean:
+        if api=='vulkan':
+            cmd[7]=cmd[7].with_name('motiongi.spv' if mode=='previous' else 'leanmotion.spv')
+        else:
+            cmd[-1]='--motion-gi-view' if mode=='previous' else '--lean-gi-view'
+    if paired:
+        if api!='vulkan':
+            raise ValueError('paired requires vulkan')
+        cmd[7]=cmd[7].with_name('leanmotion.spv' if mode=='previous' else 'pairedmotion.spv')
     stats=dict(api=api,room=room,mode=mode)
     with f.with_suffix('.log').open('w') as log,subprocess.Popen(
             cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True) as p:
@@ -55,7 +66,7 @@ def test(api,room,mode,timing=False):
 
 if __name__=='__main__':
     timing='--timing' in sys.argv
-    for api in [a for a in sys.argv[1:] if a!='--timing'] or ['dxr','vulkan']:
+    for api in [a for a in sys.argv[1:] if a not in ('--timing','--lean','--paired')] or (['vulkan'] if paired else ['dxr','vulkan']):
         for room in ['kitchen','bathroom']:
             for mode in ['previous','moving','moving','previous']:
                 test(api,room,mode,timing)

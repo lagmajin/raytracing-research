@@ -15,6 +15,9 @@ LS L3 lastDirect=L3(0.0,0.0,0.0),lastIndirect=L3(0.0,0.0,0.0);
 LS float directN=0.0,indirectN=0.0;
 
 #ifdef RT_MOTION_GI
+#if defined(RT_LEAN_MOTION) && !defined(LIVE_GLSL)
+LS L4 giPriorGuide,giPriorValue;
+#endif
 LS uint giMotionpriorPixel=0u;
 LS float giMotionpriorDepth=0.0;
 LS bool giMotionpriorValid=false;
@@ -57,6 +60,10 @@ bool beginIndirect(uint index,uint width,uint height,uint frame,L3 direct,L4 gui
     // A reprojected point must get a fresh sample after one skipped update.
     bool stale=indirectN>=256.0;
     if(stale) indirectN-=256.0;
+#if defined(RT_LEAN_MOTION) && !defined(LIVE_GLSL)
+    giPriorGuide=g;
+    giPriorValue=v;
+#endif
     giMotionpriorPixel=k-src;
     giMotionpriorDepth=z;
     giMotionpriorValid=true;
@@ -118,16 +125,41 @@ L3 resolveIndirect(uint index,uint area,uint width,uint dst,L3 color,L4 guide) {
         float mass=1.0;
         uint x=index%width,y=index/width;
         uint src=2u*area+4u-dst;
+#if defined(RT_LEAN_MOTION) && !defined(LIVE_GLSL)
+        // Share the two records loaded by beginIndirect only for an exact
+        // address match. Do not assume the wave follows screen coordinates.
+        uint lane=WaveGetLaneIndex();
+        uint4 activeMask=WaveActiveBallot(true);
+#endif
         for(uint j=0u;j<4u;j++) {
+#if defined(RT_LEAN_MOTION) && !defined(LIVE_GLSL)
+            uint step=j<2u?1u:8u;
+            uint peer=(j&1u)==0u?lane-step:lane+step;
+            peer=peer<WaveGetLaneCount()?peer:lane;
+            if((activeMask[peer>>5u] & (1u<<(peer&31u)))==0u) peer=lane;
+            uint peerIndex=WaveReadLaneAt(index,peer);
+            L4 peerGuide=WaveReadLaneAt(giPriorGuide,peer);
+            L4 peerValue=WaveReadLaneAt(giPriorValue,peer);
+#endif
             if((j==0u && x==0u) || (j==1u && x+1u>=width) ||
                (j==2u && y==0u) || (j==3u && y+1u>=area/width)) continue;
             uint neighbor=src+index;
             if(j==0u) neighbor--; else if(j==1u) neighbor++;
             else if(j==2u) neighbor-=width; else neighbor+=width;
+#if defined(RT_LEAN_MOTION) && !defined(LIVE_GLSL)
+            L4 other=peerGuide;
+            [branch] if(src+peerIndex!=neighbor) other=LIVE_GET(neighbor+area);
+#else
             L4 other=LIVE_GET(neighbor+area);
+#endif
             if(abs(other.w-guide.w)>max(0.0001,0.004*guide.w) ||
                dot(other.xyz,guide.xyz)<0.99) continue;
+#if defined(RT_LEAN_MOTION) && !defined(LIVE_GLSL)
+            L4 pair=peerValue;
+            [branch] if(src+peerIndex!=neighbor) pair=LIVE_GET(neighbor);
+#else
             L4 pair=LIVE_GET(neighbor);
+#endif
             if(pair.w>=0.0) continue;
             L2 red=GI_READ(pair.x),green=GI_READ(pair.y),blue=GI_READ(pair.z);
             L3 diff=d-L3(red.x,green.x,blue.x);

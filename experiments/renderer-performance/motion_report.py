@@ -5,10 +5,13 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image,ImageDraw
 
-folder=Path('out/transport/motion')
+import sys
+paired='--paired' in sys.argv
+lean='--lean' in sys.argv
+folder=Path('out/transport')/('paired' if paired else 'lean' if lean else 'motion')
 def read(name):
     data=[json.loads(line) for line in Path('out/'+name+'.log').read_text().splitlines()]
-    assert len(data)==16
+    assert len(data)==(8 if paired else 16)
     return data
 
 
@@ -19,10 +22,10 @@ def select(data,key):
 
 
 def main():
-    quality=read('mgi')
-    perf=read('mtime')
+    quality=read('pgi' if paired else 'lgi' if lean else 'mgi')
+    perf=read('ptime' if paired else 'ltime' if lean else 'mtime')
     stats=[]
-    for api in ('dxr','vulkan'):
+    for api in (('vulkan',) if paired else ('dxr','vulkan')):
         for room in ('kitchen','bathroom'):
             for mode in ('previous','moving'):
                 key=api,room,mode
@@ -42,15 +45,17 @@ def main():
                 stats.append(row)
                 print(*key,*(round(row['motion_ms'][k],3) for k in ('median','p95','gpu_fps','wall_fps','within5')),
                       'error',*(round(row[k]['mse'],5) for k in ('static','mid','return')))
-    Path('docs/measurements/moving-gi.json').write_text(json.dumps(dict(device='RTX 4070 Ti',
+    (Path('docs/measurements')/('paired-gi.json' if paired else 'lean-gi.json' if lean else 'moving-gi.json')).write_text(json.dumps(dict(device='RTX 4070 Ti',
         size=[1920,1080],stats=stats,quality=quality,timings=perf),separators=(',',':'))+'\n')
+    if paired:
+        return
     sheet=Image.new('RGB',(1200,4*370),'#161b20')
     draw=ImageDraw.Draw(sheet)
     for y,(api,room) in enumerate([('dxr','kitchen'),('vulkan','kitchen'),('dxr','bathroom'),('vulkan','bathroom')]):
         for x,mode in enumerate(('previous','moving')):
             with Image.open(folder/f'{api}-{room}-{mode}-mid.png') as im:
                 sheet.paste(im.resize((600,338),Image.Resampling.LANCZOS),(600*x,370*y+30))
-            draw.text((600*x+12,370*y+8),f'{room.title()}   /   {api.upper()}   /   {mode.upper()} GI',fill='white')
+            draw.text((600*x+12,370*y+8),f'{room.title()}   /   {api.upper()}   /   {("LEAN" if x else "MOTION") if lean else mode.upper()} GI',fill='white')
     sheet.save(folder/'preview.png')
     html="""<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>移動中の間接光比較</title><style>
@@ -80,6 +85,8 @@ function wipe(){older.style.clipPath='inset(0 '+(100-split.value)+'% 0 0)';line.
 scene.onchange=backend.onchange=pose.onchange=setScene;split.oninput=wipe;
 zoom.onclick=()=>{stage.style.width=stage.style.width?'':'1920px';zoom.innerText=stage.style.width?'全体表示':'等倍表示'};
 setScene();wipe()</script></html>"""
+    if lean:
+        html=html.replace('移動時再利用','軽量版').replace('新方式','軽量版')
     (folder/'compare.html').write_text(html,encoding='utf8')
     with ZipFile(folder/'motion-fullhd.zip','w') as z:
         z.write(folder/'compare.html','compare.html')

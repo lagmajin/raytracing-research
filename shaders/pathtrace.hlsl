@@ -2367,6 +2367,8 @@ void main(uint3 id : SV_DispatchThreadID) {
         else { jitter.x=random(rng); jitter.y=random(rng); }
 #if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9 || RT_PROBE == 10
         jitter=.5;
+#elif defined(RT_MATCHED_CENTER)
+        jitter=.5;
 #endif
 #if RT_PROBE == 7
         if(intensity.z>.5) jitter=.5;

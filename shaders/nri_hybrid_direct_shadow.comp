@@ -466,6 +466,14 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     while (rayQueryProceedEXT(shadowQuery)) {
         if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
             continue;
+#ifdef RT_LEAN_MOTION
+        // Neither endpoint exception can apply in the open interior.
+        float tHit = rayQueryGetIntersectionTEXT(shadowQuery, false);
+        if (tHit >= 1.0e-5 && shadowDistance-tHit > max(1.0e-5,shadowDistance*1.0e-6)) {
+            rayQueryConfirmIntersectionEXT(shadowQuery);
+            continue;
+        }
+#endif
         uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, false) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, false);
         uint candidatePrimitive = triangles[candidateTriangle].ids.x;
         float candidateT = rayQueryGetIntersectionTEXT(shadowQuery, false);
@@ -519,6 +527,10 @@ vec3 samplePoint(LightData light, vec3 a, vec3 b, vec3 c, vec2 uv) {
 // Separate four-point pilot. The estimate never includes pilot values, and all
 // emitters keep a minimum budget even when none of the pilot rays see a lamp.
 uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, MaterialData m, vec3 incident) {
+#ifdef RT_MATCHED_CENTER
+    // Use the stochastic area path with a single point, including reverse MIS.
+    return 1u;
+#endif
     uint budget = params.environment.w;
     if ((params.meta.w & 256u) == 0u) return budget;
     bool noisy = false;
@@ -660,11 +672,24 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             uint count = vertexKey == 0u ? primaryBudget : 1u;
             vec3 a, b, c;
             trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
-            uint key = scramble(linearIndex ^ (uint(params.right.w) * 0x9e3779b9u) ^ scramble(vertexKey) ^ scramble(i + 0x75923e15u));
+            uint frameKey=uint(params.right.w);
+#ifdef RT_TEMPORAL_PAIR
+            // Same random rotation within a pair, independent between pairs.
+            bool pairArea=vertexKey==0u && count==2u && params.up.w==-2.0 && light.meta.z==0u;
+            if(pairArea) frameKey >>= 1u;
+#endif
+            uint key = scramble(linearIndex ^ (frameKey * 0x9e3779b9u) ^ scramble(vertexKey) ^ scramble(i + 0x75923e15u));
 #ifdef RT_AREA_TEST_SEED
             key=scramble(key ^ uint(RT_AREA_TEST_SEED));
 #endif
-            vec2 shift = (vec2(key >> 9u, scramble(key ^ 0xa0761d65u) >> 9u) + 0.5) / 8388608.0;
+#ifdef RT_TEMPORAL_PAIR
+            // Toggle the first coordinate's half-period: the two diagonal
+            // point sets jointly visit all four quadrants of the rectangle.
+            uint halfPeriod=pairArea && (uint(params.right.w)&1u)!=0u ? 0x80000000u : 0u;
+#else
+            const uint halfPeriod=0u;
+#endif
+            vec2 shift = (vec2((key ^ halfPeriod) >> 9u, scramble(key ^ 0xa0761d65u) >> 9u) + 0.5) / 8388608.0;
 #ifdef RT_PROJECTED_CUTS
             uint blocked=0u, tested=0xffffffffu;
 #ifdef RT_POINT_ONLY
