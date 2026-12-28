@@ -68,7 +68,8 @@ inline FaceClass classifyFace(double u,double v,double det,bool triangle) {
     return FaceClass::Divide;
 }
 
-inline bool faceDistance(const Primitive& prim,const Ray& r,double& t,const FaceData* data,
+template<class Geometry>
+inline bool faceDistanceImpl(const Geometry& prim,Shape shape,const Ray& r,double& t,const FaceData* data,
                          Vec* normal,FaceCoordinates* coords=nullptr,Stats* guard=nullptr) {
     const auto& u=prim.u;
     const auto& v=prim.v;
@@ -83,7 +84,7 @@ inline bool faceDistance(const Primitive& prim,const Ray& r,double& t,const Face
     double det=data ? data->det : uu*vv-uv*uv;
     double numU=wu*vv-wv*uv,numV=wv*uu-wu*uv;
     if(guard) {
-        FaceClass state=classifyFace(numU,numV,det,prim.shape==Shape::Triangle);
+        FaceClass state=classifyFace(numU,numV,det,shape==Shape::Triangle);
         if(state==FaceClass::Outside) {
             ++guard->faceOutside;
             return false;
@@ -97,10 +98,18 @@ inline bool faceDistance(const Primitive& prim,const Ray& r,double& t,const Face
     }
     double s=numU/det,q=numV/det;
     if(s<0 || s>1 || q<0 || q>1) return false;
-    if(prim.shape==Shape::Triangle && s+q>1) return false;
+    if(shape==Shape::Triangle && s+q>1) return false;
     t=d;
     if(normal) *normal=data ? data->normal : cr/std::sqrt(dot(cr,cr));
     if(coords) *coords={s,q,det};
     return true;
+}
+inline bool faceDistance(const Primitive& prim,const Ray& r,double& t,const FaceData* data,
+                         Vec* normal,FaceCoordinates* coords=nullptr,Stats* guard=nullptr) {
+    return faceDistanceImpl(prim,prim.shape,r,t,data,normal,coords,guard);
+}
+inline bool leafDistance(const LeafFace& p,Shape shape,const Ray& r,double& t,Stats* guard) {
+    const FaceData data{p.cr,{},p.uu,p.uv,p.vv,p.det};
+    return faceDistanceImpl(p,shape,r,t,&data,nullptr,nullptr,guard);
 }
 } // namespace rt::detail

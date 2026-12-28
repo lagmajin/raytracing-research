@@ -50,3 +50,21 @@ Bathroomで98.865%から99.013%、Kitchenで99.360%から99.413%。
 --compact-mesh --no-stats --path-global --path-half --path-neural --path-split、
 それぞれ上限64 sppで8回（seed 42, 321, 900, 1977, 7111, 42123, 131313, 240123）。
 各回のフィルタ済み線形RGBを平均し、露出倍率1.15、ACESで表示した。
+
+## 葉の局所性と一次レイの自動切り替え
+
+`python experiments/renderer-performance/interior_bvh.py out/ser-config/Release/rt_render.exe --paired --runs 6`
+で再現する。[各回の時間とハッシュ](../experiments/renderer-performance/interior_bvh_paired.csv)。
+Windows / i7-13700KF / Release / CPU AVX2、16 workers、tile 16、1920×1080、1 spp、seed 42、深度4。
+各候補と --single8 --bvh-local を同一プロセスで暖機し、順番を交替して各6回描画した中央値。構築とファイル出力を除く。対照でも確保済みキャッシュの参照だけを止める。
+
+|追加設定|Bathroom 対照→候補 ms|Kitchen 対照→候補 ms|
+|---|---:|---:|
+|--bvh-hot|584.56→585.78|528.74→529.22|
+|--primary-quad|631.00→654.23|529.14→549.46|
+|--quad-auto|593.25→625.72|514.54→533.85|
+|--bvh-hot --quad-auto|636.23→619.47|530.42→544.02|
+
+hot は静的な面の交差用データを葉の順に複製し、元の材質と法線は最終ヒットで参照する。配列の追加は76.8 / 187.2 MiB。キャッシュミスは未測定。
+auto は初回サンプルの横4画素で共有節が8未満、または箱検査のSIMD組数を削減できなければ次の7組を箱側SIMDで処理し、再試行する。518,400組中428,347 / 427,745組で束ねる処理を回避した。
+全条件で従来のPFMとバイト一致し、レイ数と箱・形状の検査数も一致した。併用時の時間は2.63%減 / 2.56%増。対照のばらつきも大きく、安定した高速化は確認できないため両方とも任意指定とする。

@@ -233,6 +233,25 @@ void Scene::packSpheres() {
     else if(compact) pack(compactNodes);
     else pack(packed);
 }
+void Scene::cacheLeafFaces() {
+    leafKeys.resize(order.size());
+    leafFaces.resize(order.size());
+    for(size_t i=0;i<order.size();++i) {
+        int id=order[i];
+        const auto& p=primitives[id];
+        leafKeys[i]={id,p.shape};
+        if(p.shape==Shape::Sphere) continue;
+        int f=faceIndex.empty() ? -1 : faceIndex[id];
+        if(f<0) {
+            // Retain the original predicate for uncached/degenerate faces.
+            leafKeys[i].id=~id;
+            continue;
+        }
+        const auto& d=faceData[f];
+        leafFaces[i]={p.p,d.cr,d.uu,d.uv,p.u,p.v,d.vv,d.det};
+    }
+}
+
 // Two levels per cluster. Keep child lane order and leaf IDs unchanged.
 void Scene::clusterCompact() {
     if(compactNodes.empty()) return;

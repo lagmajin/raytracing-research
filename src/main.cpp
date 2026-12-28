@@ -44,12 +44,12 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local] [--primary-quad] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
-        bool localBVH=false,primaryQuad=false;
+        bool bvhCompare=false,localBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -266,6 +266,9 @@ int main(int argc,char** argv) {
                 if(workers!=1) throw std::runtime_error("capture replay requires one worker");
 #endif
             }
+            else if(a=="--bvh-compare") bvhCompare=true;
+            else if(a=="--bvh-hot") hotBVH=localBVH=true;
+            else if(a=="--quad-auto") autoQuad=primaryQuad=true;
             else if(a=="--bvh-local") localBVH=true;
             else if(a=="--primary-quad") primaryQuad=true;
             else if(a=="--task-pe-auto") taskAuto=true;
@@ -610,7 +613,13 @@ int main(int argc,char** argv) {
 #ifdef RT_WITH_EMBREE
         if(primaryQuad && backend!="off") throw std::runtime_error("primary quads require native BVH8");
 #endif
+        if(bvhCompare && (!repeats || taskCompare || taskHistory || !(hotBVH || primaryQuad)))
+            throw std::runtime_error("--bvh-compare requires --resident and hot leaves or packets without task comparison/history");
+#ifdef RT_REPLAY
+        if(bvhCompare) throw std::runtime_error("BVH comparison cannot replay");
+#endif
         if(localBVH) scene.clusterCompact();
+        if(hotBVH) scene.cacheLeafFaces();
         double customMs=ms(t0,clock::now());
         if(tileRounds) {
             if(!compact || tileBvh || repeats || rounds || skipCustom)
@@ -656,6 +665,8 @@ int main(int argc,char** argv) {
         size_t fullBytes=scene.nodes.size()*sizeof(Node);
         if(opt.quantized) scene.quantize();
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
+        const size_t leafCacheBytes=scene.leafKeys.size()*sizeof(LeafKey)+scene.leafFaces.size()*sizeof(LeafFace);
+        activeBytes+=leafCacheBytes;
         activeBytes+=scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8)+scene.tiledNodes.size()*sizeof(Tiled8);
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
             +scene.compactNodes.capacity()*sizeof(Small8)+scene.tiledNodes.capacity()*sizeof(Tiled8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
@@ -831,6 +842,9 @@ int main(int argc,char** argv) {
             auto& tasks=*activeSchedule;
             for(auto job=tasks.next(worker);job.task<tileCount;job=tasks.next(worker)) {
               const int task=job.task;
+              // Keep prediction local to this job, independent of worker order.
+              unsigned skipGroups=0;
+              bool packetGroup=false;
               const int x0=(task%tileColumns)*tileWidth;
               const int x1=std::min(scene.width,x0+tileWidth);
               const int y0=(task/tileColumns)*tileHeight;
@@ -935,7 +949,15 @@ int main(int argc,char** argv) {
                     double lensU=-1,lensV=-1;
                     if(scene.aperture>0) { lensU=rng.uniform(); lensV=rng.uniform(); }
                     const int quadLane=(x-x0)%4;
-                    const bool inQuad=primaryQuad && k==0 && x-quadLane+4<=x1;
+                    if(primaryQuad && k==0 && !quadLane) {
+                        packetGroup=x+4<=x1;
+                        if(packetGroup && skipGroups) {
+                            --skipGroups;
+                            ++stats.quadBypass;
+                            packetGroup=false;
+                        }
+                    }
+                    const bool inQuad=packetGroup && k==0;
                     Ray ray=inQuad && quadLane ? quadRays[quadLane] :
                             cacheCameraFrame ? cameraRay(cachedCameraFrame,x+dx,y+dy,lensU,lensV)
                                              : cameraRay(scene,x+dx,y+dy,lensU,lensV);
@@ -971,7 +993,12 @@ int main(int argc,char** argv) {
                                 quadRays[j]=cacheCameraFrame ? cameraRay(cachedCameraFrame,x+j+u,y+v)
                                                          : cameraRay(scene,x+j+u,y+v);
                             }
+                            auto before=stats.quadNodes, savedGroups=stats.quadSaved;
                             scene.primaryQuad(quadRays,quadHits,stats);
+                            // A short shared prefix or only full BVH8 nodes
+                            // makes the 4-ray transpose unlikely to pay off.
+                            if(autoQuad && (stats.quadNodes-before<8 || stats.quadSaved==savedGroups))
+                                skipGroups=7;
                         }
                         opt.firstHit=&quadHits[quadLane];
                         useRasterHit=true;
@@ -1237,17 +1264,31 @@ int main(int argc,char** argv) {
             const auto reference=pixels;
             const auto expected=stats;
             TileSchedule baseline(tileCount,tileHeight,tileColumns,scene.height,workers,1,false,false,false);
+            const bool compare=taskCompare || bvhCompare;
+            const bool useQuads=primaryQuad;
+            std::vector<LeafKey> hidden;
             for(int i=-1;i<repeats;i++) {
-                for(int j=0;j<(taskCompare?2:1);++j) {
-                    bool control=taskCompare && (j==i%2 || (i<0 && j==0));
-                    activeSchedule=control ? &baseline : &schedule;
+                for(int j=0;j<(compare?2:1);++j) {
+                    bool control=compare && j==(i<0 ? 0 : i%2);
+                    activeSchedule=control && taskCompare ? &baseline : &schedule;
+                    if(bvhCompare && control) {
+                        primaryQuad=false;
+                        hidden.swap(scene.leafKeys);
+                    }
                     auto start=clock::now();
                     draw();
                     auto elapsed=ms(start,clock::now());
+                    if(bvhCompare && control) {
+                        primaryQuad=useQuads;
+                        hidden.swap(scene.leafKeys);
+                    }
                     verify(reference);
-                    if(taskCompare && (expected.primary!=stats.primary || expected.bounce!=stats.bounce ||
+                    if(bvhCompare && (expected.boxTests!=stats.boxTests ||
+                                      expected.primitiveTests!=stats.primitiveTests))
+                        throw std::runtime_error("BVH comparison changed intersection counts");
+                    if(compare && (expected.primary!=stats.primary || expected.bounce!=stats.bounce ||
                                        expected.shadow!=stats.shadow))
-                        throw std::runtime_error("schedule changed ray counts");
+                        throw std::runtime_error("comparison changed ray counts");
                     if(i>=0) (control ? controlTimes : timings)<<","<<elapsed;
                 }
             }
@@ -1413,6 +1454,7 @@ int main(int argc,char** argv) {
             <<", \"workers\": "<<workers<<", \"task_dynamic\": "<<taskDynamic<<", \"task_assist\": "<<taskAssist
             <<", \"task_history\": "<<taskHistory<<", \"assisted_rows\": "<<schedule.assistedRows
             <<", \"first_draw_ms\": "<<firstDrawMs<<", \"task_chunk\": "<<taskChunk<<", \"tile\": "<<tile<<", \"worker_setup_ms\": "<<workerSetup
+            <<", \"bvh_control_ms\": ["<<(bvhCompare ? controlTimes.str().substr(1) : "")<<"]"
             <<", \"task_control_ms\": ["<<(taskCompare ? controlTimes.str().substr(1) : "")<<"]"
             <<", \"resident_ms\": ["<<(repeats ? timings.str().substr(1) : "")<<"]"
             <<", \"resident_bvh_ms\": ["<<(rounds ? timings.str().substr(1) : "")<<"]"
@@ -1465,6 +1507,8 @@ int main(int argc,char** argv) {
             <<", \"bvh_max_leaf\": "<<scene.bvhStats.maxLeaf<<", \"build_scratch_bytes\": "<<scene.bvhStats.scratchBytes
             <<", \"guard_faces\": "<<(scene.guardFaces?"true":"false")<<", \"face_inside\": "<<stats.faceInside
             <<", \"face_outside\": "<<stats.faceOutside<<", \"face_divided\": "<<stats.faceDivided
+            <<", \"leaf_cache_bytes\": "<<leafCacheBytes<<", \"quad_auto\": "<<autoQuad
+            <<", \"quad_saved_groups\": "<<stats.quadSaved<<", \"quad_bypass\": "<<stats.quadBypass
             <<", \"bvh_local\": "<<localBVH<<", \"primary_quads\": "<<stats.primaryQuads
             <<", \"quad_nodes\": "<<stats.quadNodes<<", \"quad_boxes\": "<<stats.quadBoxes
             <<", \"single8\": "<<(single8?"true":"false")<<", \"single_queries\": "<<stats.singleQueries

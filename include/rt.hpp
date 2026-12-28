@@ -59,6 +59,15 @@ struct FaceData {
     Vec cr,normal;
     double uu,uv,vv,det;
 };
+// Two cache lines in leaf order. Keep UVs and shading normals cold.
+struct alignas(64) LeafFace {
+    Vec p,cr;
+    double uu,uv;
+    Vec u,v;
+    double vv,det;
+};
+static_assert(sizeof(LeafFace)==128);
+struct LeafKey { int id; Shape shape; };
 struct Primitive {
     Shape shape; int material=0; Vec p,u,v; double radius=0;
     std::array<double,2> uv0{0,0},uvU{1,0},uvV{0,1};
@@ -102,7 +111,7 @@ struct Stats {
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t deferredHits=0,resolvedHits=0,resolvedUVs=0;
-    uint64_t primaryQuads=0,quadNodes=0,quadBoxes=0;
+    uint64_t primaryQuads=0,quadNodes=0,quadBoxes=0,quadSaved=0,quadBypass=0;
     uint64_t packedVisits=0,packedGroups=0,prunedEntries=0;
     uint64_t intervalMasks=0,intervalFallback=0,singleQueries=0;
     uint64_t faceInside=0,faceOutside=0,faceDivided=0;
@@ -136,6 +145,7 @@ struct Stats {
         resolvedHits+=b.resolvedHits;
         resolvedUVs+=b.resolvedUVs;
         primaryQuads+=b.primaryQuads; quadNodes+=b.quadNodes; quadBoxes+=b.quadBoxes;
+        quadSaved+=b.quadSaved; quadBypass+=b.quadBypass;
         packedVisits+=b.packedVisits;
         packedGroups+=b.packedGroups;
         prunedEntries+=b.prunedEntries;
@@ -359,6 +369,9 @@ struct Scene {
     bool reciprocal=false,cacheFaces=false,guardFaces=false;
     std::vector<int> faceIndex;
     std::vector<FaceData> faceData;
+    std::vector<LeafFace> leafFaces;
+    std::vector<LeafKey> leafKeys;
+    void cacheLeafFaces();
     int sphereMode=0, minLanes=2;
     double sphereGuardThreshold=1e-6;
     std::vector<int> packetByFirst;

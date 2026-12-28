@@ -74,14 +74,28 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
             else
 #endif
             {
-                int id=s.order[first];
-                stats.tested(id);
-                const Primitive& p=s.primitives[id];
-                if(p.shape==Shape::Sphere) found=detail::sphereDistance(p,r,h.t);
-                else {
-                    int face=s.faceIndex.empty() ? -1 : s.faceIndex[id];
-                    found=detail::faceDistance(p,r,h.t,face>=0 ? &s.faceData[face] : nullptr,
-                                               nullptr,nullptr,s.guardFaces ? &stats : nullptr);
+                int id;
+                if(!s.leafKeys.empty()) {
+                    auto key=s.leafKeys[first];
+                    id=key.id<0 ? ~key.id : key.id;
+                    stats.tested(id);
+                    if(key.shape==Shape::Sphere)
+                        found=detail::sphereDistance(s.primitives[id],r,h.t);
+                    else if(key.id<0)
+                        found=detail::faceDistance(s.primitives[id],r,h.t,nullptr,nullptr,nullptr,
+                                                   s.guardFaces ? &stats : nullptr);
+                    else found=detail::leafDistance(s.leafFaces[first],key.shape,r,h.t,
+                                                    s.guardFaces ? &stats : nullptr);
+                } else {
+                    id=s.order[first];
+                    stats.tested(id);
+                    const Primitive& p=s.primitives[id];
+                    if(p.shape==Shape::Sphere) found=detail::sphereDistance(p,r,h.t);
+                    else {
+                        int face=s.faceIndex.empty() ? -1 : s.faceIndex[id];
+                        found=detail::faceDistance(p,r,h.t,face>=0 ? &s.faceData[face] : nullptr,
+                                                   nullptr,nullptr,s.guardFaces ? &stats : nullptr);
+                    }
                 }
                 if(found) {
                     ++stats.deferredHits;
@@ -117,6 +131,7 @@ struct Quad {
         const Small8& n=scene.compactNodes[id];
         ++stats.quadNodes;
         stats.quadBoxes+=n.count;
+        stats.quadSaved+=4*((n.count+3)/4)-n.count;
         stats.packedVisits+=4;
         stats.packedGroups+=n.count;
         stats.boxTests+=4*n.count;
