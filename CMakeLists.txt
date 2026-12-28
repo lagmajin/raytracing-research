@@ -318,6 +318,11 @@ if(RT_ENABLE_NRI_PROBE)
             -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomopenings.spv" VERBATIM)
         add_custom_command(TARGET rt_projected_vk POST_BUILD
           COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp ${flags}
+            -DRT_ROOM_STRIP=32u -DRT_ROOM_OPENINGS=1 -DRT_SINGLE_OPENING=1 -DRT_SHARED_QUERY=1
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
+            -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomfast.spv" VERBATIM)
+        add_custom_command(TARGET rt_projected_vk POST_BUILD
+          COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp ${flags}
             -DRT_ROOM_STRIP=32u -DRT_ROOM_OPENINGS=1 -DRT_FIXED_PRIMARY=1
             "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
             -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomstatichit.spv" VERBATIM)

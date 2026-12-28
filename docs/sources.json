@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "8dc21a1b224cf4bb1de4ba2da54a13a1431eb323",
+      "commit": "4228bcc6f4d4a1597c3845a7edab2a3f045c5523",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -171,6 +171,9 @@
         "experiments/rendering/115-partial-mixture/note.md",
         "experiments/proof/41-partial-order/note.md",
         "experiments/optimization/38-online-mixture/note.md",
+        "experiments/rendering/117-passive-factors/note.md",
+        "experiments/proof/43-factor-missing/note.md",
+        "experiments/optimization/40-factor-design/note.md",
         "experiments/rendering/116-reference-transport/note.md",
         "experiments/proof/42-negative-control/note.md",
         "experiments/optimization/39-wasserstein-tail/note.md",

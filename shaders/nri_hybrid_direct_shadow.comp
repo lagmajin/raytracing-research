@@ -1,4 +1,10 @@
 #version 460
+#ifdef RT_SINGLE_OPENING
+#if !defined(RT_MATCHED_CENTER) || !defined(RT_ROOM_OPENINGS)
+#error Single opening requires a one-sample room profile
+#endif
+#extension GL_EXT_control_flow_attributes : require
+#endif
 #extension GL_GOOGLE_include_directive : require
 #include "../include/surface_optics.inc"
 #include "../include/frame_moments.inc"
@@ -979,6 +985,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         if(picked!=kMissId) endLight=2u;
     }
 #endif
+#ifdef RT_SINGLE_OPENING
+    [[unroll]]
+#endif
     for (uint slot = firstLight; slot < endLight; ++slot) {
         uint i=slot;
 #ifdef RT_ROOM_ADAPT
@@ -1021,7 +1030,11 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 coated=w*coat;
             }
         } else {
+#ifdef RT_SINGLE_OPENING
+            const uint count = 1u;
+#else
             uint count = vertexKey == 0u ? primaryBudget : 1u;
+#endif
             vec3 a, b, c;
             trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
             uint frameKey=uint(params.right.w);
@@ -1063,7 +1076,13 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     }
                 }
 #endif
+#ifdef RT_SINGLE_OPENING
+                // Both vertices take j=0 only. The half-bin shift is
+                // strictly inside (0,1) even at the top 23-bit bin.
+                vec2 uv = shift;
+#else
                 vec2 uv = fract(shift + vec2(float(j) / float(count), float(bitfieldReverse(j)) * 2.3283064365386963e-10));
+#endif
 #ifdef RT_PROJECTED_CUTS
                 if((blocked&(1u<<((uv.x>=0.5?1u:0u)+(uv.y>=0.5?2u:0u))))!=0u) {
 #ifdef RT_CUT_AUDIT
