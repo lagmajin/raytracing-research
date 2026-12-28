@@ -1080,3 +1080,82 @@ tests/active_queue.py --shadow-cv --filter detail-denoise matched
 compact and masked runs (96031 DXR, 85412 VK, empty 71048).
 Single seed, tuned scenes, no full suite, CPU renderer, Mitsuba or
 other GPU validation.
+
+## Sharing primary shadow candidates across pixel and pass boundaries
+
+--shared-shadow implies --shadow-cv and --detail-denoise. Set --gpu-mean
+and --adaptive-error as for the detail path. Sharing is local to one
+stationary camera batch (Vulkan resident frames or DXR batch passes).
+Pass zero initializes all slots without reading. Do not carry history
+into a new animation frame with changed scene or camera.
+
+Use the original screen pixel after queue unpacking. Starting with
+pass one, only pixels with (x XOR y XOR pass) even may publish. A
+publisher tries the previous candidate of an adjacent pixel, swapping
+horizontal and vertical pairs every two passes. A nonpublisher can try
+its own prior candidate. A missing neighbor yields no hint. Both read
+only nonpublisher slots. Converged pixels may retain older hints:
+every reuse still tests the new finite ray against the actual opaque
+blocker, with the exclusions and numerical limits in the preceding
+section. Reuse does not propagate a Boolean visibility decision.
+The existing dispatch barriers separate passes. No extra dispatch or
+allocation: use the spare z of DXR resolve scratch and w of Vulkan
+queue scratch. Final resolve can overwrite these after the last trace.
+
+For the combined mode, reduce central smoothing, increase albedo
+detail gain, guard the ceiling for lifted dark pixels and tighten
+suppression for isolated peaks lacking support from nearby pixels.
+Allow earlier adaptive stops. The updated computational-finance-cg
+rr_robust_policy_study.jl highlights the variance cost of large
+survivor weights. Keep the previous roulette probabilities here.
+Compare via grey_moments.py --shared-shadow in place of --shadow-cv,
+with the same references, LED scene, camera, display and guard settings
+as above. Windows Release, RTX 4070 Ti, 1920x1080, ABBA twice, median
+of four launches per mode.
+
+| scene | API | mode | passes | process ms | GPU ms | linear RMSE | display RMSE | bright |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| room | dxr | controlled | 11.059 | 2061.0 | 983.0 | 0.013775 | 6.175 | 21 |
+| room | dxr | shared | 10.700 | 1976.7 | 953.3 | 0.013841 | 6.277 | 19 |
+| room | vk | controlled | 7.593 | 2960.5 | 1131.2 | 0.024017 | 10.772 | 45 |
+| room | vk | shared | 7.471 | 2932.0 | 1100.6 | 0.024076 | 10.883 | 39 |
+| bed | dxr | controlled | 11.562 | 2269.3 | 871.5 | 0.110683 | 6.023 | 231 |
+| bed | dxr | shared | 10.932 | 2231.8 | 837.7 | 0.112538 | 6.170 | 210 |
+| bed | vk | controlled | 7.623 | 5709.4 | 1532.8 | 0.472045 | 7.020 | 329 |
+| bed | vk | shared | 7.370 | 5226.1 | 1459.4 | 0.472836 | 7.243 | 267 |
+
+| scene | API | patch | prior contrast | prior error | new contrast | new error |
+|---|---|---|---:|---:|---:|---:|
+| room | dxr | sofa | 0.3218 | 4.4439 | 0.3794 | 4.4679 |
+| room | dxr | floor | 0.2625 | 3.3462 | 0.2669 | 3.4374 |
+| room | vk | sofa | 0.6338 | 3.8500 | 0.6854 | 3.8414 |
+| room | vk | floor | 0.0828 | 11.9782 | 0.0803 | 12.0217 |
+| bed | dxr | sheet | 0.2147 | 1.3896 | 0.2253 | 1.4292 |
+| bed | dxr | floor | 0.4718 | 2.5186 | 0.5003 | 2.6058 |
+| bed | dxr | wardrobe | 0.0977 | 2.2984 | 0.1110 | 2.3407 |
+| bed | vk | sheet | 0.4652 | 1.9562 | 0.4944 | 1.9982 |
+| bed | vk | floor | 0.4988 | 3.5070 | 0.5313 | 3.5558 |
+| bed | vk | wardrobe | 0.4020 | 3.5764 | 0.4383 | 3.5615 |
+
+Median GPU time fell 3.02%, 2.71%, 3.88%, 4.79% respectively, with
+some variation between trials. This includes the new stopping policy
+and is not the isolated benefit of sharing. Sofa aligned contrast rose
+17.9% DXR and 8.1% VK. Display outliers (+64 mean RGB) fell in all
+four conditions. Positive linear luminance residual RMS changed from
+0.004412 to 0.004457, 0.003631 to 0.003573, 0.068681 to 0.068198,
+0.055727 to 0.056425 respectively. Flat high-band RMSE rose from
+1.707 to 1.835, 1.550 to 1.709, 1.849 to 1.988, 1.943 to 2.204.
+This is a tradeoff. Both linear and display RMSE rose for all scenes.
+Keep opt-in. Single seed, same tuning scenes, no full suite, other
+GPUs, animated scenes, CPU renderer or Mitsuba rerun.
+
+Compile with RT_LOCAL_WITNESS_ONLY=1 to disable only cross-pixel and
+cross-pass lookup. The four PFM RGB arrays were identical with and
+without sharing. DXR stats variants (omit --no-stats) had identical
+PFM hashes and pixel passes per scene. Grey batch_shadow_rays fell
+180140115 to 179134234 (1005881 fewer, 0.56%), Bedroom 214404841 to
+212933522 (1471319 fewer, 0.69%). No VK query count collected.
+tests/shadow_witness.cpp passed the checkerboard ownership and bounds
+checks including singleton axes and odd sizes. tests/active_queue.py
+--shared-shadow --filter detail-denoise matched compact and masked
+runs (95357 DXR, 84583 VK, 71048 empty each).

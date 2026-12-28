@@ -1,6 +1,7 @@
 // clang++ -std=c++17 -O2 tests/shadow_witness.cpp -o shadow_witness
 #include <algorithm>
 #include <cmath>
+using uint = unsigned;
 struct float3 {
     float x,y,z;
     float3(float x,float y,float z):x(x),y(y),z(z) {}
@@ -15,6 +16,16 @@ using std::max;
 #include "../include/shadow_witness.inc"
 
 int main() {
+    // Odd dimensions, singleton axes, partial tiles and first-pass seeding.
+    for(uint w : {1u,2u,107u}) for(uint h : {1u,2u,83u})
+        for(uint pass=0; pass<16; ++pass)
+            for(uint y=0; y<h; ++y) for(uint x=0; x<w; ++x) {
+                uint src=witnessSource(x,y,w,h,pass);
+                if(!pass && (!witnessWriter(x,y,pass) || src!=~0u)) return 6;
+                if(src==~0u) continue;
+                if(src>=w*h || witnessWriter(src%w,src/w,pass)) return 7;
+                if(std::abs(int(src%w)-int(x))+std::abs(int(src/w)-int(y))>1) return 8;
+            }
     float3 a(0,0,1), u(1,0,0), v(0,1,0), d(0,0,1);
     auto hit=[&](float x,float y,float length) {
         return blocksSegment({x,y,0},d,length,a,u,v);

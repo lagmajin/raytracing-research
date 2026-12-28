@@ -668,7 +668,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     coatShare=vec3(0);
     uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
     float travel = length(position - params.eyeScale.xyz);
-    uint bounces=params.meta.y & 0x3fffffffu;
+    uint bounces=params.meta.y & 0x1fffffffu;
     bool paired=(params.meta.y & 0x80000000u)!=0u;
     for (uint depth = 0u; depth < bounces; ++depth) {
         if (!any(greaterThan(throughput, vec3(0)))) break;
@@ -850,6 +850,14 @@ void main() {
     }
     for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
+    bool share=(params.meta.y&0x20000000u)!=0u && splitFilter();
+    uint passId=uint(params.right.w);
+    bool publish=share && witnessWriter(uint(pixel.x),uint(pixel.y),passId);
+    if(share) {
+        uint src=witnessSource(uint(pixel.x),uint(pixel.y),uint(dimensions.x),uint(dimensions.y),passId);
+        if(src!=0xffffffffu) primaryBlocker=state[size+1u+src].w;
+        if(passId==0u) state[size+1u+linearIndex].w=0xffffffffu;
+    }
     if ((params.meta.w >> 24u)==7u)
         for (uint k=0u; k<sourceStride(); ++k) state[linearIndex*sourceStride()+k]=uvec4(0);
     uint lightCount = params.meta.x;
@@ -1040,6 +1048,7 @@ void main() {
         primaryBudget = chooseBudget(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, material, cameraDirection);
         color = transportLayer(2u, directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, params.meta.z));
     }
+    if(publish) state[size+1u+linearIndex].w=primaryBlocker;
     frameGuide.xyz=shadingNormal;
     frameSurface=vec4(material.finishData.w!=0u ? material.diffuse.rgb : albedo,
         material.kind==5u ? sqrt(clamp(material.emission.w,0.0,1.0)) : (frameGlossy ? 0.0 : 1.0));

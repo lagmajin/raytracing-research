@@ -1,6 +1,22 @@
 // Re-test the current finite segment against a previously committed opaque
 // blocker. Reject ambiguous barycentrics, grazing hits and both endpoints.
 // A miss here always falls through to hardware, never certifies visibility.
+// Readers only access the opposite checkerboard color. Pass zero seeds
+// all pixels without reading. Later writers own their original pixel.
+bool witnessWriter(uint x,uint y,uint passId) {
+    return passId==0u || ((x^y^passId)&1u)==0u;
+}
+uint witnessSource(uint x,uint y,uint width,uint height,uint passId) {
+#ifdef RT_LOCAL_WITNESS_ONLY
+    return 0xffffffffu;
+#else
+    if(passId==0u) return 0xffffffffu;
+    if(!witnessWriter(x,y,passId)) return y*width+x;
+    if((passId&2u)!=0u && (y^1u)<height) return (y^1u)*width+x;
+    if((x^1u)<width) return y*width+(x^1u);
+    return 0xffffffffu;
+#endif
+}
 #ifdef GL_core_profile
 #define SV3 vec3
 #else

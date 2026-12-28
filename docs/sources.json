@@ -181,10 +181,11 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "84910540a098a09719bf3d86a0bc4ed5c7f94a54",
+      "commit": "0702843e14cc3fef22e54e516570327a11f61bfc",
       "topics": [
         "experiments/weight_clipping_bias_variance.jl",
         "experiments/sobol_sensitivity_bridge.jl",
+        "experiments/rr_robust_policy_study.jl",
         "experiments/rr_control_variate_bridge.jl",
         "experiments/rr_antithetic_pair_bridge.jl",
         "experiments/rr_efficiency_multiseed.jl",

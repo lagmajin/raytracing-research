@@ -1753,7 +1753,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x003fffffu;
+        uint rrDepth=control.y&0x001fffffu;
         if((control.y&0x00800000u)!=0 && depth>=2u) {
             // Limit amplification before the ordinary roulette depth.
             float energy=peak*etaScale;
@@ -1994,6 +1994,14 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
     }
     float2 jitter=0;
+#if defined(RT_OPAQUE_WITNESS) && RT_LANES <= 1
+    bool share=refine && splitFilter && (control.y&0x00200000u)!=0;
+    uint passId=temporal.z&65535u;
+    if(share) {
+        uint src=witnessSource(id.x,id.y,dimensions.x,dimensions.y,passId);
+        if(src!=0xffffffffu) primaryBlocker=asuint(outputImage[4*dimensions.x*dimensions.y+src].z);
+    }
+#endif
     uint initial=rng, side=uint(sqrt(float(pixelSpp))+.5);
 #if RT_LANES > 1
     for(uint s=id.z;s<pixelSpp;s+=RT_LANES) {
@@ -2201,6 +2209,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         sum+=Le*(asfloat(lights[cvIndex+3])*pixelSpp-float(covered));
     }
     uint stride=dimensions.x*dimensions.y;
+#if defined(RT_OPAQUE_WITNESS) && RT_LANES <= 1
+    if(share && witnessWriter(id.x,id.y,passId)) outputImage[4*stride+pixel].z=asfloat(primaryBlocker);
+#endif
 #ifdef RT_LIGHT_MIX
     // Dedicated output: unlit remainder, one unit-white contribution per
     // light, and the environment contribution. Accumulate the latter two

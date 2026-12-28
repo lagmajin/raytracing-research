@@ -8,6 +8,13 @@
 #define D3 float3
 #define D2 uint2
 #endif
+bool sharedWitness() {
+#ifdef GL_core_profile
+    return (params.meta.y&0x20000000u)!=0u;
+#else
+    return (control.y&0x00200000u)!=0u;
+#endif
+}
 bool useShadowControl() {
 #ifdef GL_core_profile
     return (params.meta.y&0x40000000u)!=0u;
@@ -42,6 +49,7 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
     bool wideWeights=feedback;
 #endif
     bool controlled=detailMode && !pilot && useShadowControl();
+    bool sharedMode=controlled && sharedWitness();
     float rough=a.w*a.w;
     // Relax the specular edge test only where the estimate is uncertain.
     float uncertainty=variance/(variance+0.009*y*y+1e-10);
@@ -95,7 +103,7 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
                 // Soft-threshold the pairwise Haar high band in albedo space.
                 float amplitude=sqrt(dot(edge,edge));
                 float keep=max(0.0,1.0-0.006/max(amplitude,1e-6));
-                gain+=keep*(sharp ? 1.6 : 0.36)/(1.0+18.0*amplitude);
+                gain+=keep*(sharedMode ? (sharp ? 2.0 : 1.35) : (sharp ? 1.6 : 0.36))/(1.0+18.0*amplitude);
             }
             ratio*=white+gain*edge;
         }
@@ -146,14 +154,17 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
     if(iterative && sharp) ks*=wideWeights ? 1.2 : 1.0;
     if(detailMode && !pilot && !wideWeights) ks*=0.95;
     if(wideWeights) ks*=1.0+0.25*uncertainty;
-    if(controlled) { k*=1.65; ks*=1.35; }
+    // Preserve the central response on textured diffuse surfaces.
+    if(controlled && !sharedMode) { k*=1.65; ks*=1.35; }
     // Avoid amplifying isolated positive residuals in dark neighborhoods.
     if(controlled && peak>0.45 && peers<0.25 && variance>0.12*y*y && y<0.20)
         scale=min(scale,cap/max(y,1e-8));
+    if(sharedMode && peak>0.55 && peers<0.3 && variance>0.10*y*y && y<0.35)
+        scale=min(scale,(1.85*local/support+0.001)/max(y,1e-8));
     if(!spike && peak<0.31 && y>cap) return center;
     D3 result=(scale*diffuse+k*lightSum)/(1.0+k*dw)
              +(scale*s.xyz+ks*glossSum)/(1.0+ks*sw);
-    center.xyz=result*min(1.0,((controlled ? 3.0 : 2.0)*scale*y+0.0005)/max(1e-8,signalY(result)));
+    center.xyz=result*min(1.0,((controlled ? (sharedMode ? 2.0 : 3.0) : 2.0)*scale*y+0.0005)/max(1e-8,signalY(result)));
     return center;
 }
 D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback,bool iterative,bool detailMode) {
@@ -260,7 +271,7 @@ float iterativeBudget(D2 xy,D2 dim,float tolerance,uint passNumber,bool detailMo
         // Shrink isolated variance estimates toward the neighborhood.
         v=0.92*v+0.08*(filtered.w/8.0);
         limit*=raw>0.15 ? 1.25 : 1.75;
-        if(useShadowControl()) limit*=1.25;
+        if(useShadowControl()) limit*=sharedWitness() ? 1.7 : 1.25;
     }
     float risk=(0.09*dot(delta,delta)+0.26*v+0.55*drift*drift)/(scale*scale);
     if(last>=0.0 && drift>1.6*scale && risk>1.5 && center.w<float(passNumber)) return 1.0;

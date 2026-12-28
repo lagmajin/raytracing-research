@@ -34,7 +34,10 @@ def main():
     parser.add_argument("--reference", type=Path, help="reuse a matching high-sample PFM")
     parser.add_argument("--paired-rr", action="store_true", help="compare detail filtering with and without paired path roulette")
     parser.add_argument("--shadow-cv", action="store_true", help="compare paired roulette against the shadow cache and control variate")
+    parser.add_argument("--shared-shadow", action="store_true", help="compare local and shared shadow witness modes")
     args = parser.parse_args()
+    if args.shared_shadow:
+        args.shadow_cv = True
     if args.shadow_cv:
         args.paired_rr = True
     if args.paired_rr:
@@ -66,7 +69,7 @@ def main():
             parser.error("--detail is a separate comparison")
         modes = ("detail", "paired") if args.paired_rr else ("iterative", "detail")
     if args.shadow_cv:
-        modes = ("paired", "controlled")
+        modes = ("controlled", "shared") if args.shared_shadow else ("paired", "controlled")
     results = {key: [] for key in modes}
     evaluated = {}
 
@@ -74,7 +77,7 @@ def main():
         ref = key == "reference"
         mode = key
         target = out/(mode+".pfm")
-        if key in ("paired", "controlled"):
+        if key in ("paired", "controlled", "shared"):
             key = "detail"
         n = ((24 if args.paired_rr else 64) if vk else 256) if ref else frames
         if key in ("fast","split"):
@@ -119,6 +122,8 @@ def main():
             cmd.append("--paired-rr")
         elif mode == "controlled":
             cmd.append("--shadow-cv")
+        elif mode == "shared":
+            cmd.append("--shared-shadow")
         key = mode
         start = time.perf_counter()
         proc = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
