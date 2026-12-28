@@ -110,6 +110,17 @@ layout(constant_id=80) const uint sceneFeatures=0xffffffffu;
 layout(constant_id=81) const uint fixedLights=0xffffffffu;
 layout(constant_id=82) const uint fixedSamples=0xffffffffu;
 layout(constant_id=83) const uint fixedPaths=0xffffffffu;
+#ifdef RT_AUTO_BEAUTY
+layout(constant_id=93) const uint fixedBeautyFlags=0xffffffffu;
+layout(constant_id=94) const uint fixedAreaSamples=0xffffffffu;
+// Specialize resolve, denoise and AOV selectors; preserve low transport bits.
+uint roomFlags() { return fixedBeautyFlags==kMissId ? params.meta.w :
+    ((fixedBeautyFlags & 0xfffe0000u) | (params.meta.w & 0x0001ffffu)); }
+uint roomAreaSamples() { return fixedAreaSamples==kMissId ? params.environment.w : fixedAreaSamples; }
+#else
+#define roomFlags() params.meta.w
+#define roomAreaSamples() params.environment.w
+#endif
 uint sceneLights() { return fixedLights==kMissId ? params.meta.x : fixedLights; }
 uint sceneSamples() { return fixedSamples==kMissId ? params.meta.z : fixedSamples; }
 uint scenePaths() { return fixedPaths==kMissId ? params.meta.y : fixedPaths; }
@@ -195,7 +206,7 @@ vec3 sampleAlbedo(MaterialData m, vec2 rawUv, vec2 footprint) {
     vec2 uv = rawUv * m.uvTransform.xy + m.uvTransform.zw;
     ivec2 size = ivec2(m.textureWidth, m.textureHeight);
     uint offset = m.textureOffset;
-    if ((params.meta.w & 1024u) == 0u) return bilinear(offset, size, uv);
+    if ((roomFlags() & 1024u) == 0u) return bilinear(offset, size, uv);
     vec2 extent = footprint * abs(m.uvTransform.xy) * vec2(size);
     float lod = log2(max(1.0, max(extent.x, extent.y)));
     while (lod >= 1.0 && max(size.x, size.y) > 1) {
@@ -298,7 +309,7 @@ void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 inci
     m.diffuse.rgb=albedo;
     albedo=vec3(1);
 }
-bool splitFilter() { return ((params.meta.w >> 20u)&3u)==2u; }
+bool splitFilter() { return ((roomFlags() >> 20u)&3u)==2u; }
 vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
     coat=vec3(0);
 #ifdef RT_MATCHED_CENTER
@@ -351,7 +362,7 @@ float envCdf(uint index) { return texels[params.environment.x + index].w; }
 
 // One-sample balance heuristic. Half the directions still come from the BSDF.
 float continuationPdf(float bsdfPdf, vec3 wi) {
-    if ((params.meta.w & 128u) == 0u) return bsdfPdf;
+    if ((roomFlags() & 128u) == 0u) return bsdfPdf;
     uvec2 size = params.environment.yz;
     vec2 uv = envUv(wi);
     uvec2 xy = min(size - 1u, uvec2(vec2(fract(uv.x), uv.y) * vec2(size)));
@@ -472,8 +483,8 @@ bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
                  vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts) {
     uint lightCount = sceneLights();
-    bool writeVisibility = (params.meta.w & 4u) != 0u;
-    bool offsetOriginSegment = (params.meta.w & 2u) != 0u;
+    bool writeVisibility = (roomFlags() & 4u) != 0u;
+    bool offsetOriginSegment = (roomFlags() & 2u) != 0u;
     vec3 delta = point - position;
     float distanceToLight = length(delta);
     if (!(distanceToLight > 3.0e-7)) return 0.0;
@@ -593,8 +604,8 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
     // Use the stochastic area path with a single point, including reverse MIS.
     return 1u;
 #endif
-    uint budget = params.environment.w;
-    if ((params.meta.w & 256u) == 0u) return budget;
+    uint budget = roomAreaSamples();
+    if ((roomFlags() & 256u) == 0u) return budget;
     bool noisy = false;
     for (uint i = 0u; i < sceneLights(); ++i) {
         LightData light = lights[i];
@@ -620,13 +631,13 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
 #ifdef RT_COST_WINDOW
         // Compare estimated variance after the floor to a local relative
         // budget. A dark pilot is not evidence of full shadow.
-        float floorN=float((params.meta.w >> 11u) & 63u);
+        float floorN=float((roomFlags() >> 11u) & 63u);
         noisy = noisy || m2>3.0*floorN*0.0036*mean*mean;
 #else
         noisy = noisy || hi - lo > 0.35 * hi;
 #endif
     }
-    return noisy ? budget - 4u : ((params.meta.w >> 11u) & 63u);
+    return noisy ? budget - 4u : ((roomFlags() >> 11u) & 63u);
 }
 
 // Secondary vertices already average over paths. Draw one independent point there
@@ -647,7 +658,7 @@ void mixContribution(uint pixel, uint source, uint endpoint, vec3 value) {
     }
 }
 void mixHit(uint pixel, uint primitive, uint endpoint, vec3 value) {
-    if ((params.meta.w >> 24u)!=7u) return;
+    if ((roomFlags() >> 24u)!=7u) return;
     for (uint i=0u; i<sceneLights(); ++i)
         if (lights[i].meta.x==primitive) {
             mixContribution(pixel,i+2u,endpoint,value);
@@ -660,7 +671,7 @@ void mixHit(uint pixel, uint primitive, uint endpoint, vec3 value) {
 // 0 = MIS, 1 = VNDF alone, 2 = NEE alone for direct hits.
 // Never suppress the continuation used to estimate indirect transport.
 uint directStrategy(MaterialData m,vec3 p,vec3 n,vec3 incident) {
-    if((params.meta.w&64u)==0u || sceneLights()!=1u || m.finishData.w!=0u) return 0u;
+    if((roomFlags()&64u)==0u || sceneLights()!=1u || m.finishData.w!=0u) return 0u;
     LightData l=lights[0];
     vec3 to=l.positionArea.xyz-p;
     float r2=max(dot(to,to),1e-12);
@@ -714,7 +725,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
     if(strategy==1u) return vec3(0);
     if(strategy==2u) continuations=0u;
     if(vertexKey!=0u && sceneLights()>1u && sceneLights()<=8u &&
-       (params.meta.w&20u)==0u && (params.meta.w>>24u)==0u) {
+       (roomFlags()&20u)==0u && (roomFlags()>>24u)==0u) {
         uint lamp=drawLamp(linearIndex,vertexKey,position,shadingNormal,correction);
         if(lamp!=kMissId) { firstLight=lamp; endLight=lamp+1u; }
     }
@@ -723,7 +734,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         LightData light = lights[i];
         vec3 weighted=vec3(0);
         vec3 coated=vec3(0), coat=vec3(0);
-        if (params.environment.w <= 1u) {
+        if (roomAreaSamples() <= 1u) {
             float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                 shadingNormal, i, light, light.positionArea.xyz, m, incident, vec2(0));
             if(w>0.0) {
@@ -757,7 +768,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #ifdef RT_POINT_ONLY
             bool project=false;
 #else
-            bool project=count>=16u && (params.meta.w&6u)==2u && light.meta.z==0u;
+            bool project=count>=16u && (roomFlags()&6u)==2u && light.meta.z==0u;
 #endif
 #endif
             for (uint j = 0u; j < count; ++j) {
@@ -784,7 +795,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #endif
                 vec3 point = samplePoint(light, a, b, c, uv);
                 float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
-                                     shadingNormal, i, light, point, m, incident, vec2(count, (params.meta.w & 64u) != 0u ? continuations : 0u));
+                                     shadingNormal, i, light, point, m, incident, vec2(count, (roomFlags() & 64u) != 0u ? continuations : 0u));
                 if(w>0.0) {
                     weighted+=w*finishResponse(m,shadingNormal,incident,normalize(point-position),coat);
                     coated+=w*coat;
@@ -800,8 +811,8 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         color+=contribution;
         totalCoat+=light.emission.rgb*coated;
         if (vertexKey==0u) coatShare=coated/max(weighted,vec3(1e-30));
-        if ((params.meta.w & 16u) != 0u) addLayer(linearIndex,i,albedo*weighted);
-        if ((params.meta.w >> 24u)==7u)
+        if ((roomFlags() & 16u) != 0u) addLayer(linearIndex,i,albedo*weighted);
+        if ((roomFlags() >> 24u)==7u)
             mixContribution(linearIndex,i+2u,vertexKey==0u ? 2u : 3u,contribution);
     }
     if(vertexKey==0u) coatShare=totalCoat/max(color,vec3(1e-30));
@@ -846,8 +857,8 @@ vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint
     vec3 a = mix(environmentTexel(base), environmentTexel(base + ivec2(1,0)), f.x);
     vec3 b = mix(environmentTexel(base + ivec2(0,1)), environmentTexel(base + ivec2(1,1)), f.x);
     vec3 radiance = throughput * mix(a, b, f.y);
-    if ((params.meta.w >> 24u)==7u) mixContribution(pixel,0u,endpoint,radiance);
-    if ((params.meta.w & 16u) != 0u) addLayer(pixel, sceneLights() + 1u, radiance);
+    if ((roomFlags() >> 24u)==7u) mixContribution(pixel,0u,endpoint,radiance);
+    if ((roomFlags() & 16u) != 0u) addLayer(pixel, sceneLights() + 1u, radiance);
     return radiance;
 }
 
@@ -947,10 +958,10 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         }
         vec4 oldMoments = moments;
         vec3 value = beauty.rgb;
-        if ((params.meta.w & guardedBit)!=0u)
+        if ((roomFlags() & guardedBit)!=0u)
             beauty = guardedMoments(beauty.rgb, previous, moments, params.up.w, frameGlossy, frameIndirect);
         else beauty = updateMoments(beauty.rgb, previous, moments, params.up.w);
-        if ((params.meta.w & (resampleBit|denoiseBit))!=0u) {
+        if ((roomFlags() & (resampleBit|denoiseBit))!=0u) {
             ivec2 dim = imageSize(outputImage);
             uint size = uint(dim.x)*uint(dim.y);
             uint address = 2u*size+1u+index;
@@ -970,14 +981,14 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         if (params.up.w > 0.0) state[index] = floatBitsToUint(moments);
     }
     imageStore(outputImage, pixel, beauty);
-    uint mode = params.meta.w >> 24u;
+    uint mode = roomFlags() >> 24u;
     uint count = mode == 6u ? 7u : mode == 5u ? 4u : 0u;
     for (uint k=0u; k<count; ++k)
             state[count*index+k] = floatBitsToUint(vec4(transportBins[k],0));
 }
 
 vec3 transportLayer(uint endpoint, vec3 value) {
-    uint passIndex = params.meta.w >> 24u;
+    uint passIndex = roomFlags() >> 24u;
     if (passIndex == 7u) return value;
     if (passIndex == 6u) {
         uint layer = componentFor(endpoint);
@@ -1033,7 +1044,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             }
         } else {
             uint skyKey = key ^ scramble(4u * path + depth + 0x39b301abu);
-            if ((params.meta.w & 128u) != 0u && uniform01(skyKey) < 0.5)
+            if ((roomFlags() & 128u) != 0u && uniform01(skyKey) < 0.5)
                 direction = sampleSky(skyKey);
             else
                 direction = sampleBsdf(surface, incident, shadingNormal, sampleKey, path, depth);
@@ -1045,12 +1056,12 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             throughput*=response;
             vec2 f = scattering(surface, shadingNormal, incident, direction);
             previousPdf = continuationPdf(f.y, direction);
-            if (surface.kind == 5u || (params.meta.w & 128u) != 0u) {
+            if (surface.kind == 5u || (roomFlags() & 128u) != 0u) {
                 throughput *= f.x * l / (3.14159265359 * previousPdf);
             }
         }
 #ifdef RT_ROOM_TAIL
-        if(all(equal(throughput,vec3(0))) && (params.meta.w & 512u)==0u && params.up.w>=-1.0 &&
+        if(all(equal(throughput,vec3(0))) && (roomFlags() & 512u)==0u && params.up.w>=-1.0 &&
            (scenePaths()&0x06080000u)==0u) break;
 #endif
         if(paired) {
@@ -1058,7 +1069,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             // The initial throughput already contains 1 / path count.
             if(depth>=1u && !delta) {
                 float energy=max(throughput.r,max(throughput.g,throughput.b))*float(sceneSamples());
-                bool cv=(scenePaths()&0x40000000u)!=0u && (params.meta.w>>24u)==0u && (params.meta.w&16u)==0u;
+                bool cv=(scenePaths()&0x40000000u)!=0u && (roomFlags()>>24u)==0u && (roomFlags()&16u)==0u;
                 float q=max(energy,cv ? (depth==1u ? 0.75 : 0.5) : (depth==1u ? 0.8125 : 0.625));
 #ifdef RT_TRANSPORT_POLICY
                 if(!cv && surface.kind==0u)
@@ -1129,7 +1140,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         geometricNormal = normalize(triangle.normal.xyz);
         if (surface.kind == 1u) {
             float lightCos = -dot(direction, geometricNormal);
-            if ((delta || (params.meta.w & 64u) != 0u) && lightCos > 0.0) {
+            if ((delta || (roomFlags() & 64u) != 0u) && lightCos > 0.0) {
                 if (!delta) {
                     float t = hitDistance;
                     float pLight = t*t / (lightCos * triangle.normal.w);
@@ -1147,7 +1158,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 if (surface.finishData.z!=0u) throughput*=hitScale(triangle.ids.x,-direction);
                 mixHit(pixel,triangle.ids.x,depth+2u,throughput*surface.emission.rgb);
                 result += transportLayer(depth + 2u, throughput * surface.emission.rgb);
-                if ((params.meta.w & 16u) != 0u)
+                if ((roomFlags() & 16u) != 0u)
                     for (uint i = 0u; i < sceneLights(); ++i)
                         if (lights[i].meta.x == triangle.ids.x) {
                             addLayer(pixel, i, throughput);
@@ -1170,9 +1181,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         throughput*=tint;
         if(paired && all(equal(throughput,vec3(0)))) break;
         if (surface.kind == 2u) {
-            if ((params.meta.w >> 24u)==7u) mixContribution(pixel,1u,depth+2u,throughput);
+            if ((roomFlags() >> 24u)==7u) mixContribution(pixel,1u,depth+2u,throughput);
             result += transportLayer(depth + 2u, throughput);
-            if ((params.meta.w & 16u) != 0u) addLayer(pixel, sceneLights(), throughput);
+            if ((roomFlags() & 16u) != 0u) addLayer(pixel, sceneLights(), throughput);
             break;
         }
         incident = direction;
@@ -1229,21 +1240,21 @@ uint materialBin(uint i,uint size) {
 void main() {
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
     ivec2 dimensions = imageSize(outputImage);
-    bool compact = (params.meta.w & compactBit) != 0u;
-    bool detailMode=(params.meta.w & guardedBit)==0u;
+    bool compact = (roomFlags() & compactBit) != 0u;
+    bool detailMode=(roomFlags() & guardedBit)==0u;
 #ifndef RT_SER
-    if ((params.meta.w & selectBit)!=0u) {
+    if ((roomFlags() & selectBit)!=0u) {
         selectPixels(gl_GlobalInvocationID.xy,uvec2(dimensions),params.up.w,compact,
-                     (params.meta.w & resolveBit)!=0u ? uint(params.right.w) : 0u,(params.meta.w & publishBit)!=0u,detailMode);
+                     (roomFlags() & resolveBit)!=0u ? uint(params.right.w) : 0u,(roomFlags() & publishBit)!=0u,detailMode);
         return;
     }
     uint size = uint(dimensions.x)*uint(dimensions.y);
-    if ((params.meta.w & (resolveBit|publishBit))!=0u) {
+    if ((roomFlags() & (resolveBit|publishBit))!=0u) {
         if (any(greaterThanEqual(pixel,dimensions))) return;
         uint scratch = size+1u+uint(pixel.y*dimensions.x+pixel.x);
-        if ((params.meta.w & resolveBit)!=0u)
-            state[scratch]=floatBitsToUint(adaptiveResolve(uvec2(pixel),uvec2(dimensions),(params.meta.w & denoiseBit)!=0u,splitFilter(),
-                (params.meta.w & publishBit)!=0u,compact,detailMode));
+        if ((roomFlags() & resolveBit)!=0u)
+            state[scratch]=floatBitsToUint(adaptiveResolve(uvec2(pixel),uvec2(dimensions),(roomFlags() & denoiseBit)!=0u,splitFilter(),
+                (roomFlags() & publishBit)!=0u,compact,detailMode));
         else imageStore(outputImage,pixel,bandFilter() ? publishBands(uvec2(pixel),uvec2(dimensions)) : uintBitsToFloat(state[scratch]));
         return;
     }
@@ -1262,7 +1273,7 @@ void main() {
     }
     if (pixel.x >= dimensions.x || pixel.y >= dimensions.y)
         return;
-    if ((params.meta.w & guardedBit)!=0u) {
+    if ((roomFlags() & guardedBit)!=0u) {
         if (!compact && params.right.w>=5.0 && state[size+1u+uint(pixel.y*dimensions.x+pixel.x)].x==0u) return;
     } else if (params.up.w > 0.0 && params.right.w > 0.0) {
         if (imageLoad(outputImage, pixel).w < 0.0) return;
@@ -1284,11 +1295,11 @@ void main() {
         if(src!=0xffffffffu) primaryBlocker=state[size+1u+src].w;
         if(passId==0u) state[size+1u+linearIndex].w=0xffffffffu;
     }
-    if ((params.meta.w >> 24u)==7u)
+    if ((roomFlags() >> 24u)==7u)
         for (uint k=0u; k<sourceStride(); ++k) state[linearIndex*sourceStride()+k]=uvec4(0);
     uint lightCount = sceneLights();
-    bool writeVisibility = (params.meta.w & 4u) != 0u;
-    bool writeLightMix = (params.meta.w & 16u) != 0u;
+    bool writeVisibility = (roomFlags() & 4u) != 0u;
+    bool writeLightMix = (roomFlags() & 16u) != 0u;
     if (writeLightMix) {
         for (uint i = 0u; i < layerStride(); ++i)
             state[linearIndex * layerStride() + i] = uvec4(0u);
@@ -1325,7 +1336,7 @@ void main() {
         vec3 selectedVertices[3];
         bool selectedVerticesFromFetch = false;
 #endif
-        bool usePositionFetch = (params.meta.w & 8u) != 0u;
+        bool usePositionFetch = (roomFlags() & 8u) != 0u;
         while (rayQueryProceedEXT(primaryQuery)) {
             if (rayQueryGetIntersectionTypeEXT(primaryQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
                 continue;
@@ -1448,7 +1459,7 @@ void main() {
         if (writeLightMix)
             state[linearIndex * layerStride() + lightCount] =
                 floatBitsToUint(vec4(material.diffuse.rgb, 0.0));
-        if ((params.meta.w >> 24u)==7u) mixContribution(linearIndex,1u,1u,material.diffuse.rgb);
+        if ((roomFlags() >> 24u)==7u) mixContribution(linearIndex,1u,1u,material.diffuse.rgb);
         storeTransport(pixel, linearIndex, vec4(transportLayer(1u, material.diffuse.rgb), 0.0));
         return;
     }
@@ -1589,7 +1600,7 @@ void main() {
 #endif
     if(worldReplay) color+=giReplay(avg,stats,giPool);
     else if(replay) color+=history.xyz;
-    else if ((params.meta.w & 32u) != 0u) {
+    else if ((roomFlags() & 32u) != 0u) {
         uint paths = sceneSamples();
         for (uint path = 0u; path < paths; ++path) {
             pathEvents = 0u;
@@ -1604,7 +1615,7 @@ void main() {
             }
             color+=bounce;
             frameReflection+=bounce*coatShare;
-            if ((params.meta.w & 512u) != 0u)
+            if ((roomFlags() & 512u) != 0u)
                 eventCounts += uvec3(pathEvents & 1u, (pathEvents >> 1u) & 1u, (pathEvents >> 2u) & 1u);
         }
     }
@@ -1635,7 +1646,7 @@ void main() {
     frameIndirect = length(color-directOnly);
     frameBounceY = signalY(max(color-directOnly,vec3(0)));
     // The RGB readback discards alpha. Integers through 2^24 are exact in float.
-    uint marker = primaryBudget == 0u ? 0u : (primaryBudget == params.environment.w - 4u ? 2u : 1u);
+    uint marker = primaryBudget == 0u ? 0u : (primaryBudget == roomAreaSamples() - 4u ? 2u : 1u);
     uint packed = marker | (eventCounts.x << 2u) | (eventCounts.y << 9u) | (eventCounts.z << 16u);
     storeTransport(pixel, linearIndex, vec4(color, float(packed)));
 }

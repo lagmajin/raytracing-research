@@ -1,0 +1,56 @@
+{
+  "bathroom-roomauto-mask": [
+    "executable=CS subgroup=32",
+    "stat Register Count=80",
+    "stat Binary Size=155520",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476736",
+    "stat Shared Memory Size=4880",
+    "representations=0"
+  ],
+  "bathroom-roomauto": [
+    "executable=CS subgroup=32",
+    "stat Register Count=80",
+    "stat Binary Size=127232",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476736",
+    "stat Shared Memory Size=4368",
+    "representations=0"
+  ],
+  "bathroom-roomdense": [
+    "executable=CS subgroup=32",
+    "stat Register Count=96",
+    "stat Binary Size=283392",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476880",
+    "stat Shared Memory Size=8464",
+    "representations=0"
+  ],
+  "kitchen-roomauto-mask": [
+    "executable=CS subgroup=32",
+    "stat Register Count=80",
+    "stat Binary Size=159360",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476752",
+    "stat Shared Memory Size=8464",
+    "representations=0"
+  ],
+  "kitchen-roomauto": [
+    "executable=CS subgroup=32",
+    "stat Register Count=80",
+    "stat Binary Size=129792",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476752",
+    "stat Shared Memory Size=8464",
+    "representations=0"
+  ],
+  "kitchen-roomdense": [
+    "executable=CS subgroup=32",
+    "stat Register Count=96",
+    "stat Binary Size=293504",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476928",
+    "stat Shared Memory Size=10000",
+    "representations=0"
+  ]
+}

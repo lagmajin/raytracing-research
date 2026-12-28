@@ -15,3 +15,16 @@ $bpy = 'out/bevel-env/Scripts/python.exe'
 & $bpy experiments/renderer-performance/blender_geometry.py "$dir/main.blend" "$dir/classroom.rt"
 python experiments/renderer-performance/classroom_vk.py "$dir/classroom.rt" out/compactroom/classroom-vk.png
 ```
+
+## UVと照明を取り込んだ試写
+
+同じ配布ファイルで以下を実行する。変換先にはOBJ、MaterialX、PFMも作成するため、専用の空きディレクトリを使う。
+
+```powershell
+& $bpy experiments/renderer-performance/blender_geometry.py "$dir/main.blend" "$dir/probe/mapped.rt" --classroom
+python experiments/renderer-performance/classroom_vk.py "$dir/probe/mapped.rt" out/compactroom/mapped64.png --frames 64 --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe
+```
+
+黒板、地図、掲示物、机、床、革など16材質、61,594三角形にUVと線形画像を取り込んだ。画像は長辺2048以内になるよう整数間隔で間引く。木材はニスモデルを使用。天井灯6個の発光外観と照明を分け、窓と廊下の2面と黒板灯を元メッシュの境界に沿った面光源に変換した。計9灯。光量、色、木材の係数は試写用に調整した。元の太陽光、複雑なノード、被写界深度、色管理は未再現。
+
+roomdense の GPU 時間は32 sppで最後の3回が507.461、516.238、521.726 ms。従来の簡略版369.206 msより約40%重い。64 sppで1170.49、1158.81、1160.131 ms。CPU OIDN 2.5.1のフィルター実行は521.978 msで、初期化、画像入出力、表示変換は別。Cyclesの7.711秒は保存までの時間で、直接比較できない。

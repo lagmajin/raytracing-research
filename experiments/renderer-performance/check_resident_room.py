@@ -22,13 +22,13 @@ quad l -.4 2.5 -.4 .8 0 0 0 0 .8
     cmd=command('vulkan',build,folder,output,'--local-scene')
     cmd[cmd.index('--area-samples')+1]='2'
     cmd+=['--mis','--shadow-segment','offset-origin','--resident-frames','3','--gpu-mean']
-    refs={'roompacked':'roompacked','roomfast':'roompacked','roomdense':'roomdense','roomlocal':'roomdense'}
+    refs={'roompacked':'roompacked','roomfast':'roompacked','roomdense':'roomdense','roomlocal':'roomdense','roomauto':'roomdense'}
     for mode in ('roomhq','roomstrip','roomprune','roomtail',*refs):
         cmd[7]=build/'cuts'/(mode+'.spv')
         args=cmd+['--direct-mode','full-ray','--ray-only']
         if mode in refs:
             args.append('--packed-vertices')
-        if mode in ('roomdense','roomlocal'):
+        if mode in ('roomdense','roomlocal','roomauto'):
             args+=['--triangle-positions','vertex-buffer']
         if mode=='roomhq':
             subprocess.run(args,check=True,stdout=subprocess.DEVNULL)

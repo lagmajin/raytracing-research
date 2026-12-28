@@ -419,7 +419,9 @@ struct StaticUploads {
 #ifdef RT_LIVE_NRD
 #include "vk_relax.hpp"
 #endif
+#include "vk_executable_stats.inc"
 struct SamplingOptions {
+    bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
     bool rayOnly=false;
@@ -564,6 +566,14 @@ public:
     uint32_t pathFlags() const {
         return sampling_.bounces | sampling_.cacheFlags | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u);
     }
+    uint32_t shadingFlags(bool fullPrimaryRay) const {
+        return (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
+                     | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
+                     | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
+                     | (sampling_.envImportance ? 128u : 0u) | (sampling_.adaptive ? 256u : 0u)
+                     | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u)
+                     | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
+    }
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
                         bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX) {
         fullPrimaryRay_ = fullPrimaryRay;
@@ -631,12 +641,7 @@ public:
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
         push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags(); push.meta[2] = sampling_.samples;
-        push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
-                     | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
-                     | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
-                     | (sampling_.envImportance ? 128u : 0u) | (sampling_.adaptive ? 256u : 0u)
-                     | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u)
-                     | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
+        push.meta[3] = shadingFlags(fullPrimaryRay);
 
         const bool select = sampling_.varianceGuard && sampleFrame_>=5;
         const VkDeviceSize queueOffset = VkDeviceSize(pixelCount_)*16;
@@ -1632,19 +1637,27 @@ private:
         stage.pName = "main";
         // Never bake the changing prior-pose/bank flags into the pipeline.
         featureMask_=SceneFeatures(scene).flags | (sampling_.materialWave ? 0x80000000u : 0u);
+        // Resident A/B tests found a regression for the four-bounce mean.
+        const bool fixedBeauty=(sampling_.bounces==1 || sampling_.probeDeepBeauty) &&
+            sampling_.rayOnly && !sampling_.adaptiveError && !sampling_.varianceGuard &&
+            !sampling_.compactActive && !sampling_.resample && !sampling_.adaptiveDenoise && !sampling_.interactive;
         const uint32_t data[]={featureMask_,uint32_t(lights_.size()),sampling_.samples,
-            (sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags()};
-        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4}};
-        VkSpecializationInfo spec{4u,entries,sizeof(data),data};
+            (sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags(),
+            fixedBeauty ? shadingFlags(true) : UINT32_MAX,sampling_.areaSamples};
+        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{93,16,4},{94,20,4}};
+        VkSpecializationInfo spec{fixedBeauty ? 6u : 4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;
         pipelineInfo.layout = pipelineLayout_;
         if(sampling_.specializeScene) computeKey.add(data,sizeof(data));
+        if(sampling_.executableStats)
+            pipelineInfo.flags|=VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR | VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
         cachedPipeline(device_,deviceProperties,computeKey,sampling_.pipelineStore,"vk_compute",
             [&](VkPipelineCache cache) {
                 return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
             });
+        if(sampling_.executableStats) reportExecutable(device_,pipeline_);
         if(sampling_.timingReference) {
             auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_);
             pipelineInfo.stage.module=reference;
@@ -2703,7 +2716,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--timing-reference compatible.spv] [--ray-only [--packed-vertices]] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--timing-reference compatible.spv] [--ray-only [--packed-vertices]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2885,6 +2898,10 @@ int main(int argc, char** argv) {
             sampling.nrdInput=option=="--nrd-input";
         } else if (option == "--interactive") {
             sampling.interactive=sampling.pipeline=sampling.localScene=true;
+        } else if (option == "--probe-deep-beauty") {
+            sampling.probeDeepBeauty=true;
+        } else if (option == "--executable-stats") {
+            sampling.executableStats=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
         } else if (option == "--ray-only") {
@@ -3174,6 +3191,16 @@ int main(int argc, char** argv) {
                 rayQueryExtensions.push_back(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
             }
         }
+        VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR inspect{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR};
+        if(sampling.executableStats) {
+            if(!directShaderPath || sampling.pipelineStore.active() || sampling.timingReference || sampling.pathWave || sampling.materialSer)
+                throw std::runtime_error("--executable-stats needs a standalone uncached compute pass");
+            rayQueryExtensions.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+            VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            available.pNext=&inspect;
+            vkGetPhysicalDeviceFeatures2(physical,&available);
+            if(!inspect.pipelineExecutableInfo) throw std::runtime_error("pipelineExecutableInfo unsupported");
+        }
         if (positionFetch) rayQueryExtensions.push_back(VK_KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME);
         if (directShaderPath) {
             uint32_t extensionCount = 0;
@@ -3254,6 +3281,10 @@ int main(int argc, char** argv) {
             }
         }
         VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        if(sampling.executableStats) {
+            inspect.pNext=features13.pNext;
+            features13.pNext=&inspect;
+        }
         deviceInfo.pNext = &features13;
         deviceInfo.queueCreateInfoCount = 1;
         VkDeviceQueueCreateInfo requested[2]{queueInfo,queueInfo};

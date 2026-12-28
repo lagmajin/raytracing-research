@@ -41,7 +41,7 @@ def material_scene(folder):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False):
     folder = root/room
     if paired and (not ray_only or batches<2 or mode not in ('roomhq','quality32')):
         raise ValueError('paired timings require ray-only room batches')
@@ -62,7 +62,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             cmd += ['--'+mode,'--resident',str(repeats)]
             metric = 'gpu_dispatch_ms'
         else:
-            dense=variant in ('roomdense','roomlocal')
+            dense=variant in ('roomdense','roomlocal','roomauto')
             packed=dense or variant in ('roompacked','roomfast')
             if dense:
                 cmd+=['--triangle-positions','vertex-buffer']
@@ -73,9 +73,11 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if paired:
                 ref='roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
+            if probe_deep:
+                cmd.append('--probe-deep-beauty')
             if batches>1:
                 cmd+=['--timing-batches',str(batches)]
-            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal'):
+            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto'):
                 raise ValueError('unknown room shader')
             shader=variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
@@ -112,6 +114,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
         im=read_pfm(f,dtype=np.float32)
         assert im.shape==(2160,3840,3)
         digest=hashlib.sha256(im).hexdigest()
+        if capture is not None:
+            np.save(capture,im)
         im=im.reshape(1080,2,1920,2,3).mean(axis=(1,3))
         Image.fromarray(display(im)).save(dest/(key+'.png'))
         row=dict(room=room,api=api,mode='quality32' if quality else mode,ms=ms,wall_s=wall,mean=float(im.mean()),
