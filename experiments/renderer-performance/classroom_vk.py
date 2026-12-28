@@ -16,7 +16,10 @@ parser.add_argument('--bounces',type=int,choices=range(1,9),default=4)
 parser.add_argument('--frames',type=int,default=32)
 parser.add_argument('--standard',action='store_true',help='Blender Standard sRGB, exposure 0, gamma 1')
 parser.add_argument('--visible-coat',action='store_true',help='VNDF and filtered indirect nodes')
+parser.add_argument('--adaptive-grain',action='store_true',help='visible coat with wood direction and indirect roulette')
 args=parser.parse_args()
+if args.adaptive_grain:
+    args.visible_coat=True
 if args.visible_coat and not args.gpu_nodes:
     parser.error('--visible-coat requires --gpu-nodes')
 
@@ -40,7 +43,7 @@ cmd[7]=build/'cuts/roomdense.spv'
 if args.gpu_nodes:
     if not args.resolve:
         parser.error('--gpu-nodes requires --resolve')
-    cmd[7]=build/'cuts'/('roomvisible.spv' if args.visible_coat else 'roomnodes.spv')
+    cmd[7]=build/'cuts'/('roomgrain.spv' if args.adaptive_grain else 'roomvisible.spv' if args.visible_coat else 'roomnodes.spv')
     cmd+=['--room-nodes',args.scene.with_suffix('.nodes')]
 cmd[cmd.index('--area-samples')+1]='2'
 cmd+=['--gpu-mean','--resident-frames',str(args.frames),'--direct-mode','full-ray','--mis',

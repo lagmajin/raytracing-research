@@ -347,7 +347,7 @@ float roomGGX(MaterialData m,vec3 n,vec3 v,vec3 l,float iso) {
 }
 #endif
 bool splitFilter() { return ((roomFlags() >> 20u)&3u)==2u; }
-vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
+vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,float coatTerm,out vec3 coat) {
     coat=vec3(0);
 #ifdef RT_MATCHED_CENTER
     // Dielectric top layer over diffuse pigment, sampled with cosine PDF.
@@ -363,7 +363,7 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
         // pigmented substrate. Approximate internal diffuse return.
         float enter=.96*(1.-pow(1.-min(v,1.),5.));
         float leave=.96*(1.-pow(1.-min(l,1.),5.));
-        coat=vec3(f*visibleTerms(m,n,-incident,wi).x);
+        coat=vec3(f*coatTerm);
         vec3 base=clamp(m.diffuse.rgb,0.,1.);
         return coat+enter*leave*base/(1.-.06*base);
 #else
@@ -386,11 +386,15 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
     coat=vec3(sfWoodCoat(n,t,-incident,wi,m.emission.w));
     return m.diffuse.rgb*sfWoodBase(n,-incident,wi)+coat;
 }
-vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi) {
+vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi,out float coatTerm) {
+    coatTerm=0.;
     float l = max(0.0, dot(n, wi));
 #ifdef RT_ROOM_VISIBLE
-    if(lacquer(m))
-        return vec2(1.,mix(l*.31830988618,visibleTerms(m,n,-incident,wi).y,coatChance(-dot(n,incident))));
+    if(lacquer(m)) {
+        vec2 terms=visibleTerms(m,n,-incident,wi);
+        coatTerm=terms.x;
+        return vec2(1.,mix(l*.31830988618,terms.y,coatChance(-dot(n,incident))));
+    }
 #endif
     if ((sceneFeatures&4u)==0u || m.kind != 5u || m.finishData.w!=0u) return vec2(1.0, l / 3.14159265359);
     float v = max(0.0, -dot(n, incident));
@@ -550,7 +554,7 @@ bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float
 #include "room_nodes.glsl"
 #endif
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
-                 vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts) {
+                 vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts,out vec4 lightSample) {
     uint lightCount = sceneLights();
     bool writeVisibility = (roomFlags() & 4u) != 0u;
     bool offsetOriginSegment = (roomFlags() & 2u) != 0u;
@@ -667,7 +671,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
                                        floatBitsToUint(blockerT), sourcePrimitiveId);
     }
     if (!visible) return 0.0;
-    vec2 f = scattering(m, shadingNormal, incident, wi);
+    float coatTerm;
+    vec2 f = scattering(m, shadingNormal, incident, wi,coatTerm);
+    lightSample=vec4(wi,coatTerm);
     if (counts.y > 0.0 && dot(geometricNormal, wi) > 0.0) {
         float pLight = distanceToLight * distanceToLight / (lightCosine * light.positionArea.w);
         float pdf=continuationPdf(f.y,wi);
@@ -717,8 +723,9 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
         for (uint k = 0u; k < 4u; ++k) {
             uint key = scramble(pixel + 0x854b1965u) ^ scramble(4u*i + k);
             vec2 uv = 0.5 * (vec2(k & 1u, k >> 1u) + vec2(uniform01(key), uniform01(key ^ 0x6540c321u)));
+            vec4 unusedSample;
             float w = areaWeight(pixel, source, position, ng, n, i, light, samplePoint(light,a,b,c,uv),
-                                 m, incident, vec2(0));
+                                 m, incident, vec2(0),unusedSample);
 #ifdef RT_COST_WINDOW
             float diff=w-mean;
             mean+=diff/float(k+1u);
@@ -833,11 +840,12 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         LightData light = lights[i];
         vec3 weighted=vec3(0);
         vec3 coated=vec3(0), coat=vec3(0);
+        vec4 lightSample;
         if (roomAreaSamples() <= 1u) {
             float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
-                                shadingNormal, i, light, light.positionArea.xyz, m, incident, vec2(0));
+                                shadingNormal, i, light, light.positionArea.xyz, m, incident, vec2(0),lightSample);
             if(w>0.0) {
-                weighted=w*finishResponse(m,shadingNormal,incident,normalize(light.positionArea.xyz-position),coat);
+                weighted=w*finishResponse(m,shadingNormal,incident,lightSample.xyz,lightSample.w,coat);
                 coated=w*coat;
             }
         } else {
@@ -894,9 +902,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #endif
                 vec3 point = samplePoint(light, a, b, c, uv);
                 float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
-                                     shadingNormal, i, light, point, m, incident, vec2(count, (roomFlags() & 64u) != 0u ? continuations : 0u));
+                                     shadingNormal, i, light, point, m, incident, vec2(count, (roomFlags() & 64u) != 0u ? continuations : 0u),lightSample);
                 if(w>0.0) {
-                    weighted+=w*finishResponse(m,shadingNormal,incident,normalize(point-position),coat);
+                    weighted+=w*finishResponse(m,shadingNormal,incident,lightSample.xyz,lightSample.w,coat);
                     coated+=w*coat;
                 }
             }
@@ -1028,7 +1036,8 @@ float frameIndirect = 0.0;
 vec4 giPoint=vec4(0), giVertex=vec4(0), giPool=vec4(0);
 vec4 giNext=vec4(0), giSurface=vec4(0);
 vec4 giGlossRecord(MaterialData material,vec3 tint,vec3 n,vec3 view,vec3 wi) {
-    vec2 f=scattering(material,n,view,wi);
+    float unusedCoat;
+    vec2 f=scattering(material,n,view,wi,unusedCoat);
     return vec4(tint*(f.x*max(0.0,dot(n,wi))/3.14159265359),-continuationPdf(f.y,wi));
 }
 bool giCompactMode() { return (scenePaths()&0x00100000u)!=0u; }
@@ -1191,10 +1200,11 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             float l = dot(shadingNormal, direction);
             if (dot(direction, geometricNormal) <= 0.0 || l <= 0.0) break;
             vec3 coat;
-            vec3 response=finishResponse(surface,shadingNormal,incident,direction,coat);
+            float coatTerm;
+            vec2 f = scattering(surface, shadingNormal, incident, direction,coatTerm);
+            vec3 response=finishResponse(surface,shadingNormal,incident,direction,coatTerm,coat);
             if(depth==0u) coatShare=coat/max(response,vec3(1e-30));
             throughput*=response;
-            vec2 f = scattering(surface, shadingNormal, incident, direction);
             previousPdf = continuationPdf(f.y, direction);
 #ifdef RT_ROOM_NODES
             previousPdf=windowPdf(previousPdf,position,direction,share);
@@ -1210,6 +1220,19 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #ifdef RT_ROOM_TAIL
         if(all(equal(throughput,vec3(0))) && (roomFlags() & 512u)==0u && roomAccumulation()>=-1.0 &&
            (scenePaths()&0x06080000u)==0u) break;
+#endif
+#ifdef RT_ROOM_GRAIN
+        // Only reduce diffuse tails. Retain the original MIS probabilities
+        // and compensate surviving paths with the actual ticket probability.
+        if(!paired && depth>=1u && !delta && surface.kind==0u && !lacquer(surface)) {
+            float power=max(throughput.x,max(throughput.y,throughput.z))*float(sceneSamples());
+            float q=clamp(sqrt(power),depth==1u?.55:.32,1.);
+            // Adjacent pixels share a ticket but retain individual probabilities.
+            uint groupKey=scramble((pixel>>3u)^scramble(uint(params.right.w))^0x6ae451bdu);
+            float p=pairedSurvival(groupKey,path,depth+1u,q);
+            if(p==0.) break;
+            throughput/=p;
+        }
 #endif
         if(paired) {
             if(all(equal(throughput,vec3(0)))) break;
@@ -1338,7 +1361,11 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         vec2 fp=rayFootprint(triangle,travel,direction);
         vec3 tint=surface.diffuse.rgb*sampleAlbedo(surface,uv,fp);
 #ifdef RT_ROOM_NODES
+        vec3 grainNormal=shadingNormal;
         roomNodes(surface,position,uv,geometricNormal,direction,shadingNormal,tint,true);
+#ifdef RT_ROOM_GRAIN
+        prepareGrain(surface,index,uv,shadingNormal,grainNormal);
+#endif
 #endif
         if(surface.finishData.w!=0u) {
             if(dot(geometricNormal,direction)>0.0) geometricNormal=-geometricNormal;
@@ -1490,6 +1517,7 @@ void main() {
     vec2 rawUv = uvData.xy;
     uint materialId = fullPrimaryRay ? 0u : imageLoad(gMaterial, pixel).x;
     uint sourcePrimitiveId = fullPrimaryRay ? kMissId : imageLoad(gPrimitive, pixel).x;
+    uint grainTriangle=kMissId;
     if (fullPrimaryRay || rasterPosition.w > 1.5) {
         // Raster edge and failed plane-solve pixels resolve their primary hit by RT.
         vec3 ray = cameraDirection;
@@ -1580,6 +1608,7 @@ void main() {
             }
         }
         TriangleData triangle = triangles[selectedTriangle];
+        grainTriangle=selectedTriangle;
         sourcePrimitiveId = triangle.ids.x;
         materialId = triangle.ids.y;
         geometricNormal = normalize(triangle.normal.xyz);
@@ -1666,6 +1695,7 @@ void main() {
             TriangleData other = triangles[j];
             if (other.ids.y==materialId && abs(dot(normalize(other.normal.xyz),geometricNormal))>0.95) {
                 position = shifted+(sigma-rayQueryGetIntersectionTEXT(probe,true))*geometricNormal;
+                grainTriangle=j;
                 sourcePrimitiveId = other.ids.x;
                 primaryLobe = 4u;
             }
@@ -1673,13 +1703,21 @@ void main() {
     }
     vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv, uvData.zw);
 #ifdef RT_ROOM_NODES
+    vec3 grainNormal=shadingNormal;
     roomNodes(material,position,rawUv,geometricNormal,cameraDirection,shadingNormal,albedo,false);
+#ifdef RT_ROOM_GRAIN
+    prepareGrain(material,grainTriangle,rawUv,shadingNormal,grainNormal);
+#endif
 #endif
     prepareFinish(material,sourcePrimitiveId,rawUv,uvData.zw,cameraDirection,geometricNormal,shadingNormal,albedo);
     vec3 color = vec3(0);
     primaryBudget = 0u;
     if (material.kind == 0u || material.kind == 5u) {
         primaryBudget = chooseBudget(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, material, cameraDirection);
+#ifdef RT_ROOM_GRAIN
+        // Keep the area sampler and its MIS count, not the centroid path.
+        if(primaryBudget==2u) primaryBudget=1u;
+#endif
         color = transportLayer(2u, directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, sceneSamples()));
     }
     if(publish) state[size+1u+linearIndex].w=primaryBlocker;
