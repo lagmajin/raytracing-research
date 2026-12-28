@@ -1,5 +1,7 @@
 #include "../include/transport_aov.h"
 #include "rt.hpp"
+#include <random>
+#include "../include/room_parallax.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
 #include "room_panels.hpp"
@@ -356,8 +358,9 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(stereoCache!=hasSpecId(code,104)) throw std::runtime_error("stereo cache and shader must match");
     if(filmShift!=hasSpecId(code,103)) throw std::runtime_error("film step and shader must match");
     if(fixedPrimary!=hasSpecId(code,102))
         throw std::runtime_error("fixed-primary flag and shader must match");
@@ -483,7 +486,8 @@ struct SamplingOptions {
     const char* resolve=nullptr;
     bool cudaFilter=false, quickFilter=false;
     unsigned timingBatches=1;
-    bool filmShift=false;
+    room_parallax::Path offsets{-.032f,.032f};
+    bool filmShift=false, stereo=false;
     float filmStep[2]={};
     bool timingStream=false;
     const char* timingReference=nullptr;
@@ -708,18 +712,21 @@ public:
         }
         DirectPush push{};
         // Keep the push ABI. Frame zero retains the original random sequence.
-        const bool buildPrimary=sampling_.fixedPrimary && !referenceActive_ && !primaryReady_;
+        const float offset=sampling_.stereo ? sampling_.offsets[
+            (filmFrames_[referenceActive_]++ % sampling_.frames)%sampling_.offsets.size()] : 0.f;
+        const bool caching=sampling_.fixedPrimary && !referenceActive_;
+        const auto pose=caching ? poses_.visit(offset) : room_parallax::Lookup{0,false};
+        const bool buildPrimary=pose.fill;
         if(sampling_.fixedPrimary && !referenceActive_) {
             if(!fullPrimaryRay || camera.aperture>0)
                 throw std::runtime_error("fixed primary requires pinhole full rays");
-            if(primaryBarrier_) {
+            if(primaryBarrier_ || (sampling_.stereo && buildPrimary)) {
                 VkMemoryBarrier read{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
                 read.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
-                read.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+                read.dstAccessMask=VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
                 vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&read,0,nullptr,0,nullptr);
             }
             primaryBarrier_=buildPrimary;
-            primaryReady_=true;
         }
         push.right[3] = float(sampleFrame_);
         if(sampling_.history) push.up[3]=sampling_.realtimeNrd ? (sampling_.flatNrd?-4.f:-5.f) : sampling_.nrdInput ? -3.f : -2.f;
@@ -736,6 +743,10 @@ public:
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
         push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags(); push.meta[2] = sampling_.samples;
         push.meta[3] = shadingFlags(fullPrimaryRay);
+        if(sampling_.stereo) {
+            for(int i=0;i<3;++i) push.eyeScale[i]+=offset*push.right[i];
+            if(sampling_.fixedPrimary && !referenceActive_) push.up[3]=float(pose.slot);
+        }
         if(sampling_.filmShift) {
             // Independent counters keep both orders of the paired run aligned.
             unsigned frame=filmFrames_[referenceActive_]++ % sampling_.frames;
@@ -1630,7 +1641,7 @@ private:
                 light.meta[1] = uint32_t(first - triangleInfo.begin());
             }
         }
-        if(sampling_.filmShift && (!sampling_.roomOpenings || !sampling_.specializeScene ||
+        if((sampling_.filmShift || sampling_.stereo) && (!sampling_.roomOpenings || !sampling_.specializeScene ||
            sampling_.frames<2 || sampling_.filmPair || sampling_.adaptiveError || sampling_.pathWave ||
            sampling_.materialWave || sampling_.overlap || sampling_.materialSer || sampling_.giSave ||
            sampling_.events || transportCount_ || scene.aperture!=0 || pathFlags()!=1))
@@ -1810,7 +1821,7 @@ private:
                sampling_.materialWave || sampling_.materialSer || transportCount_ || sampling_.events ||
                sampling_.filmPair || sampling_.giSave || !sampling_.specializeScene)
                 throw std::runtime_error("incompatible fixed primary options");
-            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16;
+            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*(sampling_.stereo?32:16);
             if(bytes>deviceStorageRange) throw std::runtime_error("primary hits exceed storage range");
             visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
             std::cout<<"primary_cache_bytes="<<bytes<<'\n';
@@ -1988,7 +1999,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2149,7 +2160,8 @@ private:
     unsigned active_ = 0, sampleFrame_ = 0;
     bool visibilityInitialized_ = false;
     unsigned filmFrames_[2]={};
-    bool referenceActive_ = false, primaryReady_ = false, primaryBarrier_ = false;
+    room_parallax::Cache poses_;
+    bool referenceActive_ = false, primaryBarrier_ = false;
     bool roomQueue_ = false, referenceRoomQueue_ = false;
     bool roomDiagnostic_ = false, roomLobes_ = false;
     VkDeviceSize scratchAlignment_ = 128;
@@ -2290,6 +2302,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     const bool directShadow = directShaderPath != nullptr;
     if(sampling.packedVertices && !sampling.rayOnly)
         throw std::runtime_error("--packed-vertices requires --ray-only");
+    if(sampling.stereo && (sampling.filmShift || !sampling.roomOpenings || !sampling.rayOnly || sampling.frames<2))
+        throw std::runtime_error("stereo needs full-ray room openings and two frames");
     if(sampling.timingBatches>100 && (!sampling.timingStream || !sampling.fixedPrimary || sampling.frames!=1))
         throw std::runtime_error("extended timing stream requires single-frame fixed primary");
     if(sampling.timingStream && (sampling.timingReference || sampling.timingBatches<2 ||
@@ -2826,10 +2840,15 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     // Restart the sample sequence on the resident scene. Frame zero overwrites
     // the prior mean. Only the final batch transitions to transfer source.
     if(sampling.timingStream) rayQueryPass->startWorkloadTimestamp(command,5);
+    // Independently randomize the first method in each two-batch block.
+    std::mt19937 order(114);
+    bool flip=false;
     for(unsigned batch=1;batch<sampling.timingBatches;++batch) {
+        if(sampling.stereo && (batch&1u)) flip=(order()&1u)!=0;
         if(!sampling.timingStream) rayQueryPass->startWorkloadTimestamp(command,2);
         const bool paired=sampling.timingReference!=nullptr;
-        const bool referenceFirst=paired && (batch&1u);
+        const bool referenceFirst=paired && (bool(batch&1u)!=flip);
+        if(sampling.stereo && paired) std::cout<<"reference_first="<<int(referenceFirst)<<' ';
         for(unsigned pass=0;pass<(paired ? 2u : 1u);++pass) {
             const bool reference=paired && (referenceFirst==(pass==0));
             if(reference) rayQueryPass->swapTimingPipeline();
@@ -3342,6 +3361,10 @@ int main(int argc, char** argv) {
             sampling.filmPair=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
+        } else if (option == "--room-stereo" || option.rfind("--room-stereo=",0)==0) {
+            if(option.find('=')!=std::string::npos)
+                sampling.offsets=room_parallax::parse(option.substr(option.find('=')+1));
+            sampling.stereo=true;
         } else if (option == "--film-step" && i+1<argc) {
             sampling.filmShift=true;
             for(float& step:sampling.filmStep) {

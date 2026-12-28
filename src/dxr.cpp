@@ -29,6 +29,8 @@ __declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
 #include "spectral_cli.hpp"
 #include "dxr_geometry.hpp"
 #include <chrono>
+#include <random>
+#include "../include/room_parallax.hpp"
 #include <future>
 #ifdef RT_PARALLEL_READBACK
 #include <oneapi/tbb/parallel_for.h>
@@ -626,7 +628,9 @@ int main(int argc,char** argv) {
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
         const char* roomShader=nullptr;
-        bool roomProfile=false, roomStill=false;
+        room_parallax::Path offsets{-.032f,.032f};
+        room_parallax::Cache poses;
+        bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false;
         bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
@@ -680,6 +684,10 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(arg.rfind("--roomstereo",0)==0 && arg.find('=')!=std::string::npos) {
+                offsets=room_parallax::parse(arg.substr(arg.find('=')+1));
+                arg.resize(arg.find('='));
+            }
 #ifdef RT_LIVE_NRD
             if(arg=="--live-nrd" || arg=="--live-nrd-flat") {
                 flatNrd=arg=="--live-nrd-flat";
@@ -687,13 +695,16 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
-            if(arg=="--roomstill" || arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
+            if(arg=="--roomstereo-pair" || arg=="--roomstereo" || arg=="--roomstereo-ref" || arg=="--roomstill" || arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
                 pipelineSetup=true;
-                roomStill=arg=="--roomstill";
+                stereoPair=arg=="--roomstereo-pair";
+                stereoCache=stereoPair || arg=="--roomstereo";
+                stereo=stereoCache || arg=="--roomstereo-ref";
+                roomStill=stereo || arg=="--roomstill";
                 roomProfile=roomStill || arg=="--roomprofile";
                 if(roomProfile && (spp!=1 || depth!=3 || transport::selection()))
                     throw std::runtime_error("roomprofile requires one sample, depth 3, beauty");
-                roomShader=roomStill ? RT_DXR_SHADER_PATH ".roomstill" :
+                roomShader=stereoCache ? RT_DXR_SHADER_PATH ".roomstereo" : roomStill ? RT_DXR_SHADER_PATH ".roomstill" :
                            arg=="--roomprofile" ? RT_DXR_SHADER_PATH ".roomprofile" :
                            arg=="--roomhq" ? RT_DXR_SHADER_PATH ".roomhq" :
                            arg=="--castref" ? RT_DXR_SHADER_PATH ".castref" :
@@ -2359,8 +2370,8 @@ int main(int argc,char** argv) {
             check(d.device->CreateComputePipelineState(&desc,IID_PPV_ARGS(&tilePipeline)),"Indirect tile PSO");
         }
         ComPtr<ID3D12PipelineState> referencePSO;
-        if(formula || probeBase) {
-            auto ref=readShader(false,false,false,false,0,probeBase);
+        if(formula || probeBase || stereoPair) {
+            auto ref=stereoPair ? loadComputeBinary(RT_DXR_SHADER_PATH ".roomstill") : readShader(false,false,false,false,0,probeBase);
             ps.CS={ref.data(),ref.size()};
             check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&referencePSO)),"Reference PSO");
         }
@@ -2408,7 +2419,9 @@ int main(int argc,char** argv) {
         if(liveHistory && mixPixels>(UINT32_MAX-8u)/5u)
             throw std::runtime_error("history exceeds shader indexing");
         const uint64_t historyBytes=liveHistory ? 4*imageBytes+128 : 0;
-        auto output=d.buffer(historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        if(stereo && (!measures || scene.aperture!=0 || !spheres.empty() || imageBytes!=bytes))
+            throw std::runtime_error("stereo requires resident pinhole triangle rooms");
+        auto output=d.buffer((stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> giUpload,giRead;
         gi_file::Header giIdentity{};
@@ -2542,6 +2555,7 @@ int main(int argc,char** argv) {
         int spherical=int(std::round(scene.spherical*255));
         params.up[3]=float(scene.apertureBlades+64*pupilShift+32768*(spherical+255));
         if(pupilInterval) params.up[3]=-1.f-params.up[3];
+        if(stereoCache) params.right[3]=0.f; // setup dispatch bypasses the cache
         store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
         params.dimensions[2]=spp;
@@ -3027,15 +3041,26 @@ int main(int argc,char** argv) {
         }
 #endif
         if(presentFrames>=0) preview=std::make_unique<PreviewWindow>(d,scene.width,scene.height);
+        std::mt19937 stereoOrder(114);
         int displayed=0;
         const auto displayStart=Timer::now();
         for(int iteration=interactive || extra ? 0 : -3;
             preview ? ((!presentFrames || displayed<presentFrames) && preview->poll(live,f,r,u)) :
             interactive ? live.next() : (iterations && iteration<iterations); ++iteration) {
-          const bool paired=pairedResident || baselineMask || formula || probeBase;
+          const bool paired=pairedResident || baselineMask || formula || probeBase || stereoPair;
+          const int refPart=stereoPair ? int(stereoOrder()&1u) : ((iteration+4)%2);
           for(int part=0;part<(paired?2:1);++part) {
-            bool compare=paired && part==((iteration+4)%2);
+            bool compare=paired && part==refPart;
             Params dispatch=extra ? commands.front() : params;
+            if(stereo) {
+                const auto n=static_cast<int>(offsets.size());
+                const float offset=offsets[(iteration%n+n)%n];
+                store3(dispatch.eye,scene.eye+r*offset);
+                if(stereoCache && !compare) {
+                    const auto pose=poses.visit(offset);
+                    dispatch.right[3]=(pose.fill ? -1.f : 1.f)*float(pose.slot+1);
+                }
+            }
             if(interactive) {
                 store3(dispatch.eye,scene.eye+live.offset);
                 Vec front=live.direction(f,r,u), right=unit(cross(front,u));
@@ -3066,7 +3091,7 @@ int main(int argc,char** argv) {
             if(preview) preview->acquire();
             if(slot==0) {
                 check(d.allocator->Reset(),"Reset allocator");
-                check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase) ? referencePSO.Get() : pipeline.Get()),"Reset list");
+                check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase || stereoPair) ? referencePSO.Get() : pipeline.Get()),"Reset list");
             } else {
                 d.list->SetPipelineState(pipeline.Get());
             }
@@ -3145,7 +3170,7 @@ int main(int argc,char** argv) {
                 d.list->CopyBufferRegion(readback.Get(),imageBytes,output.Get(),offset,imageBytes);
             }
             if(preview) preview->draw(d.list.Get(),output.Get());
-            if((!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra))
+            if((!stereo || (!compare && iteration+1==iterations)) && (!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra))
                 d.list->CopyBufferRegion(readback.Get(),0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;

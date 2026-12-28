@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "d3e84dcdbb44587a8c66648dffeea1e361586694",
+      "commit": "4cf2f643bab55740d0c10f92e6ff1fbb8db8ea26",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -166,6 +166,8 @@
         "experiments/rendering/106-safe-portfolio/note.md",
         "experiments/rendering/113-cycle-service/note.md",
         "experiments/proof/39-cycle-bias/note.md",
+        "experiments/rendering/114-random-crossover/note.md",
+        "experiments/proof/40-crossover-carry/note.md",
         "experiments/rendering/112-tail-envelope/note.md",
         "experiments/rendering/111-raw-tail/note.md",
         "experiments/rendering/110-pac-race/note.md",

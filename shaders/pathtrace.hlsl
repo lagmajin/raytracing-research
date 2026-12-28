@@ -966,7 +966,25 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             }
         }
 #endif
+#ifdef RT_STEREO
+        uint pixels=dimensions.x*dimensions.y;
+        uint addr=pixelIndex+(2u*uint(abs(right.w))-1u)*pixels;
+        [branch] if(depth==1 && right.w>0) {
+            float4 a=outputImage[addr], b=outputImage[addr+pixels];
+            h=(Hit)0;
+            h.t=a.x; h.n=a.yzw; h.uv=b.xy;
+            h.material=asuint(b.z); h.primitive=h.quadIndex=asuint(b.w);
+            h.found=h.quadIndex!=0xffffffffu;
+        } else {
+#endif
         h=intersect(o,d,1e-6,limitT,false);
+#ifdef RT_STEREO
+        if(depth==1 && right.w<0) {
+            outputImage[addr]=float4(h.t,h.n);
+            outputImage[addr+pixels]=float4(h.uv,asfloat(h.material),asfloat(h.found?h.quadIndex:0xffffffffu));
+        }
+        }
+#endif
         [branch] if(!h.found && limitT<1e30) h=intersect(o,d,1e-6,1e30,false);
 #ifdef RT_OPAQUE_WITNESS
         if(screen && seedPass && depth==1 && sampleId==0) {

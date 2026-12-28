@@ -120,6 +120,9 @@ layout(constant_id=95) const uint fixedSingleFrame=0u;
 #ifdef RT_FIXED_PRIMARY
 // Separate build and read pipelines. No overlap with accumulation flags.
 layout(constant_id=102) const uint primaryRead=1u;
+#ifdef RT_STEREO
+layout(constant_id=104) const uint stereoStride=1u;
+#endif
 #endif
 #ifdef RT_FILM_SHIFT
 layout(constant_id=103) const uint filmShift=1u;
@@ -1823,6 +1826,12 @@ void main() {
     }
     for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
+#ifdef RT_FIXED_PRIMARY
+    uint hitIndex=linearIndex;
+#ifdef RT_STEREO
+    hitIndex+=uint(params.up.w)*uint(dimensions.x)*uint(dimensions.y)*stereoStride;
+#endif
+#endif
     bool share=(scenePaths()&0x20000000u)!=0u && splitFilter();
     uint passId=uint(params.right.w);
 #ifdef RT_ROOM_ADAPT
@@ -1901,7 +1910,6 @@ void main() {
         vec3 selectedBarycentrics;
 #ifdef RT_FIXED_PRIMARY
         bool reusePrimary=primaryRead!=0u;
-        uint hitIndex=linearIndex;
 #ifdef RT_FILM_SHIFT
         reusePrimary=reusePrimary && all(equal(shift,trunc(shift))) &&
                      all(greaterThanEqual(filmPixel,vec2(0))) && all(lessThan(filmPixel,vec2(dimensions)));
@@ -1935,7 +1943,7 @@ void main() {
             selectedBarycentrics=vec3(1.-b.x-b.y,b);
         }
 #ifdef RT_FIXED_PRIMARY
-        if(primaryRead==0u && selectedTriangle==kMissId) state[linearIndex]=uvec4(kMissId,0u,0u,0u);
+        if(primaryRead==0u && selectedTriangle==kMissId) state[hitIndex]=uvec4(kMissId,0u,0u,0u);
         }
 #endif
 #else
@@ -2037,7 +2045,7 @@ void main() {
         }
 #ifdef RT_FIXED_PRIMARY
         // Save the final hit after the shared-edge rule, before any shading.
-        if(primaryRead==0u) state[linearIndex]=uvec4(selectedTriangle,floatBitsToUint(selectedT),floatBitsToUint(selectedBarycentrics.yz));
+        if(primaryRead==0u) state[hitIndex]=uvec4(selectedTriangle,floatBitsToUint(selectedT),floatBitsToUint(selectedBarycentrics.yz));
         }
 #endif
         TriangleData triangle = triangles[selectedTriangle];
@@ -2288,7 +2296,7 @@ void main() {
         }
     }
 #ifdef RT_FIXED_MASK
-    if(primaryRead==0u && maskFits()) state[linearIndex].x|=activeSamples<<24u;
+    if(primaryRead==0u && maskFits()) state[hitIndex].x|=activeSamples<<24u;
 #endif
     if(worldGI && !worldReplay) {
         if((scenePaths()&0x04000000u)==0u) {

@@ -41,7 +41,15 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None):
+    if offsets is not None and (stereo is None or not len(offsets)):
+        raise ValueError("offsets require a stereo profile")
+    path_arg='='+','.join(map(str,offsets)) if offsets is not None else ''
+    if (stereo_mask and (not stereo or api!="vulkan")) or (stereo_pair and (not stereo or api!="dxr")):
+        raise ValueError("wrong stereo profile")
+    if stereo is not None and (not still or film_step or fixed_mask or fixed_bounce or
+            (api=='vulkan' and (not openings or stereo!=fixed_primary))):
+        raise ValueError("stereo requires dedicated pinhole room profiles")
     folder = root/room
     if film_step is not None:
         if (not openings or fixed_mask or fixed_bounce or shared_query or not ray_only or
@@ -83,7 +91,11 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if quality:
                 cmd[3]='8'
             cmd[5]='6' if quality else '3'
-            cmd += ['--roomstill' if still else '--roomprofile' if dxr_profile else '--'+mode,'--resident',str(repeats)]
+            if stereo is not None:
+                cmd[0]=Path('build-stereo-dxr/Release/rt_dxr.exe')
+            cmd += ['--roomstereo-pair' if stereo_pair else '--roomstereo' if stereo else '--roomstereo-ref' if stereo is False else '--roomstill' if still else '--roomprofile' if dxr_profile else '--'+mode,'--resident',str(repeats)]
+            if path_arg:
+                cmd[-3]+=path_arg
             metric = 'gpu_dispatch_ms'
         else:
             dense=variant in ('roomdense','roomlocal','roomauto','roomrapid','roomtrim','roomprofile')
@@ -102,6 +114,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     ref='roomtrim' if room=='bathroom' else 'roomopenings'
                 if film_step is not None:
                     ref='filmtrace'
+                if stereo:
+                    ref='roomopenings'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
                 cmd+=['--no-pipeline-cache','--executable-stats']
@@ -122,6 +136,10 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if film_step is not None:
                 shader='filmreuse' if fixed_primary else 'filmtrace'
                 cmd+=['--film-step', *map(str,film_step)]
+            if stereo is not None:
+                cmd.append('--room-stereo'+path_arg)
+                if stereo:
+                    shader='stereomask' if stereo_mask else 'stereoreuse'
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
@@ -167,7 +185,11 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
         Image.fromarray(display(im)).save(dest/(key+'.png'))
         row=dict(room=room,api=api,mode='quality32' if quality else mode,ms=ms,wall_s=wall,mean=float(im.mean()),
                  peak_rgb=float(im.max()),sha256=digest,repeats=repeats,dxr_samples=samples)
+        if stereo_pair:
+            row['baseline']=json.loads(Path(str(f)+'.json').read_text())['baseline_ms']
         if api=='vulkan':
+            if stereo and paired:
+                row['order']=list(map(int,re.findall(r'reference_first=([01])',p.stdout)))
             if batches>1:
                 times=[float(t)/(1 if quality or film_pair else repeats) for t in re.findall(r'batch_ms=([0-9.]+)',p.stdout)]
                 if len(times)!=batches-1:
