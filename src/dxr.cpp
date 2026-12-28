@@ -9,6 +9,7 @@
 #include <pix3.h>
 #endif
 #include "rt.hpp"
+#include "gi_file.hpp"
 #include "scene_upload.hpp"
 #include "cloth_slots.hpp"
 #include "image_region.hpp"
@@ -566,7 +567,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene;
@@ -574,6 +575,8 @@ int main(int argc,char** argv) {
         uint32_t cacheFlags=0;
         bool resample=false,adaptiveDenoise=false,splitDenoise=false,feedbackDenoise=false,iterativeDenoise=false,detailDenoise=false,pairedRR=false,shadowCV=false,sharedShadow=false,screenReuse=false,bandShadow=false,previousCamera=false;
         Vec oldEye{},oldTarget{};
+        std::vector<std::pair<Vec,Vec>> giViews;
+        const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
         bool pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -626,8 +629,8 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            if(arg=="--world-gi") {
-                cacheFlags=0x2000u;
+            if(arg=="--world-gi" || arg=="--compact-gi") {
+                cacheFlags=arg=="--compact-gi" ? 0x3000u : 0x2000u;
                 arg="--band-shadow";
             }
             if(arg=="--hybrid-cache" || arg=="--radiance-cache" || arg=="--hybrid-shadow-map" || arg=="--hierarchical-z") {
@@ -635,15 +638,18 @@ int main(int argc,char** argv) {
                            arg=="--hybrid-shadow-map" ? 0x8000u : 0x4000u;
                 arg="--screen-reuse";
             }
+            if((arg=="--gi-load" || arg=="--gi-save") && i+1<argc) {
+                (arg=="--gi-load"?giLoad:giSave)=argv[++i]; continue;
+            }
             bool compatible=arg=="--screen-reuse" || arg=="--previous-camera" || arg=="--band-shadow" || arg=="--shared-shadow" || arg=="--shadow-cv" || arg=="--paired-rr" || arg=="--detail-denoise" || arg=="--iterative-denoise" || arg=="--feedback-denoise" || arg=="--split-denoise" || arg=="--firefly-resample" || arg=="--adaptive-denoise" || arg=="--variance-guard" || arg=="--compact-active" || arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
-            if(!compatible || !batchOptions.insert(arg).second) batchCompatible=false;
+            if(!compatible || (arg!="--previous-camera" && !batchOptions.insert(arg).second)) batchCompatible=false;
             if(arg=="--previous-camera" && i+6<argc) {
                 oldEye={std::stod(argv[i+1]),std::stod(argv[i+2]),std::stod(argv[i+3])};
                 oldTarget={std::stod(argv[i+4]),std::stod(argv[i+5]),std::stod(argv[i+6])};
-                previousCamera=true; i+=6; continue;
+                giViews.emplace_back(oldEye,oldTarget); previousCamera=true; i+=6; continue;
             }
             if(arg=="--screen-reuse") { screenReuse=true; arg="--band-shadow"; }
             if(arg=="--band-shadow") bandShadow=true;
@@ -2144,17 +2150,39 @@ int main(int argc,char** argv) {
         if(previousCamera && (!bandShadow || !gpuMean || scene.aperture!=0 ||
                 !(length(cross(oldTarget-oldEye,scene.up))>1e-8) || !std::isfinite(length(oldTarget-oldEye))))
             throw std::runtime_error("--previous-camera requires --band-shadow, pinhole GPU mean and a valid pose");
-        if(cacheFlags==0x2000u && (screenReuse || !gpuMean || scene.aperture!=0))
+        if((giLoad || giSave) && (cacheFlags!=0x3000u || !gpuMean || scene.aperture!=0 || (giLoad && previousCamera)))
+            throw std::runtime_error("GI files require compact GI and pinhole GPU mean. Do not combine load with prior poses");
+        if(giLoad) previousCamera=true;
+        if(giViews.size()>1 && cacheFlags!=0x3000u) throw std::runtime_error("Multiple prior poses require --compact-gi");
+        for(const auto& view:giViews)
+            if(!(length(cross(view.second-view.first,scene.up))>1e-8) || !std::isfinite(length(view.second-view.first)))
+                throw std::runtime_error("Invalid GI camera");
+        if((cacheFlags&0x2000u) && (screenReuse || !gpuMean || scene.aperture!=0))
             throw std::runtime_error("--world-gi needs pinhole GPU mean without screen reuse");
         if(screenReuse && (previousCamera || !gpuMean || scene.aperture!=0 || !splitDenoise))
             throw std::runtime_error("--screen-reuse needs a fixed pinhole view and GPU mean");
-        const unsigned planes=cacheFlags==0x2000u ? (previousCamera ? 13 : 10) : (cacheFlags&0x10000u) ? 9 : (previousCamera || screenReuse) ? 8 : splitDenoise ? 7 : resample ? 5 : adaptiveError ? 2 : 1;
+        const unsigned planes=cacheFlags==0x3000u ? ((previousCamera || giSave) ? 15 : 9) : cacheFlags==0x2000u ? (previousCamera ? 13 : 10) : (cacheFlags&0x10000u) ? 9 : (previousCamera || screenReuse) ? 8 : splitDenoise ? 7 : resample ? 5 : adaptiveError ? 2 : 1;
         if(adaptiveError && mixPixels>UINT32_MAX/planes) throw std::runtime_error("moment plane exceeds shader indexing");
         uint64_t hierarchyBytes=(cacheFlags&0x4000u) ? 16ull*((scene.width+3ull)/4)*((scene.height+3ull)/4) : 0;
         if(hierarchyBytes && mixPixels*planes+hierarchyBytes/16>UINT32_MAX)
             throw std::runtime_error("Hi-Z index overflow");
-        auto output=d.buffer(bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+(previousCamera?64:0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        auto output=d.buffer(bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        ComPtr<ID3D12Resource> giUpload,giRead;
+        gi_file::Header giIdentity{};
+        const auto giBytes=gi_file::bytes(mixPixels);
+        if(giLoad || giSave) giIdentity=gi_file::identity(argv[1],1,scene.width,scene.height,quads.size(),spp);
+        if(giLoad) {
+            giUpload=d.upload(gi_file::read(giLoad,giIdentity));
+            D3D12_RESOURCE_BARRIER b{};
+            b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition={output.Get(),0,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_DEST};
+            d.list->ResourceBarrier(1,&b);
+            d.list->CopyBufferRegion(output.Get(),112*mixPixels,giUpload.Get(),0,giBytes);
+            std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
+            d.list->ResourceBarrier(1,&b);
+        }
+        if(giSave) giRead=d.buffer(giBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         ComPtr<ID3D12Resource> alternate;
         if(framePipeline) alternate=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
                                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
@@ -2522,8 +2550,14 @@ int main(int argc,char** argv) {
         }
         for(unsigned pass=0;pass<repeats;++pass) {
             for(const auto& cmd:commands) {
-                if(previousCamera && pass==0) {
+                if(previousCamera && pass==0) for(size_t k=0;k<giViews.size();++k) {
+                    oldEye=giViews[k].first;
+                    oldTarget=giViews[k].second;
                     Params prior=cmd;
+                    if(cacheFlags==0x3000u) {
+                        if(!k) prior.control[1]&=~0x80000u;
+                        if((giViews.size()-1-k)&1u) prior.control[1]|=0x800u;
+                    }
                     Vec pf=unit(oldTarget-oldEye), pr=unit(cross(pf,scene.up));
                     store3(prior.eye,oldEye); store3(prior.forward,pf);
                     store3(prior.right,pr); store3(prior.up,cross(pr, pf));
@@ -2531,7 +2565,11 @@ int main(int argc,char** argv) {
                     dispatchRender(prior);
                     d.uavBarrier();
                 }
-                dispatchRender(cmd);
+                if(giSave && pass==0) {
+                    auto snapshot=cmd;
+                    snapshot.control[1]|=0x800u;
+                    dispatchRender(snapshot);
+                } else dispatchRender(cmd);
                 sumPass(true);
                 if(temporal) d.uavBarrier();
             }
@@ -2549,6 +2587,7 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
         PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
+        if(giSave) d.list->CopyBufferRegion(giRead.Get(),0,output.Get(),112*mixPixels+giBytes,giBytes);
         if(!gpuMean && !gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
@@ -2573,6 +2612,12 @@ int main(int argc,char** argv) {
         } progress;
         if(framePipeline) check(d.device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&progress.done)),"Image fence");
         d.submit(nullptr,framePipeline ? nullptr : transfer.Get(),copies[0].Get());
+        if(giSave) {
+            void* data=nullptr;
+            if(FAILED(giRead->Map(0,nullptr,&data))) throw std::runtime_error("GI map failed");
+            gi_file::write(giSave,giIdentity,data);
+            giRead->Unmap(0,nullptr);
+        }
         UINT64 frequency=0; check(d.queue->GetTimestampFrequency(&frequency),"GetTimestampFrequency");
         void* ptr=nullptr;
         D3D12_RANGE asRange{0,24};

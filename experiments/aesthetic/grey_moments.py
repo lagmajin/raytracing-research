@@ -39,8 +39,14 @@ def main():
     parser.add_argument("--screen-reuse", action="store_true", help="compare band mode and static visibility reuse")
     parser.add_argument("--hybrid-cache", action="store_true", help="compare screen reuse and cached indirect transport")
     parser.add_argument("--world-gi", action="store_true", help="compare hybrid cache and variance-guided diffuse reservoirs")
-    parser.add_argument("--previous-camera", type=float, nargs=6, help="prior eye and target for world GI only")
+    parser.add_argument("--compact-gi", action="store_true", help="compare FP32 and compact GI modes")
+    parser.add_argument("--previous-camera", type=float, nargs=6, action="append",
+                        help="prior eye and target, repeat oldest first for compact GI")
     args = parser.parse_args()
+    if args.compact_gi:
+        args.world_gi = True
+    if len(args.previous_camera or []) > 1 and not args.compact_gi:
+        parser.error("multiple poses need --compact-gi")
     if args.previous_camera and not args.world_gi:
         parser.error("--previous-camera needs --world-gi")
     if args.world_gi:
@@ -90,7 +96,7 @@ def main():
     if args.hybrid_cache:
         modes = ("screen", "cached")
     if args.world_gi:
-        modes = ("cached", "world")
+        modes = ("world", "packed") if args.compact_gi else ("cached", "world")
     results = {key: [] for key in modes}
     evaluated = {}
 
@@ -98,7 +104,7 @@ def main():
         ref = key == "reference"
         mode = key
         target = out/(mode+".pfm")
-        if key in ("paired", "controlled", "shared", "band", "screen", "cached", "world"):
+        if key in ("paired", "controlled", "shared", "band", "screen", "cached", "world", "packed"):
             key = "detail"
         n = ((24 if args.paired_rr else 64) if vk else 256) if ref else frames
         if key in ("fast","split"):
@@ -145,10 +151,11 @@ def main():
             cmd.append("--shadow-cv")
         elif mode == "shared":
             cmd.append("--shared-shadow")
-        elif mode == "world":
-            cmd.append("--world-gi")
-            if args.previous_camera:
-                cmd += ["--previous-camera", *map(str, args.previous_camera)]
+        elif mode in ("world", "packed"):
+            cmd.append("--world-gi" if mode=="world" else "--compact-gi")
+            poses = args.previous_camera or []
+            for pose in (poses[-1:] if mode=="world" else poses):
+                cmd += ["--previous-camera", *map(str, pose)]
         elif mode == "cached":
             cmd.append("--hybrid-cache")
         elif mode == "screen":

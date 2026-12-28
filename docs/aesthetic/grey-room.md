@@ -1449,3 +1449,69 @@ tests/active_queue.py --world-gi --filter detail-denoise on 107x83
 passed for both APIs. Mask and compact results matched for mixed
 and empty frames. A reversed prior matched cold start byte for byte.
 No long motion sequence, full suite, CPU renderer or Mitsuba run.
+
+## Compact GI and persistent diffuse history
+
+Replace --world-gi with --compact-gi in the preceding GPU experiment.
+Keep --gpu-mean --compact-active --detail-denoise. No default changes.
+Each group partitions surviving pixels by a roughness proxy using two
+16-bit counters in one atomic word. Both streams share one indirect
+dispatch. Quiet direct pixels can skip the pilot filter. Dark diffuse
+tails with at least eight fresh samples and low estimated relative
+variance refresh at least once per six active passes.
+
+Two half4 records share one plane. Statistics, IDs and positions retain
+32 bits. Values beyond 65504 or live counts above 2048 reset the packed
+record. Current GI storage drops from 48 to 32 bytes/pixel (94.92 to
+63.28 MiB at 1080p). Prior views or export allocate two additional
+48-byte/pixel banks with 64 bytes of camera data each. Total GI allocation
+then rises to 253.13 MiB versus 189.84 MiB with one old history bank.
+These numbers exclude staging and all other render targets.
+
+Repeat --previous-camera EX EY EZ TX TY TZ oldest first, or load
+--gi-load prior.rgi. Use --gi-save next.rgi to export the current first
+pass including eligible reconnected winners. Load and save can be chained.
+The file stores visible world-space receivers and secondary vertices,
+not a complete scene atlas. Disocclusion can drop history. Only use trusted
+local caches. Header checks cover API, dimensions, face and sample counts
+and scene text excluding camera lines. A checksum checks payload integrity.
+Delete history after external asset, lens, integrator or lighting changes.
+Vulkan file mode uses host-coherent storage, DXR uses staging. Disk mode
+is excluded from dispatch comparisons.
+
+The diffuse ReSTIR GI experiment reevaluates Lambertian tint and cosine,
+transforms proposal density by the solid-angle Jacobian, and weights
+the old candidate with a balance heuristic against the local proposal.
+Local mass remains one. Rejection, clipping and self-normalization make
+this biased. No glossy/transmission MIS or moving geometry support.
+Reviewed camera-research defocus disk and wavelet-render-research
+illuminant updates in docs/sources.json. Neither changes this estimator.
+
+
+Windows Release, RTX 4070 Ti, 1920x1080. DXR 16 passes x 4 spp,
+seed 42, depth 10, RR 4, threshold 0.18. Vulkan 9 resident frames,
+2 area samples, 2 indirect paths, 3 bounces, threshold 0.26.
+A = world GI, B = compact GI. ABBA twice, median GPU ms per API.
+C = B with two extra prior poses, one run including generation.
+Second prior eye X offset -0.12 Grey or +0.12 Bedroom and target Z
+offset +0.04. First prior shifts that eye another +0.015 in X.
+MAE uses ACES x3 RGB8. RMSE uses existing per-API high-sample references.
+
+| Scene | API | A / B ms | time change | C ms | MAE A:B / B:C | display RMSE A / B | linear RMSE A / B |
+|---|---|---|---:|---:|---|---|---|
+| Grey | DXR | 1166.44 / 1162.84 | -0.31% | 1395.46 | 0.1489 / 0.0027 | 6.532 / 6.577 | 0.0140053 / 0.0140219 |
+| Grey | VK | 1090.73 / 1079.42 | -1.04% | 1374.73 | 0.0593 / 0.0051 | 10.978 / 10.935 | 0.0241110 / 0.0241049 |
+| Bedroom | DXR | 1143.53 / 1134.12 | -0.82% | 1348.79 | 0.0130 / 0.0020 | 6.336 / 6.348 | 0.1123557 / 0.1123561 |
+| Bedroom | VK | 1022.00 / 1031.67 | +0.95% | 1341.82 | 0.0637 / 0.0078 | 7.645 / 7.598 | 0.4729790 / 0.4729523 |
+
+Timing ranges overlap. Bedroom Vulkan slowed in both runs (earlier
+build +1.12%). DXR reference errors rose slightly. Up to 0.173%
+of pixels changed by more than eight in any channel. Keep opt-in.
+No animation stability, full suite, CPU or Mitsuba validation.
+
+
+Both APIs passed tests/active_queue.py --compact-gi --filter detail-denoise
+on 107x83 including mask/queue parity, reversed camera, chained export
+and damaged file rejection. All four full-HD saves left linear RGB
+unchanged. Reloading the same view changed linear RGB by RMSE 0.0000142
+to 0.0004111 relative to cold B. All values were finite.

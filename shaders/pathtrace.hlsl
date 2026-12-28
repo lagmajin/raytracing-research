@@ -775,7 +775,12 @@ static float3 diffuseTail;
 static uint tailFace=0xffffffffu, tailCount=0;
 static float4 tailHistory;
 static float4 giMean,giStats,giPool,giPoint;
-static float4 giEnd;
+static float4 giEnd,giSurface;
+bool giCompactMode() { return (control.y&0x1000u)!=0; }
+uint giLive(uint area) {
+    if((control.y&0x80000u)==0) return 7u*area;
+    return giCompactMode() ? 13u*area+8u : 10u*area+4u;
+}
 static bool reuseGI;
 static float4 frameGuide, frameSurface;
 static float3 frameReflection;
@@ -857,7 +862,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     bool glossyPath=false, bouncedPath=false;
     float3 firstLighting=0;
     bool collectTail=false, freshGI=false;
-    float3 giStart=0;
+    float3 giStart=0, giTint=0, giNormal=0;
     float4 nextVertex=0;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
@@ -960,7 +965,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             break;
         }
         float3 p=o+d*h.t;
-        if(depth==2 && freshGI && (control.y&0x40000u)!=0 && h.quadIndex!=0xffffffffu) {
+        if(depth==2 && freshGI && (control.y&0x40800u)!=0 && h.quadIndex!=0xffffffffu) {
             if(materials[h.material].kind==0) nextVertex=float4(p,asfloat(h.quadIndex+1u));
         }
 #ifdef RT_OPAQUE_WITNESS
@@ -1754,8 +1759,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(depth==1 && (control.y&0x2000u)!=0 && m.kind==0 && h.quadIndex!=0xffffffffu) {
             if((temporal.z&65535u)==0 && sampleId==0) {
                 giStats.y=asfloat(h.quadIndex);
-                if((control.y&0xc0000u)==0x80000u) {
+                if((control.y&0x80000u)!=0 && (giCompactMode() || (control.y&0x40000u)==0)) {
                     uint area=dimensions.x*dimensions.y, base=7u*area;
+                    if(giCompactMode() && (control.y&0x40800u)==0x40000u) base+=3u*area+4u;
                     float3 dv=p-outputImage[base].xyz;
                     uint addr=priorPixel(dv,outputImage[base+1].xyz,outputImage[base+2].xyz,
                         outputImage[base+3].xyz,lens.x,dimensions.x,dimensions.y);
@@ -1773,10 +1779,20 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             float shift=giShift(endpoint.xyz-old.xyz,link,n,normalize(cross(sourceFace.u,sourceFace.v)));
                             if(shift==0) continue;
                             if(intersect(offsetPoint(p,h.n,link),link/len,1e-6,len*0.9999,false).found) continue;
-                            float4 prior=outputImage[slot+2u*area];
+                            float4 prior=outputImage[slot+2u*area], surfaceRecord=0;
+                            if(giCompactMode()) giUnpack(asuint(outputImage[slot+2u*area]),surfaceRecord,prior);
                             float u=float(hash(pixelKey^neighbor^0x7c54d801u)>>8)/16777216.0;
-                            giOffer(giPool,giEstimate(prior,float(pixelSpp))*shift,u);
-                            giStats.z+=1;
+                            float mass=1;
+                            float3 estimate=giEstimate(prior,float(pixelSpp));
+                            float3 shifted=estimate*shift;
+                            if(giCompactMode()) shifted=giDiffuseMIS(estimate,surfaceRecord,m.color,
+                                shift,dot(n,normalize(endpoint.xyz-old.xyz)),mass);
+                            if(giOffer(giPool,shifted,u)) {
+                                giPoint=float4(p,giStats.y);
+                                giEnd=endpoint;
+                                giSurface=float4(m.color,dot(n,link/len));
+                            }
+                            giStats.z+=mass;
                         }
                     }
                 }
@@ -1788,7 +1804,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     break;
                 }
                 freshGI=true;
-                giStart=p;
+                giStart=p; giTint=m.color; giNormal=n;
             } else giStats.w=1;
         }
         // Freeze a prefix estimate only for pixels that stayed on one
@@ -1899,7 +1915,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x00001fffu;
+        uint rrDepth=control.y&0x000007ffu;
         if((control.y&0x00800000u)!=0 && depth>=2u) {
             // Limit amplification before the ordinary roulette depth.
             float energy=peak*etaScale;
@@ -1946,6 +1962,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(giOffer(giPool,value,float(hash(pixelKey^hash(sampleId+123u))>>8)/16777216.0)) {
             giPoint=float4(giStart,giStats.y);
             giEnd=nextVertex;
+            if(giCompactMode() && asuint(nextVertex.w)!=0)
+                giSurface=float4(giTint,dot(giNormal,normalize(nextVertex.xyz-giStart)));
         }
     }
     if(collectTail) {
@@ -2172,10 +2190,17 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
     if((control.y&0x2000u)!=0) {
         uint area=dimensions.x*dimensions.y;
-        uint slot=((control.y&0x80000u)!=0 ? 10u*area+4u : 7u*area)+pixel;
+        uint slot=giLive(area)+pixel;
         if((temporal.z&65535u)!=0) {
-            giMean=outputImage[slot]; giStats=outputImage[slot+area]; giPool=outputImage[slot+2u*area];
-            reuseGI=(temporal.z&65535u)>=7u && giReady(giMean,giStats,temporal.z&65535u);
+            giStats=outputImage[slot+area];
+            if(giCompactMode()) {
+                giUnpack(asuint(outputImage[slot]),giMean,giPool);
+                if(giMean.w==0) giStats.w=1;
+            } else {
+                giMean=outputImage[slot]; giPool=outputImage[slot+2u*area];
+            }
+            reuseGI=(temporal.z&65535u)>=7u && giStats.w==0 &&
+                    giReady(giMean,giStats,temporal.z&65535u,giCompactMode());
         } else giStats.y=asfloat(0xffffffffu);
     }
     if((control.y&0x10000u)!=0 && (temporal.z&65535u)!=0) {
@@ -2390,8 +2415,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
     uint stride=dimensions.x*dimensions.y;
     if((control.y&0x2000u)!=0 && (control.y&0x40000u)==0 && !reuseGI) {
-        uint slot=((control.y&0x80000u)!=0 ? 10u*stride+4u : 7u*stride)+pixel;
-        outputImage[slot]=giMean; outputImage[slot+stride]=giStats; outputImage[slot+2u*stride]=giPool;
+        uint slot=giLive(stride)+pixel;
+        outputImage[slot+stride]=giStats;
+        if(giCompactMode()) outputImage[slot]=asfloat(giPack(giMean,giPool));
+        else { outputImage[slot]=giMean; outputImage[slot+2u*stride]=giPool; }
     }
     if((control.y&0x10000u)!=0 && (temporal.z&65535u)<8u) {
         float weight=1.0/float((temporal.z&65535u)+1u);
@@ -2399,8 +2426,9 @@ void main(uint3 id : SV_DispatchThreadID) {
             asfloat(tailCount==pixelSpp ? tailFace : 0xffffffffu));
     }
 #if defined(RT_OPAQUE_WITNESS) && RT_LANES <= 1
-    if((control.y&0x00040000u)!=0) {
+    if((control.y&0x40800u)!=0) {
         uint base=7u*stride;
+        if(giCompactMode() && (control.y&0x800u)!=0) base+=3u*stride+4u;
         if(pixel==0) {
             outputImage[base]=eye; outputImage[base+1]=forward;
             outputImage[base+2]=right; outputImage[base+3]=up;
@@ -2409,11 +2437,14 @@ void main(uint3 id : SV_DispatchThreadID) {
             uint slot=base+4u+pixel;
             outputImage[slot]=giPoint;
             outputImage[slot+stride]=giStats.w==0 && giMean.w==float(pixelSpp) ? giEnd : float4(0,0,0,0);
-            outputImage[slot+2u*stride]=giPool;
-            return;
+            if(giCompactMode()) {
+                giPool.w*=float(pixelSpp)/max(1.0,giMean.w+giStats.z);
+                outputImage[slot+2u*stride]=asfloat(giPack(giSurface,giPool));
+            } else outputImage[slot+2u*stride]=giPool;
+        } else {
+            outputImage[base+4+pixel]=float4(asfloat(primaryBlocker),asfloat(backupBlocker),frameGuide.w,0);
         }
-        outputImage[base+4+pixel]=float4(asfloat(primaryBlocker),asfloat(backupBlocker),frameGuide.w,0);
-        return;
+        if((control.y&0x40000u)!=0) return;
     }
     if(share && witnessWriter(id.x,id.y,passId)) outputImage[4*stride+pixel].z=asfloat(primaryBlocker);
 #endif

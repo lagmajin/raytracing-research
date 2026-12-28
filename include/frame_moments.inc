@@ -76,6 +76,47 @@ MOM_RGBA reflectionHistory(MOM_RGBA h,float n,MOM_RGB reflection,MOM_RGB value) 
     MOM_RGB sampleRGB=clamp(reflection,MOM_RGB(0.0,0.0,0.0),value);
     return MOM_RGBA(h.xyz+(sampleRGB-h.xyz)/(n+1.0),max(h.w,signalY(value)));
 }
+// Compact two radiance records into one 16-byte plane. Positions, IDs,
+// variance and reconnect data stay full precision. On overflow return
+// an empty record so the next pass traces new paths.
+#ifdef GL_core_profile
+#define GPACK(v) packHalf2x16(v)
+#define GUNPACK(v) unpackHalf2x16(v)
+#define G4U uvec4
+#else
+#define G4U uint4
+uint packGiPair(float2 xy) { uint2 u=f32tof16(xy); return u.x|(u.y<<16); }
+float2 unpackGiPair(uint u) { return f16tof32(uint2(u&65535u,u>>16)); }
+#define GPACK(v) packGiPair(v)
+#define GUNPACK(v) unpackGiPair(v)
+#endif
+G4U giPack(MOM_RGBA avg,MOM_RGBA pool) {
+    MOM_RGBA peak=max(abs(avg),abs(pool));
+    if(!(max(max(peak.x,peak.y),max(peak.z,peak.w))<=65504.0 && avg.w<=2048.0))
+        return G4U(0u,0u,0u,0u);
+    return G4U(GPACK(avg.xy),GPACK(avg.zw),GPACK(pool.xy),GPACK(pool.zw));
+}
+void giUnpack(G4U bits,out MOM_RGBA avg,out MOM_RGBA pool) {
+    avg=MOM_RGBA(GUNPACK(bits.x),GUNPACK(bits.y));
+    pool=MOM_RGBA(GUNPACK(bits.z),GUNPACK(bits.w));
+}
+#undef G4U
+#undef GPACK
+#undef GUNPACK
+
+// Balance the old and local cosine proposals in the same measure.
+// shift = J * cosNew / cosOld. Old density in new solid angle is
+// cosOld/(pi*J). Store twice its balance weight as effective mass.
+MOM_RGB giDiffuseMIS(MOM_RGB estimate,MOM_RGBA oldSurface,MOM_RGB tint,
+                     float shift,float oldCosApprox,out float mass) {
+    mass=0.0;
+    if(oldSurface.w<0.1 || min(oldSurface.x,min(oldSurface.y,oldSurface.z))<0.001)
+        return MOM_RGB(0.0,0.0,0.0);
+    float densityRatio=shift*oldCosApprox/oldSurface.w;
+    if(densityRatio<0.75 || densityRatio>1.33334) return MOM_RGB(0.0,0.0,0.0);
+    mass=2.0/(1.0+densityRatio);
+    return estimate*(tint/oldSurface.xyz)*(densityRatio*mass);
+}
 // Diffuse path reservoir. Each candidate is already divided by its
 // sampling PDF. Keep the weighted winner and fresh-only RGB moments.
 // Reconnect a locally Lambertian segment. Convert the solid angle
@@ -107,11 +148,15 @@ void giFresh(inout MOM_RGBA avg,inout MOM_RGBA stats,MOM_RGB value) {
     avg.xyz+=delta/avg.w;
     stats.x+=dot(delta,value-avg.xyz);
 }
-bool giReady(MOM_RGBA avg,MOM_RGBA stats,uint passId) {
+bool giReady(MOM_RGBA avg,MOM_RGBA stats,uint passId,bool adaptiveGI) {
     if(passId<5u || avg.w<6.0 || signalY(avg.xyz)>0.15) return false;
     // Compare estimated squared standard error with a scene-linear floor.
     float norm2=max(0.0009,dot(avg.xyz,avg.xyz));
     float e=stats.x/(avg.w*(avg.w-1.0)*norm2);
+    // Low-error diffuse tails can go longer between refreshes.
+    // At least one of every six passes still follows a new path.
+    if(adaptiveGI && avg.w>=8.0 && e<0.030 && norm2<0.018)
+        return passId%6u!=5u;
 #ifdef GL_core_profile
     // Keep path counts coherent on even passes. Refresh low-variance paths and
     // outliers at different rates between these shared replay passes.

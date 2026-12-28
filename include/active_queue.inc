@@ -5,13 +5,13 @@
 #define Q2 uvec2
 #define Q_SHARED shared
 #define Q_SYNC barrier()
-#define Q_LOCAL(dst) dst = atomicAdd(queueCount,1u)
+#define Q_LOCAL(dst,stepSize) dst = atomicAdd(queueCount,stepSize)
 #else
 #define Q4 float4
 #define Q2 uint2
 #define Q_SHARED groupshared
 #define Q_SYNC GroupMemoryBarrierWithGroupSync()
-#define Q_LOCAL(dst) InterlockedAdd(queueCount,1u,dst)
+#define Q_LOCAL(dst,stepSize) InterlockedAdd(queueCount,stepSize,dst)
 #endif
 Q_SHARED uint queueCount, queueBase;
 
@@ -41,7 +41,22 @@ void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack, uint feedbackPass, 
     uint i = xy.y*dim.x+xy.x, size=dim.x*dim.y;
     bool take = false;
     if (valid) {
-        if (iterative) {
+        // Quiet direct diffuse pixels can bypass the expensive
+        // split-filter pilot. Keep spikes, dark and bounced pixels.
+        bool settled=false;
+        if(giCompactMode() && iterative && feedbackPass>=5u) {
+            Q4 m=queueMoments(i,size);
+            if(m.w==9.0) {
+                Q4 avg=queueMean(i);
+                float y=signalY(avg.xyz);
+                settled=y>0.02 && y<0.15 &&
+                    meanNoise(avg,m,resolveSignal(i,size))<0.15*tolerance*tolerance*y*y;
+            }
+        }
+        if(settled) {
+            pilotWrite(i,size,-1.0);
+            feedbackWrite(i,size,-1.0);
+        } else if (iterative) {
             // Revisit inactive pixels too: new neighbors can invalidate a stop.
             float decision;
             if (feedbackPass==5u || feedbackPass==7u || feedbackPass==10u || feedbackPass==13u) {
@@ -73,9 +88,18 @@ void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack, uint feedbackPass, 
     if (lane==0u) queueCount=0u;
     Q_SYNC;
     uint offset=0u;
-    if (take) { Q_LOCAL(offset); }
+    // Two local streams share one atomic. At most 64 increments, so
+    // neither 16-bit counter can carry into the other. Put likely
+    // diffuse reuse lanes together before issuing the indirect draw.
+    bool second=false;
+    if (take) {
+        if(giCompactMode()) second=resolveSurface(i,size).w<0.95;
+        Q_LOCAL(offset,second ? 65536u : 1u);
+    }
     Q_SYNC;
-    if (lane==0u && queueCount>0u) queueBase = queueReserve(size,queueCount);
+    uint firstCount=queueCount&65535u;
+    offset=second ? firstCount+(offset>>16u) : (offset&65535u);
+    if (lane==0u && queueCount>0u) queueBase = queueReserve(size,firstCount+(queueCount>>16u));
     Q_SYNC;
     if (take) queueWrite(size,queueBase+offset,i);
 }

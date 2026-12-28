@@ -18,7 +18,7 @@
     {
       "name": "lagmajin/camera-research",
       "branch": "main",
-      "commit": "7007f48c1e32cb6dba4df3cc3630d9ab274905a7",
+      "commit": "6721e2788f47cef9cf140d76217ace8124045fb4",
       "topics": ["experiments/pwm_rolling_shutter/pwm.cpp"]
     },
     {
@@ -121,7 +121,7 @@
     {
       "name": "lagmajin/wavelet-render-research",
       "branch": "main",
-      "commit": "074e0dabfdb1bd27c3c72b89d0ce4dc5f9b24b67",
+      "commit": "872c294dc982bccee12502fbc47a8539685d5a8d",
       "topics": [
         "experiments/expD_shrinkage.mjs",
         "experiments/expB3d_adaptive_sampling.mjs",

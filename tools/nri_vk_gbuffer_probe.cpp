@@ -1,5 +1,6 @@
 #include "../include/transport_aov.h"
 #include "rt.hpp"
+#include "gi_file.hpp"
 #include "scene_upload.hpp"
 #include "nri_vk_instances.hpp"
 
@@ -309,6 +310,8 @@ struct SamplingOptions {
     uint32_t cacheFlags = 0;
     bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false, detailDenoise = false, pairedRR = false, shadowCV = false, sharedShadow = false, screenReuse = false, bandShadow = false, previousCamera = false;
     Vec oldEye{}, oldTarget{};
+    std::vector<std::pair<Vec, Vec>> giViews;
+    const char *giLoad=nullptr,*giSave=nullptr,*giScene=nullptr;
     bool pipeline = false, transfer = false, ambiguousEdges = false;
     uint32_t frames = 1, families[2]{};
     VkQueue copyQueue = VK_NULL_HANDLE;
@@ -532,14 +535,19 @@ public:
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1,
                                 &frames_[active_].descriptors, 0, nullptr);
-        if (sampling_.previousCamera && sampleFrame_==0) {
+        if (sampling_.previousCamera && sampleFrame_==0) for(size_t j=0;j<sampling_.giViews.size();++j) {
             auto prior=push;
-            Vec dir=sampling_.oldTarget-sampling_.oldEye;
+            if(sampling_.cacheFlags==0x00300000u) {
+                if(!j) prior.meta[1]&=~0x08000000u;
+                if((sampling_.giViews.size()-1-j)&1u) prior.meta[1]|=0x00080000u;
+            }
+            const auto& view=sampling_.giViews[j];
+            Vec dir=view.second-view.first;
             if(!(length(cross(dir,scene.up))>1e-8) || !std::isfinite(length(dir)) || scene.aperture!=0)
                 throw std::runtime_error("Invalid previous pinhole pose");
             Vec f=unit(dir), r=unit(cross(f,scene.up)), u=cross(r,f);
             for(int k=0;k<3;++k) {
-                prior.eyeScale[k]=float(sampling_.oldEye[k]);
+                prior.eyeScale[k]=float(view.first[k]);
                 prior.forwardAspect[k]=float(f[k]); prior.right[k]=float(r[k]); prior.up[k]=float(u[k]);
             }
             prior.meta[1]|=0x04000000u;
@@ -551,6 +559,7 @@ public:
             ready.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
             vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&ready,0,nullptr,0,nullptr);
         }
+        if(sampling_.giSave && sampleFrame_==0) push.meta[1]|=0x80000u;
         if (select) {
             auto selection = push;
             selection.meta[3] |= 1u<<19;
@@ -610,7 +619,7 @@ public:
                              0, 0, nullptr, 0, nullptr, 1, &outputEnd);
         frames_[active_].transferSrc = true;
         if (!sampling_.copyQueue) recordCopy(command);
-        if (emitVisibility_ || mixDir_ || transportCount_) {
+        if (emitVisibility_ || mixDir_ || transportCount_ || sampling_.giSave) {
             VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -747,6 +756,8 @@ public:
     }
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
+        if(sampling_.giSave) gi_file::write(sampling_.giSave,giIdentity_,
+            static_cast<char*>(visibility_.mapped)+16*(6ull*pixelCount_+1)+gi_file::bytes(pixelCount_));
         const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
         if (sampling_.gpuMean) {
             uint64_t evaluated = 0;
@@ -1253,17 +1264,26 @@ private:
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
             const VkDeviceSize bytes = plane + (sampling_.varianceGuard ? plane+16 : 0)
+                + (sampling_.cacheFlags==0x00300000u ? ((sampling_.previousCamera || sampling_.giSave) ? 7*plane+64 : 2*plane) : 0)
                 + (sampling_.cacheFlags==0x00200000u ? (sampling_.previousCamera ? 5 : 3)*plane : 0)
                 + ((sampling_.cacheFlags&0x00400000u) ? 16ull*((width_+3ull)/4)*((height_+3ull)/4) : 0)
                 + ((sampling_.cacheFlags&0x01800000u) ? plane : 0)
                 + ((sampling_.cacheFlags&0x00800000u) ? std::min<VkDeviceSize>(plane,65536ull*16) : 0)
-                + (sampling_.previousCamera ? plane+64 : 0) + (sampling_.splitDenoise ? 4*plane : sampling_.resample ? 2*plane : 0);
+                + ((sampling_.previousCamera || sampling_.giSave) ? plane+64 : 0) + (sampling_.splitDenoise ? 4*plane : sampling_.resample ? 2*plane : 0);
             if (bytes > deviceStorageRange || (sampling_.varianceGuard && pixelCount_>65535ull*8192))
                 throw std::runtime_error("moment plane or active queue exceeds device limit");
             VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
             if (sampling_.compactActive) usage |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-            visibility_ = makeBuffer(physical_, device_, bytes, usage,
-                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
+            const bool files=sampling_.giLoad || sampling_.giSave;
+            visibility_ = makeBuffer(physical_, device_, bytes, usage, files ?
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT :
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, files);
+            if(files) giIdentity_=gi_file::identity(sampling_.giScene,2,width_,height_,triangleInfo.size(),sampling_.samples);
+            if(sampling_.giLoad) {
+                auto data=gi_file::read(sampling_.giLoad,giIdentity_);
+                std::memcpy(static_cast<char*>(visibility_.mapped)+16*(6ull*pixelCount_+1),
+                            data.data(),gi_file::bytes(pixelCount_));
+            }
         } else {
             visibility_ = makeBuffer(physical_, device_, visibilityBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
@@ -1434,6 +1454,7 @@ private:
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     Buffer tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
     Buffer visibility_;
+    gi_file::Header giIdentity_{};
     VkImage gbufferImages_[7]{};
     VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
@@ -2252,7 +2273,7 @@ int main(int argc, char** argv) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
-                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow] [--previous-camera EX EY EZ TX TY TZ] [--indirect-bounces 1..4 [--indirect-samples 1..64]] "
+                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --world-gi | --compact-gi] [--previous-camera EX EY EZ TX TY TZ] [--indirect-bounces 1..4 [--indirect-samples 1..64]] "
                      "[--direct-mode hybrid|full-ray] "
                      "[--position-fetch] "
                      "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
@@ -2343,14 +2364,18 @@ int main(int argc, char** argv) {
             sampling.mis = true;
         } else if (option == "--firefly-resample") {
             sampling.resample = sampling.varianceGuard = true;
+        } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
+            (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
         } else if (option == "--previous-camera" && i+6<=argc) {
             try {
                 sampling.oldEye={std::stod(argv[i]),std::stod(argv[i+1]),std::stod(argv[i+2])};
                 sampling.oldTarget={std::stod(argv[i+3]),std::stod(argv[i+4]),std::stod(argv[i+5])};
             } catch (const std::exception&) { return 2; }
             i+=6; sampling.previousCamera=true;
+            sampling.giViews.emplace_back(sampling.oldEye,sampling.oldTarget);
         } else if (option == "--shared-shadow" || option == "--band-shadow" || option == "--screen-reuse" ||
-                   option == "--world-gi" || option == "--hybrid-cache" || option == "--radiance-cache" || option == "--hybrid-shadow-map" || option == "--hierarchical-z") {
+                   option == "--compact-gi" || option == "--world-gi" || option == "--hybrid-cache" || option == "--radiance-cache" || option == "--hybrid-shadow-map" || option == "--hierarchical-z") {
+            if(option=="--compact-gi") sampling.cacheFlags=0x00300000u;
             if(option=="--world-gi") sampling.cacheFlags=0x00200000u;
             if(option=="--hybrid-cache") sampling.cacheFlags=0x01c00000u;
             if(option=="--radiance-cache") sampling.cacheFlags=0x01000000u;
@@ -2595,7 +2620,13 @@ int main(int argc, char** argv) {
         Scene scene;
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
-        if (sampling.screenReuse && ((sampling.previousCamera && sampling.cacheFlags!=0x00200000u) || fullPrimaryRay || !sampling.gpuMean || benchmarkPairs))
+        sampling.giScene=argv[1];
+        if((sampling.giLoad || sampling.giSave) && (sampling.cacheFlags!=0x00300000u || (sampling.giLoad && sampling.previousCamera)))
+            throw std::runtime_error("GI files require compact GI. Do not combine load with prior poses");
+        if(sampling.giLoad) sampling.previousCamera=true;
+        if(sampling.giViews.size()>1 && sampling.cacheFlags!=0x00300000u)
+            throw std::runtime_error("Multiple prior poses require --compact-gi");
+        if (sampling.screenReuse && ((sampling.previousCamera && !(sampling.cacheFlags&0x00200000u)) || fullPrimaryRay || !sampling.gpuMean || benchmarkPairs))
             throw std::runtime_error("--screen-reuse requires fixed hybrid GPU mean");
         if (sampling.previousCamera && (!sampling.bandShadow || !sampling.gpuMean))
             throw std::runtime_error("--previous-camera requires --band-shadow and GPU mean");

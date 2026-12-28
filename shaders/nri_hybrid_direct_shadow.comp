@@ -639,12 +639,14 @@ float frameBounceY = 0.0;
 bool frameGlossy = false;
 float frameIndirect = 0.0;
 vec4 giPoint=vec4(0), giVertex=vec4(0), giPool=vec4(0);
-vec4 giNext=vec4(0);
+vec4 giNext=vec4(0), giSurface=vec4(0);
+bool giCompactMode() { return (params.meta.y&0x00100000u)!=0u; }
 
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
-    if((params.meta.y&0x04000000u)!=0u) {
+    if((params.meta.y&0x04080000u)!=0u) {
         ivec2 dims=imageSize(gPosition);
         uint base=6u*uint(dims.x*dims.y)+1u;
+        if(giCompactMode() && (params.meta.y&0x00080000u)!=0u) base+=3u*uint(dims.x*dims.y)+4u;
         if(index==0u) {
             state[base]=floatBitsToUint(params.eyeScale);
             state[base+1u]=floatBitsToUint(params.forwardAspect);
@@ -655,11 +657,11 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
             uint area=uint(dims.x*dims.y), slot=base+4u+index;
             state[slot]=floatBitsToUint(giPoint);
             state[slot+area]=floatBitsToUint(giVertex);
-            state[slot+2u*area]=floatBitsToUint(giPool);
-            return;
+            state[slot+2u*area]=giCompactMode() ? giPack(giSurface,giPool) : floatBitsToUint(giPool);
+        } else {
+            state[base+4u+index]=uvec4(primaryBlocker,backupBlocker,floatBitsToUint(frameGuide.w),0u);
         }
-        state[base+4u+index]=uvec4(primaryBlocker,backupBlocker,floatBitsToUint(frameGuide.w),0u);
-        return;
+        if((params.meta.y&0x04000000u)!=0u) return;
     }
     if (params.up.w != 0.0) {
         vec4 previous = vec4(0), moments = vec4(0);
@@ -723,7 +725,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     coatShare=vec3(0);
     uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
     float travel = length(position - params.eyeScale.xyz);
-    uint bounces=params.meta.y & 0x001fffffu;
+    uint bounces=params.meta.y & 0x0007ffffu;
     bool paired=(params.meta.y & 0x80000000u)!=0u;
     for (uint depth = 0u; depth < bounces; ++depth) {
         if (!any(greaterThan(throughput, vec3(0)))) break;
@@ -803,7 +805,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             break;
         }
         uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
-        if(depth==0u && (params.meta.y&0x04000000u)!=0u && materials[triangles[index].ids.y].kind==0u)
+        if(depth==0u && (params.meta.y&0x04080000u)!=0u && materials[triangles[index].ids.y].kind==0u)
             giNext=vec4(origin+direction*rayQueryGetIntersectionTEXT(query,true),uintBitsToFloat(index+1u));
         TriangleData triangle = triangles[index];
         surface = materials[triangle.ids.y];
@@ -1153,13 +1155,19 @@ void main() {
     bool replay=cacheDiffuse && history.w>=6.0 && (passId&1u)==0u && signalY(history.xyz)<0.15;
     bool worldGI=(params.meta.y&0x00200000u)!=0u && material.kind==0u && material.finishData.w==0u;
     vec4 avg=vec4(0), stats=vec4(0);
-    uint slot=historySlot+((params.meta.y&0x08000000u)!=0u ? 3u*size+4u : 0u);
+    uint slot=historySlot+((params.meta.y&0x08000000u)!=0u ? (giCompactMode() ? 6u*size+8u : 3u*size+4u) : 0u);
     if(worldGI && passId>0u) {
-        avg=uintBitsToFloat(state[slot]);
         stats=uintBitsToFloat(state[slot+size]);
-        giPool=uintBitsToFloat(state[slot+2u*size]);
-    } else if(worldGI && (params.meta.y&0x0c000000u)==0x08000000u) {
+        if(giCompactMode()) {
+            giUnpack(state[slot],avg,giPool);
+            if(avg.w==0.0) stats=vec4(0);
+        } else {
+            avg=uintBitsToFloat(state[slot]);
+            giPool=uintBitsToFloat(state[slot+2u*size]);
+        }
+    } else if(worldGI && (params.meta.y&0x08000000u)!=0u && (giCompactMode() || (params.meta.y&0x04000000u)==0u)) {
         uint base=6u*size+1u;
+        if(giCompactMode() && (params.meta.y&0x04080000u)==0x04000000u) base+=3u*size+4u;
         vec3 dv=position-uintBitsToFloat(state[base].xyz);
         uint addr=priorPixel(dv,uintBitsToFloat(state[base+1u].xyz),uintBitsToFloat(state[base+2u].xyz),
             uintBitsToFloat(state[base+3u].xyz),params.eyeScale.w,uint(dimensions.x),uint(dimensions.y));
@@ -1182,15 +1190,21 @@ void main() {
                     0xffu,position+n*1e-6,1e-6,segment/len,len*0.9999);
                 while(rayQueryProceedEXT(checkRay)) {}
                 if(rayQueryGetIntersectionTypeEXT(checkRay,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
-                    vec4 prior=uintBitsToFloat(state[oldSlot+2u*size]);
+                    vec4 prior=uintBitsToFloat(state[oldSlot+2u*size]), surfaceRecord=vec4(0);
+                    if(giCompactMode()) giUnpack(state[oldSlot+2u*size],surfaceRecord,prior);
                     float u=float(scramble(linearIndex^neighbor^0x7c54d801u)>>8u)/16777216.0;
-                    giOffer(giPool,giEstimate(prior,float(params.meta.z))*shift,u);
-                    stats.z+=1.0;
+                    float mass=1.0;
+                    vec3 estimate=giEstimate(prior,float(params.meta.z));
+                    vec3 shifted=estimate*shift;
+                    if(giCompactMode()) shifted=giDiffuseMIS(estimate,surfaceRecord,albedo,
+                        shift,dot(n,normalize(endpoint.xyz-old.xyz)),mass);
+                    if(giOffer(giPool,shifted,u)) giVertex=endpoint;
+                    stats.z+=mass;
                 }
             }
         }
     }
-    bool worldReplay=worldGI && giReady(avg,stats,passId);
+    bool worldReplay=worldGI && giReady(avg,stats,passId,giCompactMode());
     if(worldReplay) color+=giReplay(avg,stats,giPool);
     else if(replay) color+=history.xyz;
     else if ((params.meta.w & 32u) != 0u) {
@@ -1213,12 +1227,21 @@ void main() {
         }
     }
     if(worldGI && !worldReplay) {
-        if((params.meta.y&0x04000000u)!=0u) {
-            giPoint=vec4(position,uintBitsToFloat(sourcePrimitiveId));
-        } else {
-            state[slot]=floatBitsToUint(avg);
+        if((params.meta.y&0x04000000u)==0u) {
             state[slot+size]=floatBitsToUint(stats);
-            state[slot+2u*size]=floatBitsToUint(giPool);
+            if(giCompactMode()) state[slot]=giPack(avg,giPool);
+            else {
+                state[slot]=floatBitsToUint(avg);
+                state[slot+2u*size]=floatBitsToUint(giPool);
+            }
+        }
+        if((params.meta.y&0x04080000u)!=0u) {
+            giPoint=vec4(position,uintBitsToFloat(sourcePrimitiveId));
+            if(giCompactMode() && floatBitsToUint(giVertex.w)!=0u) {
+                vec3 n=dot(shadingNormal,cameraDirection)<0.0 ? shadingNormal : -shadingNormal;
+                giSurface=vec4(albedo,dot(n,normalize(giVertex.xyz-position)));
+                giPool.w*=float(params.meta.z)/max(1.0,avg.w+stats.z);
+            }
         }
     }
     if(cacheDiffuse && !replay) {
