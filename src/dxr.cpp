@@ -11,6 +11,7 @@
 #include "rt.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
+#include "pipeline_store.hpp"
 #include "scene_upload.hpp"
 #include "cloth_slots.hpp"
 #include "image_region.hpp"
@@ -181,6 +182,7 @@ struct Device {
     ComPtr<ID3D12GraphicsCommandList4> list;
     std::vector<ComPtr<ID3D12Resource>> resources;
     std::string adapterName;
+    uint64_t driverVersion=0, adapterId=0;
     bool ommSupported=false;
     int raytracingTier=0;
 
@@ -208,6 +210,10 @@ struct Device {
             if(requireOmm) continue;
 #endif
             device=candidate;
+            LARGE_INTEGER version{};
+            if(SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),&version)))
+                driverVersion=uint64_t(version.QuadPart);
+            adapterId=(uint64_t(desc.VendorId)<<32)|desc.DeviceId;
             raytracingTier=static_cast<int>(options.RaytracingTier);
             int size=WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,nullptr,0,nullptr,nullptr);
             if(size>1) {
@@ -583,6 +589,7 @@ int main(int argc,char** argv) {
         Vec oldEye{},oldTarget{};
         std::vector<std::pair<Vec,Vec>> giViews;
         bool specializeScene=true;
+        pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
         bool pipelineSetup=false,copyQueue=false,framePipeline=false;
@@ -636,6 +643,8 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(arg=="--no-pipeline-cache") { cacheOptions.enabled=false; continue; }
+            if(arg=="--pipeline-cache-dir" && i+1<argc) { cacheOptions.directory=argv[++i]; continue; }
             if(arg=="--no-scene-specialization") { specializeScene=false; continue; }
             if(arg=="--world-gi" || arg=="--compact-gi") {
                 cacheFlags=arg=="--compact-gi" ? 0x3000u : 0x2000u;
@@ -2048,6 +2057,7 @@ int main(int argc,char** argv) {
         const char* profile=staticGI && specializeScene && emitter=="uniform" && cameraFlags==0
             ? sceneFeatures.uniformProfile() : "";
         auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        pso::Entry cacheEntry;
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
         size_t wavefrontTraceShaderBytes=0;
@@ -2106,7 +2116,33 @@ int main(int argc,char** argv) {
             table=d.upload(id,D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
             rays.RayGenerationShaderRecord={table->GetGPUVirtualAddress(),D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES};
             rays.Width=scene.width; rays.Height=scene.height; rays.Depth=1;
-        } else check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
+        } else {
+            // Only seed the primary inline pipeline. Later descriptors copy
+            // ps, so the cached pointer must stay on a separate descriptor.
+            if(cacheOptions.active()) {
+                cacheEntry.word(d.adapterId);
+                cacheEntry.word(d.driverVersion);
+                cacheEntry.add(signature->GetBufferPointer(),signature->GetBufferSize());
+                cacheEntry.add(shader.data(),shader.size());
+            }
+            auto blob=cacheEntry.read(cacheOptions,"dxr");
+            if(!blob.empty()) {
+                auto seeded=ps;
+                seeded.CachedPSO={blob.data(),blob.size()};
+                if(FAILED(d.device->CreateComputePipelineState(&seeded,IID_PPV_ARGS(&pipeline)))) {
+                    pipeline.Reset();
+                    cacheEntry.status="rejected";
+                }
+            }
+            if(!pipeline) {
+                check(d.device->CreateComputePipelineState(&ps,IID_PPV_ARGS(&pipeline)),"CreateComputePipelineState");
+                if(!cacheEntry.path.empty()) {
+                    ComPtr<ID3DBlob> compiled;
+                    if(SUCCEEDED(pipeline->GetCachedBlob(&compiled)) && compiled)
+                        cacheEntry.write(compiled->GetBufferPointer(),compiled->GetBufferSize());
+                }
+            }
+        }
         if(spatialRis) {
             auto mergeShader=readShader(false,false,false,false,0,0,1,false,true,false,true,true,true,temporalRis);
             D3D12_COMPUTE_PIPELINE_STATE_DESC merge=ps;
@@ -3244,6 +3280,7 @@ int main(int argc,char** argv) {
         stats<<"], \"wavefront_stage_dispatch_samples_ms\": ["<<wfStageSeries.str()<<"]"
              <<", \"probe\": "<<probe<<", \"probe_base\": "<<probeBase
              <<", \"formula\": "<<formula<<", \"paired_transport\": \""<<pairedTransport<<"\", \"path_mode\": \""<<pathMode<<"\", \"policy_us\": "<<policyUs
+             <<", \"pipeline_cache\": \""<<cacheEntry.status<<"\", \"pipeline_cache_bytes\": "<<cacheEntry.bytes
              <<", \"path_sobol\": "<<(pathSobol?"true":"false")<<", \"pso_ms\": "<<psoMs
              <<", \"strata_shadow\": "<<strataShadow<<", \"digit_shift\": "<<digitShift<<", \"prefix_depth\": "<<prefixDepth<<", \"terminal_nee\": "<<terminalNee
              <<", \"device_light_bytes\": "<<(deviceLights ? packedLights.size()*4 : 0)

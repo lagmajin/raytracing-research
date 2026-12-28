@@ -2,6 +2,7 @@
 #include "rt.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
+#include "pipeline_store.hpp"
 #include "scene_upload.hpp"
 #include "nri_vk_instances.hpp"
 
@@ -261,8 +262,65 @@ Image makeImage(VkPhysicalDevice physical, VkDevice device, uint32_t width, uint
     return result;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path) {
+// The driver may accept a seed without using it. Report seeded,
+// not a cache hit. Do not save an empty Vulkan header.
+template<class Create>
+void cachedPipeline(VkDevice device,const VkPhysicalDeviceProperties& props,
+                    pso::Entry& entry,const pso::Options& options,const char* name,Create create) {
+    const auto start=pso::Clock::now();
+    entry.word(props.vendorID);
+    entry.word(props.deviceID);
+    entry.word(props.driverVersion);
+    entry.add(props.pipelineCacheUUID,VK_UUID_SIZE);
+    auto blob=entry.read(options,name);
+    VkPipelineCache handle=VK_NULL_HANDLE;
+    if(!entry.path.empty()) {
+        VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+        if(!blob.empty()) {
+            VkPipelineCacheHeaderVersionOne h{};
+            if(blob.size()>=sizeof(h)) std::memcpy(&h,blob.data(),sizeof(h));
+            if(h.headerSize==sizeof(h) && h.headerVersion==VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
+               h.vendorID==props.vendorID && h.deviceID==props.deviceID &&
+               std::memcmp(h.pipelineCacheUUID,props.pipelineCacheUUID,VK_UUID_SIZE)==0) {
+                ci.initialDataSize=blob.size();
+                ci.pInitialData=blob.data();
+            } else { entry.status="invalid"; blob.clear(); entry.bytes=0; }
+        }
+        if(vkCreatePipelineCache(device,&ci,nullptr,&handle)!=VK_SUCCESS) {
+            entry.status="unavailable";
+            handle=VK_NULL_HANDLE;
+        }
+    }
+    VkResult result=create(handle);
+    if(result!=VK_SUCCESS && handle) {
+        vkDestroyPipelineCache(device,handle,nullptr);
+        handle=VK_NULL_HANDLE;
+        entry.status="rejected";
+        result=create(VK_NULL_HANDLE);
+    }
+    if(handle) {
+        // Each entry represents one shader configuration. A valid seed
+        // already contains this pipeline. Avoid serializing it again.
+        size_t n=0;
+        if(blob.empty() &&
+           vkGetPipelineCacheData(device,handle,&n,nullptr)==VK_SUCCESS && n<=pso::Entry::limit &&
+           n>sizeof(VkPipelineCacheHeaderVersionOne)) {
+            try {
+                std::vector<unsigned char> data(n);
+                if(vkGetPipelineCacheData(device,handle,&n,data.data())==VK_SUCCESS)
+                    entry.write(data.data(),n);
+            } catch(const std::bad_alloc&) { entry.status="unavailable"; }
+        }
+        vkDestroyPipelineCache(device,handle,nullptr);
+    }
+    vkCheck(result,name);
+    std::cout<<name<<"_cache="<<entry.status<<" "<<name<<"_bytes="<<entry.bytes
+             <<" "<<name<<"_ms="<<pso::elapsed(start)<<"\n";
+}
+
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(entry) entry->add(code.data(),code.size()*sizeof(uint32_t));
     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     info.codeSize = code.size() * sizeof(uint32_t);
     info.pCode = code.data();
@@ -306,6 +364,7 @@ struct alignas(16) GpuLightInfo {
 };
 struct SamplingOptions {
     bool specializeScene=true;
+    pso::Options pipelineStore;
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
@@ -1390,7 +1449,8 @@ private:
             for (auto& write : writes) write.dstSet = frames_[1].descriptors;
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
-        shader_ = makeShader(device_, shaderPath);
+        pso::Entry computeKey;
+        shader_ = makeShader(device_, shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr);
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -1412,7 +1472,11 @@ private:
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;
         pipelineInfo.layout = pipelineLayout_;
-        vkCheck(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline_), "vkCreateComputePipelines(ray query)");
+        if(sampling_.specializeScene) computeKey.add(data,sizeof(data));
+        cachedPipeline(device_,deviceProperties,computeKey,sampling_.pipelineStore,"vk_compute",
+            [&](VkPipelineCache cache) {
+                return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
+            });
     }
     uint32_t featureMask_=0;
     VkPhysicalDevice physical_;
@@ -1667,8 +1731,9 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     framebufferInfo.layers = 1;
     vkCheck(vkCreateFramebuffer(device, &framebufferInfo, nullptr, &gpu.framebuffer), "vkCreateFramebuffer");
 
-    gpu.vertexShader = makeShader(device, vertexPath);
-    gpu.fragmentShader = makeShader(device, fragmentPath);
+    pso::Entry rasterKey;
+    gpu.vertexShader = makeShader(device, vertexPath,sampling.pipelineStore.active() ? &rasterKey : nullptr);
+    gpu.fragmentShader = makeShader(device, fragmentPath,sampling.pipelineStore.active() ? &rasterKey : nullptr);
     VkPushConstantRange pushRange{};
     pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     pushRange.size = sizeof(CameraPush);
@@ -1778,8 +1843,12 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     pipelineInfo.layout = gpu.pipelineLayout;
     pipelineInfo.renderPass = gpu.renderPass;
     pipelineInfo.subpass = 0;
-    vkCheck(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &gpu.pipeline),
-            "vkCreateGraphicsPipelines");
+    rasterKey.word(width);
+    rasterKey.word(height);
+    cachedPipeline(device,props,rasterKey,sampling.pipelineStore,"vk_raster",
+        [&](VkPipelineCache cache) {
+            return vkCreateGraphicsPipelines(device,cache,1,&pipelineInfo,nullptr,&gpu.pipeline);
+        });
 
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -2379,6 +2448,10 @@ int main(int argc, char** argv) {
             sampling.resample = sampling.varianceGuard = true;
         } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
+        } else if (option=="--no-pipeline-cache") {
+            sampling.pipelineStore.enabled=false;
+        } else if (option=="--pipeline-cache-dir" && i<argc) {
+            sampling.pipelineStore.directory=argv[i++];
         } else if (option=="--no-scene-specialization") {
             sampling.specializeScene=false;
         } else if (option == "--previous-camera" && i+6<=argc) {

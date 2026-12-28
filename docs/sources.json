@@ -18,7 +18,7 @@
     {
       "name": "lagmajin/camera-research",
       "branch": "main",
-      "commit": "6721e2788f47cef9cf140d76217ace8124045fb4",
+      "commit": "4e9d10dd28cfeb12e8b296fb26893b56715103d4",
       "topics": ["experiments/pwm_rolling_shutter/pwm.cpp"]
     },
     {
@@ -157,7 +157,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "main",
-      "commit": "8c998872c7d5b43507de68dc545c5dfd9f9bcbec",
+      "commit": "0d34b0ec0108689eabd177b9a65e59d16c27cd7e",
       "topics": [
         "experiments/188-win-ascale-weak/src/main.cpp",
         "experiments/181-replicated-seedbase-ci/README.md",

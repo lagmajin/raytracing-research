@@ -1639,3 +1639,43 @@ and both Vulkan triangle layouts compiled. Compact Vulkan triangle
 layout was compile-only. No CPU, Mitsuba, full-suite or volumetric
 benchmark. Reviewed nuclear-transport-research Exp192 on sampling seed
 replication. No change to seeds or estimator in this specialization.
+
+## Persistent pipeline cache
+
+Pass --pipeline-cache-dir DIR to reuse native driver data between
+invocations. Use a trusted private local directory. --no-pipeline-cache
+overrides it. Without a directory no application cache is used. Each
+entry is limited to 64 MiB. Old entries are disposable, with no automatic
+eviction. The header and checksum detect accidental damage only.
+
+DXR caches the primary inline compute PSO by DXIL, root signature,
+adapter ID and driver version when available. Other PSOs and raygen
+state objects are unchanged. Vulkan keeps independent raster and compute
+caches keyed by shader modules, dimensions (raster), specialization
+constants (compute), device, driver and pipeline cache UUID. A seeded
+creation can still compile internally. A failed seed falls back to
+ordinary creation. Avoid extracting a second copy on warm Vulkan loads.
+
+Same RTX 4070 Ti and 1080p compact GI settings as the previous section.
+Each row used seven separate processes in order cold, off, warm, warm,
+off, off, warm. Cold starts with an empty application directory. Driver
+caches were not cleared. Times in ms are host pipeline preparation,
+including application cache I/O, from DXR pso_ms and the sum of Vulkan
+vk_raster_ms and vk_compute_ms. Vulkan module loading precedes these timers.
+Off and warm are medians of three. Driver payload bytes exclude headers.
+
+| Scene | API | Empty directory | Off | Seeded | Payload bytes |
+|---|---|---:|---:|---:|---:|
+| Grey | DXR | 141.151 | 126.621 | 126.779 | 363818 |
+| Grey | Vulkan | 16.891 | 1.875 | 2.383 | 384756 |
+| Bedroom | DXR | 88.007 | 87.009 | 86.696 | 256234 |
+| Bedroom | Vulkan | 17.208 | 3.839 | 3.273 | 363388 |
+
+All 28 PFM files compared byte-for-byte equal to the previous full-HD
+results. No consistent preparation win over the driver cache alone.
+Keep opt-in. A first version re-exported Vulkan data even on warm runs
+(Grey 3.675 ms seeded vs 2.564 ms off). The final opt-in build was
+rechecked with existing seeds. tests/pipeline_cache.py checks persistence,
+disabled writes, corruption, truncation and a blocked directory. Full
+suite and other GPUs were not tested. Reviewed camera spectral self-test
+and nuclear transport Exp193. Neither affects pipeline reuse.
