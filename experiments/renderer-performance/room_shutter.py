@@ -41,8 +41,14 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False):
     folder = root/room
+    if fixed_bounce:
+        fixed_mask=True
+    if fixed_mask:
+        fixed_primary=True
+    if fixed_primary and (not openings or not ray_only or film_pair or mode!='roomhq'):
+        raise ValueError("fixed primary requires ray-only openings")
     if openings and (not panels or shared_query):
         raise ValueError("openings require a dedicated panel profile")
     if shared_query and not panels:
@@ -88,6 +94,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 ref=variant if still else 'roomtrim' if variant=='roomprofile' else 'roomrapid' if variant=='roomtrim' else 'roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
                 if shared_query:
                     ref='roompanels'
+                if fixed_primary:
+                    ref='roomtrim' if room=='bathroom' else 'roomopenings'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
                 cmd+=['--no-pipeline-cache','--executable-stats']
@@ -100,8 +108,11 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid','roomtrim','roomprofile'):
                 raise ValueError('unknown room shader')
             if panels:
-                cmd.append('--room-openings' if openings else '--room-panels')
-            shader='roomopenings' if openings else 'roomquery' if shared_query else 'roompanels' if panels else 'roomstill' if still else variant if mode=='roomhq' else mode
+                cmd.append('--fixed-primary' if fixed_primary else '--room-openings' if openings else '--room-panels')
+            shader = ('roomstaticbounce' if fixed_bounce else 'roomstaticmask' if fixed_mask else 'roomstatichit' if fixed_primary else
+                      'roomopenings' if openings else 'roomquery' if shared_query else
+                      'roompanels' if panels else 'roomstill' if still else
+                      variant if mode=='roomhq' else mode)
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
@@ -161,6 +172,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if panels:
                 info=re.search(r'room_panels=(\d+) panel_build_ms=([0-9.eE+-]+)',p.stdout)
                 row.update(panels=int(info[1]),panel_build_ms=float(info[2]))
+            if fixed_primary:
+                row['primary_cache_bytes']=int(re.search(r'primary_cache_bytes=(\d+)',p.stdout)[1])
             if stats:
                 row['stats']=[s for s in p.stdout.splitlines() if s.startswith(('stat ','representations=','executable='))]
             row['triangle_bytes']=int(re.search(r'triangle_metadata_bytes=(\d+)',p.stdout).group(1))

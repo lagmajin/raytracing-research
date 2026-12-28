@@ -6,7 +6,7 @@ vec3 wfCamera(uint i,float a,float b) {
     uint w=uint(imageSize(gPosition).x);
     return cameraRay(vec2(i%w,i/w)+vec2(a,b),imageSize(gPosition));
 }
-vec3 wfSky(uint i,vec3 d){return environmentLight(i,d,vec3(1),1u);}
+vec3 wfSky(uint i,vec3 d){return environmentLight(i,d,vec3(1),1u,wfEye());}
 uint wfLights(){return sceneLights();}
 uint wfSeed(uint i){return i;}
 vec3 wfEmitter(vec4 a,vec3 outgoing,out float projected) {

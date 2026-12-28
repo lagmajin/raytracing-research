@@ -132,7 +132,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "b9b4ca872029fd5ed25e93e82776a67f822d2409",
+      "commit": "a4109001f287d10e86cd7f56ddd4167fc011cfc2",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -162,6 +162,8 @@
         "experiments/rendering/104-joint-schedule/note.md",
         "experiments/rendering/105-anytime-voc/note.md",
         "experiments/rendering/106-safe-portfolio/note.md",
+        "experiments/rendering/112-tail-envelope/note.md",
+        "experiments/rendering/111-raw-tail/note.md",
         "experiments/rendering/110-pac-race/note.md",
         "experiments/rendering/109-bit-duels/note.md",
         "experiments/rendering/108-graph-transfer/note.md",

@@ -356,8 +356,10 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(fixedPrimary!=hasSpecId(code,102))
+        throw std::runtime_error("fixed-primary flag and shader must match");
     if(roomDiagnostic!=hasSpecId(code,99))
         throw std::runtime_error("room diagnostic shader requires --room-nodes and unpaired box resolve");
     if(packed && roomQueue!=hasSpecId(code,98))
@@ -475,7 +477,7 @@ struct SamplingOptions {
     bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
-    bool rayOnly=false, roomPanels=false, roomOpenings=false;
+    bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
     const char* nodeFile=nullptr;
     const char* resolve=nullptr;
     bool cudaFilter=false, quickFilter=false;
@@ -572,6 +574,7 @@ public:
         if(serShader_) vkDestroyShaderModule(device_,serShader_,nullptr);
         for(auto p:pathStages_) if(p) vkDestroyPipeline(device_,p,nullptr);
         if (referencePipeline_) vkDestroyPipeline(device_, referencePipeline_, nullptr);
+        if(primaryBuild_) vkDestroyPipeline(device_,primaryBuild_,nullptr);
         if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
         if (timestampPool_) vkDestroyQueryPool(device_, timestampPool_, nullptr);
         if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
@@ -702,6 +705,19 @@ public:
         }
         DirectPush push{};
         // Keep the push ABI. Frame zero retains the original random sequence.
+        const bool buildPrimary=sampling_.fixedPrimary && !referenceActive_ && !primaryReady_;
+        if(sampling_.fixedPrimary && !referenceActive_) {
+            if(!fullPrimaryRay || camera.aperture>0)
+                throw std::runtime_error("fixed primary requires pinhole full rays");
+            if(primaryBarrier_) {
+                VkMemoryBarrier read{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                read.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+                read.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+                vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&read,0,nullptr,0,nullptr);
+            }
+            primaryBarrier_=buildPrimary;
+            primaryReady_=true;
+        }
         push.right[3] = float(sampleFrame_);
         if(sampling_.history) push.up[3]=sampling_.realtimeNrd ? (sampling_.flatNrd?-4.f:-5.f) : sampling_.nrdInput ? -3.f : -2.f;
         if (sampling_.gpuMean) push.up[3] = sampling_.adaptiveError > 0 ? sampling_.adaptiveError : -1.f;
@@ -770,7 +786,7 @@ public:
                                  traceStages(), 0,
                                  0, nullptr, 1, &visibilityWaw, 0, nullptr);
         }
-        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, buildPrimary ? primaryBuild_ : pipeline_);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1,
                                 &frames_[active_].descriptors, 0, nullptr);
         if (sampling_.previousCamera && sampleFrame_==0) for(size_t j=0;j<sampling_.giViews.size();++j) {
@@ -979,6 +995,7 @@ public:
     }
 
     void swapTimingPipeline() {
+        referenceActive_=!referenceActive_;
         std::swap(pipeline_,referencePipeline_);
         std::swap(roomQueue_,referenceRoomQueue_);
     }
@@ -1772,7 +1789,16 @@ private:
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
-        if(sampling_.pathWave) {
+        if(sampling_.fixedPrimary) {
+            if(pathFlags()!=1 || sampling_.adaptiveError || sampling_.overlap || sampling_.pathWave ||
+               sampling_.materialWave || sampling_.materialSer || transportCount_ || sampling_.events ||
+               sampling_.filmPair || sampling_.giSave || !sampling_.specializeScene)
+                throw std::runtime_error("incompatible fixed primary options");
+            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16;
+            if(bytes>deviceStorageRange) throw std::runtime_error("primary hits exceed storage range");
+            visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+            std::cout<<"primary_cache_bytes="<<bytes<<'\n';
+        } else if(sampling_.pathWave) {
             VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16*sampling_.pathPlanes();
             if(sampling_.pathOptions&2u) {
                 if((pixelCount_+63ull)/64>deviceProperties.limits.maxComputeWorkGroupCount[0])
@@ -1946,7 +1972,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -1997,6 +2023,19 @@ private:
                 return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
             });
         if(sampling_.executableStats) reportExecutable(device_,pipeline_);
+        if(sampling_.fixedPrimary) {
+            if(!fixedBeauty) throw std::runtime_error("primary cache requires fixed beauty");
+            VkSpecializationMapEntry fields[9];
+            std::copy_n(entries,8,fields);
+            fields[8]={102,32,4};
+            uint32_t values[9]={};
+            std::copy_n(data,8,values);
+            VkSpecializationInfo options{9,fields,sizeof(values),values};
+            auto build=pipelineInfo;
+            build.stage.pSpecializationInfo=&options;
+            vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&build,nullptr,&primaryBuild_),
+                    "fixed primary build pipeline");
+        }
         if(sampling_.timingReference) {
             auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_);
             pipelineInfo.stage.module=reference;
@@ -2093,6 +2132,7 @@ private:
     } frames_[2];
     unsigned active_ = 0, sampleFrame_ = 0;
     bool visibilityInitialized_ = false;
+    bool referenceActive_ = false, primaryReady_ = false, primaryBarrier_ = false;
     bool roomQueue_ = false, referenceRoomQueue_ = false;
     bool roomDiagnostic_ = false, roomLobes_ = false;
     VkDeviceSize scratchAlignment_ = 128;
@@ -2127,6 +2167,7 @@ private:
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline referencePipeline_ = VK_NULL_HANDLE;
+    VkPipeline primaryBuild_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipeline pathStages_[2]{};
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
@@ -2232,6 +2273,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     const bool directShadow = directShaderPath != nullptr;
     if(sampling.packedVertices && !sampling.rayOnly)
         throw std::runtime_error("--packed-vertices requires --ray-only");
+    if(sampling.timingBatches>100 && (!sampling.timingStream || !sampling.fixedPrimary || sampling.frames!=1))
+        throw std::runtime_error("extended timing stream requires single-frame fixed primary");
     if(sampling.timingStream && (sampling.timingReference || sampling.timingBatches<2 ||
        sampling.frames>2 || !sampling.rayOnly))
         throw std::runtime_error("--timing-stream requires short unpaired ray-only batches");
@@ -3092,7 +3135,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--room-nodes graph.txt] [--room-resolve resolve.spv box|quick|cuda] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--room-nodes graph.txt] [--room-resolve resolve.spv box|quick|cuda] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair] [--room-panels | --room-openings | --fixed-primary]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -3282,6 +3325,8 @@ int main(int argc, char** argv) {
             sampling.filmPair=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
+        } else if (option == "--fixed-primary") {
+            sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
         } else if (option == "--room-openings") {
             sampling.roomOpenings=sampling.roomPanels=true;
         } else if (option == "--room-panels") {
@@ -3311,7 +3356,7 @@ int main(int argc, char** argv) {
         } else if (option == "--timing-batches" && i < argc) {
             std::string count=argv[i++];
             if(count.empty() || count.size()>3 || count.find_first_not_of("0123456789")!=std::string::npos ||
-               !(sampling.timingBatches=unsigned(std::stoul(count))) || sampling.timingBatches>100) return 2;
+               !(sampling.timingBatches=unsigned(std::stoul(count))) || sampling.timingBatches>256) return 2;
         } else if (option == "--resident-frames" && i < argc) {
             std::string count = argv[i++];
             if (count.empty() || count.size()>4 || count.find_first_not_of("0123456789")!=std::string::npos ||

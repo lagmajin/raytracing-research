@@ -117,7 +117,13 @@ layout(constant_id=101) const uint fixedSingleFrame=0u;
 #else
 layout(constant_id=95) const uint fixedSingleFrame=0u;
 #endif
+#ifdef RT_FIXED_PRIMARY
+// Separate build and read pipelines. No overlap with accumulation flags.
+layout(constant_id=102) const uint primaryRead=1u;
+float roomAccumulation() { return 0.; }
+#else
 float roomAccumulation() { return fixedSingleFrame!=0u ? 0.0 : params.up.w; }
+#endif
 #else
 #define roomAccumulation() params.up.w
 #endif
@@ -573,6 +579,15 @@ bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float
 #include "room_fixture.glsl"
 #endif
 #endif
+#ifdef RT_FIXED_MASK
+// Bits are only valid for a fixed sample set. The two-vertex variant
+// uses one bit per emitter at each of the first two path vertices.
+// The high byte is available only for meshes with 24-bit IDs. Reserve
+// 0xffffff for misses. Larger scenes still use full primary IDs.
+bool maskFits() { return sceneLights()<=4u && triangles.length()<=0xffffff; }
+uint activeSamples=0u;
+bool knownClear=false;
+#endif
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
                  vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts,out vec4 lightSample) {
     uint lightCount = sceneLights();
@@ -641,6 +656,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #endif
 #ifdef RT_ROOM_NODES
     float paneT=1.;
+#endif
+#ifdef RT_FIXED_MASK
+    if(!knownClear) {
 #endif
     rayQueryEXT shadowQuery;
 #ifdef RT_TRIM_SHADOW
@@ -732,6 +750,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
                                        floatBitsToUint(blockerT), sourcePrimitiveId);
     }
     if (!visible) return 0.0;
+#ifdef RT_FIXED_MASK
+    }
+#endif
     float coatTerm;
     vec2 f = scattering(m, shadingNormal, incident, wi,coatTerm);
     lightSample=vec4(wi,coatTerm);
@@ -1033,10 +1054,25 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     continue;
                 }
 #endif
+#ifdef RT_FIXED_MASK
+#ifdef RT_FIXED_BOUNCE
+                // One path and one sample per emitter at each vertex.
+                uint bit=1u<<((2u*i+vertexKey)&7u);
+                bool cacheable=count==1u && vertexKey<=1u && sceneSamples()==1u && maskFits();
+#else
+                uint bit=1u<<((2u*i+j)&7u);
+                bool cacheable=vertexKey==0u && maskFits();
+#endif
+                knownClear=primaryRead!=0u && cacheable;
+                if(knownClear && (activeSamples&bit)==0u) continue;
+#endif
                 vec3 point = samplePoint(light, a, b, c, uv);
 #ifdef RT_ROOM_OPENINGS
                 // Negative height denotes four joined side walls around a lamp.
                 float h=light.emission.w, plane=light.normal.w;
+#ifdef RT_FIXED_MASK
+                if(!knownClear)
+#endif
                 if(h!=0. && all(lessThanEqual(max(abs(position),abs(point)),vec3(16)))) {
                     if(h<0. && point.y>plane+.001 && point.y<plane-h-.001 && position.y<plane-.001 &&
                        all(greaterThan(point.xz,light.axis.xy+.001)) && all(lessThan(point.xz,light.axis.zw-.001))) {
@@ -1074,6 +1110,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                      shadingNormal, i, light, point, m, incident, vec2(count, (roomFlags() & 64u) != 0u ? continuations : 0u),lightSample);
                 if(w>0.0) {
+#ifdef RT_FIXED_MASK
+                    if(primaryRead==0u && cacheable) activeSamples|=bit;
+#endif
                     weighted+=w*finishResponse(m,shadingNormal,incident,lightSample.xyz,lightSample.w,coat);
                     coated+=w*coat;
                 }
@@ -1844,14 +1883,30 @@ void main() {
         vec3 ray = cameraDirection;
         rayQueryEXT primaryQuery;
 #ifdef RT_ROOM_STILL
+        uint selectedTriangle;
+        float selectedT;
+        vec3 selectedBarycentrics;
+#ifdef RT_FIXED_PRIMARY
+        if(primaryRead!=0u) {
+            uvec4 hit=state[linearIndex];
+            selectedTriangle=hit.x;
+#ifdef RT_FIXED_MASK
+            activeSamples=hit.x>>24u;
+            if(maskFits() && hit.x!=kMissId) selectedTriangle&=0xffffffu;
+#endif
+            selectedT=uintBitsToFloat(hit.y);
+            vec2 b=uintBitsToFloat(hit.zw);
+            selectedBarycentrics=vec3(1.-b.x-b.y,b);
+        } else {
+#endif
         // Static rooms have no hidden lighting proxies. Leave tie handling to
         // traversal, then apply the same shared-edge correction below.
         rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu,
                               params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
         while(rayQueryProceedEXT(primaryQuery)) {}
-        uint selectedTriangle=kMissId;
-        float selectedT=1.0e30;
-        vec3 selectedBarycentrics=vec3(0);
+        selectedTriangle=kMissId;
+        selectedT=1.0e30;
+        selectedBarycentrics=vec3(0);
         if(rayQueryGetIntersectionTypeEXT(primaryQuery,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
             selectedTriangle=rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery,true)+
                              rayQueryGetIntersectionInstanceCustomIndexEXT(primaryQuery,true);
@@ -1859,6 +1914,10 @@ void main() {
             vec2 b=rayQueryGetIntersectionBarycentricsEXT(primaryQuery,true);
             selectedBarycentrics=vec3(1.-b.x-b.y,b);
         }
+#ifdef RT_FIXED_PRIMARY
+        if(selectedTriangle==kMissId) state[linearIndex]=uvec4(kMissId,0u,0u,0u);
+        }
+#endif
 #else
         rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsNoOpaqueEXT, 0xffu,
                               params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
@@ -1913,6 +1972,9 @@ void main() {
             storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u,params.eyeScale.xyz)), 0.0));
             return;
         }
+#ifdef RT_FIXED_PRIMARY
+        if(primaryRead==0u) {
+#endif
         // Ray traversal can omit the opposite side of an exact shared edge
         // under float rounding. Consult only actual CPU-built edge neighbors.
         TriangleData primaryTriangle = triangles[selectedTriangle];
@@ -1953,6 +2015,11 @@ void main() {
                 }
             }
         }
+#ifdef RT_FIXED_PRIMARY
+        // Save the final hit after the shared-edge rule, before any shading.
+        state[linearIndex]=uvec4(selectedTriangle,floatBitsToUint(selectedT),floatBitsToUint(selectedBarycentrics.yz));
+        }
+#endif
         TriangleData triangle = triangles[selectedTriangle];
         grainTriangle=selectedTriangle;
         sourcePrimitiveId = triangle.ids.x;
@@ -2074,6 +2141,9 @@ void main() {
 #endif
         color = transportLayer(2u, directLighting(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, albedo, 0u, material, cameraDirection, sceneSamples()));
     }
+#ifdef RT_FIXED_MASK
+    knownClear=false;
+#endif
     if(publish) state[size+1u+linearIndex].w=primaryBlocker;
     frameGuide.xyz=shadingNormal;
     frameSurface=vec4(material.finishData.w!=0u ? material.diffuse.rgb : albedo,
@@ -2197,6 +2267,9 @@ void main() {
                 eventCounts += uvec3(pathEvents & 1u, (pathEvents >> 1u) & 1u, (pathEvents >> 2u) & 1u);
         }
     }
+#ifdef RT_FIXED_MASK
+    if(primaryRead==0u && maskFits()) state[linearIndex].x|=activeSamples<<24u;
+#endif
     if(worldGI && !worldReplay) {
         if((scenePaths()&0x04000000u)==0u) {
             state[slot+size]=floatBitsToUint(stats);
