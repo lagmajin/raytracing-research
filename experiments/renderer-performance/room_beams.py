@@ -9,7 +9,7 @@ from room_history import error
 path=[-.032,-.02,-.008,.008,.02,.032]
 
 
-def measure(room,api):
+def measure(room,api,connections=False):
     vk=api=='vulkan'
     common=dict(offsets=path,still=True,stereo=False)
     if vk:
@@ -18,7 +18,7 @@ def measure(room,api):
     cand=dest/'beam-candidate.npy'
     base,_=native(room,api,'roomhq',6,**common,capture=ref)
     run=dict(paired=True,batches=25) if vk else dict(stereo_pair=True)
-    r,_=native(room,api,'roomhq',6 if vk else 96,**common,**run,beam=True,capture=cand)
+    r,_=native(room,api,'roomhq',6 if vk else 96,**common,**run,beam=not connections,connections=connections,capture=cand)
     a,b=(np.array(r['reference_ms'][2:]),np.array(r['batch_ms'][2:-1])) if vk else (
         np.array(r['baseline'])[:,0],np.array(r['dxr_samples'])[:,0])
     if not (len(a)==len(b) and np.all(a>0) and np.all(b>0)):
@@ -27,10 +27,14 @@ def measure(room,api):
     metrics=error(x,y)
     fhd=(x.reshape(1080,2,1920,2,3).mean(axis=(1,3))-y.reshape(1080,2,1920,2,3).mean(axis=(1,3)))
     metrics['fhd_rmse']=float(np.mean(fhd.astype(float)**2)**.5)
-    out=dict(room=room,api=api,eligible=r['eligible'],total=r['total'],build_ms=r['build_ms'],
+    out=dict(room=room,api=api,build_ms=r['connection_ms' if connections else 'build_ms'],
              reference=base['sha256'],candidate=r['sha256'],error=metrics,
              full=float(np.median(a)),beam=float(np.median(b)),saved=float(1-np.median(b/a)),
              p95=float(np.percentile(b,95)),within=int((b<=5).sum()))
+    if connections:
+        out.update({k:r[k] for k in ('connection_walls','tubes','rejected_pairs','total_pairs','fully_blocked')})
+    else:
+        out.update(eligible=r['eligible'],total=r['total'])
     print(out,flush=True)
     out.update(reference_ms=a.tolist(),candidate_ms=b.tolist())
     if vk:

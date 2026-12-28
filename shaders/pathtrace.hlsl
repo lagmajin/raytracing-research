@@ -224,6 +224,9 @@ float sphereHit(float3 o, float3 d, Sphere s, float lo, float hi) {
     return t>=lo && t<=hi ? t : -1;
 }
 struct Hit { float t; float3 n; float2 uv; uint material; uint quadIndex; uint primitive; uint instance; bool found;
+#ifdef RT_ROOM_CONNECTIONS
+    uint blocked;
+#endif
 #ifdef RT_CHECKER
     float curvature;
 #endif
@@ -291,6 +294,34 @@ bool beamHit(float3 o,float3 d,uint index,out Hit h) {
     h.primitive=h.quadIndex=i/2;
     h.found=true;
     return true;
+}
+#endif
+#ifdef RT_ROOM_CONNECTIONS
+float3 connectionVector(uint i) {
+    return asfloat(uint3(lights[i],lights[i+1],lights[i+2]));
+}
+bool reachesEmitter(float3 o,float3 d) {
+    // Black environment and finite lights only. Treat parallel axes as
+    // unconstrained, never divide zero or reject an uncertain grazing ray.
+    bool3 parallel=abs(d)<1e-7;
+    float3 inv=rcp(select(parallel,float3(1,1,1),d));
+    for(uint i=0;i<control.w;++i) {
+        uint k=control.w+12*i;
+        float3 a=(connectionVector(k)-o)*inv,b=(connectionVector(k+3)-o)*inv;
+        float3 lo=select(parallel,float3(-1e30,-1e30,-1e30),min(a,b));
+        float3 hi=select(parallel,float3(1e30,1e30,1e30),max(a,b));
+        if(max(max(lo.x,lo.y),max(lo.z,0.))<=min(hi.x,min(hi.y,hi.z))+.0001) return true;
+    }
+    return false;
+}
+bool crossesShade(uint i,float3 origin,float3 endpoint) {
+    uint k=control.w+12*i+6;
+    float3 lo=connectionVector(k),hi=connectionVector(k+3);
+    if(!all(endpoint>lo+.0002) || !all(endpoint<hi-.0002) || origin.y>=lo.y-.001) return false;
+    float down=endpoint.y-lo.y,up=lo.y-origin.y;
+    float2 low=lo.xz-.0005,high=hi.xz+.0005;
+    return any((low-origin.xz)*down>(endpoint.xz-low)*up) ||
+           any((origin.xz-high)*down>(high-endpoint.xz)*up);
 }
 #endif
 Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 lightBit) {
@@ -375,6 +406,9 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
 #endif
 #endif
         Quad quad=quads[qi];
+#ifdef RT_ROOM_CONNECTIONS
+        h.blocked=quad.pad0&65535u;
+#endif
         float3 geometric=normalize(cross(quad.u,quad.v)); h.material=quad.material; h.quadIndex=qi;
         float2 bary=q.CommittedTriangleBarycentrics();
         float2 uvCoord=bary;
@@ -974,6 +1008,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
     for(uint depth=1;depth<=(dimensions.w & 0xffffffu);++depth) {
         if(depth==2) bouncedPath=true;
+#ifdef RT_ROOM_CONNECTIONS
+        if(depth==3 && !reachesEmitter(o,d)) break;
+#endif
         Hit h;
 #if RT_PROBE == 7
         if(depth==1 && reuseCenterHit) h=centerHit;
@@ -1133,6 +1170,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
 #endif
         Material m=materials[h.material];
+#ifdef RT_ROOM_CONNECTIONS
+        // The last continuation can only contribute via a lamp in this black room.
+        if(depth==2 && m.kind!=3 && h.blocked==((1u<<control.w)-1u)) break;
+#endif
 #ifdef RT_ROOM_STILL
         m.texturePad=uint2(m.texturePad.x&1u,0u);
 #endif
@@ -1756,6 +1797,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #else
             bool linkedReceiver=true;
 #endif
+#ifdef RT_ROOM_CONNECTIONS
+            // Draw first, keeping the BSDF sequence unchanged on rejected connections.
+            linkedReceiver=linkedReceiver && (h.blocked&(1u<<li))==0;
+#endif
             if(linkedReceiver && emitterOpaque && d2>0) {
                 float3 wi=v*rsqrt(d2);
                 float cs=max(0.0,dot(n,wi));
@@ -1832,6 +1877,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         if(float(shadowRng>>8)<qKeep*16777216.0) {
                             bool certified=false,visible=true;
                             // Finite visibility cannot change an exact-zero direct contribution.
+#ifdef RT_ROOM_CONNECTIONS
+                            if(crossesShade(li,so,lp)) visible=false;
+                            else
+#endif
                             if(zeroDirect) ++counts.y;
                             else {
 #ifdef RT_ABLATE_NO_SHADOW_TRAVERSAL

@@ -41,7 +41,9 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False):
+    if connections and (stereo is not False or not still or fixed_primary or beam or not offsets):
+        raise ValueError("connections require uncached lateral room path")
     if beam_audit and (not beam or api!="dxr" or stereo_pair):
         raise ValueError("standalone DXR beam audit only")
     if beam and (stereo is not False or not still or fixed_primary or not offsets):
@@ -49,7 +51,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
     if offsets is not None and (stereo is None or not len(offsets)):
         raise ValueError("offsets require a stereo profile")
     path_arg='='+','.join(map(str,offsets)) if offsets is not None else ''
-    if (stereo_mask and (not stereo or api!="vulkan")) or (stereo_pair and (not (stereo or beam) or api!="dxr")):
+    if (stereo_mask and (not stereo or api!="vulkan")) or (stereo_pair and (not (stereo or beam or connections) or api!="dxr")):
         raise ValueError("wrong stereo profile")
     if stereo is not None and (not still or film_step or fixed_mask or fixed_bounce or
             (api=='vulkan' and (not openings or stereo!=fixed_primary))):
@@ -100,6 +102,10 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             cmd += ['--roomstereo-pair' if stereo_pair else '--roomstereo' if stereo else '--roomstereo-ref' if stereo is False else '--roomstill' if still else '--roomprofile' if dxr_profile else '--'+mode,'--resident',str(repeats)]
             if beam:
                 cmd[-3]='--roomstereo-audit' if beam_audit else '--roomstereo-beam-pair' if stereo_pair else '--roomstereo-beam'
+            if connections=='terminal':
+                cmd[-3]='--roomstereo-terminal-pair' if stereo_pair else '--roomstereo-terminal'
+            elif connections:
+                cmd[-3]='--roomstereo-connections-pair' if stereo_pair else '--roomstereo-connections'
             if path_arg:
                 cmd[-3]+=path_arg
             metric = 'gpu_dispatch_ms'
@@ -120,7 +126,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     ref='roomtrim' if room=='bathroom' else 'roomopenings'
                 if film_step is not None:
                     ref='filmtrace'
-                if stereo or beam:
+                if stereo or beam or connections:
                     ref='roomopenings'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
@@ -149,6 +155,9 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if beam:
                 cmd.append('--room-beam')
                 shader='roombeam'
+            if connections:
+                cmd.append('--room-connections')
+                shader='roomconnections'
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
@@ -197,10 +206,15 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
         if beam:
             m=re.search(r'beam_tiles=(\d+) beam_total=(\d+) beam_ms=([0-9.eE+-]+)',p.stdout)
             row.update(eligible=int(m[1]),total=int(m[2]),build_ms=float(m[3]))
+        if connections:
+            fields=['connection_walls','tubes','rejected_pairs','total_pairs','fully_blocked','connection_ms']
+            for field in fields:
+                value=re.search(field+r'=([0-9.eE+-]+)',p.stdout)[1]
+                row[field]=float(value) if field=='connection_ms' else int(value)
         if stereo_pair:
             row['baseline']=json.loads(Path(str(f)+'.json').read_text())['baseline_ms']
         if api=='vulkan':
-            if (stereo or beam) and paired:
+            if (stereo or beam or connections) and paired:
                 row['order']=list(map(int,re.findall(r'reference_first=([01])',p.stdout)))
             if batches>1:
                 times=[float(t)/(1 if quality or film_pair else repeats) for t in re.findall(r'batch_ms=([0-9.]+)',p.stdout)]

@@ -31,6 +31,7 @@ __declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
 #include <chrono>
 #include <random>
 #include "../include/room_beams.hpp"
+#include "../include/room_connections.hpp"
 #include <future>
 #ifdef RT_PARALLEL_READBACK
 #include <oneapi/tbb/parallel_for.h>
@@ -630,7 +631,7 @@ int main(int argc,char** argv) {
         const char* roomShader=nullptr;
         room_parallax::Path offsets{-.032f,.032f};
         room_parallax::Cache poses;
-        bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false, beam=false;
+        bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false, beam=false, connections=false, terminalBounds=false;
         bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
@@ -695,17 +696,19 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
-            if(arg=="--roomstereo-audit" || arg=="--roomstereo-beam" || arg=="--roomstereo-beam-pair" || arg=="--roomstereo-pair" || arg=="--roomstereo" || arg=="--roomstereo-ref" || arg=="--roomstill" || arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
+            if(arg=="--roomstereo-terminal" || arg=="--roomstereo-terminal-pair" || arg=="--roomstereo-connections" || arg=="--roomstereo-connections-pair" || arg=="--roomstereo-audit" || arg=="--roomstereo-beam" || arg=="--roomstereo-beam-pair" || arg=="--roomstereo-pair" || arg=="--roomstereo" || arg=="--roomstereo-ref" || arg=="--roomstill" || arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
                 pipelineSetup=true;
                 beam=arg=="--roomstereo-audit" || arg=="--roomstereo-beam" || arg=="--roomstereo-beam-pair";
-                stereoPair=arg=="--roomstereo-pair" || arg=="--roomstereo-beam-pair";
-                stereoCache=!beam && (stereoPair || arg=="--roomstereo");
-                stereo=beam || stereoCache || arg=="--roomstereo-ref";
+                terminalBounds=arg=="--roomstereo-terminal" || arg=="--roomstereo-terminal-pair";
+                connections=terminalBounds || arg=="--roomstereo-connections" || arg=="--roomstereo-connections-pair";
+                stereoPair=arg=="--roomstereo-pair" || arg=="--roomstereo-beam-pair" || arg=="--roomstereo-connections-pair" || arg=="--roomstereo-terminal-pair";
+                stereoCache=!connections && !beam && (stereoPair || arg=="--roomstereo");
+                stereo=connections || beam || stereoCache || arg=="--roomstereo-ref";
                 roomStill=stereo || arg=="--roomstill";
                 roomProfile=roomStill || arg=="--roomprofile";
                 if(roomProfile && (spp!=1 || depth!=3 || transport::selection()))
                     throw std::runtime_error("roomprofile requires one sample, depth 3, beauty");
-                roomShader=arg=="--roomstereo-audit" ? RT_DXR_SHADER_PATH ".roombeamaudit" : beam ? RT_DXR_SHADER_PATH ".roombeam" : stereoCache ? RT_DXR_SHADER_PATH ".roomstereo" : roomStill ? RT_DXR_SHADER_PATH ".roomstill" :
+                roomShader=connections ? RT_DXR_SHADER_PATH ".roomconnections" : arg=="--roomstereo-audit" ? RT_DXR_SHADER_PATH ".roombeamaudit" : beam ? RT_DXR_SHADER_PATH ".roombeam" : stereoCache ? RT_DXR_SHADER_PATH ".roomstereo" : roomStill ? RT_DXR_SHADER_PATH ".roomstill" :
                            arg=="--roomprofile" ? RT_DXR_SHADER_PATH ".roomprofile" :
                            arg=="--roomhq" ? RT_DXR_SHADER_PATH ".roomhq" :
                            arg=="--castref" ? RT_DXR_SHADER_PATH ".castref" :
@@ -1378,7 +1381,7 @@ int main(int argc,char** argv) {
         // Only ID export and Morton reordering need the inverse face map.
         const bool clothObjects=!scene.clothRearMM.empty() || std::any_of(scene.clothMultipleObjects.begin(),scene.clothMultipleObjects.end(),
                                             [](bool multi){ return multi; });
-        const bool mapFaces=probe==7 || morton || autoCluster || clothObjects;
+        const bool mapFaces=(connections && !terminalBounds) || probe==7 || morton || autoCluster || clothObjects;
         ClothSlots clothSlots(scene.clothEdges.empty() ? 0 : scene.primitives.size());
         std::vector<uint32_t> quadSourcePrimitives(mapFaces ? quads.size() : 0),sphereSourcePrimitives;
         if(probe==7) sphereSourcePrimitives.reserve(scene.primitives.size()-quads.size());
@@ -1427,6 +1430,24 @@ int main(int argc,char** argv) {
                                  float(p.p.x+p.radius),float(p.p.y+p.radius),float(p.p.z+p.radius)});
             }
             ++originalPrimitive;
+        }
+        std::vector<float> connectionRecords;
+        if(terminalBounds) {
+            auto start=std::chrono::steady_clock::now();
+            room_connections::validate(scene,lights.size());
+            if(!spheres.empty() || lights.size()!=scene.lights.size())
+                throw std::runtime_error("terminal profile requires triangle emitters");
+            for(int id:scene.lights)
+                room_connections::appendRecord(connectionRecords,room_connections::bounds(scene.primitives.at(id)),{});
+            std::cout<<"connection_walls=0 tubes=0 rejected_pairs=0 total_pairs=0 fully_blocked=0 connection_ms="
+                     <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
+        } else if(connections) {
+            std::vector<int> order;
+            for(auto id:lights) order.push_back(int(quadSourcePrimitives.at(id)));
+            if(order.size()!=scene.lights.size()) throw std::runtime_error("incomplete emitter list");
+            auto masks=room_connections::build(scene,order,&connectionRecords);
+            for(size_t i=0;i<quads.size();++i)
+                quads[i].pad0=masks[quadSourcePrimitives[i]];
         }
         std::vector<uint32_t> beamData;
         if(beam) {
@@ -1717,6 +1738,11 @@ int main(int argc,char** argv) {
                 if(slots>8) throw std::runtime_error("--indirect-tiles budget exceeds eight");
                 packedLights.push_back(slots);
             }
+        }
+        if(connections) {
+            if(packedLights.size()!=lights.size()) throw std::runtime_error("connections require plain lights");
+            packedLights.resize(lights.size()+connectionRecords.size());
+            std::memcpy(packedLights.data()+lights.size(),connectionRecords.data(),connectionRecords.size()*4);
         }
         if(beam) {
             if(packedLights.size()!=lights.size()) throw std::runtime_error("beam needs plain lights");

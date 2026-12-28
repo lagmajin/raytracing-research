@@ -935,6 +935,10 @@ uint drawLamp(uint pixel,uint key,vec3 p,vec3 n,uint first,out float correction)
 #ifdef RT_ROOM_TREE
 #include "room_tree.glsl"
 #endif
+#ifdef RT_ROOM_CONNECTIONS
+layout(constant_id=106) const uint connectionShift=8u;
+uint blockedLights=0u;
+#endif
 vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     vec3 geometricNormal, vec3 shadingNormal, vec3 albedo, uint vertexKey, MaterialData m, vec3 incident, uint continuations) {
     vec3 color=vec3(0), totalCoat=vec3(0);
@@ -979,6 +983,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         uint i=slot;
 #ifdef RT_ROOM_ADAPT
         if(slot==1u && picked!=kMissId) i=picked;
+#endif
+#ifdef RT_ROOM_CONNECTIONS
+        if((blockedLights&(1u<<i))!=0u) continue;
 #endif
         LightData light = lights[i];
         vec3 weighted=vec3(0);
@@ -1087,9 +1094,17 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 if(h!=0. && all(lessThanEqual(max(abs(position),abs(point)),vec3(16)))) {
                     if(h<0. && point.y>plane+.001 && point.y<plane-h-.001 && position.y<plane-.001 &&
                        all(greaterThan(point.xz,light.axis.xy+.001)) && all(lessThan(point.xz,light.axis.zw-.001))) {
+#ifdef RT_ROOM_CONNECTIONS
+                        // Compare the weighted exit coordinate without a division.
+                        float down=point.y-plane,up=plane-position.y;
+                        vec2 low=light.axis.xy-.0002,high=light.axis.zw+.0002;
+                        if(any(greaterThan((low-position.xz)*down,(point.xz-low)*up)) ||
+                           any(greaterThan((position.xz-high)*down,(high-point.xz)*up))) continue;
+#else
                         vec2 exitXZ=point.xz+(position.xz-point.xz)*((plane-point.y)/(position.y-point.y));
                         if(any(lessThan(exitXZ,light.axis.xy-.0002)) ||
                            any(greaterThan(exitXZ,light.axis.zw+.0002))) continue;
+#endif
                     }
                     if(h>0. && point.z<plane-.01 && position.z>plane+.001) {
                         vec2 slope=(position.xy-point.xy)/(position.z-point.z);
@@ -1648,6 +1663,11 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if(depth==0u) reorderThreadNV(int(triangles[index].ids.y),5);
 #endif
         TriangleData triangle = triangles[index];
+#ifdef RT_ROOM_CONNECTIONS
+        blockedLights=triangle.neighbors.w>>connectionShift;
+        if(depth+1u==bounces && (triangle.neighbors.w&255u)!=2u &&
+           blockedLights==((1u<<sceneLights())-1u)) break;
+#endif
         if(roomAccumulation()==-5.0 && depth==0u && surface.kind==3u && path==0u && length(direction-incident)>1e-6) {
             vec3 n=normalize(direction-incident);
             vec3 hitN=normalize(triangle.normal.xyz);
@@ -2184,6 +2204,9 @@ void main() {
     vec3 color = vec3(0);
     primaryBudget = 0u;
     if (material.kind == 0u || material.kind == 5u) {
+#ifdef RT_ROOM_CONNECTIONS
+        if(grainTriangle!=kMissId) blockedLights=triangles[grainTriangle].neighbors.w>>connectionShift;
+#endif
         primaryBudget = chooseBudget(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, material, cameraDirection);
 #ifdef RT_ROOM_GRAIN
         // Keep the area sampler and its MIS count, not the centroid path.

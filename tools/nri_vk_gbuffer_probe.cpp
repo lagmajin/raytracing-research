@@ -2,6 +2,7 @@
 #include "rt.hpp"
 #include <random>
 #include "../include/room_beams.hpp"
+#include "../include/room_connections.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
 #include "room_panels.hpp"
@@ -358,8 +359,9 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(connections!=hasSpecId(code,106)) throw std::runtime_error("connection masks and shader must match");
     if(beam!=hasSpecId(code,105)) throw std::runtime_error("beam and shader must match");
     if(stereoCache!=hasSpecId(code,104)) throw std::runtime_error("stereo cache and shader must match");
     if(filmShift!=hasSpecId(code,103)) throw std::runtime_error("film step and shader must match");
@@ -488,7 +490,7 @@ struct SamplingOptions {
     bool cudaFilter=false, quickFilter=false;
     unsigned timingBatches=1;
     room_parallax::Path offsets{-.032f,.032f};
-    bool filmShift=false, stereo=false, beam=false;
+    bool filmShift=false, stereo=false, beam=false, connections=false;
     float filmStep[2]={};
     bool timingStream=false;
     const char* timingReference=nullptr;
@@ -1660,6 +1662,11 @@ private:
         if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
         if(sampling_.localScene && lightBufferBytes)
             uploads_.promote(physical_,device_,lightBuffer_,lightBufferBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        if(sampling_.connections) {
+            auto masks=room_connections::build(scene,scene.lights);
+            for(auto& tri:triangleInfo)
+                tri.neighbors[3]=(tri.neighbors[3]&255u)|(masks.at(tri.ids[0])<<8);
+        }
         struct EdgeOwner { size_t triangle, edge, opposite; };
         std::map<std::array<uint32_t, 6>, EdgeOwner> edgeOwners;
         const size_t edgeCorners[3][2] = {{1, 2}, {2, 0}, {0, 1}};
@@ -2011,7 +2018,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2314,6 +2321,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     const bool directShadow = directShaderPath != nullptr;
     if(sampling.packedVertices && !sampling.rayOnly)
         throw std::runtime_error("--packed-vertices requires --ray-only");
+    if(sampling.connections && (!sampling.stereo || sampling.beam || sampling.fixedPrimary)) throw std::runtime_error("connections need uncached room profile");
     if(sampling.beam && (!sampling.stereo || sampling.fixedPrimary)) throw std::runtime_error("beam needs uncached lateral path");
     if(sampling.stereo && (sampling.filmShift || !sampling.roomOpenings || !sampling.rayOnly || sampling.frames<2))
         throw std::runtime_error("stereo needs full-ray room openings and two frames");
@@ -3374,6 +3382,8 @@ int main(int argc, char** argv) {
             sampling.filmPair=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
+        } else if (option == "--room-connections") {
+            sampling.connections=true;
         } else if (option == "--room-beam") {
             sampling.beam=true;
         } else if (option == "--room-stereo" || option.rfind("--room-stereo=",0)==0) {
