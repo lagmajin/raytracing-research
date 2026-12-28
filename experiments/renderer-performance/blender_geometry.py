@@ -5,13 +5,16 @@ from pathlib import Path
 import math
 import numpy as np
 import bpy
-from mathutils import Vector
+from mathutils import Vector, Matrix, Euler
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--classroom',action='store_true',help='Classroom UV maps and proxy emitters')
+parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.photographic:
+    args.classroom=True
 bpy.ops.wm.open_mainfile(filepath=str(args.scene.resolve()),load_ui=False,use_scripts=False)
 s=bpy.context.scene
 cam=s.camera
@@ -56,11 +59,37 @@ with ExitStack() as stack:
         objpath=args.output.with_suffix('.obj')
         geometry=stack.enter_context(objpath.open('w',encoding='utf8',newline='\n'))
         maps={}
+        mappings={}
         offset=0
     print('size 1920 1080',file=out)
     print('camera',xyz(eye),xyz(target),xyz(up),math.degrees(cam.data.angle_x),file=out)
     print('material fallback diffuse .5 .5 .5',file=out)
-    print('material testLight light', '215 194 166' if args.classroom else '155 147 132',file=out)
+    if args.photographic:
+        dof=cam.data.dof
+        if dof.use_dof:
+            focus=(dof.focus_object.matrix_world.translation-eye).dot(target-eye) if dof.focus_object else dof.focus_distance
+            radius=cam.data.lens/(2000*dof.aperture_fstop*s.unit_settings.scale_length)
+            if focus<=0 or dof.aperture_ratio!=1 or dof.aperture_rotation!=0:
+                raise ValueError('expected axial focus and unrotated aperture')
+            print('aperture',radius,'\nfocus',focus,'\naperture-blades',dof.aperture_blades,file=out)
+        if (s.view_settings.view_transform,s.view_settings.look,s.view_settings.exposure,s.view_settings.gamma)!=('Standard','None',0,1):
+            raise ValueError('expected Classroom Standard view')
+        # Finite equal-solid-angle square approximating the solar disc. Use
+        # the Blender -Z direction and emission node strength, in scene units.
+        sun=next(o for o in s.objects if o.type=='LIGHT' and o.data.type=='SUN' and not o.hide_render)
+        ray=sun.matrix_world.to_quaternion()@Vector((0,0,-1))
+        strength=next(n for n in sun.data.node_tree.nodes if n.type=='EMISSION').inputs['Strength'].default_value
+        omega=2*math.pi*(1-math.cos(sun.data.angle/2))
+        distance=1500.
+        side=distance*math.sqrt(omega)
+        u=ray.orthogonal().normalized()*side
+        v=ray.cross(u)
+        center=Vector((0,0,1.5))-distance*ray
+        print('env 3.7 3.8 4.1',file=out)
+        print('material sun light',xyz(Vector((1,.92,.82))*(.09*strength/omega)),file=out)
+        print('quad sun',xyz(center-(u+v)*.5),xyz(u),xyz(v),file=out)
+    lamp='215 194 166' if args.classroom else '155 147 132'
+    print('material testLight light','265 227 183' if args.photographic else lamp,file=out)
     if args.classroom:
         shade=args.output.with_suffix('.mtlx')
         shade.write_text('<materialx version="1.38"><constant name="shade" type="color3">'
@@ -79,6 +108,8 @@ with ExitStack() as stack:
         verts=[matrix@v.co for v in mesh.vertices]
         if args.classroom and verts and obj.material_slots:
             name=obj.material_slots[0].name
+            if args.photographic and name in ('dayLight_portal','wallClock_Glass'):
+                continue
             if name in ('dayLight_portal','blackBoardLight'):
                 lo=Vector(min(v[i] for v in verts) for i in range(3))
                 hi=Vector(max(v[i] for v in verts) for i in range(3))
@@ -103,6 +134,15 @@ with ExitStack() as stack:
             color=tuple(min(.95,max(.01,v)) for v in m.diffuse_color[:3])
             if m.name=='blackBoard':
                 color=(.045,.052,.047)
+            if args.photographic and m.name in ('schoolDesk_plastic','schoolDesk_metal'):
+                # Approximate the authored diffuse/glossy mix and noise tint.
+                if m.name not in maps:
+                    tag='coat'+str(len(maps))
+                    maps[m.name]=tag
+                    value='.26 .17 .105 .25' if m.name=='schoolDesk_plastic' else '.12 .105 .095 .19'
+                    print('material',tag,'varnish',value,file=out)
+                slots.append(maps[m.name])
+                continue
             if args.classroom and m.name=='ceillingLamp_light':
                 slots.append('glow')
                 continue
@@ -114,7 +154,19 @@ with ExitStack() as stack:
                     path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
                     write_map(image,path)
                     wood='wood' in m.name.lower()
-                    print('material',tag,'varnish .64 .55 .46 .28' if wood else 'diffuse 1 1 1',file=out)
+                    finish='varnish .64 .55 .46 .28'
+                    if args.photographic:
+                        finish='varnish .42 .32 .24 .19' if 'Desk' in m.name else 'varnish .42 .36 .30 .25'
+                    if args.photographic and m.name=='schoolDesk_wood':
+                        # Source desks use a diffuse closure. Approximate the
+                        # random blend by choosing one authored mapping per instance.
+                        finish='diffuse .29 .26 .23'
+                        mappings[tag]=[]
+                        for node in m.node_tree.nodes:
+                            if node.type=='MAPPING' and node.vector_type=='TEXTURE':
+                                loc,rot,scale=(socket.default_value for socket in node.inputs[1:4])
+                                mappings[tag].append(Matrix.LocRotScale(Vector(loc),Euler(rot),Vector(scale)).inverted())
+                    print('material',tag,finish if wood else 'diffuse 1 1 1',file=out)
                     print('albedo-map',tag,path.name,file=out)
                 slots.append(maps[m.name])
                 continue
@@ -122,6 +174,7 @@ with ExitStack() as stack:
                 colors[color]='m'+str(len(colors))
                 print('material',colors[color],'diffuse',xyz(color),file=out)
             slots.append(colors[color])
+        pattern=int(inst.random_id)
         for tri in mesh.loop_triangles:
             a,b,c=(verts[i] for i in tri.vertices)
             u,v=b-a,c-a
@@ -132,6 +185,9 @@ with ExitStack() as stack:
                 print('usemtl',name,file=geometry)
                 for pt,index in zip((a,b,c),tri.loops):
                     uv=mesh.uv_layers.active.data[index].uv
+                    if mappings.get(name):
+                        options=mappings[name]
+                        uv=options[pattern%len(options)]@Vector((uv.x,uv.y,0))
                     print('v',xyz(pt),file=geometry)
                     print('vt',uv.x,1-uv.y,file=geometry)
                 print('f',*(f'{j}/{j}' for j in range(offset+1,offset+4)),file=geometry)

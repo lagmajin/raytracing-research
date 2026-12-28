@@ -110,11 +110,21 @@ layout(constant_id=80) const uint sceneFeatures=0xffffffffu;
 layout(constant_id=81) const uint fixedLights=0xffffffffu;
 layout(constant_id=82) const uint fixedSamples=0xffffffffu;
 layout(constant_id=83) const uint fixedPaths=0xffffffffu;
+#ifdef RT_RAPID
+layout(constant_id=95) const uint fixedSingleFrame=0u;
+float roomAccumulation() { return fixedSingleFrame!=0u ? 0.0 : params.up.w; }
+#else
+#define roomAccumulation() params.up.w
+#endif
 #ifdef RT_AUTO_BEAUTY
 layout(constant_id=93) const uint fixedBeautyFlags=0xffffffffu;
 layout(constant_id=94) const uint fixedAreaSamples=0xffffffffu;
 // Specialize resolve, denoise and AOV selectors; preserve low transport bits.
-uint roomFlags() { return fixedBeautyFlags==kMissId ? params.meta.w :
+uint roomFlags() {
+#ifdef RT_RAPID
+    if(fixedSingleFrame!=0u) return fixedBeautyFlags;
+#endif
+    return fixedBeautyFlags==kMissId ? params.meta.w :
     ((fixedBeautyFlags & 0xfffe0000u) | (params.meta.w & 0x0001ffffu)); }
 uint roomAreaSamples() { return fixedAreaSamples==kMissId ? params.environment.w : fixedAreaSamples; }
 #else
@@ -748,7 +758,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             uint frameKey=uint(params.right.w);
 #ifdef RT_TEMPORAL_PAIR
             // Same random rotation within a pair, independent between pairs.
-            bool pairArea=vertexKey==0u && count==2u && params.up.w==-2.0 && light.meta.z==0u;
+            bool pairArea=vertexKey==0u && count==2u && roomAccumulation()==-2.0 && light.meta.z==0u;
             if(pairArea) frameKey >>= 1u;
 #endif
             uint key = scramble(linearIndex ^ (frameKey * 0x9e3779b9u) ^ scramble(vertexKey) ^ scramble(i + 0x75923e15u));
@@ -920,13 +930,13 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
     imageStore(outputImage,pixel,vec4(cutStats,1));
     return;
 #endif
-    if(params.up.w==-2.0 || params.up.w==-3.0 || params.up.w==-4.0 || params.up.w==-5.0) {
+    if(roomAccumulation()==-2.0 || roomAccumulation()==-3.0 || roomAccumulation()==-4.0 || roomAccumulation()==-5.0) {
         ivec2 dim=imageSize(outputImage);
         vec3 p=imageLoad(gPosition,pixel).xyz;
         float z=frameGuide.w>0.0 ? dot(p-params.eyeScale.xyz,params.forwardAspect.xyz) : 0.0;
         beauty.xyz=liveResolve(index,uint(dim.x),uint(dim.y),uint(params.right.w),beauty.xyz,
             vec4(frameGuide.xyz,virtualZ>0.0?virtualZ:z),params.eyeScale.xyz,params.forwardAspect.xyz,
-            params.right.xyz,params.up.xyz,params.eyeScale.w,params.up.w==-3.0,params.up.w<=-4.0);
+            params.right.xyz,params.up.xyz,params.eyeScale.w,roomAccumulation()==-3.0,roomAccumulation()<=-4.0);
         imageStore(outputImage,pixel,beauty);
         return;
     }
@@ -950,17 +960,17 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         }
         if((scenePaths()&0x04000000u)!=0u) return;
     }
-    if (params.up.w != 0.0) {
+    if (roomAccumulation() != 0.0) {
         vec4 previous = vec4(0), moments = vec4(0);
         if (params.right.w > 0.0) {
             previous = imageLoad(outputImage, pixel);
-            if (params.up.w > 0.0) moments = uintBitsToFloat(state[index]);
+            if (roomAccumulation() > 0.0) moments = uintBitsToFloat(state[index]);
         }
         vec4 oldMoments = moments;
         vec3 value = beauty.rgb;
         if ((roomFlags() & guardedBit)!=0u)
-            beauty = guardedMoments(beauty.rgb, previous, moments, params.up.w, frameGlossy, frameIndirect);
-        else beauty = updateMoments(beauty.rgb, previous, moments, params.up.w);
+            beauty = guardedMoments(beauty.rgb, previous, moments, roomAccumulation(), frameGlossy, frameIndirect);
+        else beauty = updateMoments(beauty.rgb, previous, moments, roomAccumulation());
         if ((roomFlags() & (resampleBit|denoiseBit))!=0u) {
             ivec2 dim = imageSize(outputImage);
             uint size = uint(dim.x)*uint(dim.y);
@@ -969,7 +979,7 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
             if (params.right.w > 0.0) signals = uintBitsToFloat(state[address]);
             else state[address+size] = floatBitsToUint(frameGuide);
             refineStop(previous,value,frameGlossy ? signalY(value) : 0.0,frameBounceY,
-                       params.up.w,moments,signals,oldMoments.w,oldMoments.x+oldMoments.y+oldMoments.z);
+                       roomAccumulation(),moments,signals,oldMoments.w,oldMoments.x+oldMoments.y+oldMoments.z);
             state[address] = floatBitsToUint(signals);
             if (splitFilter()) {
                 vec4 history=vec4(0);
@@ -978,7 +988,7 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
                 state[address+3u*size]=floatBitsToUint(reflectionHistory(history,previous.w,frameReflection,value));
             }
         }
-        if (params.up.w > 0.0) state[index] = floatBitsToUint(moments);
+        if (roomAccumulation() > 0.0) state[index] = floatBitsToUint(moments);
     }
     imageStore(outputImage, pixel, beauty);
     uint mode = roomFlags() >> 24u;
@@ -1061,7 +1071,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             }
         }
 #ifdef RT_ROOM_TAIL
-        if(all(equal(throughput,vec3(0))) && (roomFlags() & 512u)==0u && params.up.w>=-1.0 &&
+        if(all(equal(throughput,vec3(0))) && (roomFlags() & 512u)==0u && roomAccumulation()>=-1.0 &&
            (scenePaths()&0x06080000u)==0u) break;
 #endif
         if(paired) {
@@ -1118,7 +1128,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if(depth==0u) reorderThreadNV(int(triangles[index].ids.y),5);
 #endif
         TriangleData triangle = triangles[index];
-        if(params.up.w==-5.0 && depth==0u && surface.kind==3u && path==0u && length(direction-incident)>1e-6) {
+        if(roomAccumulation()==-5.0 && depth==0u && surface.kind==3u && path==0u && length(direction-incident)>1e-6) {
             vec3 n=normalize(direction-incident);
             vec3 hitN=normalize(triangle.normal.xyz);
             frameGuide.xyz=reflect(dot(hitN,direction)<0.0?hitN:-hitN,n);
@@ -1244,7 +1254,7 @@ void main() {
     bool detailMode=(roomFlags() & guardedBit)==0u;
 #ifndef RT_SER
     if ((roomFlags() & selectBit)!=0u) {
-        selectPixels(gl_GlobalInvocationID.xy,uvec2(dimensions),params.up.w,compact,
+        selectPixels(gl_GlobalInvocationID.xy,uvec2(dimensions),roomAccumulation(),compact,
                      (roomFlags() & resolveBit)!=0u ? uint(params.right.w) : 0u,(roomFlags() & publishBit)!=0u,detailMode);
         return;
     }
@@ -1275,7 +1285,7 @@ void main() {
         return;
     if ((roomFlags() & guardedBit)!=0u) {
         if (!compact && params.right.w>=5.0 && state[size+1u+uint(pixel.y*dimensions.x+pixel.x)].x==0u) return;
-    } else if (params.up.w > 0.0 && params.right.w > 0.0) {
+    } else if (roomAccumulation() > 0.0 && params.right.w > 0.0) {
         if (imageLoad(outputImage, pixel).w < 0.0) return;
     }
     for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
@@ -1590,7 +1600,7 @@ void main() {
     }
     bool worldReplay=worldGI && ((giGloss || giDelta) ? giDirectionalReady(avg,stats,passId) : giReady(avg,stats,passId,giCompactMode()));
 #ifdef RT_LIVE_INDIRECT
-    if(params.up.w==-2.0 && material.kind==0u && material.finishData.w==0u &&
+    if(roomAccumulation()==-2.0 && material.kind==0u && material.finishData.w==0u &&
        beginIndirect(linearIndex,uint(imageSize(outputImage).x),uint(imageSize(outputImage).y),uint(params.right.w),color,
            vec4(frameGuide.xyz,dot(position-params.eyeScale.xyz,params.forwardAspect.xyz)),
            params.eyeScale.xyz,params.forwardAspect.xyz,params.right.xyz,params.up.xyz,params.eyeScale.w)) {

@@ -10,7 +10,17 @@ parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--oidn',type=Path,help='optional oidnDenoise CPU executable')
 parser.add_argument('--frames',type=int,default=32)
+parser.add_argument('--standard',action='store_true',help='Blender Standard sRGB, exposure 0, gamma 1')
 args=parser.parse_args()
+
+
+def encode(rgb):
+    if not args.standard:
+        return display(rgb)
+    import numpy as np
+    x=np.clip(rgb,0,1)
+    return np.rint(255*np.where(x<=.0031308,x*12.92,1.055*x**(1/2.4)-.055)).astype('uint8')
+
 build=Path('build-hybrid-preview-vulkan')
 args.output.parent.mkdir(parents=True,exist_ok=True)
 pfm=args.output.with_suffix('.pfm')
@@ -22,8 +32,8 @@ cmd+=['--gpu-mean','--resident-frames',str(args.frames),'--direct-mode','full-ra
       '--shadow-segment','offset-origin','--ray-only','--packed-vertices',
       '--triangle-positions','vertex-buffer','--timing-batches','5']
 subprocess.run(cmd,check=True)
-Image.fromarray(display(read_pfm(pfm))).save(args.output)
+Image.fromarray(encode(read_pfm(pfm))).save(args.output)
 if args.oidn:
     clean=pfm.with_name(pfm.stem+'-clean.pfm')
     subprocess.run([args.oidn,'--hdr',pfm,'-o',clean,'-d','cpu'],check=True)
-    Image.fromarray(display(read_pfm(clean))).save(clean.with_suffix('.png'))
+    Image.fromarray(encode(read_pfm(clean))).save(clean.with_suffix('.png'))

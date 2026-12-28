@@ -20,7 +20,7 @@ rooms = ('kitchen', 'bathroom')
 modes = ('roomhq','castref','castcert','castplane')
 
 
-def material_scene(folder):
+def material_scene(folder, native_hd=False):
     xml = ET.parse(folder/'scene_v3.xml')
     layers = {}
     for node in xml.findall('bsdf'):
@@ -33,7 +33,7 @@ def material_scene(folder):
     for line in (folder/(folder.name+'.rt')).read_text().splitlines():
         a = line.split()
         if line.startswith('size '):
-            line = 'size 3840 2160'
+            line = 'size 1920 1080' if native_hd else 'size 3840 2160'
         if line.startswith('material ') and a[1] in layers:
             assert a[2]=='diffuse'
             line = ' '.join(a[:2]+['varnish']+a[3:6]+[str(layers[a[1]])])
@@ -41,14 +41,16 @@ def material_scene(folder):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False):
     folder = root/room
+    if film_pair and (not native_hd or not ray_only or mode!='roomhq' or repeats!=2):
+        raise ValueError('film pair requires native HD full-ray 2 frames')
     if paired and (not ray_only or batches<2 or mode not in ('roomhq','quality32')):
         raise ValueError('paired timings require ray-only room batches')
     if (ray_only or batches!=1 or variant!='roomhq') and api!='vulkan':
         raise ValueError('ray-only is Vulkan specific')
     quality=mode=='quality32'
-    key = f'{room}-{api}-{mode}'
+    key = f'{room}-{api}-{mode}' + ('-2spp' if film_pair else '-1spp' if native_hd else '')
     if quality:
         repeats=1 if api=='dxr' else 8
         mode='roomhq'
@@ -62,7 +64,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             cmd += ['--'+mode,'--resident',str(repeats)]
             metric = 'gpu_dispatch_ms'
         else:
-            dense=variant in ('roomdense','roomlocal','roomauto')
+            dense=variant in ('roomdense','roomlocal','roomauto','roomrapid')
             packed=dense or variant in ('roompacked','roomfast')
             if dense:
                 cmd+=['--triangle-positions','vertex-buffer']
@@ -71,25 +73,29 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     raise ValueError('packed shader requires full-ray room rendering')
                 cmd+=['--packed-vertices']
             if paired:
-                ref='roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
+                ref='roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
+            if stream:
+                cmd.append('--timing-stream')
             if probe_deep:
                 cmd.append('--probe-deep-beauty')
             if batches>1:
                 cmd+=['--timing-batches',str(batches)]
-            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto'):
+            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid'):
                 raise ValueError('unknown room shader')
             shader=variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
-            if quality:
+            if quality or film_pair:
                 cmd.append('--gpu-mean')
+            if film_pair:
+                cmd.append('--film-pair')
             cmd += ['--resident-frames',str(repeats),'--pipeline-setup','--direct-mode','full-ray','--mis','--shadow-segment','offset-origin']
             if ray_only:
                 cmd.append('--ray-only')
             metric = 'workload_ms'
-        text=material_scene(folder)
+        text=material_scene(folder,native_hd)
         with tempfile.NamedTemporaryFile(mode='w',dir=folder,suffix='.rt',delete=False) as file:
             file.write(text)
         cmd[1]=file.name
@@ -109,25 +115,26 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             ms=float(np.mean([x[0] for x in samples]))
         else:
             samples=[]
-            if not quality:
+            if not quality and not film_pair:
                 ms/=repeats
         im=read_pfm(f,dtype=np.float32)
-        assert im.shape==(2160,3840,3)
+        assert im.shape==((1080,1920,3) if native_hd else (2160,3840,3))
         digest=hashlib.sha256(im).hexdigest()
         if capture is not None:
             np.save(capture,im)
-        im=im.reshape(1080,2,1920,2,3).mean(axis=(1,3))
+        if not native_hd:
+            im=im.reshape(1080,2,1920,2,3).mean(axis=(1,3))
         Image.fromarray(display(im)).save(dest/(key+'.png'))
         row=dict(room=room,api=api,mode='quality32' if quality else mode,ms=ms,wall_s=wall,mean=float(im.mean()),
                  peak_rgb=float(im.max()),sha256=digest,repeats=repeats,dxr_samples=samples)
         if api=='vulkan':
             if batches>1:
-                times=[float(t)/(1 if quality else repeats) for t in re.findall(r'batch_ms=([0-9.]+)',p.stdout)]
+                times=[float(t)/(1 if quality or film_pair else repeats) for t in re.findall(r'batch_ms=([0-9.]+)',p.stdout)]
                 if len(times)!=batches-1:
                     raise RuntimeError('incomplete GPU batch timings')
                 row.update(batch_ms=times+[ms])
                 if paired:
-                    row['reference_ms']=[float(t)/(1 if quality else repeats)
+                    row['reference_ms']=[float(t)/(1 if quality or film_pair else repeats)
                                          for t in re.findall(r'reference_ms=([0-9.]+)',p.stdout)]
                     if len(row['reference_ms'])!=batches-1:
                         raise RuntimeError('incomplete paired timings')

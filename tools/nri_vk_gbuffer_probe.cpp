@@ -422,10 +422,11 @@ struct StaticUploads {
 #include "vk_executable_stats.inc"
 struct SamplingOptions {
     bool executableStats=false,probeDeepBeauty=false;
-    bool packedVertices=false;
+    bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
     bool rayOnly=false;
     unsigned timingBatches=1;
+    bool timingStream=false;
     const char* timingReference=nullptr;
     bool realtimeNrd=false,flatNrd=false;
     const nri::DeviceCreationVKDesc* wrapper=nullptr;
@@ -499,7 +500,8 @@ public:
         if (timestampValidBits_) {
             VkQueryPoolCreateInfo queryInfo{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-            timestampQueryCount_ = 2 + (benchmarkPairs ? 4 * benchmarkPairs : 3);
+            timestampQueryCount_ = sampling_.timingStream ? 5+sampling_.timingBatches :
+                2 + (benchmarkPairs ? 4 * benchmarkPairs : 3);
             queryInfo.queryCount = timestampQueryCount_;
             vkCheck(vkCreateQueryPool(device_, &queryInfo, nullptr, &timestampPool_), "vkCreateQueryPool(timestamps)");
         }
@@ -624,7 +626,22 @@ public:
         frames_[active_].initialized = true;
         frames_[active_].transferSrc = false;
 
-        const CameraFrame camera = makeCameraFrame(scene);
+        CameraFrame camera = makeCameraFrame(scene);
+        if(camera.aperture>0) {
+            // One stratified pupil position per accumulated frame. Keep every
+            // pixel's focus-plane intersection fixed using an off-axis frustum.
+            double u=(sampleFrame_+.5)/sampling_.frames;
+            double v=std::fmod((sampleFrame_+.5)*.6180339887498949,1.);
+            Vec lens=cameraRay(camera,camera.width*.5,camera.height*.5,u,v).o;
+            camera.forward=camera.forward+(camera.eye-lens)*(1./camera.focalDistance);
+            camera.eye=lens;
+        }
+        if(sampling_.filmPair) {
+            // Two diagonal quarter-pixel offsets. Shift the focus plane
+            // independently of the lens so the frustum remains off-axis.
+            const double delta=(sampleFrame_==0 ? -.5 : .5)*camera.scale/camera.width;
+            camera.forward=camera.forward+(camera.right-camera.up)*delta;
+        }
         DirectPush push{};
         // Keep the push ABI. Frame zero retains the original random sequence.
         push.right[3] = float(sampleFrame_);
@@ -1643,9 +1660,11 @@ private:
             !sampling_.compactActive && !sampling_.resample && !sampling_.adaptiveDenoise && !sampling_.interactive;
         const uint32_t data[]={featureMask_,uint32_t(lights_.size()),sampling_.samples,
             (sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags(),
-            fixedBeauty ? shadingFlags(true) : UINT32_MAX,sampling_.areaSamples};
-        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{93,16,4},{94,20,4}};
-        VkSpecializationInfo spec{fixedBeauty ? 6u : 4u,entries,sizeof(data),data};
+            fixedBeauty ? shadingFlags(true) : UINT32_MAX,sampling_.areaSamples,
+            uint32_t(fixedBeauty && lights_.size()>1 && !sampling_.gpuMean && !sampling_.history && !sampling_.average &&
+                     !emitVisibility_ && !mixDir_ && !transportCount_ && !sampling_.events)};
+        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{93,16,4},{94,20,4},{95,24,4}};
+        VkSpecializationInfo spec{fixedBeauty ? 7u : 4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;
@@ -1788,8 +1807,8 @@ private:
 };
 
 std::vector<Vertex> buildVertices(const Scene& scene) {
-    if (scene.aperture != 0 || scene.medium.enabled)
-        throw std::runtime_error("G-buffer probe requires a pinhole surface scene");
+    if (scene.medium.enabled)
+        throw std::runtime_error("G-buffer probe requires a surface scene");
     std::vector<Vertex> vertices;
     for (size_t primitiveId = 0; primitiveId < scene.primitives.size(); ++primitiveId) {
         const Primitive& primitive = scene.primitives[primitiveId];
@@ -1886,6 +1905,9 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     const bool directShadow = directShaderPath != nullptr;
     if(sampling.packedVertices && !sampling.rayOnly)
         throw std::runtime_error("--packed-vertices requires --ray-only");
+    if(sampling.timingStream && (sampling.timingReference || sampling.timingBatches<2 ||
+       sampling.frames>2 || !sampling.rayOnly))
+        throw std::runtime_error("--timing-stream requires short unpaired ray-only batches");
     if(sampling.timingReference && (!sampling.rayOnly || sampling.timingBatches<2))
         throw std::runtime_error("--timing-reference requires --ray-only and at least two timing batches");
     if(sampling.timingBatches>1 && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
@@ -2024,6 +2046,12 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     countImage(gpu.depth);
     std::cout<<"gbuffer_device_bytes="<<rasterBytes<<" ray_only="<<rayOnly<<"\n";
 
+    if(sampling.filmPair && (!sampling.rayOnly || !sampling.gpuMean || sampling.frames!=2 ||
+       sampling.adaptiveError || sampling.interactive || sampling.history || sampling.previousCamera))
+        throw std::runtime_error("--film-pair requires fixed --ray-only --gpu-mean --resident-frames 2");
+    if(scene.aperture!=0 && (!sampling.rayOnly || !sampling.gpuMean || sampling.adaptiveError ||
+       sampling.previousCamera || sampling.history || sampling.interactive || scene.pupilShift!=0 || scene.spherical!=0))
+        throw std::runtime_error("thin lens requires fixed --ray-only --gpu-mean without pupil shift or aberration");
     const std::vector<Vertex> vertices = buildVertices(scene);
     if (directShadow && vertices.size() > limits.maxStorageBufferRange / sampling.vertexStride())
         throw std::runtime_error("vertex data exceeds Vulkan storage buffer range");
@@ -2398,8 +2426,9 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
     // Restart the sample sequence on the resident scene. Frame zero overwrites
     // the prior mean. Only the final batch transitions to transfer source.
+    if(sampling.timingStream) rayQueryPass->startWorkloadTimestamp(command,5);
     for(unsigned batch=1;batch<sampling.timingBatches;++batch) {
-        rayQueryPass->startWorkloadTimestamp(command,2);
+        if(!sampling.timingStream) rayQueryPass->startWorkloadTimestamp(command,2);
         const bool paired=sampling.timingReference!=nullptr;
         const bool referenceFirst=paired && (batch&1u);
         for(unsigned pass=0;pass<(paired ? 2u : 1u);++pass) {
@@ -2407,10 +2436,12 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             if(reference) rayQueryPass->swapTimingPipeline();
             for(unsigned f=0;f<sampling.frames;++f) {
                 if(sampling.gpuMean) rayQueryPass->selectFrame(f);
-                rayQueryPass->recordDispatch(command,scene,true,false,f+1==sampling.frames ? 3+pass : UINT32_MAX);
+                const unsigned end=sampling.timingStream ? 5+batch : 3+pass;
+                rayQueryPass->recordDispatch(command,scene,true,false,f+1==sampling.frames ? end : UINT32_MAX);
             }
             if(reference) rayQueryPass->swapTimingPipeline();
         }
+        if(sampling.timingStream) continue;
         submitAndWait(command);
         const unsigned start=referenceFirst ? 3 : 2;
         std::cout<<"resident_batch="<<batch<<" batch_ms="<<rayQueryPass->elapsedMs(start,start+1);
@@ -2501,6 +2532,10 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     }
     submitAndWait(command);
     if (rayQueryPass) {
+        if(sampling.timingStream) {
+            for(unsigned b=1;b<sampling.timingBatches;++b)
+                std::cout<<"resident_batch="<<b<<" batch_ms="<<rayQueryPass->elapsedMs(4+b,5+b)<<"\n";
+        }
         if(!sampling.interactive) rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
         rayQueryPass->printAsBuildTiming();
         std::cout << std::fixed << std::setprecision(6)
@@ -2716,7 +2751,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--timing-reference compatible.spv] [--ray-only [--packed-vertices]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2902,6 +2937,8 @@ int main(int argc, char** argv) {
             sampling.probeDeepBeauty=true;
         } else if (option == "--executable-stats") {
             sampling.executableStats=true;
+        } else if (option == "--film-pair") {
+            sampling.filmPair=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
         } else if (option == "--ray-only") {
@@ -2916,6 +2953,8 @@ int main(int argc, char** argv) {
             sampling.ambiguousEdges = true;
         } else if (option == "--timing-reference" && i < argc) {
             sampling.timingReference=argv[i++];
+        } else if (option == "--timing-stream") {
+            sampling.timingStream=true;
         } else if (option == "--timing-batches" && i < argc) {
             std::string count=argv[i++];
             if(count.empty() || count.size()>3 || count.find_first_not_of("0123456789")!=std::string::npos ||
