@@ -41,8 +41,12 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None):
     folder = root/room
+    if film_step is not None:
+        if (not openings or fixed_mask or fixed_bounce or shared_query or not ray_only or
+                repeats<2 or len(film_step)!=2 or (paired and not fixed_primary)):
+            raise ValueError("film step requires an opening profile and a plain hit cache or retrace")
     if fixed_bounce:
         fixed_mask=True
     if fixed_mask:
@@ -96,6 +100,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     ref='roompanels'
                 if fixed_primary:
                     ref='roomtrim' if room=='bathroom' else 'roomopenings'
+                if film_step is not None:
+                    ref='filmtrace'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
                 cmd+=['--no-pipeline-cache','--executable-stats']
@@ -113,6 +119,9 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                       'roomopenings' if openings else 'roomquery' if shared_query else
                       'roompanels' if panels else 'roomstill' if still else
                       variant if mode=='roomhq' else mode)
+            if film_step is not None:
+                shader='filmreuse' if fixed_primary else 'filmtrace'
+                cmd+=['--film-step', *map(str,film_step)]
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'

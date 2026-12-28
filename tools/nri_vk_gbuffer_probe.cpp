@@ -356,8 +356,9 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(filmShift!=hasSpecId(code,103)) throw std::runtime_error("film step and shader must match");
     if(fixedPrimary!=hasSpecId(code,102))
         throw std::runtime_error("fixed-primary flag and shader must match");
     if(roomDiagnostic!=hasSpecId(code,99))
@@ -482,6 +483,8 @@ struct SamplingOptions {
     const char* resolve=nullptr;
     bool cudaFilter=false, quickFilter=false;
     unsigned timingBatches=1;
+    bool filmShift=false;
+    float filmStep[2]={};
     bool timingStream=false;
     const char* timingReference=nullptr;
     bool realtimeNrd=false,flatNrd=false;
@@ -733,6 +736,14 @@ public:
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
         push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags(); push.meta[2] = sampling_.samples;
         push.meta[3] = shadingFlags(fullPrimaryRay);
+        if(sampling_.filmShift) {
+            // Independent counters keep both orders of the paired run aligned.
+            unsigned frame=filmFrames_[referenceActive_]++ % sampling_.frames;
+            push.up[3]=sampling_.filmStep[0]*frame;
+            float dy=sampling_.filmStep[1]*frame;
+            // Sample count is specialized (SpecId 82), freeing meta.z.
+            std::memcpy(&push.meta[2],&dy,sizeof(dy));
+        }
 
         // SpecId 98 uses binding 8 first for GI, then for the resolved RGB.
         // Acquire it before the first dispatch after a CUDA-filtered batch.
@@ -1619,6 +1630,11 @@ private:
                 light.meta[1] = uint32_t(first - triangleInfo.begin());
             }
         }
+        if(sampling_.filmShift && (!sampling_.roomOpenings || !sampling_.specializeScene ||
+           sampling_.frames<2 || sampling_.filmPair || sampling_.adaptiveError || sampling_.pathWave ||
+           sampling_.materialWave || sampling_.overlap || sampling_.materialSer || sampling_.giSave ||
+           sampling_.events || transportCount_ || scene.aperture!=0 || pathFlags()!=1))
+            throw std::runtime_error("film steps require static pinhole room openings and at least two frames");
         if(sampling_.roomPanels) {
             if(!sampling_.rayOnly || sampling_.nodeFile || sampling_.interactive || sampling_.history ||
                sampling_.previousCamera || sampling_.gpuMean || sampling_.average || mixDir_ || emitVisibility_ ||
@@ -1972,7 +1988,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2037,7 +2053,7 @@ private:
                     "fixed primary build pipeline");
         }
         if(sampling_.timingReference) {
-            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_);
+            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_,false,false,sampling_.filmShift);
             pipelineInfo.stage.module=reference;
             auto result=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&referencePipeline_);
             vkDestroyShaderModule(device_,reference,nullptr);
@@ -2132,6 +2148,7 @@ private:
     } frames_[2];
     unsigned active_ = 0, sampleFrame_ = 0;
     bool visibilityInitialized_ = false;
+    unsigned filmFrames_[2]={};
     bool referenceActive_ = false, primaryReady_ = false, primaryBarrier_ = false;
     bool roomQueue_ = false, referenceRoomQueue_ = false;
     bool roomDiagnostic_ = false, roomLobes_ = false;
@@ -3135,7 +3152,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--room-nodes graph.txt] [--room-resolve resolve.spv box|quick|cuda] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair] [--room-panels | --room-openings | --fixed-primary]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--room-nodes graph.txt] [--room-resolve resolve.spv box|quick|cuda] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair] [--room-panels | --room-openings | --fixed-primary] [--film-step dx dy]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -3325,6 +3342,14 @@ int main(int argc, char** argv) {
             sampling.filmPair=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
+        } else if (option == "--film-step" && i+1<argc) {
+            sampling.filmShift=true;
+            for(float& step:sampling.filmStep) {
+                std::string value=argv[i++];
+                size_t end=0;
+                step=std::stof(value,&end);
+                if(end!=value.size() || !std::isfinite(step) || std::abs(step)>16384.f) return 2;
+            }
         } else if (option == "--fixed-primary") {
             sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
         } else if (option == "--room-openings") {

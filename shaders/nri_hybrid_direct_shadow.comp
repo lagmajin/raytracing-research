@@ -120,6 +120,11 @@ layout(constant_id=95) const uint fixedSingleFrame=0u;
 #ifdef RT_FIXED_PRIMARY
 // Separate build and read pipelines. No overlap with accumulation flags.
 layout(constant_id=102) const uint primaryRead=1u;
+#endif
+#ifdef RT_FILM_SHIFT
+layout(constant_id=103) const uint filmShift=1u;
+#endif
+#if defined(RT_FIXED_PRIMARY) || defined(RT_FILM_SHIFT)
 float roomAccumulation() { return 0.; }
 #else
 float roomAccumulation() { return fixedSingleFrame!=0u ? 0.0 : params.up.w; }
@@ -1863,7 +1868,15 @@ void main() {
             state[linearIndex * lightCount + lightIndex] = uvec4(0u);
     }
     bool fullPrimaryRay = rayOnlyPrimary!=0u || (params.meta.w & 1u) != 0u;
+#ifdef RT_FILM_SHIFT
+    // The eye and basis stay fixed. Only an exact integer sensor offset
+    // maps to the identical ray at a different pixel of the initial view.
+    vec2 shift=filmShift!=0u ? vec2(params.up.w,uintBitsToFloat(params.meta.z)) : vec2(0);
+    vec2 filmPixel=vec2(pixel)+shift;
+    vec3 cameraDirection=cameraRay(filmPixel+vec2(.5),dimensions);
+#else
     vec3 cameraDirection = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
+#endif
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {
         storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u,params.eyeScale.xyz)), 0.0));
@@ -1887,8 +1900,15 @@ void main() {
         float selectedT;
         vec3 selectedBarycentrics;
 #ifdef RT_FIXED_PRIMARY
-        if(primaryRead!=0u) {
-            uvec4 hit=state[linearIndex];
+        bool reusePrimary=primaryRead!=0u;
+        uint hitIndex=linearIndex;
+#ifdef RT_FILM_SHIFT
+        reusePrimary=reusePrimary && all(equal(shift,trunc(shift))) &&
+                     all(greaterThanEqual(filmPixel,vec2(0))) && all(lessThan(filmPixel,vec2(dimensions)));
+        if(reusePrimary) hitIndex=uint(filmPixel.y)*uint(dimensions.x)+uint(filmPixel.x);
+#endif
+        if(reusePrimary) {
+            uvec4 hit=state[hitIndex];
             selectedTriangle=hit.x;
 #ifdef RT_FIXED_MASK
             activeSamples=hit.x>>24u;
@@ -1915,7 +1935,7 @@ void main() {
             selectedBarycentrics=vec3(1.-b.x-b.y,b);
         }
 #ifdef RT_FIXED_PRIMARY
-        if(selectedTriangle==kMissId) state[linearIndex]=uvec4(kMissId,0u,0u,0u);
+        if(primaryRead==0u && selectedTriangle==kMissId) state[linearIndex]=uvec4(kMissId,0u,0u,0u);
         }
 #endif
 #else
@@ -1973,7 +1993,7 @@ void main() {
             return;
         }
 #ifdef RT_FIXED_PRIMARY
-        if(primaryRead==0u) {
+        if(!reusePrimary) {
 #endif
         // Ray traversal can omit the opposite side of an exact shared edge
         // under float rounding. Consult only actual CPU-built edge neighbors.
@@ -2017,7 +2037,7 @@ void main() {
         }
 #ifdef RT_FIXED_PRIMARY
         // Save the final hit after the shared-edge rule, before any shading.
-        state[linearIndex]=uvec4(selectedTriangle,floatBitsToUint(selectedT),floatBitsToUint(selectedBarycentrics.yz));
+        if(primaryRead==0u) state[linearIndex]=uvec4(selectedTriangle,floatBitsToUint(selectedT),floatBitsToUint(selectedBarycentrics.yz));
         }
 #endif
         TriangleData triangle = triangles[selectedTriangle];
