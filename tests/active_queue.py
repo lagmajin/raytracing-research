@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--screen-reuse", action="store_true")
     parser.add_argument("--hybrid-cache", action="store_true")
     parser.add_argument("--world-gi", action="store_true")
+    parser.add_argument("--material-ser", action="store_true", help="test hardware SER with compact GI")
     parser.add_argument("--compact-gi", action="store_true")
     args = parser.parse_args()
     shaders = args.shaders
@@ -88,6 +89,16 @@ def main():
                     specialized = cold if shaders else cold + ["--no-stats"]
                     baseline = render(specialized + ["--no-scene-specialization"])
                     assert render(specialized) == baseline, "scene specialization differs"
+                    wave = specialized + ["--material-wavefront"]
+                    assert render(wave) == baseline, "material queue changed radiance"
+                    if args.material_ser:
+                        import math
+                        def pixels(data):
+                            return struct.iter_unpack("<f", data.split(b"\n", 3)[3])
+                        reordered = render(wave + ["--material-ser"])
+                        assert len(reordered) == len(baseline)
+                        assert all(math.isclose(a, b, abs_tol=1e-5, rel_tol=1e-5)
+                                   for (a,), (b,) in zip(pixels(baseline), pixels(reordered)))
                     if not shaders:
                         meta = json.loads(output.with_suffix(".pfm.json").read_text())
                         assert meta["scene_profile"] == ".surface", meta["scene_profile"]

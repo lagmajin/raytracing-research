@@ -363,7 +363,7 @@ struct alignas(16) GpuLightInfo {
     float axis[4];
 };
 struct SamplingOptions {
-    bool specializeScene=true;
+    bool specializeScene=true,materialWave=false,materialSer=false;
     pso::Options pipelineStore;
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
@@ -439,6 +439,8 @@ public:
     RayQueryPass(const RayQueryPass&) = delete;
     RayQueryPass& operator=(const RayQueryPass&) = delete;
     ~RayQueryPass() {
+        if(serPipeline_) vkDestroyPipeline(device_,serPipeline_,nullptr);
+        if(serShader_) vkDestroyShaderModule(device_,serShader_,nullptr);
         if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
         if (timestampPool_) vkDestroyQueryPool(device_, timestampPool_, nullptr);
         if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
@@ -474,7 +476,7 @@ public:
         tlasBarrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         tlasBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                             traceStages(), 0,
                              1, &tlasBarrier, 0, nullptr, 0, nullptr);
         if (timestampPool_)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, 1);
@@ -505,7 +507,7 @@ public:
             inputBarriers[i].image = gbufferImages_[inputImages[i]];
             inputBarriers[i].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
             }
-            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, traceStages(),
                              0, 0, nullptr, 0, nullptr, uint32_t(std::size(inputImages)), inputBarriers);
         }
         VkImageMemoryBarrier outputBegin{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -529,11 +531,11 @@ public:
             outputBegin.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             outputBegin.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
             outputBegin.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-            outputSrcStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+            outputSrcStage = traceStages();
         }
         if (sampling_.gpuMean && frames_[active_].initialized)
             outputBegin.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(command, outputSrcStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        vkCmdPipelineBarrier(command, outputSrcStage, traceStages(),
                              0, 0, nullptr, 0, nullptr, 1, &outputBegin);
         frames_[active_].initialized = true;
         frames_[active_].transferSrc = false;
@@ -573,14 +575,14 @@ public:
             VkMemoryBarrier reuse{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             reuse.srcAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
             reuse.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | traceStages(),
                                  VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&reuse,0,nullptr,0,nullptr);
             uint32_t header[4]{0,128,0,1};
             vkCmdUpdateBuffer(command,visibility_.buffer,queueOffset,sizeof(header),header);
             reuse.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
             reuse.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
             vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&reuse,0,nullptr,0,nullptr);
+                traceStages() | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&reuse,0,nullptr,0,nullptr);
         }
         if (visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -592,8 +594,8 @@ public:
             visibilityWaw.buffer = visibility_.buffer;
             visibilityWaw.offset = 0;
             visibilityWaw.size = VK_WHOLE_SIZE;
-            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+            vkCmdPipelineBarrier(command, traceStages(),
+                                 traceStages(), 0,
                                  0, nullptr, 1, &visibilityWaw, 0, nullptr);
         }
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
@@ -616,12 +618,12 @@ public:
             }
             prior.meta[1]|=0x04000000u;
             prior.meta[3]|=1u; // Trace the prior view without using current raster positions.
-            vkCmdPushConstants(command,pipelineLayout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(prior),&prior);
+            vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(prior),&prior);
             vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             ready.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;
             ready.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
-            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&ready,0,nullptr,0,nullptr);
+            vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&ready,0,nullptr,0,nullptr);
         }
         if(sampling_.giSave && sampleFrame_==0) push.meta[1]|=0x80000u;
         if (select) {
@@ -632,16 +634,22 @@ public:
             if (sampling_.iterativeDenoise) selection.meta[3] |= 1u<<23;
             // Selection and resolve never update guarded moments.
             if (sampling_.detailDenoise) selection.meta[3] &= ~(1u<<17);
-            vkCmdPushConstants(command,pipelineLayout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(selection),&selection);
+            vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(selection),&selection);
             vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             ready.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
             ready.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
-            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
+            vkCmdPipelineBarrier(command,traceStages(),
+                traceStages() | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
         }
-        vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-        if (select && sampling_.compactActive)
+        vkCmdPushConstants(command, pipelineLayout_, traceShaders(), 0, sizeof(push), &push);
+        if(sampling_.materialSer) {
+            vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR,serPipeline_);
+            vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR,pipelineLayout_,0,1,
+                                    &frames_[active_].descriptors,0,nullptr);
+            VkStridedDeviceAddressRegionKHR empty{};
+            traceRays_(command,&raygen_,&empty,&empty,&empty,width_,height_,1);
+        } else if (select && sampling_.compactActive)
             vkCmdDispatchIndirect(command,visibility_.buffer,queueOffset+4);
         else vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
         if (copyOutputs && sampling_.resample) {
@@ -651,8 +659,8 @@ public:
             next.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
             next.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
             for (unsigned phase : {22u,23u}) {
-                vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&next,0,nullptr,0,nullptr);
+                vkCmdPipelineBarrier(command,traceStages(),
+                                     traceStages(),0,1,&next,0,nullptr,0,nullptr);
                 auto resolve = push;
                 resolve.meta[3] |= 1u<<phase;
                 if (sampling_.feedbackDenoise && phase==22) resolve.meta[3] |= 1u<<23;
@@ -660,7 +668,7 @@ public:
                 resolve.meta[3] &= ~(1u<<18);
                 if (sampling_.iterativeDenoise) resolve.meta[3] |= 1u<<18;
                 if (sampling_.detailDenoise) resolve.meta[3] &= ~(1u<<17);
-                vkCmdPushConstants(command,pipelineLayout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(resolve),&resolve);
+                vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(resolve),&resolve);
                 vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             }
         }
@@ -679,7 +687,7 @@ public:
         outputEnd.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         outputEnd.image = frames_[active_].image.image;
         outputEnd.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        vkCmdPipelineBarrier(command, traceStages(), VK_PIPELINE_STAGE_TRANSFER_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &outputEnd);
         frames_[active_].transferSrc = true;
         if (!sampling_.copyQueue) recordCopy(command);
@@ -692,7 +700,7 @@ public:
             visibilityBarrier.buffer = visibility_.buffer;
             visibilityBarrier.offset = 0;
             visibilityBarrier.size = VK_WHOLE_SIZE;
-            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+            vkCmdPipelineBarrier(command, traceStages(), VK_PIPELINE_STAGE_HOST_BIT,
                                  0, 0, nullptr, 1, &visibilityBarrier, 0, nullptr);
         }
     }
@@ -1365,7 +1373,7 @@ private:
             bindings[i].binding = i;
             bindings[i].descriptorType = types[i];
             bindings[i].descriptorCount = 1;
-            bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+            bindings[i].stageFlags = traceShaders();
         }
         VkDescriptorSetLayoutCreateInfo descriptorInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         descriptorInfo.bindingCount = uint32_t(std::size(bindings));
@@ -1451,7 +1459,7 @@ private:
         }
         pso::Entry computeKey;
         shader_ = makeShader(device_, shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr);
-        VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(DirectPush)};
+        VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
         layoutInfo.pSetLayouts = &descriptorLayout_;
@@ -1463,7 +1471,7 @@ private:
         stage.module = shader_;
         stage.pName = "main";
         // Never bake the changing prior-pose/bank flags into the pipeline.
-        featureMask_=SceneFeatures(scene).flags;
+        featureMask_=SceneFeatures(scene).flags | (sampling_.materialWave ? 0x80000000u : 0u);
         const uint32_t data[]={featureMask_,uint32_t(lights_.size()),sampling_.samples,
             (sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags()};
         const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4}};
@@ -1477,7 +1485,47 @@ private:
             [&](VkPipelineCache cache) {
                 return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
             });
+        if(sampling_.materialSer) {
+            VkPhysicalDeviceRayTracingPipelinePropertiesKHR rt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR};
+            VkPhysicalDeviceRayTracingInvocationReorderPropertiesNV reorder{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_PROPERTIES_NV};
+            VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+            props.pNext=&reorder; reorder.pNext=&rt;
+            vkGetPhysicalDeviceProperties2(physical_,&props);
+            if(!reorder.rayTracingInvocationReorderReorderingHint || pixelCount_>rt.maxRayDispatchInvocationCount)
+                throw std::runtime_error("Vulkan hardware reordering unavailable or film too large");
+            traceRays_=load<PFN_vkCmdTraceRaysKHR>("vkCmdTraceRaysKHR");
+            auto create=load<PFN_vkCreateRayTracingPipelinesKHR>("vkCreateRayTracingPipelinesKHR");
+            auto handles=load<PFN_vkGetRayTracingShaderGroupHandlesKHR>("vkGetRayTracingShaderGroupHandlesKHR");
+            serShader_=makeShader(device_,(std::string(shaderPath)+".ser").c_str(),nullptr);
+            stage.stage=VK_SHADER_STAGE_RAYGEN_BIT_KHR;
+            stage.module=serShader_;
+            VkRayTracingShaderGroupCreateInfoKHR group{VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR};
+            group.type=VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
+            group.closestHitShader=group.anyHitShader=group.intersectionShader=VK_SHADER_UNUSED_KHR;
+            VkRayTracingPipelineCreateInfoKHR info{VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR};
+            info.stageCount=info.groupCount=info.maxPipelineRayRecursionDepth=1;
+            info.pStages=&stage; info.pGroups=&group; info.layout=pipelineLayout_;
+            vkCheck(create(device_,VK_NULL_HANDLE,VK_NULL_HANDLE,1,&info,nullptr,&serPipeline_),"SER pipeline");
+            auto stride=alignAddress(rt.shaderGroupHandleSize,rt.shaderGroupHandleAlignment);
+            sbt_=makeBuffer(physical_,device_,stride+rt.shaderGroupBaseAlignment,VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true,true);
+            auto address=bufferAddress(sbt_.buffer);
+            raygen_={alignAddress(address,rt.shaderGroupBaseAlignment),stride,stride};
+            vkCheck(handles(device_,serPipeline_,0,1,rt.shaderGroupHandleSize,
+                static_cast<char*>(sbt_.mapped)+(raygen_.deviceAddress-address)),"SER handle");
+        }
     }
+    VkPipelineStageFlags traceStages() const {
+        return VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | (sampling_.materialSer ? VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR : 0);
+    }
+    VkShaderStageFlags traceShaders() const {
+        return VK_SHADER_STAGE_COMPUTE_BIT | (sampling_.materialSer ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : 0);
+    }
+    VkPipeline serPipeline_=VK_NULL_HANDLE;
+    VkShaderModule serShader_=VK_NULL_HANDLE;
+    Buffer sbt_;
+    VkStridedDeviceAddressRegionKHR raygen_{};
+    PFN_vkCmdTraceRaysKHR traceRays_=nullptr;
     uint32_t featureMask_=0;
     VkPhysicalDevice physical_;
     VkDevice device_;
@@ -1870,7 +1918,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             reuseBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
                                        | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
             vkCmdPipelineBarrier(command,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | (sampling.materialSer ? VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR : 0) | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
                     | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
                 0, 1, &reuseBarrier, 0, nullptr, 0, nullptr);
@@ -2448,6 +2496,10 @@ int main(int argc, char** argv) {
             sampling.resample = sampling.varianceGuard = true;
         } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
+        } else if (option=="--material-wavefront") {
+            sampling.materialWave=true;
+        } else if (option=="--material-ser") {
+            sampling.materialSer=true;
         } else if (option=="--no-pipeline-cache") {
             sampling.pipelineStore.enabled=false;
         } else if (option=="--pipeline-cache-dir" && i<argc) {
@@ -2758,6 +2810,16 @@ int main(int argc, char** argv) {
         vkGetPhysicalDeviceProperties(physical, &properties);
         std::vector<const char*> rayQueryExtensions = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
             VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME};
+        if(sampling.materialWave || sampling.materialSer) {
+            if(!directShaderPath || !sampling.compactActive || sampling.cacheFlags!=0x00300000u ||
+               !sampling.specializeScene || !sampling.splitDenoise || sampling.previousCamera || sampling.giSave ||
+               positionFetch || compactTrianglePositions || fullPrimaryRay || benchmarkPairs || mixDir)
+                throw std::runtime_error("Material scheduling requires static hybrid compact GI with --compact-active and split denoise");
+            if(sampling.materialSer) {
+                rayQueryExtensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
+                rayQueryExtensions.push_back(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
+            }
+        }
         if (positionFetch) rayQueryExtensions.push_back(VK_KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME);
         if (directShaderPath) {
             uint32_t extensionCount = 0;
@@ -2814,6 +2876,8 @@ int main(int argc, char** argv) {
         VkPhysicalDeviceVulkan12Features features12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationFeatures{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+        VkPhysicalDeviceRayTracingPipelineFeaturesKHR serPipeline{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
+        VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV serFeature{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV};
         VkPhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
         VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR positionFetchFeatures{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR};
@@ -2824,6 +2888,12 @@ int main(int argc, char** argv) {
             accelerationFeatures.accelerationStructure = VK_TRUE;
             accelerationFeatures.pNext = &rayQueryFeatures;
             rayQueryFeatures.rayQuery = VK_TRUE;
+            if(sampling.materialSer) {
+                rayQueryFeatures.pNext=&serPipeline;
+                serPipeline.rayTracingPipeline=VK_TRUE;
+                serPipeline.pNext=&serFeature;
+                serFeature.rayTracingInvocationReorder=VK_TRUE;
+            }
             if (positionFetch) {
                 rayQueryFeatures.pNext = &positionFetchFeatures;
                 positionFetchFeatures.rayTracingPositionFetch = VK_TRUE;

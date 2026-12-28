@@ -18,13 +18,13 @@
     {
       "name": "lagmajin/camera-research",
       "branch": "main",
-      "commit": "4e9d10dd28cfeb12e8b296fb26893b56715103d4",
+      "commit": "c49e92e36e585647f41d15f3678752446b034d1b",
       "topics": ["experiments/pwm_rolling_shutter/pwm.cpp"]
     },
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "c2093656fd1618762987dffd949f5420eb4e5698",
+      "commit": "fda8ca10f0fba400c5a717538c6feb7fce327062",
       "topics": [
         "experiments/linear-algebra/311-sequential-bucket-calibration/note.md",
         "experiments/control/21-component-dag-corridor-replay/note.md",
@@ -181,7 +181,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "0702843e14cc3fef22e54e516570327a11f61bfc",
+      "commit": "5ab91972f6e9190d49ad7ee618119ea7c00ec6db",
       "topics": [
         "experiments/weight_clipping_bias_variance.jl",
         "experiments/sobol_sensitivity_bridge.jl",

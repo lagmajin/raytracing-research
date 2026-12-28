@@ -7,7 +7,14 @@
 #extension GL_EXT_ray_tracing_position_fetch : require
 #endif
 
+#ifdef RT_SER
+#extension GL_EXT_ray_tracing : require
+#extension GL_NV_shader_invocation_reorder : require
+#define RT_PIXEL_ID gl_LaunchIDEXT
+#else
+#define RT_PIXEL_ID gl_GlobalInvocationID
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+#endif
 const uint kMissId = 0xffffffffu;
 
 layout(set = 0, binding = 0, rgba32f) readonly uniform image2D gPosition;
@@ -826,6 +833,12 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
         if(depth==0u && (scenePaths()&0x04080000u)!=0u && materials[triangles[index].ids.y].kind==0u)
             giNext=vec4(origin+direction*rayQueryGetIntersectionTEXT(query,true),uintBitsToFloat(index+1u));
+        float hitDistance=rayQueryGetIntersectionTEXT(query,true);
+        vec2 bary=rayQueryGetIntersectionBarycentricsEXT(query,true);
+#ifdef RT_SER
+        // Finish reading query state before moving the invocation.
+        if(depth==0u) reorderThreadNV(int(triangles[index].ids.y),5);
+#endif
         TriangleData triangle = triangles[index];
         surface = sceneMaterial(triangle.ids.y);
         geometricNormal = normalize(triangle.normal.xyz);
@@ -833,7 +846,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             float lightCos = -dot(direction, geometricNormal);
             if ((delta || (params.meta.w & 64u) != 0u) && lightCos > 0.0) {
                 if (!delta) {
-                    float t = rayQueryGetIntersectionTEXT(query, true);
+                    float t = hitDistance;
                     float pLight = t*t / (lightCos * triangle.normal.w);
                     float nB = depth == 0u ? float(sceneSamples()) : 1.0;
                     float nL = depth == 0u ? float(primaryBudget) : 1.0;
@@ -851,11 +864,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             }
             break;
         }
-        position = origin + direction * rayQueryGetIntersectionTEXT(query, true);
-        vec2 bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
+        position = origin + direction * hitDistance;
         vec2 uv;
         triangleAttributes(index, vec3(1.0 - bary.x - bary.y, bary), shadingNormal, uv);
-        travel += rayQueryGetIntersectionTEXT(query, true);
+        travel += hitDistance;
         vec2 fp=rayFootprint(triangle,travel,direction);
         vec3 tint=surface.diffuse.rgb*sampleAlbedo(surface,uv,fp);
         if(surface.finishData.w!=0u) {
@@ -903,13 +915,24 @@ vec4 resolveReflection(uint i,uint size) { return uintBitsToFloat(state[5u*size+
 vec4 resolveGuide(uint i,uint size) { return uintBitsToFloat(state[3u*size+1u+i]); }
 vec4 resolvedBand(uint i,uint size) { return uintBitsToFloat(state[size+1u+i]); }
 #include "../include/adaptive_resolve.inc"
+#ifndef RT_SER
+bool materialWaves() { return sceneFeatures!=kMissId && (sceneFeatures&0x80000000u)!=0u; }
+uint materialBin(uint i,uint size) {
+    uint w=uint(imageSize(gMaterial).x);
+    uint id=imageLoad(gMaterial,ivec2(i%w,i/w)).x;
+    if(id>=uint(materials.length())) return 0u;
+    uint kind=materials[id].kind;
+    return kind==4u ? 3u : kind==3u ? 2u : kind==5u ? 1u : 0u;
+}
 #include "../include/active_queue.inc"
+#endif
 
 void main() {
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
     ivec2 dimensions = imageSize(gPosition);
     bool compact = (params.meta.w & compactBit) != 0u;
     bool detailMode=(params.meta.w & guardedBit)==0u;
+#ifndef RT_SER
     if ((params.meta.w & selectBit)!=0u) {
         selectPixels(gl_GlobalInvocationID.xy,uvec2(dimensions),params.up.w,compact,
                      (params.meta.w & resolveBit)!=0u ? uint(params.right.w) : 0u,(params.meta.w & publishBit)!=0u,detailMode);
@@ -925,8 +948,15 @@ void main() {
         else imageStore(outputImage,pixel,bandFilter() ? publishBands(uvec2(pixel),uvec2(dimensions)) : uintBitsToFloat(state[scratch]));
         return;
     }
+#else
+    uint size = uint(dimensions.x)*uint(dimensions.y);
+#endif
     if (compact && params.right.w>=5.0) {
+#ifdef RT_SER
+        uint slot = uint(pixel.y*dimensions.x+pixel.x);
+#else
         uint slot = (gl_WorkGroupID.y*128u+gl_WorkGroupID.x)*64u+gl_LocalInvocationIndex;
+#endif
         if (slot>=state[size].x) return;
         uint i = state[size+1u+slot].x;
         pixel=ivec2(i%uint(dimensions.x),i/uint(dimensions.x));

@@ -90,18 +90,19 @@ void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack, uint feedbackPass, 
     if (lane==0u) queueCount=0u;
     Q_SYNC;
     uint offset=0u;
-    // Two local streams share one atomic. At most 64 increments, so
-    // neither 16-bit counter can carry into the other. Put likely
-    // diffuse reuse lanes together before issuing the indirect draw.
-    bool second=false;
+    // One byte per material stream, at most 64 live paths in a tile.
+    // The packed atomic returns a unique rank within each stream.
+    uint bin=0u;
     if (take) {
-        if(giCompactMode()) second=resolveSurface(i,size).w<0.95;
-        Q_LOCAL(offset,second ? 65536u : 1u);
+        if(materialWaves()) bin=materialBin(i,size);
+        else if(giCompactMode() && resolveSurface(i,size).w<0.95) bin=1u;
+        Q_LOCAL(offset,1u<<(8u*bin));
     }
     Q_SYNC;
-    uint firstCount=queueCount&65535u;
-    offset=second ? firstCount+(offset>>16u) : (offset&65535u);
-    if (lane==0u && queueCount>0u) queueBase = queueReserve(size,firstCount+(queueCount>>16u));
+    // Prefix sums in all four bytes without carry.
+    uint prefix=queueCount*0x01010101u;
+    offset=((offset>>(8u*bin))&255u)+(((prefix<<8u)>>(8u*bin))&255u);
+    if (lane==0u && queueCount>0u) queueBase = queueReserve(size,prefix>>24u);
     Q_SYNC;
     if (take) queueWrite(size,queueBase+offset,i);
 }

@@ -125,6 +125,16 @@ if(RT_ENABLE_NRI_PROBE)
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_COMPACT_SPV}"
       DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc
       VERBATIM)
+    option(RT_BUILD_MATERIAL_SER "Compile hardware SER ray generation shaders" OFF)
+    if(RT_BUILD_MATERIAL_SER)
+      add_custom_command(OUTPUT "${RT_NRI_GBUFFER_SHADOW_SPV}.ser"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
+        COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S rgen -DRT_SER=1
+          "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_GBUFFER_SHADOW_SPV}.ser"
+        DEPENDS shaders/nri_hybrid_direct_shadow.comp include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc VERBATIM)
+      add_custom_target(rt_material_vk_ser DEPENDS "${RT_NRI_GBUFFER_SHADOW_SPV}.ser")
+      add_dependencies(rt_nri_vk_gbuffer_probe rt_material_vk_ser)
+    endif()
     add_custom_target(rt_nri_vk_gbuffer_shaders DEPENDS
       "${RT_NRI_GBUFFER_VERT_SPV}" "${RT_NRI_GBUFFER_FRAG_SPV}" "${RT_NRI_GBUFFER_SHADOW_SPV}" "${RT_NRI_COMPACT_SPV}")
     add_dependencies(rt_nri_vk_gbuffer_probe rt_nri_vk_gbuffer_shaders)
@@ -717,6 +727,35 @@ if(WIN32)
         target_compile_definitions(rt_dxr PRIVATE RT_DXR_HAS_TIER_12=1)
       endif()
       add_dependencies(rt_dxr dxr_shader dxr_volume)
+      option(RT_BUILD_MATERIAL_SER "Compile hardware SER ray generation shaders" OFF)
+      set(RT_MATERIAL_SER_SDK_DIR "" CACHE PATH "Optional unpacked D3D12 Agility SDK for material SER")
+      if(RT_BUILD_MATERIAL_SER)
+        foreach(variant base checker)
+          set(ser_output "${DXR_SHADER}.ser")
+          set(ser_args -D RT_SER=1 -D RT_NO_STATS=1 -D RT_GI_STATIC=1)
+          if(variant STREQUAL "checker")
+            string(APPEND ser_output ".checker")
+            list(APPEND ser_args -D RT_CHECKER=1)
+          endif()
+          add_custom_command(OUTPUT "${ser_output}"
+            COMMAND "${DXC_EXECUTABLE}" -T lib_6_9 -HV 2021 -O3 ${ser_args} -Fo "${ser_output}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+            DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        endforeach()
+        add_custom_target(rt_material_dxr_ser DEPENDS "${DXR_SHADER}.ser" "${DXR_SHADER}.ser.checker")
+        add_dependencies(rt_dxr rt_material_dxr_ser)
+        if(RT_MATERIAL_SER_SDK_DIR)
+          set(ser_native "${RT_MATERIAL_SER_SDK_DIR}/build/native")
+          file(STRINGS "${ser_native}/include/d3d12.h" ser_version REGEX "^#define[ \t]+D3D12_SDK_VERSION[ \t]+")
+          string(REGEX MATCH "[0-9][0-9][0-9]+" ser_version "${ser_version}")
+          if(NOT ser_version OR NOT EXISTS "${ser_native}/bin/x64/D3D12Core.dll")
+            message(FATAL_ERROR "Missing SDK version or x64 D3D12Core.dll")
+          endif()
+          target_compile_definitions(rt_dxr PRIVATE RT_MATERIAL_SER_SDK=${ser_version})
+          add_custom_command(TARGET rt_dxr POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:rt_dxr>/D3D12"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${ser_native}/bin/x64/D3D12Core.dll" "$<TARGET_FILE_DIR:rt_dxr>/D3D12")
+        endif()
+      endif()
       if(RT_AGILITY_SDK_DIR)
         set(RT_DXC_PREVIEW_EXECUTABLE "" CACHE FILEPATH "Agility 1.722-compatible DXC 1.10.2605.37-preview")
         if(RT_DXC_PREVIEW_EXECUTABLE)

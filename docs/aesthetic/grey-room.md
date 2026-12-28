@@ -1679,3 +1679,43 @@ rechecked with existing seeds. tests/pipeline_cache.py checks persistence,
 disabled writes, corruption, truncation and a blocked directory. Full
 suite and other GPUs were not tested. Reviewed camera spectral self-test
 and nuclear transport Exp193. Neither affects pipeline reuse.
+
+## Material scheduling on static compact GI
+
+Build with RT_BUILD_MATERIAL_SER=ON for optional raygen libraries. DXR used
+RT_MATERIAL_SER_SDK_DIR pointing to unpacked Agility SDK 620, DXC lib_6_9
+and an OPTIONS22 hardware reorder check. Vulkan used SDK 1.4.341.1,
+KHR ray tracing pipeline and NV invocation reorder with a hardware hint.
+Use --compact-gi --compact-active --detail-denoise with --material-wavefront
+and optionally --material-ser. Use --no-stats on DXR, full triangle data
+and scene specialization on the Vulkan hybrid probe. No camera history or Light Mix.
+
+This is a tiled wavefront front end. Each 8x8 selector packs up to 64 paths
+into four byte counters for diffuse/other, GGX, mirror and transmission.
+DXR predicts the class from the prior primary sample, Vulkan reads the G-buffer.
+Random sequences stay keyed to the original pixel. Subsequent bounces remain
+inline, without global per-bounce queues. SER uses five material ID bits at the
+first scattered hit. A full film raygen launch checks the active count, so
+these measurements include pipeline and launch differences, not isolated SER cost.
+
+RTX 4070 Ti, 621.47, Windows Release, 1920x1080. DXR 16 x 4, seed 42,
+depth 10, RR 4, submit 4, compact mesh, GPU mean, adaptive error .18.
+Vulkan ray-plane, no visibility export, ambiguous edges allowed, 9 resident
+frames, 2 area and 2 indirect samples, 3 bounces, threshold .26.
+Order (base, queue, queue+SER, queue, base) twice. GPU medians in ms
+(dispatch for DXR, workload for Vulkan), last linear HDR relative L2 and
+pixels differing by >8 in any channel after ACES at exposure 3 for queue+SER.
+
+| Scene/API | Base | Queue | Queue+SER | Relative L2 | >8 |
+|---|---:|---:|---:|---:|---:|
+| Grey DXR |929.91|899.82|2345.80|1.54e-5|0|
+| Bedroom DXR |1165.72|1128.87|2581.87|0|0|
+| Grey Vulkan |1319.76|1437.27|1863.36|1.55e-4|2|
+| Bedroom Vulkan |1262.80|1242.23|1564.44|1.57e-5|13|
+
+All queue-only images equal the corresponding baseline and previous specialized
+PFM exactly. No general speedup established. Bedroom Vulkan final queue/base
+pair took 4040/4478 ms vs earlier 1156–1330 ms. Even the restricted SER path
+lost on both scenes, so both scheduling switches stay opt-in. No CPU or
+Mitsuba rerun. Reviewed radial warp, packed DP and queueing updates in the
+source list, none imported for this experiment.

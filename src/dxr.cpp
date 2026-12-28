@@ -4,6 +4,12 @@
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
+#ifdef RT_MATERIAL_SER_SDK
+extern "C" {
+__declspec(dllexport) extern const UINT D3D12SDKVersion=RT_MATERIAL_SER_SDK;
+__declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
+}
+#endif
 #include <wrl/client.h>
 #ifdef RT_PIX_EVENTS
 #include <pix3.h>
@@ -588,7 +594,7 @@ int main(int argc,char** argv) {
         bool resample=false,adaptiveDenoise=false,splitDenoise=false,feedbackDenoise=false,iterativeDenoise=false,detailDenoise=false,pairedRR=false,shadowCV=false,sharedShadow=false,screenReuse=false,bandShadow=false,previousCamera=false;
         Vec oldEye{},oldTarget{};
         std::vector<std::pair<Vec,Vec>> giViews;
-        bool specializeScene=true;
+        bool specializeScene=true,materialWave=false,materialSer=false;
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
@@ -643,6 +649,8 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(arg=="--material-wavefront") { materialWave=true; continue; }
+            if(arg=="--material-ser") { materialSer=true; continue; }
             if(arg=="--no-pipeline-cache") { cacheOptions.enabled=false; continue; }
             if(arg=="--pipeline-cache-dir" && i+1<argc) { cacheOptions.directory=argv[++i]; continue; }
             if(arg=="--no-scene-specialization") { specializeScene=false; continue; }
@@ -2052,6 +2060,11 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
+        if((materialWave || materialSer) && (!compactActive || cacheFlags!=0x3000u || !splitDenoise ||
+            previousCamera || giLoad || giSave || collect || scene.medium.enabled || scene.hasLinks() ||
+            alphaCutout || checkerMode || environmentNee || wavefrontPrimary || raygen || clustered ||
+            lightMix || guideAov || stochasticAlbedo || stochasticNormal || spectral || ommAlpha || ommDemo))
+            throw std::runtime_error("Material scheduling needs static --compact-gi --compact-active --detail-denoise --no-stats");
         const SceneFeatures sceneFeatures(scene);
         const bool staticGI=cacheFlags==0x3000u && !collect && !previousCamera && !giLoad && !giSave;
         const char* profile=staticGI && specializeScene && emitter=="uniform" && cameraFlags==0
@@ -2096,9 +2109,22 @@ int main(int argc,char** argv) {
                     }
                 }
             }
-        } else if(raygen) {
+        }
+        if(raygen || materialSer) {
+            std::vector<char> materialLibrary;
+            if(materialSer) {
+                // OPTIONS22 ABI for builds using Windows SDKs predating SM 6.9.
+                struct { BOOL reorders, byteViews; UINT maxDispatch, maxMesh; } options{};
+                HRESULT support=d.device->CheckFeatureSupport(static_cast<D3D12_FEATURE>(65),&options,sizeof(options));
+                std::cout<<"SER support="<<support<<" reorders="<<options.reorders<<" tier="<<d.raytracingTier<<"\n";
+                if(FAILED(support) || !options.reorders || d.raytracingTier<12)
+                    throw std::runtime_error("Hardware SER needs DXR 1.2 with invocation reordering");
+                materialLibrary=loadComputeBinary(std::string(RT_DXR_SHADER_PATH)+".ser"+
+                    (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker" : ""));
+            }
             D3D12_DXIL_LIBRARY_DESC lib{};
             lib.DXILLibrary=ps.CS;
+            if(materialSer) lib.DXILLibrary={materialLibrary.data(),materialLibrary.size()};
             D3D12_RAYTRACING_SHADER_CONFIG config{4,8};
             D3D12_RAYTRACING_PIPELINE_CONFIG recursion{1};
             auto global=rootSig.Get();
@@ -2116,7 +2142,8 @@ int main(int argc,char** argv) {
             table=d.upload(id,D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES);
             rays.RayGenerationShaderRecord={table->GetGPUVirtualAddress(),D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES};
             rays.Width=scene.width; rays.Height=scene.height; rays.Depth=1;
-        } else {
+        }
+        if(!wavefrontPrimary && !raygen) {
             // Only seed the primary inline pipeline. Later descriptors copy
             // ps, so the cached pointer must stay on a separate descriptor.
             if(cacheOptions.active()) {
@@ -2362,7 +2389,8 @@ int main(int argc,char** argv) {
         if(budget>0) { params.control[2]|=64; params.lens[2]=budget; }
         // Negative signed threshold selects the stateless shadow strata.
         params.lens[3]=costShadow ? costShadowTau : (strataShadow ? -roulette : roulette);
-        if(ser) params.control[2]|=16;
+        if(ser || materialSer) params.control[2]|=16;
+        if(materialWave) params.control[2]|=32;
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         // Reset clears all root bindings, including the spectral SRV at t5.
         auto bindTraceResources=[&]() {
@@ -2561,6 +2589,10 @@ int main(int argc,char** argv) {
                     }
                 }
                 if(wfTiming) d.list->ResolveQueryData(wfQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,wfStageCount*2,wfTicks.Get(),0);
+            } else if(materialSer) {
+                d.list->SetPipelineState1(state.Get());
+                d.list->DispatchRays(&rays);
+                d.list->SetPipelineState(pipeline.Get());
             } else if(raygen) d.list->DispatchRays(&rays);
             else if(compactActive && (cmd.temporal[2]&65535u)>=5u)
                 d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),0,nullptr,0);
@@ -3264,6 +3296,7 @@ int main(int argc,char** argv) {
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
              <<", \"checker_mode\": \""<<(checkerMode==2 ? "cone" : checkerMode==1 ? "fixed" : "off")<<"\", \"checker_mip_bytes\": "<<(checkerMode ? 349524 : 0)
              <<", \"alpha_cutout_mode\": \""<<(ommAlpha?"omm":alphaCutout?"texture":"off")<<"\", \"omm_demo\": "<<(ommDemo?"true":"false")<<", \"omm_array_resource_width_bytes\": "<<ommArrayBytes
+             <<", \"material_wavefront\": "<<(materialWave?"true":"false")<<", \"material_ser\": "<<(materialSer?"true":"false")
              <<", \"scene_features\": "<<sceneFeatures.flags<<", \"scene_profile\": \""<<profile<<"\""
              <<", \"static_no_stats\": "<<(staticNoStats?"true":"false")<<", \"ablate_no_shadow_traversal\": "<<(noShadowTraversal?"true":"false")<<", \"sample_lanes\": "<<sampleLanes<<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()
              <<", \"wavefront_primary\": "<<(wavefrontPrimary?"true":"false")<<", \"wavefront_ray_bytes\": "<<(wavefrontPrimary?wavefrontRayBytes:0)

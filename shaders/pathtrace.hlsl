@@ -806,6 +806,9 @@ static float3 frameReflection;
 static bool splitFilter;
 static float frameGlossY, frameBounceY;
 static uint primaryLobe;
+static uint primaryBin;
+bool materialWaves() { return (control.z&32u)!=0 && giCompactMode(); }
+uint materialBin(uint i,uint size) { return asuint(outputImage[4u*size+i].w)&3u; }
 static float3 coatShare;
 float3 layeredTint(uint depth, Material m,float3 n,float3 d,float3 wi,float3 warp,float3 weft,float coverage) {
     if(m.texturePad.y==22u) {
@@ -1026,9 +1029,17 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
 #endif
 #ifdef RT_SER
+        // Primary paths are already coherent or binned. Reorder once
+        // after their first scattered segment, before loading the BSDF.
+#ifdef RT_GI_STATIC
+        if(depth==2) dx::MaybeReorderThread(h.material, 5);
+#else
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
+#endif
         Material m=materials[h.material];
+        if(depth==1 && sampleId==0 && materialWaves())
+            primaryBin=m.kind==2 ? 3u : m.kind==1 ? 2u : m.kind==4 ? 1u : 0u;
 #ifdef RT_SCENE_PLAIN
         m.texturePad=0;
 #endif
@@ -2063,11 +2074,13 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+#ifndef RT_SER
     if(schedule==0xad09u) {
         if(id.x<dimensions.x && id.y<dimensions.y)
             outputImage[id.y*dimensions.x+id.x]=publishBands(id.xy,dimensions.xy);
         return;
     }
+#endif
     bool detailMode=schedule==0xacf3u || schedule==0xacf4u || schedule==0xad06u;
     if(detailMode) schedule-=16u;
     bool iterative=schedule==0xace3u || schedule==0xace4u || schedule==0xacf6u;
@@ -2089,13 +2102,17 @@ void main(uint3 id : SV_DispatchThreadID) {
         selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u,feedback ? temporal.z&65535u : 0u,iterative,detailMode);
         return;
     }
+#endif
     if((schedule==0xacc2u || schedule==0xacc8u) && (temporal.z&65535u)>=5u) {
+#ifndef RT_SER
         uint slot=((id.y/8u)*128u+id.x/8u)*64u+(id.y%8u)*8u+id.x%8u;
+#else
+        uint slot=id.y*dimensions.x+id.x;
+#endif
         if(slot>=counters[7]) return;
         uint original=counters[11+slot];
         id.xy=uint2(original%dimensions.x,original/dimensions.x);
     }
-#endif
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
     if((schedule==0xacc1u || schedule==0xacc7u) && (temporal.z&65535u)>=5u) {
         if(!counters[11+id.y*dimensions.x+id.x]) return;
@@ -2495,6 +2512,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         if((control.y&0x40000u)!=0) return;
     }
+    if(materialWaves()) outputImage[4u*stride+pixel].w=asfloat(primaryBin);
     if(share && witnessWriter(id.x,id.y,passId)) outputImage[4*stride+pixel].z=asfloat(primaryBlocker);
 #endif
 #ifdef RT_LIGHT_MIX
