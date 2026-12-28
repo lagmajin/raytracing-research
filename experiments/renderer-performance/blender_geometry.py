@@ -11,8 +11,11 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--classroom',action='store_true',help='Classroom UV maps and proxy emitters')
+parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.warm_room:
+    args.photographic=True
 if args.photographic:
     args.classroom=True
 bpy.ops.wm.open_mainfile(filepath=str(args.scene.resolve()),load_ui=False,use_scripts=False)
@@ -42,12 +45,16 @@ def texture(m):
                  and n.image.name not in ('checker','base_paintedPlasterWall.jpg')),None)
 
 
-def write_map(image,path):
+def write_map(image,path,grain):
     w,h=image.size
     data=np.empty(w*h*4,dtype=np.float32)
     image.pixels.foreach_get(data)
     stride=max(1,math.ceil(max(w,h)/2048))
     rgb=data.reshape(h,w,4)[::stride,::stride,:3].clip(0,1)
+    if grain:
+        # Increase variation in linear reflectance without tinting neutral grain.
+        mean=rgb.mean((0,1),dtype=np.float64).astype(np.float32)
+        rgb=np.clip(mean+1.55*(rgb-mean),0,1)
     with path.open('wb') as f:
         f.write(f'PF\n{rgb.shape[1]} {rgb.shape[0]}\n-1.0\n'.encode())
         rgb.astype('<f4').tofile(f)
@@ -85,7 +92,7 @@ with ExitStack() as stack:
         u=ray.orthogonal().normalized()*side
         v=ray.cross(u)
         center=Vector((0,0,1.5))-distance*ray
-        print('env 3.7 3.8 4.1',file=out)
+        print('env 5.4 4.65 3.9' if args.warm_room else 'env 3.7 3.8 4.1',file=out)
         print('material sun light',xyz(Vector((1,.92,.82))*(.09*strength/omega)),file=out)
         print('quad sun',xyz(center-(u+v)*.5),xyz(u),xyz(v),file=out)
     lamp='215 194 166' if args.classroom else '155 147 132'
@@ -152,15 +159,17 @@ with ExitStack() as stack:
                     tag='map'+str(len(maps))
                     maps[m.name]=tag
                     path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
-                    write_map(image,path)
+                    write_map(image,path,args.warm_room and 'wood' in m.name.lower())
                     wood='wood' in m.name.lower()
                     finish='varnish .64 .55 .46 .28'
                     if args.photographic:
                         finish='varnish .42 .32 .24 .19' if 'Desk' in m.name else 'varnish .42 .36 .30 .25'
+                    if args.warm_room:
+                        finish='varnish .32 .28 .24 .18'
                     if args.photographic and m.name=='schoolDesk_wood':
                         # Source desks use a diffuse closure. Approximate the
                         # random blend by choosing one authored mapping per instance.
-                        finish='diffuse .29 .26 .23'
+                        finish='diffuse .36 .27 .20' if args.warm_room else 'diffuse .29 .26 .23'
                         mappings[tag]=[]
                         for node in m.node_tree.nodes:
                             if node.type=='MAPPING' and node.vector_type=='TEXTURE':

@@ -64,7 +64,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             cmd += ['--'+mode,'--resident',str(repeats)]
             metric = 'gpu_dispatch_ms'
         else:
-            dense=variant in ('roomdense','roomlocal','roomauto','roomrapid')
+            dense=variant in ('roomdense','roomlocal','roomauto','roomrapid','roomtrim')
             packed=dense or variant in ('roompacked','roomfast')
             if dense:
                 cmd+=['--triangle-positions','vertex-buffer']
@@ -73,7 +73,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     raise ValueError('packed shader requires full-ray room rendering')
                 cmd+=['--packed-vertices']
             if paired:
-                ref='roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
+                ref='roomrapid' if variant=='roomtrim' else 'roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stream:
                 cmd.append('--timing-stream')
@@ -81,7 +81,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 cmd.append('--probe-deep-beauty')
             if batches>1:
                 cmd+=['--timing-batches',str(batches)]
-            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid'):
+            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid','roomtrim'):
                 raise ValueError('unknown room shader')
             shader=variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')

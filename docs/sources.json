@@ -132,7 +132,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "6e6718ae22237677ff93d4572aebeed8982f5597",
+      "commit": "4fb324930a68883907caf9ed55f97ffad037cd25",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -149,6 +149,9 @@
         "experiments/rendering/92-mincut-recompute/note.md",
         "experiments/rendering/93-dynamic-cuts/note.md",
         "experiments/rendering/94-persistent-residual/note.md",
+        "experiments/rendering/95-checkpoint-median/note.md",
+        "experiments/optimization/18-tree-center/note.md",
+        "experiments/proof/21-checkpoint-drift/note.md",
         "experiments/sampling/30-temporal-math/note.md",
         "experiments/rendering/60-raytracer-total-time/note.md",
         "experiments/rendering/61-bounce-mixture/note.md",

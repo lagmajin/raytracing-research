@@ -540,6 +540,17 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     cutStats.x++;
 #endif
     rayQueryEXT shadowQuery;
+#ifdef RT_TRIM_SHADOW
+    // Preview only. A different primitive inside either endpoint band may be missed.
+    float endT = shadowDistance - max(1.0e-5, shadowDistance*1.0e-6);
+    if (endT > 1.0e-5) {
+        rayQueryInitializeEXT(shadowQuery, sceneAS,
+            gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+            0xffu, origin, 1.0e-5, shadowDirection, endT);
+        while (rayQueryProceedEXT(shadowQuery)) {}
+    } else
+#endif
+    {
     rayQueryInitializeEXT(shadowQuery, sceneAS,
                           gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
                           0xffu, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
@@ -563,6 +574,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
                                  && shadowDistance - candidateT <= lightEndpointTolerance;
         if (!receiverSelfHit && !sampledLightEndpoint)
             rayQueryConfirmIntersectionEXT(shadowQuery);
+    }
     }
     bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
     uint blockerPrimitive = kMissId;

@@ -1,21 +1,27 @@
 """Single-frame GPU latency in milliseconds, including tails, on the two resident scenes."""
 import json
+import sys
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 import numpy as np
 from room_shutter import native
 
+trim=sys.argv[1:]==['--trim']
+if sys.argv[1:] and not trim:
+    raise SystemExit('usage: rapid_room.py [--trim]')
+variants=('roomrapid','roomtrim') if trim else ('roomauto','roomrapid')
+cases=[('kitchen',4)] if trim else [('kitchen',4),('bathroom',4),('kitchen',1),('bathroom',1)]
 rows=[]
 with TemporaryDirectory() as tmp:
-    for room,spp in [('kitchen',4),('bathroom',4),('kitchen',1),('bathroom',1)]:
-        for variant in ('roomauto','roomrapid'):
+    for room,spp in cases:
+        for variant in variants:
             r,_=native(room,'vulkan','roomhq',repeats=1,ray_only=True,batches=65,
-                       variant=variant,native_hd=spp==1,paired=variant=='roomrapid',capture=Path(tmp)/(variant+'.npy'))
-            if variant=='roomauto':
+                       variant=variant,native_hd=spp==1,paired=variant==variants[1],capture=Path(tmp)/(variant+'.npy'))
+            if variant==variants[0]:
                 ref=r
                 continue
-            d=np.load(Path(tmp)/'roomauto.npy')-np.load(Path(tmp)/'roomrapid.npy')
+            d=np.load(Path(tmp)/(variants[0]+'.npy'))-np.load(Path(tmp)/(variants[1]+'.npy'))
             if not np.isfinite(d).all() or r['gbuffer_bytes']!=1024:
                 raise ValueError('invalid rendering')
             a,b=r['reference_ms'][4:],r['batch_ms'][4:-1]
@@ -27,4 +33,4 @@ with TemporaryDirectory() as tmp:
                 print(room,spp,median(values),sorted(values)[56],sum(v<=5 for v in values),flush=True)
             print(r['mse'],r['max_abs'],flush=True)
             rows.append(r)
-Path('docs/measurements/rapid-room.json').write_text(json.dumps(rows,indent=2)+'\n')
+Path('docs/measurements/trim-room.json' if trim else 'docs/measurements/rapid-room.json').write_text(json.dumps(rows,indent=2)+'\n')
