@@ -516,6 +516,7 @@ float3 feltResponse(float a,float b,float cosine) {
     return max(0.,value);
 }
 #include "../include/surface_optics.inc"
+#include "../include/frame_moments.inc"
 float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 weft,float coverage) {
     if(m.texturePad.y==17) {
         float3 slope=float3(.56657041,.47098410,.41356393)*.55;
@@ -1738,6 +1739,14 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
 #endif
     uint pixel=id.y*dimensions.x+id.x;
+#if RT_LANES <= 1
+    // Non-temporal beauty batches reserve this tag for in-place accumulation.
+    bool frameMean = (temporal.z >> 16u) == 0xacc0u;
+    bool firstMean = (temporal.z & 65535u) == 0u;
+    if(frameMean && !firstMean && asfloat(temporal.y)>0) {
+        if(outputImage[pixel].w < 0) return;
+    }
+#endif
     // Single-frame region rendering reuses groups only when temporal.w is
     // marked by the host. Keep full-frame addressing and camera coordinates.
     if(temporal.w==0xffffffffu && (id.x<groups.x || id.y<groups.y || id.x>=groups.z || id.y>=groups.w)) {
@@ -2189,6 +2198,18 @@ void main(uint3 id : SV_DispatchThreadID) {
     outputImage[4*stride+pixel]=float4(firstGuide.viewZ,0,0,firstGuide.kind==0xffffffffu ? -1 : float(firstGuide.kind));
     outputImage[5*stride+pixel]=float4(asfloat(firstGuide.primitive),asfloat(firstGuide.material),0,0);
 #else
+#if RT_LANES <= 1
+    if(frameMean) {
+        float tolerance = asfloat(temporal.y);
+        float4 previous = 0, moments = 0;
+        if(!firstMean) {
+            previous = outputImage[pixel];
+            if(tolerance>0) moments = outputImage[stride+pixel];
+        }
+        outputImage[pixel] = updateMoments(sum/float(pixelSpp), previous, moments, tolerance);
+        if(tolerance>0) outputImage[stride+pixel] = moments;
+    } else
+#endif
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
 #endif
     if((control.z & 2u)!=0) {

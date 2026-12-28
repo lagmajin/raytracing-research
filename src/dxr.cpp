@@ -563,13 +563,15 @@ int main(int argc,char** argv) {
     if(argc<6) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
-        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline]\n";
+        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative]]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene;
+        bool gpuMean=false;
+        float adaptiveError=0;
         bool pipelineSetup=false,copyQueue=false,framePipeline=false;
 
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
@@ -621,7 +623,7 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            bool compatible=arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
+            bool compatible=arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
@@ -755,6 +757,14 @@ int main(int argc,char** argv) {
             else if(arg=="--frame-pipeline") framePipeline=copyQueue=asyncReadback=true;
             else if(arg=="--copy-queue") copyQueue=true;
             else if(arg=="--async-readback") asyncReadback=true;
+            else if(arg=="--gpu-mean") gpuMean=true;
+            else if(arg=="--adaptive-error" && i+1<argc) {
+                std::string value=argv[++i]; size_t end=0;
+                adaptiveError=std::stof(value,&end);
+                if(end!=value.size() || !(adaptiveError>0 && adaptiveError<=1))
+                    throw std::runtime_error("--adaptive-error expects (0,1]");
+                gpuMean=true;
+            }
             else if(arg=="--gpu-sum") gpuSum=true;
             else if(arg=="--submit-passes" && i+1<argc) {
                 const std::string count=argv[++i];
@@ -916,8 +926,11 @@ int main(int argc,char** argv) {
         const bool tileBudget=!indirectTiles.empty();
         if(tileBudget && (albedoBudget || quarterIndirect || halfIndirect || batchPasses<2 || spp%8))
             throw std::runtime_error("--indirect-tiles needs a batch, spp divisible by eight and no other indirect budget");
-        if(batchOptions.count("--submit-passes") && !gpuSum)
-            throw std::runtime_error("--submit-passes requires --gpu-sum");
+        if(gpuMean && (batchPasses<2 || gpuSum || gpuTiles || asyncReadback || copyQueue ||
+                       halfIndirect || quarterIndirect || albedoBudget || tileBudget || costShadow))
+            throw std::runtime_error("--gpu-mean requires a plain beauty batch without other accumulation or budget modes");
+        if(batchOptions.count("--submit-passes") && !gpuSum && !gpuMean)
+            throw std::runtime_error("--submit-passes requires --gpu-sum or --gpu-mean");
         if(asyncReadback && (batchPasses<2 || gpuSum || submitPasses!=1))
             throw std::runtime_error("--async-readback needs --batch-passes >=2 and one CPU-summed pass per submission");
         if(gpuSum && batchPasses<2) throw std::runtime_error("--gpu-sum requires at least two batch passes");
@@ -2095,7 +2108,8 @@ int main(int argc,char** argv) {
         const uint64_t tileBytes=gpuTiles ? ((uint64_t(scene.width)+15)/16)*((uint64_t(scene.height)+15)/16)*16 : 0;
         if(gpuTiles && (bytes+tileBytes)/16>UINT32_MAX)
             throw std::runtime_error("--gpu-tiles exceeds shader indexing range");
-        auto output=d.buffer(bytes+extraAovBytes+tileBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        if(adaptiveError && mixPixels>UINT32_MAX/2) throw std::runtime_error("moment plane exceeds shader indexing");
+        auto output=d.buffer(bytes+extraAovBytes+tileBytes+(adaptiveError ? imageBytes : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> alternate;
         if(framePipeline) alternate=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
@@ -2292,6 +2306,10 @@ int main(int argc,char** argv) {
             }
             ranks<<(frame?",":"")<<rank;
             priors<<(frame?",":"")<<prior;
+            if(gpuMean) {
+                params.temporal[2]=0xacc00000u;
+                std::memcpy(&params.temporal[1],&adaptiveError,sizeof(adaptiveError));
+            }
             commands.push_back(params);
             if(rank) prior+=params.dimensions[2];
         }
@@ -2459,7 +2477,7 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
         PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
-        if(!gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+        if(!gpuMean && !gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
         d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyBufferRegion(counterRead.Get(),0,counter.Get(),0,28);
@@ -2565,7 +2583,7 @@ int main(int argc,char** argv) {
                     output.Swap(alternate);
                     barrier.Transition.pResource=output.Get();
                 }
-            } else if(!gpuSum) {
+            } else if(!gpuSum && !gpuMean) {
                 if(pendingSum.valid()) pendingSum.get();
                 if(asyncReadback && ++completedImages<batchPasses) {
                     pendingSum=std::async(std::launch::async,sumImage,readback);
@@ -2583,7 +2601,7 @@ int main(int argc,char** argv) {
         if(batchPasses>1) {
             if(imageBytes!=bytes || commands.size()!=1 || frames!=1 || temporal || measures)
                 throw std::runtime_error("expected a single beauty frame");
-            if(!gpuSum) passSum.resize(size_t(scene.width)*scene.height);
+            if(!gpuSum && !gpuMean) passSum.resize(size_t(scene.width)*scene.height);
             accumulatePass(0);
         }
         const int extra=batchPasses-1;
@@ -2594,6 +2612,7 @@ int main(int argc,char** argv) {
             bool compare=paired && part==((iteration+4)%2);
             Params dispatch=extra ? commands.front() : params;
             if(extra) dispatch.control[0]+=unsigned(iteration+1);
+            if(gpuMean) dispatch.temporal[2]+=unsigned(iteration+1);
             if(capture && iteration>=0) dispatch.control[0]+=unsigned(iteration);
             if(compare) dispatch.control[2]&=~(pairedResident ? 1024u : baselineMask);
             auto begin=std::chrono::steady_clock::now();
@@ -2640,7 +2659,7 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
-            if(!gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+            if(!gpuSum && !copyQueue && (!gpuMean || iteration+1==extra)) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
                 sumBarrier.Transition.pResource=sumBuffer.Get();
@@ -2726,6 +2745,12 @@ int main(int argc,char** argv) {
         float maxBound=0; if(!temporalRis) std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
         D3D12_RANGE range{0,SIZE_T(readBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
+        uint64_t evaluated=0;
+        if(gpuMean) for(size_t i=0;i<pixels.size();++i) {
+            float count=std::abs(data[4*i+3]);
+            if(!(count>=1 && count<=batchPasses)) throw std::runtime_error("invalid GPU pass count");
+            evaluated+=uint64_t(count);
+        }
         std::filesystem::path out(argv[2]);
         if(out.has_parent_path()) std::filesystem::create_directories(out.parent_path());
         if(transportCount) {
@@ -3069,6 +3094,8 @@ int main(int argc,char** argv) {
              <<", \"cloth_walk_edges\": "<<scene.clothWalkEdges<<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
              <<", \"batch_tail_submissions\": "<<tailSubmits<<", \"batch_tail_ms\": "<<tailMs
              <<", \"submit_passes\": "<<submitPasses
+             <<", \"gpu_mean\": "<<(gpuMean?"true":"false")
+             <<", \"adaptive_error\": "<<adaptiveError<<", \"evaluated_pixel_passes\": "<<evaluated
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
              <<", \"pipeline_setup\": "<<(pipelineSetup?"true":"false")
              <<", \"frame_pipeline\": "<<(framePipeline?"true":"false")
@@ -3079,7 +3106,7 @@ int main(int argc,char** argv) {
 #else
              <<", \"tbb_readback\": false"
 #endif
-             <<", \"batch_readback_bytes\": "<<(batchPasses>1 ? (gpuSum ? readBytes : imageBytes*batchPasses) : 0)
+             <<", \"batch_readback_bytes\": "<<(batchPasses>1 ? ((gpuSum || gpuMean) ? readBytes : imageBytes*batchPasses) : 0)
              <<", \"batch_shadow_rays\": "<<batchTotals[0]<<", \"batch_zero_skipped\": "<<batchTotals[1]
              <<", \"batch_bounded_skipped\": "<<batchTotals[2]<<", \"batch_bounce_rays\": "<<batchTotals[3]
              <<", \"batch_totals_valid\": "<<(batchPasses>1 && collect?"true":"false")

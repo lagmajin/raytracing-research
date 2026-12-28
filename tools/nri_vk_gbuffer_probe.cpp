@@ -303,7 +303,8 @@ struct alignas(16) GpuLightInfo {
     float axis[4];
 };
 struct SamplingOptions {
-    bool average = false, overlap = false;
+    bool average = false, overlap = false, gpuMean = false;
+    float adaptiveError = 0;
     bool pipeline = false, transfer = false, ambiguousEdges = false;
     uint32_t frames = 1, families[2]{};
     VkQueue copyQueue = VK_NULL_HANDLE;
@@ -459,6 +460,8 @@ public:
             outputBegin.newLayout = VK_IMAGE_LAYOUT_GENERAL;
             outputSrcStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
         }
+        if (sampling_.gpuMean && frames_[active_].initialized)
+            outputBegin.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
         vkCmdPipelineBarrier(command, outputSrcStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &outputBegin);
         frames_[active_].initialized = true;
@@ -468,6 +471,7 @@ public:
         DirectPush push{};
         // Keep the push ABI. Frame zero retains the original random sequence.
         push.right[3] = float(sampleFrame_);
+        if (sampling_.gpuMean) push.up[3] = sampling_.adaptiveError > 0 ? sampling_.adaptiveError : -1.f;
         push.environment[0] = environment_.textureOffset;
         push.environment[1] = environment_.textureWidth;
         push.environment[2] = environment_.textureHeight;
@@ -486,10 +490,11 @@ public:
                      | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u)
                      | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
 
-        if ((emitVisibility_ || mixDir_ || transportCount_) && visibilityInitialized_) {
+        if (visibilityInitialized_) {
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityWaw.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            if (sampling_.adaptiveError) visibilityWaw.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
             visibilityWaw.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             visibilityWaw.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             visibilityWaw.buffer = visibility_.buffer;
@@ -504,7 +509,7 @@ public:
                                 &frames_[active_].descriptors, 0, nullptr);
         vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
         vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
-        visibilityInitialized_ = emitVisibility_ || mixDir_ || transportCount_;
+        visibilityInitialized_ = emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
 
@@ -661,6 +666,16 @@ public:
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
         const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
+        if (sampling_.gpuMean) {
+            uint64_t evaluated = 0;
+            for (size_t i=0; i<pixelCount_; ++i) {
+                float count = std::abs(rgba[4*i+3]);
+                if (!(count>=1 && count<=sampling_.frames)) throw std::runtime_error("invalid GPU pass count");
+                evaluated += uint64_t(count);
+            }
+            std::cout << "gpu_mean=1 evaluated_pixel_passes=" << evaluated
+                      << " readback_bytes=" << uint64_t(pixelCount_)*16 << "\n";
+        }
         resolveFilm(pfmPath, [&](size_t p) { return Vec{rgba[4*p], rgba[4*p+1], rgba[4*p+2]}; });
         if (sampling_.events) {
             resolveFilm(sampling_.events, [&](size_t p) {
@@ -1152,8 +1167,16 @@ private:
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
-        visibility_ = makeBuffer(physical_, device_, visibilityBytes,
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        if (sampling_.adaptiveError) {
+            // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
+            const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
+            if (plane > deviceStorageRange) throw std::runtime_error("moment plane exceeds device limit");
+            visibility_ = makeBuffer(physical_, device_, plane, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
+        } else {
+            visibility_ = makeBuffer(physical_, device_, visibilityBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        }
 
         VkDescriptorSetLayoutBinding bindings[14]{};
         const VkDescriptorType types[14] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
@@ -1938,6 +1961,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     }
     for (uint32_t frame = 0; frame < sampling.frames; ++frame) {
         const bool last = frame + 1 == sampling.frames;
+        if (sampling.gpuMean) rayQueryPass->selectFrame(frame);
         if (!fullPrimaryRay) {
             recordRaster(command);
             if (last && (!directShadow || sampling.guides)) recordGbufferReadback(command);
@@ -2133,7 +2157,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2226,6 +2250,15 @@ int main(int argc, char** argv) {
             sampling.envImportance = true;
         } else if (option == "--mis") {
             sampling.mis = true;
+        } else if (option == "--gpu-mean") {
+            sampling.gpuMean = true;
+        } else if (option == "--adaptive-error" && i < argc) {
+            std::string value = argv[i++];
+            size_t end = 0;
+            try { sampling.adaptiveError = std::stof(value, &end); }
+            catch (const std::exception&) { return 2; }
+            if (end != value.size() || !(sampling.adaptiveError > 0 && sampling.adaptiveError <= 1)) return 2;
+            sampling.gpuMean = true;
         } else if (option == "--frame-pipeline") {
             sampling.average = sampling.transfer = sampling.overlap = true;
         } else if (option == "--average-frames") {
@@ -2430,7 +2463,8 @@ int main(int argc, char** argv) {
         Scene scene;
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
-        if (sampling.average && (sampling.frames < 2 || !noVisibility || sampling.adaptive ||
+        if (sampling.gpuMean && sampling.average) throw std::runtime_error("choose one averaging mode");
+        if ((sampling.gpuMean || sampling.average) && (sampling.frames < 2 || !noVisibility || sampling.adaptive ||
             sampling.events || sampling.guides || mixDir || transport::selection()))
             throw std::runtime_error("frame averaging requires --resident-frames >=2, --no-visibility and plain beauty");
         rt::SceneUpload upload;

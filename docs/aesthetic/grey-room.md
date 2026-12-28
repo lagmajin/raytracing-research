@@ -428,3 +428,46 @@ Also checked varying Vulkan samples on the two-light fixture with MIS,
 4 area samples, 2 bounces and 2 paths. The 2, 3 and 5 frame averages
 differed from each other but matched serial for each count. No GPU
 timeline capture, full suite or reference-renderer comparison.
+
+### In-place GPU means and adaptive stopping
+
+Use --gpu-mean with --batch-passes N on DXR or --resident-frames N
+--no-visibility on Vulkan (N >= 2). --adaptive-error 0.08 implies
+--gpu-mean. This beauty-only mode is separate from CPU --frame-pipeline
+and DXR FP64 --gpu-sum. Only one RGBA32F image is read back. DXR still
+reads small counters and timestamps. The fourth channel carries signed
+pass count (negative after freezing). Adaptive mode adds a device float4
+plane, 31.64 MiB at 1080p. See include/frame_moments.inc.
+
+For equal-sized RGB pass estimates, compute a running FP32 mean and the
+per-channel Welford M2. Starting with n=4, compare sum(M2)/(n*(n-1))
+with the squared tolerance times max(length(mean),0.02)^2. Two consecutive
+passes below threshold stop the pixel. All-black means need n>=8.
+This heuristic can miss rare paths and bias the result. The independent
+sample assumption is approximate. Rasterization and dispatch continue
+even for frozen pixels. Do not interpret 0.08 as a bound on image error.
+
+Reproduce with python experiments/aesthetic/grey_moments.py dxr
+build-hybrid-preview-dxr <edited-scene.rt> <fresh-directory> or use vk
+and build-hybrid-preview-vulkan. Same 8 LED scene and hardware as above,
+Windows Release, oneTBB, pipeline setup, 1920x1080, ACES x3, no denoising.
+Median wall ms of three cyclic trials including launch and output.
+Host is the previous three-stage pipeline. DXR uses 32 passes of 4 spp,
+seed 42, depth 10, RR 4, compact mesh and four-pass GPU submission groups.
+DXR reference is 256 x 4 spp starting at seed 1079. Vulkan hybrid uses
+16 frames at 2 area samples per light. Its reference uses 64 frames
+at 16 area samples, with overlapping random keys. References are noisy.
+
+| API | Host ms | GPU fixed ms | GPU adaptive ms | Mean passes | Beauty transfer MiB |
+|---|---:|---:|---:|---:|---:|
+| DXR | 2525.15 | 2356.61 | 2176.56 | 21.813 / 32 | 1012.5 to 31.64 |
+| Vulkan | 7362.13 | 8369.91 | 6630.03 | 9.957 / 16 | 506.25 to 31.64 |
+
+Maximum linear absolute difference of fixed vs host was 1.91e-6 on both.
+Against each API's own reference, fixed to adaptive display RGB RMSE
+(8-bit) rose 8.28 to 9.14 on DXR and 7.93 to 9.03 on Vulkan. Grain is
+more apparent near table legs. Linear HDR RMSE went 0.03188 to 0.03028
+and 0.03024 to 0.02911 respectively. Bright outliers and clipping can
+change the ranking. Vulkan fixed was slower despite much lower transfer.
+Timing combines scheduling, memory and shading changes. Three trials
+cannot isolate their individual costs. No full suite or Mitsuba run.

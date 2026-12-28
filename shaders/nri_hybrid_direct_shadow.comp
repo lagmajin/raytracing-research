@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "../include/surface_optics.inc"
+#include "../include/frame_moments.inc"
 #extension GL_EXT_ray_query : require
 #ifdef NRI_POSITION_FETCH
 #extension GL_EXT_ray_tracing_position_fetch : require
@@ -65,7 +66,7 @@ layout(std430, set = 0, binding = 13) readonly buffer TextureTexels {
     vec4 texels[];
 };
 
-layout(set = 0, binding = 7, rgba32f) writeonly uniform image2D outputImage;
+layout(set = 0, binding = 7, rgba32f) uniform image2D outputImage;
 layout(std430, set = 0, binding = 8) buffer Visibility {
     // Light Mix uses the same binding exclusively, with float bits and one extra remainder slot.
     uvec4 state[]; // x: 0=no ray, 1=visible, 2=blocked; y=blocker scene primitive; z=float bits for blocker t
@@ -75,7 +76,7 @@ layout(push_constant) uniform Parameters {
     vec4 eyeScale;
     vec4 forwardAspect;
     vec4 right; // w is the resident sample frame (zero for single draws)
-    vec4 up;
+    vec4 up; // w: zero = overwrite, negative = mean, positive = relative tolerance
     uvec4 meta; // light count, indirect bounces, paths per pixel, flags
     uvec4 environment; // texel offset, width, height, area samples
 } params;
@@ -577,6 +578,15 @@ vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth,
 // Private to one invocation, including all indirect samples.
 vec3 transportBins[7];
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+    if (params.up.w != 0.0) {
+        vec4 previous = vec4(0), moments = vec4(0);
+        if (params.right.w > 0.0) {
+            previous = imageLoad(outputImage, pixel);
+            if (params.up.w > 0.0) moments = uintBitsToFloat(state[index]);
+        }
+        beauty = updateMoments(beauty.rgb, previous, moments, params.up.w);
+        if (params.up.w > 0.0) state[index] = floatBitsToUint(moments);
+    }
     imageStore(outputImage, pixel, beauty);
     uint mode = params.meta.w >> 24u;
     uint count = mode == 6u ? 7u : mode == 5u ? 4u : 0u;
@@ -717,6 +727,9 @@ void main() {
     ivec2 dimensions = imageSize(gPosition);
     if (pixel.x >= dimensions.x || pixel.y >= dimensions.y)
         return;
+    if (params.up.w > 0.0 && params.right.w > 0.0) {
+        if (imageLoad(outputImage, pixel).w < 0.0) return;
+    }
     for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
     if ((params.meta.w >> 24u)==7u)
