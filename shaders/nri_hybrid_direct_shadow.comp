@@ -580,6 +580,12 @@ vec3 transportBins[7];
 const uint guardedBit = 1u << 17u;
 const uint compactBit = 1u << 18u;
 const uint selectBit = 1u << 19u;
+const uint resampleBit = 1u << 20u;
+const uint denoiseBit = 1u << 21u;
+const uint resolveBit = 1u << 22u;
+const uint publishBit = 1u << 23u;
+vec4 frameGuide = vec4(0);
+float frameBounceY = 0.0;
 bool frameGlossy = false;
 float frameIndirect = 0.0;
 
@@ -590,9 +596,22 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
             previous = imageLoad(outputImage, pixel);
             if (params.up.w > 0.0) moments = uintBitsToFloat(state[index]);
         }
+        vec4 oldMoments = moments;
+        vec3 value = beauty.rgb;
         if ((params.meta.w & guardedBit)!=0u)
             beauty = guardedMoments(beauty.rgb, previous, moments, params.up.w, frameGlossy, frameIndirect);
         else beauty = updateMoments(beauty.rgb, previous, moments, params.up.w);
+        if ((params.meta.w & resampleBit)!=0u) {
+            ivec2 dim = imageSize(outputImage);
+            uint size = uint(dim.x)*uint(dim.y);
+            uint address = 2u*size+1u+index;
+            vec4 signals = vec4(0);
+            if (params.right.w > 0.0) signals = uintBitsToFloat(state[address]);
+            else state[address+size] = floatBitsToUint(frameGuide);
+            refineStop(previous,value,frameGlossy ? signalY(value) : 0.0,frameBounceY,
+                       params.up.w,moments,signals,oldMoments.w,oldMoments.x+oldMoments.y+oldMoments.z);
+            state[address] = floatBitsToUint(signals);
+        }
         if (params.up.w > 0.0) state[index] = floatBitsToUint(moments);
     }
     imageStore(outputImage, pixel, beauty);
@@ -742,6 +761,9 @@ uint queueReserve(uint size,uint count) {
     return base;
 }
 #include "../include/active_queue.inc"
+vec4 resolveSignal(uint i,uint size) { return uintBitsToFloat(state[2u*size+1u+i]); }
+vec4 resolveGuide(uint i,uint size) { return uintBitsToFloat(state[3u*size+1u+i]); }
+#include "../include/adaptive_resolve.inc"
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -752,6 +774,14 @@ void main() {
         return;
     }
     uint size = uint(dimensions.x)*uint(dimensions.y);
+    if ((params.meta.w & (resolveBit|publishBit))!=0u) {
+        if (any(greaterThanEqual(pixel,dimensions))) return;
+        uint scratch = size+1u+uint(pixel.y*dimensions.x+pixel.x);
+        if ((params.meta.w & resolveBit)!=0u)
+            state[scratch]=floatBitsToUint(adaptiveResolve(uvec2(pixel),uvec2(dimensions),(params.meta.w & denoiseBit)!=0u));
+        else imageStore(outputImage,pixel,uintBitsToFloat(state[scratch]));
+        return;
+    }
     if (compact && params.right.w>=5.0) {
         uint slot = (gl_WorkGroupID.y*128u+gl_WorkGroupID.x)*64u+gl_LocalInvocationIndex;
         if (slot>=state[size].x) return;
@@ -892,6 +922,7 @@ void main() {
     if (dot(shadingNormal, geometricNormal) < 0.0)
         shadingNormal = -shadingNormal;
 
+    frameGuide=vec4(shadingNormal,length(position-params.eyeScale.xyz));
     MaterialData material = materials[materialId];
     if (material.kind == 1u) {
         float gain=material.finishData.z!=0u ? hitScale(sourcePrimitiveId,-cameraDirection) : 1.0;
@@ -968,6 +999,7 @@ void main() {
         }
     }
     frameIndirect = length(color-directOnly);
+    frameBounceY = signalY(max(color-directOnly,vec3(0)));
     // The RGB readback discards alpha. Integers through 2^24 are exact in float.
     uint marker = primaryBudget == 0u ? 0u : (primaryBudget == params.environment.w - 4u ? 2u : 1u);
     uint packed = marker | (eventCounts.x << 2u) | (eventCounts.y << 9u) | (eventCounts.z << 16u);

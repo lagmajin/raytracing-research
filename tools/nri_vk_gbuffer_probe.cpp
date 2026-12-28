@@ -306,6 +306,7 @@ struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
+    bool resample = false, adaptiveDenoise = false;
     bool pipeline = false, transfer = false, ambiguousEdges = false;
     uint32_t frames = 1, families[2]{};
     VkQueue copyQueue = VK_NULL_HANDLE;
@@ -493,6 +494,8 @@ public:
 
         const bool select = sampling_.varianceGuard && sampleFrame_>=5;
         const VkDeviceSize queueOffset = VkDeviceSize(pixelCount_)*16;
+        if (sampling_.resample) push.meta[3] |= 1u<<20;
+        if (sampling_.adaptiveDenoise) push.meta[3] |= 1u<<21;
         if (sampling_.varianceGuard) push.meta[3] |= 1u<<17;
         if (sampling_.compactActive) push.meta[3] |= 1u<<18;
         if (select && sampling_.compactActive) {
@@ -541,6 +544,21 @@ public:
         if (select && sampling_.compactActive)
             vkCmdDispatchIndirect(command,visibility_.buffer,queueOffset+4);
         else vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
+        if (copyOutputs && sampling_.resample) {
+            // The list is dead after the last indirect dispatch. Reuse it as
+            // filter scratch, then publish to the normal readback image.
+            VkMemoryBarrier next{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            next.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            next.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            for (unsigned phase : {22u,23u}) {
+                vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&next,0,nullptr,0,nullptr);
+                auto resolve = push;
+                resolve.meta[3] |= 1u<<phase;
+                vkCmdPushConstants(command,pipelineLayout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(resolve),&resolve);
+                vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+            }
+        }
         visibilityInitialized_ = emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
@@ -1202,7 +1220,8 @@ private:
         if (sampling_.adaptiveError) {
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
-            const VkDeviceSize bytes = plane + (sampling_.varianceGuard ? plane+16 : 0);
+            const VkDeviceSize bytes = plane + (sampling_.varianceGuard ? plane+16 : 0)
+                + (sampling_.resample ? 2*plane : 0);
             if (bytes > deviceStorageRange || (sampling_.varianceGuard && pixelCount_>65535ull*8192))
                 throw std::runtime_error("moment plane or active queue exceeds device limit");
             VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -2193,7 +2212,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2286,6 +2305,10 @@ int main(int argc, char** argv) {
             sampling.envImportance = true;
         } else if (option == "--mis") {
             sampling.mis = true;
+        } else if (option == "--firefly-resample") {
+            sampling.resample = sampling.varianceGuard = true;
+        } else if (option == "--adaptive-denoise") {
+            sampling.adaptiveDenoise = sampling.resample = sampling.varianceGuard = true;
         } else if (option == "--variance-guard") {
             sampling.varianceGuard = true;
         } else if (option == "--compact-active") {

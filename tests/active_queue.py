@@ -11,6 +11,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
     parser.add_argument("--shaders", type=Path, help="Vulkan SPIR-V directory, omit for DXR")
+    parser.add_argument("--filter", choices=["firefly-resample", "adaptive-denoise"])
     args = parser.parse_args()
     shaders = args.shaders
     base = (Path(__file__).resolve().parents[1]/"scenes/transport_light_mix.rt").read_text()
@@ -34,6 +35,8 @@ def main():
                             "--area-samples", "4", "--indirect-bounces", "2", "--indirect-samples", "2"]
                 else:
                     cmd += [output, "2", "42", "5", "--batch-passes", str(passes), "--submit-passes", "4"]
+                if args.filter:
+                    cmd.append("--"+args.filter)
                 proc = subprocess.run(cmd+["--adaptive-error", "0.12", mode],
                                       check=True, stdout=subprocess.PIPE, text=True)
                 if shaders:

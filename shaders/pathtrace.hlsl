@@ -745,6 +745,8 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,floa
 static float3 lobeBins[7];
 static bool frameGlossy;
 static float3 frameIndirect;
+static float4 frameGuide;
+static float frameGlossY, frameBounceY;
 static uint primaryLobe;
 static float3 coatShare;
 float3 layeredTint(uint depth, Material m,float3 n,float3 d,float3 wi,float3 warp,float3 weft,float coverage) {
@@ -811,6 +813,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
     float remaining=lens.z;
     mixPixel=pixelIndex; primaryLobe=0; coatShare=0;
+    bool glossyPath=false, bouncedPath=false;
     float3 firstLighting=0;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
@@ -834,6 +837,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     uint environmentRng=hash(rng^pixelIndex^sampleId^0x9e3779b9u);
 #endif
     for(uint depth=1;depth<=(dimensions.w & 0xffffffu);++depth) {
+        if(depth==2) bouncedPath=true;
         Hit h;
 #if RT_PROBE == 7
         if(depth==1 && reuseCenterHit) h=centerHit;
@@ -906,7 +910,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(control.z & 16u) dx::MaybeReorderThread(h.material, 4);
 #endif
         Material m=materials[h.material];
-        if(depth==1 && (m.kind==1 || m.kind==2 || m.kind==4)) frameGlossy=true;
+        if(depth==1) {
+            glossyPath=m.kind==1 || m.kind==2 || m.kind==4;
+            frameGlossy=frameGlossy || glossyPath;
+            if(sampleId==0) frameGuide=float4(dot(h.n,d)<0 ? h.n : -h.n,h.t);
+        }
 #ifdef RT_VOLUME
         // No material textures or BSDF can contribute after the final
         // intersection, except for emission and unlit surfaces.
@@ -1721,6 +1729,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         [unroll] for(uint t=0;t<4;++t) if(cutoffs[t]>lastRecorded) bins[t]+=result;
     }
 #endif
+    if(glossyPath) frameGlossY+=signalY(result);
+    if(bouncedPath) frameBounceY+=signalY(max(result-firstLighting,0));
     frameIndirect+=max(result-firstLighting,0);
     return result;
 }
@@ -1749,19 +1759,29 @@ uint queueReserve(uint size,uint count) {
     return base;
 }
 #include "../include/active_queue.inc"
+float4 resolveSignal(uint i,uint size) { return outputImage[2*size+i]; }
+float4 resolveGuide(uint i,uint size) { return outputImage[3*size+i]; }
+#include "../include/adaptive_resolve.inc"
 #endif
 [numthreads(8,8,RT_LANES)]
 void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
-    bool guarded = schedule==0xacc1u || schedule==0xacc2u;
+    bool refine = schedule==0xacc7u || schedule==0xacc8u;
+    bool guarded = refine || schedule==0xacc1u || schedule==0xacc2u;
 #ifndef RT_SER
+    if(schedule==0xacc5u || schedule==0xacc6u) {
+        if(id.x<dimensions.x && id.y<dimensions.y)
+            outputImage[4*dimensions.x*dimensions.y+id.y*dimensions.x+id.x]=
+                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u);
+        return;
+    }
     if(schedule==0xacc3u || schedule==0xacc4u) {
         selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u);
         return;
     }
-    if(schedule==0xacc2u && (temporal.z&65535u)>=5u) {
+    if((schedule==0xacc2u || schedule==0xacc8u) && (temporal.z&65535u)>=5u) {
         uint slot=((id.y/8u)*128u+id.x/8u)*64u+(id.y%8u)*8u+id.x%8u;
         if(slot>=counters[7]) return;
         uint original=counters[11+slot];
@@ -1769,7 +1789,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
 #endif
     if(id.x>=dimensions.x || id.y>=dimensions.y) return;
-    if(schedule==0xacc1u && (temporal.z&65535u)>=5u) {
+    if((schedule==0xacc1u || schedule==0xacc7u) && (temporal.z&65535u)>=5u) {
         if(!counters[11+id.y*dimensions.x+id.x]) return;
     }
 #endif
@@ -2241,9 +2261,18 @@ void main(uint3 id : SV_DispatchThreadID) {
             previous = outputImage[pixel];
             if(tolerance>0) moments = outputImage[stride+pixel];
         }
+        float4 oldMoments=moments;
         if(guarded) outputImage[pixel] = guardedMoments(sum/float(pixelSpp), previous, moments,
             tolerance, frameGlossy, length(frameIndirect)/float(pixelSpp));
         else outputImage[pixel] = updateMoments(sum/float(pixelSpp), previous, moments, tolerance);
+        if(refine) {
+            float4 signals=0;
+            if(!firstMean) signals=outputImage[2*stride+pixel];
+            refineStop(previous,sum/float(pixelSpp),frameGlossY/float(pixelSpp),frameBounceY/float(pixelSpp),
+                       tolerance,moments,signals,oldMoments.w,oldMoments.x+oldMoments.y+oldMoments.z);
+            outputImage[2*stride+pixel]=signals;
+            if(firstMean) outputImage[3*stride+pixel]=frameGuide;
+        }
         if(tolerance>0) outputImage[stride+pixel] = moments;
     } else
 #endif

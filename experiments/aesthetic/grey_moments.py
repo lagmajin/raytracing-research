@@ -23,6 +23,7 @@ def main():
     parser.add_argument("scene", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--error", default=0.08, type=float)
+    parser.add_argument("--fireflies", action="store_true", help="compare previous queue, resampling, full and reduced-budget filtering")
     parser.add_argument("--queue", action="store_true", help="compare adaptive, guarded and compact dispatch")
     parser.add_argument("--guard-error", type=float, help="override tolerance only for guarded and compact modes")
     parser.add_argument("--reference", type=Path, help="reuse a matching high-sample PFM")
@@ -35,12 +36,17 @@ def main():
     frames = 16 if vk else 32
     pixels = 1920*1080
     modes = ("adaptive", "guarded", "compact") if args.queue else ("host", "fixed", "adaptive")
+    if args.fireflies:
+        modes = ("compact", "resample", "denoise", "fast")
     results = {key: [] for key in modes}
+    evaluated = {}
 
     def run(key):
         ref = key == "reference"
         target = out/(key+".pfm")
         n = (64 if vk else 256) if ref else frames
+        if key == "fast":
+            n = 11 if vk else 20
         cmd = [executable, args.scene]
         if vk:
             cmd += [shaders/"nri_gbuffer.vert.spv", shaders/"nri_gbuffer.frag.spv",
@@ -54,13 +60,17 @@ def main():
         cmd += ["--pipeline-setup", "--frame-pipeline" if key == "host" else "--gpu-mean"]
         if not vk and key != "host":
             cmd += ["--submit-passes", "4"]
-        if key in ("adaptive", "guarded", "compact"):
+        if key in ("adaptive", "guarded", "compact", "resample", "denoise", "fast"):
             tolerance = args.guard_error if key != "adaptive" and args.guard_error is not None else args.error
             cmd += ["--adaptive-error", str(tolerance)]
         if key == "guarded":
             cmd += ["--variance-guard"]
-        if key == "compact":
+        if key in ("compact", "resample", "denoise", "fast"):
             cmd += ["--compact-active"]
+        if key == "resample":
+            cmd += ["--firefly-resample"]
+        if key in ("denoise", "fast"):
+            cmd += ["--adaptive-denoise"]
         start = time.perf_counter()
         proc = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
         ms = 1000*(time.perf_counter()-start)
@@ -86,6 +96,8 @@ def main():
             print(json.dumps(entry), file=log)
         if not ref:
             results[key].append(ms)
+            if args.fireflies and evaluated.setdefault(key, count) != count:
+                raise ValueError(f"non-repeatable sample count for {key}")
         print(key, round(ms, 2), round(count/pixels, 3), flush=True)
 
     if args.reference:
@@ -101,7 +113,13 @@ def main():
     rgb = {key: read_pfm(out/(key+".pfm")) for key in [*keys, "reference"]}
     if not all(x.shape == (1080,1920,3) and np.isfinite(x).all() for x in rgb.values()):
         raise ValueError("invalid HDR output")
-    if args.queue:
+    if args.fireflies:
+        if evaluated["denoise"] != evaluated["resample"]:
+            raise ValueError("final denoise changed adaptive stopping")
+        if evaluated["fast"] > evaluated["denoise"]:
+            raise ValueError("shorter run evaluated more samples")
+        compare = (*keys, "reference")
+    elif args.queue:
         np.testing.assert_array_equal(rgb["guarded"], rgb["compact"])
         compare = ("adaptive","compact","reference")
     else:
@@ -110,9 +128,12 @@ def main():
     screen = {key: display(value, 3.0, "aces") for key,value in rgb.items()}
     for key in compare:
         delta = screen[key].astype(float)-screen["reference"]
-        print(key, "linear RMSE", np.mean((rgb[key]-rgb["reference"])**2)**0.5,
+        bright = np.count_nonzero(delta.mean(axis=2)>64)
+        print(key, "bright residuals", bright, "linear RMSE", np.mean((rgb[key]-rgb["reference"])**2)**0.5,
               "display MAE", np.abs(delta).mean(), "display RMSE", np.mean(delta**2)**0.5)
         Image.fromarray(screen[key]).save(out/(key+".png"))
+    if args.fireflies:
+        compare = ("compact", "fast", "denoise", "reference")
     crops = [np.hstack([screen[key][y:y+320,x:x+512] for key in compare])
              for x,y in [(1300,490),(680,735)]]
     Image.fromarray(np.vstack(crops)).save(out/"crops.png")

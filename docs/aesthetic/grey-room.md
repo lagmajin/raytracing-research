@@ -532,3 +532,68 @@ probe with --shaders <nri-shaders>. On a 107x83 mixed-material fixture
 the mask and queue agreed on 97303 pixel passes (DXR) and 87669 (VK).
 Turning the camera away produced 71048 on both, exactly eight per
 pixel with four subsequent empty indirect dispatches.
+
+## Adaptive firefly resolve
+
+Use --gpu-mean --adaptive-error T with --firefly-resample or
+--adaptive-denoise on the DXR batch or Vulkan hybrid resident path.
+Both imply the neighborhood guard. Add --compact-active for the queue.
+Keep these off for raw Monte Carlo means. The latter filter includes
+the former. Neither feeds filtered samples into future statistics.
+
+Each pass updates two scalar Welford pairs for luminance on paths
+with a glossy primary and for indirect lighting. These overlap and
+are proxies, not disjoint BSDF components. Each can veto convergence
+at 0.72 and 0.82 times the relative budget respectively. From pass
+four, a rise over 4 times the previous mean, 0.02 and 3 estimated
+noise scales (sum of RGB sample variances) holds the pixel active
+for up to four more passes within the cap. A rare event first sampled
+after stopping cannot be detected.
+
+A separate GPU resolve reads a frozen 5x5 neighborhood gated by
+first-frame normals and distances. Only unstable high outliers with
+local support get a luminance limit. Optional smoothing weights by
+estimated noise and color distance. Without a relative luminance
+gate, a very noisy neighbor could pass that distance test by inflating
+its own denominator. In the first Vulkan trial, bright residuals rose
+from 3 after suppression to 123 with smoothing. Rejecting neighbors
+above 2.5 times center luminance plus 0.0005 for smoothing and
+limiting the post-filter rise reduces leakage. This biased estimator
+can attenuate true highlights, texture and caustics. Guide mismatch
+is possible at silhouettes. Compared with compact dispatch, extra
+float4 planes cost 94.92 MiB DXR and 63.28 MiB Vulkan at 1080p
+(Vulkan reuses the queue for scratch). One 31.64 MiB readback.
+
+Run experiments/aesthetic/grey_moments.py with the same LED scene,
+--fireflies and --guard-error 0.18 (dxr) or 0.26 (vk). Windows
+Release, RTX 4070 Ti, 1920x1080. Four cyclic trials per mode, median
+process times include startup. GPU timings use the backend dispatch
+or workload timer. Reference PFMs use DXR 256 x 4 spp or Vulkan
+64 frames with 16 area samples. Single scene, finite references,
+possible sample correlation and startup variation limit conclusions.
+Display RMSE uses 8-bit ACES at 3x exposure. Bright counts use mean
+display RGB above reference by more than 64, including edge errors.
+
+| API | mode | cap | mean passes | process ms | GPU ms | linear RMSE | display RMSE | bright |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| dxr | compact | 32 | 18.325 | 3038.6 | 1909.2 | 0.02936 | 8.944 | 872 |
+| dxr | resample | 32 | 18.360 | 2996.7 | 1941.1 | 0.01710 | 8.658 | 169 |
+| dxr | denoise | 32 | 18.360 | 3026.1 | 1974.6 | 0.01341 | 5.901 | 33 |
+| dxr | fast | 20 | 14.279 | 2520.6 | 1463.8 | 0.01377 | 6.210 | 38 |
+| vk | compact | 16 | 9.129 | 6481.2 | 4748.3 | 0.02879 | 8.705 | 127 |
+| vk | resample | 16 | 9.149 | 6625.2 | 4858.9 | 0.02161 | 8.549 | 3 |
+| vk | denoise | 16 | 9.149 | 6542.8 | 4762.9 | 0.02059 | 6.760 | 2 |
+| vk | fast | 11 | 8.404 | 6044.5 | 4303.6 | 0.02075 | 7.226 | 4 |
+
+Compact is the previous queue. Resample adds both signal tests,
+spike holds and suppression. Denoise adds smoothing. Fast uses the
+same denoiser with a smaller cap. At equal cap GPU costs rose by
+3.4% DXR and 0.3% Vulkan. Reducing the cap saved 23.3% and 9.4%
+of GPU time versus compact, with smoother fabric and softer floor
+reflections. The final timing series ran after compilation. All eight
+PFMs matched the preceding run byte for byte. Compact also matched
+the previous implementation's stored room results.
+
+tests/active_queue.py with each --filter on both APIs matched mask
+vs queue exactly (mixed 97303 DXR and 87718 VK, empty 71048 each).
+No full suite, CPU or Mitsuba rerun for these GPU-only modes.

@@ -563,7 +563,7 @@ int main(int argc,char** argv) {
     if(argc<6) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
-        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative [--variance-guard | --compact-active]]]\n";
+        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise]]]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
@@ -571,6 +571,7 @@ int main(int argc,char** argv) {
     try {
         Scene scene;
         bool gpuMean=false,varianceGuard=false,compactActive=false;
+        bool resample=false,adaptiveDenoise=false;
         float adaptiveError=0;
         bool pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -623,11 +624,13 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            bool compatible=arg=="--variance-guard" || arg=="--compact-active" || arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
+            bool compatible=arg=="--firefly-resample" || arg=="--adaptive-denoise" || arg=="--variance-guard" || arg=="--compact-active" || arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
             if(!compatible || !batchOptions.insert(arg).second) batchCompatible=false;
+            if(arg=="--firefly-resample") { resample=varianceGuard=true; continue; }
+            if(arg=="--adaptive-denoise") { adaptiveDenoise=resample=varianceGuard=true; continue; }
             if(arg=="--variance-guard") { varianceGuard=true; continue; }
             if(arg=="--compact-active") { compactActive=varianceGuard=true; continue; }
             if(spectrum.consume(arg,i,argc,argv)) continue;
@@ -2112,8 +2115,10 @@ int main(int argc,char** argv) {
         const uint64_t tileBytes=gpuTiles ? ((uint64_t(scene.width)+15)/16)*((uint64_t(scene.height)+15)/16)*16 : 0;
         if(gpuTiles && (bytes+tileBytes)/16>UINT32_MAX)
             throw std::runtime_error("--gpu-tiles exceeds shader indexing range");
-        if(adaptiveError && mixPixels>UINT32_MAX/2) throw std::runtime_error("moment plane exceeds shader indexing");
-        auto output=d.buffer(bytes+extraAovBytes+tileBytes+(adaptiveError ? imageBytes : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        // RGB mean, RGB M2, two signal moments, normal/depth and resolved RGB.
+        const unsigned planes=resample ? 5 : adaptiveError ? 2 : 1;
+        if(adaptiveError && mixPixels>UINT32_MAX/planes) throw std::runtime_error("moment plane exceeds shader indexing");
+        auto output=d.buffer(bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> alternate;
         if(framePipeline) alternate=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
@@ -2325,7 +2330,8 @@ int main(int argc,char** argv) {
             ranks<<(frame?",":"")<<rank;
             priors<<(frame?",":"")<<prior;
             if(gpuMean) {
-                params.temporal[2]=compactActive ? 0xacc20000u : varianceGuard ? 0xacc10000u : 0xacc00000u;
+                params.temporal[2]=resample ? (compactActive ? 0xacc80000u : 0xacc70000u) :
+                    compactActive ? 0xacc20000u : varianceGuard ? 0xacc10000u : 0xacc00000u;
                 std::memcpy(&params.temporal[1],&adaptiveError,sizeof(adaptiveError));
             }
             commands.push_back(params);
@@ -2692,6 +2698,13 @@ int main(int argc,char** argv) {
             }
             dispatchRender(dispatch, wfStageCount && iteration>=0 && !compare);
             sumPass(false);
+            if(resample && iteration+1==extra) {
+                d.uavBarrier();
+                Params resolve=dispatch;
+                resolve.temporal[2]=adaptiveDenoise ? 0xacc60000u : 0xacc50000u;
+                d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&resolve,0);
+                d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+            }
 #ifdef RT_PIX_EVENTS
             PIXEndEvent(d.list.Get());
 #endif
@@ -2701,7 +2714,8 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
-            if(!gpuSum && !copyQueue && (!gpuMean || iteration+1==extra)) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+            if(!gpuSum && !copyQueue && (!gpuMean || iteration+1==extra))
+                d.list->CopyBufferRegion(readback.Get(),0,output.Get(),resample ? 4*imageBytes : 0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
                 sumBarrier.Transition.pResource=sumBuffer.Get();
@@ -3136,6 +3150,8 @@ int main(int argc,char** argv) {
              <<", \"cloth_walk_edges\": "<<scene.clothWalkEdges<<", \"cloth_rear_cache_hit\": "<<(scene.clothRearCacheHit?"true":"false")
              <<", \"batch_tail_submissions\": "<<tailSubmits<<", \"batch_tail_ms\": "<<tailMs
              <<", \"submit_passes\": "<<submitPasses
+             <<", \"firefly_resample\": "<<(resample?"true":"false")
+             <<", \"adaptive_denoise\": "<<(adaptiveDenoise?"true":"false")
              <<", \"variance_guard\": "<<(varianceGuard?"true":"false")
              <<", \"compact_active\": "<<(compactActive?"true":"false")
              <<", \"gpu_mean\": "<<(gpuMean?"true":"false")

@@ -43,5 +43,33 @@ MOM_RGBA guardedMoments(MOM_RGB value, MOM_RGBA previous, inout MOM_RGBA moments
     moments.w += (glossy ? 2.0 : 0.0) + (bounced ? 4.0 : 0.0) + (candidate ? 8.0 : 0.0);
     return mean;
 }
+// One pair (mean,M2) per scalar signal. Glossy-primary and indirect
+// radiance can overlap. They are stopping tests, not additive AOVs.
+float signalY(MOM_RGB rgb) { return dot(rgb,MOM_RGB(0.2126,0.7152,0.0722)); }
+bool noisySignal(float value, float n, float budget, inout float avg, inout float m2) {
+    float delta = value - avg;
+    avg += delta/n;
+    m2 += delta*(value-avg);
+    return m2 > n*(n-1.0)*budget*budget;
+}
+void refineStop(MOM_RGBA previous, MOM_RGB value, float glossy, float indirect,
+                float tolerance, inout MOM_RGBA moments, inout MOM_RGBA signals,
+                float oldFlags, float oldVariance) {
+    float n = previous.w + 1.0;
+    float avg = signalY(previous.xyz);
+    float y = signalY(value);
+    float budget = tolerance*max(avg,0.012);
+    bool noisyGloss = noisySignal(glossy,n,0.72*budget,signals.x,signals.y);
+    bool noisyBounce = noisySignal(indirect,n,0.82*budget,signals.z,signals.w);
+    // Low four fractional bits are a countdown. The triggering observation
+    // stays unmodified in the running mean and both variance estimators.
+    float remaining = max(0.0,(oldFlags-floor(oldFlags))*16.0-1.0);
+    float spike = y-avg;
+    if (n>=4.0 && spike>max(0.02,4.0*avg) &&
+        spike*spike*(n-2.0)>9.0*oldVariance) remaining=4.0;
+    if (remaining>0.0 || noisyGloss || noisyBounce)
+        moments.w = float(uint(moments.w)&6u);
+    moments.w += remaining/16.0;
+}
 #undef MOM_RGB
 #undef MOM_RGBA
