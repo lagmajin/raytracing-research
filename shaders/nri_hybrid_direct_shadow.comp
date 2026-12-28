@@ -648,13 +648,17 @@ vec3 transportLayer(uint endpoint, vec3 value) {
     return passIndex == 0u || passIndex == min(endpoint, 4u) ? value : vec3(0);
 }
 
+#define RR_HASH scramble
+#include "../include/paired_rr.inc"
 vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident) {
     vec3 result = vec3(0);
     coatShare=vec3(0);
     uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
     float travel = length(position - params.eyeScale.xyz);
-    for (uint depth = 0u; depth < params.meta.y; ++depth) {
+    uint bounces=params.meta.y & 0x7fffffffu;
+    bool paired=(params.meta.y & 0x80000000u)!=0u;
+    for (uint depth = 0u; depth < bounces; ++depth) {
         if (!any(greaterThan(throughput, vec3(0)))) break;
         uint sampleKey = depth == 0u ? key : key ^ scramble(4u * path + depth);
         bool delta = surface.kind == 3u || surface.kind == 4u;
@@ -692,6 +696,16 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             previousPdf = continuationPdf(f.y, direction);
             if (surface.kind == 5u || (params.meta.w & 128u) != 0u) {
                 throughput *= f.x * l / (3.14159265359 * previousPdf);
+            }
+        }
+        if(paired) {
+            if(all(equal(throughput,vec3(0)))) break;
+            // The initial throughput already contains 1 / path count.
+            if(depth>=1u && !delta) {
+                float energy=max(throughput.r,max(throughput.g,throughput.b))*float(params.meta.z);
+                float survival=pairedSurvival(key,path,depth+1u,max(energy,depth==1u ? 0.8125 : 0.625));
+                if(survival==0.0) break;
+                throughput/=survival;
             }
         }
         direction = normalize(direction);
@@ -743,6 +757,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             prepareFinish(surface,triangle.ids.x,uv,fp,direction,geometricNormal,shadingNormal,tint);
         }
         throughput*=tint;
+        if(paired && all(equal(throughput,vec3(0)))) break;
         if (surface.kind == 2u) {
             if ((params.meta.w >> 24u)==7u) mixContribution(pixel,1u,depth+2u,throughput);
             result += transportLayer(depth + 2u, throughput);
@@ -754,7 +769,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if ((surface.kind == 0u || surface.kind == 5u) && dot(geometricNormal, direction) > 0.0) geometricNormal = -geometricNormal;
         if (dot(shadingNormal, geometricNormal) < 0.0) shadingNormal = -shadingNormal;
         if ((surface.kind == 0u || surface.kind == 5u))
-            result += transportLayer(depth + 3u, directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput, 1u + path * 4u + depth, surface, incident, uint(depth + 1u < params.meta.y)));
+            result += transportLayer(depth + 3u, directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput, 1u + path * 4u + depth, surface, incident, uint(depth + 1u < bounces)));
     }
     return result;
 }

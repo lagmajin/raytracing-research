@@ -162,6 +162,8 @@ uint hash(uint x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15;
     x *= 0x846ca68bu; return x ^ (x >> 16);
 }
+#define RR_HASH hash
+#include "../include/paired_rr.inc"
 float random(inout uint state) {
     state = hash(state + 0x9e3779b9u);
     return (float(state >> 8) + 0.5) * (1.0 / 16777216.0);
@@ -1536,6 +1538,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         float3 unitValue=beta*tint*DIRECT_TERM(pl,pdf,w);
                         // Only exact zero path/material factors guarantee a zero finite-light contribution.
                         bool zeroDirect=all(beta==0.0) || all(tint==0.0) ||
+                                        ((control.y&0x00800000u)!=0 && all((beta==0.0) | (tint==0.0))) ||
                                         (q.pad0&0x80000000u)!=0;
                         float qKeep=1;
                         if(lens.w!=0) {
@@ -1720,8 +1723,16 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x00ffffffu;
-        if(rrDepth>0 && depth>=rrDepth) {
+        uint rrDepth=control.y&0x007fffffu;
+        if((control.y&0x00800000u)!=0 && depth>=2u) {
+            // Limit amplification before the ordinary roulette depth.
+            float energy=peak*etaScale;
+            float q=rrDepth>0 && depth>=rrDepth ? min(0.95,energy)
+                    : clamp(energy,depth==2u ? 0.75 : 0.5,1.0);
+            float survival=pairedSurvival(pixelKey,sampleId,depth,q);
+            if(survival==0.0) break;
+            beta/=survival;
+        } else if(rrDepth>0 && depth>=rrDepth) {
             float q=min(0.95,peak*etaScale);
             if(drawPath(rng,depth,6,sampleId,pixelKey)>=q) break;
             beta/=q;

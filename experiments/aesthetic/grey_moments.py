@@ -32,7 +32,10 @@ def main():
     parser.add_argument("--queue", action="store_true", help="compare adaptive, guarded and compact dispatch")
     parser.add_argument("--guard-error", type=float, help="override tolerance only for guarded and compact modes")
     parser.add_argument("--reference", type=Path, help="reuse a matching high-sample PFM")
+    parser.add_argument("--paired-rr", action="store_true", help="compare detail filtering with and without paired path roulette")
     args = parser.parse_args()
+    if args.paired_rr:
+        args.detail = True
     vk = args.api == "vk"
     out = args.out
     out.mkdir(exist_ok=False, parents=True)
@@ -58,14 +61,17 @@ def main():
     if args.detail:
         if args.iterative or args.feedback or args.split or args.fireflies or args.queue:
             parser.error("--detail is a separate comparison")
-        modes = ("iterative", "detail")
+        modes = ("detail", "paired") if args.paired_rr else ("iterative", "detail")
     results = {key: [] for key in modes}
     evaluated = {}
 
     def run(key):
         ref = key == "reference"
-        target = out/(key+".pfm")
-        n = (64 if vk else 256) if ref else frames
+        mode = key
+        target = out/(mode+".pfm")
+        if key == "paired":
+            key = "detail"
+        n = ((24 if args.paired_rr else 64) if vk else 256) if ref else frames
         if key in ("fast","split"):
             n = 11 if vk else 20
         if key in ("short","feedback","iterative","detail"):
@@ -102,6 +108,11 @@ def main():
             cmd += ["--split-denoise"]
         if key in ("denoise", "fast"):
             cmd += ["--adaptive-denoise"]
+        if args.paired_rr and vk:
+            cmd += ["--indirect-bounces", "3", "--indirect-samples", "8" if ref else "2"]
+        if mode == "paired":
+            cmd.append("--paired-rr")
+        key = mode
         start = time.perf_counter()
         proc = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
         ms = 1000*(time.perf_counter()-start)

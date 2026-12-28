@@ -55,6 +55,7 @@
         "experiments/montecarlo/392-ess-resampling-skip/note.md",
         "experiments/signal-processing/01-parseval-tail-certificate/note.md",
         "experiments/quadrature/164-duffy-shared-moments/note.md",
+        "experiments/rendering/03-zero-terms/note.md",
         "experiments/montecarlo/393-jackknife-mean-skip-bootstrap/note.md",
         "experiments/signal-processing/02-block-parseval-budget/note.md",
         "experiments/quadrature/165-nested-reuse/note.md",
@@ -179,10 +180,11 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "f736078726c63217663c77157a8854b3bad20f6d",
+      "commit": "a210a0edb168a6b27bec648a6e319b73fd419c5f",
       "topics": [
         "experiments/weight_clipping_bias_variance.jl",
         "experiments/sobol_sensitivity_bridge.jl",
+        "experiments/rr_antithetic_pair_bridge.jl",
         "experiments/rr_efficiency_multiseed.jl",
         "experiments/neyman_optimal_allocation.jl",
         "experiments/antithetic_box.jl",

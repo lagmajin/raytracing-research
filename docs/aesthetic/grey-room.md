@@ -894,3 +894,90 @@ speed gain. Fixed seed, tuning on both scenes, no general speed claim.
 Release tests/active_queue.py --filter detail-denoise matched packed
 and masked paths exactly (96375 DXR, 85560 VK and 71048 empty on
 both). No full suite, CPU or Mitsuba rerun.
+
+## Paired path roulette
+
+Both GPU programs accept --paired-rr independently of filtering. This is
+opt-in, and targets the DXR inline surface tracer and Vulkan hybrid
+indirect walk. Use at least two paths per pixel per pass for pairing.
+Single/odd leftovers use a valid marginal draw. No queue buffers added.
+
+* provable-skips experiments/rendering/03-zero-terms/note.md motivates
+  eliminating terms outside their support. Keep the hemisphere checks.
+  DXR can also omit a finite shadow query when every RGB channel has
+  either zero throughput or zero material response, even if neither
+  vector is black. Vulkan stops after a zero response before the next
+  query and after a zero tint before lighting. No epsilon test. These
+  are zeros of the represented factors under finite arithmetic, not
+  proof that the exact real-valued transport is zero. Do not use path
+  termination for measuring full glass event counts.
+* computational-finance-cg experiments/rr_antithetic_pair_bridge.jl
+  motivates complementing the 23-bit ticket within each path pair.
+  Hash the pixel/pass key with the pair index and bounce separately
+  from direction sampling. For probability q, use ceil(q 2^23)
+  winning tickets and divide survivors by this actual grid probability.
+  With a uniform ticket, two probabilities p and q give joint survival
+  max(0,p+q-1) instead of pq. This reduces the lottery covariance for
+  fixed nonnegative tails. It does not establish lower image variance
+  against tracing both paths. Real tails, dimension correlations,
+  adaptive stopping and filtering matter.
+* DXR starts at bounce 2 with floor .75, then .5 until --rr-depth
+  (4 here), then the existing eta-corrected policy capped at .95.
+  An earlier explicit depth of 1 retains the original first draw.
+  Vulkan uses path-count-normalized throughput after the second
+  scattering with floor .8125 then .625, bypassing delta events.
+  Specifying no indirect walk cannot benefit from Vulkan roulette.
+  A fixed .625 floor even on deep DXR paths raised Grey GPU time
+  from about 1157 to 1334 ms. Restoring deep termination was important.
+
+Run experiments/aesthetic/grey_moments.py with --paired-rr instead
+of --detail (same scene paths, tolerances and --bedroom switch).
+Each pair uses --detail-denoise and identical caps. DXR 16 x 4,
+depth 10, seed 42 against 256 x 4 seed 1079. VK explicitly traces
+3 indirect bounces, 2 paths and 2 area samples per frame for 9 frames.
+Use fresh matching VK references (24 frames, 8 paths, 16 area samples).
+Never reuse the earlier implicit-depth VK references. Each backend
+is compared to its own reference. Windows Release, RTX 4070 Ti,
+1920x1080, ABBA twice, four-run medians including first launch.
+The denoiser and ACES display are unchanged. Evaluated pixel passes
+are not ray counts. No attribution of timing to one optimization.
+
+| scene | API | mode | passes | process ms | GPU ms | linear RMSE | display RMSE | bright |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| room | dxr | detail | 10.968 | 2202.3 | 1158.3 | 0.013861 | 6.130 | 27 |
+| room | dxr | paired | 11.229 | 2077.3 | 1055.5 | 0.013721 | 6.221 | 22 |
+| room | vk | detail | 7.646 | 3046.9 | 881.6 | 0.024038 | 11.021 | 13 |
+| room | vk | paired | 7.675 | 2832.8 | 771.3 | 0.024118 | 11.163 | 22 |
+| bed | dxr | detail | 11.750 | 2567.0 | 1114.4 | 0.112618 | 5.799 | 165 |
+| bed | dxr | paired | 12.052 | 2361.0 | 955.1 | 0.114488 | 5.966 | 189 |
+| bed | vk | detail | 7.652 | 5437.5 | 1683.9 | 0.475711 | 6.892 | 166 |
+| bed | vk | paired | 7.750 | 5226.6 | 1550.7 | 0.475801 | 7.158 | 201 |
+
+| scene | API | patch | prior contrast | prior error | new contrast | new error |
+|---|---|---|---:|---:|---:|---:|
+| room | dxr | sofa | 0.3820 | 4.4709 | 0.3934 | 4.4509 |
+| room | dxr | floor | 0.2592 | 3.4769 | 0.2481 | 3.4846 |
+| room | vk | sofa | 0.6420 | 3.8123 | 0.6413 | 3.8199 |
+| room | vk | floor | 0.0833 | 12.0008 | 0.0833 | 11.9994 |
+| bed | dxr | sheet | 0.2194 | 1.4047 | 0.2144 | 1.4018 |
+| bed | dxr | floor | 0.4663 | 2.5698 | 0.4668 | 2.5849 |
+| bed | dxr | wardrobe | 0.0897 | 2.3522 | 0.0967 | 2.3494 |
+| bed | vk | sheet | 0.4655 | 1.9686 | 0.4654 | 1.9736 |
+| bed | vk | floor | 0.5024 | 3.5057 | 0.5019 | 3.5097 |
+| bed | vk | wardrobe | 0.4093 | 3.5625 | 0.4095 | 3.5759 |
+
+GPU time fell 8.87%, 12.52%, 14.30%, 7.91% respectively.
+Process time fell 5.67%, 7.03%, 8.02%, 3.88%. VK timings varied
+across sessions, so compare only interleaved trials. No claim of
+equal quality: all four display RMSEs increased, up to 3.9%, and
+only Grey DXR improved linear RMSE. Its sofa contrast increased but
+floor contrast fell 4.3%. The bright count increased in three cases.
+Single seed and noisy references preclude an image variance claim.
+Keep the existing default until multi-seed equal-time comparisons.
+
+tests/paired_rr.cpp (clang++ -std=c++17 -O2) passed seven exhaustive
+23-bit grid checks, including q=0, 1/2 and 1. This checks the lottery
+with an identity hash. tests/active_queue.py --paired-rr --filter
+detail-denoise matched compact and masked PFM bytes and counts
+(96441 DXR, 85841 VK, 71048 empty each). No full suite, CPU renderer,
+Mitsuba or other GPU rerun.
