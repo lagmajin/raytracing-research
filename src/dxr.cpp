@@ -563,14 +563,14 @@ int main(int argc,char** argv) {
     if(argc<6) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
-        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback]\n";
+        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene;
-        bool pipelineSetup=false,copyQueue=false;
+        bool pipelineSetup=false,copyQueue=false,framePipeline=false;
 
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
@@ -621,7 +621,7 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            bool compatible=arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
+            bool compatible=arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
@@ -752,6 +752,7 @@ int main(int argc,char** argv) {
             else if(arg=="--paired-resident") pairedResident=true;
             else if(arg=="--half-indirect") halfIndirect=true;
             else if(arg=="--pipeline-setup") pipelineSetup=true;
+            else if(arg=="--frame-pipeline") framePipeline=copyQueue=asyncReadback=true;
             else if(arg=="--copy-queue") copyQueue=true;
             else if(arg=="--async-readback") asyncReadback=true;
             else if(arg=="--gpu-sum") gpuSum=true;
@@ -872,6 +873,8 @@ int main(int argc,char** argv) {
             throw std::runtime_error("DXR tier 2.0 requires the rt_dxr_agility preview runtime");
 #endif
         }
+        if(framePipeline && (batchPasses<2 || gpuTiles))
+            throw std::runtime_error("--frame-pipeline requires a beauty batch of at least two passes without GPU tiles");
         if(copyQueue && gpuSum) throw std::runtime_error("--copy-queue requires CPU readback");
         std::future<std::unique_ptr<Device>> initializing;
 #ifndef RT_AGILITY_PREVIEW
@@ -2094,6 +2097,9 @@ int main(int argc,char** argv) {
             throw std::runtime_error("--gpu-tiles exceeds shader indexing range");
         auto output=d.buffer(bytes+extraAovBytes+tileBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        ComPtr<ID3D12Resource> alternate;
+        if(framePipeline) alternate=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
+                                             D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> wavefrontRays;
         if(wavefrontPrimary) wavefrontRays=d.buffer(wavefrontRayBytes,D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
@@ -2130,7 +2136,8 @@ int main(int argc,char** argv) {
             check(d.device->CreateCommandAllocator(desc.Type,IID_PPV_ARGS(&copyAllocator)),"Copy allocator");
             for(int i=0;i<(asyncReadback?2:1);++i) {
                 check(d.device->CreateCommandList(0,desc.Type,copyAllocator.Get(),nullptr,IID_PPV_ARGS(&copies[i])),"Copy list");
-                copies[i]->CopyBufferRegion(i?spare.Get():readback.Get(),0,output.Get(),0,imageBytes);
+                auto* src=i && framePipeline ? alternate.Get() : output.Get();
+                copies[i]->CopyBufferRegion(i?spare.Get():readback.Get(),0,src,0,imageBytes);
                 check(copies[i]->Close(),"Close copy");
             }
         });
@@ -2460,7 +2467,22 @@ int main(int argc,char** argv) {
         PIXEndEvent(d.list.Get());
 #endif
         if(recording.valid()) recording.get();
-        d.submit(nullptr,transfer.Get(),copies[0].Get());
+        // The graphics fence protects the allocator, counters and timestamps.
+        // A separate monotonically increasing fence owns the copy slots.
+        struct CopyProgress {
+            ComPtr<ID3D12Fence> done;
+            UINT64 submitted=0;
+            void wait(UINT64 value) {
+                if(done->GetCompletedValue()<value)
+                    check(done->SetEventOnCompletion(value,nullptr),"Wait for image copy");
+            }
+            ~CopyProgress() {
+                if(submitted && done->GetCompletedValue()<submitted)
+                    done->SetEventOnCompletion(submitted,nullptr);
+            }
+        } progress;
+        if(framePipeline) check(d.device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&progress.done)),"Image fence");
+        d.submit(nullptr,framePipeline ? nullptr : transfer.Get(),copies[0].Get());
         UINT64 frequency=0; check(d.queue->GetTimestampFrequency(&frequency),"GetTimestampFrequency");
         void* ptr=nullptr;
         D3D12_RANGE asRange{0,24};
@@ -2521,7 +2543,29 @@ int main(int argc,char** argv) {
         int completedImages=0;
         auto accumulatePass=[&](int slot) {
             void* source=nullptr;
-            if(!gpuSum) {
+            if(framePipeline) {
+                // Rendering n is fenced. CPU n-2 must release its staging slot
+                // before copying n. Wait for n-1 before reusing its GPU image.
+                if(pendingSum.valid()) pendingSum.get();
+                ID3D12CommandList* list=copies[completedImages%2].Get();
+                transfer->ExecuteCommandLists(1,&list);
+                check(transfer->Signal(progress.done.Get(),completedImages+1),"Signal image copy");
+                progress.submitted=completedImages+1;
+                if(completedImages) {
+                    progress.wait(completedImages);
+                    pendingSum=std::async(std::launch::async,sumImage,spare);
+                }
+                ++completedImages;
+                if(completedImages==batchPasses) {
+                    progress.wait(completedImages);
+                    pendingSum.get();
+                    sumImage(readback);
+                } else {
+                    readback.Swap(spare);
+                    output.Swap(alternate);
+                    barrier.Transition.pResource=output.Get();
+                }
+            } else if(!gpuSum) {
                 if(pendingSum.valid()) pendingSum.get();
                 if(asyncReadback && ++completedImages<batchPasses) {
                     pendingSum=std::async(std::launch::async,sumImage,readback);
@@ -2618,7 +2662,7 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(PIX_COLOR_DEFAULT,"Queue submit and fence wait");
 #endif
-            d.submit(&waitMs,transfer.Get(),copies[asyncReadback ? completedImages%2 : 0].Get());
+            d.submit(&waitMs,framePipeline ? nullptr : transfer.Get(),copies[asyncReadback ? completedImages%2 : 0].Get());
 #ifdef RT_PIX_EVENTS
             PIXEndEvent();
 #endif
@@ -3027,6 +3071,7 @@ int main(int argc,char** argv) {
              <<", \"submit_passes\": "<<submitPasses
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
              <<", \"pipeline_setup\": "<<(pipelineSetup?"true":"false")
+             <<", \"frame_pipeline\": "<<(framePipeline?"true":"false")
              <<", \"copy_queue\": "<<(copyQueue?"true":"false")
              <<", \"async_readback\": "<<(asyncReadback?"true":"false")
 #ifdef RT_PARALLEL_READBACK

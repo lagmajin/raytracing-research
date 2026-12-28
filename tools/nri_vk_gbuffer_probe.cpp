@@ -178,7 +178,11 @@ struct GpuObjects {
     VkFence fence = VK_NULL_HANDLE;
     VkCommandPool copyPool = VK_NULL_HANDLE;
     VkSemaphore ready = VK_NULL_HANDLE;
+    VkSemaphore secondReady = VK_NULL_HANDLE;
+    VkFence secondFence = VK_NULL_HANDLE;
     ~GpuObjects() {
+        if (secondReady) vkDestroySemaphore(device, secondReady, nullptr);
+        if (secondFence) vkDestroyFence(device, secondFence, nullptr);
         if (ready) vkDestroySemaphore(device, ready, nullptr);
         if (copyPool) vkDestroyCommandPool(device, copyPool, nullptr);
         if (fence) vkDestroyFence(device, fence, nullptr);
@@ -299,6 +303,7 @@ struct alignas(16) GpuLightInfo {
     float axis[4];
 };
 struct SamplingOptions {
+    bool average = false, overlap = false;
     bool pipeline = false, transfer = false, ambiguousEdges = false;
     uint32_t frames = 1, families[2]{};
     VkQueue copyQueue = VK_NULL_HANDLE;
@@ -434,14 +439,14 @@ public:
         VkImageMemoryBarrier outputBegin{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         outputBegin.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         outputBegin.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        outputBegin.image = outputImage_.image;
+        outputBegin.image = frames_[active_].image.image;
         outputBegin.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         VkPipelineStageFlags outputSrcStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-        if (!outputInitialized_) {
+        if (!frames_[active_].initialized) {
             outputBegin.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             outputBegin.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             outputBegin.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-        } else if (outputTransferSrc_) {
+        } else if (frames_[active_].transferSrc) {
             outputBegin.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
             outputBegin.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             outputBegin.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -456,11 +461,13 @@ public:
         }
         vkCmdPipelineBarrier(command, outputSrcStage, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &outputBegin);
-        outputInitialized_ = true;
-        outputTransferSrc_ = false;
+        frames_[active_].initialized = true;
+        frames_[active_].transferSrc = false;
 
         const CameraFrame camera = makeCameraFrame(scene);
         DirectPush push{};
+        // Keep the push ABI. Frame zero retains the original random sequence.
+        push.right[3] = float(sampleFrame_);
         push.environment[0] = environment_.textureOffset;
         push.environment[1] = environment_.textureWidth;
         push.environment[2] = environment_.textureHeight;
@@ -494,7 +501,7 @@ public:
         }
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1,
-                                &descriptorSet_, 0, nullptr);
+                                &frames_[active_].descriptors, 0, nullptr);
         vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
         vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
         visibilityInitialized_ = emitVisibility_ || mixDir_ || transportCount_;
@@ -510,11 +517,11 @@ public:
         outputEnd.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         outputEnd.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         outputEnd.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        outputEnd.image = outputImage_.image;
+        outputEnd.image = frames_[active_].image.image;
         outputEnd.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &outputEnd);
-        outputTransferSrc_ = true;
+        frames_[active_].transferSrc = true;
         if (!sampling_.copyQueue) recordCopy(command);
         if (emitVisibility_ || mixDir_ || transportCount_) {
             VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
@@ -530,12 +537,32 @@ public:
         }
     }
 
-    void recordCopy(VkCommandBuffer command) const {
+    void selectFrame(unsigned frame) {
+        active_ = sampling_.overlap ? frame%2 : 0;
+        sampleFrame_ = frame;
+    }
+
+    void accumulate(unsigned slot, std::vector<Vec>& sum) const {
+        const auto* rgba = static_cast<const float*>(frames_[slot].staging.mapped);
+        auto add = [&](size_t i) {
+            sum[i] = sum[i] + Vec{rgba[i*4], rgba[i*4+1], rgba[i*4+2]};
+        };
+#ifdef RT_PARALLEL_READBACK
+        oneapi::tbb::parallel_for(oneapi::tbb::blocked_range<size_t>(0, sum.size(), 8192),
+            [&](const auto& block) {
+                for (size_t i=block.begin(); i<block.end(); ++i) add(i);
+            });
+#else
+        for (size_t i=0; i<sum.size(); ++i) add(i);
+#endif
+    }
+
+    void recordCopy(VkCommandBuffer command, unsigned slot = 0) const {
         VkBufferImageCopy copy{};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         copy.imageExtent = {width_, height_, 1};
-        vkCmdCopyImageToBuffer(command, outputImage_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                               outputReadback_.buffer, 1, &copy);
+        vkCmdCopyImageToBuffer(command, frames_[slot].image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               frames_[slot].staging.buffer, 1, &copy);
     }
 
     void setCpuPrepareMs(double milliseconds) { cpuPrepareMs_ = milliseconds; }
@@ -600,7 +627,7 @@ public:
         const size_t stride = lights_.size() + 1 + size_t(scene_.hasEnv());
         if (scene_.hasEnv()) layer("environment.pfm", visibility_, stride, lights_.size() + 1);
         else resolveFilm((dir / "environment.pfm").string(), [](size_t) { return Vec{}; });
-        layer("beauty.pfm", outputReadback_, 1, 0);
+        layer("beauty.pfm", frames_[active_].staging, 1, 0);
         const size_t count = lights_.size();
         layer("remainder.pfm", visibility_, stride, count);
         std::ostringstream manifest;
@@ -633,7 +660,7 @@ public:
     }
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
-        const auto* rgba = static_cast<const float*>(outputReadback_.mapped);
+        const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
         resolveFilm(pfmPath, [&](size_t p) { return Vec{rgba[4*p], rgba[4*p+1], rgba[4*p+2]}; });
         if (sampling_.events) {
             resolveFilm(sampling_.events, [&](size_t p) {
@@ -1114,11 +1141,14 @@ private:
         gbufferImages_[4] = gbuffer.images[4].image;
         gbufferImages_[5] = gbuffer.images[5].image;
         gbufferImages_[6] = gbuffer.images[6].image;
-        outputImage_ = makeImage(physical_, device_, width_, height_, VK_FORMAT_R32G32B32A32_SFLOAT,
-            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
-            sampling_.copyQueue ? sampling_.families : nullptr);
-        outputReadback_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
-            VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        const unsigned slots = sampling_.overlap ? 2 : 1;
+        for (unsigned i=0; i<slots; ++i) {
+            frames_[i].image = makeImage(physical_, device_, width_, height_, VK_FORMAT_R32G32B32A32_SFLOAT,
+                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+                sampling_.copyQueue ? sampling_.families : nullptr);
+            frames_[i].staging = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+        }
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
@@ -1148,7 +1178,8 @@ private:
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
         };
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        poolInfo.maxSets = 1;
+        for (auto& size : poolSizes) size.descriptorCount *= slots;
+        poolInfo.maxSets = slots;
         poolInfo.poolSizeCount = uint32_t(std::size(poolSizes));
         poolInfo.pPoolSizes = poolSizes;
         vkCheck(vkCreateDescriptorPool(device_, &poolInfo, nullptr, &descriptorPool_), "vkCreateDescriptorPool(ray query)");
@@ -1156,7 +1187,8 @@ private:
         setInfo.descriptorPool = descriptorPool_;
         setInfo.descriptorSetCount = 1;
         setInfo.pSetLayouts = &descriptorLayout_;
-        vkCheck(vkAllocateDescriptorSets(device_, &setInfo, &descriptorSet_), "vkAllocateDescriptorSets(ray query)");
+        auto& descriptorSet = frames_[0].descriptors;
+        vkCheck(vkAllocateDescriptorSets(device_, &setInfo, &descriptorSet), "vkAllocateDescriptorSets(ray query)");
         const uint32_t imageIndices[6] = {0, 1, 3, 4, 5, 6};
         VkDescriptorImageInfo inputInfos[std::size(imageIndices)]{};
         for (size_t i = 0; i < std::size(imageIndices); ++i) {
@@ -1164,7 +1196,7 @@ private:
             inputInfos[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
         }
         VkDescriptorImageInfo outputInfo{};
-        outputInfo.imageView = outputImage_.view;
+        outputInfo.imageView = frames_[active_].image.view;
         outputInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
         VkDescriptorBufferInfo materialInfo{materialBuffer_.buffer, 0, VK_WHOLE_SIZE};
         VkDescriptorBufferInfo triangleInfoDesc{triangleInfoBuffer_.buffer, 0, VK_WHOLE_SIZE};
@@ -1178,41 +1210,47 @@ private:
         VkWriteDescriptorSet writes[14]{};
         for (size_t i = 0; i < 4; ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            writes[i].dstSet = descriptorSet_; writes[i].dstBinding = uint32_t(i);
+            writes[i].dstSet = descriptorSet; writes[i].dstBinding = uint32_t(i);
             writes[i].descriptorCount = 1; writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             writes[i].pImageInfo = &inputInfos[i];
         }
         writes[4] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[4].pNext = &asWrite; writes[4].dstSet = descriptorSet_; writes[4].dstBinding = 4;
+        writes[4].pNext = &asWrite; writes[4].dstSet = descriptorSet; writes[4].dstBinding = 4;
         writes[4].descriptorCount = 1; writes[4].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
         writes[5] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[5].dstSet = descriptorSet_; writes[5].dstBinding = 5; writes[5].descriptorCount = 1;
+        writes[5].dstSet = descriptorSet; writes[5].dstBinding = 5; writes[5].descriptorCount = 1;
         writes[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[5].pBufferInfo = &materialInfo;
         writes[6] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[6].dstSet = descriptorSet_; writes[6].dstBinding = 6; writes[6].descriptorCount = 1;
+        writes[6].dstSet = descriptorSet; writes[6].dstBinding = 6; writes[6].descriptorCount = 1;
         writes[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[6].pBufferInfo = &triangleInfoDesc;
         writes[7].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[7].dstSet = descriptorSet_; writes[7].dstBinding = 7; writes[7].descriptorCount = 1;
+        writes[7].dstSet = descriptorSet; writes[7].dstBinding = 7; writes[7].descriptorCount = 1;
         writes[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; writes[7].pImageInfo = &outputInfo;
         writes[8] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[8].dstSet = descriptorSet_; writes[8].dstBinding = 8; writes[8].descriptorCount = 1;
+        writes[8].dstSet = descriptorSet; writes[8].dstBinding = 8; writes[8].descriptorCount = 1;
         writes[8].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[8].pBufferInfo = &visibilityInfo;
         writes[9] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[9].dstSet = descriptorSet_; writes[9].dstBinding = 9; writes[9].descriptorCount = 1;
+        writes[9].dstSet = descriptorSet; writes[9].dstBinding = 9; writes[9].descriptorCount = 1;
         writes[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[9].pBufferInfo = &lightInfo;
         writes[10] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[10].dstSet = descriptorSet_; writes[10].dstBinding = 10; writes[10].descriptorCount = 1;
+        writes[10].dstSet = descriptorSet; writes[10].dstBinding = 10; writes[10].descriptorCount = 1;
         writes[10].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[10].pBufferInfo = &vertexInfo;
         writes[11] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[11].dstSet = descriptorSet_; writes[11].dstBinding = 11; writes[11].descriptorCount = 1;
+        writes[11].dstSet = descriptorSet; writes[11].dstBinding = 11; writes[11].descriptorCount = 1;
         writes[11].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; writes[11].pImageInfo = &inputInfos[4];
         writes[12] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[12].dstSet = descriptorSet_; writes[12].dstBinding = 12; writes[12].descriptorCount = 1;
+        writes[12].dstSet = descriptorSet; writes[12].dstBinding = 12; writes[12].descriptorCount = 1;
         writes[12].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; writes[12].pImageInfo = &inputInfos[5];
         writes[13] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        writes[13].dstSet = descriptorSet_; writes[13].dstBinding = 13; writes[13].descriptorCount = 1;
+        writes[13].dstSet = descriptorSet; writes[13].dstBinding = 13; writes[13].descriptorCount = 1;
         writes[13].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[13].pBufferInfo = &textureInfo;
         vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
+        if (slots == 2) {
+            vkCheck(vkAllocateDescriptorSets(device_, &setInfo, &frames_[1].descriptors), "second frame descriptors");
+            outputInfo.imageView = frames_[1].image.view;
+            for (auto& write : writes) write.dstSet = frames_[1].descriptors;
+            vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
+        }
         shader_ = makeShader(device_, shaderPath);
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -1253,8 +1291,13 @@ private:
     VkDeviceSize triangleMetadataBytes_ = 0;
     VkDeviceSize vertexBufferBytes_ = 0;
     VkDeviceSize asStorageBytes_ = 0;
-    bool outputInitialized_ = false;
-    bool outputTransferSrc_ = false;
+    struct Frame {
+        Image image;
+        Buffer staging;
+        VkDescriptorSet descriptors = VK_NULL_HANDLE;
+        bool initialized = false, transferSrc = false;
+    } frames_[2];
+    unsigned active_ = 0, sampleFrame_ = 0;
     bool visibilityInitialized_ = false;
     VkDeviceSize scratchAlignment_ = 128;
     PFN_vkGetBufferDeviceAddress getBufferAddress_ = nullptr;
@@ -1276,12 +1319,10 @@ private:
     VkAccelerationStructureBuildRangeInfoKHR tlasRange_{};
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     Buffer tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
-    Buffer outputReadback_, visibility_;
-    Image outputImage_;
+    Buffer visibility_;
     VkImage gbufferImages_[7]{};
     VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
-    VkDescriptorSet descriptorSet_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
@@ -1656,21 +1697,28 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
                                    gpu.readback.buffer, 1, &copy);
         }
     };
-    VkCommandBuffer transfer = VK_NULL_HANDLE;
+    VkCommandBuffer transfers[2]{};
+    auto& transfer = transfers[0];
     std::future<void> recorded;
     if (sampling.copyQueue) {
         poolInfo.queueFamilyIndex = sampling.families[1];
         vkCheck(vkCreateCommandPool(device, &poolInfo, nullptr, &gpu.copyPool), "copy pool");
         commandAllocation.commandPool = gpu.copyPool;
-        commandAllocation.commandBufferCount = 1;
-        vkCheck(vkAllocateCommandBuffers(device, &commandAllocation, &transfer), "copy commands");
+        commandAllocation.commandBufferCount = sampling.overlap ? 2 : 1;
+        vkCheck(vkAllocateCommandBuffers(device, &commandAllocation, transfers), "copy commands");
         VkSemaphoreCreateInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         vkCheck(vkCreateSemaphore(device, &info, nullptr, &gpu.ready), "copy semaphore");
+        if (sampling.overlap) {
+            vkCheck(vkCreateSemaphore(device, &info, nullptr, &gpu.secondReady), "second copy semaphore");
+            vkCheck(vkCreateFence(device, &fenceInfo, nullptr, &gpu.secondFence), "second copy fence");
+        }
         recorded = std::async(std::launch::async, [&] {
             VkCommandBufferBeginInfo start{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-            vkCheck(vkBeginCommandBuffer(transfer, &start), "begin copy");
-            rayQueryPass->recordCopy(transfer);
-            vkCheck(vkEndCommandBuffer(transfer), "end copy");
+            for (unsigned i=0; i<commandAllocation.commandBufferCount; ++i) {
+                vkCheck(vkBeginCommandBuffer(transfers[i], &start), "begin copy");
+                rayQueryPass->recordCopy(transfers[i], i);
+                vkCheck(vkEndCommandBuffer(transfers[i]), "end copy");
+            }
         });
     }
     auto submitAndWait = [&](VkCommandBuffer command) {
@@ -1679,7 +1727,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &command;
         if (transfer) {
-            recorded.get();
+            if (recorded.valid()) recorded.get();
             submit.signalSemaphoreCount = 1;
             submit.pSignalSemaphores = &gpu.ready;
             vkCheck(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE), "graphics submit");
@@ -1820,6 +1868,74 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     }
 
     if (rayQueryPass) rayQueryPass->startWorkloadTimestamp(command, 2);
+    if (sampling.average) {
+        // Two pairs of images and staging buffers. Copy completion releases the
+        // GPU image, while the CPU future separately releases the staging buffer.
+        std::vector<Vec> sums(pixels);
+        std::future<void> adding;
+        VkFence fences[]{gpu.fence, gpu.secondFence};
+        VkSemaphore ready[]{gpu.ready, gpu.secondReady};
+        auto waitCopy = [&](unsigned slot) {
+            vkCheck(vkWaitForFences(device, 1, &fences[slot], VK_TRUE, UINT64_MAX), "wait frame transfer");
+        };
+        try {
+            for (unsigned frame=0; frame<sampling.frames; ++frame) {
+                unsigned slot = sampling.overlap ? frame%2 : 0;
+                if (frame) {
+                    command = commands[slot];
+                    vkCheck(vkResetCommandBuffer(command, 0), "reset frame commands");
+                    vkCheck(vkBeginCommandBuffer(command, &begin), "begin frame");
+                }
+                rayQueryPass->selectFrame(frame);
+                if (!fullPrimaryRay) recordRaster(command);
+                rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, true,
+                    frame+1 == sampling.frames ? 3 : UINT32_MAX);
+                vkCheck(vkResetFences(device, 1, &fences[slot]), "reset frame fence");
+                if (!sampling.overlap) {
+                    submitAndWait(command);
+                    rayQueryPass->accumulate(0, sums);
+                    continue;
+                }
+                vkCheck(vkEndCommandBuffer(command), "end frame");
+                if (recorded.valid()) recorded.get();
+                VkSubmitInfo draw{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                draw.commandBufferCount = draw.signalSemaphoreCount = 1;
+                draw.pCommandBuffers = &command;
+                draw.pSignalSemaphores = &ready[slot];
+                vkCheck(vkQueueSubmit(queue, 1, &draw, VK_NULL_HANDLE), "draw frame");
+
+                // The draw can start before the older CPU sum has finished.
+                if (adding.valid()) adding.get();
+                VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+                VkSubmitInfo copy{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                copy.commandBufferCount = copy.waitSemaphoreCount = 1;
+                copy.pWaitSemaphores = &ready[slot];
+                copy.pWaitDstStageMask = &stage;
+                copy.pCommandBuffers = &transfers[slot];
+                vkCheck(vkQueueSubmit(sampling.copyQueue, 1, &copy, fences[slot]), "copy frame");
+                if (frame) {
+                    waitCopy(slot^1);
+                    adding = std::async(std::launch::async, [&, slot] {
+                        rayQueryPass->accumulate(slot^1, sums);
+                    });
+                }
+            }
+            if (sampling.overlap) {
+                unsigned last = (sampling.frames-1)%2;
+                waitCopy(last);
+                adding.get();
+                rayQueryPass->accumulate(last, sums);
+            }
+        } catch (...) {
+            vkDeviceWaitIdle(device);
+            throw;
+        }
+        rayQueryPass->resolveFilm(directPfmPath, [&](size_t i) { return sums[i]/sampling.frames; });
+        rayQueryPass->printAsBuildTiming();
+        std::cout << "averaged_frames=" << sampling.frames << " frame_pipeline=" << sampling.overlap
+                  << " readback_bytes=" << pixels*16ull*sampling.frames << "\n";
+        return;
+    }
     for (uint32_t frame = 0; frame < sampling.frames; ++frame) {
         const bool last = frame + 1 == sampling.frames;
         if (!fullPrimaryRay) {
@@ -2017,7 +2133,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2110,6 +2226,10 @@ int main(int argc, char** argv) {
             sampling.envImportance = true;
         } else if (option == "--mis") {
             sampling.mis = true;
+        } else if (option == "--frame-pipeline") {
+            sampling.average = sampling.transfer = sampling.overlap = true;
+        } else if (option == "--average-frames") {
+            sampling.average = true;
         } else if (option == "--pipeline-setup") {
             sampling.pipeline = true;
         } else if (option == "--copy-queue") {
@@ -2310,6 +2430,9 @@ int main(int argc, char** argv) {
         Scene scene;
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
+        if (sampling.average && (sampling.frames < 2 || !noVisibility || sampling.adaptive ||
+            sampling.events || sampling.guides || mixDir || transport::selection()))
+            throw std::runtime_error("frame averaging requires --resident-frames >=2, --no-visibility and plain beauty");
         rt::SceneUpload upload;
         auto loading = std::async(sampling.pipeline ? std::launch::async : std::launch::deferred, [&] {
             upload.load(scene,argv[1],sampling.pipeline && directShaderPath);

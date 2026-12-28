@@ -74,7 +74,7 @@ layout(std430, set = 0, binding = 8) buffer Visibility {
 layout(push_constant) uniform Parameters {
     vec4 eyeScale;
     vec4 forwardAspect;
-    vec4 right;
+    vec4 right; // w is the resident sample frame (zero for single draws)
     vec4 up;
     uvec4 meta; // light count, indirect bounces, paths per pixel, flags
     uvec4 environment; // texel offset, width, height, area samples
@@ -477,7 +477,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             uint count = vertexKey == 0u ? primaryBudget : 1u;
             vec3 a, b, c;
             trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
-            uint key = scramble(linearIndex ^ scramble(vertexKey) ^ scramble(i + 0x75923e15u));
+            uint key = scramble(linearIndex ^ (uint(params.right.w) * 0x9e3779b9u) ^ scramble(vertexKey) ^ scramble(i + 0x75923e15u));
             vec2 shift = (vec2(key >> 9u, scramble(key ^ 0xa0761d65u) >> 9u) + 0.5) / 8388608.0;
             for (uint j = 0u; j < count; ++j) {
                 vec2 uv = fract(shift + vec2(float(j) / float(count), float(bitfieldReverse(j)) * 2.3283064365386963e-10));
@@ -605,7 +605,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident) {
     vec3 result = vec3(0);
     coatShare=vec3(0);
-    uint key = scramble(pixel ^ 0xa511e9b3u);
+    uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
     float travel = length(position - params.eyeScale.xyz);
     for (uint depth = 0u; depth < params.meta.y; ++depth) {
         if (!any(greaterThan(throughput, vec3(0)))) break;

@@ -387,3 +387,44 @@ buffer and disallows GPU sums here. Rendering and copying the same output
 remain serialized. Queue overhead did not pay off in these trials.
 Keep flags opt-in. Small sample counts, concurrent host load during early
 Vulkan trials and first-use shader caches limit timing precision.
+
+### Double-buffered frame transfers
+
+Use --frame-pipeline with --batch-passes N in rt_dxr or with
+--resident-frames N --no-visibility in rt_nri_vk_gbuffer_probe (N >= 2).
+It enables the copy queue and CPU averaging, and needs the transfer-only
+family on Vulkan. The two GPU float4 outputs and two host staging buffers
+alternate. Completion of copy n releases GPU image n for draw n+2. CPU
+sum n releases host buffer n for copy n+2. One in-order sum worker drains
+before output. This permits draw n+1, copy n and CPU work n-1 to overlap,
+without a claim of continuous hardware concurrency. DXR still fences each
+graphics submission for counters and allocator reuse. Only beauty is pipelined.
+Full HD adds 31.64 MiB of GPU payload versus a single target and another
+31.64 MiB on the host versus a single staging buffer, before alignment.
+
+Vulkan --average-frames copies and averages every draw serially. Both
+averaging modes vary area sampling and path seeds by frame. They keep
+the original frame-zero seed. Plain --resident-frames still saves the
+last draw only. Thus its previous timings do not compare equal work.
+
+Reproduce with the previous grey_resident.py invocation and the following
+extra options. Windows Release, oneTBB, RTX 4070 Ti, same measured LED
+room, setup pipelined for all modes. Four wall time samples per mode,
+two forward/reverse sweeps, medians in ms including startup and file I/O.
+Copy queue uses a single GPU output and also enables DXR CPU async sums.
+
+| Experiment | Serial | Copy queue | Double | CPU async only |
+|---|---:|---:|---:|---:|
+| DXR --frames 8 --spp 4 | 1503.20 | 1436.82 | 1339.15 | 1333.77 |
+| DXR --frames 32 --spp 1 | 1717.52 | 1624.02 | 1560.35 | 1743.61 |
+| Vulkan --frames 8 --area-samples 2 | 4611.95 | 4552.86 | 4295.56 | n/a |
+
+DXR 32-pass batch_tail_ms (after first graphics submission through final
+sum) was 494.74 / 486.25 / 466.70 / 481.51 respectively. This interval
+includes the first transfer in double mode only. At 8 passes async alone
+was marginally faster. Launch variability and four trials preclude a
+universal speed claim. All PFMs within each row had identical SHA-256.
+Also checked varying Vulkan samples on the two-light fixture with MIS,
+4 area samples, 2 bounces and 2 paths. The 2, 3 and 5 frame averages
+differed from each other but matched serial for each count. No GPU
+timeline capture, full suite or reference-renderer comparison.
