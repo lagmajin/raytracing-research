@@ -670,3 +670,66 @@ roughness adjustment reproduced both split PFMs exactly after rebuild.
 Verified affected Release variants on hardware, no CPU, Mitsuba or
 full regression sweep. Baseline measured in the same build, not
 bit-identical to the previous binary.
+
+## Split residual feedback
+
+--feedback-denoise implies --split-denoise and requires adaptive error.
+The selection dispatch computes a pilot 5x5 lobe-separated resolve
+after six passes, before tracing pass seven. Estimate risk as
+(0.18 * squared RGB correction + 0.35 * estimated mean variance)
+divided by (tolerance * max(filtered luminance, 0.002)) squared.
+This is a dimensionless heuristic. It is not an unbiased estimate
+of the error to a reference. No reference enters the render.
+
+Low and intermediate risk can cap work at 6, 8 or 11 passes.
+The high band requests 14 passes even if the old guard would stop,
+bounded by the global cap. Extreme risk, missing guides, insufficient
+history, bright regions, low roughness, jittered fabric and strong reflections keep
+the original guarded schedule. A pending spike hold overrides early
+stopping. The target is computed once, then reused in the final
+output scratch plane on DXR or the unused y word of each queue slot
+on Vulkan. Queue writes touch only x. No additional allocation or
+readback. No filtered radiance enters the accumulated estimates.
+The final filter expands to 7x7 away from sharp reflections and
+adjusts albedo modulation and neighbor rejection. Vulkan keeps
+stricter acceptance for low roughness under the static guide.
+
+The first aggressive cutoff reduced DXR mean passes from 12.55 to
+10.21 but raised display RMSE from 6.35 to 6.76 (VK 7.62 to 8.08).
+A wider kernel on glossy surfaces also lost floor contrast. These
+trials informed tuning on this very scene. Results below compare
+the entire mode including the final filter, not scheduling alone.
+
+Run grey_moments.py --feedback on the LED room with --guard-error
+0.18 (DXR, 16 passes x 4 spp) or 0.26 (VK, 9 frames, area 2).
+Both use --compact-active. Windows Release, RTX 4070 Ti, 1920x1080.
+Same binary, previous short mode vs feedback, ABBA twice. GPU and
+process medians of four, same references and metrics as above.
+The first DXR baseline process took 6752 ms. GPU clocks and cache
+state vary, so timing differences are less reliable than work counts.
+
+| API | mode | passes | process ms | GPU ms | linear RMSE | display RMSE | display MAE | bright |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| DXR | short | 12.546 | 2344 | 1313 | .014027 | 6.350 | 3.109 | 42 |
+| DXR | feedback | 11.901 | 2212 | 1178 | .013662 | 6.116 | 2.906 | 33 |
+| VK | short | 7.984 | 5879 | 4002 | .020841 | 7.617 | 3.121 | 4 |
+| VK | feedback | 7.721 | 5720 | 3825 | .020832 | 7.559 | 3.080 | 4 |
+
+Detail measurements in the same patches (aligned contrast / RMSE).
+
+| API | patch | short | feedback |
+|---|---|---|---|
+| DXR | sofa | .342 / 4.470 | .374 / 4.474 |
+| DXR | floor | .214 / 3.645 | .237 / 3.525 |
+| VK | sofa | .718 / 2.769 | .739 / 2.827 |
+| VK | floor | .215 / 7.450 | .218 / 7.455 |
+
+Mean work fell by 5.1% DXR and 3.3% VK. GPU times fell by 10.2% and
+4.4% respectively. Global errors improved, with a small rise in local
+high-frequency error on fabric and the Vulkan floor. More contrast
+can also amplify noise. One room, seed and finite references cannot
+guarantee quality elsewhere. The new mode remains optional. In
+tests/active_queue.py --filter feedback-denoise the odd-size mask
+and compact results agreed byte for byte at 97295 mixed pixel passes
+DXR, 87686 VK and 71048 empty each. Tested the relevant DXR compute
+variants and VK hybrid probe, no full suite, CPU or Mitsuba rerun.

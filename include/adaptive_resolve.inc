@@ -15,7 +15,7 @@ float meanNoise(D4 mean, D4 m, D4 signals) {
 }
 // Filter incident diffuse light, but keep view-dependent radiance in RGB.
 // A peak dominating the history is different from a persistent bright edge.
-D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance) {
+D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,bool pilot) {
     uint i=xy.y*dim.x+xy.x, size=dim.x*dim.y;
     D4 a=resolveSurface(i,size), s=resolveReflection(i,size);
     D3 floorRGB=D3(0.055,0.055,0.055);
@@ -25,13 +25,23 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance) {
     D3 diffuse=max(center.xyz-s.xyz,zero);
     float y=signalY(center.xyz);
     float peak=s.w/max(1e-8,center.w*y);
+    // Small roughness makes view-dependent detail particularly narrow.
+    bool sharp=a.w>=0.0 && a.w<0.68;
+    // The raster guide has no subpixel temporal averaging. Keep its
+    // original rejection of high-variance neighbors for smooth finishes.
+#ifdef GL_core_profile
+    bool wideWeights=feedback && a.w>=0.60;
+#else
+    bool wideWeights=feedback;
+#endif
     float rough=a.w*a.w;
     // Relax the specular edge test only where the estimate is uncertain.
     float uncertainty=variance/(variance+0.009*y*y+1e-10);
     float spread=rough+(1.0-rough)*uncertainty;
     D3 lightSum=zero, glossSum=zero;
     float dw=0.0, sw=0.0, local=0.0, support=0.0, peers=0.0;
-    for(int dy=-2;dy<=2;++dy) for(int dx=-2;dx<=2;++dx) {
+    int radius=feedback && !pilot && !sharp ? 3 : 2;
+    for(int dy=-radius;dy<=radius;++dy) for(int dx=-radius;dx<=radius;++dx) {
         int x=int(xy.x)+dx, row=int(xy.y)+dy;
         if(x<0 || row<0 || x>=int(dim.x) || row>=int(dim.y) || (dx==0 && dy==0)) continue;
         uint j=uint(row)*dim.x+uint(x);
@@ -49,12 +59,20 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance) {
         float l=signalY(other.xyz);
         float v=meanNoise(other,queueMoments(j,size),resolveSignal(j,size));
         float w=max(0.0,10.0*cosine-9.0)/
-            ((1.0+0.45*float(dx*dx+dy*dy))*(1.0+2.0*contrast+800.0*depth*depth)*(1.0+4.0*v/(l*l+1e-6)));
+            ((1.0+0.45*float(dx*dx+dy*dy))*(1.0+(wideWeights ? 1.0 : 2.0)*contrast+800.0*depth*depth)*(1.0+(wideWeights ? 1.5 : (feedback ? 3.7 : 4.0))*v/(l*l+1e-6)));
         local+=w*l;
         support+=w;
         if(l>0.55*y && t.w<0.42*other.w*l) peers+=w;
-        if(l>2.5*y+0.0005) continue;
-        D3 d=max(other.xyz-t.xyz,zero)*albedo/otherAlbedo;
+        // A low central estimate can otherwise veto every brighter neighbor.
+        bool reliable=feedback && v<0.15*l*l;
+        if(l>2.5*y+0.0005) {
+            if(!reliable || l>=5.0*y+0.003) continue;
+            if(!wideWeights) w*=0.65;
+        }
+        D3 ratio=albedo/otherAlbedo;
+        // Preserve low-contrast albedo modulation after spatial averaging.
+        if(feedback) ratio*=white+(wideWeights ? 0.36 : 0.19)*edge;
+        D3 d=max(other.xyz-t.xyz,zero)*ratio;
         D3 diff=diffuse-d;
         float dist=dot(diff,diff)/(1e-8+12.0*(variance+v));
         float wd=w/(1.0+dist*dist);
@@ -72,22 +90,24 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance) {
     float scale=spike ? cap/y : 1.0;
     float k=variance/(variance+0.0004*y*y+1e-9);
     // Jittered weave normals already integrate some of the fiber footprint.
-    if(a.w<0.0) k*=0.48;
+    if(wideWeights && a.w>=0.0) k*=sharp ? 1.08 : 1.35;
+    if(a.w<0.0) k*=feedback ? 0.285 : 0.48;
     float ks=k*(0.06+1.55*spread);
+    if(wideWeights) ks*=1.0+0.25*uncertainty;
     if(!spike && peak<0.31 && y>cap) return center;
     D3 result=(scale*diffuse+k*lightSum)/(1.0+k*dw)
              +(scale*s.xyz+ks*glossSum)/(1.0+ks*sw);
     center.xyz=result*min(1.0,(2.0*scale*y+0.0005)/max(1e-8,signalY(result)));
     return center;
 }
-D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode) {
+D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback) {
     uint i=xy.y*dim.x+xy.x, size=dim.x*dim.y;
     D4 center=queueMean(i), guide=resolveGuide(i,size);
     if (guide.w<=0.0) return center;
     float y=signalY(center.xyz);
     float variance=meanNoise(center,queueMoments(i,size),resolveSignal(i,size));
     if (variance<=1e-14) return center;
-    if (splitMode) return splitResolve(xy,dim,center,guide,variance);
+    if (splitMode) return splitResolve(xy,dim,center,guide,variance,feedback,false);
     D3 sum=D3(0.0,0.0,0.0);
     float weight=0.0, local=0.0, support=0.0;
     for (int dy=-2;dy<=2;++dy) for (int dx=-2;dx<=2;++dx) {
@@ -124,6 +144,27 @@ D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode) {
         if (filtered>ceiling) center.xyz*=ceiling/filtered;
     }
     return center;
+}
+// One pilot resolve after six passes. A residual is a correction, not
+// ground truth. Blend it with a noise floor to protect isolated edges.
+float feedbackBudget(D2 xy,D2 dim,float tolerance) {
+    uint i=xy.y*dim.x+xy.x, size=dim.x*dim.y;
+    D4 center=queueMean(i), guide=resolveGuide(i,size);
+    if(guide.w<=0.0 || center.w<6.0) return 0.0;
+    // High-contrast reflection and grazing fiber detail need longer histories.
+    D4 surface=resolveSurface(i,size);
+    if(signalY(center.xyz)>0.15 || surface.w<0.60 || signalY(resolveReflection(i,size).xyz)>0.3*signalY(center.xyz))
+        return 0.0;
+    float v=meanNoise(center,queueMoments(i,size),resolveSignal(i,size));
+    if(v<=1e-14) return 0.0;
+    D4 filtered=splitResolve(xy,dim,center,guide,v,true,true);
+    D3 delta=filtered.xyz-center.xyz;
+    float y=signalY(filtered.xyz);
+    float scale=max(0.002,y)*tolerance;
+    float risk=(0.18*dot(delta,delta)+0.35*v)/(scale*scale);
+    // Zero retains the original guard, including its dark-pixel minimum.
+    if(risk>4.0) return 0.0;
+    return risk<0.135 ? 6.0 : risk<0.40 ? 8.0 : risk<0.90 ? 11.0 : 14.0;
 }
 #undef D2
 #undef D3

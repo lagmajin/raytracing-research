@@ -35,12 +35,26 @@ bool needsPass(uint i, Q2 dim, float tolerance) {
 
 // Reserve a contiguous segment once per 8x8 group. Pixel IDs, not queue
 // positions, remain the RNG keys. A padded 2D dispatch supports large films.
-void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack) {
+void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack, uint feedbackPass) {
     uint lane = (xy.y%8u)*8u+xy.x%8u;
     bool valid = xy.x<dim.x && xy.y<dim.y;
     uint i = xy.y*dim.x+xy.x, size=dim.x*dim.y;
     bool take = false;
-    if (valid) take = needsPass(i,dim,tolerance);
+    if (valid) {
+        take = needsPass(i,dim,tolerance);
+        if (feedbackPass>=6u) {
+            // All lanes see immutable history. No filtered color enters Welford.
+            float target;
+            if (feedbackPass==6u) {
+                target=feedbackBudget(xy,dim,tolerance);
+                feedbackWrite(i,size,target);
+            } else target=feedbackRead(i,size);
+            Q4 m=queueMoments(i,size);
+            bool spikeHold=m.w!=floor(m.w);
+            if (target>0.0 && !spikeHold)
+                take=float(feedbackPass)<target && (take || target>=14.0);
+        }
+    }
     if (!pack) {
         if (valid) queueWrite(size,i,take ? 1u : 0u);
         return;

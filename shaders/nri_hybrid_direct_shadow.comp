@@ -770,19 +770,23 @@ uint queueReserve(uint size,uint count) {
     atomicMax(state[size].z,(base+count+8191u)/8192u);
     return base;
 }
-#include "../include/active_queue.inc"
+// Each queue slot owns x only. Keep the per-pixel budget in y until resolve.
+float feedbackRead(uint i,uint size) { return uintBitsToFloat(state[size+1u+i].y); }
+void feedbackWrite(uint i,uint size,float value) { state[size+1u+i].y=floatBitsToUint(value); }
 vec4 resolveSignal(uint i,uint size) { return uintBitsToFloat(state[2u*size+1u+i]); }
 vec4 resolveSurface(uint i,uint size) { return uintBitsToFloat(state[4u*size+1u+i]); }
 vec4 resolveReflection(uint i,uint size) { return uintBitsToFloat(state[5u*size+1u+i]); }
 vec4 resolveGuide(uint i,uint size) { return uintBitsToFloat(state[3u*size+1u+i]); }
 #include "../include/adaptive_resolve.inc"
+#include "../include/active_queue.inc"
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 dimensions = imageSize(gPosition);
     bool compact = (params.meta.w & compactBit) != 0u;
     if ((params.meta.w & selectBit)!=0u) {
-        selectPixels(gl_GlobalInvocationID.xy,uvec2(dimensions),params.up.w,compact);
+        selectPixels(gl_GlobalInvocationID.xy,uvec2(dimensions),params.up.w,compact,
+                     (params.meta.w & resolveBit)!=0u ? uint(params.right.w) : 0u);
         return;
     }
     uint size = uint(dimensions.x)*uint(dimensions.y);
@@ -790,7 +794,8 @@ void main() {
         if (any(greaterThanEqual(pixel,dimensions))) return;
         uint scratch = size+1u+uint(pixel.y*dimensions.x+pixel.x);
         if ((params.meta.w & resolveBit)!=0u)
-            state[scratch]=floatBitsToUint(adaptiveResolve(uvec2(pixel),uvec2(dimensions),(params.meta.w & denoiseBit)!=0u,splitFilter()));
+            state[scratch]=floatBitsToUint(adaptiveResolve(uvec2(pixel),uvec2(dimensions),(params.meta.w & denoiseBit)!=0u,splitFilter(),
+                (params.meta.w & publishBit)!=0u));
         else imageStore(outputImage,pixel,uintBitsToFloat(state[scratch]));
         return;
     }

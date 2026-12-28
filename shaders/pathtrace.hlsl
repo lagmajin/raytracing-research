@@ -1776,18 +1776,22 @@ uint queueReserve(uint size,uint count) {
     InterlockedMax(counters[9],(base+count+8191u)/8192u);
     return base;
 }
-#include "../include/active_queue.inc"
+float feedbackRead(uint i,uint size) { return outputImage[4*size+i].x; }
+void feedbackWrite(uint i,uint size,float value) { outputImage[4*size+i]=float4(value,0,0,0); }
 float4 resolveSignal(uint i,uint size) { return outputImage[2*size+i]; }
 float4 resolveSurface(uint i,uint size) { return outputImage[5*size+i]; }
 float4 resolveReflection(uint i,uint size) { return outputImage[6*size+i]; }
 float4 resolveGuide(uint i,uint size) { return outputImage[3*size+i]; }
 #include "../include/adaptive_resolve.inc"
+#include "../include/active_queue.inc"
 #endif
 [numthreads(8,8,RT_LANES)]
 void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+    bool feedback=schedule==0xacd3u || schedule==0xacd4u || schedule==0xace6u;
+    if(feedback) schedule-=16u;
     splitFilter=schedule==0xacd6u || schedule==0xacd7u || schedule==0xacd8u;
     if(splitFilter) schedule-=16u;
     bool refine = schedule==0xacc7u || schedule==0xacc8u;
@@ -1796,11 +1800,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(schedule==0xacc5u || schedule==0xacc6u) {
         if(id.x<dimensions.x && id.y<dimensions.y)
             outputImage[4*dimensions.x*dimensions.y+id.y*dimensions.x+id.x]=
-                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u,splitFilter);
+                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u,splitFilter,feedback);
         return;
     }
     if(schedule==0xacc3u || schedule==0xacc4u) {
-        selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u);
+        selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u,feedback ? temporal.z&65535u : 0u);
         return;
     }
     if((schedule==0xacc2u || schedule==0xacc8u) && (temporal.z&65535u)>=5u) {

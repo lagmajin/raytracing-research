@@ -23,6 +23,7 @@ def main():
     parser.add_argument("scene", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--error", default=0.08, type=float)
+    parser.add_argument("--feedback", action="store_true", help="compare split and residual-guided sampling at equal caps")
     parser.add_argument("--split", action="store_true", help="compare previous fast filter with separated lobes")
     parser.add_argument("--fireflies", action="store_true", help="compare previous queue, resampling, full and reduced-budget filtering")
     parser.add_argument("--queue", action="store_true", help="compare adaptive, guarded and compact dispatch")
@@ -43,6 +44,10 @@ def main():
         if args.fireflies or args.queue:
             parser.error("--split is a separate comparison")
         modes = ("fast", "split", "short")
+    if args.feedback:
+        if args.split or args.fireflies or args.queue:
+            parser.error("--feedback is a separate comparison")
+        modes = ("short", "feedback")
     results = {key: [] for key in modes}
     evaluated = {}
 
@@ -52,7 +57,7 @@ def main():
         n = (64 if vk else 256) if ref else frames
         if key in ("fast","split"):
             n = 11 if vk else 20
-        if key == "short":
+        if key in ("short","feedback"):
             n = 9 if vk else 16
         cmd = [executable, args.scene]
         if vk:
@@ -67,15 +72,17 @@ def main():
         cmd += ["--pipeline-setup", "--frame-pipeline" if key == "host" else "--gpu-mean"]
         if not vk and key != "host":
             cmd += ["--submit-passes", "4"]
-        if key in ("adaptive", "guarded", "compact", "resample", "denoise", "fast", "split", "short"):
+        if key in ("adaptive", "guarded", "compact", "resample", "denoise", "fast", "split", "short", "feedback"):
             tolerance = args.guard_error if key != "adaptive" and args.guard_error is not None else args.error
             cmd += ["--adaptive-error", str(tolerance)]
         if key == "guarded":
             cmd += ["--variance-guard"]
-        if key in ("compact", "resample", "denoise", "fast", "split", "short"):
+        if key in ("compact", "resample", "denoise", "fast", "split", "short", "feedback"):
             cmd += ["--compact-active"]
         if key == "resample":
             cmd += ["--firefly-resample"]
+        if key == "feedback":
+            cmd += ["--feedback-denoise"]
         if key in ("split", "short"):
             cmd += ["--split-denoise"]
         if key in ("denoise", "fast"):
@@ -105,7 +112,7 @@ def main():
             print(json.dumps(entry), file=log)
         if not ref:
             results[key].append(ms)
-            if (args.fireflies or args.split) and evaluated.setdefault(key, count) != count:
+            if (args.fireflies or args.split or args.feedback) and evaluated.setdefault(key, count) != count:
                 raise ValueError(f"non-repeatable sample count for {key}")
         print(key, round(ms, 2), round(count/pixels, 3), flush=True)
 
@@ -115,7 +122,7 @@ def main():
     else:
         run("reference")
     keys = list(results)
-    for i in range(len(keys)):
+    for i in list(range(len(keys))) * (2 if args.feedback else 1):
         for key in keys[i:]+keys[:i]:
             run(key)
     print("median ms", {k: round(median(times), 2) for k, times in results.items()})
@@ -127,6 +134,8 @@ def main():
             raise ValueError("final denoise changed adaptive stopping")
         if evaluated["fast"] > evaluated["denoise"]:
             raise ValueError("shorter run evaluated more samples")
+        compare = (*keys, "reference")
+    elif args.feedback:
         compare = (*keys, "reference")
     elif args.split:
         assert evaluated["fast"] == evaluated["split"] >= evaluated["short"]
@@ -146,8 +155,9 @@ def main():
         Image.fromarray(screen[key]).save(out/(key+".png"))
     if args.fireflies:
         compare = ("compact", "fast", "denoise", "reference")
-    if args.split:
-        compare = ("fast","short","split","reference")
+    if args.split or args.feedback:
+        if args.split:
+            compare = ("fast","short","split","reference")
         # Project high-frequency display structure onto a fixed reference.
         # A value of one matches reference contrast along that direction.
         for region,x,y,w,h in [("sofa",1510,746,240,52),("floor",700,950,210,100)]:
