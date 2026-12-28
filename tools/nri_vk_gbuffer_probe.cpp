@@ -2011,6 +2011,10 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         throw std::runtime_error("--timing-stream requires short unpaired ray-only batches");
     if(sampling.timingReference && (!sampling.rayOnly || sampling.timingBatches<2))
         throw std::runtime_error("--timing-reference requires --ray-only and at least two timing batches");
+    // The room shader uses a four-slot RNG stride between paths. Deep walks
+    // are safe only with one path and no fixed-size history or AOV layout.
+    if(sampling.bounces>4 && (!sampling.resolve || sampling.samples!=1))
+        throw std::runtime_error("deep walks require --room-resolve and one indirect sample");
     if(sampling.resolve && (!sampling.rayOnly || sampling.timingStream || sampling.timingReference ||
        sampling.overlap || sampling.copyQueue || sampling.resample || sampling.giSave || sampling.giLoad || sampling.nrdInput))
         throw std::runtime_error("room resolve requires plain ray-only beauty");
@@ -2861,7 +2865,7 @@ int main(int argc, char** argv) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
-                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --world-gi | --compact-gi] [--previous-camera EX EY EZ TX TY TZ] [--indirect-bounces 1..4 [--indirect-samples 1..64]] "
+                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --world-gi | --compact-gi] [--previous-camera EX EY EZ TX TY TZ] [--indirect-bounces 1..4 (up to 8 with single-path room resolve) [--indirect-samples 1..64]] "
                      "[--direct-mode hybrid|full-ray] "
                      "[--position-fetch] "
                      "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
@@ -2916,7 +2920,7 @@ int main(int argc, char** argv) {
             const char* end = input + std::strlen(input);
             uint32_t parsed = 0;
             const auto result = std::from_chars(input, end, parsed);
-            if (value || result.ec != std::errc{} || result.ptr != end || !parsed || parsed > (isDepth ? 4u : 64u)) {
+            if (value || result.ec != std::errc{} || result.ptr != end || !parsed || parsed > (isDepth ? 8u : 64u)) {
                 std::cerr << "invalid or duplicate " << option << "\n";
                 return 2;
             }

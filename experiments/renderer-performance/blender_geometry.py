@@ -3,6 +3,7 @@ from contextlib import ExitStack
 import argparse
 from pathlib import Path
 import math
+from blender_surface import surface, coating
 import numpy as np
 import bpy
 from mathutils import Vector, Matrix, Euler
@@ -10,16 +11,25 @@ from mathutils import Vector, Matrix, Euler
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
+parser.add_argument('--nodes',action='store_true',help='convert supported Blender 4 surface nodes')
+parser.add_argument('--cycles-room',action='store_true',help='Classroom sky probe and legacy shaders')
 parser.add_argument('--classroom',action='store_true',help='Classroom UV maps and proxy emitters')
 parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.cycles_room:
+    args.nodes=args.warm_room=True
 if args.warm_room:
     args.photographic=True
 if args.photographic:
     args.classroom=True
 bpy.ops.wm.open_mainfile(filepath=str(args.scene.resolve()),load_ui=False,use_scripts=False)
 s=bpy.context.scene
+if args.cycles_room:
+    from blender_sky import portal_map
+    sky_path=args.output.with_suffix('.sky.pfm')
+    sky_path.parent.mkdir(parents=True,exist_ok=True)
+    portal_map(bpy.data.materials['dayLight_portal'],sky_path)
 cam=s.camera
 eye=cam.matrix_world.translation
 rot=cam.matrix_world.to_quaternion()
@@ -62,7 +72,7 @@ def write_map(image,path,grain):
 
 with ExitStack() as stack:
     out=stack.enter_context(args.output.open('w',encoding='utf8',newline='\n'))
-    if args.classroom:
+    if args.classroom or args.nodes:
         objpath=args.output.with_suffix('.obj')
         geometry=stack.enter_context(objpath.open('w',encoding='utf8',newline='\n'))
         maps={}
@@ -92,11 +102,28 @@ with ExitStack() as stack:
         u=ray.orthogonal().normalized()*side
         v=ray.cross(u)
         center=Vector((0,0,1.5))-distance*ray
-        print('env 5.4 4.65 3.9' if args.warm_room else 'env 3.7 3.8 4.1',file=out)
-        print('material sun light',xyz(Vector((1,.92,.82))*(.09*strength/omega)),file=out)
+        if args.cycles_room:
+            print('envmap',sky_path.name,.56,file=out)
+            # Linear RGB approximation of the authored 5800K blackbody.
+            tint=Vector((1.09,.98,.90))
+            gain=1.0
+        else:
+            print('env 5.4 4.65 3.9' if args.warm_room else 'env 3.7 3.8 4.1',file=out)
+            tint=Vector((1,.92,.82))
+            gain=.09
+        print('material sun light',xyz(tint*(gain*strength/omega)),file=out)
         print('quad sun',xyz(center-(u+v)*.5),xyz(u),xyz(v),file=out)
+        if args.cycles_room:
+            # Replace the small omnidirectional source in the hall by a
+            # downward patch with matching on-axis radiant intensity.
+            hall=s.objects['coridor_ceilingLight']
+            side=.18
+            corner=hall.matrix_world.translation+Vector((-side/2,side/2,0))
+            power=hall.data.energy/(4*math.pi*side*side)
+            print('material hall light',xyz(Vector(hall.data.color)*power),file=out)
+            print('quad hall',xyz(corner),side,0,0,0,-side,0,file=out)
     lamp='215 194 166' if args.classroom else '155 147 132'
-    print('material testLight light','265 227 183' if args.photographic else lamp,file=out)
+    print('material testLight light','237 201 161' if args.cycles_room else '265 227 183' if args.photographic else lamp,file=out)
     if args.classroom:
         shade=args.output.with_suffix('.mtlx')
         shade.write_text('<materialx version="1.38"><constant name="shade" type="color3">'
@@ -104,13 +131,39 @@ with ExitStack() as stack:
         print('material glow materialx',shade.name,'shade',file=out)
         print('material daylight light 6.5 6.5 7.2',file=out)
         print('material chalklight light 4.5 4.2 3.6',file=out)
+    if args.nodes and not args.classroom:
+        # Non-node rectangular area emitters. Blender local -Z is the front.
+        for i,inst in enumerate(bpy.context.evaluated_depsgraph_get().object_instances):
+            obj=inst.object
+            if obj.type!='LIGHT' or obj.hide_render or not inst.show_self:
+                continue
+            light=obj.data
+            if light.type!='AREA' or light.shape not in ('SQUARE','RECTANGLE') or light.use_nodes:
+                continue
+            transform=inst.matrix_world
+            u=transform.to_3x3()@Vector((light.size,0,0))
+            v=transform.to_3x3()@Vector((0,-(light.size_y if light.shape=='RECTANGLE' else light.size),0))
+            area=u.cross(v).length
+            if area<=0 or light.energy<=0:
+                continue
+            tag='area'+str(i)
+            print('material',tag,'light',xyz(Vector(light.color)*(light.energy/(math.pi*area))),file=out)
+            print('quad',tag,xyz(transform.translation-(u+v)*.5),xyz(u),xyz(v),file=out)
     colors={}
+    converted={}
     count=0
     for inst in bpy.context.evaluated_depsgraph_get().object_instances:
         obj=inst.object
-        if obj.type!='MESH' or obj.hide_render or not inst.show_self:
+        if obj.hide_render or not inst.show_self:
             continue
-        mesh=obj.data
+        if obj.type=='MESH':
+            mesh=obj.data
+        elif args.nodes and obj.type in ('CURVE','SURFACE','FONT'):
+            mesh=obj.to_mesh()
+            if mesh is None:
+                continue
+        else:
+            continue
         matrix=inst.matrix_world.copy()
         verts=[matrix@v.co for v in mesh.vertices]
         if args.classroom and verts and obj.material_slots:
@@ -141,6 +194,42 @@ with ExitStack() as stack:
             color=tuple(min(.95,max(.01,v)) for v in m.diffuse_color[:3])
             if m.name=='blackBoard':
                 color=(.045,.052,.047)
+            if args.nodes and m.node_tree and (not args.cycles_room or m.name in
+                    ('frostedGlass','woodFloor','paintedBlind','schoolDesk_metal','schoolDesk_plastic',
+                     'whitePaintedWindow','paintedCeiling','varnishedWoodDoor') or
+                    any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
+                key=(m.as_pointer(),bool(mesh.uv_layers.active))
+                if key not in converted:
+                    entry=surface(m)
+                    if args.cycles_room:
+                        if m.name=='schoolDesk_metal':
+                            entry=('ggx .25 .24 .23 .125',None)
+                        elif m.name=='schoolDesk_plastic':
+                            base=next(n for n in m.node_tree.nodes if n.type=='RGB').outputs[0].default_value
+                            entry=(coating('varnish',[v*.35 for v in base[:3]],.30),None)
+                        elif m.name=='woodFloor' and entry:
+                            # Calibrated diffuse gain for the room varnish model.
+                            entry=('varnish .18 .147 .115 .20',entry[1])
+                        elif m.name=='whitePaintedWindow':
+                            entry=('diffuse .72 .66 .59',None)
+                        elif m.name=='paintedCeiling':
+                            entry=('diffuse .49 .44 .37',None)
+                        elif m.name=='varnishedWoodDoor':
+                            entry=('varnish .51 .45 .38 .15',None)
+                    converted[key]=None
+                    if entry and (entry[1] is None or mesh.uv_layers.active):
+                        finish,image=entry
+                        tag=('map' if image else 'node')+'n'+str(len(converted))
+                        print('material',tag,finish,file=out)
+                        if image:
+                            path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
+                            write_map(image,path,False)
+                            print('albedo-map',tag,path.name,file=out)
+                        converted[key]=tag
+                        print('converted',m.name,finish)
+                if converted[key]:
+                    slots.append(converted[key])
+                    continue
             if args.photographic and m.name in ('schoolDesk_plastic','schoolDesk_metal'):
                 # Approximate the authored diffuse/glossy mix and noise tint.
                 if m.name not in maps:
@@ -190,7 +279,7 @@ with ExitStack() as stack:
             if u.cross(v).length<1e-10:
                 continue
             name=slots[tri.material_index] if tri.material_index<len(slots) else 'fallback'
-            if args.classroom and name.startswith('map'):
+            if (args.classroom or args.nodes) and name.startswith('map'):
                 print('usemtl',name,file=geometry)
                 for pt,index in zip((a,b,c),tri.loops):
                     uv=mesh.uv_layers.active.data[index].uv
@@ -204,7 +293,9 @@ with ExitStack() as stack:
             else:
                 print('triangle',name,xyz(a),xyz(u),xyz(v),file=out)
             count+=1
-    if args.classroom and offset:
+        if obj.type!='MESH':
+            obj.to_mesh_clear()
+    if (args.classroom or args.nodes) and offset:
         geometry.close()
         print('obj fallback',objpath.name,file=out)
         print('mapped triangles',offset//3,maps)
