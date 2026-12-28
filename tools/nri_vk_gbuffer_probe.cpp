@@ -363,7 +363,7 @@ struct alignas(16) GpuLightInfo {
     float axis[4];
 };
 struct SamplingOptions {
-    bool specializeScene=true,materialWave=false,materialSer=false;
+    bool specializeScene=true,materialWave=false,materialSer=false,pathWave=false,forceBins=false;
     pso::Options pipelineStore;
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
@@ -441,6 +441,7 @@ public:
     ~RayQueryPass() {
         if(serPipeline_) vkDestroyPipeline(device_,serPipeline_,nullptr);
         if(serShader_) vkDestroyShaderModule(device_,serShader_,nullptr);
+        for(auto p:pathStages_) if(p) vkDestroyPipeline(device_,p,nullptr);
         if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
         if (timestampPool_) vkDestroyQueryPool(device_, timestampPool_, nullptr);
         if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
@@ -643,7 +644,25 @@ public:
                 traceStages() | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
         }
         vkCmdPushConstants(command, pipelineLayout_, traceShaders(), 0, sizeof(push), &push);
-        if(sampling_.materialSer) {
+        if(sampling_.pathWave) {
+            VkMemoryBarrier stage{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            stage.srcAccessMask=stage.dstAccessMask=VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;
+            push.up[3]=sampling_.forceBins ? -1.f : 0.f;
+            for(uint32_t s=0;s<sampling_.samples;++s) {
+                push.right[3]=float(s);
+                for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
+                    vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,j%3 ? pathStages_[j%3-1] : pipeline_);
+                    push.meta[2]=j;
+                    vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
+                    vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                    vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&stage,0,nullptr,0,nullptr);
+                }
+            }
+            vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_);
+            push.meta[2]=UINT32_MAX;
+            vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
+            vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+        } else if(sampling_.materialSer) {
             vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR,serPipeline_);
             vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR,pipelineLayout_,0,1,
                                     &frames_[active_].descriptors,0,nullptr);
@@ -1171,7 +1190,7 @@ private:
         if (triangleInfo.size() != vertices.size() / 3)
             throw std::runtime_error("triangle metadata does not match G-buffer geometry");
         // The first triangle has vertices p, p+u, p+v for both supported shapes.
-        if (sampling_.areaSamples > 1) {
+        if (sampling_.areaSamples > 1 || sampling_.pathWave) {
             for (auto& light : lights_) {
                 const auto first = std::lower_bound(triangleInfo.begin(), triangleInfo.end(), light.meta[0],
                     [](const GpuTriangleInfo& t, uint32_t id) { return t.ids[0] < id; });
@@ -1332,7 +1351,11 @@ private:
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
-        if (sampling_.adaptiveError) {
+        if(sampling_.pathWave) {
+            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*128;
+            if(bytes>deviceStorageRange) throw std::runtime_error("Path wave exceeds storage buffer range");
+            visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+        } else if (sampling_.adaptiveError) {
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
             const VkDeviceSize bytes = plane + (sampling_.varianceGuard ? plane+16 : 0)
@@ -1458,7 +1481,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -1485,6 +1508,17 @@ private:
             [&](VkPipelineCache cache) {
                 return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
             });
+        if(sampling_.pathWave) {
+            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4}};
+            uint32_t values[]={data[0],data[1],data[2],data[3],0};
+            VkSpecializationInfo waveInfo{5,waveEntries,sizeof(values),values};
+            pipelineInfo.stage.pSpecializationInfo=&waveInfo;
+            for(unsigned i=0;i<2;++i) {
+                values[4]=i+1;
+                vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&pathStages_[i]),"Wavefront stage");
+            }
+            pipelineInfo.stage=stage;
+        }
         if(sampling_.materialSer) {
             VkPhysicalDeviceRayTracingPipelinePropertiesKHR rt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR};
             VkPhysicalDeviceRayTracingInvocationReorderPropertiesNV reorder{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_PROPERTIES_NV};
@@ -1585,6 +1619,7 @@ private:
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkPipeline pathStages_[2]{};
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
     VkShaderModule shader_ = VK_NULL_HANDLE;
 };
@@ -2496,6 +2531,8 @@ int main(int argc, char** argv) {
             sampling.resample = sampling.varianceGuard = true;
         } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
+        } else if (option=="--path-wave" || option=="--path-wave-sort") {
+            sampling.pathWave=true; sampling.forceBins=option=="--path-wave-sort";
         } else if (option=="--material-wavefront") {
             sampling.materialWave=true;
         } else if (option=="--material-ser") {
@@ -2810,6 +2847,12 @@ int main(int argc, char** argv) {
         vkGetPhysicalDeviceProperties(physical, &properties);
         std::vector<const char*> rayQueryExtensions = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
             VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME};
+        if(sampling.pathWave && (!directShaderPath || !noVisibility || !sampling.bounces ||
+            sampling.frames!=1 || sampling.events || sampling.guides || sampling.adaptive || transport::selection() ||
+            !sampling.specializeScene || sampling.gpuMean || sampling.adaptiveError || sampling.materialSer ||
+            sampling.materialWave || positionFetch || compactTrianglePositions || fullPrimaryRay ||
+            benchmarkPairs || mixDir || scene.aperture!=0))
+            throw std::runtime_error("Path wave needs static pinhole direct-shadow, --no-visibility and --indirect-bounces");
         if(sampling.materialWave || sampling.materialSer) {
             if(!directShaderPath || !sampling.compactActive || sampling.cacheFlags!=0x00300000u ||
                !sampling.specializeScene || !sampling.splitDenoise || sampling.previousCamera || sampling.giSave ||

@@ -1,0 +1,62 @@
+#define WF_DX 1
+float4 wfLoad(uint i) { return outputImage[i]; }
+void wfStore(uint i,float4 v) { outputImage[i]=v; }
+void wfAcc(uint i,float3 v) { outputImage[i]+=float4(v,0); }
+float3 wfEye(){return eye.xyz;}
+float3 wfCamera(uint i,float a,float b) {
+    float x=(2*(float(i%dimensions.x)+a)/float(dimensions.x)-1)*lens.x;
+    float y=(1-2*(float(i/dimensions.x)+b)/float(dimensions.y))*lens.x/lens.y;
+    return normalize(forward.xyz+right.xyz*x+up.xyz*y);
+}
+float3 wfSky(uint i,float3 d){return environmentRadiance(d);}
+uint wfLights(){return control.w;}
+uint wfSeed(uint i){return i^(control.x^42u);}
+float3 wfEmitter(float4 a,float3 outgoing,out float projected) {
+    Quad q=quads[asuint(a.w)];
+    projected=max(0.,dot(emitterAreaVector(q),outgoing));
+    return emitterRadiance(q,outgoing);
+}
+float3 wfLight(uint k,float3 p,float u,float v,out float3 d,out float t,out float projected) {
+    Quad q=quads[lights[k]];
+    d=sampleEmitter(q,u,v)-p;
+    t=length(d); d/=max(t,1e-8);
+    projected=max(0.,dot(emitterAreaVector(q),-d));
+    return emitterRadiance(q,-d)*projected/max(t*t,1e-16);
+}
+bool wfVisible(float3 o,float3 d,float t) {return !intersect(o,d,1e-6,t,true).found;}
+bool wfIntersect(float3 o,float3 d,out float4 h,out float4 a,out uint bin) {
+    Hit x=intersect(o,d,1e-6,1e30,false);
+    h=float4(x.n,x.t); a=float4(x.uv,asfloat(x.material),asfloat(x.quadIndex));
+    bin=0;
+    if(x.found) {
+        Material m=materials[x.material];
+        bin=m.kind==4u ? ((m.texturePad.x&127u)==2u ? 2u : 1u) : m.kind==0u ? 0u : 3u;
+    }
+    return x.found;
+}
+float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior) {
+    Material m=materials[asuint(a.z)];
+    kind=m.kind==5 ? 4 : m.kind==4 ? 0 : m.kind;
+    ior=m.ior;
+    rough=m.alpha;
+    finish=(m.texturePad.x&128u)!=0u ? (m.texturePad.x&127u) : 0u;
+    if(m.kind==4u && m.texturePad.x==0u) { finish=3u; rough=max(rough,.001); }
+    axis=0;
+    if(finish!=0u && finish!=3u && asuint(a.w)!=0xffffffffu) {
+        Quad face=quads[asuint(a.w)];
+        axis=sfAxis(n,face.u*face.uvV.y-face.v*face.uvU.y);
+    }
+    float3 c=m.color;
+#ifdef RT_CHECKER
+    if(intensity.y<0 && (kind==0 || kind==4))
+        c*=checkerTexture.SampleLevel(checkerSampler,float3(a.xy*m.uvScale+m.uvOffset,m.textureLayer),0).rgb;
+#endif
+    return c;
+}
+#include "../include/path_wave.inc"
+[numthreads(8,8,1)]
+void main(uint3 groupId:SV_GroupID,uint lane:SV_GroupIndex) {
+    uint base=(groupId.y*((dimensions.x+7)/8)+groupId.x)*64;
+    if(base>=dimensions.x*dimensions.y) return;
+    wfRun(base,lane,dimensions.x*dimensions.y,groups.x,groups.y,dimensions.z,groups.z!=0,groups.x/3u+1u==(dimensions.w&0xffffffu));
+}

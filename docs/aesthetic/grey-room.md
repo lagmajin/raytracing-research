@@ -1719,3 +1719,80 @@ pair took 4040/4478 ms vs earlier 1156–1330 ms. Even the restricted SER path
 lost on both scenes, so both scheduling switches stay opt-in. No CPU or
 Mitsuba rerun. Reviewed radial warp, packed DP and queueing updates in the
 source list, none imported for this experiment.
+
+## Per-bounce path queues and ShaderLab finishes
+
+Experimental static beauty path, separate from the production compact GI and
+SER variants. Run rt_dxr scene.rt result.pfm 8 42 4 --compact-mesh --no-stats
+--path-wave. For the NRI Vulkan probe use the normal G-buffer shaders with
+--position-mode ray-plane --direct-shadow nri_hybrid_direct_shadow.comp.spv result.pfm
+--no-visibility --allow-ambiguous-edges --area-samples 1 --indirect-bounces 3
+--indirect-samples 8 --path-wave. CMake generates the .wave companion shaders.
+Use --path-wave-sort instead to force sorting. Test with tests/path_wave.py
+and the executable path, adding --shaders <directory> for Vulkan.
+
+Three compute pipelines run for every path vertex. Intersect writes hit
+attributes, classify-and-shade generates the continuation and up to one NEE
+request per hit, visibility accumulates the accepted contribution. DXR uses
+separate DXIL objects and Vulkan specialization constant 84. Keys use the
+original pixel, sample and depth. One 64-lane block owns 64 contiguous IDs,
+including a masked tail. Four byte counters compact jobs locally. When all
+64 survive and >=60 share a class, the automatic mode stores a single
+identity marker. Otherwise it writes the classified IDs. Ray storage remains
+pixel-indexed. Empty blocks return early but dispatch dimensions stay fixed.
+No global scan or host counter readback.
+
+The two hit float4 planes become shadow origin/distance and direction after
+shading. The hit ID list also becomes the shadow list after a group barrier.
+The eight FP32/bitcast planes including accumulation cost 128 B/pixel vs
+160 B with separate hit and shadow rays, saving 66,355,200 bytes at full HD.
+This is lossless lifetime reuse, not a reduction in all memory traffic.
+The last vertex uses direct light only. Earlier vertices combine one uniform
+area light sample and a BSDF sample using power MIS. GGX uses visible normals.
+The pinhole prototype omits the production adaptive filter, temporal reuse,
+fine surface details, and AOV/Light Mix outputs. It uses geometric normals,
+a Schlick glass approximation and single-scatter GGX. It does not replicate
+the production random sequences.
+
+ShaderLab redirects to [GraphicsLab](https://github.com/lagmajin/GraphicsLab/blob/a0864abcf6f21ec7225782149f6eb34ae5820370/shaders/lib/layered_bsdf.hlsli).
+For surface-optics layered-wood the base uses its reciprocal coatAzimuth form
+with k = 0.16 (1 - alpha), a heuristic replacing the walk tables. Grain
+modulates roughness and two anisotropic interfaces. Fiber-sheen uses two
+orthogonal Charlie responses mixed 68/32 and a reciprocal weave term.
+These weights are artistic, not fitted measurements. Both proposals evaluate
+the same material response. Camera Airy validation and the finance RR
+multi-seed study were reviewed separately. No new RR rule was adopted.
+
+Windows Release, RTX 4070 Ti 621.47, 1920x1080. GPU milliseconds, DXR
+dispatch or Vulkan workload, median of two (base, forced, auto, auto,
+forced, base). Base omits the experimental flag. Each uses 4 vertices.
+DXR traces 8 camera paths at seed 42. Vulkan base uses a raster primary
+and 8 indirect samples with one center sample per area light, while the new
+path traces 8 jittered camera rays with one random emitter per non-delta hit.
+Results measure whole modes and are not a pure scheduler ablation against base.
+The last two columns compare auto to base (linear HDR relative L2 and
+8-bit channel MAE, ACES exposure 3).
+
+| Scene/API | Base | Forced | Auto | Rel L2 | MAE |
+|---|---:|---:|---:|---:|---:|
+| Grey DXR |144.84|257.28|267.96|0.4564|17.16|
+| Grey Vulkan |462.73|1123.48|1046.25|0.5169|16.55|
+| Bedroom DXR |158.31|444.53|421.24|0.1233|22.52|
+| Bedroom Vulkan |593.01|1192.12|1117.85|0.1277|29.92|
+
+Forced vs auto was identical in linear HDR across all four tests. The
+automatic policy changed GPU time by +4.1%, -6.9%, -5.2%, -6.2% respectively.
+Timing spread was large (Bedroom Vulkan auto 1026–1209 ms). Keep opt-in.
+Linear differences against base include sample noise and estimator changes.
+Before MIS, Bedroom DXR peak channel reached 2162 at 8 spp. The final
+MIS + visible-normal build reached 203. This is not an isolated MIS test.
+The first Vulkan trial lacked triangle indices for single-sample area
+lights, fixed before these measurements.
+
+Separate 32 spp look comparisons use the new tracer on both sides. Grey
+toggles surface-optics on SofaBSDF, FloorBSDF and TableWoodBSDF. Bedroom
+changes BlanketsBSDF and BedsheetsBSDF from diffuse to fabric 0.5 and
+WoodFloorBSDF and WoodFurnitureBSDF to varnish 0.26 with the corresponding
+surface-optics tags. Original scene files unchanged. Bright coat noise is
+still visible. Odd 97x65 regression checked continuation depth and forced vs
+auto on both APIs on the same GPU. No CPU, Mitsuba or full suite rerun.

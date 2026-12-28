@@ -927,6 +927,9 @@ uint materialBin(uint i,uint size) {
 #include "../include/active_queue.inc"
 #endif
 
+#ifdef RT_PATH_WAVE
+#include "path_wave.glsl"
+#else
 void main() {
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
     ivec2 dimensions = imageSize(gPosition);
@@ -1320,3 +1323,4 @@ void main() {
     uint packed = marker | (eventCounts.x << 2u) | (eventCounts.y << 9u) | (eventCounts.z << 16u);
     storeTransport(pixel, linearIndex, vec4(color, float(packed)));
 }
+#endif

@@ -126,6 +126,16 @@ if(RT_ENABLE_NRI_PROBE)
       DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc
       VERBATIM)
     option(RT_BUILD_MATERIAL_SER "Compile hardware SER ray generation shaders" OFF)
+    set(wave_spv "${RT_NRI_GBUFFER_SHADOW_SPV}.wave")
+    add_custom_command(OUTPUT "${wave_spv}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp -DRT_PATH_WAVE=1
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${wave_spv}"
+      DEPENDS shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc
+        include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/active_queue.inc
+        include/paired_rr.inc include/shadow_witness.inc VERBATIM)
+    add_custom_target(rt_path_wave_vk DEPENDS "${wave_spv}")
+    add_dependencies(rt_nri_vk_gbuffer_probe rt_path_wave_vk)
     if(RT_BUILD_MATERIAL_SER)
       add_custom_command(OUTPUT "${RT_NRI_GBUFFER_SHADOW_SPV}.ser"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
@@ -729,6 +739,24 @@ if(WIN32)
       add_dependencies(rt_dxr dxr_shader dxr_volume)
       option(RT_BUILD_MATERIAL_SER "Compile hardware SER ray generation shaders" OFF)
       set(RT_MATERIAL_SER_SDK_DIR "" CACHE PATH "Optional unpacked D3D12 Agility SDK for material SER")
+      foreach(variant base checker)
+        set(wave_dxil "${DXR_SHADER}.wave")
+        set(wave_args -D RT_PATH_WAVE=1 -D RT_NO_STATS=1)
+        if(variant STREQUAL "checker")
+          string(APPEND wave_dxil ".checker")
+          list(APPEND wave_args -D RT_CHECKER=1)
+        endif()
+        foreach(phase RANGE 0 2)
+          list(APPEND path_outputs "${wave_dxil}.${phase}")
+          add_custom_command(OUTPUT "${wave_dxil}.${phase}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${wave_args} -D WF_PHASE=${phase} -Fo "${wave_dxil}.${phase}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+          DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/surface_optics.inc
+            include/frame_moments.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc
+            shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+        endforeach()
+      endforeach()
+      add_custom_target(rt_path_wave_dxr DEPENDS ${path_outputs})
+      add_dependencies(rt_dxr rt_path_wave_dxr)
       if(RT_BUILD_MATERIAL_SER)
         foreach(variant base checker)
           set(ser_output "${DXR_SHADER}.ser")

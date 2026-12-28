@@ -1,0 +1,77 @@
+vec4 wfLoad(uint i){return uintBitsToFloat(state[i]);}
+void wfStore(uint i,vec4 v){state[i]=floatBitsToUint(v);}
+void wfAcc(uint i,vec3 c){wfStore(i,wfLoad(i)+vec4(c,0));}
+vec3 wfEye(){return params.eyeScale.xyz;}
+vec3 wfCamera(uint i,float a,float b) {
+    uint w=uint(imageSize(gPosition).x);
+    return cameraRay(vec2(i%w,i/w)+vec2(a,b),imageSize(gPosition));
+}
+vec3 wfSky(uint i,vec3 d){return environmentLight(i,d,vec3(1),1u);}
+uint wfLights(){return sceneLights();}
+uint wfSeed(uint i){return i;}
+vec3 wfEmitter(vec4 a,vec3 outgoing,out float projected) {
+    TriangleData tri=triangles[floatBitsToUint(a.w)];
+    projected=tri.normal.w*max(0.,dot(normalize(tri.normal.xyz),outgoing));
+    MaterialData m=sceneMaterial(tri.ids.y);
+    return m.emission.rgb*(m.finishData.z!=0u ? hitScale(tri.ids.x,outgoing) : 1.0);
+}
+vec3 wfLight(uint k,vec3 p,float u,float v,out vec3 d,out float t,out float projected) {
+    LightData l=lights[k];
+    vec3 a,b,c;
+    trianglePositions(l.meta.y,triangles[l.meta.y],a,b,c);
+    d=samplePoint(l,a,b,c,vec2(u,v))-p;
+    t=length(d); d/=max(t,1e-8);
+    projected=l.positionArea.w*max(0.,dot(l.normal.xyz,-d));
+    return profileScale(l,-d)*l.emission.rgb*projected/max(t*t,1e-16);
+}
+bool wfVisible(vec3 o,vec3 d,float t) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q,sceneAS,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,255u,o,1e-6,d,t);
+    while(rayQueryProceedEXT(q)) {}
+    return rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT;
+}
+bool wfIntersect(vec3 o,vec3 d,out vec4 h,out vec4 a,out uint bin) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q,sceneAS,gl_RayFlagsOpaqueEXT,255u,o,1e-6,d,1e30);
+    while(rayQueryProceedEXT(q)) {}
+    bin=0u;
+    if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionTriangleEXT) return false;
+    uint index=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
+    uint mid=triangles[index].ids.y;
+    uint k=materials[mid].kind;
+    bin=k==5u ? (materials[mid].finishData.x==2u ? 2u : 1u) : k==0u ? 0u : 3u;
+    h=vec4(normalize(triangles[index].normal.xyz),rayQueryGetIntersectionTEXT(q,true));
+    a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
+    return true;
+}
+vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior) {
+    MaterialData m=sceneMaterial(floatBitsToUint(a.z));
+    kind=m.kind==1u ? 3u : m.kind==2u ? 4u : m.kind==3u ? 1u : m.kind==4u ? 2u : 0u;
+    ior=m.diffuse.w;
+    axis=vec3(0);
+    rough=m.emission.w;
+    finish=m.finishData.w==0u ? 0u : m.finishData.x;
+    if(m.kind==5u && m.finishData.x==0u) { finish=3u; rough=max(rough,.001); }
+    if(finish!=0u && finish!=3u) {
+        uint primitive=triangles[floatBitsToUint(a.w)].ids.x;
+        axis=sfAxis(ng,texels[m.finishData.w-1u+primitive].xyz);
+    }
+    if(kind==3u) return m.emission.rgb;
+    vec3 n;
+    vec2 uv;
+    triangleAttributes(floatBitsToUint(a.w),vec3(1.-a.x-a.y,a.xy),n,uv);
+    return m.diffuse.rgb*sampleAlbedo(m,uv,vec2(0));
+}
+layout(constant_id=84) const uint WF_PHASE=0u;
+#include "../include/path_wave.inc"
+void main() {
+    uvec2 dim=uvec2(imageSize(gPosition));
+    uint base=(gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x)*64u;
+    uint i=base+gl_LocalInvocationIndex;
+    if(base>=dim.x*dim.y) return;
+    if(params.meta.z==0xffffffffu) {
+        if(i<dim.x*dim.y) imageStore(outputImage,ivec2(i%dim.x,i/dim.x),wfLoad(i));
+        return;
+    }
+    wfRun(base,gl_LocalInvocationIndex,dim.x*dim.y,params.meta.z,uint(params.right.w),sceneSamples(),params.up.w<0.,params.meta.z/3u==(scenePaths()&0x7ffffu));
+}

@@ -18,7 +18,7 @@
     {
       "name": "lagmajin/camera-research",
       "branch": "main",
-      "commit": "c49e92e36e585647f41d15f3678752446b034d1b",
+      "commit": "fbb7d67f50fdfa5bfe2e220bdbb3fa4bd82c558e",
       "topics": ["experiments/pwm_rolling_shutter/pwm.cpp"]
     },
     {
@@ -181,7 +181,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "5ab91972f6e9190d49ad7ee618119ea7c00ec6db",
+      "commit": "5311ad2cc59b0d49a429d62aa3294bb70f54dc25",
       "topics": [
         "experiments/weight_clipping_bias_variance.jl",
         "experiments/sobol_sensitivity_bridge.jl",

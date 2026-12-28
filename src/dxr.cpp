@@ -594,7 +594,7 @@ int main(int argc,char** argv) {
         bool resample=false,adaptiveDenoise=false,splitDenoise=false,feedbackDenoise=false,iterativeDenoise=false,detailDenoise=false,pairedRR=false,shadowCV=false,sharedShadow=false,screenReuse=false,bandShadow=false,previousCamera=false;
         Vec oldEye{},oldTarget{};
         std::vector<std::pair<Vec,Vec>> giViews;
-        bool specializeScene=true,materialWave=false,materialSer=false;
+        bool specializeScene=true,materialWave=false,materialSer=false,pathWave=false,forceBins=false;
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
@@ -649,6 +649,9 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(arg=="--path-wave" || arg=="--path-wave-sort") {
+                pathWave=true; forceBins=arg=="--path-wave-sort"; continue;
+            }
             if(arg=="--material-wavefront") { materialWave=true; continue; }
             if(arg=="--material-ser") { materialSer=true; continue; }
             if(arg=="--no-pipeline-cache") { cacheOptions.enabled=false; continue; }
@@ -2065,11 +2068,20 @@ int main(int argc,char** argv) {
             alphaCutout || checkerMode || environmentNee || wavefrontPrimary || raygen || clustered ||
             lightMix || guideAov || stochasticAlbedo || stochasticNormal || spectral || ommAlpha || ommDemo))
             throw std::runtime_error("Material scheduling needs static --compact-gi --compact-active --detail-denoise --no-stats");
+        if(pathWave && (collect || batchPasses!=1 || temporal || probe || scene.medium.enabled ||
+            regionEnabled || transport::selection() || emitterCV || environmentNee ||
+            scene.hasLinks() || alphaCutout || checkerMode || wavefrontPrimary || raygen || clustered ||
+            lightMix || guideAov || spectral || ommAlpha || ommDemo || sampleLanes!=1 || risCandidates ||
+            scene.aperture!=0 || spp>64 || depth>16 || materialWave || materialSer || emitter!="uniform"))
+            throw std::runtime_error("Path wave needs a static pinhole beauty pass, uniform emitters, --no-stats, <=64 spp and <=16 vertices");
         const SceneFeatures sceneFeatures(scene);
         const bool staticGI=cacheFlags==0x3000u && !collect && !previousCamera && !giLoad && !giSave;
         const char* profile=staticGI && specializeScene && emitter=="uniform" && cameraFlags==0
             ? sceneFeatures.uniformProfile() : "";
         auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+".wave"+
+            (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
+        if(pathWave) shader=loadComputeBinary(pathPrefix+"0");
         pso::Entry cacheEntry;
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
@@ -2170,6 +2182,14 @@ int main(int argc,char** argv) {
                 }
             }
         }
+        ComPtr<ID3D12PipelineState> pathStages[2];
+        if(pathWave) for(unsigned j=0;j<2;++j) {
+            auto code=loadComputeBinary(pathPrefix+std::to_string(j+1));
+            D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+            desc.pRootSignature=rootSig.Get();
+            desc.CS={code.data(),code.size()};
+            check(d.device->CreateComputePipelineState(&desc,IID_PPV_ARGS(&pathStages[j])),"Wavefront stage PSO");
+        }
         if(spatialRis) {
             auto mergeShader=readShader(false,false,false,false,0,0,1,false,true,false,true,true,true,temporalRis);
             D3D12_COMPUTE_PIPELINE_STATE_DESC merge=ps;
@@ -2241,7 +2261,7 @@ int main(int argc,char** argv) {
         uint64_t hierarchyBytes=(cacheFlags&0x4000u) ? 16ull*((scene.width+3ull)/4)*((scene.height+3ull)/4) : 0;
         if(hierarchyBytes && mixPixels*planes+hierarchyBytes/16>UINT32_MAX)
             throw std::runtime_error("Hi-Z index overflow");
-        auto output=d.buffer(bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        auto output=d.buffer((pathWave?8:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> giUpload,giRead;
         gi_file::Header giIdentity{};
@@ -2513,7 +2533,15 @@ int main(int argc,char** argv) {
                 d.list->SetComputeRootUnorderedAccessView(9,spatialRecords->GetGPUVirtualAddress());
             }
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
-            if(wavefrontPrimary) {
+            if(pathWave) {
+                for(unsigned s=0;s<unsigned(spp);++s) for(unsigned step=0;step<3u*unsigned(depth);++step) {
+                    d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
+                    const unsigned phase[]={step,s,unsigned(forceBins)};
+                    d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
+                    d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                    d.uavBarrier();
+                }
+            } else if(wavefrontPrimary) {
                 const bool wfTiming=recordWf && wfQuery;
 #ifdef RT_PIX_EVENTS
                 PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"wf generate");
@@ -3296,6 +3324,7 @@ int main(int argc,char** argv) {
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
              <<", \"checker_mode\": \""<<(checkerMode==2 ? "cone" : checkerMode==1 ? "fixed" : "off")<<"\", \"checker_mip_bytes\": "<<(checkerMode ? 349524 : 0)
              <<", \"alpha_cutout_mode\": \""<<(ommAlpha?"omm":alphaCutout?"texture":"off")<<"\", \"omm_demo\": "<<(ommDemo?"true":"false")<<", \"omm_array_resource_width_bytes\": "<<ommArrayBytes
+             <<", \"path_wave\": "<<(pathWave?"true":"false")<<", \"path_wave_forced_sort\": "<<(forceBins?"true":"false")
              <<", \"material_wavefront\": "<<(materialWave?"true":"false")<<", \"material_ser\": "<<(materialSer?"true":"false")
              <<", \"scene_features\": "<<sceneFeatures.flags<<", \"scene_profile\": \""<<profile<<"\""
              <<", \"static_no_stats\": "<<(staticNoStats?"true":"false")<<", \"ablate_no_shadow_traversal\": "<<(noShadowTraversal?"true":"false")<<", \"sample_lanes\": "<<sampleLanes<<", \"specialized\": "<<(fast?"true":"false")<<", \"shader_bytes\": "<<shader.size()

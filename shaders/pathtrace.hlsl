@@ -2034,6 +2034,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     return result;
 }
 #include "mirror_history.hlsli"
+#ifdef RT_PATH_WAVE
+#include "path_wave.hlsli"
+#else
 
 #ifdef RT_SER
 [shader("raygeneration")]
@@ -2706,6 +2709,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
 }
 
+#endif
 #ifdef RT_RIS_SPATIAL
 // Re-evaluate a stored area-light sample at a receiver. The target is the
 // luminance of the same proposal-corrected MIS contribution as the first pass.
