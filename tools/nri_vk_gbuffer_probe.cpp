@@ -1,7 +1,7 @@
 #include "../include/transport_aov.h"
 #include "rt.hpp"
 #include <random>
-#include "../include/room_parallax.hpp"
+#include "../include/room_beams.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
 #include "room_panels.hpp"
@@ -358,8 +358,9 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(beam!=hasSpecId(code,105)) throw std::runtime_error("beam and shader must match");
     if(stereoCache!=hasSpecId(code,104)) throw std::runtime_error("stereo cache and shader must match");
     if(filmShift!=hasSpecId(code,103)) throw std::runtime_error("film step and shader must match");
     if(fixedPrimary!=hasSpecId(code,102))
@@ -487,7 +488,7 @@ struct SamplingOptions {
     bool cudaFilter=false, quickFilter=false;
     unsigned timingBatches=1;
     room_parallax::Path offsets{-.032f,.032f};
-    bool filmShift=false, stereo=false;
+    bool filmShift=false, stereo=false, beam=false;
     float filmStep[2]={};
     bool timingStream=false;
     const char* timingReference=nullptr;
@@ -1816,7 +1817,18 @@ private:
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
-        if(sampling_.fixedPrimary) {
+        if(sampling_.beam) {
+            auto ids=room_beams::build(scene,sampling_.offsets,vertices.size()/3,[&](size_t k) {
+                const float* p=vertices[k].position;
+                return Vec{p[0],p[1],p[2]};
+            });
+            ids.resize((ids.size()+3)/4*4,room_beams::miss);
+            visibility_=makeBuffer(physical_,device_,ids.size()*4,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true);
+            std::memcpy(visibility_.mapped,ids.data(),ids.size()*4);
+            uploads_.promote(physical_,device_,visibility_,ids.size()*4,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        } else if(sampling_.fixedPrimary) {
             if(pathFlags()!=1 || sampling_.adaptiveError || sampling_.overlap || sampling_.pathWave ||
                sampling_.materialWave || sampling_.materialSer || transportCount_ || sampling_.events ||
                sampling_.filmPair || sampling_.giSave || !sampling_.specializeScene)
@@ -1999,7 +2011,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2302,6 +2314,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     const bool directShadow = directShaderPath != nullptr;
     if(sampling.packedVertices && !sampling.rayOnly)
         throw std::runtime_error("--packed-vertices requires --ray-only");
+    if(sampling.beam && (!sampling.stereo || sampling.fixedPrimary)) throw std::runtime_error("beam needs uncached lateral path");
     if(sampling.stereo && (sampling.filmShift || !sampling.roomOpenings || !sampling.rayOnly || sampling.frames<2))
         throw std::runtime_error("stereo needs full-ray room openings and two frames");
     if(sampling.timingBatches>100 && (!sampling.timingStream || !sampling.fixedPrimary || sampling.frames!=1))
@@ -3361,6 +3374,8 @@ int main(int argc, char** argv) {
             sampling.filmPair=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
+        } else if (option == "--room-beam") {
+            sampling.beam=true;
         } else if (option == "--room-stereo" || option.rfind("--room-stereo=",0)==0) {
             if(option.find('=')!=std::string::npos)
                 sampling.offsets=room_parallax::parse(option.substr(option.find('=')+1));

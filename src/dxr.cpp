@@ -30,7 +30,7 @@ __declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
 #include "dxr_geometry.hpp"
 #include <chrono>
 #include <random>
-#include "../include/room_parallax.hpp"
+#include "../include/room_beams.hpp"
 #include <future>
 #ifdef RT_PARALLEL_READBACK
 #include <oneapi/tbb/parallel_for.h>
@@ -630,7 +630,7 @@ int main(int argc,char** argv) {
         const char* roomShader=nullptr;
         room_parallax::Path offsets{-.032f,.032f};
         room_parallax::Cache poses;
-        bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false;
+        bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false, beam=false;
         bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
@@ -695,16 +695,17 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
-            if(arg=="--roomstereo-pair" || arg=="--roomstereo" || arg=="--roomstereo-ref" || arg=="--roomstill" || arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
+            if(arg=="--roomstereo-audit" || arg=="--roomstereo-beam" || arg=="--roomstereo-beam-pair" || arg=="--roomstereo-pair" || arg=="--roomstereo" || arg=="--roomstereo-ref" || arg=="--roomstill" || arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
                 pipelineSetup=true;
-                stereoPair=arg=="--roomstereo-pair";
-                stereoCache=stereoPair || arg=="--roomstereo";
-                stereo=stereoCache || arg=="--roomstereo-ref";
+                beam=arg=="--roomstereo-audit" || arg=="--roomstereo-beam" || arg=="--roomstereo-beam-pair";
+                stereoPair=arg=="--roomstereo-pair" || arg=="--roomstereo-beam-pair";
+                stereoCache=!beam && (stereoPair || arg=="--roomstereo");
+                stereo=beam || stereoCache || arg=="--roomstereo-ref";
                 roomStill=stereo || arg=="--roomstill";
                 roomProfile=roomStill || arg=="--roomprofile";
                 if(roomProfile && (spp!=1 || depth!=3 || transport::selection()))
                     throw std::runtime_error("roomprofile requires one sample, depth 3, beauty");
-                roomShader=stereoCache ? RT_DXR_SHADER_PATH ".roomstereo" : roomStill ? RT_DXR_SHADER_PATH ".roomstill" :
+                roomShader=arg=="--roomstereo-audit" ? RT_DXR_SHADER_PATH ".roombeamaudit" : beam ? RT_DXR_SHADER_PATH ".roombeam" : stereoCache ? RT_DXR_SHADER_PATH ".roomstereo" : roomStill ? RT_DXR_SHADER_PATH ".roomstill" :
                            arg=="--roomprofile" ? RT_DXR_SHADER_PATH ".roomprofile" :
                            arg=="--roomhq" ? RT_DXR_SHADER_PATH ".roomhq" :
                            arg=="--castref" ? RT_DXR_SHADER_PATH ".castref" :
@@ -1427,6 +1428,22 @@ int main(int argc,char** argv) {
             }
             ++originalPrimitive;
         }
+        std::vector<uint32_t> beamData;
+        if(beam) {
+            if(!compactFaces || !spheres.empty()) throw std::runtime_error("beam needs compact triangles");
+            auto ids=room_beams::build(scene,offsets,faces.triangles(),[&](size_t k) {
+                return Vec{vertices[3*k],vertices[3*k+1],vertices[3*k+2]};
+            });
+            // Store the original FP32 AS input vertices, before indexing.
+            beamData.resize(ids.size()*10);
+            for(size_t k=0;k<ids.size();++k) {
+                const uint32_t i=ids[k];
+                beamData[k*10]=i;
+                if(i==room_beams::miss) continue;
+                if(i>=2*faces.pairs) beamData[k*10]=2*(i-faces.pairs);
+                std::memcpy(&beamData[k*10+1],vertices.data()+9ull*i,36);
+            }
+        }
         const bool meshPolicy=(compactMesh || traceMesh) && faces.singles;
         if(meshPolicy || indexVertices) {
             faces.indexVertices(meshPolicy);
@@ -1700,6 +1717,10 @@ int main(int argc,char** argv) {
                 if(slots>8) throw std::runtime_error("--indirect-tiles budget exceeds eight");
                 packedLights.push_back(slots);
             }
+        }
+        if(beam) {
+            if(packedLights.size()!=lights.size()) throw std::runtime_error("beam needs plain lights");
+            packedLights.insert(packedLights.end(),beamData.begin(),beamData.end());
         }
         auto quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         ComPtr<ID3D12Resource> linkBuf;
@@ -2556,7 +2577,8 @@ int main(int argc,char** argv) {
         params.up[3]=float(scene.apertureBlades+64*pupilShift+32768*(spherical+255));
         if(pupilInterval) params.up[3]=-1.f-params.up[3];
         if(stereoCache) params.right[3]=0.f; // setup dispatch bypasses the cache
-        store3(params.eye,scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
+        // The setup dispatch must also lie inside a one-sided beam interval.
+        store3(params.eye,beam ? scene.eye+r*offsets.front() : scene.eye); store3(params.forward,f); store3(params.right,r); store3(params.up,u);
         params.dimensions[0]=scene.width; params.dimensions[1]=scene.height;
         params.dimensions[2]=spp;
         if(depth>0xffffff) throw std::invalid_argument("depth exceeds packed range");

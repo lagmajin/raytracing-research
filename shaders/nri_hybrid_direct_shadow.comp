@@ -167,6 +167,9 @@ MaterialData sceneMaterial(uint id) {
     return m;
 }
 
+#ifdef RT_ROOM_BEAM
+layout(constant_id=105) const uint beamTile=16u;
+#endif
 vec3 cameraRay(vec2 pixel, ivec2 dimensions) {
     float dx = (2.0 * pixel.x / float(dimensions.x) - 1.0) * params.eyeScale.w;
     float dy = (1.0 - 2.0 * pixel.y / float(dimensions.y))
@@ -1927,6 +1930,16 @@ void main() {
             selectedBarycentrics=vec3(1.-b.x-b.y,b);
         } else {
 #endif
+#ifdef RT_ROOM_BEAM
+        uint beam=uint(pixel.y)/beamTile*(uint(dimensions.x)/beamTile)+uint(pixel.x)/beamTile;
+        selectedTriangle=state[beam/4u][beam%4u];
+        bool certified=false;
+        if(selectedTriangle!=kMissId) {
+            certified=intersectTriangle(triangles[selectedTriangle],selectedTriangle,ray,selectedT,selectedBarycentrics)
+                      && all(greaterThan(selectedBarycentrics,vec3(.00001)));
+        }
+        if(!certified) {
+#endif
         // Static rooms have no hidden lighting proxies. Leave tie handling to
         // traversal, then apply the same shared-edge correction below.
         rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu,
@@ -1942,6 +1955,9 @@ void main() {
             vec2 b=rayQueryGetIntersectionBarycentricsEXT(primaryQuery,true);
             selectedBarycentrics=vec3(1.-b.x-b.y,b);
         }
+#ifdef RT_ROOM_BEAM
+        }
+#endif
 #ifdef RT_FIXED_PRIMARY
         if(primaryRead==0u && selectedTriangle==kMissId) state[hitIndex]=uvec4(kMissId,0u,0u,0u);
         }
@@ -2003,6 +2019,9 @@ void main() {
 #ifdef RT_FIXED_PRIMARY
         if(!reusePrimary) {
 #endif
+#ifdef RT_ROOM_BEAM
+        if(!certified) {
+#endif
         // Ray traversal can omit the opposite side of an exact shared edge
         // under float rounding. Consult only actual CPU-built edge neighbors.
         TriangleData primaryTriangle = triangles[selectedTriangle];
@@ -2043,6 +2062,9 @@ void main() {
                 }
             }
         }
+#ifdef RT_ROOM_BEAM
+        }
+#endif
 #ifdef RT_FIXED_PRIMARY
         // Save the final hit after the shared-edge rule, before any shading.
         if(primaryRead==0u) state[hitIndex]=uvec4(selectedTriangle,floatBitsToUint(selectedT),floatBitsToUint(selectedBarycentrics.yz));

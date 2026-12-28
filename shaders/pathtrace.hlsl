@@ -263,6 +263,36 @@ bool cachedShadow(uint index,float3 origin,float3 dir,float dist) {
     return blocksSegment(origin,dir,dist,blocker.p,blocker.u,blocker.v);
 }
 #endif
+#ifdef RT_ROOM_BEAM
+bool beamHit(float3 o,float3 d,uint index,out Hit h) {
+    h=(Hit)0;
+    uint x=index%dimensions.x,y=index/dimensions.x;
+    uint base=control.w+10*((y/16)*(dimensions.x/16)+x/16);
+    uint i=lights[base];
+    if(i==0xffffffffu) return false;
+    float3 a=asfloat(uint3(lights[base+1],lights[base+2],lights[base+3]));
+    float3 u=asfloat(uint3(lights[base+4],lights[base+5],lights[base+6]))-a;
+    float3 v=asfloat(uint3(lights[base+7],lights[base+8],lights[base+9]))-a;
+    float3 p=cross(d,v),q=cross(o-a,u);
+    float det=dot(u,p);
+    if(abs(det)<1e-10) return false;
+    float2 b=float2(dot(o-a,p),dot(d,q))/det;
+    h.t=dot(v,q)/det;
+    if(!(min(b.x,b.y)>1e-5 && b.x+b.y<.99999 && h.t>1e-6)) return false;
+    Quad face=quads[i/2];
+    if(i%2==1) b=float2(b.x+b.y,1-b.x);
+    h.uv=face.uv0+b.x*face.uvU+b.y*face.uvV;
+    h.n=normalize(face.n0+b.x*face.nU+b.y*face.nV);
+    if(dot(h.n,normalize(cross(face.u,face.v)))<0) h.n=-h.n;
+    h.material=face.material;
+#ifdef RT_BEAM_AUDIT
+    h.instance=i;
+#endif
+    h.primitive=h.quadIndex=i/2;
+    h.found=true;
+    return true;
+}
+#endif
 Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 lightBit) {
     RayDesc ray;
     ray.Origin=o; ray.Direction=d; ray.TMin=lo; ray.TMax=hi;
@@ -340,6 +370,9 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
 #else
         i=faceSlot(q.CommittedInstanceID(),i);
         uint qi=i/2;
+#ifdef RT_BEAM_AUDIT
+        h.instance=i;
+#endif
 #endif
         Quad quad=quads[qi];
         float3 geometric=normalize(cross(quad.u,quad.v)); h.material=quad.material; h.quadIndex=qi;
@@ -976,6 +1009,18 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             h.material=asuint(b.z); h.primitive=h.quadIndex=asuint(b.w);
             h.found=h.quadIndex!=0xffffffffu;
         } else {
+#endif
+#ifdef RT_ROOM_BEAM
+        bool certified=false;
+        [branch] if(depth==1) certified=beamHit(o,d,pixelIndex,h);
+#ifdef RT_BEAM_AUDIT
+        if(depth==1) {
+            Hit original=intersect(o,d,1e-6,1e30,false);
+            return certified ? float3(1,(!original.found || original.instance!=h.instance) ? 1 : 0,
+                                      abs(h.t-original.t)) : 0;
+        }
+#endif
+        [branch] if(!certified)
 #endif
         h=intersect(o,d,1e-6,limitT,false);
 #ifdef RT_STEREO

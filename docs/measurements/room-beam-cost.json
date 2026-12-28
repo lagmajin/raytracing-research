@@ -1,0 +1,84 @@
+{
+  "dxr": {
+    "bathroom": {
+      "full_mean": 4.748586666666666,
+      "beam_mean": 4.693079479166666,
+      "gain_ms": 0.055507187499999965,
+      "opposite_order_tie_ms": -0.055507187499999965,
+      "paired_wins": 57,
+      "pairs": 96,
+      "build_only_frames": 587,
+      "six_view_extra_ms": 32.228556874999995
+    },
+    "kitchen": {
+      "full_mean": 3.8319036458333335,
+      "beam_mean": 3.788362916666667,
+      "gain_ms": 0.043540729166666674,
+      "opposite_order_tie_ms": -0.043540729166666674,
+      "paired_wins": 60,
+      "pairs": 96,
+      "build_only_frames": 1886,
+      "six_view_extra_ms": 81.829855625
+    }
+  },
+  "vulkan": {
+    "bathroom": {
+      "full_mean": 4.408941666666667,
+      "beam_mean": 4.3697333333333335,
+      "gain_ms": 0.03920833333333341,
+      "opposite_order_tie_ms": -0.03920833333333341,
+      "paired_wins": 11,
+      "pairs": 22,
+      "build_only_frames": 1329,
+      "six_view_extra_ms": 51.87045,
+      "mean_gain_by_reference_first": [
+        0.01658939393939414,
+        0.06182727272727268
+      ]
+    },
+    "kitchen": {
+      "full_mean": 5.7226159090909094,
+      "beam_mean": 5.5912924242424245,
+      "gain_ms": 0.1313234848484849,
+      "opposite_order_tie_ms": -0.1313234848484849,
+      "paired_wins": 18,
+      "pairs": 22,
+      "build_only_frames": 877,
+      "six_view_extra_ms": 114.37205909090909,
+      "mean_gain_by_reference_first": [
+        0.09832727272727264,
+        0.1643196969696972
+      ]
+    }
+  },
+  "vulkan-host": {
+    "bathroom": {
+      "full_mean": 5.830951515151515,
+      "beam_mean": 5.756191666666667,
+      "gain_ms": 0.07475984848484832,
+      "opposite_order_tie_ms": -0.07475984848484832,
+      "paired_wins": 18,
+      "pairs": 22,
+      "build_only_frames": 654,
+      "six_view_extra_ms": 48.38174090909091,
+      "mean_gain_by_reference_first": [
+        0.053372727272726905,
+        0.09614696969696973
+      ]
+    },
+    "kitchen": {
+      "full_mean": 7.290797727272727,
+      "beam_mean": 7.205137121212121,
+      "gain_ms": 0.08566060606060587,
+      "opposite_order_tie_ms": -0.08566060606060587,
+      "paired_wins": 17,
+      "pairs": 22,
+      "build_only_frames": 1322,
+      "six_view_extra_ms": 112.68203636363636,
+      "mean_gain_by_reference_first": [
+        0.10227272727272703,
+        0.0690484848484847
+      ]
+    }
+  }
+}

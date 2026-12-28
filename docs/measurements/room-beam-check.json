@@ -1,0 +1,66 @@
+{
+  "bathroom": [
+    {
+      "offset": 0.032,
+      "reference": "a518dddcf55322913d7be945791c7156cf0869836e961a9e184148dece10de49",
+      "candidate": "a518dddcf55322913d7be945791c7156cf0869836e961a9e184148dece10de49"
+    },
+    {
+      "offset": -0.032,
+      "reference": "b9d6039287c45088baf7e2cb9c2944c758c778756f350400c992033a7fea6a94",
+      "candidate": "b9d6039287c45088baf7e2cb9c2944c758c778756f350400c992033a7fea6a94"
+    },
+    {
+      "offset": -0.02,
+      "reference": "1b3ec76bc9a95b9f6481b43d8ae33a1861af8c1803ddfd1df385c62e8fc6fcee",
+      "candidate": "1b3ec76bc9a95b9f6481b43d8ae33a1861af8c1803ddfd1df385c62e8fc6fcee"
+    },
+    {
+      "offset": -0.008,
+      "reference": "4be8fb73bb699854a90a5654c399cf0b2490c1ef103bc619951b4fa8681d74f2",
+      "candidate": "4be8fb73bb699854a90a5654c399cf0b2490c1ef103bc619951b4fa8681d74f2"
+    },
+    {
+      "offset": 0.008,
+      "reference": "296d6adb417fab9d4a64c78620abea6a7dd567fee19e7cccdf02133ad40b0a5e",
+      "candidate": "296d6adb417fab9d4a64c78620abea6a7dd567fee19e7cccdf02133ad40b0a5e"
+    },
+    {
+      "offset": 0.02,
+      "reference": "46e2362335cebb26e4f9dc3f1e0ccd5b175785ca6c8ebea12a4d0a5e84e96555",
+      "candidate": "46e2362335cebb26e4f9dc3f1e0ccd5b175785ca6c8ebea12a4d0a5e84e96555"
+    }
+  ],
+  "kitchen": [
+    {
+      "offset": 0.032,
+      "reference": "e9e7ebe919f16b01f86be11f92fc0e3d4665e1f57f959e0942754430bc9c3e00",
+      "candidate": "e9e7ebe919f16b01f86be11f92fc0e3d4665e1f57f959e0942754430bc9c3e00"
+    },
+    {
+      "offset": -0.032,
+      "reference": "7fd96b59a67df871ab61fac6cdc895e98a4ea6c47dce2878ed226a879a0be9e3",
+      "candidate": "7fd96b59a67df871ab61fac6cdc895e98a4ea6c47dce2878ed226a879a0be9e3"
+    },
+    {
+      "offset": -0.02,
+      "reference": "c3ea1afbaa6978e4e0a1bf3e5ff8bc6ca6445181e548ed32682243f403a1b0b0",
+      "candidate": "c3ea1afbaa6978e4e0a1bf3e5ff8bc6ca6445181e548ed32682243f403a1b0b0"
+    },
+    {
+      "offset": -0.008,
+      "reference": "6fb02cfb4cc6329a1b8bd5ccd1e8d19d7f9b9104dba43182ee7c13b4def26c95",
+      "candidate": "6fb02cfb4cc6329a1b8bd5ccd1e8d19d7f9b9104dba43182ee7c13b4def26c95"
+    },
+    {
+      "offset": 0.008,
+      "reference": "69b39a7efaff2038a2c8519c1dc81ca773fc7031ebe6fde827832cfbbd720706",
+      "candidate": "69b39a7efaff2038a2c8519c1dc81ca773fc7031ebe6fde827832cfbbd720706"
+    },
+    {
+      "offset": 0.02,
+      "reference": "5d3b6d180617f000b65a7604954916753f7ab3bdf2e13b5e7307e1ef4b55c113",
+      "candidate": "5d3b6d180617f000b65a7604954916753f7ab3bdf2e13b5e7307e1ef4b55c113"
+    }
+  ]
+}

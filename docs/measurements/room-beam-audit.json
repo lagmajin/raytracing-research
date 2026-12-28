@@ -1,0 +1,78 @@
+{
+  "bathroom": [
+    {
+      "offset": 0.032,
+      "accepted": 1164800,
+      "wrong": 0,
+      "max_dt": 9.5367431640625e-07
+    },
+    {
+      "offset": -0.032,
+      "accepted": 1164800,
+      "wrong": 0,
+      "max_dt": 9.5367431640625e-07
+    },
+    {
+      "offset": -0.02,
+      "accepted": 1164800,
+      "wrong": 0,
+      "max_dt": 9.5367431640625e-07
+    },
+    {
+      "offset": -0.008,
+      "accepted": 1164800,
+      "wrong": 0,
+      "max_dt": 9.5367431640625e-07
+    },
+    {
+      "offset": 0.008,
+      "accepted": 1164800,
+      "wrong": 0,
+      "max_dt": 9.5367431640625e-07
+    },
+    {
+      "offset": 0.02,
+      "accepted": 1164800,
+      "wrong": 0,
+      "max_dt": 9.5367431640625e-07
+    }
+  ],
+  "kitchen": [
+    {
+      "offset": 0.032,
+      "accepted": 2731008,
+      "wrong": 0,
+      "max_dt": 3.337860107421875e-06
+    },
+    {
+      "offset": -0.032,
+      "accepted": 2731008,
+      "wrong": 0,
+      "max_dt": 2.86102294921875e-06
+    },
+    {
+      "offset": -0.02,
+      "accepted": 2731008,
+      "wrong": 0,
+      "max_dt": 2.86102294921875e-06
+    },
+    {
+      "offset": -0.008,
+      "accepted": 2731008,
+      "wrong": 0,
+      "max_dt": 2.86102294921875e-06
+    },
+    {
+      "offset": 0.008,
+      "accepted": 2731008,
+      "wrong": 0,
+      "max_dt": 2.86102294921875e-06
+    },
+    {
+      "offset": 0.02,
+      "accepted": 2731008,
+      "wrong": 0,
+      "max_dt": 2.86102294921875e-06
+    }
+  ]
+}
