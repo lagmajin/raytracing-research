@@ -209,10 +209,34 @@ def compose_lobes(folder, manifest, config, overrides, when):
     return image
 
 
+def meter_values(meter, gains):
+    """Photopic lux from linear sRGB irradiance, excluding environment and unlit."""
+    if meter.get("format") != "rt-lux-v1" or len(meter["lights"]) != len(gains):
+        raise ValueError("meter must match the capture's numbered lights")
+    def component(key):
+        values = np.array([rgb(light[key],key) for light in meter["lights"]])
+        return (values * gains) @ [.2126, .7152, .0722]
+    return component("direct"), component("reflected")
+
+
+def report_meter(meter, manifest, config, when):
+    if manifest.get("format") != "rt-light-lobes-v1":
+        raise ValueError("--meter requires a source-by-lobe capture")
+    sources = manifest["sources"][2:]
+    # Camera exposure and artistic BSDF edits do not change physical illuminance.
+    state = json.loads(json.dumps(config)) if config is not None else {}
+    for frame in state.get("keyframes", [state]):
+        frame.pop("exposure_ev", None)
+    gains, _, _ = settings(state, np.ones((len(sources),3)), sources, when, True)
+    d, r = meter_values(meter, gains)
+    print(f"t={when:g} fixture_lux={d.sum()+r.sum():.3f} direct={d.sum():.3f} reflected={r.sum():.3f}")
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
     parser.add_argument('output',type=Path,help='PFM path, or output prefix with --frames')
+    parser.add_argument('--meter',type=Path,help='rt_lux JSON for this same scene and emitter order')
     parser.add_argument('--config',type=Path)
     parser.add_argument('--lobe-config',type=Path,help='per-component Light Mix settings or keyframes')
     parser.add_argument('--time',type=float,default=0)
@@ -229,9 +253,12 @@ def main():
         if args.lobe_config: raise ValueError('--lobe-config requires a light/lobe capture')
         rest,environment,layers,defaults,objects=prepare(args.directory,args.stream)
     config=json.loads(args.config.read_text(encoding='utf-8')) if args.config else None
+    meter=json.loads(args.meter.read_text(encoding="utf-8-sig")) if args.meter else None
     outputs=[args.output] if args.frames==1 else [Path(str(args.output)+f'_{i:04d}.pfm') for i in range(args.frames)]
     if any(p.exists() for p in outputs): raise ValueError('output exists; choose a new path')
     for i,path in enumerate(outputs):
+        if meter is not None:
+            report_meter(meter,manifest,config,args.time+i/args.fps)
         if matrix:
             write(path,compose_lobes(args.directory,manifest,config,overrides,args.time+i/args.fps))
             continue

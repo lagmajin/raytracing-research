@@ -280,7 +280,8 @@ struct alignas(16) GpuLightInfo {
     float positionArea[4];
     float normal[4];
     float emission[4];
-    uint32_t meta[4]; // scene primitive ID, first triangle, is triangle, reserved
+    uint32_t meta[4]; // scene primitive ID, first triangle, is triangle, profile offset + 1
+    float axis[4];
 };
 struct SamplingOptions {
     uint32_t bounces = 0;
@@ -757,8 +758,6 @@ private:
                 + " MiB); reduce resolution or area-light count");
         }
         for (const Material& material : scene.materials) {
-            if (material.photometryOffset != UINT32_MAX)
-                throw std::runtime_error("direct-shadow probe does not support photometric materials");
             if (material.kind != Kind::Diffuse && material.kind != Kind::Light && material.kind != Kind::Unlit &&
                 material.kind != Kind::Mirror && material.kind != Kind::Glass && material.kind != Kind::GGX)
                 throw std::runtime_error("direct-shadow probe supports diffuse, GGX, mirror, glass, light, and unlit materials only");
@@ -774,7 +773,8 @@ private:
                 throw std::runtime_error("direct-shadow probe supports triangle and quad area lights only");
             const Vec sample = light.sampleArea(.5, .5);
             const Vec normal = unit(cross(light.u, light.v));
-            const Vec emission = scene.emissionRadiance(lightId, -normal);
+            const auto& mat = scene.materials.at(light.material);
+            const Vec emission = mat.photometryOffset == UINT32_MAX ? scene.emissionRadiance(lightId,-normal) : mat.color;
             GpuLightInfo info{};
             info.positionArea[0] = float(sample.x); info.positionArea[1] = float(sample.y);
             info.positionArea[2] = float(sample.z); info.positionArea[3] = float(light.area());
@@ -782,6 +782,11 @@ private:
             info.emission[0] = float(emission.x); info.emission[1] = float(emission.y); info.emission[2] = float(emission.z);
             info.meta[0] = uint32_t(lightId);
             info.meta[2] = light.shape == Shape::Triangle ? 1u : 0u;
+            if (mat.photometryOffset != UINT32_MAX) {
+                const Vec axis = unit(light.u);
+                for (int c=0;c<3;++c) info.axis[c]=float(axis[c]);
+                info.meta[3]=mat.photometryOffset+1;
+            }
             lights_.push_back(info);
         }
         const VkDeviceSize lightBufferBytes = VkDeviceSize(lights_.size()) * sizeof(GpuLightInfo);
@@ -790,6 +795,9 @@ private:
         lightBuffer_ = makeBuffer(physical_, device_, std::max<VkDeviceSize>(lightBufferBytes, sizeof(GpuLightInfo)),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::vector<std::array<float, 4>> textureTexels;
+        if (scene.photometryData.size()>deviceStorageRange/sizeof(textureTexels[0]))
+            throw std::runtime_error("photometric tables exceed device storage");
+        for (float factor:scene.photometryData) textureTexels.push_back({factor,0,0,0});
         auto appendTexture = [&](const std::vector<Vec>& pixels, int width, int height,
                                  GpuMaterial& gpu, double scale = 1.0) {
             if (width <= 0 || height <= 0 || pixels.size() != size_t(width) * size_t(height))
@@ -837,6 +845,7 @@ private:
             gpu.diffuse[0] = float(m.color.x); gpu.diffuse[1] = float(m.color.y); gpu.diffuse[2] = float(m.color.z);
             gpu.emission[0] = float(m.color.x); gpu.emission[1] = float(m.color.y); gpu.emission[2] = float(m.color.z);
             gpu.finish = uint32_t(m.finish);
+            gpu.reserved[0] = m.photometryOffset != UINT32_MAX;
             if (m.finish==Finish::Fabric && (m.detail==14 || m.detail==15 || m.detail==18))
                 gpu.diffusionUm = m.clothSigmaUm;
             gpu.diffuse[3] = float(m.ior);

@@ -29,6 +29,8 @@ else()
 endif()
 add_executable(rt_render src/main.cpp)
 target_link_libraries(rt_render PRIVATE rtcore Threads::Threads)
+add_executable(rt_lux tools/desk_lux.cpp)
+target_link_libraries(rt_lux PRIVATE rtcore)
 add_executable(rt_light_mix tools/light_mix_render.cpp)
 target_link_libraries(rt_light_mix PRIVATE rtcore)
 add_executable(rt_aov tools/rt_aov.cpp)
@@ -807,6 +809,8 @@ if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   option(RT_TEST_DXR "Run DXR hardware integration tests on a compatible adapter" OFF)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME desk_lux COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/desk_lux.py" "$<TARGET_FILE:rt_lux>")
     add_test(NAME light_mix_compose COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/light_mix_compose.py")
     add_test(NAME denoise_aov_cli COMMAND "${Python3_EXECUTABLE}"

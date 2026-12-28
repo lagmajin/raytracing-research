@@ -188,8 +188,9 @@
     {
       "name": "lagmajin/led-research",
       "branch": "main",
-      "commit": "432d31499aa3dcb39fd0a56ebafb1699fca3ae62",
+      "commit": "f7e24f3351738f0667b473da889f216176cfc72a",
       "topics": [
+        "experiments/led/136-virtual-photometry/note.md",
         "renderer/bitterli135.md",
         "experiments/combustion/134-tea-variance/note.md",
         "experiments/simulation/57-cie-multibounce/note.md",

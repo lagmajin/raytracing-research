@@ -50,7 +50,8 @@ struct LightData {
     vec4 positionArea;
     vec4 normal;
     vec4 emission;
-    uvec4 meta; // scene primitive ID, first triangle, is triangle, reserved
+    uvec4 meta; // scene primitive ID, first triangle, is triangle, profile offset + 1
+    vec4 axis;
 };
 layout(std430, set = 0, binding = 9) readonly buffer Lights {
     LightData lights[];
@@ -283,6 +284,27 @@ float powerWeight(float selected, float other) {
     return v.x*v.x / dot(v,v);
 }
 
+// Type C. C0 follows the authored U edge.
+float profileScale(LightData light, vec3 outgoing) {
+    if (light.meta.w==0u) return 1.0;
+    float z=dot(light.normal.xyz,outgoing);
+    if (z<=0.0) return 0.0;
+    vec2 xy=vec2(dot(outgoing,light.axis.xyz),dot(outgoing,cross(light.normal.xyz,light.axis.xyz)));
+    float c=dot(xy,xy)>1e-14 ? mod(degrees(atan(xy.y,xy.x))+360.0,360.0) : 0.0;
+    float g=degrees(acos(min(z,1.0)));
+    uint row=uint(c)%360u;
+    uint base=light.meta.w-1u+min(uint(g),89u);
+    uint a=base+row*91u, b=base+((row+1u)%360u)*91u;
+    float t=g-min(floor(g),89.0);
+    return mix(mix(texels[a].x,texels[a+1u].x,t),mix(texels[b].x,texels[b+1u].x,t),fract(c));
+}
+
+float hitScale(uint primitive,vec3 outgoing) {
+    for (uint i=0u;i<params.meta.x;++i)
+        if (lights[i].meta.x==primitive) return profileScale(lights[i],outgoing);
+    return 0.0;
+}
+
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
                  vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts) {
     uint lightCount = params.meta.x;
@@ -340,7 +362,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         float pLight = distanceToLight * distanceToLight / (lightCosine * light.positionArea.w);
         f.x *= powerWeight(counts.x * pLight, counts.y * continuationPdf(f.y, wi));
     }
-    return f.x * surfaceCosine * lightCosine * light.positionArea.w
+    return profileScale(light,-wi) * f.x * surfaceCosine * lightCosine * light.positionArea.w
            / (3.14159265358979323846 * distanceToLight * distanceToLight);
 }
 
@@ -593,6 +615,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                     float nL = depth == 0u ? float(primaryBudget) : 1.0;
                     throughput *= powerWeight(nB * previousPdf, nL * pLight);
                 }
+                if (surface.finishData.z!=0u) throughput*=hitScale(triangle.ids.x,-direction);
                 mixHit(pixel,triangle.ids.x,depth+2u,throughput*surface.emission.rgb);
                 result += transportLayer(depth + 2u, throughput * surface.emission.rgb);
                 if ((params.meta.w & 16u) != 0u)
@@ -760,10 +783,12 @@ void main() {
 
     MaterialData material = materials[materialId];
     if (material.kind == 1u) {
+        float gain=material.finishData.z!=0u ? hitScale(sourcePrimitiveId,-cameraDirection) : 1.0;
+        material.emission.rgb*=gain;
         if (writeLightMix) {
             for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
                 if (lights[lightIndex].meta.x == sourcePrimitiveId) {
-                    state[linearIndex * layerStride() + lightIndex] = floatBitsToUint(vec4(1.0, 1.0, 1.0, 0.0));
+                    state[linearIndex * layerStride() + lightIndex] = floatBitsToUint(vec4(gain,gain,gain,0.0));
                     break;
                 }
         }

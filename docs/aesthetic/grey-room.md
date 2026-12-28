@@ -221,3 +221,75 @@ Changing only the second emitter from (10,10,10) to (2,5,8) and rerendering
 vs multiplying its layers by (0.2,0.5,0.8) gave maximum linear differences
 4.67e-7 CPU, 1.10e-6 DXR and 2.68e-7 Vulkan. Independent changes to lobes
 need not correspond to a physical light. No Mitsuba or full-suite comparison.
+
+## Measured LED strip pilot
+
+experiments/aesthetic/grey_led.py follows [LED experiment 136](https://github.com/lagmajin/led-research/blob/f7e24f3/experiments/led/136-virtual-photometry/note.md).
+Use the extracted SIRS ACUVIVID-24CV55-4016 IES and TM-27 SPDX linked
+there and the CIE 1931 2 degree 360–830 nm CSV. Inputs are not bundled.
+
+```
+python experiments/aesthetic/grey_led.py out/grey-weave/living-room strip.ies strip.spdx CIE_xyz_1931_2deg.csv
+```
+
+Render led-white.rt and led-measured.rt with the previous inline DXR
+settings (1024 spp, seed 42, depth 10, environment NEE and RR from 4).
+Eight uniform one-sided 11.75 by 0.5 inch emitters in two ceiling rows.
+Both use 328.635 downward lm per strip integrated on the existing 1 degree
+grid. The measured variant applies the normalized profile and SPD color.
+The 329.330 lm spectral integral is an independent check, not a multiplier.
+One scene unit of Y is assumed to be 100 cd/m². Sky multiplier .035 and
+ACES exposure 1.5 are artistic settings. No absolute room calibration.
+RTX 4070 Ti 1920x1080 Release single dispatch 14.21 vs 14.83 s. Both
+PFMs finite. This changes color and beam together, not an isolated test
+of either. No CPU, Vulkan, Mitsuba or full suite verification for this pilot.
+
+## Desk illuminance and interactive dimming
+
+Build rt_lux with the CPU core. For CPU, inline DXR or Vulkan capture the
+same scene with tools/transport_aov.py --light-mix as described above.
+The meter is a shared CPU calculation. It expects metre geometry, +Y up,
+a horizontal sensor in free space and a common cd/m² per linear Y unit
+for all numbered quad sources. Do not reuse readings across changes to
+geometry, materials, emitter order, profiles or reference intensity.
+For a strip, place a quad with a 0.29845 m U edge and 0.0127 m V edge,
+cross(U,V) pointing out of the emitting surface. Move or rotate the quad
+to reposition the light. The pilot uses eight separate strips.
+
+Example after preparing the measured room (PowerShell 7):
+
+```
+$bin = "build-hybrid-preview-dxr/Release"
+$scene = "out/grey-weave/living-room/led-measured.rt"
+python tools/transport_aov.py --light-mix --exposure 1.5 out/led136/capture "$bin/rt_dxr.exe" $scene "{output}" 1024 42 10 --compact-mesh --env-nee --rr-depth 4 --no-stats
+& "$bin/rt_lux.exe" $scene 2.78 .630 -1.604 100 65536 > out/led136/meter.json
+python tools/light_mix_dimmer.py out/led136/capture out/led136/meter.json out/led136/dimmer.html
+python tools/light_mix_compose.py out/led136/capture out/edited.pfm --meter out/led136/meter.json --config dimmers.json
+```
+
+Open the local HTML and save the sliders as dimmers.json. The preview
+uses reduced resolution, square-root quantized source images clipped
+at 64, and a simple display curve. The saved gains apply to original
+linear PFMs. No exposure, display transform or artistic lobe adjustment
+changes the physical meter. The meter excludes sky and unlit materials
+even though they remain in the image. It does not predict changes in
+spectral output with current or temperature.
+
+Direct illuminance uses a 64 by 64 midpoint rule per emitting quad with
+visibility, both cosines and inverse squared distance. Indirect uses
+cosine-weighted sensor rays with weight pi, rejects primary light hits,
+and accumulates numbered emitter paths up to depth ten. RGB is converted
+to photopic Y after per-source gains. This is a simulation estimate,
+not a calibrated field measurement. No volume or light linking.
+
+The Grey & White Room table point is about 1.5 mm above the surface.
+At 65536 samples, full output gave 105.415 lx direct and 8.599 lx
+reflected. Half power gave 57.007 lx total and off gave zero. DXR Release
+RTX 4070 Ti 1920x1080 1024 spp, one dispatch 15.59 s. Comparison previews
+use fixed ACES exposure multiplier 3. Linear reconstruction RMSE 4.04e-8.
+A two-strip 96x64 scene exercised actual profile capture and recomposition
+on CPU/DXR (256 spp) and Vulkan (16 area samples, three bounces, eight
+continuations, MIS). All closed. The same CPU meter gave 62.87 lx.
+The Vulkan probe still has scene restrictions including opacity maps.
+The full Grey Room was only rendered on DXR. CTest desk_lux checks
+the analytic centred square, calibration, blocking and dimming.

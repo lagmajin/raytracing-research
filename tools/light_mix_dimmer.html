@@ -1,0 +1,59 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Light Mix · 机上照度</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:4vw;max-width:1450px;background:#141619;color:#eee;font:15px system-ui;font-variant-numeric:tabular-nums}
+header,section,label{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{margin-bottom:22px}main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:28px}canvas{width:100%;border-radius:8px}
+aside{padding:22px;background:#202329;border-radius:10px}label{padding:9px 0}input{accent-color:#ebbb77;min-width:0;flex:1}
+button{color:white;background:#343840;border:0;padding:10px 15px;border-radius:6px;cursor:pointer}button:hover{background:#49505d}
+output{width:46px;text-align:right}strong{font-size:40px;color:#ffd59a}p,small,a{color:#b8c1cc;line-height:1.7}b{letter-spacing:.1em}
+hr{border:0;border-top:1px solid #454850;margin:18px 0} @media(max-width:850px){main{display:block}header{flex-wrap:wrap}}
+</style>
+<header><b>LIGHT MIX　/　照明プレビュー</b><button id="save">調光設定を保存</button></header>
+<main><div><canvas id="film"></canvas>
+<p>水平面の測定位置 <span id="point"></span> m　·　器具の直射光と反射光のみ。天空光は画像に含み、照度から除外しています。プレビューは簡易表示です。</p>
+<small>Grey &amp; White Room 使用時の原作 <a href="http://www.blendswap.com/blends/view/75795">Wig42</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>（照明・材質・表示を変更）</small></div>
+<aside><small>机上照度の推定値</small><div><strong id="lux"></strong> lx</div>
+<p id="parts"></p><section><button data-v="0">消灯</button><button data-v="50">50%</button><button data-v="100">全灯</button></section>
+<hr><div id="controls"></div></aside></main>
+<script>
+const data=/*DATA*/, el=id=>document.getElementById(id), canvas=el('film');
+canvas.width=data.w; canvas.height=data.h;
+const ctx=canvas.getContext('2d'), frame=ctx.createImageData(data.w,data.h);
+const planes=data.layers.map(str=>{
+ const bytes=Uint8Array.from(atob(str),c=>c.charCodeAt(0));
+ return Float32Array.from(new Uint16Array(bytes.buffer),x=>(x/8191)**2);
+});
+const inputs=data.d.map((_,i)=>{
+ const label=document.createElement('label');
+ label.innerHTML='LED '+(i+1)+'<input type="range" min="0" max="100" value="100"><output></output>';
+ el('controls').append(label);return label.querySelector('input');
+});
+el('point').textContent=data.point.join(', ');
+const levels=()=>inputs.map(i=>Number(i.value)/100);
+const rgb=new Float32Array(planes[0].length);
+const lut=Uint8Array.from({length:65536},(_,i)=>Math.round(255*Math.pow((i/4096)/(1+i/4096),1/2.2)));
+function draw(){
+ rgb.set(planes[0]); let d=0,r=0;
+ levels().forEach((v,i)=>{
+   inputs[i].nextElementSibling.textContent=inputs[i].value+'%';
+   d+=v*data.d[i];r+=v*data.r[i];
+   const p=planes[i+1];for(let j=0;j<rgb.length;j++)rgb[j]+=p[j]*v;
+ });
+ el('lux').textContent=(d+r).toFixed(1);
+ el('parts').textContent='直射 '+d.toFixed(1)+' lx　反射 '+r.toFixed(1)+' lx';
+ for(let j=0,k=0;j<rgb.length;j+=3,k+=4){
+   for(let c=0;c<3;c++)frame.data[k+c]=lut[Math.min(65535,Math.round(rgb[j+c]*6144))];
+   frame.data[k+3]=255;
+ }
+ ctx.putImageData(frame,0,0);
+}
+inputs.forEach(i=>i.oninput=draw);
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{inputs.forEach(i=>i.value=b.dataset.v);draw()});
+el('save').onclick=()=>{
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({light_intensity:levels()})],{type:'application/json'}));
+ a.download='dimmers.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+draw();
+</script></html>
