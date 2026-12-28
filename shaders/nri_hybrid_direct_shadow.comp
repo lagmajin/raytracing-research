@@ -113,6 +113,9 @@ layout(push_constant) uniform Parameters {
 // Film dimensions must always come from the ray output in this mode.
 layout(constant_id=90) const uint rayOnlyPrimary=0u;
 layout(constant_id=80) const uint sceneFeatures=0xffffffffu;
+#ifdef RT_SINGLE_OPENING
+layout(constant_id=107) const uint roomRadius=0u;
+#endif
 layout(constant_id=81) const uint fixedLights=0xffffffffu;
 layout(constant_id=82) const uint fixedSamples=0xffffffffu;
 layout(constant_id=83) const uint fixedPaths=0xffffffffu;
@@ -1640,6 +1643,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         vec3 origin = position + geometricNormal * (side * 1.0e-6);
         rayQueryEXT query;
         float limitT=1.0e30;
+#ifdef RT_SINGLE_OPENING
+        if(roomRadius!=0u) limitT=2.*float(roomRadius);
+#endif
         if((scenePaths()&0x06000000u)==0x02000000u && depth==0u &&
            (surface.kind==3u || surface.kind==5u) && side>0.0) {
             uvec2 dims=uvec2(imageSize(outputImage));
@@ -1651,6 +1657,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #endif
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, limitT);
         while (rayQueryProceedEXT(query)) {}
+#ifdef RT_SINGLE_OPENING
+        if(roomRadius==0u)
+#endif
         if(limitT<1.0e30 && rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
             rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, 1.0e30);
             while (rayQueryProceedEXT(query)) {}
@@ -1993,7 +2002,11 @@ void main() {
         // Static rooms have no hidden lighting proxies. Leave tie handling to
         // traversal, then apply the same shared-edge correction below.
         rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu,
-                              params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
+                              params.eyeScale.xyz, 1.0e-6, ray,
+#ifdef RT_SINGLE_OPENING
+                              roomRadius!=0u ? length(params.eyeScale.xyz)*1.001+float(roomRadius) :
+#endif
+                              1.0e30);
         while(rayQueryProceedEXT(primaryQuery)) {}
         selectedTriangle=kMissId;
         selectedT=1.0e30;

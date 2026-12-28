@@ -41,7 +41,9 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False):
+    if (room_bound or room_opaque) and fast_openings is not True:
+        raise ValueError("AS options require the single opening shader")
     profiles={True:"openingsfast", "side":"sideexit", "before":"openingscount", "after":"sidecount"}
     if fast_openings and fast_openings not in profiles:
         raise ValueError("unknown opening profile")
@@ -132,7 +134,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 if film_step is not None:
                     ref='filmtrace'
                 if stereo or beam or connections or fast_openings:
-                    ref='openingsfast' if fast_openings=='side' else 'roomopenings'
+                    ref='openingsfast' if fast_openings=='side' or room_bound else 'roomopenings'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
                 cmd+=['--no-pipeline-cache','--executable-stats']
@@ -165,6 +167,10 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 shader='roomconnections'
             if fast_openings:
                 shader=profiles[fast_openings]
+                if room_bound:
+                    cmd.append('--room-bound')
+                if room_opaque:
+                    cmd.append('--room-opaque')
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
@@ -221,6 +227,9 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
         if stereo_pair:
             row['baseline']=json.loads(Path(str(f)+'.json').read_text())['baseline_ms']
         if api=='vulkan':
+            if room_bound:
+                row['radius']=int(re.search(r'room_radius=(\d+)',p.stdout)[1])
+                row['as_ms']=float(re.search(r'gpu_as_build_ms=([0-9.eE+-]+)',p.stdout)[1])
             if (stereo or beam or connections or fast_openings) and paired:
                 row['order']=list(map(int,re.findall(r'reference_first=([01])',p.stdout)))
             if batches>1:

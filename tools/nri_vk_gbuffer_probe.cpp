@@ -484,6 +484,7 @@ struct SamplingOptions {
     bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
+    bool roomBound=false, roomOpaque=false;
     bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
     const char* nodeFile=nullptr;
     const char* resolve=nullptr;
@@ -1649,6 +1650,23 @@ private:
            sampling_.materialWave || sampling_.overlap || sampling_.materialSer || sampling_.giSave ||
            sampling_.events || transportCount_ || scene.aperture!=0 || pathFlags()!=1))
             throw std::runtime_error("film steps require static pinhole room openings and at least two frames");
+        uint32_t radius=0;
+        if(sampling_.roomBound || sampling_.roomOpaque) {
+            if(!sampling_.roomPanels || !sampling_.roomOpenings || !sampling_.stereo ||
+               sampling_.fixedPrimary || sampling_.instanceTriangles || !sampling_.specializeScene)
+                throw std::runtime_error("room AS experiments require static uninstanced stereo openings");
+            if(sampling_.roomBound) {
+                double r2=0;
+                for(const auto& v:vertices) {
+                    double d=0;
+                    for(int k=0;k<3;++k) d+=double(v.position[k])*v.position[k];
+                    if(!(d<1.e8)) throw std::runtime_error("invalid room radius");
+                    r2=std::max(r2,d);
+                }
+                radius=uint32_t(std::ceil(std::sqrt(r2)))+1;
+                std::cout<<"room_radius="<<radius<<"\n";
+            }
+        }
         if(sampling_.roomPanels) {
             if(!sampling_.rayOnly || sampling_.nodeFile || sampling_.interactive || sampling_.history ||
                sampling_.previousCamera || sampling_.gpuMean || sampling_.average || mixDir_ || emitVisibility_ ||
@@ -1748,6 +1766,7 @@ private:
             builtTriangles += range.count;
             mesh.geometry = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
             mesh.geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+            if(sampling_.roomOpaque) mesh.geometry.flags=VK_GEOMETRY_OPAQUE_BIT_KHR;
             auto& geometry = mesh.geometry.geometry.triangles;
             geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
             geometry.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
@@ -2043,9 +2062,9 @@ private:
             uint32_t(fixedBeauty && lights_.size()>1 && !sampling_.gpuMean && !sampling_.history && !sampling_.average &&
                      !emitVisibility_ && !mixDir_ && !transportCount_ && !sampling_.events),
             uint32_t(fixedBeauty && !sampling_.gpuMean && !sampling_.history && !sampling_.average &&
-                     !emitVisibility_ && !mixDir_ && !transportCount_ && !sampling_.events)};
-        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{93,16,4},{94,20,4},{95,24,4},{101,28,4}};
-        VkSpecializationInfo spec{fixedBeauty ? 8u : 4u,entries,sizeof(data),data};
+                     !emitVisibility_ && !mixDir_ && !transportCount_ && !sampling_.events),radius};
+        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{93,16,4},{94,20,4},{95,24,4},{101,28,4},{107,32,4}};
+        VkSpecializationInfo spec{fixedBeauty ? (radius ? 9u : 8u) : 4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;
@@ -2084,6 +2103,7 @@ private:
         }
         if(sampling_.timingReference) {
             auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_,false,false,sampling_.filmShift);
+            if(radius) spec.mapEntryCount=8; // reference has unrestricted traversal
             pipelineInfo.stage.module=reference;
             auto result=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&referencePipeline_);
             vkDestroyShaderModule(device_,reference,nullptr);
@@ -3400,6 +3420,10 @@ int main(int argc, char** argv) {
             }
         } else if (option == "--fixed-primary") {
             sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
+        } else if (option == "--room-bound") {
+            sampling.roomBound=true;
+        } else if (option == "--room-opaque") {
+            sampling.roomOpaque=true;
         } else if (option == "--room-openings") {
             sampling.roomOpenings=sampling.roomPanels=true;
         } else if (option == "--room-panels") {
