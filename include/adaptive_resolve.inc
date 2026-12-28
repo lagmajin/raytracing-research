@@ -34,6 +34,7 @@ float meanNoise(D4 mean, D4 m, D4 signals) {
     // Avoid counting a glossy bounce twice.
     return max(0.0,max(rgb,max(signals.y,signals.w)))/max(1.0,mean.w*(mean.w-1.0));
 }
+#ifndef RT_PATH_WAVE
 // Filter incident diffuse light, but keep view-dependent radiance in RGB.
 // A peak dominating the history is different from a persistent bright edge.
 D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,bool pilot,bool iterative,bool detailMode) {
@@ -193,6 +194,7 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
     center.xyz=result*min(1.0,((controlled ? (bands ? 2.0 : sharedMode ? 2.0 : 3.0) : 2.0)*scale*y+0.0005)/max(1e-8,signalY(result)));
     return center;
 }
+#endif
 D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback,bool iterative,bool detailMode) {
     uint i=xy.y*dim.x+xy.x, size=dim.x*dim.y;
     D4 center=queueMean(i), guide=resolveGuide(i,size);
@@ -200,7 +202,9 @@ D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback,bo
     float y=signalY(center.xyz);
     float variance=meanNoise(center,queueMoments(i,size),resolveSignal(i,size));
     if (variance<=1e-14) return center;
+#ifndef RT_PATH_WAVE
     if (splitMode) return splitResolve(xy,dim,center,guide,variance,feedback,false,iterative,detailMode);
+#endif
     D3 sum=D3(0.0,0.0,0.0);
     float weight=0.0, local=0.0, support=0.0;
     for (int dy=-2;dy<=2;++dy) for (int dx=-2;dx<=2;++dx) {
@@ -238,6 +242,7 @@ D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback,bo
     }
     return center;
 }
+#ifndef RT_PATH_WAVE
 // One pilot resolve after six passes. A residual is a correction, not
 // ground truth. Blend it with a noise floor to protect isolated edges.
 float feedbackBudget(D2 xy,D2 dim,float tolerance) {
@@ -330,6 +335,7 @@ D4 publishBands(D2 xy,D2 dim) {
     if(support>1.0) c.xyz+=0.12*residual;
     return c;
 }
+#endif
 #undef D2
 #undef D3
 #undef D4

@@ -58,5 +58,5 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
 void main(uint3 groupId:SV_GroupID,uint lane:SV_GroupIndex) {
     uint base=(groupId.y*((dimensions.x+7)/8)+groupId.x)*64;
     if(base>=dimensions.x*dimensions.y) return;
-    wfRun(base,lane,dimensions.x*dimensions.y,groups.x,groups.y,dimensions.z,groups.z!=0,groups.x/3u+1u==(dimensions.w&0xffffffu));
+    wfRun(base,lane,dimensions.x*dimensions.y,groups.x,groups.y,dimensions.z,(groups.z&1u)!=0u,groups.x/3u+1u==(dimensions.w&0xffffffu));
 }

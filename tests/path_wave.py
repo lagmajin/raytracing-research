@@ -11,6 +11,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
     parser.add_argument("--shaders", type=Path, help="Vulkan shader directory (omit for DXR)")
+    parser.add_argument("--check-model", action="store_true", help="compare GPU inference with NumPy")
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[1] / "scenes/transport_light_mix.rt"
     with tempfile.TemporaryDirectory() as tmp:
@@ -19,26 +20,49 @@ def main():
                          .replace("material lamp", "surface-optics cloth fiber-sheen\nsurface-optics wood layered-wood\nmaterial lamp"))
         output = scene.with_suffix(".pfm")
 
-        def render(depth, mode):
+        def render(depth, *modes, empty=False, spp="8"):
             cmd = [args.exe, scene]
             if args.shaders:
                 cmd += [args.shaders / "nri_gbuffer.vert.spv", args.shaders / "nri_gbuffer.frag.spv",
                         "--position-mode", "ray-plane", "--direct-shadow",
                         args.shaders / "nri_hybrid_direct_shadow.comp.spv", output,
                         "--no-visibility", "--indirect-bounces", str(depth-1),
-                        "--indirect-samples", "4", "--area-samples", "1"]
+                        "--indirect-samples", spp, "--area-samples", "1"]
             else:
-                cmd += [output, "4", "42", str(depth), "--no-stats"]
-            subprocess.run(cmd + [mode], check=True, stdout=subprocess.PIPE)
+                cmd += [output, spp, "42", str(depth), "--no-stats"]
+            subprocess.run(cmd + list(modes), check=True, stdout=subprocess.PIPE)
             data = output.read_bytes().split(b"\n", 3)[-1]
             values = struct.unpack("<%df" % (97*65*3), data)
-            assert max(values) > 0 and all(math.isfinite(x) and x >= 0 for x in values)
+            assert (max(values) == 0 if empty else max(values) > 0) and all(math.isfinite(x) and x >= 0 for x in values)
             return data
 
+        if args.check_model:
+            from path_model import verify
+            verify(render(4, "--path-wave", spp="4"), render(4, "--path-neural", spp="4"))
         reference = render(4, "--path-wave-sort")
         assert reference == render(4, "--path-wave"), "sorting changed radiance"
         assert reference != render(2, "--path-wave"), "continuations had no effect"
-        print("odd path queues and continuation OK")
+        assert reference == render(4, "--path-global"), "global queue changed radiance"
+        optics = render(4, "--path-global", "--path-optics")
+        assert optics != reference, "optical model inactive"
+        full = render(4, "--path-global", "--path-optics", "--path-adaptive")
+        assert full != optics, "adaptive resolve inactive"
+        packed = render(4, "--path-global", "--path-half", "--path-optics", "--path-adaptive")
+        assert packed != full, "compression inactive"
+        common = ["--path-global", "--path-half", "--path-optics"]
+        neural = render(4, *common, "--path-neural")
+        split = render(4, *common, "--path-split")
+        combined = render(4, *common, "--path-split", "--path-neural")
+        assert len({packed, neural, split, combined}) == 4, "filter selection inactive"
+        assert combined == render(4, "--path-half", "--path-optics", "--path-neural", "--path-split"), "queue order affected denoise"
+        original = scene.read_text()
+        for tag in ("surface-optics cloth fiber-sheen", "surface-optics wood layered-wood"):
+            scene.write_text(original.replace(tag, ""))
+            assert render(4, "--path-wave") != render(4, "--path-optics"), tag
+        scene.write_text(original.replace("4.3  0 1 0", "4.3  0 1 9"))
+        render(4, "--path-global", "--path-half", "--path-adaptive", empty=True)
+        render(4, *common, "--path-neural", "--path-split", empty=True)
+        print("neural/split, odd path queues, continuation, optics, compression, adaptive and empty draws OK")
 
 
 if __name__ == "__main__":

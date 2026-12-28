@@ -893,6 +893,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     return result;
 }
 
+#ifdef RT_PATH_WAVE
+#include "path_wave.glsl"
+#else
 vec4 queueMean(uint i) {
     uint width = uint(imageSize(outputImage).x);
     return imageLoad(outputImage,ivec2(i%width,i/width));
@@ -927,9 +930,6 @@ uint materialBin(uint i,uint size) {
 #include "../include/active_queue.inc"
 #endif
 
-#ifdef RT_PATH_WAVE
-#include "path_wave.glsl"
-#else
 void main() {
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
     ivec2 dimensions = imageSize(gPosition);

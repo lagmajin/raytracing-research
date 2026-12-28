@@ -364,6 +364,8 @@ struct alignas(16) GpuLightInfo {
 };
 struct SamplingOptions {
     bool specializeScene=true,materialWave=false,materialSer=false,pathWave=false,forceBins=false;
+    uint32_t pathOptions=0;
+    uint32_t pathPlanes() const { return (pathOptions&32u ? 2 : 0)+(pathOptions&16u ? 3 : 0)+(pathOptions&4u ? 7 : 8); }
     pso::Options pipelineStore;
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
@@ -647,18 +649,41 @@ public:
         if(sampling_.pathWave) {
             VkMemoryBarrier stage{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             stage.srcAccessMask=stage.dstAccessMask=VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;
-            push.up[3]=sampling_.forceBins ? -1.f : 0.f;
+            push.up[3]=float(sampling_.pathOptions|uint32_t(sampling_.forceBins));
+            const bool global=(sampling_.pathOptions&2u)!=0u;
+            const VkDeviceSize headers=VkDeviceSize(pixelCount_)*16*sampling_.pathPlanes();
+            const uint32_t steps=3*(1+sampling_.bounces);
+            if(global) {
+                std::vector<uint32_t> init(4*steps*sampling_.samples);
+                for(size_t j=0;j<init.size();j+=4) init[j+2]=init[j+3]=1;
+                vkCmdUpdateBuffer(command,visibility_.buffer,headers,init.size()*4,init.data());
+                VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                ready.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+                ready.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+                vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
+                stage.dstAccessMask|=VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+            }
             for(uint32_t s=0;s<sampling_.samples;++s) {
                 push.right[3]=float(s);
                 for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
                     vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,j%3 ? pathStages_[j%3-1] : pipeline_);
                     push.meta[2]=j;
                     vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
-                    vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
-                    vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&stage,0,nullptr,0,nullptr);
+                    if(global && j) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
+                    else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                    vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
                 }
             }
             vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_);
+            if(sampling_.pathOptions&16u) {
+                push.meta[2]=0;
+                for(unsigned pass=0;pass<2;++pass) {
+                    push.right[3]=float(sampling_.samples+pass);
+                    vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
+                    vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                    vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
+                }
+            }
             push.meta[2]=UINT32_MAX;
             vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
             vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
@@ -1352,9 +1377,14 @@ private:
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
         if(sampling_.pathWave) {
-            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*128;
+            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16*sampling_.pathPlanes();
+            if(sampling_.pathOptions&2u) {
+                if((pixelCount_+63ull)/64>deviceProperties.limits.maxComputeWorkGroupCount[0])
+                    throw std::runtime_error("Global path queues exceed dispatch limit");
+                bytes+=16ull*3*(sampling_.bounces+1)*sampling_.samples;
+            }
             if(bytes>deviceStorageRange) throw std::runtime_error("Path wave exceeds storage buffer range");
-            visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+            visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
         } else if (sampling_.adaptiveError) {
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
@@ -2531,6 +2561,12 @@ int main(int argc, char** argv) {
             sampling.resample = sampling.varianceGuard = true;
         } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
+        } else if (option=="--path-split" || option=="--path-neural") {
+            sampling.pathWave=true;
+            sampling.pathOptions|=16u|(option=="--path-split" ? 32u : 64u);
+        } else if (option=="--path-global" || option=="--path-half" || option=="--path-optics" || option=="--path-adaptive") {
+            sampling.pathWave=true;
+            sampling.pathOptions|=option=="--path-global" ? 2u : option=="--path-half" ? 4u : option=="--path-optics" ? 8u : 16u;
         } else if (option=="--path-wave" || option=="--path-wave-sort") {
             sampling.pathWave=true; sampling.forceBins=option=="--path-wave-sort";
         } else if (option=="--material-wavefront") {

@@ -18,7 +18,7 @@
     {
       "name": "lagmajin/camera-research",
       "branch": "main",
-      "commit": "fbb7d67f50fdfa5bfe2e220bdbb3fa4bd82c558e",
+      "commit": "c3a801cc15b8d73fc3f31947482d925714397cd0",
       "topics": ["experiments/pwm_rolling_shutter/pwm.cpp"]
     },
     {
@@ -157,7 +157,7 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "main",
-      "commit": "0d34b0ec0108689eabd177b9a65e59d16c27cd7e",
+      "commit": "0458e5a3101198efb58a40eef0d6da0dc3720c4a",
       "topics": [
         "experiments/188-win-ascale-weak/src/main.cpp",
         "experiments/181-replicated-seedbase-ci/README.md",
@@ -181,7 +181,7 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "5311ad2cc59b0d49a429d62aa3294bb70f54dc25",
+      "commit": "0793fd1b4b1b8590825a46bd29bbf0bcaa284880",
       "topics": [
         "experiments/weight_clipping_bias_variance.jl",
         "experiments/sobol_sensitivity_bridge.jl",

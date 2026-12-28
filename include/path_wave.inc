@@ -1,7 +1,10 @@
-// One 64-lane linear block owns a contiguous range of path IDs. Queue
-// addresses are local ranks, while every random dimension uses the path ID.
-// Slots 1..3 carry FP32 ray + throughput, 4..5 hit, 6 index/count,
-// 4..5 reused for shadow ray, 7 for weight. Slot zero is the accumulated radiance.
+// A block packs 64 items. Global mode concatenates their ranges across
+// the film. Random dimensions always use the original pixel ID.
+// Plane 0 accumulates radiance. Planes 1..3 hold ray + throughput,
+// 4..5 hit data then shadow rays, 6 queue indices, 7 shadow weight.
+// Packed rays release plane 3 for shadow weight. Adaptive mode appends
+// mean, M2 and guide planes after the resulting seven or eight planes.
+// Flags: 1 force sort, 2 global, 4 compressed, 8 finishes, 16 adaptive.
 #ifdef WF_DX
 #define V float3
 #define F float4
@@ -21,6 +24,140 @@
 #define WF_SYNC barrier()
 #define WF_ADD(dst,x,old) old=atomicAdd(dst,x)
 #endif
+// Dispatch records are {count, ceil(count/64), 1, 1}. A distinct record
+// per producer keeps even skipped passes empty without CPU readback.
+#ifdef WF_DX
+uint wfFlags(){ return groups.z; }
+uint wfIndex(uint addr,uint k){ return asuint(outputImage[addr][k]); }
+uint wfDepth(){ return dimensions.w&0xffffffu; }
+uint wfHeader(uint size,uint j){return 8u+4u*j;}
+uint wfCount(uint h){return counters[h];}
+uint wfReserve(uint h,uint count) {
+    uint start;
+    InterlockedAdd(counters[h],count,start);
+    InterlockedMax(counters[h+1u],(start+count+63u)/64u);
+    return start;
+}
+void wfEnqueue(uint size,uint index,uint stream,uint pixel) {
+    outputImage[6u*size+index][stream]=asfloat(pixel);
+}
+uint wfPack(float a,float b){return f32tof16(a)|(f32tof16(b)<<16u);}
+float2 wfUnpack(uint x){return float2(f16tof32(x),f16tof32(x>>16u));}
+#define W2 float2
+#else
+uint wfFlags(){return uint(params.up.w);}
+uint wfIndex(uint addr,uint k){return state[addr][k];}
+uint wfDepth(){return (scenePaths()&0x7ffffu)+1u;}
+uint wfHeader(uint size,uint j){return size*(((wfFlags()&32u)!=0u ? 2u : 0u)+((wfFlags()&16u)!=0u ? 3u : 0u)+((wfFlags()&4u)!=0u ? 7u : 8u))+j;}
+uint wfCount(uint h){return state[h].x;}
+uint wfReserve(uint h,uint count) {
+    uint start=atomicAdd(state[h].x,count);
+    atomicMax(state[h].y,(start+count+63u)/64u);
+    return start;
+}
+void wfEnqueue(uint size,uint index,uint stream,uint pixel) {
+    state[6u*size+index][stream]=pixel;
+}
+uint wfPack(float a,float b){return packHalf2x16(vec2(a,b));}
+vec2 wfUnpack(uint x){return unpackHalf2x16(x);}
+#define W2 vec2
+#endif
+WF_SHARED uint wfStart;
+WF_SHARED uint wfNext;
+uint wfOct(V n) {
+    n/=max(1e-20,abs(n.x)+abs(n.y)+abs(n.z));
+    W2 p=n.xy;
+    if(n.z<0.0) p=(1.0-abs(p.yx))*W2(p.x<0.0?-1.0:1.0,p.y<0.0?-1.0:1.0);
+    return uint(round((p.x+1.0)*32767.5))|(uint(round((p.y+1.0)*32767.5))<<16u);
+}
+V wfNormal(uint word) {
+    W2 p=W2(word&65535u,word>>16u)/32767.5-1.0;
+    V n=V(p,1.0-abs(p.x)-abs(p.y));
+    if(n.z<0.0) n.xy=(1.0-abs(p.yx))*W2(p.x<0.0?-1.0:1.0,p.y<0.0?-1.0:1.0);
+    return normalize(n);
+}
+void wfSaveRay(uint size,uint i,V origin,V d,V beta,float pdf,bool delta) {
+    wfStore(size+i,F(origin,1));
+    if((wfFlags()&4u)!=0u) {
+        // Throughput is nonnegative. Preserve position and MIS density in FP32.
+        V b=min(beta,V(65504,65504,65504));
+        wfStore(2u*size+i,F(floats(wfOct(d)),floats(wfPack(b.x,b.y)),
+            floats(wfPack(b.z,delta?1.0:0.0)),pdf));
+    } else {
+        wfStore(2u*size+i,F(d,delta?1.0:0.0));
+        wfStore(3u*size+i,F(beta,pdf));
+    }
+}
+F wfDirection(uint size,uint i) {
+    F d=wfLoad(2u*size+i);
+    if((wfFlags()&4u)!=0u) return F(wfNormal(bits(d.x)),wfUnpack(bits(d.z)).y);
+    return d;
+}
+F wfThroughput(uint size,uint i) {
+    if((wfFlags()&4u)==0u) return wfLoad(3u*size+i);
+    F d=wfLoad(2u*size+i);
+    return F(wfUnpack(bits(d.y)),wfUnpack(bits(d.z)).x,d.w);
+}
+#ifdef WF_DX
+#define WF_DIM uint2
+uint2 wfDimensions(){return dimensions.xy;}
+#else
+#define WF_DIM uvec2
+uvec2 wfDimensions(){return uvec2(imageSize(gPosition));}
+#endif
+uint wfBasePlanes(){return (wfFlags()&4u)!=0u ? 7u : 8u;}
+// The reflected share follows the primary lobe, including through later
+// vertices. Primary NEE has its own direction and therefore its own share.
+// Store RGB8 as an exactly representable integer, never quantize beauty.
+bool wfSplit(){return (wfFlags()&32u)!=0u;}
+uint wfAlbedo(uint size,uint i){return (wfBasePlanes()+3u)*size+i;}
+uint wfSpec(uint size,uint i){return (wfBasePlanes()+4u)*size+i;}
+float wfShare(V spec,V response) {
+    V f=clamp(spec/max(response,V(1e-20,1e-20,1e-20)),V(0,0,0),V(1,1,1));
+    return dot(round(f*255.0),V(1,256,65536));
+}
+void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
+    wfAcc(i,value);
+    if(wfSplit()) {
+        uint addr=wfSpec(size,i);
+        F sum=wfLoad(addr);
+        uint p=uint(bounce==0u ? directShare : sum.w);
+        V fraction=V(p&255u,(p>>8u)&255u,p>>16u)/255.0;
+        wfStore(addr,F(sum.xyz+fraction*value,sum.w));
+    }
+}
+F queueMean(uint i) {
+    WF_DIM dim=wfDimensions();
+    F m=wfLoad(wfBasePlanes()*dim.x*dim.y+i);
+    m.w=abs(m.w);
+    return m;
+}
+F queueMoments(uint i,uint size){return wfLoad((wfBasePlanes()+1u)*size+i);}
+F resolveSignal(uint i,uint size){return F(0,0,0,0);}
+F resolveGuide(uint i,uint size){return wfLoad((wfBasePlanes()+2u)*size+i);}
+#include "adaptive_resolve.inc"
+#include "path_filter.inc"
+// The final shadow dispatch only covers visible candidates. Retire the
+// previous sample on the next full-film launch, including misses.
+bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
+    if(sampleNo==0u) {
+        if(wfSplit()) {
+            wfStore(wfAlbedo(size,i),F(0,0,0,0));
+            wfStore(wfSpec(size,i),F(0,0,0,0));
+        }
+        wfStore(wfBasePlanes()*size+i,F(0,0,0,0));
+        wfStore((wfBasePlanes()+1u)*size+i,F(0,0,0,0));
+        wfStore((wfBasePlanes()+2u)*size+i,F(0,0,0,0));
+        return true;
+    }
+    F prev=wfLoad(wfBasePlanes()*size+i);
+    if(prev.w<0.0) return false;
+    F m=wfLoad((wfBasePlanes()+1u)*size+i);
+    F avg=updateMoments(wfLoad(i).xyz*float(samples),prev,m,0.18);
+    wfStore(wfBasePlanes()*size+i,avg);
+    wfStore((wfBasePlanes()+1u)*size+i,m);
+    return avg.w>0.0;
+}
 WF_SHARED uint wfCounts;
 
 float wfRand(inout uint s) {
@@ -55,9 +192,33 @@ float wfPdf(V n,V v,V l,uint finish,float rough) {
     float q=1.0-(1.0-a2)*sfClamp(h2);
     return a2/(6.28318530718*q*q*(nv+sqrt(a2+(1.0-a2)*nv*nv)));
 }
+// Sample the upper varnish interface in the grain frame. Invalid
+// reflections carry zero weight (no rejection / PDF renormalization).
+float wfCoatAlpha(V c,float rough) {
+    return clamp(rough+0.18*(0.45-sfClamp(1.9*c.y+0.5*c.x)),0.125,0.55);
+}
+V wfCoatSample(V n,V t,V v,float alpha,float a,float b) {
+    float r=sqrt(a/max(1e-8,1.0-a));
+    float phi=6.28318530718*b;
+    V h=normalize(n+r*alpha*(0.62*cos(phi)*t+1.18*sin(phi)*cross(n,t)));
+    return reflect(-v,h);
+}
+float wfMixturePdf(V n,V t,V v,V l,V c,uint finish,float rough) {
+    if(finish!=1u || (wfFlags()&8u)==0u) return wfPdf(n,v,l,finish,rough);
+    float nl=dot(n,l);
+    if(nl<=0.0 || dot(v+l,v+l)<1e-16) return 0.0;
+    V h=normalize(v+l);
+    float alpha=wfCoatAlpha(c,rough);
+    float ax=0.62*alpha, ay=1.18*alpha;
+    float nh=sfClamp(dot(h,n));
+    float q=sfSquare(dot(h,t)/ax)+sfSquare(dot(h,cross(n,t))/ay)+nh*nh;
+    float p=nh/(4.0*3.14159265*ax*ay*q*q*max(1e-8,dot(v,h)));
+    return 0.75*nl/3.14159265+0.25*p;
+}
 // GraphicsLab layered_bsdf coatAzimuth, with a bounded heuristic phase
 // coefficient instead of the reference random-walk tables. Reciprocal in v,l.
-V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough) {
+V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,out V spec) {
+    spec=V(0,0,0);
     if(finish==0u) return c;
     float nv=sfClamp(dot(n,v)), nl=sfClamp(dot(n,l));
     if(nv*nl<=0.0) return V(0,0,0);
@@ -68,55 +229,94 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough) {
         float warp=sfSheen(n,t,v,l), weft=sfSheen(n,b,v,l);
         float sheen=0.68*warp+0.32*weft;
         float weave=1.0-0.32*dot(v,t)*dot(l,t)+0.12*dot(v,b)*dot(l,b);
-        return 0.94*weave*c+(0.35+0.65*c)*sheen;
+        if((wfFlags()&8u)!=0u) {
+            // An approximate yarn layer. A fraction r re-enters the layer
+            // after each scattering, losing direction on subsequent events.
+            // Escaping radiance: (1-r)*c*(weave + rc + (rc)^2 + ...).
+            V albedo=clamp(c,V(0,0,0),V(1,1,1));
+            float r=0.32;
+            V recirculated=r*albedo;
+            V body=(1.0-r)*albedo*(weave+recirculated/(1.0-recirculated));
+            spec=(0.35+0.65*albedo)*sheen;
+            return 0.94*body+spec;
+        }
+        spec=(0.35+0.65*c)*sheen;
+        return 0.94*weave*c+spec;
     }
     float grain=sfClamp(1.9*c.y+0.5*c.x);
-    float alpha=clamp(rough+0.18*(0.45-grain),0.125,0.55);
+    float alpha=wfCoatAlpha(c,rough);
     float k=0.16*(1.0-alpha);
     float q2=k*k*(1.0-nv*nv)*(1.0-nl*nl);
     float phase=(1.0-q2)/(1.0+q2+2.0*k*(dot(v,l)-nv*nl));
     V base=c*V(.85,.96,1.08)*(.90+.10*grain);
-    return base*sfWoodBase(n,v,l)*phase+sfWoodCoat(n,t,v,l,alpha);
+    float coat=sfWoodCoat(n,t,v,l,alpha);
+    spec=V(coat,coat,coat);
+    return base*sfWoodBase(n,v,l)*phase+spec;
 }
 void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bool forceSort,bool last) {
     uint i=base+lane;
     uint phase=uint(WF_PHASE);
     uint bounce=step/3u;
     bool live=i<size;
+    bool worldQueue=(wfFlags()&2u)!=0u;
+    bool compressed=(wfFlags()&4u)!=0u;
+    uint weightSlot=(compressed ? 3u : 7u)*size;
+    bool adaptive=(wfFlags()&16u)!=0u;
+    if(adaptive && phase==0u && step==0u) {
+        if(sampleNo>samples) {
+            WF_DIM dim=wfDimensions();
+            if(live && (wfFlags()&96u)!=0u) wfStore(i,wfFilter(i,size,dim,samples));
+            else if(live) wfStore(i,adaptiveResolve(WF_DIM(i%dim.x,i/dim.x),dim,true,false,false,false,false));
+            return;
+        }
+        if(live) live=wfUpdate(i,size,sampleNo,samples);
+        if(sampleNo==samples) return;
+    }
+    uint record=sampleNo*3u*wfDepth()+step;
+    if(worldQueue && step>0u) {
+        live=i<wfCount(wfHeader(size,record-1u));
+        if(live) i=wfIndex(6u*size+i,(phase+2u)%3u);
+    }
+    bool continuing=false;
     uint bin=0u;
     if(phase==0u) {
         if(live && bounce==0u) {
-            if(sampleNo==0u) wfStore(i,F(0,0,0,0));
+            if(adaptive || sampleNo==0u) wfStore(i,F(0,0,0,0));
             uint seed=wfSeed(i)+sampleNo*0x9e3779b9u;
             float a=wfRand(seed);
             float b=wfRand(seed);
+            // Primary throughput and density are constants. Use the free
+            // space for a full precision camera direction at silhouettes.
             wfStore(size+i,F(wfEye(),1));
             wfStore(2u*size+i,F(wfCamera(i,a,b),1));
-            wfStore(3u*size+i,F(1,1,1,0));
         }
         if(live) live=wfLoad(size+i).w>0.0;
         if(live) {
-            F o=wfLoad(size+i), d=wfLoad(2u*size+i);
+            F o=wfLoad(size+i), d=(bounce==0u ? wfLoad(2u*size+i) : wfDirection(size,i));
             F hit,attr;
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
             if(live) {
+                if(adaptive && step==0u && sampleNo==0u) wfStore((wfBasePlanes()+2u)*size+i,hit);
+                if(compressed && bounce!=0u) hit.xyz=V(floats(wfOct(hit.xyz)),0,0);
                 wfStore(4u*size+i,hit);
                 wfStore(5u*size+i,attr);
             } else {
-                wfAcc(i,wfLoad(3u*size+i).xyz*wfSky(i,d.xyz)/float(samples));
+                wfAdd(size,i,(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).xyz*wfSky(i,d.xyz)/float(samples),bounce,0.0);
                 wfStore(size+i,F(0,0,0,0));
             }
         }
     } else {
-        uint queued=bits(wfLoad(6u*size+base).y);
-        if(queued==0u) return;
-        live=lane<queued;
-        if(live && queued!=65u) i=bits(wfLoad(6u*size+i).x);
+        if(!worldQueue) {
+            uint queued=bits(wfLoad(6u*size+base).y);
+            if(queued==0u) return;
+            live=lane<queued;
+            if(live && queued!=65u) i=bits(wfLoad(6u*size+i).x);
+        }
         if(phase==2u) {
             if(live) {
                 F o=wfLoad(4u*size+i);
                 if(wfVisible(o.xyz,wfLoad(5u*size+i).xyz,o.w))
-                    wfAcc(i,wfLoad(7u*size+i).xyz);
+                    wfAdd(size,i,wfLoad(weightSlot+i).xyz,bounce,wfLoad(weightSlot+i).w);
             }
             return;
         }
@@ -127,11 +327,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         memoryBarrierBuffer(); barrier();
 #endif
         if(live) {
-            F o=wfLoad(size+i),d=wfLoad(2u*size+i);
+            F o=wfLoad(size+i),d=(bounce==0u ? wfLoad(2u*size+i) : wfDirection(size,i));
             F hit=wfLoad(4u*size+i),attr=wfLoad(5u*size+i);
+            if(compressed && bounce!=0u) hit.xyz=wfNormal(bits(hit.x));
             V p=o.xyz+hit.w*d.xyz;
             V n=dot(hit.xyz,d.xyz)<0.0 ? hit.xyz : -hit.xyz;
-            V beta=wfLoad(3u*size+i).xyz;
+            V beta=(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).xyz;
             uint seed=wfSeed(i)+sampleNo*0x9e3779b9u+bounce*0x85ebca6bu+0x31415926u;
             uint kind;
             float ior;
@@ -139,19 +340,28 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             uint finish;
             float rough;
             V tint=wfSurface(attr,n,axis,finish,rough,kind,ior);
+            bool primarySplit=wfSplit() && bounce==0u;
+            bool specular=kind==1u || kind==2u || finish==3u;
+            if(primarySplit) {
+                uint addr=wfAlbedo(size,i);
+                F prior=wfLoad(addr);
+                float width=kind!=0u ? 0.0 : finish==0u ? 1.0 : clamp(rough,0.02,1.0);
+                F surface=F(clamp(tint,V(.04,.04,.04),V(1,1,1)),width);
+                wfStore(addr,prior+(surface-prior)/float(sampleNo+1u));
+            }
             live=false;
             wfStore(size+i,F(0,0,0,0));
             if(kind>=3u) {
-                if(kind==4u) wfAcc(i,beta*tint/float(samples));
+                if(kind==4u) wfAdd(size,i,beta*tint/float(samples),bounce,0.0);
                 else if(dot(hit.xyz,d.xyz)<0.0) {
                     float projected;
                     V le=wfEmitter(attr,-d.xyz,projected);
-                    float ratio=wfLoad(3u*size+i).w*float(wfLights())*projected/max(hit.w*hit.w,1e-16);
+                    float ratio=(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).w*float(wfLights())*projected/max(hit.w*hit.w,1e-16);
                     float w=d.w>0.0 ? 1.0 : 1.0-1.0/(1.0+ratio*ratio);
-                    wfAcc(i,beta*le*(w/float(samples)));
+                    wfAdd(size,i,beta*le*(w/float(samples)),bounce,0.0);
                 }
             } else {
-                V nextDir;
+                V nextDir, nextSpec=V(0,0,0), nextResponse=V(1,1,1);
                 float pdf=0.0;
                 V incoming=beta;
                 beta*=tint;
@@ -162,11 +372,19 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         nextDir=wfGloss(n,-d.xyz,rough,a,b);
                         float nl=sfClamp(dot(n,nextDir));
                         beta*=2.0*nl/(nl+sqrt(rough*rough+(1.0-rough*rough)*nl*nl));
+                    } else if(finish==1u && (wfFlags()&8u)!=0u) {
+                        nextDir=a<0.25 ? wfCoatSample(n,axis,-d.xyz,wfCoatAlpha(tint,rough),4.0*a,b)
+                                       : wfCosine(n,(a-0.25)/0.75,b);
+                        float pMix=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough);
+                        nextResponse=wfResponse(tint,n,axis,-d.xyz,nextDir,finish,rough,nextSpec);
+                        beta=incoming*nextResponse
+                            *(max(0.0,dot(n,nextDir))/(3.14159265*max(pMix,1e-12)));
                     } else {
                         nextDir=wfCosine(n,a,b);
-                        beta=incoming*wfResponse(tint,n,axis,-d.xyz,nextDir,finish,rough);
+                        nextResponse=wfResponse(tint,n,axis,-d.xyz,nextDir,finish,rough,nextSpec);
+                        beta=incoming*nextResponse;
                     }
-                    pdf=wfPdf(n,-d.xyz,nextDir,finish,rough);
+                    pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough);
                     if(wfLights()>0u) {
                         uint k=min(uint(wfRand(seed)*float(wfLights())),wfLights()-1u);
                         float u=wfRand(seed);
@@ -176,14 +394,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float dist;
                         float projected;
                         V w=wfLight(k,org,u,v,dir,dist,projected);
-                        float ratio=wfPdf(n,-d.xyz,dir,finish,rough)*float(wfLights())*projected/max(dist*dist,1e-16);
+                        float ratio=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough)*float(wfLights())*projected/max(dist*dist,1e-16);
                         if(!last) w/=1.0+ratio*ratio;
                         w*=max(dot(dir,n),0.0);
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {
                             wfStore(4u*size+i,F(org,dist-2e-5));
                             wfStore(5u*size+i,F(dir,0));
-                            V response=wfResponse(tint,n,axis,-d.xyz,dir,finish,rough);
-                            wfStore(7u*size+i,F(incoming*response*w*(float(wfLights())/(3.14159265*float(samples))),0));
+                            V directSpec;
+                            V response=wfResponse(tint,n,axis,-d.xyz,dir,finish,rough,directSpec);
+                            float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
+                            wfStore(weightSlot+i,F(incoming*response*w*(float(wfLights())/(3.14159265*float(samples))),share));
                             live=true;
                         }
                     }
@@ -201,12 +421,28 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
                 }
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {
-                    wfStore(size+i,F(p+n*(dot(n,nextDir)<0.0 ? -1e-5 : 1e-5),1));
-                    wfStore(2u*size+i,F(normalize(nextDir),kind==0u ? 0.0 : 1.0));
-                    wfStore(3u*size+i,F(beta,pdf));
+                    if(primarySplit) {
+                        uint addr=wfSpec(size,i);
+                        float share=specular ? 16777215.0 : wfShare(nextSpec,nextResponse);
+                        wfStore(addr,F(wfLoad(addr).xyz,share));
+                    }
+                    wfSaveRay(size,i,p+n*(dot(n,nextDir)<0.0 ? -1e-5 : 1e-5),
+                        normalize(nextDir),beta,pdf,kind!=0u);
+                    continuing=true;
                 }
             }
         }
+    }
+    if(worldQueue && phase==1u && !last) {
+        if(lane==0u) wfNext=0u;
+        WF_SYNC;
+        uint pos=0u;
+        if(continuing) { WF_ADD(wfNext,1u,pos); }
+        WF_SYNC;
+        if(lane==0u && wfNext>0u) wfStart=wfReserve(wfHeader(size,record+1u),wfNext);
+        WF_SYNC;
+        if(continuing) wfEnqueue(size,wfStart+pos,2u,i);
+        WF_SYNC;
     }
     if(lane==0u) wfCounts=0u;
     WF_SYNC;
@@ -219,7 +455,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     // Bypass sorting for dense, nearly homogeneous blocks. Partial blocks
     // must still compact holes, including the last block of the film.
     bool identity=!forceSort && count==64u && peak>=60u;
-    if(identity || count==0u) {
+    if(worldQueue) {
+        if(lane==0u && count>0u) wfStart=wfReserve(wfHeader(size,record),count);
+        WF_SYNC;
+        if(live) {
+            uint shift=8u*bin;
+            uint slot=identity ? lane : ((rank>>shift)&255u)+(((prefix<<8u)>>shift)&255u);
+            wfEnqueue(size,wfStart+slot,phase,i);
+        }
+    } else if(identity || count==0u) {
         if(lane==0u) wfStore(6u*size+base,floats(U(0u,identity ? 65u : 0u,0u,0u)));
     } else if(live) {
         uint shift=8u*bin;

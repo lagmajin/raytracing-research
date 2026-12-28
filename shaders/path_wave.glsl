@@ -73,5 +73,5 @@ void main() {
         if(i<dim.x*dim.y) imageStore(outputImage,ivec2(i%dim.x,i/dim.x),wfLoad(i));
         return;
     }
-    wfRun(base,gl_LocalInvocationIndex,dim.x*dim.y,params.meta.z,uint(params.right.w),sceneSamples(),params.up.w<0.,params.meta.z/3u==(scenePaths()&0x7ffffu));
+    wfRun(base,gl_LocalInvocationIndex,dim.x*dim.y,params.meta.z,uint(params.right.w),sceneSamples(),(wfFlags()&1u)!=0u,params.meta.z/3u==(scenePaths()&0x7ffffu));
 }

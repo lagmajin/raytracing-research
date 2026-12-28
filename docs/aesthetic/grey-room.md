@@ -1796,3 +1796,128 @@ WoodFloorBSDF and WoodFurnitureBSDF to varnish 0.26 with the corresponding
 surface-optics tags. Original scene files unchanged. Bright coat noise is
 still visible. Odd 97x65 regression checked continuation depth and forced vs
 auto on both APIs on the same GPU. No CPU, Mitsuba or full suite rerun.
+
+## Whole-film queues, compressed continuations and adaptive path resolve
+
+These are independent opt-in additions to the static path-wave experiment.
+All switches imply --path-wave, on both DXR and the NRI Vulkan probe.
+
+* --path-global packs all live paths into whole-film lists. Groups reserve
+  contiguous ranges with one global atomic per nonempty stream. The three
+  components of the existing index plane independently carry material,
+  shadow and next-bounce IDs. Random dimensions use the original pixel.
+  Each sample and vertex gets three 16-byte records initialized to
+  (0,0,1,1) for item count and dispatch XYZ. DXR copies one record before
+  ExecuteIndirect, using its item count capped to one command. Vulkan reads
+  XYZ directly with vkCmdDispatchIndirect. Empty queues launch zero groups,
+  but Vulkan still records an indirect dispatch. The camera launch remains
+  full size. DXR supports up to 65535 groups of 64 pixels in one dimension
+  and one draw. Vulkan checks the device group and storage limits.
+* --path-half packs secondary RGB throughput and the delta flag as FP16,
+  clamping nonnegative weights to 65504. Position and MIS density stay FP32.
+  Secondary directions and hit normals use two 16-bit octahedral coordinates.
+  Primary direction and surface normal stay FP32. The initial weight and PDF
+  are implicit. Shadow weight reuses the former throughput plane, saving
+  16 B/pixel (31.64 MiB at 1080p). Full storage 128 to 112 B/pixel, or
+  176 to 160 with adaptive history, excluding dispatch records. Normal packing
+  alone saves no additional allocation. Nonlinear path changes at silhouettes
+  and specular surfaces remain possible.
+* --path-optics uses a 25% anisotropic GGX upper coat proposal mixed with
+  75% cosine for layered-wood, with matching directional PDFs for both MIS
+  branches. Reflections below the horizon have zero weight. Fiber-sheen keeps
+  directional first scattering and approximates subsequent scattering by a
+  geometric series with 32% return probability and RGB absorption. This is a
+  local approximation, not spatial random-walk cloth. Requires surface-optics
+  tags. The original Bedroom has none.
+* --path-adaptive retires completed samples through the existing Welford
+  updateMoments at relative tolerance 0.18. A separate final pass retires the
+  last sample. A second pass runs the shared 5x5 adaptiveResolve using first
+  sample geometric normal and depth. This is the unsplit guided denoiser.
+  Frozen pixels stop contributing rays. A full-film check still runs per
+  camera sample. Early stopping can miss rare highlights. No temporal, neural
+  or split-lobe filters are enabled by this option.
+
+Reproduction uses the preceding path-wave commands, replacing --path-wave
+with --path-global and adding the desired flags. Run tests/path_wave.py with
+each executable (Vulkan also needs --shaders). The odd-sized test includes
+a camera facing away from all geometry, continuation depth, global vs local,
+finish changes, compression and adaptive filtering.
+
+Windows Release, RTX 4070 Ti 621.47, 1920x1080, four vertices, maximum
+eight samples. Grey LED optics and original Bedroom. GPU ms per single run
+in column order, not medians. DXR dispatch, Vulkan workload. Each column
+after Global adds one feature to Global, except All, which adds all three.
+
+| Scene/API | Local | Global | Half | Optics | Adaptive | All |
+|---|---:|---:|---:|---:|---:|---:|
+| Grey DXR |297.45|321.60|334.36|359.60|328.19|309.77|
+| Grey Vulkan |1330.29|1257.64|1228.81|1117.28|1000.74|1133.31|
+| Bedroom DXR |402.34|479.49|432.31|508.50|409.92|385.31|
+| Bedroom Vulkan |1177.51|1048.41|1023.01|1114.93|1138.89|957.62|
+
+Global and Local matched exactly in all four linear HDR films. The table
+below uses an independent DXR local 64 spp seed 212860928 reference (a
+proxy for Vulkan, and a different cloth model on Grey). Linear RGB MAE,
+except the last two columns measuring compression against Local at 8 spp.
+
+| Scene/API | Local vs 64 | All vs 64 | Half vs Local | Max absolute difference |
+|---|---:|---:|---:|---:|
+| Grey DXR |0.019256|0.011318|0.000142|23.47|
+| Grey Vulkan |0.019443|0.011442|0.000095|25.03|
+| Bedroom DXR |0.169114|0.101092|0.000810|71.25|
+| Bedroom Vulkan |0.169542|0.101311|0.000637|71.31|
+
+Earlier primary direction quantization increased Grey DXR compression MAE
+to 0.000817 and Bedroom DXR to 0.005596, so retain primary precision.
+The denoiser accounts for most MAE improvement. Bright peaks and texture
+contrast can also be lost. No stable speedup claim, defaults unchanged.
+No full suite, CPU or Mitsuba rerun.
+
+## Neural and split Wavefront resolve
+
+Add --path-neural and/or --path-split to --path-global --path-half
+--path-optics --path-adaptive. The neural option enables adaptive resolve.
+Both run inside the final GPU pass. No extra readback. Defaults unchanged.
+
+The edge model from experiments/renderer-performance/neural_filter.md
+uses 8 inputs, 12 ReLU units and a 3-way softmax over center, 3x3 and
+5x5 log color filters. Export the 147 FP32 parameters with
+`python experiments/renderer-performance/export_path_model.py edge.npy include/path_model.inc`.
+Training used Grey 8 and independent 64 spp DXR without path optics,
+2000 steps, --edge-weight 15. Bedroom was inspected during tuning.
+
+Split mode adds two float4 planes (63.28 MiB at full HD). Primary
+coat and sheen shares are evaluated separately for shadow and continuation
+directions and packed as RGB8 into spare state lanes. Mirror, dielectric
+and conductor contributions use the view-dependent filter. Diffuse uses
+albedo demodulation with a 0.055 floor and center remodulation.
+Matte pairs restore 24% of relative albedo difference capped at +/-4%.
+Normal and depth guide edges, roughness controls reflection support.
+One model evaluation per pixel, fixed weights without neural inference.
+Log filtering is biased and can dull highlights. No temporal or AOV filtering.
+
+Windows Release RTX 4070 Ti driver 621.47, 1920x1080, four vertices.
+DXR gpu_dispatch_ms and Vulkan workload_ms within each API, separate
+process runs in order base8, combined6, combined8, combined6, base8.
+Means for repeated cases. Adaptive sample caps. Linear RGB MAE versus
+DXR global FP32 optics 64 spp seed 212860928 for both APIs.
+
+|scene/API|base8 ms|combined6 ms|combined8 ms|base8 MAE|combined6 MAE|combined8 MAE|
+|---|---:|---:|---:|---:|---:|---:|
+|Grey DXR|218.75|200.82|254.79|.010169|.008713|.008413|
+|Grey Vulkan|728.66|576.63|672.19|.010274|.008862|.008548|
+|Bedroom DXR|263.70|212.42|283.49|.101092|.094654|.087192|
+|Bedroom Vulkan|907.10|775.96|977.49|.101311|.094856|.087458|
+
+Savings depend on lowering the cap. Grey DXR combined6 ranged from
+167 to 234 ms. Same-cap inference generally cost time. ACES exposure 3
+display RGB MAE fell from 8.58 to 6.70 on Grey DXR and 10.86 to 9.35
+on Bedroom DXR. For mean display channels clipped at ROI p99,
+subtract four-neighbor mean and project onto the reference residual
+(dot divided by reference squared norm). Grey sofa (1510,746,240,52)
+rose .078 to .179 DXR and .084 to .181 Vulkan. Bedroom floor
+(1400,1010,280,60) went .070 to .071 and .070 to .074 respectively.
+This noisy proxy does not establish full weave recovery. Bedroom has
+no explicit textile/wood tags. CPU, Mitsuba and full suite not rerun.
+tests/path_wave.py --check-model passed on both GPU paths with maximum
+absolute standalone inference difference 9.54e-6 versus NumPy.
