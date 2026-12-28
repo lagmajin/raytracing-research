@@ -1,0 +1,236 @@
+{
+  "overlap_kitchen": {
+    "flags": [
+      "4",
+      "367",
+      "4",
+      "--sah",
+      "--avx2",
+      "--compact8",
+      "--near-auto",
+      "--workers",
+      "8",
+      "--tile",
+      "16",
+      "--resident",
+      "3"
+    ],
+    "scenes": {
+      "out\\interiors\\bathroom\\small.rt": {
+        "runs": [
+          {
+            "mode": "control",
+            "ms": [
+              158.988,
+              161.84,
+              152.898
+            ],
+            "build_ms": 1752.25,
+            "sha256": "ea856ffb51bd38a48f2a9d9a8a7177a26882ffc4b30ec55e06b41de201cb8b19"
+          },
+          {
+            "mode": "candidate",
+            "ms": [
+              177.293,
+              116.588,
+              119.477
+            ],
+            "build_ms": 1259.12,
+            "sha256": "ea856ffb51bd38a48f2a9d9a8a7177a26882ffc4b30ec55e06b41de201cb8b19"
+          },
+          {
+            "mode": "candidate",
+            "ms": [
+              120.594,
+              134.063,
+              134.586
+            ],
+            "build_ms": 1175.35,
+            "sha256": "ea856ffb51bd38a48f2a9d9a8a7177a26882ffc4b30ec55e06b41de201cb8b19"
+          },
+          {
+            "mode": "control",
+            "ms": [
+              119.06,
+              127.342,
+              124.706
+            ],
+            "build_ms": 1366.68,
+            "sha256": "ea856ffb51bd38a48f2a9d9a8a7177a26882ffc4b30ec55e06b41de201cb8b19"
+          }
+        ],
+        "median_ms": {
+          "control": 140.12,
+          "candidate": 127.32849999999999
+        },
+        "identical": true
+      },
+      "out\\interiors\\kitchen\\small.rt": {
+        "runs": [
+          {
+            "mode": "control",
+            "ms": [
+              140.435,
+              148.006,
+              149.258
+            ],
+            "build_ms": 3451.11,
+            "sha256": "9b43fabf60b70128b7c39433529a40b66ee2e59238a74ec8d6e8a05f4e77f0eb"
+          },
+          {
+            "mode": "candidate",
+            "ms": [
+              137.291,
+              138.993,
+              136.522
+            ],
+            "build_ms": 3704.76,
+            "sha256": "9b43fabf60b70128b7c39433529a40b66ee2e59238a74ec8d6e8a05f4e77f0eb"
+          },
+          {
+            "mode": "candidate",
+            "ms": [
+              157.588,
+              164.377,
+              163.396
+            ],
+            "build_ms": 3824.42,
+            "sha256": "9b43fabf60b70128b7c39433529a40b66ee2e59238a74ec8d6e8a05f4e77f0eb"
+          },
+          {
+            "mode": "control",
+            "ms": [
+              141.245,
+              140.853,
+              141.141
+            ],
+            "build_ms": 4092.71,
+            "sha256": "9b43fabf60b70128b7c39433529a40b66ee2e59238a74ec8d6e8a05f4e77f0eb"
+          }
+        ],
+        "median_ms": {
+          "control": 141.19299999999998,
+          "candidate": 148.2905
+        },
+        "identical": true
+      }
+    }
+  },
+  "solo": {
+    "flags": [
+      "4",
+      "367",
+      "4",
+      "--sah",
+      "--avx2",
+      "--compact8",
+      "--near-auto",
+      "--workers",
+      "8",
+      "--tile",
+      "16",
+      "--resident",
+      "3"
+    ],
+    "scenes": {
+      "out\\interiors\\bathroom\\small.rt": {
+        "runs": [
+          {
+            "mode": "control",
+            "ms": [
+              166.669,
+              158.056,
+              157.435
+            ],
+            "build_ms": 1685.96,
+            "sha256": "ea856ffb51bd38a48f2a9d9a8a7177a26882ffc4b30ec55e06b41de201cb8b19"
+          },
+          {
+            "mode": "candidate",
+            "ms": [
+              155.163,
+              154.02,
+              156.171
+            ],
+            "build_ms": 1449.31,
+            "sha256": "ea856ffb51bd38a48f2a9d9a8a7177a26882ffc4b30ec55e06b41de201cb8b19"
+          },
+          {
+            "mode": "candidate",
+            "ms": [
+              159.751,
+              158.989,
+              150.555
+            ],
+            "build_ms": 1513.61,
+            "sha256": "ea856ffb51bd38a48f2a9d9a8a7177a26882ffc4b30ec55e06b41de201cb8b19"
+          },
+          {
+            "mode": "control",
+            "ms": [
+              153.935,
+              163.138,
+              170.431
+            ],
+            "build_ms": 1764.42,
+            "sha256": "ea856ffb51bd38a48f2a9d9a8a7177a26882ffc4b30ec55e06b41de201cb8b19"
+          }
+        ],
+        "median_ms": {
+          "control": 160.597,
+          "candidate": 155.667
+        },
+        "identical": true
+      },
+      "out\\interiors\\kitchen\\small.rt": {
+        "runs": [
+          {
+            "mode": "control",
+            "ms": [
+              125.096,
+              133.467,
+              131.208
+            ],
+            "build_ms": 3918.5,
+            "sha256": "9b43fabf60b70128b7c39433529a40b66ee2e59238a74ec8d6e8a05f4e77f0eb"
+          },
+          {
+            "mode": "candidate",
+            "ms": [
+              116.602,
+              112.408,
+              119.744
+            ],
+            "build_ms": 3095.81,
+            "sha256": "9b43fabf60b70128b7c39433529a40b66ee2e59238a74ec8d6e8a05f4e77f0eb"
+          },
+          {
+            "mode": "candidate",
+            "ms": [
+              117.454,
+              106.478,
+              106.08
+            ],
+            "build_ms": 3141.54,
+            "sha256": "9b43fabf60b70128b7c39433529a40b66ee2e59238a74ec8d6e8a05f4e77f0eb"
+          },
+          {
+            "mode": "control",
+            "ms": [
+              112.271,
+              116.115,
+              115.21
+            ],
+            "build_ms": 3173.36,
+            "sha256": "9b43fabf60b70128b7c39433529a40b66ee2e59238a74ec8d6e8a05f4e77f0eb"
+          }
+        ],
+        "median_ms": {
+          "control": 120.6055,
+          "candidate": 114.505
+        },
+        "identical": true
+      }
+    }
+  }
+}

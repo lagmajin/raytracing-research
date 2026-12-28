@@ -1958,9 +1958,11 @@ private:
             (sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags(),
             fixedBeauty ? shadingFlags(true) : UINT32_MAX,sampling_.areaSamples,
             uint32_t(fixedBeauty && lights_.size()>1 && !sampling_.gpuMean && !sampling_.history && !sampling_.average &&
+                     !emitVisibility_ && !mixDir_ && !transportCount_ && !sampling_.events),
+            uint32_t(fixedBeauty && !sampling_.gpuMean && !sampling_.history && !sampling_.average &&
                      !emitVisibility_ && !mixDir_ && !transportCount_ && !sampling_.events)};
-        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{93,16,4},{94,20,4},{95,24,4}};
-        VkSpecializationInfo spec{fixedBeauty ? 7u : 4u,entries,sizeof(data),data};
+        const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{93,16,4},{94,20,4},{95,24,4},{101,28,4}};
+        VkSpecializationInfo spec{fixedBeauty ? 8u : 4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;

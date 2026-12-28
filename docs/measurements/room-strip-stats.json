@@ -1,0 +1,20 @@
+{
+  "bathroom-roomprofile": [
+    "executable=CS subgroup=32",
+    "stat Register Count=80",
+    "stat Binary Size=107008",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476736",
+    "stat Shared Memory Size=4880",
+    "representations=0"
+  ],
+  "kitchen-roomprofile": [
+    "executable=CS subgroup=32",
+    "stat Register Count=72",
+    "stat Binary Size=112000",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476784",
+    "stat Shared Memory Size=6928",
+    "representations=0"
+  ]
+}

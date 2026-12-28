@@ -91,7 +91,7 @@ def run(exe, d):
         assert (d/f"{mode}.0004.pfm").read_bytes() == refs[0]
     for args in ([], ["--camera-pair"], ["--camera-sobol", "--path-sobol", "--path-sobol-packet"],
                  ["--motion-reseed"]):
-        for mode in ("sweep", "reuse", "samples"):
+        for mode in ("sweep", "reuse", "samples", "bounded"):
             draw(d/mode, *flags, "--motion", edits, mode, *args)
             frames = json.loads((d/(mode+".json")).read_text())["frames"]
             for i, f in enumerate(frames):
@@ -102,6 +102,14 @@ def run(exe, d):
                     assert (d/f"{mode}.{i:04d}.pfm").read_bytes() == (d/f"sweep.{i:04d}.pfm").read_bytes()
             if mode == "samples" and "--motion-reseed" not in args:
                 assert frames[1]["reused_samples"] > 4*frames[1]["reused_pixels"]
+    # Moving both room quads exhausts the mixed-pixel budget.
+    edits.write_text("hold\n0 2 .15 0 0\n0 2 0 0 0\n")
+    for mode in ("sweep", "bounded"):
+        draw(d/mode, *flags, "--motion", edits, mode)
+    assert json.loads((d/"bounded.json").read_text())["bypassed_pixels"] > 0
+    for i in range(3):
+        assert (d/f"bounded.{i:04d}.pfm").read_bytes() == (d/f"sweep.{i:04d}.pfm").read_bytes()
+    draw(d/"bad", *flags, "--motion", edits, "bounded", "--shadow-roulette", ".2", ok=False)
     draw(d/"bad", *flags, "--motion", edits, "samples", "--shadow-roulette", ".2", ok=False)
     draw(d/"bad", "--motion", edits, "refit", ok=False)
     draw(d/"bad", *options, "--motion", edits, "unknown", ok=False)

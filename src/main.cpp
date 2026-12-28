@@ -46,7 +46,7 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--bvh-branch-mask|--bvh-branch-auto] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--bvh-branch-mask|--bvh-branch-auto] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples|bounded] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
@@ -522,7 +522,7 @@ int main(int argc,char** argv) {
         }
         if(motionReseed && motionPath.empty()) throw std::runtime_error("--motion-reseed requires --motion");
         if(!motionPath.empty()) {
-            if(!motionReseed && motionPolicy=="samples" && (!camera || spp>64 || opt.shadowRoulette>0))
+            if(!motionReseed && (motionPolicy=="samples" || motionPolicy=="bounded") && (!camera || spp>64 || opt.shadowRoulette>0))
                 throw std::runtime_error("sample reuse requires per-sample camera seeds, <=64 spp and no shared shadow RNG");
 #ifdef RT_REPLAY
             throw std::runtime_error("motion unavailable for capture replay");
@@ -929,7 +929,8 @@ int main(int argc,char** argv) {
                 const int pixelSpp=!probeTiles.empty()?1:pilot ? (edgePilot==21 ? 4 : 1)
                     : camera==13 ? 1 : (budget.empty()?spp:budget[index]);
                 opt.prefixCount=pixelSpp/2;
-                auto* cache=motionCache.samples.empty() ? nullptr : &motionCache.samples[index];
+                const bool capture=stats.movingPrimitives && !motionCache.samples.empty();
+                auto* cache=capture ? nullptr : motionCache.lookup(index);
                 uint64_t movingMask=0;
                 size_t fixedIndex=0;
                 double dx=0,dy=0; int side=int(std::sqrt(pixelSpp));
@@ -975,8 +976,8 @@ int main(int argc,char** argv) {
                     else { dx=rng.uniform(); dy=rng.uniform(); }
                     // Camera pairs still need the preceding sample's dx/dy.
                     // Always reproduce them, and accumulate in the original order.
-                    if(cache) {
-                        if(stats.movingPrimitives) stats.touchedMoving=false;
+                    if(capture || cache) {
+                        if(capture) stats.touchedMoving=false;
                         else if(!(cache->movingMask&(uint64_t(1)<<k))) {
                             sum=sum+cache->fixed[fixedIndex++];
                             continue;
@@ -1075,7 +1076,7 @@ int main(int argc,char** argv) {
                                 spectralPair ? &sampleSecond : nullptr);
                     opt.firstHit=nullptr;
                     if(!denoiseAovPath.empty()) { albedoSum=albedoSum+guide.albedo; normalSum=normalSum+guide.normal; }
-                    if(cache && stats.movingPrimitives) {
+                    if(capture) {
                         captured[k]=sample;
                         if(stats.touchedMoving) movingMask|=uint64_t(1)<<k;
                     }
@@ -1105,8 +1106,8 @@ int main(int argc,char** argv) {
                     transportPixels[k][index]=transportSums[k]/double(pixelSpp);
                 if(!denoiseAovPath.empty()) { denoiseAlbedo[index]=albedoSum/double(pixelSpp); denoiseNormal[index]=normalSum/double(pixelSpp); }
                 if(stats.movingPrimitives) {
-                    motionCache.active[index]=cache ? movingMask!=0 : stats.touchedMoving;
-                    if(cache && movingMask) stored+=cache->save(captured.data(),pixelSpp,movingMask);
+                    motionCache.active[index]=capture ? movingMask!=0 : stats.touchedMoving;
+                    if(capture && movingMask) stored+=motionCache.admit(index,captured.data(),pixelSpp,movingMask);
                 }
                 if(spectralPair) secondPixels[index]=secondSum/double(pixelSpp);
                 if(spectrum.tails) {

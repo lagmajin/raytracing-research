@@ -41,8 +41,12 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False):
     folder = root/room
+    if dxr_profile and (api!='dxr' or mode!='roomhq'):
+        raise ValueError('DXR room beauty only')
+    if stats and (api!='vulkan' or paired):
+        raise ValueError('standalone Vulkan statistics only')
     if film_pair and (not native_hd or not ray_only or mode!='roomhq' or repeats!=2):
         raise ValueError('film pair requires native HD full-ray 2 frames')
     if paired and (not ray_only or batches<2 or mode not in ('roomhq','quality32')):
@@ -61,10 +65,10 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if quality:
                 cmd[3]='8'
             cmd[5]='6' if quality else '3'
-            cmd += ['--'+mode,'--resident',str(repeats)]
+            cmd += ['--roomprofile' if dxr_profile else '--'+mode,'--resident',str(repeats)]
             metric = 'gpu_dispatch_ms'
         else:
-            dense=variant in ('roomdense','roomlocal','roomauto','roomrapid','roomtrim')
+            dense=variant in ('roomdense','roomlocal','roomauto','roomrapid','roomtrim','roomprofile')
             packed=dense or variant in ('roompacked','roomfast')
             if dense:
                 cmd+=['--triangle-positions','vertex-buffer']
@@ -73,15 +77,17 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     raise ValueError('packed shader requires full-ray room rendering')
                 cmd+=['--packed-vertices']
             if paired:
-                ref='roomrapid' if variant=='roomtrim' else 'roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
+                ref='roomtrim' if variant=='roomprofile' else 'roomrapid' if variant=='roomtrim' else 'roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
+            if stats:
+                cmd+=['--no-pipeline-cache','--executable-stats']
             if stream:
                 cmd.append('--timing-stream')
             if probe_deep:
                 cmd.append('--probe-deep-beauty')
             if batches>1:
                 cmd+=['--timing-batches',str(batches)]
-            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid','roomtrim'):
+            if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid','roomtrim','roomprofile'):
                 raise ValueError('unknown room shader')
             shader=variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
@@ -138,6 +144,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                                          for t in re.findall(r'reference_ms=([0-9.]+)',p.stdout)]
                     if len(row['reference_ms'])!=batches-1:
                         raise RuntimeError('incomplete paired timings')
+            if stats:
+                row['stats']=[s for s in p.stdout.splitlines() if s.startswith(('stat ','representations=','executable='))]
             row['triangle_bytes']=int(re.search(r'triangle_metadata_bytes=(\d+)',p.stdout).group(1))
             row['vertex_bytes']=int(re.search(r'source_vertex_bytes=(\d+)',p.stdout).group(1))
             row['ray_only']=ray_only

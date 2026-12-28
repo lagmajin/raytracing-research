@@ -111,7 +111,12 @@ layout(constant_id=81) const uint fixedLights=0xffffffffu;
 layout(constant_id=82) const uint fixedSamples=0xffffffffu;
 layout(constant_id=83) const uint fixedPaths=0xffffffffu;
 #ifdef RT_RAPID
+#ifdef RT_ROOM_PROFILE
+// Separate opt-in for one-light rooms. Preserve runtime accumulation by default.
+layout(constant_id=101) const uint fixedSingleFrame=0u;
+#else
 layout(constant_id=95) const uint fixedSingleFrame=0u;
+#endif
 float roomAccumulation() { return fixedSingleFrame!=0u ? 0.0 : params.up.w; }
 #else
 #define roomAccumulation() params.up.w

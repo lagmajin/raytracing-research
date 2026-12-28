@@ -1,5 +1,6 @@
 #pragma once
 #include "bvh_refit.hpp"
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -33,9 +34,25 @@ struct PixelReuse {
     const uint32_t* watch=nullptr;
     std::vector<uint8_t> active;
     std::vector<SampleRecord> samples;
+    // Fixed-size admission table. Missing records always retrace all samples.
+    std::vector<uint32_t> slots;
+    std::atomic<size_t> next{0};
+    SampleRecord* lookup(size_t i) {
+        if(samples.empty()) return nullptr;
+        if(slots.empty()) return &samples[i];
+        return slots[i] ? &samples[slots[i]-1] : nullptr;
+    }
+    size_t admit(size_t i,const Vec* values,int spp,uint64_t mask) {
+        if(slots.empty()) return samples[i].save(values,spp,mask);
+        if(mask==(~uint64_t(0)>>(64-spp))) return 0;
+        const auto slot=next.fetch_add(1,std::memory_order_relaxed);
+        if(slot>=samples.size()) return 0;
+        slots[i]=uint32_t(slot+1);
+        return samples[slot].save(values,spp,mask);
+    }
     std::vector<size_t> storedByWorker;
     size_t bytes() const {
-        size_t size=active.capacity()+samples.capacity()*sizeof(SampleRecord)+storedByWorker.capacity()*sizeof(size_t);
+        size_t size=slots.capacity()*sizeof(uint32_t)+active.capacity()+samples.capacity()*sizeof(SampleRecord)+storedByWorker.capacity()*sizeof(size_t);
         for(auto n:storedByWorker) size+=n*sizeof(Vec);
         return size;
     }
@@ -46,8 +63,8 @@ inline MotionPolicy parsePolicy(const std::string& name) {
     if(name=="full") return MotionPolicy::Full;
     if(name=="refit") return MotionPolicy::Sparse;
     if(name=="auto") return MotionPolicy::Adaptive;
-    if(name=="sweep" || name=="reuse" || name=="samples") return MotionPolicy::Swept;
-    throw std::runtime_error("--motion expects a path and rebuild, full, refit, auto, sweep, reuse or samples");
+    if(name=="sweep" || name=="reuse" || name=="samples" || name=="bounded") return MotionPolicy::Swept;
+    throw std::runtime_error("--motion expects a path and rebuild, full, refit, auto, sweep, reuse, samples or bounded");
 }
 
 // One frame per nonempty line. Keep the initial origins of the union of the
@@ -127,11 +144,14 @@ void render(Scene& scene,const std::string& prefix,const std::string& path,const
     auto ranges=policy==MotionPolicy::Swept ? rangesFor(frames,origins) : std::vector<MotionRange>{};
     const size_t envelopeScratch=ranges.size()*sizeof(Box);
     BvhMotion motion(scene,policy,1.25,std::move(ranges));
-    if(!reseed && (name=="reuse" || name=="samples")) {
+    if(!reseed && (name=="reuse" || name=="samples" || name=="bounded")) {
         cache.watch=motion.movingPrimitives();
         cache.active.assign(pixels.size(),1);
-        if(name=="samples") {
-            cache.samples.resize(pixels.size());
+        if(name=="samples" || name=="bounded") {
+            if(name=="bounded") {
+                cache.slots.resize(pixels.size());
+                cache.samples.resize(std::min<size_t>(UINT32_MAX,1+(pixels.size()-1)/16));
+            } else cache.samples.resize(pixels.size());
             cache.storedByWorker.resize(workers);
         }
     }
@@ -187,6 +207,7 @@ void render(Scene& scene,const std::string& prefix,const std::string& path,const
               <<",\"write_ms\":"<<ms(d,e)<<"}";
     }
     std::ofstream output(prefix+".json");
-    if(!(output<<report.str()<<"\n],\"cache_bytes\":"<<cache.bytes()<<"}\n")) throw std::runtime_error("cannot write motion report");
+    if(!(output<<report.str()<<"\n],\"cache_bytes\":"<<cache.bytes()
+              <<",\"bypassed_pixels\":"<<(cache.next.load()>cache.samples.size()?cache.next.load()-cache.samples.size():0)<<"}\n")) throw std::runtime_error("cannot write motion report");
 }
 } // namespace rt::motion

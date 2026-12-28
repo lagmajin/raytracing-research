@@ -626,6 +626,7 @@ int main(int argc,char** argv) {
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
         const char* roomShader=nullptr;
+        bool roomProfile=false;
         bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
@@ -686,9 +687,13 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
-            if(arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
+            if(arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
                 pipelineSetup=true;
-                roomShader=arg=="--roomhq" ? RT_DXR_SHADER_PATH ".roomhq" :
+                roomProfile=arg=="--roomprofile";
+                if(roomProfile && (spp!=1 || depth!=3 || transport::selection()))
+                    throw std::runtime_error("roomprofile requires one sample, depth 3, beauty");
+                roomShader=arg=="--roomprofile" ? RT_DXR_SHADER_PATH ".roomprofile" :
+                           arg=="--roomhq" ? RT_DXR_SHADER_PATH ".roomhq" :
                            arg=="--castref" ? RT_DXR_SHADER_PATH ".castref" :
                            arg=="--castplane" ? RT_DXR_SHADER_PATH ".castplane" : RT_DXR_SHADER_PATH ".castcert";
                 continue;
@@ -2553,6 +2558,9 @@ int main(int argc,char** argv) {
         params.lens[3]=costShadow ? costShadowTau : (strataShadow ? -roulette : roulette);
         if(ser || materialSer) params.control[2]|=16;
         if(materialWave) params.control[2]|=32;
+        if(roomProfile && (params.control[1] || params.control[2] || params.lens[2]!=0 ||
+                           params.lens[3]!=0 || params.dimensions[2]!=1 || params.dimensions[3]!=3))
+            throw std::runtime_error("roomprofile requires default sampling and shadow controls");
         ID3D12Resource* inputs[]={tlas.Get(),matBuf.Get(),quadBuf.Get(),sphereBuf.Get(),lightBuf.Get()};
         // Reset clears all root bindings, including the spectral SRV at t5.
         auto bindTraceResources=[&]() {

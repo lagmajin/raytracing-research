@@ -86,6 +86,12 @@ cbuffer Params : register(b0) {
 #include "spectral.hlsli"
 #endif
 #include "stochastic_texture_index.hlsli"
+#ifdef RT_ROOM_PROFILE
+// Host checks the fixed beauty dispatch before selecting this binary.
+#define dimensions uint4(dimensions.xy,1u,3u)
+#define control uint4(control.x,0u,0u,control.w)
+#define lens float4(lens.xy,0,0)
+#endif
 #ifdef RT_SCENE_UNIFORM
 // Uniform emitter and default camera/path sampling. Keep dispatch bits.
 #define control uint4(control.xy,control.z & 0xc79u,control.w)

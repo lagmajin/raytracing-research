@@ -1,0 +1,109 @@
+"""Choose a verified fixed 4 spp interior pipeline from local GPU timings."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+from statistics import median
+import subprocess
+
+import numpy as np
+from room_shutter import native, dest, root, material_scene, display
+
+
+def fingerprint(room, api):
+    # Cache only on an unambiguous NVIDIA machine. Other systems can still train.
+    gpu = subprocess.check_output(['nvidia-smi','--query-gpu=uuid,driver_version',
+                                   '--format=csv,noheader'],text=True).strip()
+    if not gpu or len(gpu.splitlines()) != 1:
+        raise ValueError('expected a single NVIDIA adapter')
+    build = Path('build-hybrid-preview-'+api)
+    files = (['Release/rt_dxr.exe','pathtrace.dxil.roomhq','pathtrace.dxil.roomprofile']
+             if api == 'dxr' else ['Release/rt_nri_vk_gbuffer_probe.exe','cuts/roomtrim.spv',
+                                   'cuts/roomprofile.spv'])
+    folder = root/room
+    scene = material_scene(folder)
+    key = hashlib.sha256((gpu + api + scene).encode())
+    for path in [build/name for name in files] + [Path(__file__),Path(__file__).with_name('room_shutter.py')]:
+        key.update(hashlib.sha256(path.read_bytes()).digest())
+    for line in scene.splitlines():
+        parts = line.split()
+        if parts and parts[0] in ('obj','albedo-map'):
+            stat = (folder/parts[2]).stat()
+            key.update(f'{stat.st_size}:{stat.st_mtime_ns};'.encode())
+    return key.hexdigest()
+
+
+def render(room, api, candidate, capture=None):
+    options = (dict(dxr_profile=candidate) if api=='dxr' else
+               dict(variant='roomprofile' if candidate else 'roomtrim',ray_only=True,batches=9))
+    return native(room,api,'roomhq',32 if api=='dxr' else 6,**options,capture=capture)[0]
+
+
+def error(a,b):
+    delta = a-b
+    if not np.isfinite(delta).all():
+        raise ValueError('nonfinite HDR')
+    def down(x):
+        return display(x.reshape(1080,2,1920,2,3).mean(axis=(1,3))).astype(np.int16)
+    rgb = down(a)-down(b)
+    return dict(max_abs=float(np.max(np.abs(delta))),
+                rmse=float(np.mean(np.square(delta,dtype=np.float64))**.5),
+                rgb_max=int(np.max(np.abs(rgb))), changed_pixels=int(np.any(rgb!=0,axis=2).sum()))
+
+
+def decide(rows, errors, exact):
+    if len(rows)!=4 or len({(r['room'],r['api']) for r in rows})!=1:
+        raise ValueError('expected one ABBA series')
+    times = []
+    for row in rows:
+        frames = ([s[0] for s in row['dxr_samples']] if row['api']=='dxr'
+                  else row['batch_ms'])
+        if len(frames)!=(32 if row['api']=='dxr' else 9) or not all(0<t<1e6 for t in frames):
+            raise ValueError('invalid timings')
+        times.append(median(frames[2:]))
+    matches = len({r['sha256'] for r in rows})==1
+    stable = rows[0]['sha256']==rows[3]['sha256'] and rows[1]['sha256']==rows[2]['sha256']
+    close = errors['max_abs']<=.0002 and errors['rmse']<=.000001 and errors['rgb_max']<=1
+    wins = stable and (matches or (not exact and close)) and times[1]<.98*times[0] and times[2]<.98*times[3]
+    return dict(profile=wins, identical=matches, medians_ms=times,
+                baseline_ms=median(times[::3]), candidate_ms=median(times[1:3]))
+
+
+def run(room, api, train, exact=False):
+    path = dest/f'{room}-{api}-policy.json'
+    key = fingerprint(room,api)
+    if not train and path.exists():
+        policy = json.loads(path.read_text())
+        if policy.get('key')==key:
+            choice = decide(policy['rows'],policy['errors'],exact)['profile']
+            row = render(room,api,choice)
+            if row['sha256']==policy['rows'][int(choice)]['sha256']:
+                return dict(reused=True,profile=choice,ms=row['ms'])
+            # Unexpected HDR changes invalidate the learned choice.
+            path.unlink()
+            render(room,api,False)
+            return dict(reused=False,profile=False,invalidated=True)
+    rows = []
+    for i, candidate in enumerate((False,True,True,False)):
+        name = dest/f'{room}-{api}-history{i}'
+        rows.append(render(room,api,candidate,name.with_suffix('.npy') if i<2 else None))
+        shutil.copyfile(dest/f'{room}-{api}-roomhq.png',name.with_suffix('.png'))
+    errors = error(*(np.load(dest/f'{room}-{api}-history{i}.npy',mmap_mode='r') for i in (0,1)))
+    decision = decide(rows, errors, exact)
+    if fingerprint(room,api)!=key:
+        raise RuntimeError('inputs changed during profiling')
+    path.write_text(json.dumps(dict(key=key,rows=rows,errors=errors,decision=decision),indent=2))
+    if decision['profile']:
+        shutil.copyfile(dest/f'{room}-{api}-history1.png',dest/f'{room}-{api}-roomhq.png')
+    return decision
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('room',choices=['bathroom','kitchen'])
+    parser.add_argument('api',choices=['dxr','vulkan'])
+    parser.add_argument('--train',action='store_true')
+    parser.add_argument('--exact',action='store_true',help='require identical linear HDR hashes')
+    args=parser.parse_args()
+    print(run(args.room,args.api,args.train,args.exact))
