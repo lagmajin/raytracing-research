@@ -20,7 +20,7 @@ vec4 nodeLut(uint base,float x) {
     uint a=base+6u+uint(u);
     return mix(texels[a],texels[min(a+1u,base+261u)],fract(u));
 }
-void roomNodes(inout MaterialData m,vec3 p,vec2 uv,vec3 ng,vec3 incident,inout vec3 n,inout vec3 tint) {
+void roomNodes(inout MaterialData m,vec3 p,vec2 uv,vec3 ng,vec3 incident,inout vec3 n,inout vec3 tint,bool indirect) {
     if(nodeEnabled==0u || m.finishData.z==0u || m.kind==4u) return;
     uint base=m.finishData.z-1u;
     vec4 noise=texels[base],lo=texels[base+1],hi=texels[base+2],effect=texels[base+3];
@@ -29,6 +29,11 @@ void roomNodes(inout MaterialData m,vec3 p,vec2 uv,vec3 ng,vec3 incident,inout v
     vec4 cfg=texels[base+4u],flags=vec4(0);
     if(cfg.x>0.) {
         flags=texels[base+5u];
+#ifdef RT_ROOM_VISIBLE
+        // Approximate a broad footprint by the center of normalized noise.
+        if(indirect && flags.z>.5) field.w=.5;
+        else
+#endif
         field=gradientFbm(p,freq,noise.y,noise.z,cfg.x,flags.z>.5);
     } else {
         float a=1.,mass=0.;

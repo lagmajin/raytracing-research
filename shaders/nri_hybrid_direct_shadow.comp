@@ -325,6 +325,9 @@ void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 inci
 #ifdef RT_ROOM_NODES
 // D times separable Smith masking (pi factored out). The original
 // isotropic VNDF remains the proposal, so its PDF is kept in scattering().
+#ifdef RT_ROOM_VISIBLE
+#include "room_visible.glsl"
+#endif
 float roomGGX(MaterialData m,vec3 n,vec3 v,vec3 l,float iso) {
     if(m.finishData.z==0u) return iso;
     vec4 cfg=texels[m.finishData.z+3u];
@@ -355,11 +358,21 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
         float a2=m.emission.w*m.emission.w, q=1.0+(a2-1.0)*z;
         float gv=v+sqrt(a2+(1.0-a2)*v*v), gl=l+sqrt(a2+(1.0-a2)*l*l);
         float f=0.04+0.96*pow(1.0-sqrt(clamp(0.5*(1.0-dot(incident,wi)),0.0,1.0)),5.0);
+#ifdef RT_ROOM_VISIBLE
+        // Air/varnish reflection plus two interface crossings for the
+        // pigmented substrate. Approximate internal diffuse return.
+        float enter=.96*(1.-pow(1.-min(v,1.),5.));
+        float leave=.96*(1.-pow(1.-min(l,1.),5.));
+        coat=vec3(f*visibleTerms(m,n,-incident,wi).x);
+        vec3 base=clamp(m.diffuse.rgb,0.,1.);
+        return coat+enter*leave*base/(1.-.06*base);
+#else
         coat=vec3(f*a2/(q*q*gv*gl));
 #ifdef RT_ROOM_NODES
         coat=vec3(f*roomGGX(m,n,-incident,wi,a2/(q*q*gv*gl)));
 #endif
         return m.diffuse.rgb*((1.0-f)*0.96)+coat;
+#endif
     }
 #endif
     if (m.finishData.w==0u) return vec3(1);
@@ -375,6 +388,10 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,out vec3 coat) {
 }
 vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi) {
     float l = max(0.0, dot(n, wi));
+#ifdef RT_ROOM_VISIBLE
+    if(lacquer(m))
+        return vec2(1.,mix(l*.31830988618,visibleTerms(m,n,-incident,wi).y,coatChance(-dot(n,incident))));
+#endif
     if ((sceneFeatures&4u)==0u || m.kind != 5u || m.finishData.w!=0u) return vec2(1.0, l / 3.14159265359);
     float v = max(0.0, -dot(n, incident));
     vec3 h = wi - incident;
@@ -386,7 +403,13 @@ vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi) {
     float base = a2 / (q*q*gv);
     float f = base / gl;
 #ifdef RT_ROOM_NODES
+#ifdef RT_ROOM_VISIBLE
+    vec2 terms=visibleTerms(m,n,-incident,wi);
+    f=terms.x;
+    base=terms.y*6.28318530718;
+#else
     f=roomGGX(m,n,-incident,wi,f);
+#endif
 #endif
     if (m.diffuse.w > 0.0)
         f += m.diffuse.w * (1.0 - directionalAlbedo(m,v)) * (1.0 - directionalAlbedo(m,l));
@@ -901,8 +924,20 @@ vec3 sampleBsdf(MaterialData m, vec3 incident, vec3 n, uint key, uint path, uint
     // Subsequent vertices use distinct random dimensions, not the same 2D pattern.
     if (depth == 0u)
         u = fract(u + vec2(float(path) / float(sceneSamples()), float(bitfieldReverse(path)) * 2.3283064365386963e-10));
+#ifdef RT_ROOM_VISIBLE
+    if(depth==0u)
+        u=fract(u+vec2(.754877666,.569840296)*params.right.w);
+#endif
     vec3 axis = abs(n.z) < 0.999 ? vec3(0,0,1) : vec3(0,1,0);
     vec3 tangent = normalize(cross(axis, n));
+#ifdef RT_ROOM_VISIBLE
+    if(lacquer(m)) {
+        float p=coatChance(-dot(n,incident));
+        if(u.x<p) return visibleDirection(m,n,incident,vec2(u.x/p,u.y));
+        u.x=(u.x-p)/(1.-p);
+    } else if((sceneFeatures&4u)!=0u && m.kind==5u && m.finishData.w==0u)
+        return visibleDirection(m,n,incident,u);
+#endif
     float phi = 6.28318530718 * u.y;
     if ((sceneFeatures&4u)!=0u && m.kind == 5u && m.finishData.w==0u) {
         float a = m.emission.w;
@@ -1146,7 +1181,13 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             if ((roomFlags() & 128u) != 0u && uniform01(skyKey) < 0.5)
                 direction = sampleSky(skyKey);
             else
+            {
+#ifdef RT_ROOM_VISIBLE
+                // Fixed random pixel rotation for the first scattering event.
+                if(depth==0u) sampleKey=scramble(pixel^0x518ce13du);
+#endif
                 direction = sampleBsdf(surface, incident, shadingNormal, sampleKey, path, depth);
+            }
             float l = dot(shadingNormal, direction);
             if (dot(direction, geometricNormal) <= 0.0 || l <= 0.0) break;
             vec3 coat;
@@ -1158,7 +1199,11 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #ifdef RT_ROOM_NODES
             previousPdf=windowPdf(previousPdf,position,direction,share);
 #endif
-            if (share>0. || surface.kind == 5u || (roomFlags() & 128u) != 0u) {
+            if (
+#ifdef RT_ROOM_VISIBLE
+                lacquer(surface) ||
+#endif
+                share>0. || surface.kind == 5u || (roomFlags() & 128u) != 0u) {
                 throughput *= f.x * l / (3.14159265359 * previousPdf);
             }
         }
@@ -1293,7 +1338,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         vec2 fp=rayFootprint(triangle,travel,direction);
         vec3 tint=surface.diffuse.rgb*sampleAlbedo(surface,uv,fp);
 #ifdef RT_ROOM_NODES
-        roomNodes(surface,position,uv,geometricNormal,direction,shadingNormal,tint);
+        roomNodes(surface,position,uv,geometricNormal,direction,shadingNormal,tint,true);
 #endif
         if(surface.finishData.w!=0u) {
             if(dot(geometricNormal,direction)>0.0) geometricNormal=-geometricNormal;
@@ -1628,7 +1673,7 @@ void main() {
     }
     vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv, uvData.zw);
 #ifdef RT_ROOM_NODES
-    roomNodes(material,position,rawUv,geometricNormal,cameraDirection,shadingNormal,albedo);
+    roomNodes(material,position,rawUv,geometricNormal,cameraDirection,shadingNormal,albedo,false);
 #endif
     prepareFinish(material,sourcePrimitiveId,rawUv,uvData.zw,cameraDirection,geometricNormal,shadingNormal,albedo);
     vec3 color = vec3(0);
