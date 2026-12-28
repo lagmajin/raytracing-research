@@ -8,6 +8,13 @@
 #define D3 float3
 #define D2 uint2
 #endif
+bool bandFilter() {
+#ifdef GL_core_profile
+    return (params.meta.y&0x10000000u)!=0u;
+#else
+    return (control.y&0x00100000u)!=0u;
+#endif
+}
 bool sharedWitness() {
 #ifdef GL_core_profile
     return (params.meta.y&0x20000000u)!=0u;
@@ -55,6 +62,10 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
     float uncertainty=variance/(variance+0.009*y*y+1e-10);
     float spread=rough+(1.0-rough)*uncertainty;
     D3 lightSum=zero, glossSum=zero;
+    // Compare one-pixel and wider albedo differences. A ramp has
+    // little fine energy relative to the outer band. Weave persists.
+    bool bands=sharedMode && bandFilter();
+    D4 energy=D4(0.0,0.0,0.0,0.0);
     float neighborVariance=0.0;
     float dw=0.0, sw=0.0, local=0.0, support=0.0, peers=0.0;
     int radius=iterative && pilot ? 1 : (feedback && !pilot && !sharp ? 3 : 2);
@@ -73,6 +84,11 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
         float dr=a.w-b.w;
         float contrast=dot(edge,edge)+6.0*dr*dr;
         if(contrast>0.45) continue;
+        if(bands) {
+            float e=min(0.04,dot(edge,edge));
+            if(dx*dx+dy*dy<=2) { energy.x+=e; energy.y+=1.0; }
+            else { energy.z+=e; energy.w+=1.0; }
+        }
         D4 other=queueMean(j), t=resolveReflection(j,size);
         float l=signalY(other.xyz);
         float v=meanNoise(other,queueMoments(j,size),resolveSignal(j,size));
@@ -82,7 +98,7 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
         float reliability=wideWeights ? 1.5 : (feedback ? 3.7 : 4.0);
         if(iterative && sharp && wideWeights) reliability*=0.75;
         if(detailMode && !pilot && !sharp) reliability*=0.45;
-        if(controlled) reliability*=0.4;
+        if(controlled) reliability*=bands ? 0.32 : 0.4;
         float w=max(0.0,10.0*cosine-9.0)/
             ((1.0+0.45*float(dx*dx+dy*dy))*(1.0+(wideWeights ? 1.0 : 2.0)*contrast+(iterative ? 400.0 : 800.0)*depth*depth)*(1.0+reliability*v/(l*l+1e-6)));
         local+=w*l;
@@ -156,15 +172,25 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
     if(wideWeights) ks*=1.0+0.25*uncertainty;
     // Preserve the central response on textured diffuse surfaces.
     if(controlled && !sharedMode) { k*=1.65; ks*=1.35; }
+    if(bands) {
+        float fine=energy.x/max(1.0,energy.y);
+        float coarse=energy.z/max(1.0,energy.w);
+        float detail=smoothstep(0.0001,0.0015,fine-0.22*coarse);
+        if(a.w<0.0) detail=1.0;
+        if(peak>0.50 && peers<0.25 && y<0.30)
+            scale=min(scale,(1.25*local/support+0.001)/max(y,1e-8));
+        k*=3.0-2.2*detail;
+        ks*=2.0-1.05*detail;
+    }
     // Avoid amplifying isolated positive residuals in dark neighborhoods.
     if(controlled && peak>0.45 && peers<0.25 && variance>0.12*y*y && y<0.20)
         scale=min(scale,cap/max(y,1e-8));
-    if(sharedMode && peak>0.55 && peers<0.3 && variance>0.10*y*y && y<0.35)
-        scale=min(scale,(1.85*local/support+0.001)/max(y,1e-8));
+    if(sharedMode && peak>(bands ? 0.4 : 0.55) && peers<0.3 && variance>0.10*y*y && y<0.35)
+        scale=min(scale,((bands ? 1.45 : 1.85)*local/support+0.001)/max(y,1e-8));
     if(!spike && peak<0.31 && y>cap) return center;
     D3 result=(scale*diffuse+k*lightSum)/(1.0+k*dw)
              +(scale*s.xyz+ks*glossSum)/(1.0+ks*sw);
-    center.xyz=result*min(1.0,((controlled ? (sharedMode ? 2.0 : 3.0) : 2.0)*scale*y+0.0005)/max(1e-8,signalY(result)));
+    center.xyz=result*min(1.0,((controlled ? (bands ? 2.0 : sharedMode ? 2.0 : 3.0) : 2.0)*scale*y+0.0005)/max(1e-8,signalY(result)));
     return center;
 }
 D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback,bool iterative,bool detailMode) {
@@ -271,12 +297,38 @@ float iterativeBudget(D2 xy,D2 dim,float tolerance,uint passNumber,bool detailMo
         // Shrink isolated variance estimates toward the neighborhood.
         v=0.92*v+0.08*(filtered.w/8.0);
         limit*=raw>0.15 ? 1.25 : 1.75;
-        if(useShadowControl()) limit*=sharedWitness() ? 1.7 : 1.25;
+        if(useShadowControl()) limit*=bandFilter() ? (detail ? 2.35 : 2.85) : (sharedWitness() ? 1.7 : 1.25);
     }
     float risk=(0.09*dot(delta,delta)+0.26*v+0.55*drift*drift)/(scale*scale);
     if(last>=0.0 && drift>1.6*scale && risk>1.5 && center.w<float(passNumber)) return 1.0;
     if(detail && passNumber<=(detailMode && a.w>=0.6 ? 5u : 7u)) return 0.0;
     return risk<limit ? -1.0 : 0.0;
+}
+// The resolved plane is immutable here. Shrink the remaining one-pixel
+// band only across consistent material and geometry, before tone mapping.
+D4 publishBands(D2 xy,D2 dim) {
+    uint size=dim.x*dim.y, i=xy.y*dim.x+xy.x;
+    D4 c=resolvedBand(i,size), g=resolveGuide(i,size), a=resolveSurface(i,size);
+    if(g.w<=0.0 || a.w<0.0 || xy.x==0u || xy.y==0u ||
+       xy.x+1u>=dim.x || xy.y+1u>=dim.y) return c;
+    float y=signalY(c.xyz);
+    D3 residual=D3(0.0,0.0,0.0);
+    float support=0.0;
+    for(uint k=0u;k<4u;++k) {
+        uint j=k==0u ? i-1u : k==1u ? i+1u : k==2u ? i-dim.x : i+dim.x;
+        D4 h=resolveGuide(j,size), b=resolveSurface(j,size);
+        if(h.w<=0.0 || abs(g.w-h.w)>0.012*g.w || dot(g.xyz,h.xyz)<0.99 ||
+           abs(a.w-b.w)>0.03) continue;
+        D3 edge=(a.xyz-b.xyz)/(a.xyz+b.xyz+D3(0.08,0.08,0.08));
+        D3 other=resolvedBand(j,size).xyz;
+        float l=signalY(other);
+        float dy=(y-l)/(y+l+0.001);
+        float w=1.0/(1.0+1800.0*dot(edge,edge)+24.0*dy*dy);
+        support+=w;
+        residual+=w*(other-c.xyz);
+    }
+    if(support>1.0) c.xyz+=0.12*residual;
+    return c;
 }
 #undef D2
 #undef D3

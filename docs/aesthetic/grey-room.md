@@ -1159,3 +1159,116 @@ tests/shadow_witness.cpp passed the checkerboard ownership and bounds
 checks including singleton axes and odd sizes. tests/active_queue.py
 --shared-shadow --filter detail-denoise matched compact and masked
 runs (95357 DXR, 84583 VK, 71048 empty each).
+
+## Frequency bands, two shadow candidates and camera reprojection
+
+--band-shadow includes --shared-shadow. The static comparison is
+grey_moments.py --band-shadow with the same references, GPU, scenes,
+adaptive settings and ABBA protocol as above (RTX 4070 Ti, Windows
+Release, 1920x1080, four process and GPU times per mode). Compare
+within these runs, not across sessions. The new mode adjusts several
+things at once:
+
+* Gather albedo differences inside the one-pixel ring separately
+  from the rest of the accepted footprint. A fine band that persists
+  relative to the outer band favors the center. Smooth regions take
+  stronger diffuse and glossy filtering. The DXR jittered weave tag
+  overrides the classifier. This is a two-scale spatial heuristic,
+  not an FFT. High-frequency albedo can also be noise. The mode
+  increases early stopping and limits isolated peak amplification.
+* Each invocation can test a second distinct opaque blocker after
+  the first candidate fails. New hardware hits move the former first
+  candidate into the second slot. The common checkerboard still
+  exchanges one ID per pixel. No extra storage plane for stills.
+* Optionally pass --previous-camera EX EY EZ TX TY TZ to the renderer
+  with --band-shadow --gpu-mean --adaptive-error T and multiple passes.
+  Supply the previous eye and target in scene coordinates. Up vector
+  and horizontal FOV are unchanged. Static geometry and pinhole camera
+  only. A separate GPU dispatch traces the previous view once (full
+  primary rays on VK), storing two blocker IDs and primary range in
+  one extra 16-byte plane plus four pose vectors. This is 33,177,664
+  bytes at full HD. Barrier before camera change. Project the current
+  world hit into the old view, reject behind-camera, offscreen and
+  range disagreement of 2% or more. Only seed the first pass. Every
+  candidate is intersected with the current segment again. Do not
+  blend color or carry adaptive means over the camera cut.
+  This is a two-pose experiment. It builds its own prior view each
+  invocation, not a persistent animation renderer. The static timing
+  table excludes this optional preparation.
+
+A final four-neighbor high-band pass shrinks residuals only on
+consistent depth, normals, material and radiance, skipping tagged
+weave and borders. Vulkan folds this into publication. DXR uses one
+extra dispatch and UAV barrier, publishing into the original mean
+plane after all reads complete. No extra readback. Without this
+step Grey flat high-band RMSE was 1.867 DXR and 1.740 Vulkan.
+
+| scene | API | mode | passes | process ms | GPU ms | linear RMSE | display RMSE | bright |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| room | dxr | shared | 10.700 | 2068.8 | 1008.9 | 0.013841 | 6.277 | 19 |
+| room | dxr | band | 10.275 | 2049.5 | 974.4 | 0.013902 | 6.295 | 20 |
+| room | vk | shared | 7.471 | 3304.6 | 1196.8 | 0.024076 | 10.883 | 39 |
+| room | vk | band | 7.334 | 3285.6 | 1176.8 | 0.024095 | 10.885 | 43 |
+| bed | dxr | shared | 10.932 | 2340.6 | 890.5 | 0.112538 | 6.170 | 210 |
+| bed | dxr | band | 10.069 | 2326.0 | 861.2 | 0.112277 | 6.259 | 213 |
+| bed | vk | shared | 7.370 | 6032.3 | 1718.8 | 0.472836 | 7.243 | 267 |
+| bed | vk | band | 6.941 | 5769.2 | 1611.3 | 0.472677 | 7.313 | 319 |
+
+| scene | API | patch | prior contrast | prior error | new contrast | new error |
+|---|---|---|---:|---:|---:|---:|
+| room | dxr | sofa | 0.3794 | 4.4679 | 0.4068 | 4.5154 |
+| room | dxr | floor | 0.2669 | 3.4374 | 0.2584 | 3.3152 |
+| room | vk | sofa | 0.6854 | 3.8414 | 0.6726 | 3.8330 |
+| room | vk | floor | 0.0803 | 12.0217 | 0.0725 | 11.9794 |
+| bed | dxr | sheet | 0.2253 | 1.4292 | 0.2217 | 1.3581 |
+| bed | dxr | floor | 0.5003 | 2.6058 | 0.4939 | 2.5343 |
+| bed | dxr | wardrobe | 0.1110 | 2.3407 | 0.1065 | 2.1533 |
+| bed | vk | sheet | 0.4944 | 1.9982 | 0.4800 | 1.9465 |
+| bed | vk | floor | 0.5313 | 3.5558 | 0.5222 | 3.5106 |
+| bed | vk | wardrobe | 0.4383 | 3.5615 | 0.4295 | 3.5265 |
+
+| scene | API | flat high-band RMSE prior / new | median GPU time saved |
+|---|---|---|---:|
+| room | DXR | 1.835 / 1.750 | 3.42% |
+| room | VK | 1.709 / 1.569 | 1.67% |
+| bed | DXR | 1.988 / 1.881 | 3.29% |
+| bed | VK | 2.204 / 2.062 | 6.25% |
+
+All flat errors fell but display RMSE and bright counts increased.
+Sofa aligned contrast rose 7.2% DXR and fell 1.9% VK. Other materials
+can soften, notably VK floor. Speed results combine changes, including
+a reduction in pixel passes. Small timing differences overlap trial
+variation. Single seed, tuned on both scenes. Keep opt-in.
+
+Camera test: add 0.12 to eye X and 0.04 to target Z for the prior
+pose. Current-view PFMs matched the runs without history on both
+APIs and scenes. Including the previous-view dispatch, single GPU
+observations in table order were 963.1, 1147.5, 873.1, 1576.8 ms,
+not a motion speed comparison. DXR stats builds with RT_NO_REPROJECT=1
+versus reprojection enabled (same prior dispatch and all other settings)
+gave 171343396 shadow queries either way on Grey and 193100197 to
+192865340 on Bedroom (234857 fewer). Recomputing the entire previous
+view solely for these savings is unlikely to pay off. No VK counts.
+
+In DXR stats runs, RT_ONE_WITNESS=1 versus two candidates gave
+171920354 to 171343396 queries on Grey and 194030742 to 193100197
+on Bedroom. Final PFMs matched byte for byte on DXR and Vulkan.
+Checked tests/shadow_witness.cpp and tests/active_queue.py
+--band-shadow --filter detail-denoise (mask vs compact, changed pose).
+No CPU renderer, Mitsuba or animation comparison here.
+
+### Primary visibility crossover
+
+Replay the Vulkan band command above with --direct-mode full-ray
+or hybrid in ABBA order. Hybrid uses raster visibility and ray-plane
+reconstruction with edge fallback. Both retain RT secondary transport.
+GPU ms in order were 1132.5/1222.6/1201.4/1116.8 on Grey and
+1292.6/1623.6/1624.5/1145.3 on Bedroom. Two samples per mode only.
+Full-ray vs hybrid display MAE (ACES x3, 8 bit) was 0.173 and 0.047,
+with 91.14% and 97.80% of RGB pixels identical. Max channel difference
+exceeded 8 on 0.161% and 0.097% of pixels. Linear RMSE between
+modes was 0.00246 and 0.03393. These are differences, not errors
+against ground truth. Prefer testing reuse of a static visibility
+buffer across identical camera samples before expanding raster work.
+Invalidate on jitter, lens, pose or geometry changes. Measure raster
+cost separately and inspect edges before selecting a default.

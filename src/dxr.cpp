@@ -566,12 +566,13 @@ int main(int argc,char** argv) {
         std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow] [--previous-camera EX EY EZ TX TY TZ] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow] [--previous-camera EX EY EZ TX TY TZ] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene;
         bool gpuMean=false,varianceGuard=false,compactActive=false;
-        bool resample=false,adaptiveDenoise=false,splitDenoise=false,feedbackDenoise=false,iterativeDenoise=false,detailDenoise=false,pairedRR=false,shadowCV=false,sharedShadow=false;
+        bool resample=false,adaptiveDenoise=false,splitDenoise=false,feedbackDenoise=false,iterativeDenoise=false,detailDenoise=false,pairedRR=false,shadowCV=false,sharedShadow=false,bandShadow=false,previousCamera=false;
+        Vec oldEye{},oldTarget{};
         float adaptiveError=0;
         bool pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -624,12 +625,18 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            bool compatible=arg=="--shared-shadow" || arg=="--shadow-cv" || arg=="--paired-rr" || arg=="--detail-denoise" || arg=="--iterative-denoise" || arg=="--feedback-denoise" || arg=="--split-denoise" || arg=="--firefly-resample" || arg=="--adaptive-denoise" || arg=="--variance-guard" || arg=="--compact-active" || arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
+            bool compatible=arg=="--previous-camera" || arg=="--band-shadow" || arg=="--shared-shadow" || arg=="--shadow-cv" || arg=="--paired-rr" || arg=="--detail-denoise" || arg=="--iterative-denoise" || arg=="--feedback-denoise" || arg=="--split-denoise" || arg=="--firefly-resample" || arg=="--adaptive-denoise" || arg=="--variance-guard" || arg=="--compact-active" || arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
             if(!compatible || !batchOptions.insert(arg).second) batchCompatible=false;
-            if(arg=="--shared-shadow") { sharedShadow=shadowCV=pairedRR=detailDenoise=iterativeDenoise=feedbackDenoise=splitDenoise=adaptiveDenoise=resample=varianceGuard=true; continue; }
+            if(arg=="--previous-camera" && i+6<argc) {
+                oldEye={std::stod(argv[i+1]),std::stod(argv[i+2]),std::stod(argv[i+3])};
+                oldTarget={std::stod(argv[i+4]),std::stod(argv[i+5]),std::stod(argv[i+6])};
+                previousCamera=true; i+=6; continue;
+            }
+            if(arg=="--band-shadow") bandShadow=true;
+            if(arg=="--shared-shadow" || arg=="--band-shadow") { sharedShadow=shadowCV=pairedRR=detailDenoise=iterativeDenoise=feedbackDenoise=splitDenoise=adaptiveDenoise=resample=varianceGuard=true; continue; }
             if(arg=="--shadow-cv") { shadowCV=pairedRR=true; continue; }
             if(arg=="--paired-rr") { pairedRR=true; continue; }
             if(arg=="--detail-denoise") { detailDenoise=iterativeDenoise=feedbackDenoise=splitDenoise=adaptiveDenoise=resample=varianceGuard=true; continue; }
@@ -2123,9 +2130,12 @@ int main(int argc,char** argv) {
         if(gpuTiles && (bytes+tileBytes)/16>UINT32_MAX)
             throw std::runtime_error("--gpu-tiles exceeds shader indexing range");
         // RGB mean, RGB M2, two signal moments, normal/depth and resolved RGB.
-        const unsigned planes=splitDenoise ? 7 : resample ? 5 : adaptiveError ? 2 : 1;
+        if(previousCamera && (!bandShadow || !gpuMean || scene.aperture!=0 ||
+                !(length(cross(oldTarget-oldEye,scene.up))>1e-8) || !std::isfinite(length(oldTarget-oldEye))))
+            throw std::runtime_error("--previous-camera requires --band-shadow, pinhole GPU mean and a valid pose");
+        const unsigned planes=previousCamera ? 8 : splitDenoise ? 7 : resample ? 5 : adaptiveError ? 2 : 1;
         if(adaptiveError && mixPixels>UINT32_MAX/planes) throw std::runtime_error("moment plane exceeds shader indexing");
-        auto output=d.buffer(bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        auto output=d.buffer(bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+(previousCamera?64:0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> alternate;
         if(framePipeline) alternate=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
@@ -2248,7 +2258,7 @@ int main(int argc,char** argv) {
         params.intensity[2]=centerMode ? 1.f : 0.f;
         params.intensity[3]=centerMode==2 ? 1.f : 0.f;
         params.control[0]=seed;
-        params.control[1]=uint32_t(std::min(rr,1025))|(sharedShadow?0x00200000u:0u)|(shadowCV?0x00400000u:0u)|(pairedRR?0x00800000u:0u)|(gpuTiles?0x01000000u:0u)|(tileBudget?0x02000000u:0u)|(albedoBudget?0x04000000u:0u)|((halfIndirect || quarterIndirect || albedoBudget || tileBudget || gpuTiles)?0x80000000u:0u)|
+        params.control[1]=uint32_t(std::min(rr,1025))|(previousCamera?0x00080000u:0u)|(bandShadow?0x00100000u:0u)|(sharedShadow?0x00200000u:0u)|(shadowCV?0x00400000u:0u)|(pairedRR?0x00800000u:0u)|(gpuTiles?0x01000000u:0u)|(tileBudget?0x02000000u:0u)|(albedoBudget?0x04000000u:0u)|((halfIndirect || quarterIndirect || albedoBudget || tileBudget || gpuTiles)?0x80000000u:0u)|
             (costShadow?0x40000000u:0u)|(coherentPairs?0x20000000u:0u)|
             (quarterIndirect?0x10000000u:0u)|(shadowTiles?0x08000000u:0u);
         params.control[2]=cameraFlags|(eager?1:0)|(collect?2:0)|(wave?4:0); params.control[3]=uint32_t(lights.size());
@@ -2493,6 +2503,15 @@ int main(int argc,char** argv) {
         }
         for(unsigned pass=0;pass<repeats;++pass) {
             for(const auto& cmd:commands) {
+                if(previousCamera && pass==0) {
+                    Params prior=cmd;
+                    Vec pf=unit(oldTarget-oldEye), pr=unit(cross(pf,scene.up));
+                    store3(prior.eye,oldEye); store3(prior.forward,pf);
+                    store3(prior.right,pr); store3(prior.up,cross(pr, pf));
+                    prior.control[1]|=0x00040000u;
+                    dispatchRender(prior);
+                    d.uavBarrier();
+                }
                 dispatchRender(cmd);
                 sumPass(true);
                 if(temporal) d.uavBarrier();
@@ -2714,6 +2733,12 @@ int main(int argc,char** argv) {
                 resolve.temporal[2]=detailDenoise ? 0xad060000u : iterativeDenoise ? 0xacf60000u : feedbackDenoise ? 0xace60000u : splitDenoise ? 0xacd60000u : adaptiveDenoise ? 0xacc60000u : 0xacc50000u;
                 d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&resolve,0);
                 d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                if(bandShadow) {
+                    d.uavBarrier();
+                    resolve.temporal[2]=0xad090000u;
+                    d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&resolve,0);
+                    d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                }
             }
 #ifdef RT_PIX_EVENTS
             PIXEndEvent(d.list.Get());
@@ -2725,7 +2750,7 @@ int main(int argc,char** argv) {
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
             if(!gpuSum && !copyQueue && (!gpuMean || iteration+1==extra))
-                d.list->CopyBufferRegion(readback.Get(),0,output.Get(),resample ? 4*imageBytes : 0,imageBytes);
+                d.list->CopyBufferRegion(readback.Get(),0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
                 sumBarrier.Transition.pResource=sumBuffer.Get();
@@ -3165,6 +3190,7 @@ int main(int argc,char** argv) {
              <<", \"split_denoise\": "<<(splitDenoise?"true":"false")
              <<", \"feedback_denoise\": "<<(feedbackDenoise?"true":"false")
              <<", \"iterative_denoise\": "<<(iterativeDenoise?"true":"false")
+             <<", \"band_shadow\": "<<(bandShadow?"true":"false")<<", \"previous_camera\": "<<(previousCamera?"true":"false")
              <<", \"shared_shadow\": "<<(sharedShadow?"true":"false")
              <<", \"shadow_cv\": "<<(shadowCV?"true":"false")
              <<", \"paired_rr\": "<<(pairedRR?"true":"false")

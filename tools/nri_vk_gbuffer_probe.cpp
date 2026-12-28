@@ -306,7 +306,8 @@ struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
-    bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false, detailDenoise = false, pairedRR = false, shadowCV = false, sharedShadow = false;
+    bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false, detailDenoise = false, pairedRR = false, shadowCV = false, sharedShadow = false, bandShadow = false, previousCamera = false;
+    Vec oldEye{}, oldTarget{};
     bool pipeline = false, transfer = false, ambiguousEdges = false;
     uint32_t frames = 1, families[2]{};
     VkQueue copyQueue = VK_NULL_HANDLE;
@@ -484,7 +485,7 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = sampling_.bounces | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u); push.meta[2] = sampling_.samples;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = sampling_.bounces | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u); push.meta[2] = sampling_.samples;
         push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
                      | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
                      | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
@@ -530,6 +531,25 @@ public:
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1,
                                 &frames_[active_].descriptors, 0, nullptr);
+        if (sampling_.previousCamera && sampleFrame_==0) {
+            auto prior=push;
+            Vec dir=sampling_.oldTarget-sampling_.oldEye;
+            if(!(length(cross(dir,scene.up))>1e-8) || !std::isfinite(length(dir)) || scene.aperture!=0)
+                throw std::runtime_error("Invalid previous pinhole pose");
+            Vec f=unit(dir), r=unit(cross(f,scene.up)), u=cross(r,f);
+            for(int k=0;k<3;++k) {
+                prior.eyeScale[k]=float(sampling_.oldEye[k]);
+                prior.forwardAspect[k]=float(f[k]); prior.right[k]=float(r[k]); prior.up[k]=float(u[k]);
+            }
+            prior.meta[1]|=0x04000000u;
+            prior.meta[3]|=1u; // Trace the prior view without using current raster positions.
+            vkCmdPushConstants(command,pipelineLayout_,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(prior),&prior);
+            vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+            VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            ready.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;
+            ready.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&ready,0,nullptr,0,nullptr);
+        }
         if (select) {
             auto selection = push;
             selection.meta[3] |= 1u<<19;
@@ -1232,7 +1252,7 @@ private:
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
             const VkDeviceSize bytes = plane + (sampling_.varianceGuard ? plane+16 : 0)
-                + (sampling_.splitDenoise ? 4*plane : sampling_.resample ? 2*plane : 0);
+                + (sampling_.previousCamera ? plane+64 : 0) + (sampling_.splitDenoise ? 4*plane : sampling_.resample ? 2*plane : 0);
             if (bytes > deviceStorageRange || (sampling_.varianceGuard && pixelCount_>65535ull*8192))
                 throw std::runtime_error("moment plane or active queue exceeds device limit");
             VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -2227,7 +2247,7 @@ int main(int argc, char** argv) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
-                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--paired-rr] [--shadow-cv] [--shared-shadow] [--indirect-bounces 1..4 [--indirect-samples 1..64]] "
+                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow] [--previous-camera EX EY EZ TX TY TZ] [--indirect-bounces 1..4 [--indirect-samples 1..64]] "
                      "[--direct-mode hybrid|full-ray] "
                      "[--position-fetch] "
                      "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
@@ -2318,7 +2338,14 @@ int main(int argc, char** argv) {
             sampling.mis = true;
         } else if (option == "--firefly-resample") {
             sampling.resample = sampling.varianceGuard = true;
-        } else if (option == "--shared-shadow") {
+        } else if (option == "--previous-camera" && i+6<=argc) {
+            try {
+                sampling.oldEye={std::stod(argv[i]),std::stod(argv[i+1]),std::stod(argv[i+2])};
+                sampling.oldTarget={std::stod(argv[i+3]),std::stod(argv[i+4]),std::stod(argv[i+5])};
+            } catch (const std::exception&) { return 2; }
+            i+=6; sampling.previousCamera=true;
+        } else if (option == "--shared-shadow" || option == "--band-shadow") {
+            if(option == "--band-shadow") sampling.bandShadow=true;
             sampling.sharedShadow = sampling.shadowCV = sampling.pairedRR = sampling.detailDenoise = sampling.iterativeDenoise =
                 sampling.feedbackDenoise = sampling.splitDenoise = sampling.adaptiveDenoise = sampling.resample = sampling.varianceGuard = true;
         } else if (option == "--shadow-cv") {
@@ -2555,6 +2582,8 @@ int main(int argc, char** argv) {
         Scene scene;
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
+        if (sampling.previousCamera && (!sampling.bandShadow || !sampling.gpuMean))
+            throw std::runtime_error("--previous-camera requires --band-shadow and GPU mean");
         if (sampling.varianceGuard && !sampling.adaptiveError)
             throw std::runtime_error("guarded sampling requires --adaptive-error");
         if (sampling.gpuMean && sampling.average) throw std::runtime_error("choose one averaging mode");

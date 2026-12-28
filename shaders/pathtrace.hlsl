@@ -220,7 +220,11 @@ uint faceSlot(uint instanceId, uint primitive) {
 #include "../include/shadow_witness.inc"
 #if !defined(RT_ALPHA_CUTOUT) && !defined(RT_OMM) && !defined(RT_LIGHT_LINK) && !defined(RT_CLUSTERED)
 #define RT_OPAQUE_WITNESS
-static uint primaryBlocker=0xffffffffu;
+static uint primaryBlocker=0xffffffffu, backupBlocker=0xffffffffu;
+bool cachedShadow(uint index,float3 origin,float3 dir,float dist) {
+    Quad blocker=quads[index];
+    return blocksSegment(origin,dir,dist,blocker.p,blocker.u,blocker.v);
+}
 #endif
 Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 lightBit) {
     RayDesc ray;
@@ -908,6 +912,23 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             break;
         }
         float3 p=o+d*h.t;
+#ifdef RT_OPAQUE_WITNESS
+#ifndef RT_NO_REPROJECT
+        [branch] if(depth==1 && sampleId==0 && (control.y&0x000c0000u)==0x00080000u && (temporal.z&65535u)==0) {
+            uint base=7u*dimensions.x*dimensions.y;
+            float3 dv=p-outputImage[base].xyz;
+            uint addr=priorPixel(dv,outputImage[base+1].xyz,outputImage[base+2].xyz,outputImage[base+3].xyz,
+                                 lens.x,dimensions.x,dimensions.y);
+            if(addr!=0xffffffffu) {
+                float4 rec=outputImage[base+4+addr];
+                if(abs(length(dv)-rec.z)<0.02*rec.z) {
+                    primaryBlocker=asuint(rec.x);
+                    backupBlocker=asuint(rec.y);
+                }
+            }
+        }
+#endif
+#endif
 #ifdef RT_VOLUME
         // A rounded hit just inside a boundary would attenuate even reflected rays.
         if(h.quadIndex!=0xffffffffu) {
@@ -1598,13 +1619,20 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_OPAQUE_WITNESS
                                     bool reuse=depth==1 && (control.y&0x00400000u)!=0;
                                     [branch] if(reuse && primaryBlocker!=0xffffffffu) {
-                                        Quad blocker=quads[primaryBlocker];
-                                        visible=!blocksSegment(so,sd/dist,dist,blocker.p,blocker.u,blocker.v);
+                                        visible=!cachedShadow(primaryBlocker,so,sd/dist,dist);
+#ifndef RT_ONE_WITNESS
+                                        [branch] if(visible && backupBlocker!=0xffffffffu)
+                                            visible=!cachedShadow(backupBlocker,so,sd/dist,dist);
+#endif
                                     }
                                     [branch] if(visible) {
                                         Hit occluder=intersect(so,sd/dist,1e-6,dist-2e-5,true);
                                         visible=!occluder.found;
-                                        if(reuse && !visible) primaryBlocker=occluder.quadIndex;
+                                        if(reuse && !visible) {
+                                            if((control.y&0x00100000u)!=0 && primaryBlocker!=occluder.quadIndex)
+                                                backupBlocker=primaryBlocker;
+                                            primaryBlocker=occluder.quadIndex;
+                                        }
                                     } else --counts.x;
 #else
                                     visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
@@ -1753,7 +1781,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x001fffffu;
+        uint rrDepth=control.y&0x0003ffffu;
         if((control.y&0x00800000u)!=0 && depth>=2u) {
             // Limit amplification before the ordinary roulette depth.
             float energy=peak*etaScale;
@@ -1831,6 +1859,7 @@ float4 resolveSignal(uint i,uint size) { return outputImage[2*size+i]; }
 float4 resolveSurface(uint i,uint size) { return outputImage[5*size+i]; }
 float4 resolveReflection(uint i,uint size) { return outputImage[6*size+i]; }
 float4 resolveGuide(uint i,uint size) { return outputImage[3*size+i]; }
+float4 resolvedBand(uint i,uint size) { return outputImage[4*size+i]; }
 #include "../include/adaptive_resolve.inc"
 #include "../include/active_queue.inc"
 #endif
@@ -1839,6 +1868,11 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+    if(schedule==0xad09u) {
+        if(id.x<dimensions.x && id.y<dimensions.y)
+            outputImage[id.y*dimensions.x+id.x]=publishBands(id.xy,dimensions.xy);
+        return;
+    }
     bool detailMode=schedule==0xacf3u || schedule==0xacf4u || schedule==0xad06u;
     if(detailMode) schedule-=16u;
     bool iterative=schedule==0xace3u || schedule==0xace4u || schedule==0xacf6u;
@@ -2210,6 +2244,15 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
     uint stride=dimensions.x*dimensions.y;
 #if defined(RT_OPAQUE_WITNESS) && RT_LANES <= 1
+    if((control.y&0x00040000u)!=0) {
+        uint base=7u*stride;
+        if(pixel==0) {
+            outputImage[base]=eye; outputImage[base+1]=forward;
+            outputImage[base+2]=right; outputImage[base+3]=up;
+        }
+        outputImage[base+4+pixel]=float4(asfloat(primaryBlocker),asfloat(backupBlocker),frameGuide.w,0);
+        return;
+    }
     if(share && witnessWriter(id.x,id.y,passId)) outputImage[4*stride+pixel].z=asfloat(primaryBlocker);
 #endif
 #ifdef RT_LIGHT_MIX

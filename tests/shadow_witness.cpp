@@ -27,6 +27,12 @@ int main() {
                 if(std::abs(int(src%w)-int(x))+std::abs(int(src/w)-int(y))>1) return 8;
             }
     float3 a(0,0,1), u(1,0,0), v(0,1,0), d(0,0,1);
+    // Projection uses horizontal FOV. The image origin is top left.
+    auto project=[&](float3 delta) { return priorPixel(delta,d,u,v,1.f,8,4); };
+    if(project({0,0,1})!=20 || project({-.5f,.25f,1})!=10) return 9;
+    if(project({0,0,-1})!=~0u || project({0,0,0})!=~0u) return 10;
+    if(project({1,0,1})!=~0u || project({0,-.5f,1})!=~0u) return 11;
+    if(project({-1,.5f,1})!=0 || project({NAN,0,1})!=~0u) return 12;
     auto hit=[&](float x,float y,float length) {
         return blocksSegment({x,y,0},d,length,a,u,v);
     };

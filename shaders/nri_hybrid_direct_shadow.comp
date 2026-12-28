@@ -342,7 +342,14 @@ float hitScale(uint primitive,vec3 outgoing) {
 }
 
 #include "../include/shadow_witness.inc"
-uint primaryBlocker=0xffffffffu;
+uint primaryBlocker=0xffffffffu, backupBlocker=0xffffffffu;
+bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float dist) {
+    TriangleData blocker=triangles[index];
+    if(blocker.ids.x==source || blocker.ids.x==emitter) return false;
+    vec3 a,b,c;
+    trianglePositions(index,blocker,a,b,c);
+    return blocksSegment(origin,dir,dist,a,b-a,c-a);
+}
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
                  vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts) {
     uint lightCount = params.meta.x;
@@ -366,12 +373,10 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     vec3 shadowDirection = offsetOriginSegment ? shadowDelta / shadowDistance : wi;
     bool reuse=(params.meta.y&0x40000000u)!=0u && !writeVisibility && counts.x>1.0;
     if(reuse && primaryBlocker!=0xffffffffu) {
-        TriangleData blocker=triangles[primaryBlocker];
-        if(blocker.ids.x!=sourcePrimitiveId && blocker.ids.x!=light.meta.x) {
-            vec3 a,b,c;
-            trianglePositions(primaryBlocker,blocker,a,b,c);
-            if(blocksSegment(origin,shadowDirection,shadowDistance,a,b-a,c-a)) return 0.0;
-        }
+        if(cachedShadow(primaryBlocker,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
+#ifndef RT_ONE_WITNESS
+        if(backupBlocker!=0xffffffffu && cachedShadow(backupBlocker,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
+#endif
     }
     rayQueryEXT shadowQuery;
     rayQueryInitializeEXT(shadowQuery, sceneAS,
@@ -395,7 +400,11 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     float blockerT = 0.0;
     if (!visible) {
         uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, true);
-        if(reuse) primaryBlocker=blockerTriangle;
+        if(reuse) {
+            if((params.meta.y&0x10000000u)!=0u && primaryBlocker!=blockerTriangle)
+                backupBlocker=primaryBlocker;
+            primaryBlocker=blockerTriangle;
+        }
         blockerPrimitive = triangles[blockerTriangle].ids.x;
         blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
     }
@@ -606,6 +615,18 @@ bool frameGlossy = false;
 float frameIndirect = 0.0;
 
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+    if((params.meta.y&0x04000000u)!=0u) {
+        ivec2 dims=imageSize(gPosition);
+        uint base=6u*uint(dims.x*dims.y)+1u;
+        if(index==0u) {
+            state[base]=floatBitsToUint(params.eyeScale);
+            state[base+1u]=floatBitsToUint(params.forwardAspect);
+            state[base+2u]=floatBitsToUint(params.right);
+            state[base+3u]=floatBitsToUint(params.up);
+        }
+        state[base+4u+index]=uvec4(primaryBlocker,backupBlocker,floatBitsToUint(frameGuide.w),0u);
+        return;
+    }
     if (params.up.w != 0.0) {
         vec4 previous = vec4(0), moments = vec4(0);
         if (params.right.w > 0.0) {
@@ -668,7 +689,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     coatShare=vec3(0);
     uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
     float travel = length(position - params.eyeScale.xyz);
-    uint bounces=params.meta.y & 0x1fffffffu;
+    uint bounces=params.meta.y & 0x03ffffffu;
     bool paired=(params.meta.y & 0x80000000u)!=0u;
     for (uint depth = 0u; depth < bounces; ++depth) {
         if (!any(greaterThan(throughput, vec3(0)))) break;
@@ -812,6 +833,7 @@ vec4 resolveSignal(uint i,uint size) { return uintBitsToFloat(state[2u*size+1u+i
 vec4 resolveSurface(uint i,uint size) { return uintBitsToFloat(state[4u*size+1u+i]); }
 vec4 resolveReflection(uint i,uint size) { return uintBitsToFloat(state[5u*size+1u+i]); }
 vec4 resolveGuide(uint i,uint size) { return uintBitsToFloat(state[3u*size+1u+i]); }
+vec4 resolvedBand(uint i,uint size) { return uintBitsToFloat(state[size+1u+i]); }
 #include "../include/adaptive_resolve.inc"
 #include "../include/active_queue.inc"
 
@@ -832,7 +854,7 @@ void main() {
         if ((params.meta.w & resolveBit)!=0u)
             state[scratch]=floatBitsToUint(adaptiveResolve(uvec2(pixel),uvec2(dimensions),(params.meta.w & denoiseBit)!=0u,splitFilter(),
                 (params.meta.w & publishBit)!=0u,compact,detailMode));
-        else imageStore(outputImage,pixel,uintBitsToFloat(state[scratch]));
+        else imageStore(outputImage,pixel,bandFilter() ? publishBands(uvec2(pixel),uvec2(dimensions)) : uintBitsToFloat(state[scratch]));
         return;
     }
     if (compact && params.right.w>=5.0) {
@@ -984,6 +1006,22 @@ void main() {
         shadingNormal = -shadingNormal;
 
     frameGuide=vec4(shadingNormal,length(position-params.eyeScale.xyz));
+#ifndef RT_NO_REPROJECT
+    if((params.meta.y&0x0c000000u)==0x08000000u && passId==0u) {
+        uint base=6u*size+1u;
+        vec3 dv=position-uintBitsToFloat(state[base].xyz);
+        uint addr=priorPixel(dv,uintBitsToFloat(state[base+1u].xyz),uintBitsToFloat(state[base+2u].xyz),
+            uintBitsToFloat(state[base+3u].xyz),params.eyeScale.w,uint(dimensions.x),uint(dimensions.y));
+        if(addr!=0xffffffffu) {
+            uvec4 rec=state[base+4u+addr];
+            float distancePrior=uintBitsToFloat(rec.z);
+            if(abs(length(dv)-distancePrior)<0.02*distancePrior) {
+                primaryBlocker=rec.x;
+                backupBlocker=rec.y;
+            }
+        }
+    }
+#endif
     MaterialData material = materials[materialId];
     if (material.kind == 1u) {
         float gain=material.finishData.z!=0u ? hitScale(sourcePrimitiveId,-cameraDirection) : 1.0;

@@ -35,4 +35,15 @@ bool blocksSegment(SV3 origin, SV3 dir, float lengthToLight, SV3 a, SV3 u, SV3 v
            hit.z>guard && hit.z<lengthToLight-guard;
 #endif
 }
+// Project a current world hit into a previous pinhole camera. Eye-space
+// range, not axial depth, matches the stored primary ray distance.
+uint priorPixel(SV3 delta, SV3 f, SV3 r, SV3 upAxis, float scale, uint w, uint h) {
+    float z=dot(delta,f);
+    if(!(z>0.0)) return 0xffffffffu;
+    float pixels=0.5*float(w)/(scale*z);
+    float x=0.5*float(w)+pixels*dot(delta,r);
+    float y=0.5*float(h)-pixels*dot(delta,upAxis);
+    if(!(x>=0.0 && y>=0.0 && x<float(w) && y<float(h))) return 0xffffffffu;
+    return uint(y)*w+uint(x);
+}
 #undef SV3

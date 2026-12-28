@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--paired-rr", action="store_true")
     parser.add_argument("--shadow-cv", action="store_true")
     parser.add_argument("--shared-shadow", action="store_true")
+    parser.add_argument("--band-shadow", action="store_true")
     args = parser.parse_args()
     shaders = args.shaders
     base = (Path(__file__).resolve().parents[1]/"scenes/transport_light_mix.rt").read_text()
@@ -38,6 +39,10 @@ def main():
                             "--area-samples", "4", "--indirect-bounces", "2", "--indirect-samples", "2"]
                 else:
                     cmd += [output, "2", "42", "5", "--batch-passes", str(passes), "--submit-passes", "4"]
+                if args.band_shadow:
+                    cmd.append("--band-shadow")
+                    if mode == "--compact-active":
+                        cmd += ["--previous-camera", "0.15", "1", "4.3", "0", "1", "0"]
                 if args.shared_shadow:
                     cmd.append("--shared-shadow")
                 if args.shadow_cv:
