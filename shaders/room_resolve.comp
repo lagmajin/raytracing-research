@@ -1,0 +1,46 @@
+#version 460
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=7,rgba32f) readonly uniform image2D film;
+layout(std430,binding=8) writeonly buffer Target { vec4 rgb[]; };
+layout(constant_id=0) const int scale=1;
+layout(constant_id=1) const int smoothPass=0;
+vec3 box(ivec2 p) {
+    vec3 x=vec3(0);
+    for(int j=0;j<scale;j++) for(int i=0;i<scale;i++)
+        x+=imageLoad(film,p*scale+ivec2(i,j)).rgb;
+    return x/float(scale*scale);
+}
+// Resolve a two-pixel halo once per tile. Range weights limit bleeding across edges.
+shared vec3 tile[144];
+void main(){
+    ivec2 size=imageSize(film)/scale;
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(smoothPass!=0){
+        for(int i=int(gl_LocalInvocationIndex);i<144;i+=64)
+            tile[i]=box(clamp(ivec2(gl_WorkGroupID.xy)*8+ivec2(i%12,i/12)-2,ivec2(0),size-1));
+        barrier();
+    }
+    if(any(greaterThanEqual(p,size))) return;
+    vec3 c;
+    if(smoothPass==0) c=box(p);
+    else {
+        int k=int(gl_LocalInvocationID.y)*12+int(gl_LocalInvocationID.x)+2*12+2;
+        c=tile[k];
+        // Relax range rejection on the noisy 2x2 preview. Keep a narrower
+        // kernel for a converged, native-resolution accumulation.
+        const int radius=scale==2 ? 2 : 1;
+        float r=scale==2 ? 0.24+0.85*length(c) : 0.04+0.32*length(c);
+        vec3 sum=c;
+        float total=1;
+        for(int j=-radius;j<=radius;j++) for(int i=-radius;i<=radius;i++){
+            if(i==0 && j==0) continue;
+            vec3 v=tile[k+j*12+i];
+            vec3 d=v-c;
+            float spatial=scale==2 ? 1.0/(1.0+0.25*float(i*i+j*j)) : (i*j==0?0.5:0.25);
+            float w=spatial*r*r/(r*r+dot(d,d));
+            sum+=w*v; total+=w;
+        }
+        c=sum/total;
+    }
+    rgb[p.y*size.x+p.x]=vec4(c,1);
+}

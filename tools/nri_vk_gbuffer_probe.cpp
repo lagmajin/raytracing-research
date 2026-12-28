@@ -16,6 +16,9 @@
 #include <Extensions/NRIDeviceCreation.h>
 #include <Extensions/NRIWrapperVK.h>
 #include <vulkan/vulkan.h>
+#ifdef RT_ROOM_OIDN
+#include <OpenImageDenoise/oidn.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -210,10 +213,13 @@ struct GpuObjects {
 
 Buffer makeBuffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSize size,
                   VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, bool map,
-                  bool deviceAddress = false) {
+                  bool deviceAddress = false, VkDeviceSize* exported = nullptr) {
     Buffer result{};
     result.device = device;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    VkExternalMemoryBufferCreateInfo external{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO};
+    external.handleTypes=VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+    if(exported) info.pNext=&external;
     info.size = size;
     info.usage = usage | (deviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0);
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -227,6 +233,13 @@ Buffer makeBuffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSize size,
     if (deviceAddress) {
         addressFlags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
         allocation.pNext = &addressFlags;
+    }
+    VkExportMemoryAllocateInfo share{VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO};
+    if(exported) {
+        *exported=requirements.size;
+        share.handleTypes=external.handleTypes;
+        share.pNext=allocation.pNext;
+        allocation.pNext=&share;
     }
     vkCheck(vkAllocateMemory(device, &allocation, nullptr, &result.memory), "vkAllocateMemory(buffer)");
     vkCheck(vkBindBufferMemory(device, result.buffer, result.memory, 0), "vkBindBufferMemory");
@@ -425,6 +438,8 @@ struct SamplingOptions {
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
     bool rayOnly=false;
+    const char* resolve=nullptr;
+    bool cudaFilter=false, quickFilter=false;
     unsigned timingBatches=1;
     bool timingStream=false;
     const char* timingReference=nullptr;
@@ -468,6 +483,9 @@ struct DirectPush {
 };
 static_assert(sizeof(DirectPush) == 96);
 
+#ifdef RT_ROOM_OIDN
+#include "room_oidn.inc"
+#endif
 class RayQueryPass {
 public:
     RayQueryPass(VkPhysicalDevice physical, VkDevice device, const Scene& scene,
@@ -510,6 +528,7 @@ public:
     RayQueryPass(const RayQueryPass&) = delete;
     RayQueryPass& operator=(const RayQueryPass&) = delete;
     ~RayQueryPass() {
+        if(resolvePipeline_) vkDestroyPipeline(device_,resolvePipeline_,nullptr);
         if(serPipeline_) vkDestroyPipeline(device_,serPipeline_,nullptr);
         if(serShader_) vkDestroyShaderModule(device_,serShader_,nullptr);
         for(auto p:pathStages_) if(p) vkDestroyPipeline(device_,p,nullptr);
@@ -817,6 +836,10 @@ public:
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
 
+        if(sampling_.resolve) {
+            if(timestampEndIndex!=UINT32_MAX) recordResolve(command,copyOutputs);
+            return;
+        }
         if (!copyOutputs) return;
 
         VkImageMemoryBarrier outputEnd{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -844,6 +867,49 @@ public:
             vkCmdPipelineBarrier(command, traceStages(), VK_PIPELINE_STAGE_HOST_BIT,
                                  0, 0, nullptr, 1, &visibilityBarrier, 0, nullptr);
         }
+    }
+
+    void recordResolve(VkCommandBuffer cmd,bool last) {
+        constexpr auto compute=VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        VkBufferMemoryBarrier b{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        b.buffer=visibility_.buffer;
+        b.size=VK_WHOLE_SIZE;
+        if(released_) {
+            b.srcQueueFamilyIndex=VK_QUEUE_FAMILY_EXTERNAL;
+            b.dstQueueFamilyIndex=sampling_.families[0];
+            b.dstAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+            vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,compute,0,0,nullptr,1,&b,0,nullptr);
+        }
+        VkMemoryBarrier image{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        image.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+        image.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd,compute,compute,0,1,&image,0,nullptr,0,nullptr);
+        vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,resolvePipeline_);
+        vkCmdDispatch(cmd,(filmWidth()+7)/8,(filmHeight()+7)/8,1);
+        b.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+        if(sampling_.cudaFilter) {
+            b.srcQueueFamilyIndex=sampling_.families[0];
+            b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_EXTERNAL;
+            b.dstAccessMask=0;
+            vkCmdPipelineBarrier(cmd,compute,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,1,&b,0,nullptr);
+            released_=true;
+        }
+        startWorkloadTimestamp(cmd,4);
+        if(last && !sampling_.cudaFilter) {
+            b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            b.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+            vkCmdPipelineBarrier(cmd,compute,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,1,&b,0,nullptr);
+            VkBufferCopy copy{0,0,VkDeviceSize(filmWidth())*filmHeight()*16};
+            vkCmdCopyBuffer(cmd,visibility_.buffer,frames_[0].staging.buffer,1,&copy);
+        }
+    }
+
+    void afterResolve(bool last) {
+        if(!sampling_.resolve) return;
+        std::cout<<"resolve_ms="<<elapsedMs(3,4)<<"\n";
+#ifdef RT_ROOM_OIDN
+        if(sampling_.cudaFilter) oidn_.run(last ? frames_[0].staging.mapped : nullptr);
+#endif
     }
 
     void swapTimingPipeline() { std::swap(pipeline_,referencePipeline_); }
@@ -903,7 +969,7 @@ public:
     // so the host never needs an extra high-resolution film per light.
     template<class Read>
     void resolveFilm(const std::string& path, Read read) const {
-        const uint32_t n = sampling_.ssaa;
+        const uint32_t n = sampling_.resolve ? 1 : sampling_.ssaa;
         std::ofstream out(path, std::ios::binary);
         if (!out) throw std::runtime_error("cannot create PFM: " + path);
         out << "PF\n" << filmWidth() << " " << filmHeight() << "\n-1.0\n";
@@ -913,7 +979,7 @@ public:
                 Vec sum{};
                 for (uint32_t dy = 0; dy < n; ++dy)
                     for (uint32_t dx = 0; dx < n; ++dx)
-                        sum = sum + read(size_t(y*n + dy) * width_ + x*n + dx);
+                        sum = sum + read(size_t(y*n + dy) * (sampling_.resolve ? filmWidth() : width_) + x*n + dx);
                 for (int c = 0; c < 3; ++c) row[x*3+c] = float(sum[c] / (n*n));
             }
             out.write(reinterpret_cast<const char*>(row.data()), row.size()*sizeof(float));
@@ -979,6 +1045,10 @@ public:
         if(sampling_.giSave) gi_file::write(sampling_.giSave,giIdentity_,
             static_cast<char*>(visibility_.mapped)+16*(6ull*pixelCount_+1)+gi_file::bytes(pixelCount_));
         const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
+        if(sampling_.resolve) {
+            resolveFilm(pfmPath,[&](size_t i){ return Vec{rgba[4*i],rgba[4*i+1],rgba[4*i+2]}; });
+            return;
+        }
         if (sampling_.gpuMean) {
             uint64_t evaluated = 0;
             for (size_t i=0; i<pixelCount_; ++i) {
@@ -1485,7 +1555,8 @@ private:
             frames_[i].image = makeImage(physical_, device_, width_, height_, VK_FORMAT_R32G32B32A32_SFLOAT,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
                 sampling_.copyQueue ? sampling_.families : nullptr);
-            frames_[i].staging = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
+            const VkDeviceSize readPixels=sampling_.resolve ? VkDeviceSize(filmWidth())*filmHeight() : pixelCount_;
+            frames_[i].staging = makeBuffer(physical_, device_, readPixels * 16,
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         }
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
@@ -1535,6 +1606,20 @@ private:
                 visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                     sampling_.nrdInput ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT :
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,sampling_.nrdInput);
+            } else if(sampling_.resolve) {
+                VkDeviceSize bytes=VkDeviceSize(filmWidth())*filmHeight()*16, allocation{};
+                if(bytes>deviceStorageRange) throw std::runtime_error("resolve exceeds storage range");
+                visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|
+                    VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,false,
+                    sampling_.cudaFilter ? &allocation : nullptr);
+#ifdef RT_ROOM_OIDN
+                if(sampling_.cudaFilter) {
+                    auto start=std::chrono::steady_clock::now();
+                    oidn_.init(physical_,device_,visibility_.memory,allocation,filmWidth(),filmHeight());
+                    std::cout<<"cuda_setup_ms="<<std::chrono::duration<double,std::milli>(
+                        std::chrono::steady_clock::now()-start).count()<<std::endl;
+                }
+#endif
             } else visibility_ = makeBuffer(physical_, device_, visibilityBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         }
@@ -1669,6 +1754,17 @@ private:
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;
         pipelineInfo.layout = pipelineLayout_;
+        if(sampling_.resolve) {
+            auto info=pipelineInfo;
+            info.stage.module=makeShader(device_,sampling_.resolve,nullptr);
+            uint32_t args[]={sampling_.ssaa,uint32_t(sampling_.quickFilter)};
+            VkSpecializationMapEntry fields[]={{0,0,4},{1,4,4}};
+            VkSpecializationInfo options{2,fields,sizeof(args),args};
+            info.stage.pSpecializationInfo=&options;
+            auto status=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&info,nullptr,&resolvePipeline_);
+            vkDestroyShaderModule(device_,info.stage.module,nullptr);
+            vkCheck(status,"resolve pipeline");
+        }
         if(sampling_.specializeScene) computeKey.add(data,sizeof(data));
         if(sampling_.executableStats)
             pipelineInfo.flags|=VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR | VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
@@ -1794,6 +1890,11 @@ private:
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     Buffer tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
     Buffer visibility_;
+    VkPipeline resolvePipeline_{};
+    bool released_=false;
+#ifdef RT_ROOM_OIDN
+    RoomOidn oidn_;
+#endif
     gi_file::Header giIdentity_{};
     VkImage gbufferImages_[7]{};
     VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
@@ -1910,7 +2011,10 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         throw std::runtime_error("--timing-stream requires short unpaired ray-only batches");
     if(sampling.timingReference && (!sampling.rayOnly || sampling.timingBatches<2))
         throw std::runtime_error("--timing-reference requires --ray-only and at least two timing batches");
-    if(sampling.timingBatches>1 && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
+    if(sampling.resolve && (!sampling.rayOnly || sampling.timingStream || sampling.timingReference ||
+       sampling.overlap || sampling.copyQueue || sampling.resample || sampling.giSave || sampling.giLoad || sampling.nrdInput))
+        throw std::runtime_error("room resolve requires plain ray-only beauty");
+    if((sampling.resolve || sampling.timingBatches>1) && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
         emitVisibility || sampling.transfer || sampling.average || sampling.interactive || sampling.history ||
         sampling.adaptive || sampling.adaptiveError || sampling.cacheFlags || sampling.guides || sampling.bandShadow ||
         sampling.sharedShadow || sampling.events || transport::selection() || mixDir ||
@@ -2443,6 +2547,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         }
         if(sampling.timingStream) continue;
         submitAndWait(command);
+        rayQueryPass->afterResolve(false);
         const unsigned start=referenceFirst ? 3 : 2;
         std::cout<<"resident_batch="<<batch<<" batch_ms="<<rayQueryPass->elapsedMs(start,start+1);
         if(paired) std::cout<<" reference_ms="<<rayQueryPass->elapsedMs(5-start,6-start);
@@ -2536,6 +2641,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             for(unsigned b=1;b<sampling.timingBatches;++b)
                 std::cout<<"resident_batch="<<b<<" batch_ms="<<rayQueryPass->elapsedMs(4+b,5+b)<<"\n";
         }
+        rayQueryPass->afterResolve(true);
         if(!sampling.interactive) rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
         rayQueryPass->printAsBuildTiming();
         std::cout << std::fixed << std::setprecision(6)
@@ -2751,7 +2857,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--room-resolve resolve.spv box|quick|cuda] [--timing-stream] [--timing-reference compatible.spv] [--ray-only [--packed-vertices] [--film-pair]] [--executable-stats] [--probe-deep-beauty] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2953,6 +3059,12 @@ int main(int argc, char** argv) {
             sampling.ambiguousEdges = true;
         } else if (option == "--timing-reference" && i < argc) {
             sampling.timingReference=argv[i++];
+        } else if (option == "--room-resolve" && i+1<argc) {
+            sampling.resolve=argv[i++];
+            std::string mode=argv[i++];
+            sampling.cudaFilter=mode=="cuda";
+            sampling.quickFilter=mode=="quick";
+            if(!sampling.cudaFilter && !sampling.quickFilter && mode!="box") return 2;
         } else if (option == "--timing-stream") {
             sampling.timingStream=true;
         } else if (option == "--timing-batches" && i < argc) {
@@ -3240,6 +3352,18 @@ int main(int argc, char** argv) {
             vkGetPhysicalDeviceFeatures2(physical,&available);
             if(!inspect.pipelineExecutableInfo) throw std::runtime_error("pipelineExecutableInfo unsupported");
         }
+        if(sampling.cudaFilter) {
+#ifdef RT_ROOM_OIDN
+            HMODULE library=LoadLibraryW(L"OpenImageDenoise.dll");
+            if(!library) throw std::runtime_error("Add the OIDN SDK bin directory to PATH");
+            const bool supportsImport=GetProcAddress(library,"oidnNewSharedBufferFromWin32Handle")!=nullptr;
+            FreeLibrary(library);
+            if(!supportsImport) throw std::runtime_error("OIDN missing Win32 shared buffer import");
+            rayQueryExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+#else
+            throw std::runtime_error("Configure with RT_ROOM_OIDN for Windows CUDA resolve");
+#endif
+        }
         if (positionFetch) rayQueryExtensions.push_back(VK_KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME);
         if (directShaderPath) {
             uint32_t extensionCount = 0;
@@ -3287,6 +3411,7 @@ int main(int argc, char** argv) {
             throw std::runtime_error("selected queue family does not support timestamps");
         const float priority = 1;
         VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+        sampling.families[0]=queueFamily;
         queueInfo.queueFamilyIndex = queueFamily;
         queueInfo.queueCount = 1;
         queueInfo.pQueuePriorities = &priority;

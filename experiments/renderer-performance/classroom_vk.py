@@ -10,6 +10,7 @@ parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--oidn',type=Path,help='optional oidnDenoise executable')
 parser.add_argument('--device',choices=('cpu','cuda','default'),default='cpu')
+parser.add_argument('--resolve',choices=('box','quick','cuda'))
 parser.add_argument('--frames',type=int,default=32)
 parser.add_argument('--standard',action='store_true',help='Blender Standard sRGB, exposure 0, gamma 1')
 args=parser.parse_args()
@@ -32,6 +33,10 @@ cmd[cmd.index('--area-samples')+1]='2'
 cmd+=['--gpu-mean','--resident-frames',str(args.frames),'--direct-mode','full-ray','--mis',
       '--shadow-segment','offset-origin','--ray-only','--packed-vertices',
       '--triangle-positions','vertex-buffer','--timing-batches','5']
+if args.resolve:
+    if args.oidn:
+        parser.error('choose resident resolve or offline OIDN')
+    cmd+=['--room-resolve',build/'cuts/resolve.spv',args.resolve]
 subprocess.run(cmd,check=True)
 Image.fromarray(encode(read_pfm(pfm))).save(args.output)
 if args.oidn:

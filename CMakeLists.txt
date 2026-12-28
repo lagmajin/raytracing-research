@@ -96,6 +96,13 @@ if(RT_ENABLE_NRI_PROBE)
   add_executable(rt_nri_vk_ser_probe tools/nri_vk_invocation_reorder_probe.cpp)
   target_link_libraries(rt_nri_vk_ser_probe PRIVATE NRI Vulkan::Vulkan)
   add_executable(rt_nri_vk_gbuffer_probe tools/nri_vk_gbuffer_probe.cpp)
+  set(RT_ROOM_OIDN "" CACHE PATH "Optional Windows OIDN SDK for Vulkan/CUDA room resolve")
+  if(WIN32 AND RT_ROOM_OIDN)
+    target_compile_definitions(rt_nri_vk_gbuffer_probe PRIVATE RT_ROOM_OIDN NOMINMAX WIN32_LEAN_AND_MEAN VK_USE_PLATFORM_WIN32_KHR)
+    target_include_directories(rt_nri_vk_gbuffer_probe PRIVATE "${RT_ROOM_OIDN}/include")
+    target_link_libraries(rt_nri_vk_gbuffer_probe PRIVATE "${RT_ROOM_OIDN}/lib/OpenImageDenoise.lib" delayimp)
+    target_link_options(rt_nri_vk_gbuffer_probe PRIVATE /DELAYLOAD:OpenImageDenoise.dll)
+  endif()
   enable_parallel_readback(rt_nri_vk_gbuffer_probe)
   target_link_libraries(rt_nri_vk_gbuffer_probe PRIVATE NRI Vulkan::Vulkan rtcore)
   find_program(RT_NRI_GLSLANG_VALIDATOR
@@ -120,6 +127,10 @@ if(RT_ENABLE_NRI_PROBE)
       VERBATIM)
     add_custom_target(rt_projected_vk
       COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/cuts"
+      VERBATIM)
+    add_custom_command(TARGET rt_projected_vk POST_BUILD
+      COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/room_resolve.comp" -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/resolve.spv"
       VERBATIM)
     foreach(mode base proj audit0 audit1 point window policy combined haar paths paths_policy livegi motiongi leanmotion matched pairedmotion roomhq roomstrip roomprune roomtail roompacked roomfast roomdense roomlocal roomauto roomrapid roomtrim castref castcert castplane)
       set(flags "")
