@@ -826,6 +826,10 @@ uint directStrategy(MaterialData m,vec3 p,vec3 n,vec3 incident) {
 bool quietPixel=false;
 #ifdef RT_ROOM_DIAG
 layout(constant_id=99) const uint diagnostic=1u;
+#ifdef RT_ROOM_LOBES
+layout(constant_id=100) const uint lobeCount=8u;
+vec3 lobes[8]=vec3[8](vec3(0),vec3(0),vec3(0),vec3(0),vec3(0),vec3(0),vec3(0),vec3(0));
+#endif
 vec3 dEmit=vec3(0),dPoint=vec3(0),dWindow=vec3(0),dDirect=vec3(0),dIndirect=vec3(0);
 #endif
 #endif
@@ -1169,9 +1173,16 @@ vec3 indirectPilot=vec3(0);
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
 #ifdef RT_ROOM_DIAG
     if(diagnostic!=0u) {
+#ifdef RT_ROOM_LOBES
+        const uint count=8u;
+        if(lobeCount!=count) return;
+        vec3 bins[8]=lobes;
+#else
+        const uint count=5u;
         vec3 bins[5]=vec3[5](dEmit,dPoint,dWindow,dDirect-dPoint,dIndirect);
+#endif
         ivec2 dims=imageSize(outputImage);
-        for(uint k=0u;k<5u;++k) {
+        for(uint k=0u;k<count;++k) {
             uint slot=(k+1u)*uint(dims.x*dims.y)+index;
             vec3 prev=params.right.w==0. ? vec3(0) : uintBitsToFloat(state[slot].xyz);
             state[slot]=floatBitsToUint(vec4(prev+(bins[k]-prev)/(params.right.w+1.),0));
@@ -1270,9 +1281,24 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
 
 vec3 transportLayer(uint endpoint, vec3 value) {
 #ifdef RT_ROOM_DIAG
+#ifdef RT_ROOM_LOBES
+    // First scattering event defines the family. A light hit after one
+    // event is direct, including BSDF-sampled emitter and environment hits.
+    uint offset=endpoint==2u ? 0u : 1u;
+    if(endpoint==1u) lobes[0]+=value;
+    else if(primaryLobe==3u) lobes[5u+offset]+=value;
+    else if(primaryLobe==1u || primaryLobe==2u || primaryLobe==5u)
+        lobes[3u+offset]+=value;
+    else {
+        vec3 spec=value*clamp(coatShare,vec3(0),vec3(1));
+        lobes[1u+offset]+=value-spec;
+        lobes[3u+offset]+=spec;
+    }
+#else
     if(endpoint==1u) dEmit+=value;
     else if(endpoint==2u) dDirect+=value;
     else dIndirect+=value;
+#endif
 #endif
     uint passIndex = roomFlags() >> 24u;
     if (passIndex == 7u) return value;
@@ -1930,6 +1956,11 @@ void main() {
 #endif
 #endif
     prepareFinish(material,sourcePrimitiveId,rawUv,uvData.zw,cameraDirection,geometricNormal,shadingNormal,albedo);
+#ifdef RT_ROOM_LOBES
+    // Auxiliary pigment guide, not an additive transport contribution.
+    if(material.finishData.w!=0u) lobes[7]=material.diffuse.rgb;
+    else if(material.kind==0u) lobes[7]=albedo;
+#endif
     vec3 color = vec3(0);
     primaryBudget = 0u;
     if (material.kind == 0u || material.kind == 5u) {

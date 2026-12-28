@@ -1035,7 +1035,11 @@ public:
     // Binding 8 plane zero is reserved for the final box resolve. The other
     // planes hold running linear RGB means, never passed through OIDN.
     static constexpr const char* diagnosticNames_[]={"emission","point","window","direct","indirect"};
-    size_t resolvePlanes() const { return roomDiagnostic_ ? 1+std::size(diagnosticNames_) : 1; }
+    static constexpr const char* lobeNames_[]={"emission","diffuse_direct","diffuse_indirect",
+        "glossy_direct","glossy_indirect","transmission_direct","transmission_indirect","base_color"};
+    size_t resolvePlanes() const {
+        return roomLobes_ ? 1+std::size(lobeNames_) : roomDiagnostic_ ? 1+std::size(diagnosticNames_) : 1;
+    }
 
     // Resolve linear radiance before display conversion. Stream one output row,
     // so the host never needs an extra high-resolution film per light.
@@ -1120,9 +1124,9 @@ public:
         if(sampling_.resolve) {
             resolveFilm(pfmPath,[&](size_t i){ return Vec{rgba[4*i],rgba[4*i+1],rgba[4*i+2]}; });
             if(roomDiagnostic_) {
-                for(size_t k=0;k<std::size(diagnosticNames_);++k) {
+                for(size_t k=0;k+1<resolvePlanes();++k) {
                     auto path=std::filesystem::path(pfmPath);
-                    path.replace_extension(std::string(diagnosticNames_[k])+".pfm");
+                    path.replace_extension(std::string(roomLobes_ ? lobeNames_[k] : diagnosticNames_[k])+".pfm");
                     const auto* plane=rgba+4*(1+k)*pixelCount_;
                     resolveFilm(path.string(),[&](size_t i){ return Vec{plane[4*i],plane[4*i+1],plane[4*i+2]}; });
                 }
@@ -1437,6 +1441,7 @@ private:
             const bool extended=tag=="room_nodes_2";
             roomQueue_=hasSpecId(nodeCode,98);
             roomDiagnostic_=hasSpecId(nodeCode,99);
+            roomLobes_=roomDiagnostic_ && hasSpecId(nodeCode,100);
             if(roomDiagnostic_) {
                 if(roomQueue_ || !sampling_.resolve || sampling_.ssaa!=1 || !sampling_.gpuMean ||
                    sampling_.timingReference || sampling_.cudaFilter || sampling_.quickFilter)
@@ -2076,7 +2081,7 @@ private:
     unsigned active_ = 0, sampleFrame_ = 0;
     bool visibilityInitialized_ = false;
     bool roomQueue_ = false, referenceRoomQueue_ = false;
-    bool roomDiagnostic_ = false;
+    bool roomDiagnostic_ = false, roomLobes_ = false;
     VkDeviceSize scratchAlignment_ = 128;
     PFN_vkGetBufferDeviceAddress getBufferAddress_ = nullptr;
     PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes_ = nullptr;
