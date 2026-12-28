@@ -1,0 +1,7 @@
+size 960 540
+camera -1 4 7 -1 0 0 0 1 0 52
+material white diffuse 0.8 0.8 0.8
+material lamp light 45 45 45
+quad white -6 0 5 8 0 0 0 0 -10
+triangle white 2 -2 -15 0 0 30 0 6 15
+quad lamp 3 5 -1 2 0 0 0 0 2

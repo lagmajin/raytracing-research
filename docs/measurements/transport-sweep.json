@@ -1,0 +1,2421 @@
+{
+  "device": "RTX 4070 Ti",
+  "size": [
+    1920,
+    1080
+  ],
+  "frames": [
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 1.733428300009109,
+      "device_mib": 2498,
+      "static_ms": [
+        5.3248,
+        5.609
+      ],
+      "motion_ms": [
+        5.4313,
+        5.8617
+      ],
+      "fps": 187.80048076923077,
+      "motion_fps": 184.1179828033804,
+      "mse": 11.306833114850694,
+      "rmse": 3.362563473728146,
+      "legacy_mse": 11.380676839529825,
+      "image": "dxr-bathroom-1-base-0.pfm",
+      "wall_fps": 178.2848992690319,
+      "motion_wall_fps": 170.5989729941826,
+      "shadow": 3567061,
+      "bounce": 5641947
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 1.706827300018631,
+      "device_mib": 2505,
+      "static_ms": [
+        5.31763,
+        5.609
+      ],
+      "motion_ms": [
+        5.43437,
+        5.7474
+      ],
+      "fps": 188.05370061474753,
+      "motion_fps": 184.01397034062825,
+      "mse": 12.118388403559198,
+      "rmse": 3.481147569919896,
+      "legacy_mse": 12.191428057098886,
+      "image": "dxr-bathroom-1-policy-0.pfm",
+      "wall_fps": 178.2848992690319,
+      "motion_wall_fps": 173.99171799422348,
+      "shadow": 3169089,
+      "bounce": 4068561
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 4.714460299932398,
+      "device_mib": 2821,
+      "static_ms": [
+        7.023456,
+        7.2331,
+        1.52672
+      ],
+      "motion_ms": [
+        7.14944,
+        7.3874,
+        1.178528
+      ],
+      "fps": 142.38004765744955,
+      "motion_fps": 139.87109479903322,
+      "mse": 9.12489832857745,
+      "rmse": 3.020744664578165,
+      "legacy_mse": 22.605070887577856,
+      "image": "vulkan-bathroom-1-base-0.pfm",
+      "wall_fps": 138.25330771038696,
+      "motion_wall_fps": 135.3656225464981,
+      "shade_ms": 5.496736,
+      "shadow": 7166483,
+      "bounce": 7380782
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 4.202425099909306,
+      "device_mib": 2831,
+      "static_ms": [
+        5.412128,
+        5.5989,
+        1.172768
+      ],
+      "motion_ms": [
+        5.280032,
+        5.487,
+        1.163392
+      ],
+      "fps": 184.7702049914562,
+      "motion_fps": 189.39279155883904,
+      "mse": 10.749751178525592,
+      "rmse": 3.2786813170123126,
+      "legacy_mse": 24.244519663054582,
+      "image": "vulkan-bathroom-1-policy-0.pfm",
+      "wall_fps": 178.60651199342726,
+      "motion_wall_fps": 182.2489520685256,
+      "shade_ms": 4.23936,
+      "shadow": 5170755,
+      "bounce": 4696663
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 2.988772499957122,
+      "device_mib": 2803,
+      "static_ms": [
+        10.0178,
+        10.4077
+      ],
+      "motion_ms": [
+        9.73414,
+        10.1473
+      ],
+      "fps": 99.8223162770269,
+      "motion_fps": 102.73121200229296,
+      "mse": 1.2928227027933985,
+      "rmse": 1.1370236157588807,
+      "legacy_mse": 1.3038043948896214,
+      "image": "dxr-kitchen-1-base-0.pfm",
+      "wall_fps": 96.08270799504213,
+      "motion_wall_fps": 98.54838232830409,
+      "shadow": 2630478,
+      "bounce": 5816823
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 2.6632717999164015,
+      "device_mib": 2785,
+      "static_ms": [
+        4.6295,
+        4.8825
+      ],
+      "motion_ms": [
+        4.6889,
+        5.1303
+      ],
+      "fps": 216.00604816934873,
+      "motion_fps": 213.2696368018085,
+      "mse": 0.8874666553228253,
+      "rmse": 0.9420544863875048,
+      "legacy_mse": 0.8985770217994918,
+      "image": "dxr-kitchen-1-policy-0.pfm",
+      "wall_fps": 204.8131080389145,
+      "motion_wall_fps": 194.92037502680154,
+      "shadow": 2281333,
+      "bounce": 4013977
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 6.974421299993992,
+      "device_mib": 3290,
+      "static_ms": [
+        21.681056,
+        21.9604,
+        5.042336
+      ],
+      "motion_ms": [
+        14.463136,
+        14.7016,
+        4.073152
+      ],
+      "fps": 46.123214662606834,
+      "motion_fps": 69.14129826339183,
+      "mse": 0.39924808369628345,
+      "rmse": 0.6318608103817512,
+      "legacy_mse": 0.6002667394745496,
+      "image": "vulkan-kitchen-1-base-0.pfm",
+      "wall_fps": 45.53651117465984,
+      "motion_wall_fps": 68.01980736790554,
+      "shade_ms": 16.638720000000003,
+      "shadow": 20848360,
+      "bounce": 7677002
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 6.611929300008342,
+      "device_mib": 3302,
+      "static_ms": [
+        18.751808,
+        18.9635,
+        5.69536
+      ],
+      "motion_ms": [
+        12.32832,
+        12.5219,
+        4.530368
+      ],
+      "fps": 53.32819107362874,
+      "motion_fps": 81.11405284742771,
+      "mse": 0.6350470331143278,
+      "rmse": 0.7968983831796421,
+      "legacy_mse": 0.8361431047714674,
+      "image": "vulkan-kitchen-1-policy-0.pfm",
+      "wall_fps": 52.73288158831439,
+      "motion_wall_fps": 79.86008513085075,
+      "shade_ms": 13.056448,
+      "shadow": 9152349,
+      "bounce": 4528516
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 1.5889339999994263,
+      "device_mib": 2387,
+      "static_ms": [
+        22.4287,
+        22.7272
+      ],
+      "motion_ms": [
+        20.2301,
+        20.6852
+      ],
+      "fps": 44.58573167414964,
+      "motion_fps": 49.431292974330326,
+      "mse": 2.8964618075501636,
+      "rmse": 1.7018994704594521,
+      "legacy_mse": 2.9815272001562607,
+      "image": "dxr-bathroom-4-base-0.pfm",
+      "wall_fps": 44.00014080045056,
+      "motion_wall_fps": 48.343743352735295,
+      "shadow": 14271177,
+      "bounce": 22567118
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "route",
+      "relight": false,
+      "setup_s": 1.5250714999856427,
+      "device_mib": 2404,
+      "static_ms": [
+        22.8844,
+        23.3571
+      ],
+      "motion_ms": [
+        21.2306,
+        21.8254
+      ],
+      "fps": 43.697890265857964,
+      "motion_fps": 47.101824724689834,
+      "mse": 2.8955857069868522,
+      "rmse": 1.7016420619468866,
+      "legacy_mse": 2.9806401712928805,
+      "image": "dxr-bathroom-4-route-0.pfm",
+      "wall_fps": 42.81353421443587,
+      "motion_wall_fps": 45.818175153719984
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "rr",
+      "relight": false,
+      "setup_s": 1.497201699996367,
+      "device_mib": 2393,
+      "static_ms": [
+        19.6823,
+        19.9426
+      ],
+      "motion_ms": [
+        19.4222,
+        19.6626
+      ],
+      "fps": 50.8070703119046,
+      "motion_fps": 51.48747309779531,
+      "mse": 3.2725379999656097,
+      "rmse": 1.8090157544824228,
+      "legacy_mse": 3.3564952197738784,
+      "image": "dxr-bathroom-4-rr-0.pfm",
+      "wall_fps": 50.14391303039724,
+      "motion_wall_fps": 50.85797402174687
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 1.4886840999824926,
+      "device_mib": 2394,
+      "static_ms": [
+        21.5224,
+        21.8089
+      ],
+      "motion_ms": [
+        20.353,
+        20.6164
+      ],
+      "fps": 46.46321971527339,
+      "motion_fps": 49.1328059745492,
+      "mse": 3.100332281165658,
+      "rmse": 1.76077604514761,
+      "legacy_mse": 3.1861930745672575,
+      "image": "dxr-bathroom-4-policy-0.pfm",
+      "wall_fps": 45.85283989563894,
+      "motion_wall_fps": 48.50507363070177,
+      "shadow": 12676738,
+      "bounce": 16276486
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "proj",
+      "relight": false,
+      "setup_s": 1.4081921000033617,
+      "device_mib": 2401,
+      "static_ms": [
+        19.4877,
+        19.7316
+      ],
+      "motion_ms": [
+        19.4642,
+        19.8975
+      ],
+      "fps": 51.31441883854944,
+      "motion_fps": 51.376373033569315,
+      "mse": 2.8964618075501636,
+      "rmse": 1.7018994704594521,
+      "legacy_mse": 2.9815272001562607,
+      "image": "dxr-bathroom-4-proj-0.pfm",
+      "wall_fps": 50.6801273084798,
+      "motion_wall_fps": 50.25757004648825
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "combined",
+      "relight": false,
+      "setup_s": 8.558900600066409,
+      "device_mib": 2471,
+      "static_ms": [
+        22.1215,
+        22.4259
+      ],
+      "motion_ms": [
+        20.096,
+        20.7746
+      ],
+      "fps": 45.20489116922451,
+      "motion_fps": 49.761146496815286,
+      "mse": 3.100332281165658,
+      "rmse": 1.76077604514761,
+      "legacy_mse": 3.1861930745672575,
+      "image": "dxr-bathroom-4-combined-0.pfm",
+      "wall_fps": 44.591298454019686,
+      "motion_wall_fps": 48.13570417721641
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "base",
+      "relight": true,
+      "setup_s": 1.4877249000128359,
+      "device_mib": 2477,
+      "static_ms": [
+        20.6111,
+        21.3128
+      ],
+      "motion_ms": [
+        18.9092,
+        19.1916
+      ],
+      "fps": 48.51754637064494,
+      "motion_fps": 52.8843102828253,
+      "mse": 0.7241154518875409,
+      "rmse": 0.8509497352297261,
+      "legacy_mse": 0.7453818000390652,
+      "image": "dxr-bathroom-4-base-1.pfm",
+      "wall_fps": 46.92016065463008,
+      "motion_wall_fps": 52.106129765105564
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "policy",
+      "relight": true,
+      "setup_s": 1.543586799991317,
+      "device_mib": 2476,
+      "static_ms": [
+        18.7177,
+        19.0198
+      ],
+      "motion_ms": [
+        18.7167,
+        19.1359
+      ],
+      "fps": 53.42536743296452,
+      "motion_fps": 53.42822185534843,
+      "mse": 0.7750830702914145,
+      "rmse": 0.880388022573805,
+      "legacy_mse": 0.7965482686418144,
+      "image": "dxr-bathroom-4-policy-1.pfm",
+      "wall_fps": 52.576788399457406,
+      "motion_wall_fps": 52.25779816993191
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 4.412342400057241,
+      "device_mib": 2882,
+      "static_ms": [
+        19.257952,
+        19.5562,
+        1.203456
+      ],
+      "motion_ms": [
+        17.765856,
+        18.1748,
+        1.167776
+      ],
+      "fps": 51.92660154101537,
+      "motion_fps": 56.287746562845044,
+      "mse": 2.022013709860198,
+      "rmse": 1.421975284546183,
+      "legacy_mse": 15.66493476190676,
+      "image": "vulkan-bathroom-4-base-0.pfm",
+      "wall_fps": 51.13467851627617,
+      "motion_wall_fps": 55.021238197944406,
+      "shade_ms": 18.054496,
+      "shadow": 24868426,
+      "bounce": 29517595
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "route",
+      "relight": false,
+      "setup_s": 3.8703053999925032,
+      "device_mib": 3055,
+      "static_ms": [
+        19.3984,
+        19.8663,
+        1.206208
+      ],
+      "motion_ms": [
+        17.403328,
+        17.7394,
+        1.182624
+      ],
+      "fps": 51.550643352029034,
+      "motion_fps": 57.4602742647843,
+      "mse": 2.0220228918386,
+      "rmse": 1.4219785131423752,
+      "legacy_mse": 15.66493842194031,
+      "image": "vulkan-bathroom-4-route-0.pfm",
+      "wall_fps": 50.336499499151834,
+      "motion_wall_fps": 56.371692390948965,
+      "shade_ms": 18.192192
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "rr",
+      "relight": false,
+      "setup_s": 4.228449100046419,
+      "device_mib": 2976,
+      "static_ms": [
+        19.95696,
+        20.4293,
+        2.599424
+      ],
+      "motion_ms": [
+        14.53552,
+        14.8642,
+        1.440608
+      ],
+      "fps": 50.107832054581465,
+      "motion_fps": 68.7969883430383,
+      "mse": 2.659922054898597,
+      "rmse": 1.63092674725096,
+      "legacy_mse": 16.316914165307843,
+      "image": "vulkan-bathroom-4-rr-0.pfm",
+      "wall_fps": 48.94930320666885,
+      "motion_wall_fps": 67.27573633293416,
+      "shade_ms": 17.357536
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 4.292218599934131,
+      "device_mib": 3103,
+      "static_ms": [
+        29.377952,
+        30.0361,
+        2.741312
+      ],
+      "motion_ms": [
+        12.719648,
+        13.0391,
+        1.167808
+      ],
+      "fps": 34.03913247594659,
+      "motion_fps": 78.61852780831671,
+      "mse": 2.427917233145458,
+      "rmse": 1.5581775358236487,
+      "legacy_mse": 16.08206790962159,
+      "image": "vulkan-bathroom-4-policy-0.pfm",
+      "wall_fps": 33.293270431247734,
+      "motion_wall_fps": 76.69240975220683,
+      "shade_ms": 26.63664,
+      "shadow": 16874932,
+      "bounce": 18769149
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "proj",
+      "relight": false,
+      "setup_s": 5.124829499982297,
+      "device_mib": 3001,
+      "static_ms": [
+        19.087712,
+        19.5103,
+        1.204576
+      ],
+      "motion_ms": [
+        18.528416,
+        18.8561,
+        1.39712
+      ],
+      "fps": 52.389725913718735,
+      "motion_fps": 53.97115436095562,
+      "mse": 2.022013709860198,
+      "rmse": 1.421975284546183,
+      "legacy_mse": 15.66493476190676,
+      "image": "vulkan-bathroom-4-proj-0.pfm",
+      "wall_fps": 51.25497813975182,
+      "motion_wall_fps": 53.03323592895667,
+      "shade_ms": 17.883136
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "combined",
+      "relight": false,
+      "setup_s": 5.202121200039983,
+      "device_mib": 3125,
+      "static_ms": [
+        14.02144,
+        14.2984,
+        1.357536
+      ],
+      "motion_ms": [
+        14.173824,
+        14.8067,
+        1.422368
+      ],
+      "fps": 71.319350936851,
+      "motion_fps": 70.5525904653536,
+      "mse": 2.427917233145458,
+      "rmse": 1.5581775358236487,
+      "legacy_mse": 16.08206790962159,
+      "image": "vulkan-bathroom-4-combined-0.pfm",
+      "wall_fps": 69.93789514910759,
+      "motion_wall_fps": 67.53699338812835,
+      "shade_ms": 12.663904
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "base",
+      "relight": true,
+      "setup_s": 2.2618076000362635,
+      "device_mib": 3165,
+      "static_ms": [
+        19.90048,
+        20.1838,
+        1.18
+      ],
+      "motion_ms": [
+        18.706144,
+        18.8948,
+        1.136352
+      ],
+      "fps": 50.25004422003891,
+      "motion_fps": 53.458371752083174,
+      "mse": 0.5055034274650495,
+      "rmse": 0.7109876422730915,
+      "legacy_mse": 3.91623369047669,
+      "image": "vulkan-bathroom-4-base-1.pfm",
+      "wall_fps": 49.544684350816,
+      "motion_wall_fps": 52.92461417956263,
+      "shade_ms": 18.720480000000002
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 4,
+      "mode": "policy",
+      "relight": true,
+      "setup_s": 2.3677311999490485,
+      "device_mib": 2995,
+      "static_ms": [
+        13.887904,
+        14.1423,
+        1.196736
+      ],
+      "motion_ms": [
+        14.296064,
+        14.569,
+        1.179648
+      ],
+      "fps": 72.00510602607852,
+      "motion_fps": 69.94932311439008,
+      "mse": 0.6069793082863645,
+      "rmse": 0.7790887679118244,
+      "legacy_mse": 4.020516977405397,
+      "image": "vulkan-bathroom-4-policy-1.pfm",
+      "wall_fps": 70.70985624686224,
+      "motion_wall_fps": 68.63889079552474,
+      "shade_ms": 12.691168000000001
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 3.4832006000215188,
+      "device_mib": 2982,
+      "static_ms": [
+        24.8105,
+        25.2599
+      ],
+      "motion_ms": [
+        18.4228,
+        18.8241
+      ],
+      "fps": 40.305515809838575,
+      "motion_fps": 54.28056538636907,
+      "mse": 0.3648028098789484,
+      "rmse": 0.6039890809269224,
+      "legacy_mse": 0.37846858130558947,
+      "image": "dxr-kitchen-4-base-0.pfm",
+      "wall_fps": 39.58843859239348,
+      "motion_wall_fps": 53.1233896972498,
+      "shadow": 10521089,
+      "bounce": 23267892
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "route",
+      "relight": false,
+      "setup_s": 2.9100850999820977,
+      "device_mib": 2913,
+      "static_ms": [
+        19.796,
+        20.146
+      ],
+      "motion_ms": [
+        17.7992,
+        18.0921
+      ],
+      "fps": 50.515255607193374,
+      "motion_fps": 56.18230032810464,
+      "mse": 0.1986224268598476,
+      "rmse": 0.44567076060680444,
+      "legacy_mse": 0.21017632795657298,
+      "image": "dxr-kitchen-4-route-0.pfm",
+      "wall_fps": 49.63764519011218,
+      "motion_wall_fps": 55.2727433520708
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "rr",
+      "relight": false,
+      "setup_s": 2.9054666999727488,
+      "device_mib": 3026,
+      "static_ms": [
+        31.104,
+        31.3585
+      ],
+      "motion_ms": [
+        16.3697,
+        16.8475
+      ],
+      "fps": 32.150205761316876,
+      "motion_fps": 61.088474437527864,
+      "mse": 0.3888681931179868,
+      "rmse": 0.6235929707092495,
+      "legacy_mse": 0.4009739813564491,
+      "image": "dxr-kitchen-4-rr-0.pfm",
+      "wall_fps": 31.88928041838736,
+      "motion_wall_fps": 59.35598753524262
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 3.037339099915698,
+      "device_mib": 2953,
+      "static_ms": [
+        32.5847,
+        32.8789
+      ],
+      "motion_ms": [
+        17.2452,
+        17.6089
+      ],
+      "fps": 30.68924986266561,
+      "motion_fps": 57.98715004754946,
+      "mse": 0.22965612759812917,
+      "rmse": 0.47922450646657166,
+      "legacy_mse": 0.24138646275180897,
+      "image": "dxr-kitchen-4-policy-0.pfm",
+      "wall_fps": 30.414642825641977,
+      "motion_wall_fps": 56.789464418561074,
+      "shadow": 9119527,
+      "bounce": 16055029
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "proj",
+      "relight": false,
+      "setup_s": 2.8706681000767276,
+      "device_mib": 2810,
+      "static_ms": [
+        20.0489,
+        20.427
+      ],
+      "motion_ms": [
+        17.7695,
+        18.2485
+      ],
+      "fps": 49.878048172218925,
+      "motion_fps": 56.27620360730465,
+      "mse": 0.3648028098789484,
+      "rmse": 0.6039890809269224,
+      "legacy_mse": 0.37846858130558947,
+      "image": "dxr-kitchen-4-proj-0.pfm",
+      "wall_fps": 48.95481470602634,
+      "motion_wall_fps": 54.79902457736252
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "combined",
+      "relight": false,
+      "setup_s": 2.7700606000144035,
+      "device_mib": 2856,
+      "static_ms": [
+        17.7029,
+        18.0403
+      ],
+      "motion_ms": [
+        17.4418,
+        17.9323
+      ],
+      "fps": 56.487920058295536,
+      "motion_fps": 57.33353208957791,
+      "mse": 0.22965612759812917,
+      "rmse": 0.47922450646657166,
+      "legacy_mse": 0.24138646275180897,
+      "image": "dxr-kitchen-4-combined-0.pfm",
+      "wall_fps": 55.431450696496185,
+      "motion_wall_fps": 55.76529502629333
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "base",
+      "relight": true,
+      "setup_s": 2.619395099929534,
+      "device_mib": 2859,
+      "static_ms": [
+        18.9706,
+        19.2511
+      ],
+      "motion_ms": [
+        17.6138,
+        17.8957
+      ],
+      "fps": 52.71314560425078,
+      "motion_fps": 56.77366610271491,
+      "mse": 0.0912007024697371,
+      "rmse": 0.3019945404634612,
+      "legacy_mse": 0.09461714532639737,
+      "image": "dxr-kitchen-4-base-1.pfm",
+      "wall_fps": 51.94508365755723,
+      "motion_wall_fps": 55.87934531759026
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "policy",
+      "relight": true,
+      "setup_s": 3.087921699974686,
+      "device_mib": 5557,
+      "static_ms": [
+        19.09,
+        19.568
+      ],
+      "motion_ms": [
+        19.0566,
+        19.3108
+      ],
+      "fps": 52.38344683080147,
+      "motion_fps": 52.475257915892655,
+      "mse": 0.05741403189953229,
+      "rmse": 0.23961225323328583,
+      "legacy_mse": 0.06034661568795224,
+      "image": "dxr-kitchen-4-policy-1.pfm",
+      "wall_fps": 51.103843008994275,
+      "motion_wall_fps": 51.78449365122108
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 8.117810299969278,
+      "device_mib": 9067,
+      "static_ms": [
+        48.144704,
+        48.6675,
+        2.550976
+      ],
+      "motion_ms": [
+        52.268544,
+        52.7221,
+        2.995744
+      ],
+      "fps": 20.770716546517765,
+      "motion_fps": 19.131965872246223,
+      "mse": 0.10800983012551021,
+      "rmse": 0.3286484902224719,
+      "legacy_mse": 0.31098332530997824,
+      "image": "vulkan-kitchen-4-base-0.pfm",
+      "wall_fps": 20.547593363127344,
+      "motion_wall_fps": 18.967378006566506,
+      "shade_ms": 45.593728,
+      "shadow": 71721475,
+      "bounce": 30707149
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "route",
+      "relight": false,
+      "setup_s": 8.293708799988963,
+      "device_mib": 11390,
+      "static_ms": [
+        30.356512,
+        30.8009,
+        2.728576
+      ],
+      "motion_ms": [
+        30.798176,
+        31.4144,
+        2.588448
+      ],
+      "fps": 32.9418610412158,
+      "motion_fps": 32.46945533397822,
+      "mse": 0.11843398102140999,
+      "rmse": 0.3441423848081053,
+      "legacy_mse": 0.3216992394916389,
+      "image": "vulkan-kitchen-4-route-0.pfm",
+      "wall_fps": 32.466583768656115,
+      "motion_wall_fps": 31.832535397779363,
+      "shade_ms": 27.627936
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "rr",
+      "relight": false,
+      "setup_s": 7.980780000099912,
+      "device_mib": 11264,
+      "static_ms": [
+        46.638272,
+        47.1674,
+        2.601024
+      ],
+      "motion_ms": [
+        45.807168,
+        46.2561,
+        2.588032
+      ],
+      "fps": 21.441617734036114,
+      "motion_fps": 21.830644496511987,
+      "mse": 0.16986076866503502,
+      "rmse": 0.4121416851824564,
+      "legacy_mse": 0.3728766767752731,
+      "image": "vulkan-kitchen-4-rr-0.pfm",
+      "wall_fps": 21.201083799403825,
+      "motion_wall_fps": 21.61877028110887,
+      "shade_ms": 44.037248
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 7.236781600047834,
+      "device_mib": 11392,
+      "static_ms": [
+        23.27584,
+        24.2239,
+        3.226848
+      ],
+      "motion_ms": [
+        22.323968,
+        23.4813,
+        3.210496
+      ],
+      "fps": 42.96300369825536,
+      "motion_fps": 44.7949038450512,
+      "mse": 0.17721897491164407,
+      "rmse": 0.4209738411251275,
+      "legacy_mse": 0.3806545423261596,
+      "image": "vulkan-kitchen-4-policy-0.pfm",
+      "wall_fps": 41.28154426000768,
+      "motion_wall_fps": 42.58707993169032,
+      "shade_ms": 20.048992,
+      "shadow": 24891899,
+      "bounce": 18097807
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "proj",
+      "relight": false,
+      "setup_s": 5.754513899912126,
+      "device_mib": 11322,
+      "static_ms": [
+        49.016864,
+        50.0283,
+        3.209664
+      ],
+      "motion_ms": [
+        47.98592,
+        49.2648,
+        3.41552
+      ],
+      "fps": 20.4011419416795,
+      "motion_fps": 20.839446237563017,
+      "mse": 0.10800983012551021,
+      "rmse": 0.3286484902224719,
+      "legacy_mse": 0.31098332530997824,
+      "image": "vulkan-kitchen-4-proj-0.pfm",
+      "wall_fps": 19.98868640349562,
+      "motion_wall_fps": 20.298468683522515,
+      "shade_ms": 45.807199999999995
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "combined",
+      "relight": false,
+      "setup_s": 6.267584400018677,
+      "device_mib": 10215,
+      "static_ms": [
+        13.7176,
+        14.0347,
+        2.337312
+      ],
+      "motion_ms": [
+        13.143904,
+        13.425,
+        2.234464
+      ],
+      "fps": 72.89904939639588,
+      "motion_fps": 76.08089651293862,
+      "mse": 0.17721897491164407,
+      "rmse": 0.4209738411251275,
+      "legacy_mse": 0.3806545423261596,
+      "image": "vulkan-kitchen-4-combined-0.pfm",
+      "wall_fps": 71.25196833562526,
+      "motion_wall_fps": 74.487895716946,
+      "shade_ms": 11.380288
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "base",
+      "relight": true,
+      "setup_s": 3.284966000006534,
+      "device_mib": 3472,
+      "static_ms": [
+        34.589376,
+        34.932,
+        3.906464
+      ],
+      "motion_ms": [
+        25.652288,
+        25.9835,
+        2.010176
+      ],
+      "fps": 28.910611165694345,
+      "motion_fps": 38.982877472761885,
+      "mse": 0.027002457531377554,
+      "rmse": 0.16432424511123594,
+      "legacy_mse": 0.07774583132749456,
+      "image": "vulkan-kitchen-4-base-1.pfm",
+      "wall_fps": 28.627046833848617,
+      "motion_wall_fps": 38.48596224527104,
+      "shade_ms": 30.682912
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 4,
+      "mode": "policy",
+      "relight": true,
+      "setup_s": 3.235105999978259,
+      "device_mib": 3503,
+      "static_ms": [
+        13.404,
+        13.6994,
+        2.02576
+      ],
+      "motion_ms": [
+        12.535232,
+        12.8848,
+        2.008512
+      ],
+      "fps": 74.60459564309161,
+      "motion_fps": 79.77514895615813,
+      "mse": 0.04430474372791102,
+      "rmse": 0.21048692056256374,
+      "legacy_mse": 0.0951636355815399,
+      "image": "vulkan-kitchen-4-policy-1.pfm",
+      "wall_fps": 72.99589763055316,
+      "motion_wall_fps": 77.61082826275921,
+      "shade_ms": 11.37824
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 16,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 1.915340599953197,
+      "device_mib": 2475,
+      "static_ms": [
+        77.52705,
+        78.5002
+      ],
+      "motion_ms": [
+        77.73644999999999,
+        78.3708
+      ],
+      "fps": 12.898723735779964,
+      "motion_fps": 12.863978223857664,
+      "mse": 0.79233293851166,
+      "rmse": 0.8901308547127551,
+      "legacy_mse": 0.8770897245817283,
+      "image": "dxr-bathroom-16-base-0.pfm",
+      "wall_fps": 12.738821047589687,
+      "motion_wall_fps": 12.759854435580598,
+      "shadow": 57080384,
+      "bounce": 90271530
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 16,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 1.3451444000238553,
+      "device_mib": 2529,
+      "static_ms": [
+        76.2048,
+        76.79655
+      ],
+      "motion_ms": [
+        76.89425,
+        77.5256
+      ],
+      "fps": 13.122532963802804,
+      "motion_fps": 13.004873576372745,
+      "mse": 0.8412966496421801,
+      "rmse": 0.9172222465914028,
+      "legacy_mse": 0.9265221917719811,
+      "image": "dxr-bathroom-16-policy-0.pfm",
+      "wall_fps": 13.021418279857624,
+      "motion_wall_fps": 12.898964987049439,
+      "shadow": 50710123,
+      "bounce": 65105198
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 16,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 3.65542429999914,
+      "device_mib": 2948,
+      "static_ms": [
+        71.14744,
+        71.5281,
+        1.1901920000000001
+      ],
+      "motion_ms": [
+        71.21784,
+        71.65710000000001,
+        1.288832
+      ],
+      "fps": 14.055319488656233,
+      "motion_fps": 14.041425575389539,
+      "mse": 0.49056897073679573,
+      "rmse": 0.7004062897610185,
+      "legacy_mse": 14.148233100335657,
+      "image": "vulkan-bathroom-16-base-0.pfm",
+      "wall_fps": 13.980519544067297,
+      "motion_wall_fps": 13.955351249213264,
+      "shade_ms": 69.957248,
+      "shadow": 99470247,
+      "bounce": 118073702
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 16,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 4.486869200016372,
+      "device_mib": 3131,
+      "static_ms": [
+        49.967600000000004,
+        50.2262,
+        1.18336
+      ],
+      "motion_ms": [
+        49.87816,
+        50.08685,
+        1.124352
+      ],
+      "fps": 20.012968403525484,
+      "motion_fps": 20.048855049985804,
+      "mse": 0.5922241778676129,
+      "rmse": 0.7695610293327053,
+      "legacy_mse": 14.250677488901918,
+      "image": "vulkan-bathroom-16-policy-0.pfm",
+      "wall_fps": 19.90992748804409,
+      "motion_wall_fps": 19.9653202387453,
+      "shade_ms": 48.784240000000004,
+      "shadow": 67486564,
+      "bounce": 75066509
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 16,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 2.8004151999484748,
+      "device_mib": 2991,
+      "static_ms": [
+        70.95145,
+        71.22715
+      ],
+      "motion_ms": [
+        68.84864999999999,
+        69.17304999999999
+      ],
+      "fps": 14.094144658072528,
+      "motion_fps": 14.524613046152686,
+      "mse": 0.10055551197904358,
+      "rmse": 0.3171048911307481,
+      "legacy_mse": 0.1126279146807934,
+      "image": "dxr-kitchen-16-base-0.pfm",
+      "wall_fps": 14.03959024051924,
+      "motion_wall_fps": 14.456497147371703,
+      "shadow": 42071876,
+      "bounce": 93068647
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 16,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 2.773041399894282,
+      "device_mib": 2895,
+      "static_ms": [
+        68.1943,
+        69.0503
+      ],
+      "motion_ms": [
+        68.4913,
+        68.7832
+      ],
+      "fps": 14.663982180328855,
+      "motion_fps": 14.600394502659462,
+      "mse": 0.06723754137176516,
+      "rmse": 0.2593020273190419,
+      "legacy_mse": 0.07862043693337113,
+      "image": "dxr-kitchen-16-policy-0.pfm",
+      "wall_fps": 14.48219631196389,
+      "motion_wall_fps": 14.538433803603207,
+      "shadow": 36479025,
+      "bounce": 64215985
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 16,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 6.98927919997368,
+      "device_mib": 3464,
+      "static_ms": [
+        108.10656,
+        108.34555,
+        2.449808
+      ],
+      "motion_ms": [
+        110.776256,
+        111.04455,
+        2.2648960000000002
+      ],
+      "fps": 9.250132461896854,
+      "motion_fps": 9.027205252360217,
+      "mse": 0.03492234936046113,
+      "rmse": 0.18687522404123327,
+      "legacy_mse": 0.23793176280044298,
+      "image": "vulkan-kitchen-16-base-0.pfm",
+      "wall_fps": 9.229728401397196,
+      "motion_wall_fps": 9.005394681684063,
+      "shade_ms": 105.656752,
+      "shadow": 286652407,
+      "bounce": 122828252
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 16,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 7.278969599981792,
+      "device_mib": 3455,
+      "static_ms": [
+        48.546384,
+        48.9274,
+        2.118672
+      ],
+      "motion_ms": [
+        46.08752,
+        46.36665,
+        2.2622720000000003
+      ],
+      "fps": 20.598856549233407,
+      "motion_fps": 21.69784792065184,
+      "mse": 0.05287537517218907,
+      "rmse": 0.22994646153439516,
+      "legacy_mse": 0.25590815186665694,
+      "image": "vulkan-kitchen-16-policy-0.pfm",
+      "wall_fps": 20.4384455335865,
+      "motion_wall_fps": 21.567225581317608,
+      "shade_ms": 46.427712,
+      "shadow": 99554565,
+      "bounce": 72438223
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 64,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 1.8747613000450656,
+      "device_mib": 2560,
+      "static_ms": [
+        331.82849999999996,
+        332.1145
+      ],
+      "motion_ms": [
+        334.77,
+        335.081
+      ],
+      "fps": 3.013604919408671,
+      "motion_fps": 2.987125489141799,
+      "mse": 0.26463380850554763,
+      "rmse": 0.5144257074695506,
+      "legacy_mse": 0.3524106581299891,
+      "image": "dxr-bathroom-64-base-0.pfm",
+      "wall_fps": 3.011009757177118,
+      "motion_wall_fps": 2.984353037026868,
+      "shadow": 228340594,
+      "bounce": 361100657
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 64,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 1.8884298999328166,
+      "device_mib": 2715,
+      "static_ms": [
+        332.11199999999997,
+        332.49850000000004
+      ],
+      "motion_ms": [
+        325.278,
+        325.7665
+      ],
+      "fps": 3.011032422797129,
+      "motion_fps": 3.074293373668062,
+      "mse": 0.2767101152200732,
+      "rmse": 0.5260324279168284,
+      "legacy_mse": 0.36520993725768613,
+      "image": "dxr-bathroom-64-policy-0.pfm",
+      "wall_fps": 3.0075323648076604,
+      "motion_wall_fps": 3.0696833468143594,
+      "shadow": 202833356,
+      "bounce": 260427428
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 64,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 4.752103199949488,
+      "device_mib": 2862,
+      "static_ms": [
+        294.34032,
+        294.69725,
+        1.4092479999999998
+      ],
+      "motion_ms": [
+        298.25487999999996,
+        298.63120000000004,
+        1.1685439999999998
+      ],
+      "fps": 3.3974278481453033,
+      "motion_fps": 3.3528370097414673,
+      "mse": 0.1544128679258549,
+      "rmse": 0.39295402775115423,
+      "legacy_mse": 13.816573081941877,
+      "image": "vulkan-bathroom-64-base-0.pfm",
+      "wall_fps": 3.393312967800005,
+      "motion_wall_fps": 3.3486119333813744,
+      "shade_ms": 292.93107200000003,
+      "shadow": 397908332,
+      "bounce": 472296057
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 64,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 5.393936300068162,
+      "device_mib": 3012,
+      "static_ms": [
+        204.393888,
+        204.763,
+        1.242528
+      ],
+      "motion_ms": [
+        210.434304,
+        210.6911,
+        1.160928
+      ],
+      "fps": 4.89251420277303,
+      "motion_fps": 4.752076923731979,
+      "mse": 0.1801215199291046,
+      "rmse": 0.4244072571588575,
+      "legacy_mse": 13.841527543446718,
+      "image": "vulkan-bathroom-64-policy-0.pfm",
+      "wall_fps": 4.88369480814405,
+      "motion_wall_fps": 4.7462849641014735,
+      "shade_ms": 203.15136,
+      "shadow": 269954065,
+      "bounce": 300266366
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 64,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 2.889491399982944,
+      "device_mib": 2912,
+      "static_ms": [
+        289.504,
+        289.8485
+      ],
+      "motion_ms": [
+        289.776,
+        290.20799999999997
+      ],
+      "fps": 3.454183707306289,
+      "motion_fps": 3.450941416818508,
+      "mse": 0.035343633444178436,
+      "rmse": 0.1879990251149682,
+      "legacy_mse": 0.04735412047311913,
+      "image": "dxr-kitchen-64-base-0.pfm",
+      "wall_fps": 3.4500782305238773,
+      "motion_wall_fps": 3.4458043885764695,
+      "shadow": 168284317,
+      "bounce": 372276491
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 64,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 2.897390600061044,
+      "device_mib": 3021,
+      "static_ms": [
+        282.486,
+        282.8515
+      ],
+      "motion_ms": [
+        286.29,
+        286.61
+      ],
+      "fps": 3.5399984424006856,
+      "motion_fps": 3.4929616822103458,
+      "mse": 0.0258695102681881,
+      "rmse": 0.16084001451189966,
+      "legacy_mse": 0.03785117776563693,
+      "image": "dxr-kitchen-64-policy-0.pfm",
+      "wall_fps": 3.53542406527807,
+      "motion_wall_fps": 3.4890617912843234,
+      "shadow": 145922767,
+      "bounce": 256885168
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 64,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 6.103810700005852,
+      "device_mib": 3680,
+      "static_ms": [
+        451.01072,
+        451.43615,
+        2.0881600000000002
+      ],
+      "motion_ms": [
+        445.17895999999996,
+        445.58590000000004,
+        2.030304
+      ],
+      "fps": 2.2172421977020855,
+      "motion_fps": 2.2462876502519347,
+      "mse": 0.019099497907566466,
+      "rmse": 0.13820093309224243,
+      "legacy_mse": 0.2229834242422536,
+      "image": "vulkan-kitchen-64-base-0.pfm",
+      "wall_fps": 2.2151526854905175,
+      "motion_wall_fps": 2.2442361843137313,
+      "shade_ms": 448.92256,
+      "shadow": 1146626467,
+      "bounce": 491315945
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 64,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 6.234538599965163,
+      "device_mib": 5335,
+      "static_ms": [
+        199.553744,
+        199.9367,
+        2.0192639999999997
+      ],
+      "motion_ms": [
+        198.682048,
+        199.0231,
+        2.021376
+      ],
+      "fps": 5.011181348719772,
+      "motion_fps": 5.033167364975018,
+      "mse": 0.024183437750915016,
+      "rmse": 0.1555102496651427,
+      "legacy_mse": 0.22802613588782147,
+      "image": "vulkan-kitchen-64-policy-0.pfm",
+      "wall_fps": 5.001583001019823,
+      "motion_wall_fps": 5.024542377241636,
+      "shade_ms": 197.53448,
+      "shadow": 398206238,
+      "bounce": 289752977
+    }
+  ],
+  "holdout": [
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 1.5590033000335097,
+      "device_mib": 2488,
+      "static_ms": [
+        5.4313,
+        5.8009
+      ],
+      "motion_ms": [
+        5.42003,
+        5.6922
+      ],
+      "fps": 184.1179828033804,
+      "motion_fps": 184.50082379617825,
+      "mse": 12.118388403559198,
+      "rmse": 3.481147569919896,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 12.191428057098886,
+      "image": "dxr-bathroom-1-policy-0.pfm",
+      "wall_fps": 172.3870433898188,
+      "motion_wall_fps": 175.6789993324198,
+      "shadow": 3169089,
+      "bounce": 4068561
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 1.4893857999704778,
+      "device_mib": 2473,
+      "static_ms": [
+        5.95251,
+        6.2443
+      ],
+      "motion_ms": [
+        5.48352,
+        5.7176
+      ],
+      "fps": 167.99635783896204,
+      "motion_fps": 182.3646125116713,
+      "mse": 11.306833114850694,
+      "rmse": 3.362563473728146,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 11.380676839529825,
+      "image": "dxr-bathroom-1-base-0.pfm",
+      "wall_fps": 160.14605320051888,
+      "motion_wall_fps": 174.89855883587518,
+      "shadow": 3567061,
+      "bounce": 5641947
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 1.5699310000054538,
+      "device_mib": 2449,
+      "static_ms": [
+        5.60845,
+        5.9605
+      ],
+      "motion_ms": [
+        5.21011,
+        5.4772
+      ],
+      "fps": 178.30238301134892,
+      "motion_fps": 191.93452729404945,
+      "mse": 11.306833114850694,
+      "rmse": 3.362563473728146,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 11.380676839529825,
+      "image": "dxr-bathroom-1-base-0.pfm",
+      "wall_fps": 167.77116013757237,
+      "motion_wall_fps": 182.57503834075806,
+      "shadow": 3567061,
+      "bounce": 5641947
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 1.5407194000435993,
+      "device_mib": 2463,
+      "static_ms": [
+        5.12614,
+        5.4872
+      ],
+      "motion_ms": [
+        5.31149,
+        5.6212
+      ],
+      "fps": 195.0785581353611,
+      "motion_fps": 188.27108777386383,
+      "mse": 12.118388403559198,
+      "rmse": 3.481147569919896,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 12.191428057098886,
+      "image": "dxr-bathroom-1-policy-0.pfm",
+      "wall_fps": 182.24230937454442,
+      "motion_wall_fps": 177.89795773144525,
+      "shadow": 3169089,
+      "bounce": 4068561
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 1.958453599945642,
+      "device_mib": 2810,
+      "static_ms": [
+        5.264224,
+        5.4776,
+        1.169248
+      ],
+      "motion_ms": [
+        5.267488,
+        5.4856,
+        1.169888
+      ],
+      "fps": 189.9615213942264,
+      "motion_fps": 189.84381169923878,
+      "mse": 10.749751178525592,
+      "rmse": 3.2786813170123126,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 24.244519663054582,
+      "image": "vulkan-bathroom-1-policy-0.pfm",
+      "wall_fps": 182.56170585657952,
+      "motion_wall_fps": 182.29546448884352,
+      "shade_ms": 4.094975999999999,
+      "shadow": 5170755,
+      "bounce": 4696663
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 1.9260854000458494,
+      "device_mib": 2804,
+      "static_ms": [
+        7.18128,
+        7.3857,
+        1.157088
+      ],
+      "motion_ms": [
+        6.983296,
+        7.3279,
+        1.20032
+      ],
+      "fps": 139.25094133636344,
+      "motion_fps": 143.19885624209542,
+      "mse": 9.12489832857745,
+      "rmse": 3.020744664578165,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 22.605070887577856,
+      "image": "vulkan-bathroom-1-base-0.pfm",
+      "wall_fps": 135.3967802645653,
+      "motion_wall_fps": 136.4647443333015,
+      "shade_ms": 6.024192,
+      "shadow": 7166483,
+      "bounce": 7380782
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 2.015034200041555,
+      "device_mib": 2796,
+      "static_ms": [
+        7.12704,
+        7.434,
+        1.1608
+      ],
+      "motion_ms": [
+        7.126016,
+        7.3493,
+        1.180128
+      ],
+      "fps": 140.31070402298852,
+      "motion_fps": 140.330866503808,
+      "mse": 9.12489832857745,
+      "rmse": 3.020744664578165,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 22.605070887577856,
+      "image": "vulkan-bathroom-1-base-0.pfm",
+      "wall_fps": 134.51708366962603,
+      "motion_wall_fps": 136.0673805668567,
+      "shade_ms": 5.96624,
+      "shadow": 7166483,
+      "bounce": 7380782
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 1.9386752999853343,
+      "device_mib": 2804,
+      "static_ms": [
+        5.224288,
+        5.4192,
+        1.467776
+      ],
+      "motion_ms": [
+        5.067776,
+        5.2696,
+        1.354336
+      ],
+      "fps": 191.41364335197449,
+      "motion_fps": 197.3252172155991,
+      "mse": 10.749751178525592,
+      "rmse": 3.2786813170123126,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 24.244519663054582,
+      "image": "vulkan-bathroom-1-policy-0.pfm",
+      "wall_fps": 184.52908178328906,
+      "motion_wall_fps": 189.76772430545014,
+      "shade_ms": 3.756512,
+      "shadow": 5170755,
+      "bounce": 4696663
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 2.6203727000392973,
+      "device_mib": 2788,
+      "static_ms": [
+        8.16947,
+        8.5517
+      ],
+      "motion_ms": [
+        7.88992,
+        8.2182
+      ],
+      "fps": 122.40696152871605,
+      "motion_fps": 126.74399740428294,
+      "mse": 0.8874666553228253,
+      "rmse": 0.9420544863875048,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 0.8985770217994918,
+      "image": "dxr-kitchen-1-policy-0.pfm",
+      "wall_fps": 116.93581393173287,
+      "motion_wall_fps": 121.68114672312673,
+      "shadow": 2281333,
+      "bounce": 4013977
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 2.5336234000278637,
+      "device_mib": 2778,
+      "static_ms": [
+        4.9961,
+        5.2401
+      ],
+      "motion_ms": [
+        4.64077,
+        4.9136
+      ],
+      "fps": 200.15612177498448,
+      "motion_fps": 215.4814825987929,
+      "mse": 1.2928227027933985,
+      "rmse": 1.1370236157588807,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 1.3038043948896214,
+      "image": "dxr-kitchen-1-base-0.pfm",
+      "wall_fps": 190.83605274708498,
+      "motion_wall_fps": 203.51676978183002,
+      "shadow": 2630478,
+      "bounce": 5816823
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 2.553503100061789,
+      "device_mib": 2820,
+      "static_ms": [
+        4.65613,
+        4.9475
+      ],
+      "motion_ms": [
+        5.02579,
+        5.3392
+      ],
+      "fps": 214.7706356996046,
+      "motion_fps": 198.97369368795754,
+      "mse": 1.2928227027933985,
+      "rmse": 1.1370236157588807,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 1.3038043948896214,
+      "image": "dxr-kitchen-1-base-0.pfm",
+      "wall_fps": 202.122283981809,
+      "motion_wall_fps": 187.2939766257117,
+      "shadow": 2630478,
+      "bounce": 5816823
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 2.5465323000680655,
+      "device_mib": 2845,
+      "static_ms": [
+        4.64282,
+        5.1681
+      ],
+      "motion_ms": [
+        4.67354,
+        5.1303
+      ],
+      "fps": 215.38633847532316,
+      "motion_fps": 213.9705662089123,
+      "mse": 0.8874666553228253,
+      "rmse": 0.9420544863875048,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 0.8985770217994918,
+      "image": "dxr-kitchen-1-policy-0.pfm",
+      "wall_fps": 193.4947079197384,
+      "motion_wall_fps": 194.92037502680154,
+      "shadow": 2281333,
+      "bounce": 4013977
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 4.1049474000465125,
+      "device_mib": 3339,
+      "static_ms": [
+        12.588416,
+        13.2368,
+        4.935136
+      ],
+      "motion_ms": [
+        12.855232,
+        13.0832,
+        4.773696
+      ],
+      "fps": 79.43811199121478,
+      "motion_fps": 77.78933900220548,
+      "mse": 0.6350470331143278,
+      "rmse": 0.7968983831796421,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 0.8361431047714674,
+      "image": "vulkan-kitchen-1-policy-0.pfm",
+      "wall_fps": 75.54695999032998,
+      "motion_wall_fps": 76.43389996331173,
+      "shade_ms": 7.6532800000000005,
+      "shadow": 9152349,
+      "bounce": 4528516
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 4.328122699982487,
+      "device_mib": 3545,
+      "static_ms": [
+        9.253312,
+        9.528,
+        2.250272
+      ],
+      "motion_ms": [
+        9.535936,
+        9.8383,
+        2.233792
+      ],
+      "fps": 108.06941341651509,
+      "motion_fps": 104.8664756139303,
+      "mse": 0.39924808369628345,
+      "rmse": 0.6318608103817512,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 0.6002667394745496,
+      "image": "vulkan-kitchen-1-base-0.pfm",
+      "wall_fps": 104.9538203190596,
+      "motion_wall_fps": 101.64357663417461,
+      "shade_ms": 7.0030399999999995,
+      "shadow": 20848360,
+      "bounce": 7677002
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "base",
+      "relight": false,
+      "setup_s": 4.102013499941677,
+      "device_mib": 3342,
+      "static_ms": [
+        24.294048,
+        24.5461,
+        4.755456
+      ],
+      "motion_ms": [
+        10.379168,
+        10.598,
+        2.32784
+      ],
+      "fps": 41.162345608274094,
+      "motion_fps": 96.3468362782065,
+      "mse": 0.39924808369628345,
+      "rmse": 0.6318608103817512,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 0.6002667394745496,
+      "image": "vulkan-kitchen-1-base-0.pfm",
+      "wall_fps": 40.73966943832218,
+      "motion_wall_fps": 94.35742592942064,
+      "shade_ms": 19.538592,
+      "shadow": 20848360,
+      "bounce": 7677002
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "spp": 1,
+      "mode": "policy",
+      "relight": false,
+      "setup_s": 3.784008999937214,
+      "device_mib": 3359,
+      "static_ms": [
+        11.751104,
+        12.138,
+        4.483648
+      ],
+      "motion_ms": [
+        11.738816,
+        12.1241,
+        4.487872
+      ],
+      "fps": 85.09838735152033,
+      "motion_fps": 85.18746694726282,
+      "mse": 0.6350470331143278,
+      "rmse": 0.7968983831796421,
+      "area": null,
+      "pilot": false,
+      "legacy_mse": 0.8361431047714674,
+      "image": "vulkan-kitchen-1-policy-0.pfm",
+      "wall_fps": 82.38589553468447,
+      "motion_wall_fps": 82.48034905683721,
+      "shade_ms": 7.267456,
+      "shadow": 9152349,
+      "bounce": 4528516
+    }
+  ],
+  "history": [
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "haar": false,
+      "motion": [
+        6.66829,
+        6.911
+      ],
+      "mse": 5.30080525343478
+    },
+    {
+      "api": "dxr",
+      "room": "bathroom",
+      "haar": true,
+      "motion": [
+        6.74816,
+        7.0575
+      ],
+      "mse": 5.242385932531446
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "haar": false,
+      "motion": [
+        6.02829,
+        6.4383
+      ],
+      "mse": 0.3279792027256716
+    },
+    {
+      "api": "dxr",
+      "room": "kitchen",
+      "haar": true,
+      "motion": [
+        6.24026,
+        6.5249
+      ],
+      "mse": 0.46124332537524726
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "haar": false,
+      "motion": [
+        6.73408,
+        6.9774,
+        1.179776
+      ],
+      "mse": 9.385612825104307
+    },
+    {
+      "api": "vulkan",
+      "room": "bathroom",
+      "haar": true,
+      "motion": [
+        10.792896,
+        11.0923,
+        2.259488
+      ],
+      "mse": 11.070908814545605
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "haar": false,
+      "motion": [
+        9.08528,
+        9.4474,
+        2.404704
+      ],
+      "mse": 0.05139035713198913
+    },
+    {
+      "api": "vulkan",
+      "room": "kitchen",
+      "haar": true,
+      "motion": [
+        9.115936,
+        9.3491,
+        2.20048
+      ],
+      "mse": 0.055895006582502224
+    }
+  ],
+  "allocation": [
+    {
+      "calibration": "bathroom",
+      "var": [
+        2.109076513917762,
+        7.348531626761467
+      ],
+      "cost": [
+        0.17158133333333345,
+        3.957932000000001
+      ],
+      "allocation": [
+        4,
+        4
+      ],
+      "validation": [
+        [
+          18.699264,
+          15.66493476190676
+        ],
+        [
+          18.9088,
+          15.66493476190676
+        ],
+        [
+          19.163552,
+          15.66493476190676
+        ],
+        [
+          17.728992,
+          15.66493476190676
+        ]
+      ],
+      "independent_reference_mse": [
+        2.022013709860198,
+        2.022013709860198
+      ]
+    },
+    {
+      "calibration": "kitchen",
+      "var": [
+        0.4623811463551229,
+        0.7576994369289171
+      ],
+      "cost": [
+        0.6045973333333338,
+        8.650150666666667
+      ],
+      "allocation": [
+        16,
+        3
+      ],
+      "validation": [
+        [
+          51.030112,
+          0.31098332530997824
+        ],
+        [
+          53.993184,
+          0.3323042032817183
+        ],
+        [
+          53.95536,
+          0.3323042032817183
+        ],
+        [
+          51.922336,
+          0.31098332530997824
+        ]
+      ],
+      "independent_reference_mse": [
+        0.10800983012551021,
+        0.12961119518538405
+      ]
+    }
+  ],
+  "matched_samples": [
+    {
+      "room": "kitchen",
+      "spp": 64,
+      "mode": "base",
+      "gpu_ms": 522.05568,
+      "mse": 0.012295903391256085,
+      "rmse": 0.11088689458748534
+    },
+    {
+      "room": "kitchen",
+      "spp": 96,
+      "mode": "policy",
+      "gpu_ms": 297.816064,
+      "mse": 0.01496243047218768,
+      "rmse": 0.12232101402534104
+    },
+    {
+      "room": "kitchen",
+      "spp": 96,
+      "mode": "policy",
+      "gpu_ms": 354.927616,
+      "mse": 0.01496243047218768,
+      "rmse": 0.12232101402534104
+    },
+    {
+      "room": "kitchen",
+      "spp": 64,
+      "mode": "base",
+      "gpu_ms": 576.233472,
+      "mse": 0.012295903391256085,
+      "rmse": 0.11088689458748534
+    },
+    {
+      "room": "bathroom",
+      "spp": 64,
+      "mode": "base",
+      "gpu_ms": 514.025472,
+      "mse": 0.15787820906724687,
+      "rmse": 0.39733890958128787
+    },
+    {
+      "room": "bathroom",
+      "spp": 80,
+      "mode": "policy",
+      "gpu_ms": 374.43584,
+      "mse": 0.15648233438772072,
+      "rmse": 0.39557848069342794
+    },
+    {
+      "room": "bathroom",
+      "spp": 80,
+      "mode": "policy",
+      "gpu_ms": 263.40864,
+      "mse": 0.15648233438772072,
+      "rmse": 0.39557848069342794
+    },
+    {
+      "room": "bathroom",
+      "spp": 64,
+      "mode": "base",
+      "gpu_ms": 302.045184,
+      "mse": 0.15787820906724687,
+      "rmse": 0.39733890958128787
+    },
+    {
+      "room": "kitchen",
+      "spp": 64,
+      "mode": "base",
+      "gpu_ms": 463.047136,
+      "mse": 0.012295903391256085,
+      "rmse": 0.11088689458748534
+    },
+    {
+      "room": "kitchen",
+      "spp": 128,
+      "mode": "policy",
+      "gpu_ms": 522.130432,
+      "mse": 0.017775617356431107,
+      "rmse": 0.13332523150713488
+    },
+    {
+      "room": "kitchen",
+      "spp": 128,
+      "mode": "policy",
+      "gpu_ms": 408.874208,
+      "mse": 0.017775617356431107,
+      "rmse": 0.13332523150713488
+    },
+    {
+      "room": "kitchen",
+      "spp": 64,
+      "mode": "base",
+      "gpu_ms": 461.948928,
+      "mse": 0.012295903391256085,
+      "rmse": 0.11088689458748534
+    }
+  ],
+  "quality_matches": [
+    {
+      "room": "bathroom",
+      "api": "dxr",
+      "spp": 1,
+      "candidate": 4,
+      "speedup": 0.24740735233988773
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "spp": 1,
+      "candidate": 4,
+      "speedup": 0.23907234922298193
+    },
+    {
+      "room": "kitchen",
+      "api": "dxr",
+      "spp": 1,
+      "candidate": 1,
+      "speedup": 2.1639053893509015
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "spp": 1,
+      "candidate": 4,
+      "speedup": 0.9314832891100816
+    },
+    {
+      "room": "bathroom",
+      "api": "dxr",
+      "spp": 4,
+      "candidate": 16,
+      "speedup": 0.29432135508524393
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "spp": 4,
+      "candidate": 16,
+      "speedup": 0.3854087848926104
+    },
+    {
+      "room": "kitchen",
+      "api": "dxr",
+      "spp": 4,
+      "candidate": 4,
+      "speedup": 0.7614156337176651
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "spp": 4,
+      "candidate": 16,
+      "speedup": 0.9917258513013038
+    },
+    {
+      "room": "bathroom",
+      "api": "dxr",
+      "spp": 16,
+      "candidate": 64,
+      "speedup": 0.23343646119381417
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "spp": 16,
+      "candidate": 64,
+      "speedup": 0.348089860690942
+    },
+    {
+      "room": "kitchen",
+      "api": "dxr",
+      "spp": 16,
+      "candidate": 16,
+      "speedup": 1.0404307984684937
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "spp": 16,
+      "candidate": 64,
+      "speedup": 0.5417415771462549
+    },
+    {
+      "room": "bathroom",
+      "api": "dxr",
+      "spp": 64,
+      "candidate": null,
+      "speedup": null
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "spp": 64,
+      "candidate": null,
+      "speedup": null
+    },
+    {
+      "room": "kitchen",
+      "api": "dxr",
+      "spp": 64,
+      "candidate": 64,
+      "speedup": 1.024843709068768
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "spp": 64,
+      "candidate": null,
+      "speedup": null
+    }
+  ]
+}

@@ -89,7 +89,17 @@ def check(renderer, folder, preview=None):
     (folder/"dye.pfm").write_bytes(b"PF\n8 2\n-1.0\n"+texels.tobytes())
     dyed = split+"albedo-map sheet dye.pfm\n"
     local_dye = render("felt-walk", scene=dyed)
+    dxr = "dxr" in Path(renderer).stem.lower()
+    if dxr:
+        assert json.loads(out.with_suffix(".pfm.json").read_text())["local_cloth_shader"]
     paired_dye = render("felt-walk", scene=dyed+"cloth-albedo sheet paired\n")
+    if dxr:
+        assert not json.loads(out.with_suffix(".pfm.json").read_text())["local_cloth_shader"]
+        # An unused paired material forces the full shader without changing any hit.
+        full = render("felt-walk", scene=dyed+"material spare fabric .7 .7 .7 .38\n"
+                      "surface-detail spare felt-walk\nalbedo-map spare dye.pfm\ncloth-albedo spare paired\n")
+        assert not json.loads(out.with_suffix(".pfm.json").read_text())["local_cloth_shader"]
+        np.testing.assert_array_equal(local_dye, full)
     assert local_dye[:,33:36].mean((0,1)).min() > .001
     ratios = paired_dye[:,33:36].mean((0,1))/local_dye[:,33:36].mean((0,1))
     print("paired dye", ratios, flush=True)

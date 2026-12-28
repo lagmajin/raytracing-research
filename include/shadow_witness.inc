@@ -22,8 +22,22 @@ uint witnessSource(uint x,uint y,uint width,uint height,uint passId) {
 #else
 #define SV3 float3
 #endif
+#ifdef RT_PROJECTED_CUTS
+// Homogeneous segment test. T is independent of the endpoint, so all
+// accepted endpoints for a fixed origin lie in the same convex shadow.
+bool projectedInside(SV3 o, SV3 d, SV3 a, SV3 u, SV3 v) {
+    SV3 s=o-a, p=cross(d,v), q=cross(s,u);
+    float det=dot(u,p), D=abs(det), side=det<0.0?-1.0:1.0;
+    float U=side*dot(s,p), V=side*dot(d,q), T=side*dot(v,q);
+    float dd=dot(d,d);
+    return dd>0.04 && D*D>1e-6*dot(u,u)*dot(v,v)*dd &&
+        U>0.002*D && V>0.002*D && U+V<0.998*D && T>0.001*D && T<0.999*D;
+}
+#endif
 bool blocksSegment(SV3 origin, SV3 dir, float lengthToLight, SV3 a, SV3 u, SV3 v) {
-#ifdef RT_DISABLE_SHADOW_WITNESS
+#if defined(RT_PROJECTED_CUTS)
+    return projectedInside(origin,dir*lengthToLight,a,u,v);
+#elif defined(RT_DISABLE_SHADOW_WITNESS)
     return false;
 #else
     SV3 p=cross(dir,v), s=origin-a, q=cross(s,u);

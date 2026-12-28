@@ -18,6 +18,8 @@ function(enable_parallel_readback target)
   endif()
 endfunction()
 set(CMAKE_CXX_STANDARD 17)
+add_executable(rt_transport_budget EXCLUDE_FROM_ALL tools/transport_budget.cpp)
+target_include_directories(rt_transport_budget PRIVATE include)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(rtcore src/rt.cpp src/cpu_primary.cpp src/bvh_build.cpp src/bvh_pack.cpp src/bvh_refit.cpp src/bvh_traversal.cpp src/bvh_single.cpp src/spectral.cpp src/texture_io.cpp src/medium_grid.cpp src/bvh8.cpp src/sobol_packet.cpp)
@@ -116,6 +118,43 @@ if(RT_ENABLE_NRI_PROBE)
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_gbuffer.frag" -o "${RT_NRI_GBUFFER_FRAG_SPV}"
       DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_gbuffer.frag"
       VERBATIM)
+    add_custom_target(rt_projected_vk
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/cuts"
+      VERBATIM)
+    foreach(mode base proj audit0 audit1 point window policy combined haar paths paths_policy livegi)
+      set(flags "")
+      if(mode MATCHES "^(proj|audit1|point|window|combined)$")
+        list(APPEND flags -DRT_PROJECTED_CUTS=1)
+      endif()
+      if(mode MATCHES "^audit")
+        list(APPEND flags -DRT_CUT_AUDIT=1)
+      endif()
+      if(mode MATCHES "^(policy|combined)$")
+        list(APPEND flags -DRT_TRANSPORT_POLICY=1)
+      endif()
+      if(mode MATCHES "^paths")
+        list(APPEND flags -DRT_CUT_AUDIT=1 -DRT_PATH_AUDIT=1)
+        if(mode STREQUAL "paths_policy")
+          list(APPEND flags -DRT_TRANSPORT_POLICY=1)
+        endif()
+      endif()
+      if(mode STREQUAL "livegi")
+        list(APPEND flags -DRT_LIVE_INDIRECT=1)
+      endif()
+      if(mode STREQUAL "haar")
+        list(APPEND flags -DRT_HAAR_HISTORY=1)
+      endif()
+      if(mode STREQUAL "window")
+        list(APPEND flags -DRT_COST_WINDOW=1)
+      endif()
+      if(mode STREQUAL "point")
+        list(APPEND flags -DRT_POINT_ONLY=1)
+      endif()
+      add_custom_command(TARGET rt_projected_vk POST_BUILD
+        COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp ${flags}
+          "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
+          -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/${mode}.spv" VERBATIM)
+    endforeach()
     add_custom_command(OUTPUT "${RT_NRI_GBUFFER_SHADOW_SPV}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
       COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
@@ -334,6 +373,20 @@ if(WIN32)
       target_compile_definitions(rt_ray_cone_gpu PRIVATE RT_RAY_CONE_SHADER_PATH="${RAY_CONE_SHADER}")
       add_dependencies(rt_ray_cone_gpu ray_cone_shader)
       set(DXR_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil")
+      add_custom_target(rt_transport_dxr
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LOCAL_CLOTH=1 -D RT_TRANSPORT_POLICY=1
+          -Fo "${DXR_SHADER}.checker.local.policy" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LOCAL_CLOTH=1 -D RT_TRANSPORT_POLICY=1 -D RT_PROJECTED_CUTS=1
+          -Fo "${DXR_SHADER}.checker.local.cuts.policy" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        VERBATIM)
+      add_custom_target(rt_projected_dxr
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_PROJECTED_CUTS=1
+          -Fo "${DXR_SHADER}.cuts" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_PROJECTED_CUTS=1 -D RT_CHECKER=1
+          -Fo "${DXR_SHADER}.checker.cuts" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_PROJECTED_CUTS=1 -D RT_CHECKER=1 -D RT_LOCAL_CLOTH=1
+          -Fo "${DXR_SHADER}.checker.local.cuts" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        VERBATIM)
       add_custom_command(OUTPUT "${DXR_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
@@ -350,9 +403,20 @@ if(WIN32)
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1
           -Fo "${DXR_SHADER}.live" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/live_history.inc include/surface_optics.inc include/frame_moments.inc VERBATIM)
+      add_custom_target(rt_live_gi_dxr
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1 -D RT_LIVE_INDIRECT=1
+          -Fo "${DXR_SHADER}.live.gi" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        VERBATIM)
+      add_custom_target(rt_haar_dxr
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1 -D RT_HAAR_HISTORY=1
+          -Fo "${DXR_SHADER}.live.haar" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        VERBATIM)
       add_custom_target(rt_live_shader DEPENDS "${DXR_SHADER}.live")
       add_custom_command(OUTPUT "${DXR_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -Fo "${DXR_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      add_custom_command(OUTPUT "${DXR_SHADER}.checker.local"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LOCAL_CLOTH=1 -Fo "${DXR_SHADER}.checker.local" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       foreach(link_variant normal checker nostats nostats_checker)
         set(link_args -D RT_LIGHT_LINK=1)
@@ -682,7 +746,7 @@ if(WIN32)
       add_custom_command(OUTPUT "${MIRROR_FILTER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${MIRROR_FILTER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/mirror_filter.hlsl"
         DEPENDS shaders/mirror_filter.hlsl VERBATIM)
-      add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}.sum" "${DXR_SHADER}.tiles" "${MIRROR_FILTER}" "${DXR_SHADER}" "${DXR_SHADER}.checker" "${DXR_SHADER}.spectral" "${DXR_SHADER}.spectralpair" "${DXR_SHADER}.spectraldepths" "${ALPHA_SHADER}" "${ALPHA_SHADER}.checker" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" "${WAVEFRONT_GENERATE_SHADER}" "${WAVEFRONT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_GENERATE_SHADER}" "${WAVEFRONT_COMPACT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_SHADE_SHADER}" "${WAVEFRONT_BOUNCE_INTERSECT_SHADER}" "${WAVEFRONT_BOUNCE_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DEPTH3_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_SECOND_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DISPATCH_ARGS_SHADER}" ${formula_variants})
+      add_custom_target(dxr_shader DEPENDS "${DXR_SHADER}.sum" "${DXR_SHADER}.tiles" "${MIRROR_FILTER}" "${DXR_SHADER}" "${DXR_SHADER}.checker" "${DXR_SHADER}.checker.local" "${DXR_SHADER}.spectral" "${DXR_SHADER}.spectralpair" "${DXR_SHADER}.spectraldepths" "${ALPHA_SHADER}" "${ALPHA_SHADER}.checker" "${SPECIAL_SHADER}" "${NOSTATS_SHADER}" "${NOSTATS_SHADER}.checker" "${NOSHADOW_SHADER}" "${RIS_SHADER}" "${RIS_SHADER}.nostats" "${WAVEFRONT_GENERATE_SHADER}" "${WAVEFRONT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_GENERATE_SHADER}" "${WAVEFRONT_COMPACT_INTERSECT_SHADER}" "${WAVEFRONT_COMPACT_SHADE_SHADER}" "${WAVEFRONT_BOUNCE_INTERSECT_SHADER}" "${WAVEFRONT_BOUNCE_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_GROUPED_INTERSECT_SHADER}" "${WAVEFRONT_TRANSPORT_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DEPTH3_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_SECOND_SHADE_SHADER}" "${WAVEFRONT_TRANSPORT_DISPATCH_ARGS_SHADER}" ${formula_variants})
       set(VOLUME_SHADER "${CMAKE_CURRENT_BINARY_DIR}/volume.dxil")
       add_custom_command(OUTPUT "${VOLUME_SHADER}"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -Fo "${VOLUME_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
@@ -690,6 +754,10 @@ if(WIN32)
       add_custom_command(OUTPUT "${VOLUME_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -D RT_CHECKER=1
           -Fo "${VOLUME_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
+      add_custom_command(OUTPUT "${VOLUME_SHADER}.checker.local"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_VOLUME=1 -D RT_CHECKER=1 -D RT_LOCAL_CLOTH=1
+          -Fo "${VOLUME_SHADER}.checker.local" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
       add_custom_command(OUTPUT "${DXR_SHADER}.sum"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${DXR_SHADER}.sum" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/batch_sum.hlsl"
@@ -707,7 +775,7 @@ if(WIN32)
             -Fo "${VOLUME_SHADER}${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
           DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli shaders/medium_grid.hlsli VERBATIM)
       endforeach()
-      add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}" "${VOLUME_SHADER}.checker"
+      add_custom_target(dxr_volume DEPENDS "${VOLUME_SHADER}.checker.local" "${VOLUME_SHADER}" "${VOLUME_SHADER}.checker"
         "${VOLUME_SHADER}.uniform" "${VOLUME_SHADER}.uniform.checker")
       add_executable(rt_dxr src/dxr.cpp)
       enable_parallel_readback(rt_dxr)

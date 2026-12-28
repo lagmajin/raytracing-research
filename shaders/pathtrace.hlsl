@@ -234,6 +234,13 @@ float screenDepth(uint i,uint w) {
 #if !defined(RT_ALPHA_CUTOUT) && !defined(RT_OMM) && !defined(RT_LIGHT_LINK) && !defined(RT_CLUSTERED)
 #define RT_OPAQUE_WITNESS
 static uint primaryBlocker=0xffffffffu, backupBlocker=0xffffffffu;
+bool useOpaqueWitness() {
+#ifdef RT_PROJECTED_CUTS
+    return true;
+#else
+    return (control.y&0x00400000u)!=0;
+#endif
+}
 bool cachedShadow(uint index,float3 origin,float3 dir,float dist) {
     Quad blocker=quads[index];
     return blocksSegment(origin,dir,dist,blocker.p,blocker.u,blocker.v);
@@ -299,7 +306,7 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
     Hit h=(Hit)0;
     h.found=q.CommittedStatus()!=COMMITTED_NOTHING;
 #ifdef RT_OPAQUE_WITNESS
-    if(shadow && h.found && (control.y&0x00400000u)!=0) {
+    if(shadow && h.found && useOpaqueWitness()) {
         h.t=q.CommittedRayT();
         h.quadIndex=0xffffffffu;
         if(q.CommittedStatus()==COMMITTED_TRIANGLE_HIT && q.CommittedInstanceID()!=1)
@@ -908,6 +915,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     uint4 cutoffs=spectralCutoffs();
 #endif
     bool delta=true;
+#ifdef RT_TRANSPORT_POLICY
+    bool bsdfOnly=false;
+#endif
 #ifdef RT_ENV_NEE
     bool previousEnvironmentNee=false;
     uint environmentRng=hash(rng^pixelIndex^sampleId^0x9e3779b9u);
@@ -1241,6 +1251,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(depth==1) bins[3]+=emitterRadiance(quads[h.quadIndex],-d);
 #endif
                 float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
+#ifdef RT_TRANSPORT_POLICY
+                if(bsdfOnly) w=1;
+#endif
 #ifdef RT_LIGHT_MIX
                 uint lightIndex=quads[h.quadIndex].pad0&0x7fffffffu;
                 if(lightIndex>0 && lightIndex<=control.w) {
@@ -1414,7 +1427,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 }
             }
         }
-#if defined(RT_CHECKER) && !defined(RT_STOCHASTIC_ALBEDO)
+#if defined(RT_CHECKER) && !defined(RT_STOCHASTIC_ALBEDO) && !defined(RT_LOCAL_CLOTH)
         if(roomStyle==18 && pairedAlbedo && any(p!=localPoint)) {
             Quad dst=quads[entryFace];
             float3 normal=cross(dst.u,dst.v), q=p-dst.p;
@@ -1538,7 +1551,25 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             previousEnvironmentNee=true;
         }
 #endif
+#ifdef RT_TRANSPORT_POLICY
+        // Choose the proposal before drawing any samples. A skipped light
+        // proposal must also disappear from the reverse MIS denominator.
+        bsdfOnly=false;
+        if(rough && m.alpha<0.16 && m.texturePad.x==0 && control.w>0 && !terminal &&
+           depth+1u<(dimensions.w&0xffffffu)) {
+            mixWeight=1;
+            Quad lamp=quads[lights[0]];
+            float3 to=lamp.p+emitterOffset(lamp)-p;
+            float r2=max(1e-10,dot(to,to));
+            float3 axis=to*rsqrt(r2);
+            float omega=max(0.,-dot(emitterAreaVector(lamp),axis))/r2;
+            bsdfOnly=control.w==1 && omega>4*m.alpha*m.alpha &&
+                dot(reflect(d,n),axis)>0.98;
+        }
+        if(!bsdfOnly && m.kind==0 && control.w>0) {
+#else
         if(m.kind==0 && control.w>0) {
+#endif
             float probability;
             float lightU=drawPath(rng,depth,0,sampleId,pixelKey);
             uint li=min(uint(lightU*control.w),control.w-1); // uniform temporal path
@@ -1728,7 +1759,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     visible=!intersectLinked(so,sd/dist,1e-6,dist-2e-5,true,linkRecords[qi].lightBit).found;
 #else
 #ifdef RT_OPAQUE_WITNESS
-                                    bool reuse=depth==1 && (control.y&0x00400000u)!=0;
+                                    bool reuse=depth==1 && useOpaqueWitness();
                                     [branch] if(reuse && primaryBlocker!=0xffffffffu) {
                                         visible=!cachedShadow(primaryBlocker,so,sd/dist,dist);
 #ifndef RT_ONE_WITNESS
@@ -1811,6 +1842,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             }
         }
         if(depth==1) firstLighting=result;
+#ifdef RT_LIVE_INDIRECT
+        if(depth==1 && m.kind==0 && !rough && m.texturePad.x==0)
+           if(beginIndirect(pixelIndex,dimensions.x,dimensions.y,groups.w,result,
+              float4(frameGuide.xyz,liveDepth),eye.xyz,forward.xyz,right.xyz,up.xyz,lens.x)) break;
+#endif
         bool giDelta=m.kind==1 || m.kind==2;
         bool giGloss=rough && m.texturePad.x==0;
         if(depth==1 && (control.y&0x2000u)!=0 && (m.kind==0 || (giCompactMode() && giDelta)) && h.quadIndex!=0xffffffffu) {
@@ -1994,6 +2030,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             float energy=peak*etaScale;
             float q=rrDepth>0 && depth>=rrDepth ? min(0.95,energy)
                     : clamp(energy,depth==2u ? 0.75 : 0.5,1.0);
+#ifdef RT_TRANSPORT_POLICY
+            // Only lower the survival floor for diffuse tails. Specular
+            // paths retain the previous schedule. No hard energy cutoff.
+            if(!rough && !delta && (control.y&0x00400000u)==0 && rrDepth==0)
+                q=clamp(sqrt(energy),depth==2u ? 0.5 : 0.25,1.0);
+#endif
             bool cv=(control.y&0x00400000u)!=0 && (dimensions.w>>24)==0 && (control.z&8u)==0;
             if(cv && depth==3u) q=clamp(energy,0.125,0.95);
             float survival=pairedSurvival(pixelKey,sampleId,depth,q);

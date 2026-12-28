@@ -335,7 +335,8 @@ static std::vector<char> loadComputeBinary(const std::string& file) {
     if(!f) throw std::runtime_error("Cannot read shader");
     return bytes;
 }
-static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false,bool linked=false,bool lightMix=false,bool environmentNee=false,bool denoiseAov=false,bool uniformVolume=false,bool staticGI=false,const char* profile="") {
+static bool projectedShadows=false, transportPolicy=false;
+static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false,bool linked=false,bool lightMix=false,bool environmentNee=false,bool denoiseAov=false,bool uniformVolume=false,bool staticGI=false,const char* profile="",bool* localCloth=nullptr) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
 #ifdef RT_AGILITY_PREVIEW
     if(raygen) path=RT_SER_SHADER_PATH;
@@ -371,10 +372,29 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     if(denoiseAov) file+=".denoise";
     if(spectrum && !spectrum->first.empty())
         file+=spectrum->count ? ".spectraldepths" : !spectrum->second.empty() ? ".spectralpair" : ".spectral";
+    // Restrict specialization to the exact binary built by CMake.
+    if(localCloth) {
+        *localCloth=*localCloth && (file==std::string(RT_DXR_SHADER_PATH)+".checker" ||
+                                    file==std::string(RT_VOLUME_SHADER_PATH)+".checker");
+        if(*localCloth) file+=".local";
+    }
     if(staticGI && (file==RT_DXR_SHADER_PATH || file==std::string(RT_DXR_SHADER_PATH)+".checker" ||
                     file==std::string(RT_DXR_SHADER_PATH)+".nostats" || file==std::string(RT_DXR_SHADER_PATH)+".nostats.checker")) {
         const bool textured=file.size()>=8 && file.compare(file.size()-8,8,".checker")==0;
         file=std::string(RT_DXR_SHADER_PATH)+".nostats"+(textured?".checker":"")+".staticgi"+profile;
+    }
+    if(projectedShadows || transportPolicy) {
+        const std::string base=RT_DXR_SHADER_PATH;
+        if(file!=base && file!=base+".checker" && file!=base+".checker.local") {
+            std::cerr<<"specialized shader retained, projected shadows disabled\n";
+            projectedShadows=false;
+        }
+        if(transportPolicy && file!=base+".checker.local") {
+            std::cerr<<"transport policy disabled for this material shader\n";
+            transportPolicy=false;
+        }
+        if(projectedShadows) file+=".cuts";
+        if(transportPolicy) file+=".policy";
     }
     return loadComputeBinary(file);
 }
@@ -605,7 +625,7 @@ int main(int argc,char** argv) {
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
-        bool liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
+        bool indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -665,7 +685,9 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
-            if(arg=="--temporal-view" || arg=="--nrd-input") {
+            if(arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view") {
+                indirectHistory=arg=="--gi-view";
+                haarHistory=arg=="--haar-view";
                 liveHistory=interactive=pipelineSetup=localScene=true;
                 nrdInput=arg=="--nrd-input";
                 continue;
@@ -699,6 +721,8 @@ int main(int argc,char** argv) {
             }
             if(arg=="--material-wavefront") { materialWave=true; continue; }
             if(arg=="--material-ser") { materialSer=true; continue; }
+            if(arg=="--transport-policy") { transportPolicy=true; continue; }
+            if(arg=="--projected-shadows") { projectedShadows=true; continue; }
             if(arg=="--no-pipeline-cache") { cacheOptions.enabled=false; continue; }
             if(arg=="--pipeline-cache-dir" && i+1<argc) { cacheOptions.directory=argv[++i]; continue; }
             if(arg=="--no-scene-specialization") { specializeScene=false; continue; }
@@ -2134,6 +2158,8 @@ int main(int argc,char** argv) {
            probe || temporal || mode || recursive || raygen || clustered || formula ||
            baselineMask || !trajectory.empty() || pairedResident))
             throw std::runtime_error("sample lanes require 2 or 4, complete 8x8 tiles, single Sobol surface and no stateful shadow thinning");
+        bool localCloth=!wavefrontPrimary && std::none_of(scene.materials.begin(),scene.materials.end(),
+            [](const Material& m){return m.clothPairedAlbedo && m.albedoMap>=0;});
         if((materialWave || materialSer) && (!compactActive || cacheFlags!=0x3000u || !splitDenoise ||
             previousCamera || giLoad || giSave || collect || scene.medium.enabled || scene.hasLinks() ||
             alphaCutout || checkerMode || environmentNee || wavefrontPrimary || raygen || clustered ||
@@ -2159,7 +2185,11 @@ int main(int argc,char** argv) {
            sampleLanes!=1 || risCandidates || cacheFlags || transport::selection() ||
            (nrdInput && presentFrames>=0) || !(checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals)))
             throw std::runtime_error("live history requires textured pinhole beauty, 1 spp and --no-stats");
-        auto shader=liveHistory ? loadComputeBinary(RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        if((projectedShadows || transportPolicy) && (liveHistory || wavefrontPrimary || raygen || clustered)) {
+            std::cerr<<"retaining existing traversal for this shader family\n";
+            projectedShadows=transportPolicy=false;
+        }
+        auto shader=liveHistory ? loadComputeBinary(indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+".wave"+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         if(pathWave) shader=loadComputeBinary(pathPrefix+"0");
@@ -3508,6 +3538,9 @@ int main(int argc,char** argv) {
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
              <<", \"checker_mode\": \""<<(checkerMode==2 ? "cone" : checkerMode==1 ? "fixed" : "off")<<"\", \"checker_mip_bytes\": "<<(checkerMode ? 349524 : 0)
              <<", \"alpha_cutout_mode\": \""<<(ommAlpha?"omm":alphaCutout?"texture":"off")<<"\", \"omm_demo\": "<<(ommDemo?"true":"false")<<", \"omm_array_resource_width_bytes\": "<<ommArrayBytes
+             <<", \"transport_policy\": "<<(transportPolicy?"true":"false")
+             <<", \"projected_shadows\": "<<(projectedShadows?"true":"false")
+             <<", \"local_cloth_shader\": "<<(localCloth?"true":"false")
              <<", \"path_flags\": "<<pathFlags<<", \"path_wave\": "<<(pathWave?"true":"false")<<", \"path_wave_forced_sort\": "<<(forceBins?"true":"false")
              <<", \"material_wavefront\": "<<(materialWave?"true":"false")<<", \"material_ser\": "<<(materialSer?"true":"false")
              <<", \"scene_features\": "<<sceneFeatures.flags<<", \"scene_profile\": \""<<profile<<"\""

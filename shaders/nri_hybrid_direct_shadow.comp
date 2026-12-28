@@ -375,6 +375,36 @@ float screenDepth(uint i,uint w) {
     return p.w==1.0 ? length(p.xyz-params.eyeScale.xyz) : 0.0;
 }
 #include "../include/shadow_witness.inc"
+#ifdef RT_CUT_AUDIT
+vec3 cutStats=vec3(0);
+#endif
+#ifdef RT_PROJECTED_CUTS
+// One bit per quadrant. Reject grazing receivers so the signed ray offset
+// stays constant across all endpoints. Never interpolate across triangles.
+uint projectedCells(uint id,uint receiver,uint emitter,vec3 pos,vec3 ng,vec3 a,vec3 b,vec3 c) {
+    TriangleData tri=triangles[id];
+    if(tri.ids.x==receiver || tri.ids.x==emitter) return 0u;
+    vec3 x=b-a,y=c-a,mid=a+0.5*(x+y)-pos;
+    float side=dot(mid,ng);
+    if(abs(side)<=0.5*(abs(dot(x,ng))+abs(dot(y,ng)))+
+        0.001*(1.0+length(mid)+length(x)+length(y))) return 0u;
+    vec3 o=pos+ng*(side>0.0?1e-7:-1e-7);
+    vec3 t,u,v;
+    trianglePositions(id,tri,t,u,v);
+    u-=t; v-=t;
+    vec3 d=a-o;
+    uint bits=0u;
+    for(uint k=0u;k<4u;k++)
+        if(projectedInside(o,d+x*float(k&1u)+y*float(k>>1u),t,u,v)) bits|=1u<<k;
+    if(bits==15u || bits==0u) return bits;
+    if(!projectedInside(o,d+0.5*(x+y),t,u,v)) return 0u;
+    if(!projectedInside(o,d+0.5*x,t,u,v)) bits&=12u;
+    if(!projectedInside(o,d+0.5*x+y,t,u,v)) bits&=3u;
+    if(!projectedInside(o,d+0.5*y,t,u,v)) bits&=10u;
+    if(!projectedInside(o,d+x+0.5*y,t,u,v)) bits&=5u;
+    return bits;
+}
+#endif
 uint primaryBlocker=0xffffffffu, backupBlocker=0xffffffffu;
 bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float dist) {
     TriangleData blocker=triangles[index];
@@ -405,6 +435,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     if (!(shadowDistance > 3.0e-7)) return 0.0;
     vec3 shadowDirection = offsetOriginSegment ? shadowDelta / shadowDistance : wi;
     bool reuse=(scenePaths()&0x40000000u)!=0u && !writeVisibility && counts.x>1.0;
+#ifdef RT_PROJECTED_CUTS
+    reuse=!writeVisibility && counts.x>1.0;
+#endif
     if(reuse && primaryBlocker!=0xffffffffu) {
         if(cachedShadow(primaryBlocker,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
 #ifndef RT_ONE_WITNESS
@@ -423,6 +456,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
                cachedShadow(record&0xffffffu,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
         }
     }
+#ifdef RT_CUT_AUDIT
+    cutStats.x++;
+#endif
     rayQueryEXT shadowQuery;
     rayQueryInitializeEXT(shadowQuery, sceneAS,
                           gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
@@ -491,15 +527,30 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
         vec3 a, b, c;
         trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
         float hi = 0.0, lo = 3.402823e38;
+#ifdef RT_COST_WINDOW
+        float mean=0.0, m2=0.0;
+#endif
         for (uint k = 0u; k < 4u; ++k) {
             uint key = scramble(pixel + 0x854b1965u) ^ scramble(4u*i + k);
             vec2 uv = 0.5 * (vec2(k & 1u, k >> 1u) + vec2(uniform01(key), uniform01(key ^ 0x6540c321u)));
             float w = areaWeight(pixel, source, position, ng, n, i, light, samplePoint(light,a,b,c,uv),
                                  m, incident, vec2(0));
+#ifdef RT_COST_WINDOW
+            float diff=w-mean;
+            mean+=diff/float(k+1u);
+            m2+=diff*(w-mean);
+#endif
             hi = max(hi,w);
             lo = min(lo,w);
         }
+#ifdef RT_COST_WINDOW
+        // Compare estimated variance after the floor to a local relative
+        // budget. A dark pilot is not evidence of full shadow.
+        float floorN=float((params.meta.w >> 11u) & 63u);
+        noisy = noisy || m2>3.0*floorN*0.0036*mean*mean;
+#else
         noisy = noisy || hi - lo > 0.35 * hi;
+#endif
     }
     return noisy ? budget - 4u : ((params.meta.w >> 11u) & 63u);
 }
@@ -531,10 +582,70 @@ void mixHit(uint pixel, uint primitive, uint endpoint, vec3 value) {
     mixContribution(pixel,1u,endpoint,value);
 }
 
+#ifdef RT_TRANSPORT_POLICY
+// 0 = MIS, 1 = VNDF alone, 2 = NEE alone for direct hits.
+// Never suppress the continuation used to estimate indirect transport.
+uint directStrategy(MaterialData m,vec3 p,vec3 n,vec3 incident) {
+    if((params.meta.w&64u)==0u || sceneLights()!=1u || m.finishData.w!=0u) return 0u;
+    LightData l=lights[0];
+    vec3 to=l.positionArea.xyz-p;
+    float r2=max(dot(to,to),1e-12);
+    vec3 axis=to*inversesqrt(r2);
+    float omega=l.positionArea.w*max(0.0,-dot(l.normal.xyz,axis))/r2;
+    if(m.kind==5u && m.emission.w<0.16 && omega>4.0*m.emission.w*m.emission.w &&
+       dot(reflect(incident,n),axis)>0.98) return 1u;
+    if(m.kind==0u && omega<0.025) return 2u;
+    return 0u;
+}
+
+// Importance on secondary vertices, retaining support at every lamp.
+// The existing two MIS weights remain complementary because we estimate
+// the original sum over lights using an inverse selection probability.
+uint drawLamp(uint pixel,uint key,vec3 p,vec3 n,out float correction) {
+    float cdf[8];
+    float sum=0.0;
+    for(uint j=0u;j<sceneLights();j++) {
+        LightData l=lights[j];
+        vec3 to=l.positionArea.xyz-p;
+        float inv=1.0/max(dot(to,to),1e-10);
+        vec3 wi=to*sqrt(inv);
+        sum+=dot(l.emission.xyz,vec3(0.2126,0.7152,0.0722))*l.positionArea.w*
+             max(0.0,dot(n,wi))*max(0.0,-dot(l.normal.xyz,wi))*inv;
+        cdf[j]=sum;
+    }
+    float r=uniform01(scramble(pixel^scramble(key+0xd4b893abu)^scramble(uint(params.right.w))));
+    float prev=0.0;
+    for(uint j=0u;j<sceneLights();j++) {
+        float uniformMass=float(j+1u)/float(sceneLights());
+        float next=sum>0.0 ? mix(uniformMass,cdf[j]/sum,0.75) : uniformMass;
+        if(j+1u==sceneLights()) next=1.0;
+        if(r<next && next>prev) {
+            correction=1.0/(next-prev);
+            return j;
+        }
+        prev=next;
+    }
+    correction=1.0;
+    return kMissId;
+}
+#endif
+
 vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     vec3 geometricNormal, vec3 shadingNormal, vec3 albedo, uint vertexKey, MaterialData m, vec3 incident, uint continuations) {
     vec3 color=vec3(0), totalCoat=vec3(0);
-    for (uint i = 0u; i < sceneLights(); ++i) {
+    uint firstLight=0u,endLight=sceneLights();
+    float correction=1.0;
+#ifdef RT_TRANSPORT_POLICY
+    uint strategy=continuations>0u ? directStrategy(m,position,shadingNormal,incident) : 0u;
+    if(strategy==1u) return vec3(0);
+    if(strategy==2u) continuations=0u;
+    if(vertexKey!=0u && sceneLights()>1u && sceneLights()<=8u &&
+       (params.meta.w&20u)==0u && (params.meta.w>>24u)==0u) {
+        uint lamp=drawLamp(linearIndex,vertexKey,position,shadingNormal,correction);
+        if(lamp!=kMissId) { firstLight=lamp; endLight=lamp+1u; }
+    }
+#endif
+    for (uint i = firstLight; i < endLight; ++i) {
         LightData light = lights[i];
         vec3 weighted=vec3(0);
         vec3 coated=vec3(0), coat=vec3(0);
@@ -550,9 +661,40 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             vec3 a, b, c;
             trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
             uint key = scramble(linearIndex ^ (uint(params.right.w) * 0x9e3779b9u) ^ scramble(vertexKey) ^ scramble(i + 0x75923e15u));
+#ifdef RT_AREA_TEST_SEED
+            key=scramble(key ^ uint(RT_AREA_TEST_SEED));
+#endif
             vec2 shift = (vec2(key >> 9u, scramble(key ^ 0xa0761d65u) >> 9u) + 0.5) / 8388608.0;
+#ifdef RT_PROJECTED_CUTS
+            uint blocked=0u, tested=0xffffffffu;
+#ifdef RT_POINT_ONLY
+            bool project=false;
+#else
+            bool project=count>=16u && (params.meta.w&6u)==2u && light.meta.z==0u;
+#endif
+#endif
             for (uint j = 0u; j < count; ++j) {
+#ifdef RT_PROJECTED_CUTS
+                if(project && tested!=primaryBlocker && primaryBlocker!=0xffffffffu && j+8u<count) {
+                    tested=primaryBlocker;
+                    blocked|=projectedCells(tested,sourcePrimitiveId,light.meta.x,position,geometricNormal,a,b,c);
+                    if(blocked==15u) {
+#ifdef RT_CUT_AUDIT
+                        cutStats.y+=float(count-j);
+#endif
+                        break;
+                    }
+                }
+#endif
                 vec2 uv = fract(shift + vec2(float(j) / float(count), float(bitfieldReverse(j)) * 2.3283064365386963e-10));
+#ifdef RT_PROJECTED_CUTS
+                if((blocked&(1u<<((uv.x>=0.5?1u:0u)+(uv.y>=0.5?2u:0u))))!=0u) {
+#ifdef RT_CUT_AUDIT
+                    cutStats.z++;
+#endif
+                    continue;
+                }
+#endif
                 vec3 point = samplePoint(light, a, b, c, uv);
                 float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                      shadingNormal, i, light, point, m, incident, vec2(count, (params.meta.w & 64u) != 0u ? continuations : 0u));
@@ -563,6 +705,10 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             }
             weighted/=float(count); coated/=float(count);
         }
+#ifdef RT_TRANSPORT_POLICY
+        weighted*=correction;
+        coated*=correction;
+#endif
         vec3 contribution=albedo*light.emission.rgb*weighted;
         color+=contribution;
         totalCoat+=light.emission.rgb*coated;
@@ -672,6 +818,10 @@ bool giCompactMode() { return (scenePaths()&0x00100000u)!=0u; }
 #define LIVE_GLSL
 #include "../include/live_history.inc"
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+#ifdef RT_CUT_AUDIT
+    imageStore(outputImage,pixel,vec4(cutStats,1));
+    return;
+#endif
     if(params.up.w==-2.0 || params.up.w==-3.0 || params.up.w==-4.0 || params.up.w==-5.0) {
         ivec2 dim=imageSize(outputImage);
         vec3 p=imageLoad(gPosition,pixel).xyz;
@@ -763,6 +913,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     vec3 result = vec3(0);
     coatShare=vec3(0);
     uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
+#ifdef RT_WALK_TEST_SEED
+    key=scramble(key ^ uint(RT_WALK_TEST_SEED));
+#endif
     float travel = length(position - params.eyeScale.xyz);
     uint bounces=scenePaths() & 0x0007ffffu;
     bool paired=(scenePaths() & 0x80000000u)!=0u;
@@ -771,6 +924,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         uint sampleKey = depth == 0u ? key : key ^ scramble(4u * path + depth);
         bool delta = (sceneFeatures&3u)!=0u && (surface.kind == 3u || surface.kind == 4u);
         vec3 direction;
+#ifdef RT_TRANSPORT_POLICY
+        uint strategy=delta ? 0u : directStrategy(surface,position,shadingNormal,incident);
+#endif
         float previousPdf = 0.0;
         if (delta) {
             bool entering = dot(incident, geometricNormal) < 0.0;
@@ -813,6 +969,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 float energy=max(throughput.r,max(throughput.g,throughput.b))*float(sceneSamples());
                 bool cv=(scenePaths()&0x40000000u)!=0u && (params.meta.w>>24u)==0u && (params.meta.w&16u)==0u;
                 float q=max(energy,cv ? (depth==1u ? 0.75 : 0.5) : (depth==1u ? 0.8125 : 0.625));
+#ifdef RT_TRANSPORT_POLICY
+                if(!cv && surface.kind==0u)
+                    q=clamp(sqrt(energy),depth==1u ? 0.5 : 0.25,1.0);
+#endif
                 float survival=pairedSurvival(key,path,depth+1u,q);
                 if(cv && depth==1u) {
                     vec3 proxy=min(0.25*result,0.04*throughput);
@@ -833,6 +993,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             limitT=reflectionLimit(origin-params.eyeScale.xyz,direction,params.forwardAspect.xyz,
                 params.right.xyz,params.up.xyz,params.eyeScale.w,dims.x,dims.y,(scenePaths()&0x00400000u)!=0u && params.right.w>1.0);
         }
+#ifdef RT_PATH_AUDIT
+        cutStats.y++;
+#endif
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, limitT);
         while (rayQueryProceedEXT(query)) {}
         if(limitT<1.0e30 && rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
@@ -869,6 +1032,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                     float pLight = t*t / (lightCos * triangle.normal.w);
                     float nB = depth == 0u ? float(sceneSamples()) : 1.0;
                     float nL = depth == 0u ? float(primaryBudget) : 1.0;
+#ifdef RT_TRANSPORT_POLICY
+                    if(strategy==2u) break;
+                    if(strategy==0u)
+#endif
                     throughput *= powerWeight(nB * previousPdf, nL * pLight);
                 }
                 if (surface.finishData.z!=0u) throughput*=hitScale(triangle.ids.x,-direction);
@@ -1290,6 +1457,15 @@ void main() {
         }
     }
     bool worldReplay=worldGI && ((giGloss || giDelta) ? giDirectionalReady(avg,stats,passId) : giReady(avg,stats,passId,giCompactMode()));
+#ifdef RT_LIVE_INDIRECT
+    if(params.up.w==-2.0 && material.kind==0u && material.finishData.w==0u &&
+       beginIndirect(linearIndex,uint(imageSize(outputImage).x),uint(imageSize(outputImage).y),uint(params.right.w),color,
+           vec4(frameGuide.xyz,dot(position-params.eyeScale.xyz,params.forwardAspect.xyz)),
+           params.eyeScale.xyz,params.forwardAspect.xyz,params.right.xyz,params.up.xyz,params.eyeScale.w)) {
+        storeTransport(pixel,linearIndex,vec4(color,1.0));
+        return;
+    }
+#endif
     if(worldReplay) color+=giReplay(avg,stats,giPool);
     else if(replay) color+=history.xyz;
     else if ((params.meta.w & 32u) != 0u) {
