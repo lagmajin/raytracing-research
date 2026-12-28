@@ -35,7 +35,7 @@ bool needsPass(uint i, Q2 dim, float tolerance) {
 
 // Reserve a contiguous segment once per 8x8 group. Pixel IDs, not queue
 // positions, remain the RNG keys. A padded 2D dispatch supports large films.
-void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack, uint feedbackPass, bool iterative) {
+void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack, uint feedbackPass, bool iterative, bool detailMode) {
     uint lane = (xy.y%8u)*8u+xy.x%8u;
     bool valid = xy.x<dim.x && xy.y<dim.y;
     uint i = xy.y*dim.x+xy.x, size=dim.x*dim.y;
@@ -45,7 +45,7 @@ void selectPixels(Q2 xy, Q2 dim, float tolerance, bool pack, uint feedbackPass, 
             // Revisit inactive pixels too: new neighbors can invalidate a stop.
             float decision;
             if (feedbackPass==5u || feedbackPass==7u || feedbackPass==10u || feedbackPass==13u) {
-                decision=iterativeBudget(xy,dim,tolerance,feedbackPass);
+                decision=iterativeBudget(xy,dim,tolerance,feedbackPass,detailMode);
                 feedbackWrite(i,size,decision);
             } else decision=feedbackRead(i,size);
             float flags=queueMoments(i,size).w;

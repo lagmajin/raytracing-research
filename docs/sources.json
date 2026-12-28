@@ -1,5 +1,5 @@
 {
-  "reviewed_utc": "2026-12-27",
+  "reviewed_utc": "2026-12-28",
   "repositories": [
     {
       "name": "lagmajin/GraphicsLab",
@@ -18,14 +18,15 @@
     {
       "name": "lagmajin/camera-research",
       "branch": "main",
-      "commit": "bf13eae9e3fbd4946d68b7cc3346d36acc5c2a5d",
+      "commit": "2235bd8a64a01fdad046865c9b3b2ec1c8609d0f",
       "topics": ["experiments/pwm_rolling_shutter/pwm.cpp"]
     },
     {
       "name": "lagmajin/provable-skips",
       "branch": "main",
-      "commit": "1edbcb23f00f1993f205d55578441c20ce777317",
+      "commit": "c2093656fd1618762987dffd949f5420eb4e5698",
       "topics": [
+        "experiments/linear-algebra/311-sequential-bucket-calibration/note.md",
         "experiments/control/21-component-dag-corridor-replay/note.md",
         "experiments/control/20-component-indexed-partial-replay/note.md",
         "experiments/control/18-compressed-batch-replay/note.md",
@@ -93,6 +94,7 @@
       "branch": "main",
       "commit": "c7b78ae53b5c9e120a4da022b26cd8b7d6813e1f",
       "topics": [
+        "experiments/rendering/06-gradient-variance/note.md",
         "experiments/rendering/64-bvh-traversal-skip/note.md",
         "experiments/rendering/66-bvh-sah-leaf/note.md",
         "experiments/rendering/67-binned-sah/note.md",
@@ -119,6 +121,7 @@
       "branch": "main",
       "commit": "074e0dabfdb1bd27c3c72b89d0ce4dc5f9b24b67",
       "topics": [
+        "experiments/expD_shrinkage.mjs",
         "experiments/expB3d_adaptive_sampling.mjs",
         "results/results.md",
         "docs/synthesis.md",
@@ -137,8 +140,9 @@
     {
       "name": "lagmajin/OzakiFluids",
       "branch": "main",
-      "commit": "af2d1deb042b565744e9385a4f94f7ad202588ab",
+      "commit": "dc1fc2b832ab5798b6dc68f5641eaa477c35af73",
       "topics": [
+        "PANEL_CACHE.md",
         "OZAKI_SCHEME.md",
         "MRT.md",
         "STAGES.md",
@@ -151,8 +155,9 @@
     {
       "name": "lagmajin/nuclear-transport-research",
       "branch": "main",
-      "commit": "2fefac9fd087bde1e5fd15b3775a32014205b2ce",
+      "commit": "f1b890996ade1c88a80034178a647dad710c106a",
       "topics": [
+        "experiments/188-win-ascale-weak/src/main.cpp",
         "experiments/181-replicated-seedbase-ci/README.md",
         "experiments/153-window-efficiency-harness/README.md",
         "experiments/154-total-cost-h40k/README.md",
@@ -174,8 +179,11 @@
     {
       "name": "lagmajin/computational-finance-cg",
       "branch": "main",
-      "commit": "1ed83ee2b3bc93e3f662cda1b4e547aa8da04838",
+      "commit": "f736078726c63217663c77157a8854b3bad20f6d",
       "topics": [
+        "experiments/weight_clipping_bias_variance.jl",
+        "experiments/sobol_sensitivity_bridge.jl",
+        "experiments/rr_efficiency_multiseed.jl",
         "experiments/neyman_optimal_allocation.jl",
         "experiments/antithetic_box.jl",
         "experiments/path_tracer_mlmc.jl",
@@ -190,6 +198,7 @@
       "branch": "main",
       "commit": "f7e24f3351738f0667b473da889f216176cfc72a",
       "topics": [
+        "renderer/office_mixed_denoise.py",
         "experiments/led/136-virtual-photometry/note.md",
         "renderer/bitterli135.md",
         "experiments/combustion/134-tea-variance/note.md",

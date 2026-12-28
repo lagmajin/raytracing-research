@@ -15,7 +15,7 @@ float meanNoise(D4 mean, D4 m, D4 signals) {
 }
 // Filter incident diffuse light, but keep view-dependent radiance in RGB.
 // A peak dominating the history is different from a persistent bright edge.
-D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,bool pilot,bool iterative) {
+D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,bool pilot,bool iterative,bool detailMode) {
     uint i=xy.y*dim.x+xy.x, size=dim.x*dim.y;
     D4 a=resolveSurface(i,size), s=resolveReflection(i,size);
     D3 floorRGB=D3(0.055,0.055,0.055);
@@ -39,9 +39,10 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
     float uncertainty=variance/(variance+0.009*y*y+1e-10);
     float spread=rough+(1.0-rough)*uncertainty;
     D3 lightSum=zero, glossSum=zero;
+    float neighborVariance=0.0;
     float dw=0.0, sw=0.0, local=0.0, support=0.0, peers=0.0;
     int radius=iterative && pilot ? 1 : (feedback && !pilot && !sharp ? 3 : 2);
-    if(iterative && !pilot && a.w>=0.8 && uncertainty>0.70) radius=4;
+    if(iterative && !pilot && a.w>=0.8 && uncertainty>(detailMode ? 0.48 : 0.70)) radius=4;
     for(int dy=-radius;dy<=radius;++dy) for(int dx=-radius;dx<=radius;++dx) {
         int x=int(xy.x)+dx, row=int(xy.y)+dy;
         if(x<0 || row<0 || x>=int(dim.x) || row>=int(dim.y) || (dx==0 && dy==0)) continue;
@@ -60,25 +61,33 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
         float l=signalY(other.xyz);
         float v=meanNoise(other,queueMoments(j,size),resolveSignal(j,size));
         bool broad=iterative && a.w>=0.8;
+        if(detailMode && pilot) neighborVariance+=min(v,4.0*variance);
         if(broad) v*=0.70;
         float reliability=wideWeights ? 1.5 : (feedback ? 3.7 : 4.0);
         if(iterative && sharp && wideWeights) reliability*=0.75;
+        if(detailMode && !pilot && !sharp) reliability*=0.45;
         float w=max(0.0,10.0*cosine-9.0)/
             ((1.0+0.45*float(dx*dx+dy*dy))*(1.0+(wideWeights ? 1.0 : 2.0)*contrast+(iterative ? 400.0 : 800.0)*depth*depth)*(1.0+reliability*v/(l*l+1e-6)));
         local+=w*l;
         support+=w;
         if(l>0.55*y && t.w<0.42*other.w*l) peers+=w;
         // A low central estimate can otherwise veto every brighter neighbor.
-        bool reliable=feedback && v<(iterative ? 0.22 : 0.15)*l*l;
+        bool reliable=feedback && v<(detailMode ? 0.25 : (iterative ? 0.22 : 0.15))*l*l;
         if(l>2.5*y+0.0005) {
-            if(!reliable || l>=5.0*y+0.003) continue;
-            if(!wideWeights) w*=iterative ? 0.85 : 0.65;
+            if(!reliable || l>=(detailMode ? 6.0 : 5.0)*y+0.003) continue;
+            if(!wideWeights) w*=detailMode ? 1.0 : (iterative ? 0.85 : 0.65);
         }
         D3 ratio=albedo/otherAlbedo;
         // Preserve low-contrast albedo modulation after spatial averaging.
         if(feedback) {
             float gain=wideWeights ? 0.36 : 0.19;
             if(iterative) gain=wideWeights ? (a.w<0.0 ? 0.38 : 0.33) : 0.16;
+            if(detailMode && !pilot) {
+                // Soft-threshold the pairwise Haar high band in albedo space.
+                float amplitude=sqrt(dot(edge,edge));
+                float keep=max(0.0,1.0-0.006/max(amplitude,1e-6));
+                gain+=keep*(sharp ? 1.6 : 0.36)/(1.0+18.0*amplitude);
+            }
             ratio*=white+gain*edge;
         }
         D3 d=max(other.xyz-t.xyz,zero)*ratio;
@@ -93,17 +102,40 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
         glossSum+=ws*t.xyz;
         sw+=ws;
     }
+    if(detailMode && pilot) center.w=neighborVariance;
+    bool isolated=detailMode && !pilot && (y<0.15 || y>0.75) && peak>0.7 && peers<0.4;
+    float rest=isolated ? max(0.0,(center.w*y-s.w)/max(1.0,center.w-1.0)) : y;
+    if(isolated && support<0.6 && variance>0.12*y*y) {
+        // Subtract the peak pass analytically. This estimate informs
+        // only the display resolve, never subsequent sampling statistics.
+        float nearby=support>0.1 ? local/support : rest;
+        float ceiling=1.8*max(rest,nearby)+0.002;
+        if(y>ceiling) center.xyz*=ceiling/y;
+    }
     if(support<0.6) return center;
     float cap=(iterative && !sharp ? 2.65 : 3.0)*local/support+0.003;
+    if(isolated && peak>0.78) {
+        cap=min(cap,1.85*max(rest,local/support)+0.001);
+    }
     bool spike=y>cap && variance>0.09*y*y && peak>0.31 && peers<0.4;
     float scale=spike ? cap/y : 1.0;
+    if(isolated && peak>0.85 && peers<0.3 && variance>0.2*y*y) {
+        scale=min(scale,(2.5*rest+0.001)/max(y,1e-8));
+    }
     float k=variance/(variance+0.0004*y*y+1e-9);
     // Jittered weave normals already integrate some of the fiber footprint.
     if(wideWeights && a.w>=0.0) k*=sharp ? 1.08 : 1.35;
     if(a.w<0.0) k*=iterative ? 0.31 : (feedback ? 0.285 : 0.48);
     float ks=k*(0.06+1.55*spread);
     if(iterative && a.w>=0.8) k*=1.85;
+    if(detailMode && !pilot) {
+        if(a.w<0.0) k*=0.84;
+        if(y>0.45 && peak<0.5) { k*=0.7; ks*=0.7; }
+        if(a.w>=0.8 && y<0.25) k*=1.5;
+        if(y>0.07 && y<1.0 && peak<0.35) scale=1.0;
+    }
     if(iterative && sharp) ks*=wideWeights ? 1.2 : 1.0;
+    if(detailMode && !pilot && !wideWeights) ks*=0.95;
     if(wideWeights) ks*=1.0+0.25*uncertainty;
     if(!spike && peak<0.31 && y>cap) return center;
     D3 result=(scale*diffuse+k*lightSum)/(1.0+k*dw)
@@ -111,14 +143,14 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
     center.xyz=result*min(1.0,(2.0*scale*y+0.0005)/max(1e-8,signalY(result)));
     return center;
 }
-D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback,bool iterative) {
+D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback,bool iterative,bool detailMode) {
     uint i=xy.y*dim.x+xy.x, size=dim.x*dim.y;
     D4 center=queueMean(i), guide=resolveGuide(i,size);
     if (guide.w<=0.0) return center;
     float y=signalY(center.xyz);
     float variance=meanNoise(center,queueMoments(i,size),resolveSignal(i,size));
     if (variance<=1e-14) return center;
-    if (splitMode) return splitResolve(xy,dim,center,guide,variance,feedback,false,iterative);
+    if (splitMode) return splitResolve(xy,dim,center,guide,variance,feedback,false,iterative,detailMode);
     D3 sum=D3(0.0,0.0,0.0);
     float weight=0.0, local=0.0, support=0.0;
     for (int dy=-2;dy<=2;++dy) for (int dx=-2;dx<=2;++dx) {
@@ -168,7 +200,7 @@ float feedbackBudget(D2 xy,D2 dim,float tolerance) {
         return 0.0;
     float v=meanNoise(center,queueMoments(i,size),resolveSignal(i,size));
     if(v<=1e-14) return 0.0;
-    D4 filtered=splitResolve(xy,dim,center,guide,v,true,true,false);
+    D4 filtered=splitResolve(xy,dim,center,guide,v,true,true,false,false);
     D3 delta=filtered.xyz-center.xyz;
     float y=signalY(filtered.xyz);
     float scale=max(0.002,y)*tolerance;
@@ -178,7 +210,7 @@ float feedbackBudget(D2 xy,D2 dim,float tolerance) {
     return risk<0.135 ? 6.0 : risk<0.40 ? 8.0 : risk<0.90 ? 11.0 : 14.0;
 }
 // Zero delegates to the guard, negative pauses, positive resumes.
-float iterativeBudget(D2 xy,D2 dim,float tolerance,uint passNumber) {
+float iterativeBudget(D2 xy,D2 dim,float tolerance,uint passNumber,bool detailMode) {
     uint i=xy.y*dim.x+xy.x, size=dim.x*dim.y;
     D4 center=queueMean(i), guide=resolveGuide(i,size);
     float last=-1.0;
@@ -197,19 +229,28 @@ float iterativeBudget(D2 xy,D2 dim,float tolerance,uint passNumber) {
     // Skip the gather on very noisy active pixels. Paused pixels still
     // need a fresh neighborhood estimate before they can be reactivated.
     float bound=tolerance*max(0.003,raw);
+    if(detailMode && raw>0.25 && v>0.08*raw*raw && center.w<float(passNumber)) {
+        pilotWrite(i,size,-1.0);
+        return 1.0;
+    }
     if(center.w>=float(passNumber) && v>12.0*limit*bound*bound) {
         pilotWrite(i,size,-1.0);
         return 0.0;
     }
-    D4 filtered=splitResolve(xy,dim,center,guide,v,true,true,true);
+    D4 filtered=splitResolve(xy,dim,center,guide,v,true,true,true,detailMode);
     float y=signalY(filtered.xyz);
     pilotWrite(i,size,y);
     D3 delta=filtered.xyz-center.xyz;
     float scale=max(0.003,y)*tolerance;
     float drift=last<0.0 ? 0.0 : abs(last-y);
+    if(detailMode) {
+        // Shrink isolated variance estimates toward the neighborhood.
+        v=0.92*v+0.08*(filtered.w/8.0);
+        limit*=raw>0.15 ? 1.25 : 1.75;
+    }
     float risk=(0.09*dot(delta,delta)+0.26*v+0.55*drift*drift)/(scale*scale);
     if(last>=0.0 && drift>1.6*scale && risk>1.5 && center.w<float(passNumber)) return 1.0;
-    if(detail && passNumber<=7u) return 0.0;
+    if(detail && passNumber<=(detailMode && a.w>=0.6 ? 5u : 7u)) return 0.0;
     return risk<limit ? -1.0 : 0.0;
 }
 #undef D2

@@ -11,7 +11,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
     parser.add_argument("--shaders", type=Path, help="Vulkan SPIR-V directory, omit for DXR")
-    parser.add_argument("--filter", choices=["firefly-resample", "adaptive-denoise", "split-denoise", "feedback-denoise", "iterative-denoise"])
+    parser.add_argument("--filter", choices=["firefly-resample", "adaptive-denoise", "split-denoise", "feedback-denoise", "iterative-denoise", "detail-denoise"])
     args = parser.parse_args()
     shaders = args.shaders
     base = (Path(__file__).resolve().parents[1]/"scenes/transport_light_mix.rt").read_text()

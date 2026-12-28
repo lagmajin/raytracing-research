@@ -23,6 +23,7 @@ def main():
     parser.add_argument("scene", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--error", default=0.08, type=float)
+    parser.add_argument("--detail", action="store_true", help="compare iterative and texture-preserving HDR modes")
     parser.add_argument("--iterative", action="store_true", help="compare single and repeated feedback")
     parser.add_argument("--bedroom", action="store_true", help="measure the Bedroom sheet and wood patches")
     parser.add_argument("--feedback", action="store_true", help="compare split and residual-guided sampling at equal caps")
@@ -54,6 +55,10 @@ def main():
         if args.feedback or args.split or args.fireflies or args.queue:
             parser.error("--iterative is a separate comparison")
         modes = ("feedback", "iterative")
+    if args.detail:
+        if args.iterative or args.feedback or args.split or args.fireflies or args.queue:
+            parser.error("--detail is a separate comparison")
+        modes = ("iterative", "detail")
     results = {key: [] for key in modes}
     evaluated = {}
 
@@ -63,7 +68,7 @@ def main():
         n = (64 if vk else 256) if ref else frames
         if key in ("fast","split"):
             n = 11 if vk else 20
-        if key in ("short","feedback","iterative"):
+        if key in ("short","feedback","iterative","detail"):
             n = 9 if vk else 16
         cmd = [executable, args.scene]
         if vk:
@@ -78,15 +83,17 @@ def main():
         cmd += ["--pipeline-setup", "--frame-pipeline" if key == "host" else "--gpu-mean"]
         if not vk and key != "host":
             cmd += ["--submit-passes", "4"]
-        if key in ("adaptive", "guarded", "compact", "resample", "denoise", "fast", "split", "short", "feedback", "iterative"):
+        if key in ("adaptive", "guarded", "compact", "resample", "denoise", "fast", "split", "short", "feedback", "iterative", "detail"):
             tolerance = args.guard_error if key != "adaptive" and args.guard_error is not None else args.error
             cmd += ["--adaptive-error", str(tolerance)]
         if key == "guarded":
             cmd += ["--variance-guard"]
-        if key in ("compact", "resample", "denoise", "fast", "split", "short", "feedback", "iterative"):
+        if key in ("compact", "resample", "denoise", "fast", "split", "short", "feedback", "iterative", "detail"):
             cmd += ["--compact-active"]
         if key == "resample":
             cmd += ["--firefly-resample"]
+        if key == "detail":
+            cmd += ["--detail-denoise"]
         if key == "iterative":
             cmd += ["--iterative-denoise"]
         if key == "feedback":
@@ -120,7 +127,7 @@ def main():
             print(json.dumps(entry), file=log)
         if not ref:
             results[key].append(ms)
-            if (args.fireflies or args.split or args.feedback or args.iterative) and evaluated.setdefault(key, count) != count:
+            if (args.fireflies or args.split or args.feedback or args.iterative or args.detail) and evaluated.setdefault(key, count) != count:
                 raise ValueError(f"non-repeatable sample count for {key}")
         print(key, round(ms, 2), round(count/pixels, 3), flush=True)
 
@@ -130,7 +137,7 @@ def main():
     else:
         run("reference")
     keys = list(results)
-    for i in list(range(len(keys))) * (2 if args.feedback or args.iterative else 1):
+    for i in list(range(len(keys))) * (2 if args.feedback or args.iterative or args.detail else 1):
         for key in keys[i:]+keys[:i]:
             run(key)
     print("median ms", {k: round(median(times), 2) for k, times in results.items()})
@@ -143,7 +150,7 @@ def main():
         if evaluated["fast"] > evaluated["denoise"]:
             raise ValueError("shorter run evaluated more samples")
         compare = (*keys, "reference")
-    elif args.feedback or args.iterative:
+    elif args.feedback or args.iterative or args.detail:
         compare = (*keys, "reference")
     elif args.split:
         assert evaluated["fast"] == evaluated["split"] >= evaluated["short"]
@@ -158,12 +165,19 @@ def main():
     for key in compare:
         delta = screen[key].astype(float)-screen["reference"]
         bright = np.count_nonzero(delta.mean(axis=2)>64)
+        if args.detail:
+            # Scene-linear luminance drift complements the displayed outlier count.
+            luma = np.array([0.2126,0.7152,0.0722])
+            y = rgb[key]@luma
+            yr = rgb["reference"]@luma
+            print(key,"mean Y drift",float(np.mean(y-yr)),"HDR positive tail",
+                  float(np.mean(np.maximum(0,y-yr)**2)**0.5))
         print(key, "bright residuals", bright, "linear RMSE", np.mean((rgb[key]-rgb["reference"])**2)**0.5,
               "display MAE", np.abs(delta).mean(), "display RMSE", np.mean(delta**2)**0.5)
         Image.fromarray(screen[key]).save(out/(key+".png"))
     if args.fireflies:
         compare = ("compact", "fast", "denoise", "reference")
-    if args.split or args.feedback or args.iterative:
+    if args.split or args.feedback or args.iterative or args.detail:
         if args.split:
             compare = ("fast","short","split","reference")
         # Project high-frequency display structure onto a fixed reference.

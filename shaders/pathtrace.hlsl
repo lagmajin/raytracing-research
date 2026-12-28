@@ -1792,6 +1792,8 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+    bool detailMode=schedule==0xacf3u || schedule==0xacf4u || schedule==0xad06u;
+    if(detailMode) schedule-=16u;
     bool iterative=schedule==0xace3u || schedule==0xace4u || schedule==0xacf6u;
     if(iterative) schedule-=16u;
     bool feedback=schedule==0xacd3u || schedule==0xacd4u || schedule==0xace6u;
@@ -1804,11 +1806,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     if(schedule==0xacc5u || schedule==0xacc6u) {
         if(id.x<dimensions.x && id.y<dimensions.y)
             outputImage[4*dimensions.x*dimensions.y+id.y*dimensions.x+id.x]=
-                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u,splitFilter,feedback,iterative);
+                adaptiveResolve(id.xy,dimensions.xy,schedule==0xacc6u,splitFilter,feedback,iterative,detailMode);
         return;
     }
     if(schedule==0xacc3u || schedule==0xacc4u) {
-        selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u,feedback ? temporal.z&65535u : 0u,iterative);
+        selectPixels(id.xy,dimensions.xy,asfloat(temporal.y),schedule==0xacc4u,feedback ? temporal.z&65535u : 0u,iterative,detailMode);
         return;
     }
     if((schedule==0xacc2u || schedule==0xacc8u) && (temporal.z&65535u)>=5u) {

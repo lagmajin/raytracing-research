@@ -812,3 +812,85 @@ tests/active_queue.py --filter iterative-denoise matched masked and
 compact outputs exactly on the odd-size fixture (96805 DXR, 86338 VK,
 71048 empty on both). Relevant Release variants ran on hardware.
 No full suite, CPU or Mitsuba rerun.
+
+## Detail preserving HDR resolve
+
+Use --detail-denoise in place of --iterative-denoise. Both still need
+--gpu-mean --adaptive-error T, with --compact-active optional. The
+same include implements both backends. No extra dispatch or history
+plane. The new mode is experimental. Reproduce the above experiment
+with grey_moments.py --detail instead of --iterative, keeping --bedroom
+for Bedroom, --guard-error .18 for DXR and .26 for VK.
+
+Research transfer (revisions in docs/sources.json):
+
+* GraphicsLab shaders/lib/indirect_budget.hlsli inspired the 3x3
+  pilot variance estimate. Blend 8% of the eight neighbors' capped
+  contributions into the decision, counting rejected taps as zero.
+  No reprojection or fixed-sum budget transfer.
+* wavelet-render-research experiments/expD_shrinkage.mjs motivated
+  soft thresholding on normalized pairs of albedos. Use surviving
+  detail to modulate diffuse remapping, attenuating the gain on large
+  discontinuities. This is neither a complete DWT nor a SURE fit.
+* provable-skips experiments/montecarlo/393-jackknife-mean-skip-bootstrap
+  motivated computing the mean without the peak pass as
+  max(0,(n Y - peak)/(n-1)). Only use it in the final filter for
+  isolated, unstable pixels. No replay, no change to raw moments.
+  A rare true reflection can still be attenuated. This is a biased
+  heuristic, with cancellation possible in float, no proof of safe skips.
+* led-research renderer/office_mixed_denoise.py inspired measuring
+  scene-linear mean Y drift and positive residual RMS in addition
+  to display outliers. No independent half-frame reconstruction.
+* computational-finance-cg weight_clipping_bias_variance.jl and
+  rr_efficiency_multiseed.jl inform the checks for bias and the limit
+  of same-seed timings. Deferred rendering-research-sub1 gradient
+  clipping (no mixture optimization here), camera-research PSF and
+  LightRaysLensFlareSim ghosts (optical changes confound the comparison),
+  OzakiFluids panel caching, nuclear-transport-research absorption
+  thresholds and provable-skips bucket calibration (different workloads).
+
+These are combined adaptations, not benchmarks of donor implementations.
+Same scenes, reference images, hardware, caps and ABBA protocol as
+above. Bright counts use mean RGB display residual above +64; the
+linear metric uses all RGB components before display conversion.
+
+| scene | API | mode | passes | process ms | GPU ms | linear RMSE | display RMSE | bright |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| room | dxr | iterative | 11.375 | 2183.1 | 1176.4 | 0.013813 | 6.092 | 33 |
+| room | dxr | detail | 10.968 | 2138.1 | 1142.2 | 0.013861 | 6.130 | 27 |
+| room | vk | iterative | 7.418 | 5281.2 | 3421.8 | 0.020854 | 7.523 | 4 |
+| room | vk | detail | 7.139 | 5074.1 | 3239.9 | 0.020854 | 7.506 | 3 |
+| bed | dxr | iterative | 12.350 | 2601.6 | 1183.4 | 0.113214 | 5.736 | 215 |
+| bed | dxr | detail | 11.750 | 2557.0 | 1107.9 | 0.112618 | 5.799 | 165 |
+| bed | vk | iterative | 7.094 | 7743.1 | 3930.6 | 0.375860 | 4.885 | 19 |
+| bed | vk | detail | 6.876 | 7678.0 | 3896.5 | 0.367889 | 4.922 | 25 |
+
+| scene | API | patch | prior contrast | prior error | new contrast | new error |
+|---|---|---|---:|---:|---:|---:|
+| room | dxr | sofa | 0.3620 | 4.4630 | 0.3820 | 4.4709 |
+| room | dxr | floor | 0.2341 | 3.4561 | 0.2592 | 3.4769 |
+| room | vk | sofa | 0.7389 | 2.7728 | 0.7490 | 2.7874 |
+| room | vk | floor | 0.2075 | 7.4478 | 0.2137 | 7.4526 |
+| bed | dxr | sheet | 0.2130 | 1.3896 | 0.2194 | 1.4047 |
+| bed | dxr | floor | 0.4562 | 2.5609 | 0.4663 | 2.5698 |
+| bed | dxr | wardrobe | 0.0883 | 2.3525 | 0.0897 | 2.3522 |
+| bed | vk | sheet | 0.5980 | 1.5059 | 0.6100 | 1.5282 |
+| bed | vk | floor | 0.5955 | 2.8602 | 0.6097 | 2.8640 |
+| bed | vk | wardrobe | 0.4826 | 2.9102 | 0.4953 | 2.9033 |
+
+| scene | API | mean Y drift prior / new | positive Y RMS prior / new | median GPU time saved |
+|---|---|---|---|---:|
+| room | DXR | -0.001482 / -0.001519 | 0.005019 / 0.004992 | 2.91% |
+| room | VK | -0.002033 / -0.002013 | 0.002409 / 0.002428 | 5.32% |
+| bed | DXR | -0.006658 / -0.007050 | 0.063678 / 0.063092 | 6.38% |
+| bed | VK | -0.013253 / -0.013092 | 0.095835 / 0.055126 | 0.87% |
+
+Aligned contrast rose on all ten patches, though eight detail RMSEs
+rose too. Notice that positive Y RMS (over all pixels with negative
+residuals zeroed) fell 42% on Bedroom VK even as the display count
+increased. Grey DXR linear error rose 0.35%. Keep opt-in. Bedroom VK
+saved 3.06% pixel passes but timing variation exceeds the median
+speed gain. Fixed seed, tuning on both scenes, no general speed claim.
+Release tests/active_queue.py --filter detail-denoise matched packed
+and masked paths exactly (96375 DXR, 85560 VK and 71048 empty on
+both). No full suite, CPU or Mitsuba rerun.
