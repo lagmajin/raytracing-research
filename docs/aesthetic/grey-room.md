@@ -293,3 +293,53 @@ continuations, MIS). All closed. The same CPU meter gave 62.87 lx.
 The Vulkan probe still has scene restrictions including opacity maps.
 The full Grey Room was only rendered on DXR. CTest desk_lux checks
 the analytic centred square, calibration, blocking and dimming.
+
+## Directional upholstery and varnish under the measured LED rig
+
+Use these directives after defining the fabric and varnish finishes. Omit
+them for the baseline. All three paths use include/surface_optics.inc.
+
+    surface-optics SofaBSDF fiber-sheen
+    surface-optics FloorBSDF layered-wood
+    surface-optics TableWoodBSDF layered-wood
+
+The UV tangent approximates yarn/grain direction, so orient UVs to match
+the texture. Crossed slopes and an azimuthal Charlie sheen approximate
+fabric. The footprint fade assumes metric UVs. Two anisotropic GGX lobes
+model varnish, attenuating the broad lower return on entry and exit.
+This ignores internal bending and repeated returns. Parameters are artistic,
+not measurements of the room materials. Vulkan retains approximate diffusion.
+
+Run python experiments/aesthetic/grey_optics.py <led-measured.rt> <rt_dxr.exe>
+<fresh-output-directory> with the 8-strip ACUVIVID-24CV55-4016 scene above.
+The script also creates a sibling scene to preserve relative asset paths.
+Windows Release, RTX 4070 Ti, DXR 1920x1080, 1024 spp, seed 42, depth 10,
+RR 4, compact mesh, environment NEE, full LED power, sky 0.035, ACES x3,
+no denoising. One pair took 15730 / 16916 ms (+7.5%). Floor highlights
+changed most, sofa sheen was subtle and isolated bright samples remain.
+
+For the two-light test append surface-optics cloth fiber-sheen and
+surface-optics wood layered-wood on separate lines to scenes/transport_light_mix.rt.
+At 96x64, tools/transport_aov.py --light-mix and tests/light_lobe_mix.py
+passed with maximum absolute linear reconstruction errors 4.74e-7 CPU,
+1.41e-6 DXR (128 spp, seed 42, depth 6) and 3.51e-7 Vulkan hybrid
+(ray-plane, MIS, 3 bounces, 8 samples). This tests closure, not agreement
+with Mitsuba or identical appearance across backends.
+
+### GPU readback and host parallelism
+
+Configure -DRT_TBB_READBACK=ON with TBB_DIR pointing at oneTBB's CMake
+package for pixel-parallel DXR accumulation/unpacking and up to four
+concurrent Vulkan transport layer writers (all 30 test PFMs identical
+to serial output). Default OFF. Vulkan still waits for GPU completion.
+
+On the same two-light fixture resized to 1920x1080 run rt_dxr.exe scene.rt
+image.pfm 1 42 5 --no-stats --batch-passes 12 with and without
+--async-readback. This requires CPU summation and one pass per submission.
+A second float4 buffer costs 31.64 MiB. The previous fenced image can
+be summed while the GPU renders the next. Pixel addition order is fixed.
+With oneTBB enabled in both cases, two ABBA runs (4 trials each) gave
+median batch_tail_ms 82.48 vs 67.16 (-18.6%, excludes first pass).
+Whole invocation including startup and output was 764 vs 785 ms, so no
+end-to-end speedup was demonstrated. All eight PFMs matched byte for byte.
+This does not measure oneTBB in isolation or accelerate the single room shot.

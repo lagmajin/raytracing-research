@@ -18,6 +18,20 @@
 #include "spectral_cli.hpp"
 #include "dxr_geometry.hpp"
 #include <chrono>
+#include <future>
+#ifdef RT_PARALLEL_READBACK
+#include <oneapi/tbb/parallel_for.h>
+#endif
+
+template<class F> static void forReadbackPixels(size_t count,F f) {
+#ifdef RT_PARALLEL_READBACK
+    oneapi::tbb::parallel_for(oneapi::tbb::blocked_range<size_t>(0,count,8192),[&](const auto& range) {
+        for(size_t i=range.begin();i<range.end();++i) f(i);
+    });
+#else
+    for(size_t i=0;i<count;++i) f(i);
+#endif
+}
 #include <unordered_set>
 #include <string_view>
 #include <array>
@@ -597,10 +611,11 @@ int main(int argc,char** argv) {
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false,wavefrontTransportGrouped=false,wavefrontTransportTwoBounce=false,wavefrontIndirect=false;
         bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
+        bool asyncReadback=false;
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            bool compatible=arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
+            bool compatible=arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
@@ -730,6 +745,7 @@ int main(int argc,char** argv) {
             else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
             else if(arg=="--paired-resident") pairedResident=true;
             else if(arg=="--half-indirect") halfIndirect=true;
+            else if(arg=="--async-readback") asyncReadback=true;
             else if(arg=="--gpu-sum") gpuSum=true;
             else if(arg=="--submit-passes" && i+1<argc) {
                 const std::string count=argv[++i];
@@ -878,6 +894,8 @@ int main(int argc,char** argv) {
             throw std::runtime_error("--indirect-tiles needs a batch, spp divisible by eight and no other indirect budget");
         if(batchOptions.count("--submit-passes") && !gpuSum)
             throw std::runtime_error("--submit-passes requires --gpu-sum");
+        if(asyncReadback && (batchPasses<2 || gpuSum || submitPasses!=1))
+            throw std::runtime_error("--async-readback needs --batch-passes >=2 and one CPU-summed pass per submission");
         if(gpuSum && batchPasses<2) throw std::runtime_error("--gpu-sum requires at least two batch passes");
         if(gpuTiles && (tileBudget || albedoBudget || quarterIndirect || halfIndirect || batchPasses<2 || spp%8))
             throw std::runtime_error("--gpu-tiles needs a batch, spp divisible by eight and no other indirect budget");
@@ -1115,7 +1133,7 @@ int main(int argc,char** argv) {
                 g.reduced|=uint32_t(m.clothCrossSigmaUm)<<16;
             // Finish (8 bits), walk budget (9), sigma in micrometres (15).
             // Zero fields preserve the legacy 48 crossings and 2 mm spread.
-            g.pad[0]=uint32_t(m.finish);
+            g.pad[0]=uint32_t(m.finish) | (m.surfaceOptics ? 128u : 0u);
             if(m.clothSigmaUm!=2000) g.pad[0]|=uint32_t(m.clothSigmaUm)<<17;
             if(m.detail==18) {
                 // Fabric reduction uses bit 0, cross sigma starts at bit 16.
@@ -2414,15 +2432,31 @@ int main(int argc,char** argv) {
         int tailSubmits=0;
         std::vector<Vec> passSum;
         uint64_t batchTotals[4]{};
+        // Only the device thread submits work. The CPU worker owns the previous
+        // completed image until its future is joined before buffer reuse.
+        ComPtr<ID3D12Resource> spare;
+        if(asyncReadback) spare=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto sumImage=[&](ComPtr<ID3D12Resource> image) {
+            D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
+            void* mapped=nullptr;
+            check(image->Map(0,&readRange,&mapped),"Map batch image");
+            const auto* rgb=static_cast<const float*>(mapped);
+            forReadbackPixels(passSum.size(),[&](size_t i) {
+                passSum[i]=passSum[i]+Vec{rgb[4*i],rgb[4*i+1],rgb[4*i+2]};
+            });
+            D3D12_RANGE noWrites{0,0};
+            image->Unmap(0,&noWrites);
+        };
+        std::future<void> pendingSum;
+        int completedImages=0;
         auto accumulatePass=[&](int slot) {
             void* source=nullptr;
             if(!gpuSum) {
-                D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
-                check(readback->Map(0,&readRange,&source),"Map batch image");
-                const auto* rgb=static_cast<const float*>(source);
-                for(size_t i=0;i<passSum.size();++i)
-                    passSum[i]=passSum[i]+Vec{rgb[4*i],rgb[4*i+1],rgb[4*i+2]};
-                readback->Unmap(0,nullptr);
+                if(pendingSum.valid()) pendingSum.get();
+                if(asyncReadback && ++completedImages<batchPasses) {
+                    pendingSum=std::async(std::launch::async,sumImage,readback);
+                    readback.Swap(spare);
+                } else sumImage(readback);
             }
             D3D12_RANGE checked{SIZE_T(slot)*28,SIZE_T(slot+1)*28};
             check(counterRead->Map(0,&checked,&source),"Map batch counters");
@@ -2583,10 +2617,10 @@ int main(int argc,char** argv) {
         if(transportCount) {
             std::vector<Vec> layer(pixels.size());
             for(unsigned k=0;k<transportCount;++k) {
-                for(size_t i=0;i<layer.size();++i) {
+                forReadbackPixels(layer.size(),[&](size_t i) {
                     const float* rgb=data+4*((k+1)*layer.size()+i);
                     layer[i]={rgb[0],rgb[1],rgb[2]};
-                }
+                });
                 writePfm(transport::layerPath(argv[2],k),scene.width,scene.height,layer);
             }
         }
@@ -2922,6 +2956,12 @@ int main(int argc,char** argv) {
              <<", \"batch_tail_submissions\": "<<tailSubmits<<", \"batch_tail_ms\": "<<tailMs
              <<", \"submit_passes\": "<<submitPasses
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
+             <<", \"async_readback\": "<<(asyncReadback?"true":"false")
+#ifdef RT_PARALLEL_READBACK
+             <<", \"tbb_readback\": true"
+#else
+             <<", \"tbb_readback\": false"
+#endif
              <<", \"batch_readback_bytes\": "<<(batchPasses>1 ? (gpuSum ? readBytes : imageBytes*batchPasses) : 0)
              <<", \"batch_shadow_rays\": "<<batchTotals[0]<<", \"batch_zero_skipped\": "<<batchTotals[1]
              <<", \"batch_bounded_skipped\": "<<batchTotals[2]<<", \"batch_bounce_rays\": "<<batchTotals[3]

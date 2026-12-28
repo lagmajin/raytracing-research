@@ -2,6 +2,10 @@
 #include "rt.hpp"
 #include "nri_vk_instances.hpp"
 
+#ifdef RT_PARALLEL_READBACK
+#include <oneapi/tbb/parallel_for.h>
+#include <oneapi/tbb/task_arena.h>
+#endif
 #include <NRI.h>
 #include <Extensions/NRIDeviceCreation.h>
 #include <Extensions/NRIWrapperVK.h>
@@ -634,11 +638,19 @@ public:
         }
         if (transportCount_) {
             const float* layers = static_cast<const float*>(visibility_.mapped);
-            for (unsigned k=0; k<transportCount_; ++k)
+            auto writeLayer = [&](unsigned k) {
                 resolveFilm(transport::layerPath(pfmPath,k), [&](size_t p) {
                     const float* rgb = layers + 4 * (transportCount_*p+k);
                     return Vec{rgb[0],rgb[1],rgb[2]};
                 });
+            };
+#ifdef RT_PARALLEL_READBACK
+            // Each writer has its own stream and scanline. Join before unmapping.
+            oneapi::tbb::task_arena writers(4);
+            writers.execute([&] { oneapi::tbb::parallel_for(0u, transportCount_, writeLayer); });
+#else
+            for (unsigned k=0; k<transportCount_; ++k) writeLayer(k);
+#endif
         }
         if (mixDir_) writeMix();
         uint64_t visible = 0, blocked = 0;
@@ -838,6 +850,18 @@ private:
             appendTexture(scene.albedoPixels, scene.albedoWidth, scene.albedoHeight, globalTexture);
             appendMips(scene.albedoMips, scene.albedoMipSize);
         }
+        // Index by scene primitive so raster and ray-query hits use the same UV axis.
+        uint32_t axisBase=0;
+        if (std::any_of(scene.materials.begin(),scene.materials.end(),[](const auto& m){return m.surfaceOptics;})) {
+            if (textureTexels.size()+scene.primitives.size()>deviceStorageRange/sizeof(textureTexels[0]))
+                throw std::runtime_error("surface frame table exceeds device storage");
+            axisBase=uint32_t(textureTexels.size())+1;
+            for (const auto& face:scene.primitives) {
+                Vec t=face.u*face.uvV[1]-face.v*face.uvU[1];
+                if (dot(t,t)>1e-20) t=unit(t);
+                textureTexels.push_back({float(t.x),float(t.y),float(t.z),0});
+            }
+        }
         std::vector<GpuMaterial> materials;
         materials.reserve(scene.materials.size());
         for (const Material& m : scene.materials) {
@@ -845,6 +869,7 @@ private:
             gpu.diffuse[0] = float(m.color.x); gpu.diffuse[1] = float(m.color.y); gpu.diffuse[2] = float(m.color.z);
             gpu.emission[0] = float(m.color.x); gpu.emission[1] = float(m.color.y); gpu.emission[2] = float(m.color.z);
             gpu.finish = uint32_t(m.finish);
+            gpu.reserved[1] = m.surfaceOptics ? axisBase : 0;
             gpu.reserved[0] = m.photometryOffset != UINT32_MAX;
             if (m.finish==Finish::Fabric && (m.detail==14 || m.detail==15 || m.detail==18))
                 gpu.diffusionUm = m.clothSigmaUm;
