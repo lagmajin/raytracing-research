@@ -462,8 +462,10 @@ public:
     void lightProbabilities(Vec from, LightSampling mode, std::vector<double>& probabilities, Stats* stats=nullptr,Vec receiver={}) const;
     int sampleLight(Vec from, LightSampling mode, double u, double& probability,
                     std::vector<double>& scratch, Stats& stats,Vec receiver={}) const;
+    // Optional Spatial scratch must still hold the same scene/from/receiver distribution.
     double lightPdf(int primitive,Vec from,Vec point,Vec normal,
-                    LightSampling mode=LightSampling::Uniform, Stats* stats=nullptr,Vec receiver={}) const;
+                    LightSampling mode=LightSampling::Uniform, Stats* stats=nullptr,Vec receiver={},
+                    const std::vector<double>* spatialAtFrom=nullptr) const;
 };
 struct Rng {
     uint64_t state, inc;

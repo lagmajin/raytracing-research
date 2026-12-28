@@ -41,8 +41,10 @@ def material_scene(folder):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7):
+def native(room, api, mode, repeats=7, *, ray_only=False):
     folder = root/room
+    if ray_only and api!='vulkan':
+        raise ValueError('ray-only is Vulkan specific')
     quality=mode=='quality32'
     key = f'{room}-{api}-{mode}'
     if quality:
@@ -64,6 +66,8 @@ def native(room, api, mode, repeats=7):
             if quality:
                 cmd.append('--gpu-mean')
             cmd += ['--resident-frames',str(repeats),'--pipeline-setup','--direct-mode','full-ray','--mis','--shadow-segment','offset-origin']
+            if ray_only:
+                cmd.append('--ray-only')
             metric = 'workload_ms'
         text=material_scene(folder)
         with tempfile.NamedTemporaryFile(mode='w',dir=folder,suffix='.rt',delete=False) as file:
@@ -94,6 +98,9 @@ def native(room, api, mode, repeats=7):
         Image.fromarray(display(im)).save(dest/(key+'.png'))
         row=dict(room=room,api=api,mode='quality32' if quality else mode,ms=ms,wall_s=wall,mean=float(im.mean()),
                  peak_rgb=float(im.max()),sha256=digest,repeats=repeats,dxr_samples=samples)
+        if api=='vulkan':
+            row['ray_only']=ray_only
+            row['gbuffer_bytes']=int(re.search(r'gbuffer_device_bytes=(\d+)',p.stdout).group(1))
         return row, im
 
 
@@ -101,12 +108,13 @@ if __name__=='__main__':
     for room in rooms:
         if '--quality' in sys.argv:
             for api in ('dxr','vulkan'):
-                row,_=native(room,api,'quality32')
+                row,_=native(room,api,'quality32',ray_only=api=='vulkan' and '--ray-only' in sys.argv)
                 print(json.dumps(row),flush=True)
             continue
-        for api in sys.argv[1:] or ('dxr','vulkan'):
+        ray_only='--ray-only' in sys.argv
+        for api in [a for a in sys.argv[1:] if a!='--ray-only'] or (['vulkan'] if ray_only else ['dxr','vulkan']):
             for mode in modes:
-                row, im = native(room,api,mode)
+                row, im = native(room,api,mode,ray_only=ray_only)
                 if mode=='roomhq':
                     plain=im
                 elif mode=='castref':

@@ -89,6 +89,9 @@ layout(push_constant) uniform Parameters {
 } params;
 
 // IDs match RayQueryPass. Default values keep the unspecialized shader.
+// Host checks this contract before substituting 1x1 G-buffer descriptors.
+// Film dimensions must always come from the ray output in this mode.
+layout(constant_id=90) const uint rayOnlyPrimary=0u;
 layout(constant_id=80) const uint sceneFeatures=0xffffffffu;
 layout(constant_id=81) const uint fixedLights=0xffffffffu;
 layout(constant_id=82) const uint fixedSamples=0xffffffffu;
@@ -180,7 +183,7 @@ vec3 sampleAlbedo(MaterialData m, vec2 rawUv, vec2 footprint) {
 }
 
 vec2 rayFootprint(TriangleData tri, float distanceToCamera, vec3 ray) {
-    float diameter = 2.0 * params.eyeScale.w * distanceToCamera / float(imageSize(gPosition).x);
+    float diameter = 2.0 * params.eyeScale.w * distanceToCamera / float(imageSize(outputImage).x);
     return uintBitsToFloat(tri.ids.zw) * diameter / max(0.02, abs(dot(tri.normal.xyz, ray)));
 }
 
@@ -477,7 +480,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     uint mapSlot=0u;
     bool mapped=reuse && (scenePaths()&0x00800000u)!=0u && params.right.w>0.0;
     if(mapped) {
-        uvec2 dims=uvec2(imageSize(gPosition));
+        uvec2 dims=uvec2(imageSize(outputImage));
         uint pixels=dims.x*dims.y;
         mapSlot=7u*pixels+1u+shadowCell(-shadowDirection,lightIndex,pixels);
         if(params.right.w>1.0) {
@@ -891,7 +894,7 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         return;
     }
     if((scenePaths()&0x04080000u)!=0u) {
-        ivec2 dims=imageSize(gPosition);
+        ivec2 dims=imageSize(outputImage);
         uint base=6u*uint(dims.x*dims.y)+1u;
         if(giCompactMode() && (scenePaths()&0x00080000u)!=0u) base+=3u*uint(dims.x*dims.y)+4u;
         if(index==0u) {
@@ -1047,7 +1050,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         float limitT=1.0e30;
         if((scenePaths()&0x06000000u)==0x02000000u && depth==0u &&
            (surface.kind==3u || surface.kind==5u) && side>0.0) {
-            uvec2 dims=uvec2(imageSize(gPosition));
+            uvec2 dims=uvec2(imageSize(outputImage));
             limitT=reflectionLimit(origin-params.eyeScale.xyz,direction,params.forwardAspect.xyz,
                 params.right.xyz,params.up.xyz,params.eyeScale.w,dims.x,dims.y,(scenePaths()&0x00400000u)!=0u && params.right.w>1.0);
         }
@@ -1172,7 +1175,7 @@ vec4 resolvedBand(uint i,uint size) { return uintBitsToFloat(state[size+1u+i]); 
 #ifndef RT_SER
 bool materialWaves() { return sceneFeatures!=kMissId && (sceneFeatures&0x80000000u)!=0u; }
 uint materialBin(uint i,uint size) {
-    uint w=uint(imageSize(gMaterial).x);
+    uint w=uint(imageSize(outputImage).x);
     uint id=imageLoad(gMaterial,ivec2(i%w,i/w)).x;
     if(id>=uint(materials.length())) return 0u;
     uint kind=materials[id].kind;
@@ -1183,7 +1186,7 @@ uint materialBin(uint i,uint size) {
 
 void main() {
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
-    ivec2 dimensions = imageSize(gPosition);
+    ivec2 dimensions = imageSize(outputImage);
     bool compact = (params.meta.w & compactBit) != 0u;
     bool detailMode=(params.meta.w & guardedBit)==0u;
 #ifndef RT_SER
@@ -1252,7 +1255,7 @@ void main() {
         for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex)
             state[linearIndex * lightCount + lightIndex] = uvec4(0u);
     }
-    bool fullPrimaryRay = (params.meta.w & 1u) != 0u;
+    bool fullPrimaryRay = rayOnlyPrimary!=0u || (params.meta.w & 1u) != 0u;
     vec3 cameraDirection = cameraRay(vec2(pixel) + vec2(0.5), dimensions);
     vec4 rasterPosition = fullPrimaryRay ? vec4(0.0) : imageLoad(gPosition, pixel);
     if (!fullPrimaryRay && rasterPosition.w == 0.0) {

@@ -323,8 +323,25 @@ void cachedPipeline(VkDevice device,const VkPhysicalDeviceProperties& props,
              <<" "<<name<<"_ms="<<pso::elapsed(start)<<"\n";
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry) {
+// Previous versions derive the film extent from the G-buffer. Their
+// full-ray path would silently render only a single pixel with placeholders.
+constexpr uint32_t rayOnlySpecId = 90;
+bool hasRayOnlyContract(const std::vector<uint32_t>& code) {
+    constexpr uint32_t opDecorate=71, specId=1;
+    for(size_t i=5;i<code.size();) {
+        uint32_t n=code[i]>>16;
+        if(!n || n>code.size()-i) return false;
+        if(n==4 && (code[i]&0xffffu)==opDecorate && code[i+2]==specId &&
+           code[i+3]==rayOnlySpecId) return true;
+        i+=n;
+    }
+    return false;
+}
+
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(rayOnly && !hasRayOnlyContract(code))
+        throw std::runtime_error("--ray-only requires a rebuilt direct shadow shader with SpecId 90");
     if(entry) entry->add(code.data(),code.size()*sizeof(uint32_t));
     VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     info.codeSize = code.size() * sizeof(uint32_t);
@@ -395,6 +412,7 @@ struct StaticUploads {
 #include "vk_relax.hpp"
 #endif
 struct SamplingOptions {
+    bool rayOnly=false;
     bool realtimeNrd=false,flatNrd=false;
     const nri::DeviceCreationVKDesc* wrapper=nullptr;
     bool localScene=false,interactive=false,history=false,nrdInput=false;
@@ -1518,7 +1536,11 @@ private:
         const uint32_t imageIndices[6] = {0, 1, 3, 4, 5, 6};
         VkDescriptorImageInfo inputInfos[std::size(imageIndices)]{};
         for (size_t i = 0; i < std::size(imageIndices); ++i) {
-            inputInfos[i].imageView = gbuffer.images[imageIndices[i]].view;
+            // Full ray mode still has a shared descriptor layout. Alias the
+            // read-only placeholders by format, never their owning handles.
+            uint32_t slot=imageIndices[i];
+            if(sampling_.rayOnly) slot=(slot==3 || slot==4) ? 3 : 0;
+            inputInfos[i].imageView = gbuffer.images[slot].view;
             inputInfos[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
         }
         VkDescriptorImageInfo outputInfo{};
@@ -1578,7 +1600,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -1595,7 +1617,7 @@ private:
         const uint32_t data[]={featureMask_,uint32_t(lights_.size()),sampling_.samples,
             (sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags()};
         const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4}};
-        VkSpecializationInfo spec{4,entries,sizeof(data),data};
+        VkSpecializationInfo spec{4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;
@@ -1822,6 +1844,11 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             const char* fetchPfmPath, const char* fetchVisibilityPath, const char* mixDir, SamplingOptions sampling) {
     const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
+    const bool rayOnly=sampling.rayOnly;
+    if(rayOnly && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
+                   sampling.guides || sampling.history || sampling.screenReuse || sampling.cacheFlags ||
+                   sampling.materialWave || sampling.materialSer || sampling.pathWave || sampling.bandShadow))
+        throw std::runtime_error("--ray-only requires full-ray direct shading without raster benchmarks, guides, history, screen caches or wave scheduling");
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
     const size_t pixels = size_t(width) * height;
     VkPhysicalDeviceProperties props{};
@@ -1846,85 +1873,106 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     gpu.device = device;
     gpu.images.reserve(std::size(colorFormats));
     for (uint32_t i = 0; i < std::size(colorFormats); ++i) {
+        if(rayOnly) {
+            if(i==0 || i==3)
+                gpu.images.push_back(makeImage(physical,device,1,1,colorFormats[i],
+                                               VK_IMAGE_USAGE_STORAGE_BIT,VK_IMAGE_ASPECT_COLOR_BIT));
+            else gpu.images.emplace_back();
+            continue;
+        }
         VkImageUsageFlags imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         if (directShadow && (i == 0 || i == 1 || i == 3 || i == 4 || i == 5 || i == 6))
             imageUsage |= VK_IMAGE_USAGE_STORAGE_BIT;
         gpu.images.push_back(makeImage(physical, device, width, height, colorFormats[i], imageUsage,
                                        VK_IMAGE_ASPECT_COLOR_BIT));
     }
-    gpu.depth = makeImage(physical, device, width, height, VK_FORMAT_D32_SFLOAT,
-        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
-
-    std::vector<VkAttachmentDescription> attachments(std::size(colorFormats) + 1);
-    std::vector<VkAttachmentReference> colorRefs(std::size(colorFormats));
-    for (uint32_t i = 0; i < std::size(colorFormats); ++i) {
-        attachments[i].format = colorFormats[i];
-        attachments[i].samples = VK_SAMPLE_COUNT_1_BIT;
-        attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachments[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        attachments[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        attachments[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[i].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[i].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        colorRefs[i] = {i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-    }
-    const uint32_t depthAttachment = uint32_t(std::size(colorFormats));
-    attachments[depthAttachment].format = VK_FORMAT_D32_SFLOAT;
-    attachments[depthAttachment].samples = VK_SAMPLE_COUNT_1_BIT;
-    attachments[depthAttachment].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    attachments[depthAttachment].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[depthAttachment].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    attachments[depthAttachment].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    attachments[depthAttachment].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    attachments[depthAttachment].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    VkAttachmentReference depthRef{depthAttachment, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
-    VkSubpassDescription subpass{};
-    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    subpass.colorAttachmentCount = uint32_t(colorRefs.size());
-    subpass.pColorAttachments = colorRefs.data();
-    subpass.pDepthStencilAttachment = &depthRef;
-    VkSubpassDependency dependencies[2]{};
-    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
-    dependencies[0].dstSubpass = 0;
-    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-    dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    dependencies[1].srcSubpass = 0;
-    dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-    dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
-    dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    VkRenderPassCreateInfo renderPassInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    renderPassInfo.attachmentCount = uint32_t(attachments.size());
-    renderPassInfo.pAttachments = attachments.data();
-    renderPassInfo.subpassCount = 1;
-    renderPassInfo.pSubpasses = &subpass;
-    renderPassInfo.dependencyCount = 2;
-    renderPassInfo.pDependencies = dependencies;
-    vkCheck(vkCreateRenderPass(device, &renderPassInfo, nullptr, &gpu.renderPass), "vkCreateRenderPass");
-    std::vector<VkImageView> views;
-    for (const Image& image : gpu.images) views.push_back(image.view);
-    views.push_back(gpu.depth.view);
-    VkFramebufferCreateInfo framebufferInfo{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-    framebufferInfo.renderPass = gpu.renderPass;
-    framebufferInfo.attachmentCount = uint32_t(views.size());
-    framebufferInfo.pAttachments = views.data();
-    framebufferInfo.width = width;
-    framebufferInfo.height = height;
-    framebufferInfo.layers = 1;
-    vkCheck(vkCreateFramebuffer(device, &framebufferInfo, nullptr, &gpu.framebuffer), "vkCreateFramebuffer");
-
     pso::Entry rasterKey;
-    gpu.vertexShader = makeShader(device, vertexPath,sampling.pipelineStore.active() ? &rasterKey : nullptr);
-    gpu.fragmentShader = makeShader(device, fragmentPath,sampling.pipelineStore.active() ? &rasterKey : nullptr);
-    VkPushConstantRange pushRange{};
-    pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-    pushRange.size = sizeof(CameraPush);
-    VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layoutInfo.pushConstantRangeCount = 1;
-    layoutInfo.pPushConstantRanges = &pushRange;
-    vkCheck(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &gpu.pipelineLayout), "vkCreatePipelineLayout");
+    if(!rayOnly) {
+        gpu.depth = makeImage(physical, device, width, height, VK_FORMAT_D32_SFLOAT,
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+
+        std::vector<VkAttachmentDescription> attachments(std::size(colorFormats) + 1);
+        std::vector<VkAttachmentReference> colorRefs(std::size(colorFormats));
+        for (uint32_t i = 0; i < std::size(colorFormats); ++i) {
+            attachments[i].format = colorFormats[i];
+            attachments[i].samples = VK_SAMPLE_COUNT_1_BIT;
+            attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            attachments[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            attachments[i].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            attachments[i].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            attachments[i].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            attachments[i].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            colorRefs[i] = {i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        }
+        const uint32_t depthAttachment = uint32_t(std::size(colorFormats));
+        attachments[depthAttachment].format = VK_FORMAT_D32_SFLOAT;
+        attachments[depthAttachment].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[depthAttachment].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[depthAttachment].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[depthAttachment].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[depthAttachment].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[depthAttachment].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[depthAttachment].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference depthRef{depthAttachment, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+        VkSubpassDescription subpass{};
+        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.colorAttachmentCount = uint32_t(colorRefs.size());
+        subpass.pColorAttachments = colorRefs.data();
+        subpass.pDepthStencilAttachment = &depthRef;
+        VkSubpassDependency dependencies[2]{};
+        dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+        dependencies[0].dstSubpass = 0;
+        dependencies[0].srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+        dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        dependencies[1].srcSubpass = 0;
+        dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+        dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        VkRenderPassCreateInfo renderPassInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+        renderPassInfo.attachmentCount = uint32_t(attachments.size());
+        renderPassInfo.pAttachments = attachments.data();
+        renderPassInfo.subpassCount = 1;
+        renderPassInfo.pSubpasses = &subpass;
+        renderPassInfo.dependencyCount = 2;
+        renderPassInfo.pDependencies = dependencies;
+        vkCheck(vkCreateRenderPass(device, &renderPassInfo, nullptr, &gpu.renderPass), "vkCreateRenderPass");
+        std::vector<VkImageView> views;
+        for (const Image& image : gpu.images) views.push_back(image.view);
+        views.push_back(gpu.depth.view);
+        VkFramebufferCreateInfo framebufferInfo{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        framebufferInfo.renderPass = gpu.renderPass;
+        framebufferInfo.attachmentCount = uint32_t(views.size());
+        framebufferInfo.pAttachments = views.data();
+        framebufferInfo.width = width;
+        framebufferInfo.height = height;
+        framebufferInfo.layers = 1;
+        vkCheck(vkCreateFramebuffer(device, &framebufferInfo, nullptr, &gpu.framebuffer), "vkCreateFramebuffer");
+
+        gpu.vertexShader = makeShader(device, vertexPath,sampling.pipelineStore.active() ? &rasterKey : nullptr);
+        gpu.fragmentShader = makeShader(device, fragmentPath,sampling.pipelineStore.active() ? &rasterKey : nullptr);
+        VkPushConstantRange pushRange{};
+        pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        pushRange.size = sizeof(CameraPush);
+        VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        layoutInfo.pushConstantRangeCount = 1;
+        layoutInfo.pPushConstantRanges = &pushRange;
+        vkCheck(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &gpu.pipelineLayout), "vkCreatePipelineLayout");
+    }
+
+    // makeImage dedicates one DEVICE_LOCAL allocation of requirements.size.
+    VkDeviceSize rasterBytes=0;
+    auto countImage=[&](const Image& image) {
+        if(!image.image) return;
+        VkMemoryRequirements req{};
+        vkGetImageMemoryRequirements(device,image.image,&req);
+        rasterBytes+=req.size;
+    };
+    for(const auto& image:gpu.images) countImage(image);
+    countImage(gpu.depth);
+    std::cout<<"gbuffer_device_bytes="<<rasterBytes<<" ray_only="<<rayOnly<<"\n";
 
     const std::vector<Vertex> vertices = buildVertices(scene);
     if (directShadow && vertices.size() > limits.maxStorageBufferRange / sizeof(Vertex))
@@ -1957,85 +2005,87 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             emitVisibility, positionFetch, compactTrianglePositions, mixDir, sampling);
     }
 
-    VkPipelineShaderStageCreateInfo shaderStages[2]{};
-    shaderStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    shaderStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    shaderStages[0].module = gpu.vertexShader;
-    shaderStages[0].pName = "main";
-    shaderStages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    shaderStages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    shaderStages[1].module = gpu.fragmentShader;
-    shaderStages[1].pName = "main";
-    VkVertexInputBindingDescription vertexBinding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription attributes[] = {
-        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)},
-        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
-        {2, 0, VK_FORMAT_R32_UINT, offsetof(Vertex, material)},
-        {3, 0, VK_FORMAT_R32_UINT, offsetof(Vertex, primitive)},
-        {4, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, barycentric)},
-        {5, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, planePoint)},
-        {6, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, shadingNormal)},
-        {7, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
-        {8, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, basisU)},
-        {9, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, basisV)},
-        {10, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalBase)},
-        {11, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalDeltaU)},
-        {12, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalDeltaV)},
-        {13, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvBase)},
-        {14, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvDeltaU)},
-        {15, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvDeltaV)},
-    };
-    VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &vertexBinding;
-    vertexInput.vertexAttributeDescriptionCount = uint32_t(std::size(attributes));
-    vertexInput.pVertexAttributeDescriptions = attributes;
-    VkPipelineInputAssemblyStateCreateInfo inputAssembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    VkPipelineViewportStateCreateInfo viewportState{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
-    viewportState.viewportCount = 1;
-    viewportState.scissorCount = 1;
-    VkPipelineRasterizationStateCreateInfo rasterization{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-    rasterization.polygonMode = VK_POLYGON_MODE_FILL;
-    rasterization.cullMode = VK_CULL_MODE_NONE;
-    rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    rasterization.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-    VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-    depthState.depthTestEnable = VK_TRUE;
-    depthState.depthWriteEnable = VK_TRUE;
-    depthState.depthCompareOp = VK_COMPARE_OP_LESS;
-    VkPipelineColorBlendAttachmentState blendAttachments[7]{};
-    for (auto& blend : blendAttachments) blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blend.attachmentCount = uint32_t(std::size(blendAttachments));
-    blend.pAttachments = blendAttachments;
-    VkDynamicState dynamicValues[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dynamic.dynamicStateCount = 2;
-    dynamic.pDynamicStates = dynamicValues;
-    VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-    pipelineInfo.stageCount = 2;
-    pipelineInfo.pStages = shaderStages;
-    pipelineInfo.pVertexInputState = &vertexInput;
-    pipelineInfo.pInputAssemblyState = &inputAssembly;
-    pipelineInfo.pViewportState = &viewportState;
-    pipelineInfo.pRasterizationState = &rasterization;
-    pipelineInfo.pMultisampleState = &multisample;
-    pipelineInfo.pDepthStencilState = &depthState;
-    pipelineInfo.pColorBlendState = &blend;
-    pipelineInfo.pDynamicState = &dynamic;
-    pipelineInfo.layout = gpu.pipelineLayout;
-    pipelineInfo.renderPass = gpu.renderPass;
-    pipelineInfo.subpass = 0;
-    rasterKey.word(width);
-    rasterKey.word(height);
-    cachedPipeline(device,props,rasterKey,sampling.pipelineStore,"vk_raster",
-        [&](VkPipelineCache cache) {
-            return vkCreateGraphicsPipelines(device,cache,1,&pipelineInfo,nullptr,&gpu.pipeline);
-        });
+    if(!rayOnly) {
+        VkPipelineShaderStageCreateInfo shaderStages[2]{};
+        shaderStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shaderStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        shaderStages[0].module = gpu.vertexShader;
+        shaderStages[0].pName = "main";
+        shaderStages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shaderStages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        shaderStages[1].module = gpu.fragmentShader;
+        shaderStages[1].pName = "main";
+        VkVertexInputBindingDescription vertexBinding{0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
+        VkVertexInputAttributeDescription attributes[] = {
+            {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position)},
+            {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
+            {2, 0, VK_FORMAT_R32_UINT, offsetof(Vertex, material)},
+            {3, 0, VK_FORMAT_R32_UINT, offsetof(Vertex, primitive)},
+            {4, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, barycentric)},
+            {5, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, planePoint)},
+            {6, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, shadingNormal)},
+            {7, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv)},
+            {8, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, basisU)},
+            {9, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, basisV)},
+            {10, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalBase)},
+            {11, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalDeltaU)},
+            {12, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normalDeltaV)},
+            {13, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvBase)},
+            {14, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvDeltaU)},
+            {15, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uvDeltaV)},
+        };
+        VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        vertexInput.vertexBindingDescriptionCount = 1;
+        vertexInput.pVertexBindingDescriptions = &vertexBinding;
+        vertexInput.vertexAttributeDescriptionCount = uint32_t(std::size(attributes));
+        vertexInput.pVertexAttributeDescriptions = attributes;
+        VkPipelineInputAssemblyStateCreateInfo inputAssembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo viewportState{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+        viewportState.viewportCount = 1;
+        viewportState.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rasterization{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterization.cullMode = VK_CULL_MODE_NONE;
+        rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterization.lineWidth = 1.0f;
+        VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+        multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+        depthState.depthTestEnable = VK_TRUE;
+        depthState.depthWriteEnable = VK_TRUE;
+        depthState.depthCompareOp = VK_COMPARE_OP_LESS;
+        VkPipelineColorBlendAttachmentState blendAttachments[7]{};
+        for (auto& blend : blendAttachments) blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+        blend.attachmentCount = uint32_t(std::size(blendAttachments));
+        blend.pAttachments = blendAttachments;
+        VkDynamicState dynamicValues[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+        dynamic.dynamicStateCount = 2;
+        dynamic.pDynamicStates = dynamicValues;
+        VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        pipelineInfo.stageCount = 2;
+        pipelineInfo.pStages = shaderStages;
+        pipelineInfo.pVertexInputState = &vertexInput;
+        pipelineInfo.pInputAssemblyState = &inputAssembly;
+        pipelineInfo.pViewportState = &viewportState;
+        pipelineInfo.pRasterizationState = &rasterization;
+        pipelineInfo.pMultisampleState = &multisample;
+        pipelineInfo.pDepthStencilState = &depthState;
+        pipelineInfo.pColorBlendState = &blend;
+        pipelineInfo.pDynamicState = &dynamic;
+        pipelineInfo.layout = gpu.pipelineLayout;
+        pipelineInfo.renderPass = gpu.renderPass;
+        pipelineInfo.subpass = 0;
+        rasterKey.word(width);
+        rasterKey.word(height);
+        cachedPipeline(device,props,rasterKey,sampling.pipelineStore,"vk_raster",
+            [&](VkPipelineCache cache) {
+                return vkCreateGraphicsPipelines(device,cache,1,&pipelineInfo,nullptr,&gpu.pipeline);
+            });
+    }
 
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -2162,6 +2212,21 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     VkCommandBuffer command = commands[0];
     vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(measure)");
     geometry.record(command);
+    if(rayOnly) {
+        VkImageMemoryBarrier barriers[2]{};
+        for(unsigned i=0;i<2;i++) {
+            auto& b=barriers[i];
+            b.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+            b.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+            b.newLayout=VK_IMAGE_LAYOUT_GENERAL;
+            b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+            b.image=gpu.images[i ? 3 : 0].image;
+            b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+        }
+        vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                             0,0,nullptr,0,nullptr,2,barriers);
+    }
     if (rayQueryPass) rayQueryPass->recordBuild(command);
     if (positionFetchBenchmark) {
         rayQueryPass->setPositionFetchActive(false);
@@ -2567,7 +2632,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--ray-only] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2749,6 +2814,8 @@ int main(int argc, char** argv) {
             sampling.nrdInput=option=="--nrd-input";
         } else if (option == "--interactive") {
             sampling.interactive=sampling.pipeline=sampling.localScene=true;
+        } else if (option == "--ray-only") {
+            sampling.rayOnly=true;
         } else if (option == "--local-scene") {
             sampling.localScene=true;
         } else if (option == "--pipeline-setup") {

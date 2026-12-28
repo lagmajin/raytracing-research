@@ -1746,8 +1746,11 @@ double Scene::emitterProbability(size_t row,size_t index) const {
 
 void Scene::lightProbabilities(Vec from,LightSampling mode,std::vector<double>& probabilities,Stats* stats,Vec receiver) const {
     size_t count=lights.size();
-    probabilities.assign(count,count ? 1.0/count : 0);
-    if(!count || mode==LightSampling::Uniform) return;
+    if(!count || mode==LightSampling::Uniform) {
+        probabilities.assign(count,count ? 1.0/count : 0);
+        return;
+    }
+    probabilities.resize(count);
     if(mode==LightSampling::Grid) {
         size_t row=emitterRow(from,receiver);
         for(size_t i=0;i<count;i++) probabilities[i]=emitterProbability(row,i);
@@ -1777,6 +1780,10 @@ int Scene::sampleLight(Vec from,LightSampling mode,double u,double& probability,
                        std::vector<double>& scratch,Stats& stats,Vec receiver) const {
     size_t count=lights.size();
     if(!count) { probability=0; return -1; }
+    if(count==1 && mode==LightSampling::Spatial) {
+        probability=1;
+        return lights.front();
+    }
     if(mode==LightSampling::Grid) {
         size_t row=emitterRow(from,receiver);
         auto start=emitterCdf.begin()+row;
@@ -1802,7 +1809,8 @@ int Scene::sampleLight(Vec from,LightSampling mode,double u,double& probability,
     }
     return lights[index];
 }
-double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling mode,Stats* stats,Vec receiver) const {
+double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling mode,Stats* stats,Vec receiver,
+                       const std::vector<double>* spatialAtFrom) const {
     if(lights.empty() || materials[primitives[primitive].material].kind!=Kind::Light) return 0;
     Vec d=point-from; double dist2=dot(d,d);
     if(dist2==0) return 0;
@@ -1820,8 +1828,11 @@ double Scene::lightPdf(int primitive,Vec from,Vec point,Vec normal,LightSampling
     if(mode==LightSampling::Grid) p=emitterProbability(emitterRow(from,receiver),size_t(index));
     else if(mode==LightSampling::Tree) walkLightTree(from,index,0,p,stats);
     else if(mode==LightSampling::Power) p=lightPowers[size_t(index)];
+    else if(lights.size()==1) p=1;
+    else if(spatialAtFrom && spatialAtFrom->size()==lights.size()) p=(*spatialAtFrom)[size_t(index)];
     else {
-        std::vector<double> probabilities; lightProbabilities(from,mode,probabilities,stats);
+        thread_local std::vector<double> probabilities;
+        lightProbabilities(from,mode,probabilities,stats);
         p=probabilities[size_t(index)];
     }
     return p*dist2/(area*projected);
@@ -2209,13 +2220,10 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         const uint64_t low=rng.next();
         environmentRng.emplace((high<<32)|low);
     }
-    // Reuse the probability buffer across bounces. Resizing it per direct-light
-    // query can otherwise allocate once for every vertex on every camera path.
-    std::vector<double> lightScratch;
-    if(opt.nee && opt.lightSampling!=LightSampling::Uniform &&
-       opt.lightSampling!=LightSampling::Power && opt.lightSampling!=LightSampling::Grid &&
-       opt.lightSampling!=LightSampling::Tree)
-        lightScratch.reserve(s.lights.size());
+    // A path consumes the forward distribution before sampling the next
+    // vertex. Retain capacity per worker, but never validity across paths.
+    thread_local std::vector<double> lightScratch;
+    const std::vector<double>* spatialAtPrevious=nullptr;
     auto sample=[&](int depth,int slot) {
         double independent=rng.uniform();
         if(opt.rrAntithetic && slot==6) {
@@ -2234,6 +2242,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         if(!opt.nee || s.lights.empty()) return;
         double selectionPdf=0;
         int id=s.sampleLight(p,opt.lightSampling,sample(depth,0),selectionPdf,lightScratch,stats,n);
+        if(opt.lightSampling==LightSampling::Spatial && s.lights.size()>1)
+            spatialAtPrevious=&lightScratch;
         if(s.hasLinks() && !phase && !s.linkedLight(id,receiver)) return;
         const auto& light=s.primitives[id];
         double areaR1,areaR2;
@@ -2580,7 +2590,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 if(emission && depth==1) *emission=emittedRadiance;
                 double w=1;
                 if(!previousDelta && opt.nee)
-                    w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN));
+                    w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN,spatialAtPrevious));
                 addLight(h.primitive,beta*emittedRadiance*w,depth);
                 if(opt.probe && depth==2) opt.probe->direct=result;
                 if(m.detail==10 && depth<opt.maxDepth) {

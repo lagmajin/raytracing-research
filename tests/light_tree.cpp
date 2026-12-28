@@ -118,6 +118,14 @@ int main() {
                     double pdf;
                     int id=s.sampleLight(p,mode,(j+.5)/512,pdf,tmp,stats);
                     verify(std::abs(pdf-probs[id])<1e-12);
+                    if(mode==LightSampling::Spatial && j==0 && p.y<3) {
+                        Stats reverse{};
+                        Vec q=s.primitives[id].center();
+                        double cached=s.lightPdf(id,p,q,{0,-1,0},mode,&reverse,{},&tmp);
+                        verify(reverse.lightWeightEvaluations==0);
+                        verify(cached==s.lightPdf(id,p,q,{0,-1,0},mode,&reverse));
+                        verify(reverse.lightWeightEvaluations==(count==1 ? 0u : unsigned(count)));
+                    }
                 }
             }
             double select=timed([&](int j){

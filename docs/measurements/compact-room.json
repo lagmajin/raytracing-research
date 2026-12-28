@@ -1,0 +1,342 @@
+{
+  "cpu": [
+    {
+      "room": "bathroom",
+      "mode": "after",
+      "sha256": "7afe9573f234ec1d6ca032b43fa8cc83ece49b565a687813a21d09da7daf7e87",
+      "resident_ms": [
+        4397.55,
+        4369.06,
+        4650.56
+      ],
+      "light_weight_evaluations": 0,
+      "primary_rays": 2073600,
+      "bounce_rays": 5641880,
+      "shadow_rays": 3566498
+    },
+    {
+      "room": "bathroom",
+      "mode": "before",
+      "sha256": "7afe9573f234ec1d6ca032b43fa8cc83ece49b565a687813a21d09da7daf7e87",
+      "resident_ms": [
+        5129.37,
+        5037.88,
+        5045.47
+      ],
+      "light_weight_evaluations": 5228483,
+      "primary_rays": 2073600,
+      "bounce_rays": 5641880,
+      "shadow_rays": 3566498
+    },
+    {
+      "room": "bathroom",
+      "mode": "before",
+      "sha256": "7afe9573f234ec1d6ca032b43fa8cc83ece49b565a687813a21d09da7daf7e87",
+      "resident_ms": [
+        5017.24,
+        5167.42,
+        5430.57
+      ],
+      "light_weight_evaluations": 5228483,
+      "primary_rays": 2073600,
+      "bounce_rays": 5641880,
+      "shadow_rays": 3566498
+    },
+    {
+      "room": "bathroom",
+      "mode": "after",
+      "sha256": "7afe9573f234ec1d6ca032b43fa8cc83ece49b565a687813a21d09da7daf7e87",
+      "resident_ms": [
+        5234.51,
+        5873.28,
+        5843.72
+      ],
+      "light_weight_evaluations": 0,
+      "primary_rays": 2073600,
+      "bounce_rays": 5641880,
+      "shadow_rays": 3566498
+    },
+    {
+      "room": "kitchen",
+      "mode": "after",
+      "sha256": "75b46b05b9ed80d00254007b6d1df7c5fdb0d058c8e200d9278d2a842f44c812",
+      "resident_ms": [
+        6992.51,
+        6866.85,
+        6762.96
+      ],
+      "light_weight_evaluations": 23074440,
+      "primary_rays": 2073600,
+      "bounce_rays": 5816674,
+      "shadow_rays": 4003364
+    },
+    {
+      "room": "kitchen",
+      "mode": "before",
+      "sha256": "75b46b05b9ed80d00254007b6d1df7c5fdb0d058c8e200d9278d2a842f44c812",
+      "resident_ms": [
+        7162.55,
+        6803.37,
+        6908.76
+      ],
+      "light_weight_evaluations": 23313652,
+      "primary_rays": 2073600,
+      "bounce_rays": 5816674,
+      "shadow_rays": 4003364
+    },
+    {
+      "room": "kitchen",
+      "mode": "before",
+      "sha256": "75b46b05b9ed80d00254007b6d1df7c5fdb0d058c8e200d9278d2a842f44c812",
+      "resident_ms": [
+        6530.94,
+        6538.56,
+        6542
+      ],
+      "light_weight_evaluations": 23313652,
+      "primary_rays": 2073600,
+      "bounce_rays": 5816674,
+      "shadow_rays": 4003364
+    },
+    {
+      "room": "kitchen",
+      "mode": "after",
+      "sha256": "75b46b05b9ed80d00254007b6d1df7c5fdb0d058c8e200d9278d2a842f44c812",
+      "resident_ms": [
+        6359.29,
+        6555.73,
+        6306.39
+      ],
+      "light_weight_evaluations": 23074440,
+      "primary_rays": 2073600,
+      "bounce_rays": 5816674,
+      "shadow_rays": 4003364
+    }
+  ],
+  "vk": [
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "mode": "roomhq",
+      "ms": 19.5136,
+      "wall_s": 6.970186899998225,
+      "mean": 1.082407832145691,
+      "peak_rgb": 525.3209228515625,
+      "sha256": "7f022913b97b79473c90b88353d1e45194c5343d9c7ea13e1f25ed9936fd871b",
+      "repeats": 12,
+      "dxr_samples": [],
+      "ray_only": false,
+      "gbuffer_bytes": 668467200
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "mode": "roomhq",
+      "ms": 11.485952,
+      "wall_s": 6.377421000041068,
+      "mean": 1.082407832145691,
+      "peak_rgb": 525.3209228515625,
+      "sha256": "7f022913b97b79473c90b88353d1e45194c5343d9c7ea13e1f25ed9936fd871b",
+      "repeats": 12,
+      "dxr_samples": [],
+      "ray_only": true,
+      "gbuffer_bytes": 1024
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "mode": "roomhq",
+      "ms": 18.36893866666667,
+      "wall_s": 6.488255899981596,
+      "mean": 1.082407832145691,
+      "peak_rgb": 525.3209228515625,
+      "sha256": "7f022913b97b79473c90b88353d1e45194c5343d9c7ea13e1f25ed9936fd871b",
+      "repeats": 12,
+      "dxr_samples": [],
+      "ray_only": true,
+      "gbuffer_bytes": 1024
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "mode": "roomhq",
+      "ms": 19.12192,
+      "wall_s": 6.32349650003016,
+      "mean": 1.082407832145691,
+      "peak_rgb": 525.3209228515625,
+      "sha256": "7f022913b97b79473c90b88353d1e45194c5343d9c7ea13e1f25ed9936fd871b",
+      "repeats": 12,
+      "dxr_samples": [],
+      "ray_only": false,
+      "gbuffer_bytes": 668467200
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "mode": "quality32",
+      "ms": 363.384832,
+      "wall_s": 9.127033400000073,
+      "mean": 1.1646664142608643,
+      "peak_rgb": 136.53285217285156,
+      "sha256": "aafcab5648f2e6cb49fce213291ccb7465284791dc3d7a8c4f72a4d4ad19c3ca",
+      "repeats": 8,
+      "dxr_samples": [],
+      "ray_only": false,
+      "gbuffer_bytes": 668467200
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "mode": "quality32",
+      "ms": 311.886848,
+      "wall_s": 6.906314200023189,
+      "mean": 1.1646664142608643,
+      "peak_rgb": 136.53285217285156,
+      "sha256": "aafcab5648f2e6cb49fce213291ccb7465284791dc3d7a8c4f72a4d4ad19c3ca",
+      "repeats": 8,
+      "dxr_samples": [],
+      "ray_only": true,
+      "gbuffer_bytes": 1024
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "mode": "quality32",
+      "ms": 297.490432,
+      "wall_s": 6.3390941000543535,
+      "mean": 1.1646664142608643,
+      "peak_rgb": 136.53285217285156,
+      "sha256": "aafcab5648f2e6cb49fce213291ccb7465284791dc3d7a8c4f72a4d4ad19c3ca",
+      "repeats": 8,
+      "dxr_samples": [],
+      "ray_only": true,
+      "gbuffer_bytes": 1024
+    },
+    {
+      "room": "kitchen",
+      "api": "vulkan",
+      "mode": "quality32",
+      "ms": 322.615296,
+      "wall_s": 6.327650599996559,
+      "mean": 1.1646664142608643,
+      "peak_rgb": 136.53285217285156,
+      "sha256": "aafcab5648f2e6cb49fce213291ccb7465284791dc3d7a8c4f72a4d4ad19c3ca",
+      "repeats": 8,
+      "dxr_samples": [],
+      "ray_only": false,
+      "gbuffer_bytes": 668467200
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "mode": "roomhq",
+      "ms": 18.392064,
+      "wall_s": 5.722779200063087,
+      "mean": 2.9519314765930176,
+      "peak_rgb": 403.6570739746094,
+      "sha256": "76b37d66681bd4ec4d25783e9d8903a81556eafef6136989de8081916a527ab6",
+      "repeats": 12,
+      "dxr_samples": [],
+      "ray_only": false,
+      "gbuffer_bytes": 668467200
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "mode": "roomhq",
+      "ms": 7.283456,
+      "wall_s": 3.861492099938914,
+      "mean": 2.9519314765930176,
+      "peak_rgb": 403.6570739746094,
+      "sha256": "76b37d66681bd4ec4d25783e9d8903a81556eafef6136989de8081916a527ab6",
+      "repeats": 12,
+      "dxr_samples": [],
+      "ray_only": true,
+      "gbuffer_bytes": 1024
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "mode": "roomhq",
+      "ms": 7.382472,
+      "wall_s": 4.048123999964446,
+      "mean": 2.9519314765930176,
+      "peak_rgb": 403.6570739746094,
+      "sha256": "76b37d66681bd4ec4d25783e9d8903a81556eafef6136989de8081916a527ab6",
+      "repeats": 12,
+      "dxr_samples": [],
+      "ray_only": true,
+      "gbuffer_bytes": 1024
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "mode": "roomhq",
+      "ms": 7.249408,
+      "wall_s": 3.9643806000240147,
+      "mean": 2.9519314765930176,
+      "peak_rgb": 403.6570739746094,
+      "sha256": "76b37d66681bd4ec4d25783e9d8903a81556eafef6136989de8081916a527ab6",
+      "repeats": 12,
+      "dxr_samples": [],
+      "ray_only": false,
+      "gbuffer_bytes": 668467200
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "mode": "quality32",
+      "ms": 222.978368,
+      "wall_s": 6.543873199960217,
+      "mean": 3.2116587162017822,
+      "peak_rgb": 244.2489776611328,
+      "sha256": "4285e5f47f51fa64c36986049b41bd0114f9ce5c65869d8a00d3c7d0650163f4",
+      "repeats": 8,
+      "dxr_samples": [],
+      "ray_only": false,
+      "gbuffer_bytes": 668467200
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "mode": "quality32",
+      "ms": 317.33248,
+      "wall_s": 5.511620200006291,
+      "mean": 3.2116587162017822,
+      "peak_rgb": 244.2489776611328,
+      "sha256": "4285e5f47f51fa64c36986049b41bd0114f9ce5c65869d8a00d3c7d0650163f4",
+      "repeats": 8,
+      "dxr_samples": [],
+      "ray_only": true,
+      "gbuffer_bytes": 1024
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "mode": "quality32",
+      "ms": 317.743104,
+      "wall_s": 5.602576399920508,
+      "mean": 3.2116587162017822,
+      "peak_rgb": 244.2489776611328,
+      "sha256": "4285e5f47f51fa64c36986049b41bd0114f9ce5c65869d8a00d3c7d0650163f4",
+      "repeats": 8,
+      "dxr_samples": [],
+      "ray_only": true,
+      "gbuffer_bytes": 1024
+    },
+    {
+      "room": "bathroom",
+      "api": "vulkan",
+      "mode": "quality32",
+      "ms": 294.953984,
+      "wall_s": 5.221779799903743,
+      "mean": 3.2116587162017822,
+      "peak_rgb": 244.2489776611328,
+      "sha256": "4285e5f47f51fa64c36986049b41bd0114f9ce5c65869d8a00d3c7d0650163f4",
+      "repeats": 8,
+      "dxr_samples": [],
+      "ray_only": false,
+      "gbuffer_bytes": 668467200
+    }
+  ]
+}

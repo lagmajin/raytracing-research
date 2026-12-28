@@ -132,12 +132,15 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "5a17245f420883bfc8af55865eee456df092bfcd",
+      "commit": "3d56dd6693dfe4ae4efd6b5fd6076ea244943343",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
         "experiments/rendering/79-moving-triangle-sos/note.md",
         "experiments/rendering/80-sturm-shadow-union/note.md",
+        "experiments/rendering/84-fused-proof-search/note.md",
+        "experiments/rendering/85-proof-pebbling/note.md",
+        "experiments/rendering/86-separator-pebbling/note.md",
         "experiments/sampling/30-temporal-math/note.md",
         "experiments/rendering/60-raytracer-total-time/note.md",
         "experiments/rendering/61-bounce-mixture/note.md",
