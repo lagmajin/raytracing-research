@@ -1277,7 +1277,7 @@ void Scene::build() {
     embree.reset();
 #endif
     segments.prefix.clear();
-    leafFaces.clear(); leafKeys.clear(); leanLeaves.clear(); leafMasks.clear();
+    leafFaces.clear(); leafKeys.clear(); leanLeaves.clear(); leafMasks.clear(); branchSlabs.clear();
     faceData.clear(); faceIndex.clear();
     if(cacheFaces) {
         faceIndex.resize(primitives.size(),-1);

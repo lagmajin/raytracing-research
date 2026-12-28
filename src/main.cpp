@@ -45,12 +45,12 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--bvh-branch-mask] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
-        bool occupancy8=false,grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
+        bool branchMask=false,occupancy8=false,grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -271,6 +271,7 @@ int main(int argc,char** argv) {
             else if(a=="--bvh-grid8") grid8=localBVH=true;
             else if(a=="--bvh-history") history8=prefetch8=true;
             else if(a=="--bvh-prefetch") prefetch8=true;
+            else if(a=="--bvh-branch-mask") branchMask=interval8=true;
             else if(a=="--bvh-occupancy") occupancy8=true;
             else if(a=="--bvh-lean") leanBVH=hotBVH=localBVH=true;
             else if(a=="--bvh-hot") hotBVH=localBVH=true;
@@ -631,6 +632,12 @@ int main(int argc,char** argv) {
         if(localBVH) scene.clusterCompact();
         if(grid8) scene.packGrid8();
         if(hotBVH) scene.cacheLeafFaces(leanBVH);
+        if(branchMask) {
+            if(!single8 || !localBVH || !motionPath.empty() || bvhCompare || !compact ||
+               scene.compactNodes.empty() || !scene.intervalBounds || !scene.avx)
+                throw std::runtime_error("--bvh-branch-mask requires AVX2 static --single8 --bvh-local or --bvh-lean");
+            scene.buildBranchSlabs();
+        }
         if(occupancy8) {
             if(!leanBVH || bvhCompare || tileBvh || tileRounds)
                 throw std::runtime_error("--bvh-occupancy requires static --single8 --bvh-lean without paired or tile BVHs");
@@ -686,6 +693,7 @@ int main(int argc,char** argv) {
         if(opt.quantized) scene.quantize();
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
         const size_t leafCacheBytes=leanBVH ? scene.leanLeaves.size()*sizeof(LeanLeaf) : scene.leafKeys.size()*sizeof(LeafKey)+scene.leafFaces.size()*sizeof(LeafFace);
+        activeBytes+=scene.branchSlabs.capacity()*sizeof(BranchSlab);
         activeBytes+=leafCacheBytes+scene.leafMasks.size()*sizeof(LeafMask);
         activeBytes+=scene.gridNodes.size()*sizeof(Grid8)+scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8)+scene.tiledNodes.size()*sizeof(Tiled8);
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
@@ -1500,6 +1508,9 @@ int main(int argc,char** argv) {
             <<", \"defer_hit\": "<<(opt.hitAttributes==HitAttributes::Path?"true":"false")
             <<", \"deferred_hits\": "<<stats.deferredHits<<", \"resolved_hits\": "<<stats.resolvedHits
             <<", \"resolved_uvs\": "<<stats.resolvedUVs<<", \"mask_children\": "<<(maskChildren?"true":"false")
+            <<", \"branch_mask\": "<<(branchMask?"true":"false")
+            <<", \"branch_bytes\": "<<scene.branchSlabs.capacity()*sizeof(BranchSlab)
+            <<", \"branch_queries\": "<<stats.branchQueries<<", \"branch_rejected\": "<<stats.branchRejected
             <<", \"occupancy_bytes\": "<<scene.leafMasks.size()*sizeof(LeafMask)
             <<", \"occupancy_queries\": "<<stats.maskQueries<<", \"occupancy_rejected\": "<<stats.maskRejected
             <<", \"box_tests\": "<<stats.boxTests<<", \"primitive_tests\": "<<stats.primitiveTests

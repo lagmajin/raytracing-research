@@ -120,6 +120,7 @@ struct Stats {
     std::vector<int>* leafVisits=nullptr;
     uint64_t cameraPackets=0,shadowPackets=0,shadowScalarFallbackCalls=0,shadowScalarFallbackRays=0,refineFallbacks=0;
 #endif
+    uint64_t branchQueries=0,branchRejected=0;
     uint64_t maskQueries=0,maskRejected=0;
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t deferredHits=0,resolvedHits=0,resolvedUVs=0;
@@ -152,6 +153,7 @@ struct Stats {
         shadow+=b.shadow;
         shadowSkipped+=b.shadowSkipped;
         boxTests+=b.boxTests;
+        branchQueries+=b.branchQueries; branchRejected+=b.branchRejected;
         maskQueries+=b.maskQueries; maskRejected+=b.maskRejected;
         primitiveTests+=b.primitiveTests;
         deferredHits+=b.deferredHits;
@@ -234,7 +236,13 @@ template<class T> struct alignas(32) Packed8 {
 #endif
     T lo[3][8]{},hi[3][8]{};
     int child[8]{},count=0;
+    uint32_t cutLanes=0; // Internal children with substantial diagonal trimming.
+    uint32_t cut=0; // One-based optional diagonal slab index, in alignment padding.
 };
+struct alignas(32) BranchSlab {
+    float lo[8]{},hi[8]{};
+};
+static_assert(sizeof(BranchSlab)==64);
 using Node8=Packed8<double>;
 using Small8=Packed8<float>;
 #ifdef RT_BVH_DENSE_NODES
@@ -420,6 +428,8 @@ struct Scene {
     std::vector<Grid8> gridNodes;
     void packGrid8();
     std::vector<Small8> compactNodes;
+    std::vector<BranchSlab> branchSlabs;
+    void buildBranchSlabs();
     bool tileBvh=false;
     std::vector<Tiled8> tiledNodes;
     void makeTiledNodes();

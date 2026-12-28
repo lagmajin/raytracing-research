@@ -1,6 +1,8 @@
 #include "rt.hpp"
 #include "bvh_compact.hpp"
+#include "bvh_branch.hpp"
 #include <type_traits>
+#include <stdexcept>
 
 namespace rt {
 namespace {
@@ -311,6 +313,62 @@ void Scene::cacheLeafFaces(bool lean) {
 }
 
 // Two levels per cluster. Keep child lane order and leaf IDs unchanged.
+void Scene::buildBranchSlabs() {
+    // clusterCompact numbers parents before children. Only retain the
+    // strongest diagonal when it trims a substantial fraction of a lane.
+    if(compactNodes.size()>(UINT32_MAX>>3)) throw std::length_error("branch slab index overflow");
+    using R=detail::DiagonalRange;
+    std::vector<std::array<R,6>> ranges(compactNodes.size());
+    branchSlabs.clear();
+    for(size_t i=compactNodes.size();i--;) {
+        auto& n=compactNodes[i];
+        for(int j=0;j<n.count;++j) {
+            int child=n.child[j];
+            if(child>=0 && (size_t(child)<=i || size_t(child)>=compactNodes.size()))
+                throw std::logic_error("branch masks need parent-first BVH8");
+        }
+        n.cut=n.cutLanes=0;
+        double best=0;
+        int axis=-1;
+        for(int k=0;k<6;++k) {
+            auto& all=ranges[i][k];
+            double score=0;
+            unsigned lanes=0;
+            for(int j=0;j<n.count;++j) {
+                auto box=detail::projectBox(n,j,k);
+                int child=n.child[j];
+                auto exact=child<0 ? box : ranges[child][k];
+                all.lo=std::min(all.lo,exact.lo);
+                all.hi=std::max(all.hi,exact.hi);
+                if(child>=0 && box.hi>box.lo) {
+                    double gain=1-(exact.hi-exact.lo)/(box.hi-box.lo);
+                    if(gain>=0.25) {
+                        lanes|=1u<<j;
+                        score+=gain;
+                    }
+                }
+            }
+            if(score>best) {best=score;axis=k;n.cutLanes=lanes;}
+        }
+        if(axis<0) continue;
+        BranchSlab slab;
+        for(int j=0;j<n.count;++j) {
+            int child=n.child[j];
+            if(child<0) {
+                slab.lo[j]=-INFINITY;
+                slab.hi[j]=INFINITY;
+            } else {
+                auto range=ranges[child][axis];
+                slab.lo[j]=std::nextafter(float(range.lo),-INFINITY);
+                slab.hi[j]=std::nextafter(float(range.hi),INFINITY);
+            }
+        }
+        branchSlabs.push_back(slab);
+        n.cut=(uint32_t(branchSlabs.size())<<3)|unsigned(axis);
+    }
+    branchSlabs.shrink_to_fit();
+}
+
 void Scene::clusterCompact() {
     if(compactNodes.empty()) return;
     std::vector<Small8> dst;

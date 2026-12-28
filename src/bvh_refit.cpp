@@ -32,6 +32,8 @@ bool replace(Small8& parent,int j,const Box& child,MotionStats& stats) {
     return true;
 }
 void checkScene(const Scene& s) {
+    if(!s.branchSlabs.empty())
+        throw std::runtime_error("branch masks require static geometry");
     if(!s.compact || !s.eight || !s.inlineLeaves || s.tileBvh || s.compactNodes.empty() ||
        !s.emitterCdf.empty() || !s.segments.prefix.empty() || s.order.size()!=s.primitives.size())
         throw std::runtime_error("motion requires a built compact BVH8 without tiled, grid or clear-segment caches");

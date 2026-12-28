@@ -34,11 +34,14 @@ inline const Small8& readNode(const Scene& s,int id,Small8& scratch) {
     return scratch;
 }
 
-template<bool useInterval,bool any>
-void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const IntervalRay8* interval,int root=0) {
+template<bool useInterval,bool any,bool branches=false>
+void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const IntervalRay8* interval,int root=0,const detail::DiagonalRay* diag=nullptr) {
     // Keep the active child in a register. Only competing hits need a
     // stack slot. On ties, visit lanes in the original ascending order.
-    struct Work { int id; double t; };
+    // Interval entries already come from float lanes. Keep their exact
+    // values without expanding each pending item from 8 to 16 bytes.
+    using Entry=std::conditional_t<useInterval,float,double>;
+    struct Work { int id; Entry t; };
     Small8 scratch;
     Work stack[Scene::stack8Capacity];
     int size=0,current=root;
@@ -48,11 +51,11 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
             stats.boxTests+=n.count;
             ++stats.packedVisits;
             stats.packedGroups+=1+(!useInterval && n.count>4);
-            alignas(32) double entries[8];
+            alignas(32) Entry entries[8];
             unsigned mask;
             if constexpr(useInterval) {
                 ++stats.intervalMasks;
-                mask=intervalMask8Impl(n,*interval,h.t,entries);
+                mask=intervalMask8Impl<branches>(n,*interval,h.t,entries,s.branchSlabs.data(),diag,&stats);
             } else mask=maskKernel<true>(n,r,h.t,entries,inv);
             if(mask) {
                 int j=detail::highestLane(mask);
@@ -293,7 +296,11 @@ void Scene::primaryQuad(const Ray* rays,Hit* hits,Stats& stats) const {
 void walkSingle8(const Scene& s,const Ray& r,Hit& h,Stats& stats,bool any,
                  Vec inv,const IntervalRay8* interval) {
     ++stats.singleQueries;
-    if(interval) {
+    if(interval && !s.branchSlabs.empty()) {
+        detail::DiagonalRay diag(r);
+        if(any) walk<true,true,true>(s,r,h,stats,inv,interval,0,&diag);
+        else walk<true,false,true>(s,r,h,stats,inv,interval,0,&diag);
+    } else if(interval) {
         if(any) walk<true,true>(s,r,h,stats,inv,interval);
         else walk<true,false>(s,r,h,stats,inv,interval);
     } else {
