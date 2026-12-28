@@ -24,6 +24,8 @@ C++ の CPU パストレーサー、Windows DXR 1.1 の HLSL 版、比較用の�
 
 [確率的テクスチャ選択で色と法線の抽選を共有](docs/game/stochastic-normal-render.md#色と法線の相関付き確率サンプル)
 
+[格子面光源の影区間を18-bit固定小数点で投影するCPU追試](docs/fixed-shadow-projection.md)
+
 [NRI の API 初期化とレイトレ capability probe](docs/nri-probe.md)
 
 [DXR 1.2/2.0 tier probe と Agility preview の制約](docs/dxr2.md#capability-probe-update)・[Vulkan NV SER capability probe](docs/nri-vk-vendor-extension.md)・[CPU hybrid primary visibility prototype](docs/game/cpu-hybrid-primary.md)・[D3D12 raster primary visibility probe](docs/dxr-hybrid-primary.md)
@@ -33,6 +35,8 @@ CPU と Vulkan の center-ray primary 比較、および Vulkan/D3D12 の raster
 [Carbon の小規模ビルド・相互運用実験](docs/carbon-experiment.md)
 
 [参照研究の追加差分と採否](docs/source-delta-2026-12-26.md)
+
+[2026-12-28 参照研究の更新差分と固定小数点影投影の追試](docs/source-review-2026-12-28.md)
 
 [美的レイトレ研究](docs/aesthetic/README.md)
 
