@@ -12,7 +12,21 @@
 #extension GL_NV_shader_invocation_reorder : require
 #define RT_PIXEL_ID gl_LaunchIDEXT
 #else
+#ifdef RT_ROOM_STRIP
+// Traverse short rows of workgroups to keep nearby primary rays close in L2.
+// The last strip can be narrower than the regular strips.
+uvec3 stripPixel() {
+    uint id = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+    uint span = RT_ROOM_STRIP * gl_NumWorkGroups.y;
+    uint left = (id / span) * RT_ROOM_STRIP;
+    uint width = min(uint(RT_ROOM_STRIP), gl_NumWorkGroups.x - left);
+    uint offset = id % span;
+    return uvec3(uvec2(left + offset % width, offset / width) * 8u + gl_LocalInvocationID.xy, 0u);
+}
+#define RT_PIXEL_ID stripPixel()
+#else
 #define RT_PIXEL_ID gl_GlobalInvocationID
+#endif
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #endif
 const uint kMissId = 0xffffffffu;
@@ -499,7 +513,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     while (rayQueryProceedEXT(shadowQuery)) {
         if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
             continue;
-#ifdef RT_LEAN_MOTION
+#if defined(RT_LEAN_MOTION) || defined(RT_ROOM_PRUNE)
         // Neither endpoint exception can apply in the open interior.
         float tHit = rayQueryGetIntersectionTEXT(shadowQuery, false);
         if (tHit >= 1.0e-5 && shadowDistance-tHit > max(1.0e-5,shadowDistance*1.0e-6)) {
@@ -1294,6 +1308,11 @@ void main() {
                 vec3 candidateVertices[3];
                 if (usePositionFetch)
                     rayQueryGetIntersectionTriangleVertexPositionsEXT(primaryQuery, false, candidateVertices);
+#endif
+#ifdef RT_ROOM_PRUNE
+                // We accept every triangle and keep the first equal-distance hit.
+                // Tighten traversal without replacing that tie-break with a committed ID.
+                rayQueryConfirmIntersectionEXT(primaryQuery);
 #endif
                 selectedTriangle = candidateTriangle;
                 selectedT = candidateT;

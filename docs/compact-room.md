@@ -1,5 +1,7 @@
 # フルレイ描画の添付画像と空間 MIS の再利用
 
+追試では[同じコマンド内での交互測定](resident-room.md)を行った。
+
 基準は 108e837。Windows Release、静止カメラ。個別の計測値と SHA-256 は [JSON](measurements/compact-room.json) に収録。時間は ms で短縮率が負の場合は悪化。
 
 |方式|部屋|従来|変更後|短縮率|

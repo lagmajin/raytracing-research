@@ -413,6 +413,8 @@ struct StaticUploads {
 #endif
 struct SamplingOptions {
     bool rayOnly=false;
+    unsigned timingBatches=1;
+    const char* timingReference=nullptr;
     bool realtimeNrd=false,flatNrd=false;
     const nri::DeviceCreationVKDesc* wrapper=nullptr;
     bool localScene=false,interactive=false,history=false,nrdInput=false;
@@ -497,6 +499,7 @@ public:
         if(serPipeline_) vkDestroyPipeline(device_,serPipeline_,nullptr);
         if(serShader_) vkDestroyShaderModule(device_,serShader_,nullptr);
         for(auto p:pathStages_) if(p) vkDestroyPipeline(device_,p,nullptr);
+        if (referencePipeline_) vkDestroyPipeline(device_, referencePipeline_, nullptr);
         if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
         if (timestampPool_) vkDestroyQueryPool(device_, timestampPool_, nullptr);
         if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
@@ -811,6 +814,7 @@ public:
         }
     }
 
+    void swapTimingPipeline() { std::swap(pipeline_,referencePipeline_); }
     void selectFrame(unsigned frame) {
         active_ = sampling_.overlap ? frame%2 : 0;
         sampleFrame_ = frame;
@@ -1627,6 +1631,14 @@ private:
             [&](VkPipelineCache cache) {
                 return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
             });
+        if(sampling_.timingReference) {
+            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true);
+            pipelineInfo.stage.module=reference;
+            auto result=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&referencePipeline_);
+            vkDestroyShaderModule(device_,reference,nullptr);
+            pipelineInfo.stage=stage;
+            vkCheck(result,"timing reference pipeline");
+        }
         if(sampling_.pathWave) {
             const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4}};
             uint32_t values[]={data[0],data[1],data[2],data[3],0};
@@ -1741,6 +1753,7 @@ private:
     VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline referencePipeline_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipeline pathStages_[2]{};
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
@@ -1844,6 +1857,14 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             const char* fetchPfmPath, const char* fetchVisibilityPath, const char* mixDir, SamplingOptions sampling) {
     const auto setupStart = std::chrono::steady_clock::now();
     const bool directShadow = directShaderPath != nullptr;
+    if(sampling.timingReference && (!sampling.rayOnly || sampling.timingBatches<2))
+        throw std::runtime_error("--timing-reference requires --ray-only and at least two timing batches");
+    if(sampling.timingBatches>1 && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
+        emitVisibility || sampling.transfer || sampling.average || sampling.interactive || sampling.history ||
+        sampling.adaptive || sampling.adaptiveError || sampling.cacheFlags || sampling.guides || sampling.bandShadow ||
+        sampling.sharedShadow || sampling.events || transport::selection() || mixDir ||
+        sampling.materialWave || sampling.materialSer || sampling.pathWave || sampling.screenReuse))
+        throw std::runtime_error("--timing-batches requires plain full-ray beauty with --no-visibility");
     const bool rayOnly=sampling.rayOnly;
     if(rayOnly && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
                    sampling.guides || sampling.history || sampling.screenReuse || sampling.cacheFlags ||
@@ -2337,6 +2358,31 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         return;
     }
 
+    // Restart the sample sequence on the resident scene. Frame zero overwrites
+    // the prior mean. Only the final batch transitions to transfer source.
+    for(unsigned batch=1;batch<sampling.timingBatches;++batch) {
+        rayQueryPass->startWorkloadTimestamp(command,2);
+        const bool paired=sampling.timingReference!=nullptr;
+        const bool referenceFirst=paired && (batch&1u);
+        for(unsigned pass=0;pass<(paired ? 2u : 1u);++pass) {
+            const bool reference=paired && (referenceFirst==(pass==0));
+            if(reference) rayQueryPass->swapTimingPipeline();
+            for(unsigned f=0;f<sampling.frames;++f) {
+                if(sampling.gpuMean) rayQueryPass->selectFrame(f);
+                rayQueryPass->recordDispatch(command,scene,true,false,f+1==sampling.frames ? 3+pass : UINT32_MAX);
+            }
+            if(reference) rayQueryPass->swapTimingPipeline();
+        }
+        submitAndWait(command);
+        const unsigned start=referenceFirst ? 3 : 2;
+        std::cout<<"resident_batch="<<batch<<" batch_ms="<<rayQueryPass->elapsedMs(start,start+1);
+        if(paired) std::cout<<" reference_ms="<<rayQueryPass->elapsedMs(5-start,6-start);
+        std::cout<<std::endl;
+        vkCheck(vkResetFences(device,1,&gpu.fence),"reset timing fence");
+        vkCheck(vkResetCommandBuffer(command,0),"reset timing command");
+        vkCheck(vkBeginCommandBuffer(command,&begin),"begin timing command");
+        rayQueryPass->resetFrame(command);
+    }
     if (rayQueryPass) rayQueryPass->startWorkloadTimestamp(command, 2);
     if (sampling.average) {
         // Two pairs of images and staging buffers. Copy completion releases the
@@ -2632,7 +2678,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--ray-only] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--timing-batches N] [--timing-reference compatible.spv] [--ray-only] [--average-frames | --frame-pipeline | --gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2824,6 +2870,12 @@ int main(int argc, char** argv) {
             sampling.transfer = true;
         } else if (option == "--allow-ambiguous-edges") {
             sampling.ambiguousEdges = true;
+        } else if (option == "--timing-reference" && i < argc) {
+            sampling.timingReference=argv[i++];
+        } else if (option == "--timing-batches" && i < argc) {
+            std::string count=argv[i++];
+            if(count.empty() || count.size()>3 || count.find_first_not_of("0123456789")!=std::string::npos ||
+               !(sampling.timingBatches=unsigned(std::stoul(count))) || sampling.timingBatches>100) return 2;
         } else if (option == "--resident-frames" && i < argc) {
             std::string count = argv[i++];
             if (count.empty() || count.size()>4 || count.find_first_not_of("0123456789")!=std::string::npos ||

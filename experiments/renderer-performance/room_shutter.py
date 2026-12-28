@@ -41,9 +41,11 @@ def material_scene(folder):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False):
     folder = root/room
-    if ray_only and api!='vulkan':
+    if paired and (not ray_only or batches<2 or mode not in ('roomhq','quality32')):
+        raise ValueError('paired timings require ray-only room batches')
+    if (ray_only or batches!=1 or variant!='roomhq') and api!='vulkan':
         raise ValueError('ray-only is Vulkan specific')
     quality=mode=='quality32'
     key = f'{room}-{api}-{mode}'
@@ -60,7 +62,14 @@ def native(room, api, mode, repeats=7, *, ray_only=False):
             cmd += ['--'+mode,'--resident',str(repeats)]
             metric = 'gpu_dispatch_ms'
         else:
-            cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(mode+'.spv')
+            if paired:
+                cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts/roomhq.spv')]
+            if batches>1:
+                cmd+=['--timing-batches',str(batches)]
+            if variant not in ('roomhq','roomstrip','roomprune'):
+                raise ValueError('unknown room shader')
+            shader=variant if mode=='roomhq' else mode
+            cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
             if quality:
@@ -99,6 +108,16 @@ def native(room, api, mode, repeats=7, *, ray_only=False):
         row=dict(room=room,api=api,mode='quality32' if quality else mode,ms=ms,wall_s=wall,mean=float(im.mean()),
                  peak_rgb=float(im.max()),sha256=digest,repeats=repeats,dxr_samples=samples)
         if api=='vulkan':
+            if batches>1:
+                times=[float(t)/(1 if quality else repeats) for t in re.findall(r'batch_ms=([0-9.]+)',p.stdout)]
+                if len(times)!=batches-1:
+                    raise RuntimeError('incomplete GPU batch timings')
+                row.update(batch_ms=times+[ms])
+                if paired:
+                    row['reference_ms']=[float(t)/(1 if quality else repeats)
+                                         for t in re.findall(r'reference_ms=([0-9.]+)',p.stdout)]
+                    if len(row['reference_ms'])!=batches-1:
+                        raise RuntimeError('incomplete paired timings')
             row['ray_only']=ray_only
             row['gbuffer_bytes']=int(re.search(r'gbuffer_device_bytes=(\d+)',p.stdout).group(1))
         return row, im
