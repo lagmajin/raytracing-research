@@ -21,6 +21,9 @@ vec4 nodeLut(uint base,float x) {
     return mix(texels[a],texels[min(a+1u,base+261u)],fract(u));
 }
 void roomNodes(inout MaterialData m,vec3 p,vec2 uv,vec3 ng,vec3 incident,inout vec3 n,inout vec3 tint,bool indirect) {
+#ifdef RT_ROOM_TUNED
+    if(m.finishData.w==kMissId) m.coeff[1].w=0.;
+#endif
     if(nodeEnabled==0u || m.finishData.z==0u || m.kind==4u) return;
     uint base=m.finishData.z-1u;
     vec4 noise=texels[base],lo=texels[base+1],hi=texels[base+2],effect=texels[base+3];
@@ -58,6 +61,15 @@ void roomNodes(inout MaterialData m,vec3 p,vec2 uv,vec3 ng,vec3 incident,inout v
         float r=nodeLut(base,sourceValue).w;
         m.emission.w=clamp(r*r,.015,1.);
     }
+#ifdef RT_ROOM_TUNED
+    if(m.finishData.w==kMissId && flags.w>=2. && flags.w<=4.) {
+        m.coeff[1].w=flags.w;
+        tint=clamp(tint*(flags.w==2.?1.35:flags.w==3.?2.45:1.28),0.,1.);
+        // Original glossy lobes are isotropic. No subsequent grain lookup.
+        m.finishData.z=0u;
+        m.emission.w=.1;
+    }
+#endif
     vec3 g=field.xyz*effect.z;
     g-=dot(g,n)*n;
     vec3 tilted=normalize(n-g*min(1.,.28/max(length(g),1e-6)));

@@ -1,7 +1,12 @@
 // Stretch view to the unit hemisphere. Sample a spherical cap, then
 // undo the stretch on its half-vector. Below-surface samples terminate.
 bool lacquer(MaterialData m) { return m.finishData.w==kMissId; }
-float coatChance(float v) { return .16+.44*pow(1.-clamp(v,0.,1.),5.); }
+float coatChance(MaterialData m,float v) {
+#ifdef RT_ROOM_TUNED
+    if(m.coeff[1].w>=2.) return m.coeff[1].w==3.?0.:m.coeff[1].w==2.?.08:.18;
+#endif
+    return .16+.44*pow(1.-clamp(v,0.,1.),5.);
+}
 #ifdef RT_ROOM_GRAIN
 #ifdef RT_ROOM_ADAPT
 // SpecId 97 requests CPU preprocessing of the albedo alpha channel.

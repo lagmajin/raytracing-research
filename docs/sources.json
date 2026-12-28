@@ -132,7 +132,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "2418c853fd0ec6cfc45624dbecfcb55d9c816172",
+      "commit": "4043dc10f83305a0765ad8ed54c244c566387128",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -156,6 +156,9 @@
         "experiments/rendering/98-multislots/note.md",
         "experiments/rendering/99-shared-tree/note.md",
         "experiments/rendering/100-stream-cow/note.md",
+        "experiments/rendering/101-live-pages/note.md",
+        "experiments/optimization/24-reload-intervals/note.md",
+        "experiments/proof/27-async-free/note.md",
         "experiments/optimization/23-batch-budget/note.md",
         "experiments/proof/26-xor-cancel/note.md",
         "experiments/optimization/22-chunk-cut/note.md",

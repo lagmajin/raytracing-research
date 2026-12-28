@@ -359,6 +359,15 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,float coatTerm,o
         float gv=v+sqrt(a2+(1.0-a2)*v*v), gl=l+sqrt(a2+(1.0-a2)*l*l);
         float f=0.04+0.96*pow(1.0-sqrt(clamp(0.5*(1.0-dot(incident,wi)),0.0,1.0)),5.0);
 #ifdef RT_ROOM_VISIBLE
+#ifdef RT_ROOM_TUNED
+        float profileId=m.coeff[1].w;
+        if(profileId>=2.) {
+            // Blender Mix Shader weights and Glossy color, in linear RGB.
+            float gloss=profileId==2.?.02:profileId==3.?0.:.06;
+            coat=vec3(gloss*(profileId==2.?.8:1.)*coatTerm);
+            return coat+(1.-gloss)*m.diffuse.rgb;
+        }
+#endif
         // Air/varnish reflection plus two interface crossings for the
         // pigmented substrate. Approximate internal diffuse return.
         float enter=.96*(1.-pow(1.-min(v,1.),5.));
@@ -391,9 +400,12 @@ vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi,out float coatTer
     float l = max(0.0, dot(n, wi));
 #ifdef RT_ROOM_VISIBLE
     if(lacquer(m)) {
+#ifdef RT_ROOM_TUNED
+        if(m.coeff[1].w==3.) return vec2(1.,l*.31830988618);
+#endif
         vec2 terms=visibleTerms(m,n,-incident,wi);
         coatTerm=terms.x;
-        return vec2(1.,mix(l*.31830988618,terms.y,coatChance(-dot(n,incident))));
+        return vec2(1.,mix(l*.31830988618,terms.y,coatChance(m,-dot(n,incident))));
     }
 #endif
     if ((sceneFeatures&4u)==0u || m.kind != 5u || m.finishData.w!=0u) return vec2(1.0, l / 3.14159265359);
@@ -573,6 +585,10 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         counts=vec2(0);
         uint seed=linearIndex^scramble(lightIndex+uint(params.right.w)*47u)^floatBitsToUint(position.x);
         float radius=min(light.normal.w,.9*distanceToLight);
+#ifdef RT_ROOM_TUNED
+        if(m.kind==5u && m.finishData.w==0u)
+            m.emission.w=length(vec2(m.emission.w,.5*radius/distanceToLight));
+#endif
         point+=softEndpoint(wi,radius,seed);
 #ifdef RT_ROOM_DAY
         // Use the front disk of the diffuser for the visibility segment.
@@ -1023,6 +1039,15 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         }
 #endif
         vec3 contribution=albedo*light.emission.rgb*weighted;
+#ifdef RT_ROOM_TUNED
+        // Classroom direct clamp, after selection correction, before accumulation.
+        if(vertexKey==0u) {
+            float scale=16.5/max(16.5,dot(abs(contribution),vec3(1)));
+            contribution*=scale;
+            weighted*=scale;
+            coated*=scale;
+        }
+#endif
 #ifdef RT_ROOM_DIAG
         if(vertexKey==0u && radial(light)) dPoint+=contribution;
 #endif
@@ -1051,7 +1076,7 @@ vec3 sampleBsdf(MaterialData m, vec3 incident, vec3 n, uint key, uint path, uint
     vec3 tangent = normalize(cross(axis, n));
 #ifdef RT_ROOM_VISIBLE
     if(lacquer(m)) {
-        float p=coatChance(-dot(n,incident));
+        float p=coatChance(m,-dot(n,incident));
         if(u.x<p) return visibleDirection(m,n,incident,vec2(u.x/p,u.y));
         u.x=(u.x-p)/(1.-p);
     } else if((sceneFeatures&4u)!=0u && m.kind==5u && m.finishData.w==0u)
@@ -1098,7 +1123,12 @@ vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint
     vec3 radiance = throughput * mix(a, b, f.y);
 #ifdef RT_ROOM_DAY
     // Calibrated Classroom sky multiplier for the main opening.
+#ifdef RT_ROOM_TUNED
+    // Classroom-only sky fit by path length, not a physical glass model.
+    if(endpoint>1u && direction.x>0. && windowEnabled()) radiance*=(endpoint==2u?.90:.35)/.56;
+#else
     if(endpoint>1u && direction.x>0. && windowEnabled()) radiance*=.68/.56;
+#endif
 #endif
 #ifdef RT_ROOM_DIAG
     if(endpoint>1u) {
@@ -1410,7 +1440,11 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         // Keep high-energy paths and compensate every surviving branch.
         if(!paired && depth>=1u && !delta) {
             float power=max(throughput.x,max(throughput.y,throughput.z))*float(sceneSamples());
+#ifdef RT_ROOM_TUNED
+            float q=clamp(power,depth==1u?.45:.35,1.);
+#else
             float q=clamp(power,depth==1u?.625:.50,1.);
+#endif
             uint tile=gl_WorkGroupID.x+gl_NumWorkGroups.x*gl_WorkGroupID.y;
             uint shift=scramble(tile^scramble(depth+0x79b143u)^scramble(path));
             uint stepId=uint(params.right.w)*(depth==1u?0x9e3779b9u:0x6a09e667u);

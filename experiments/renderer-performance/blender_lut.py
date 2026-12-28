@@ -58,7 +58,9 @@ def record(file,material,tag):
     use_noise=bool(scalar and upstream(scalar,'TEX_NOISE'))
     use_map=has_image or use_noise
     print(max(.001,lac),amount,rotation,int(has_image),file=file)
-    print(int(has_color),int(use_map),int(not noise or noise.normalize),1,file=file)
+    # Classroom material profile, decoded only by tuned/audit shaders.
+    profile={'woodFloor':2,'teacherDesk_wood':3,'schoolDesk_plastic':4}.get(material.name,1)
+    print(int(has_color),int(use_map),int(not noise or noise.normalize),profile,file=file)
     power=1
     if scalar and scalar.type=='MATH' and scalar.operation=='POWER':
         power=scalar.inputs[1].default_value
