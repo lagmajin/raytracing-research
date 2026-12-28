@@ -38,6 +38,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef RT_LIVE_NRD
+#define LIVE_VK
+#include "live_relax.hpp"
+#endif
 namespace {
 using namespace rt;
 
@@ -387,7 +391,12 @@ struct StaticUploads {
     }
 };
 
+#ifdef RT_LIVE_NRD
+#include "vk_relax.hpp"
+#endif
 struct SamplingOptions {
+    bool realtimeNrd=false,flatNrd=false;
+    const nri::DeviceCreationVKDesc* wrapper=nullptr;
     bool localScene=false,interactive=false,history=false,nrdInput=false;
     bool specializeScene=true,materialWave=false,materialSer=false,pathWave=false,forceBins=false;
     uint32_t pathOptions=0;
@@ -578,7 +587,7 @@ public:
         DirectPush push{};
         // Keep the push ABI. Frame zero retains the original random sequence.
         push.right[3] = float(sampleFrame_);
-        if(sampling_.history) push.up[3]=sampling_.nrdInput ? -3.f : -2.f;
+        if(sampling_.history) push.up[3]=sampling_.realtimeNrd ? (sampling_.flatNrd?-4.f:-5.f) : sampling_.nrdInput ? -3.f : -2.f;
         if (sampling_.gpuMean) push.up[3] = sampling_.adaptiveError > 0 ? sampling_.adaptiveError : -1.f;
         push.environment[0] = environment_.textureOffset;
         push.environment[1] = environment_.textureWidth;
@@ -749,6 +758,9 @@ public:
             }
         }
         visibilityInitialized_ = sampling_.history || emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
+#ifdef RT_LIVE_NRD
+        if(relax_) relax_->record(command,visibility_.buffer,frames_[active_].image.image,scene);
+#endif
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
 
@@ -905,7 +917,7 @@ public:
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
         if(sampling_.nrdInput) {
-            size_t offset=((sampleFrame_&1u)*(2ull*pixelCount_+1)+pixelCount_)*16;
+            size_t offset=((sampleFrame_&1u)*(2ull*pixelCount_+4)+pixelCount_)*16;
             std::ofstream file(std::string(pfmPath)+".guide",std::ios::binary);
             file.write(static_cast<const char*>(visibility_.mapped)+offset,pixelCount_*16ull);
             if(!file) throw std::runtime_error("write NRD guides");
@@ -1456,9 +1468,13 @@ private:
             }
         } else {
             if(sampling_.history) {
-                VkDeviceSize bytes=(4ull*pixelCount_+2)*16;
+                VkDeviceSize bytes=(4ull*pixelCount_+8)*16;
                 if(bytes>deviceStorageRange) throw std::runtime_error("history exceeds storage range");
-                visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+#ifdef RT_LIVE_NRD
+                if(sampling_.realtimeNrd)
+                    relax_=std::make_unique<VkRelax>(physical_,device_,width_,height_,*sampling_.wrapper);
+#endif
+                visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                     sampling_.nrdInput ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT :
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,sampling_.nrdInput);
             } else visibility_ = makeBuffer(physical_, device_, visibilityBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -1656,6 +1672,9 @@ private:
     bool offsetOriginSegment_ = false;
     GpuMaterial environment_{};
     SamplingOptions sampling_;
+#ifdef RT_LIVE_NRD
+    std::unique_ptr<VkRelax> relax_;
+#endif
     StaticUploads uploads_;
     unsigned transportCount_ = 0;
     const char* mixDir_ = nullptr;
@@ -2345,12 +2364,14 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         geometry.pending.clear();
         rt::LiveView view;
         const Vec eye=scene.eye,target=scene.target;
+        const Vec front=unit(target-eye),right=unit(cross(front,scene.up)),up=cross(right,front);
         unsigned frame=0;
         while(view.next()) {
             if(sampling.history) rayQueryPass->selectFrame(frame++ % 16777216u);
             auto start=std::chrono::steady_clock::now();
             scene.eye=eye+view.offset;
-            scene.target=target+view.offset;
+            scene.target=scene.eye+view.direction(front,right,up)*length(target-eye);
+            scene.up=up;
             vkCheck(vkResetFences(device,1,&gpu.fence),"reset view fence");
             vkCheck(vkResetCommandBuffer(command,0),"reset view");
             vkCheck(vkBeginCommandBuffer(command,&begin),"begin view");
@@ -2718,6 +2739,11 @@ int main(int argc, char** argv) {
             sampling.average = sampling.transfer = sampling.overlap = true;
         } else if (option == "--average-frames") {
             sampling.average = true;
+#ifdef RT_LIVE_NRD
+        } else if (option=="--live-nrd" || option=="--live-nrd-flat") {
+            sampling.flatNrd=option=="--live-nrd-flat";
+            sampling.realtimeNrd=sampling.history=sampling.interactive=sampling.pipeline=sampling.localScene=true;
+#endif
         } else if (option=="--temporal-view" || option=="--nrd-input") {
             sampling.history=sampling.interactive=sampling.pipeline=sampling.localScene=true;
             sampling.nrdInput=option=="--nrd-input";
@@ -2923,6 +2949,8 @@ int main(int argc, char** argv) {
     VkDevice device = VK_NULL_HANDLE;
     try {
         Scene scene;
+        if(sampling.realtimeNrd && sampling.nrdInput)
+            throw std::runtime_error("choose external or live NRD");
         if(sampling.history && (fullPrimaryRay || sampling.events || sampling.materialWave ||
            sampling.materialSer || transport::selection()))
             throw std::runtime_error("live history requires hybrid pinhole beauty");
@@ -3125,6 +3153,7 @@ int main(int argc, char** argv) {
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         if (sampling.transfer) vkGetDeviceQueue(device, sampling.families[1], 0, &sampling.copyQueue);
         if (loading.valid()) loading.get();
+        sampling.wrapper=&creation;
         render(scene, upload, argv[2], argv[3], physical, device, queue, queueFamily,
                timestampValidBits, dumpPath, rayPlanePosition, directShaderPath, directPfmPath,
                shadowVisibilityPath, fullPrimaryRay, offsetOriginSegment, !noVisibility, positionFetch,

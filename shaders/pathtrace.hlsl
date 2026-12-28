@@ -805,6 +805,7 @@ static float4 frameGuide, frameSurface;
 #ifdef RT_LIVE
 #include "../include/live_history.inc"
 static float liveDepth;
+static float3 liveMirrorNormal;
 #endif
 static float3 frameReflection;
 static bool splitFilter;
@@ -1054,10 +1055,21 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             glossyPath=m.kind==1 || m.kind==2 || m.kind==4;
             frameGlossy=frameGlossy || glossyPath;
 #ifdef RT_LIVE
-            if(sampleId==0) liveDepth=dot(p-eye.xyz,forward.xyz);
+            if(sampleId==0) {
+                liveDepth=dot(p-eye.xyz,forward.xyz);
+                liveMirrorNormal=(groups.z==3 && m.kind==1) ? h.n : 0;
+            }
 #endif
             if(sampleId==0) frameGuide=float4(dot(h.n,d)<0 ? h.n : -h.n,h.t);
         }
+#ifdef RT_LIVE
+        // Unfold one ideal reflection. The virtual surface is stationary
+        // behind a planar mirror, including when the camera rotates.
+        if(depth==2 && dot(liveMirrorNormal,liveMirrorNormal)>0.5) {
+            liveDepth+=h.t*dot(reflect(d,liveMirrorNormal),forward.xyz);
+            frameGuide.xyz=reflect(dot(h.n,d)<0 ? h.n : -h.n,liveMirrorNormal);
+        }
+#endif
 #ifdef RT_VOLUME
         // No material textures or BSDF can contribute after the final
         // intersection, except for emission and unlit surfaces.
@@ -2695,7 +2707,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #ifdef RT_LIVE
     outputImage[pixel]=float4(liveResolve(pixel,dimensions.x,dimensions.y,groups.w,
         sum/float(pixelSpp),float4(frameGuide.xyz,liveDepth),eye.xyz,forward.xyz,right.xyz,
-        up.xyz,lens.x,groups.z!=0),1);
+        up.xyz,lens.x,groups.z==1,groups.z>=2),1);
 #else
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
 #endif

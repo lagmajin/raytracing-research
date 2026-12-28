@@ -124,9 +124,13 @@ public:
         if(GetForegroundWindow()==window) {
             auto key=[](int k){ return int((GetAsyncKeyState(k)&0x8000)!=0); };
             if(key(VK_ESCAPE)) return false;
+            live.yaw+=0.004*(key(VK_RIGHT)-key(VK_LEFT));
+            live.pitch=std::clamp(live.pitch+0.004*(key(VK_UP)-key(VK_DOWN)),-1.54,1.54);
+            forward=live.direction(forward,right,up);
+            right=unit(cross(forward,up));
             live.offset=live.offset+(forward*(key('W')-key('S'))+right*(key('D')-key('A'))+
                         up*(key('E')-key('Q')))*0.005;
-            if(key('R')) live.offset={};
+            if(key('R')) { live.offset={}; live.yaw=live.pitch=0; }
         }
         live.readback=false;
         return true;

@@ -58,6 +58,9 @@ template<class F> static void forReadbackPixels(size_t count,F f) {
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
+#ifdef RT_LIVE_NRD
+#include "dxr_relax.hpp"
+#endif
 using namespace rt;
 
 static void check(HRESULT hr,const char* operation) {
@@ -602,7 +605,7 @@ int main(int argc,char** argv) {
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
-        bool liveHistory=false,nrdInput=false;
+        bool liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -655,6 +658,13 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+#ifdef RT_LIVE_NRD
+            if(arg=="--live-nrd" || arg=="--live-nrd-flat") {
+                flatNrd=arg=="--live-nrd-flat";
+                realtimeNrd=liveHistory=interactive=pipelineSetup=localScene=true;
+                continue;
+            }
+#endif
             if(arg=="--temporal-view" || arg=="--nrd-input") {
                 liveHistory=interactive=pipelineSetup=localScene=true;
                 nrdInput=arg=="--nrd-input";
@@ -2332,9 +2342,9 @@ int main(int argc,char** argv) {
         uint64_t hierarchyBytes=(cacheFlags&0x4000u) ? 16ull*((scene.width+3ull)/4)*((scene.height+3ull)/4) : 0;
         if(hierarchyBytes && mixPixels*planes+hierarchyBytes/16>UINT32_MAX)
             throw std::runtime_error("Hi-Z index overflow");
-        if(liveHistory && mixPixels>(UINT32_MAX-2u)/5u)
+        if(liveHistory && mixPixels>(UINT32_MAX-8u)/5u)
             throw std::runtime_error("history exceeds shader indexing");
-        const uint64_t historyBytes=liveHistory ? 4*imageBytes+32 : 0;
+        const uint64_t historyBytes=liveHistory ? 4*imageBytes+128 : 0;
         auto output=d.buffer(historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> giUpload,giRead;
@@ -2937,6 +2947,14 @@ int main(int argc,char** argv) {
         if(interactive && (commands.size()!=1 || imageBytes!=bytes || frames!=1 || baselineMask))
             throw std::runtime_error("interactive mode requires one full image");
         std::unique_ptr<PreviewWindow> preview;
+#ifdef RT_LIVE_NRD
+        std::unique_ptr<DxrRelax> relax;
+        if(realtimeNrd) {
+            if(nrdInput) throw std::runtime_error("choose external or live NRD");
+            if(copyQueue) throw std::runtime_error("live NRD requires direct queue");
+            relax=std::make_unique<DxrRelax>(d.device.Get(),d.queue.Get(),scene.width,scene.height);
+        }
+#endif
         if(presentFrames>=0) preview=std::make_unique<PreviewWindow>(d,scene.width,scene.height);
         int displayed=0;
         const auto displayStart=Timer::now();
@@ -2947,10 +2965,15 @@ int main(int argc,char** argv) {
           for(int part=0;part<(paired?2:1);++part) {
             bool compare=paired && part==((iteration+4)%2);
             Params dispatch=extra ? commands.front() : params;
-            if(interactive) store3(dispatch.eye,scene.eye+live.offset);
+            if(interactive) {
+                store3(dispatch.eye,scene.eye+live.offset);
+                Vec front=live.direction(f,r,u), right=unit(cross(front,u));
+                store3(dispatch.forward,front); store3(dispatch.right,right);
+                store3(dispatch.up,cross(right,front));
+            }
             if(liveHistory) {
                 dispatch.group[3]=uint32_t(iteration);
-                dispatch.group[2]=uint32_t(nrdInput);
+                dispatch.group[2]=realtimeNrd ? (flatNrd?2u:3u) : uint32_t(nrdInput);
                 dispatch.control[0]+=uint32_t(iteration);
             }
             if(extra) dispatch.control[0]+=unsigned(iteration+1);
@@ -3033,14 +3056,21 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXEndEvent(d.list.Get());
 #endif
-            d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
             std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
             d.list->ResourceBarrier(1,&barrier);
+#ifdef RT_LIVE_NRD
+            if(relax) {
+                Vec front=live.direction(f,r,u), right=unit(cross(front,u));
+                relax->begin(scene.eye+live.offset,front,right,cross(right,front),scene.fov);
+                relax->record(d.list.Get(),d.allocator.Get(),output.Get());
+            }
+#endif
+            d.list->EndQuery(query.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
             if(nrdInput && live.save) {
-                const uint64_t offset=2*imageBytes+(iteration&1)*(2*imageBytes+16);
+                const uint64_t offset=2*imageBytes+(iteration&1)*(2*imageBytes+64);
                 d.list->CopyBufferRegion(readback.Get(),imageBytes,output.Get(),offset,imageBytes);
             }
             if(preview) preview->draw(d.list.Get(),output.Get());

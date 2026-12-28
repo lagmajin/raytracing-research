@@ -121,3 +121,7 @@ build-agility/rt_nrd_probe.exe --aov-sequence scenes/specular.rt 64 64 --restart
 最初は同じ4 spp層化入力から AOV と NRD入力テクスチャを出し、静止・カメラ回転の短い系列で REBLUR と RELAX を動かす。現行の固定混合、mode 12、未処理4 sppを同じMitsuba参照・seedで比較する。次に遮蔽進入と視点移動を追加し、全画面MSEだけでなく鏡面領域、細線・残像、時間変動を分ける。NRD dispatchのGPU timestampと同期込み時間を取り、入力生成・前後処理・履歴のVRAMも別計上する。
 
 この測定はまだ行っていない。現在の判断は「統合可能性あり、品質・速度は未判定」。#19 の既存結果をNRDの代替や比較済み結果とは扱わない。
+
+## GPU 常駐プレビュー
+
+[回転・平行移動と平面鏡の実測](../experiments/renderer-performance/live_rotation.md) に、DXR と Vulkan の同一キューで RELAX を実行する手順を追加した。RT_LIVE_NRD を有効にし、--live-nrd を指定する。先のオフライン試験と入力と設定が異なる。合成 RGB の単一信号を対象とし、ローブ分離や Mitsuba との比較は未実施。
