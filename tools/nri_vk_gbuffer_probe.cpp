@@ -2561,6 +2561,9 @@ int main(int argc, char** argv) {
             sampling.resample = sampling.varianceGuard = true;
         } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
+        } else if (option=="--path-guide") {
+            sampling.pathWave=true;
+            sampling.pathOptions|=136u;
         } else if (option=="--path-split" || option=="--path-neural") {
             sampling.pathWave=true;
             sampling.pathOptions|=16u|(option=="--path-split" ? 32u : 64u);

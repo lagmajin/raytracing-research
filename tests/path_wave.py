@@ -45,6 +45,9 @@ def main():
         assert reference == render(4, "--path-global"), "global queue changed radiance"
         optics = render(4, "--path-global", "--path-optics")
         assert optics != reference, "optical model inactive"
+        guided = render(4, "--path-global", "--path-guide")
+        assert guided != optics, "wood guide inactive"
+        assert guided == render(4, "--path-guide", "--path-optics"), "guide queue mismatch"
         full = render(4, "--path-global", "--path-optics", "--path-adaptive")
         assert full != optics, "adaptive resolve inactive"
         packed = render(4, "--path-global", "--path-half", "--path-optics", "--path-adaptive")

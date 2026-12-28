@@ -650,6 +650,7 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(arg=="--path-guide") { pathWave=true; pathFlags|=136u; continue; }
             if(arg=="--path-split" || arg=="--path-neural") {
                 pathWave=true;
                 pathFlags|=16u|(arg=="--path-split" ? 32u : 64u);
