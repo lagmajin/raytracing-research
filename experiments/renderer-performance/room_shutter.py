@@ -41,8 +41,10 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False):
     folder = root/room
+    if still and (mode!='roomhq' or dxr_profile or (api=='vulkan' and variant not in ('roomtrim','roomprofile'))):
+        raise ValueError('still requires room beauty and a matching reference')
     if dxr_profile and (api!='dxr' or mode!='roomhq'):
         raise ValueError('DXR room beauty only')
     if stats and (api!='vulkan' or paired):
@@ -65,7 +67,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             if quality:
                 cmd[3]='8'
             cmd[5]='6' if quality else '3'
-            cmd += ['--roomprofile' if dxr_profile else '--'+mode,'--resident',str(repeats)]
+            cmd += ['--roomstill' if still else '--roomprofile' if dxr_profile else '--'+mode,'--resident',str(repeats)]
             metric = 'gpu_dispatch_ms'
         else:
             dense=variant in ('roomdense','roomlocal','roomauto','roomrapid','roomtrim','roomprofile')
@@ -77,7 +79,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     raise ValueError('packed shader requires full-ray room rendering')
                 cmd+=['--packed-vertices']
             if paired:
-                ref='roomtrim' if variant=='roomprofile' else 'roomrapid' if variant=='roomtrim' else 'roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
+                ref=variant if still else 'roomtrim' if variant=='roomprofile' else 'roomrapid' if variant=='roomtrim' else 'roomauto' if variant=='roomrapid' else 'roomdense' if dense else 'roompacked' if packed else 'roomprune' if variant=='roomtail' else 'roomhq'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
                 cmd+=['--no-pipeline-cache','--executable-stats']
@@ -89,7 +91,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 cmd+=['--timing-batches',str(batches)]
             if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid','roomtrim','roomprofile'):
                 raise ValueError('unknown room shader')
-            shader=variant if mode=='roomhq' else mode
+            shader='roomstill' if still else variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'

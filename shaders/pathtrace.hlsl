@@ -86,6 +86,11 @@ cbuffer Params : register(b0) {
 #include "spectral.hlsli"
 #endif
 #include "stochastic_texture_index.hlsli"
+#ifdef RT_ROOM_STILL
+#define temporal uint4(0,0,0,0)
+#define groups uint4(0,0,0,0)
+#define intensity float4(0,-1,0,0)
+#endif
 #ifdef RT_ROOM_PROFILE
 // Host checks the fixed beauty dispatch before selecting this binary.
 #define dimensions uint4(dimensions.xy,1u,3u)
@@ -133,6 +138,9 @@ float photometricScale(Quad q,float3 outgoing) {
 float paneFresnel(float mu) { return .04+.96*pow(1-saturate(mu),5); }
 float3 emitterRadiance(Quad q,float3 outgoing) {
     Material emitter=materials[q.material];
+#ifdef RT_ROOM_STILL
+    return emitter.color;
+#endif
 #ifdef RT_CHECKER
     if(emitter.texturePad.y==7 || emitter.texturePad.y==10) {
         float u=.5+atan2(outgoing.x,outgoing.z)/(2*PI);
@@ -149,7 +157,7 @@ float3 emitterRadiance(Quad q,float3 outgoing) {
     return emitter.color*photometricScale(q,outgoing);
 }
 float3 environmentRadiance(float3 direction) {
-#if defined(RT_CHECKER) && !defined(RT_SCENE_PLAIN)
+#if defined(RT_CHECKER) && !defined(RT_SCENE_PLAIN) && !defined(RT_ROOM_STILL)
     if(photometryProfile[3]>0) {
         uint width,height; environmentTexture.GetDimensions(width,height);
         float u=.5+atan2(direction.z,direction.x)/(2*PI);
@@ -1062,6 +1070,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
 #endif
         Material m=materials[h.material];
+#ifdef RT_ROOM_STILL
+        m.texturePad=uint2(m.texturePad.x&1u,0u);
+#endif
         if(depth==1 && sampleId==0 && materialWaves())
             primaryBin=m.kind==2 ? 3u : m.kind==1 ? 2u : m.kind==4 ? 1u : 0u;
 #ifdef RT_SCENE_PLAIN

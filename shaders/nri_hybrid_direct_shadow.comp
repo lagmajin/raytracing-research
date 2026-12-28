@@ -1797,6 +1797,23 @@ void main() {
         // Raster edge and failed plane-solve pixels resolve their primary hit by RT.
         vec3 ray = cameraDirection;
         rayQueryEXT primaryQuery;
+#ifdef RT_ROOM_STILL
+        // Static rooms have no hidden lighting proxies. Leave tie handling to
+        // traversal, then apply the same shared-edge correction below.
+        rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu,
+                              params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
+        while(rayQueryProceedEXT(primaryQuery)) {}
+        uint selectedTriangle=kMissId;
+        float selectedT=1.0e30;
+        vec3 selectedBarycentrics=vec3(0);
+        if(rayQueryGetIntersectionTypeEXT(primaryQuery,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
+            selectedTriangle=rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery,true)+
+                             rayQueryGetIntersectionInstanceCustomIndexEXT(primaryQuery,true);
+            selectedT=rayQueryGetIntersectionTEXT(primaryQuery,true);
+            vec2 b=rayQueryGetIntersectionBarycentricsEXT(primaryQuery,true);
+            selectedBarycentrics=vec3(1.-b.x-b.y,b);
+        }
+#else
         rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsNoOpaqueEXT, 0xffu,
                               params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
         uint selectedTriangle = kMissId;
@@ -1845,6 +1862,7 @@ void main() {
 #endif
             }
         }
+#endif
         if (selectedTriangle == kMissId) {
             storeTransport(pixel, linearIndex, vec4(transportLayer(1u, environmentLight(linearIndex, cameraDirection, vec3(1), 1u,params.eyeScale.xyz)), 0.0));
             return;

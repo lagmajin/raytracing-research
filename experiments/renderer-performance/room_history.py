@@ -1,6 +1,7 @@
 """Choose a verified fixed 4 spp interior pipeline from local GPU timings."""
 import argparse
 import hashlib
+import math
 import json
 from pathlib import Path
 import shutil
@@ -11,7 +12,7 @@ import numpy as np
 from room_shutter import native, dest, root, material_scene, display
 
 
-def fingerprint(room, api):
+def fingerprint(room, api, still=False):
     # Cache only on an unambiguous NVIDIA machine. Other systems can still train.
     gpu = subprocess.check_output(['nvidia-smi','--query-gpu=uuid,driver_version',
                                    '--format=csv,noheader'],text=True).strip()
@@ -21,6 +22,8 @@ def fingerprint(room, api):
     files = (['Release/rt_dxr.exe','pathtrace.dxil.roomhq','pathtrace.dxil.roomprofile']
              if api == 'dxr' else ['Release/rt_nri_vk_gbuffer_probe.exe','cuts/roomtrim.spv',
                                    'cuts/roomprofile.spv'])
+    if still:
+        files.append('pathtrace.dxil.roomstill' if api=='dxr' else 'cuts/roomstill.spv')
     folder = root/room
     scene = material_scene(folder)
     key = hashlib.sha256((gpu + api + scene).encode())
@@ -34,7 +37,13 @@ def fingerprint(room, api):
     return key.hexdigest()
 
 
-def render(room, api, candidate, capture=None):
+def render(room, api, candidate, capture=None, still=False):
+    if still:
+        # Compare to the previous accepted pipeline, including Bathroom fallback.
+        options = (dict(dxr_profile=not candidate) if api=='dxr' else
+                   dict(variant='roomtrim' if room=='bathroom' else 'roomprofile',ray_only=True,batches=9))
+        return native(room,api,'roomhq',32 if api=='dxr' else 6,
+                      **options,still=candidate,capture=capture)[0]
     options = (dict(dxr_profile=candidate) if api=='dxr' else
                dict(variant='roomprofile' if candidate else 'roomtrim',ray_only=True,batches=9))
     return native(room,api,'roomhq',32 if api=='dxr' else 6,**options,capture=capture)[0]
@@ -66,36 +75,41 @@ def decide(rows, errors, exact):
     stable = rows[0]['sha256']==rows[3]['sha256'] and rows[1]['sha256']==rows[2]['sha256']
     close = errors['max_abs']<=.0002 and errors['rmse']<=.000001 and errors['rgb_max']<=1
     wins = stable and (matches or (not exact and close)) and times[1]<.98*times[0] and times[2]<.98*times[3]
-    return dict(profile=wins, identical=matches, medians_ms=times,
+    # Charge all training launches, not just timed GPU samples. Estimate only.
+    training_s=sum(r.get('wall_s',0) for r in rows)
+    saving=median(times[::3])-median(times[1:3])
+    amortization=math.ceil(training_s*1000/saving) if wins and saving>0 else None
+    return dict(training_s=training_s,break_even_frames=amortization,profile=wins, identical=matches, medians_ms=times,
                 baseline_ms=median(times[::3]), candidate_ms=median(times[1:3]))
 
 
-def run(room, api, train, exact=False):
-    path = dest/f'{room}-{api}-policy.json'
-    key = fingerprint(room,api)
+def run(room, api, train, exact=False, still=False):
+    prefix=f'{room}-{api}' + ('-still' if still else '')
+    path = dest/f'{prefix}-policy.json'
+    key = fingerprint(room,api,still)
     if not train and path.exists():
         policy = json.loads(path.read_text())
         if policy.get('key')==key:
             choice = decide(policy['rows'],policy['errors'],exact)['profile']
-            row = render(room,api,choice)
+            row = render(room,api,choice,still=still)
             if row['sha256']==policy['rows'][int(choice)]['sha256']:
                 return dict(reused=True,profile=choice,ms=row['ms'])
             # Unexpected HDR changes invalidate the learned choice.
             path.unlink()
-            render(room,api,False)
+            render(room,api,False,still=still)
             return dict(reused=False,profile=False,invalidated=True)
     rows = []
     for i, candidate in enumerate((False,True,True,False)):
-        name = dest/f'{room}-{api}-history{i}'
-        rows.append(render(room,api,candidate,name.with_suffix('.npy') if i<2 else None))
+        name = dest/f'{prefix}-history{i}'
+        rows.append(render(room,api,candidate,name.with_suffix('.npy') if i<2 else None,still=still))
         shutil.copyfile(dest/f'{room}-{api}-roomhq.png',name.with_suffix('.png'))
-    errors = error(*(np.load(dest/f'{room}-{api}-history{i}.npy',mmap_mode='r') for i in (0,1)))
+    errors = error(*(np.load(dest/f'{prefix}-history{i}.npy',mmap_mode='r') for i in (0,1)))
     decision = decide(rows, errors, exact)
-    if fingerprint(room,api)!=key:
+    if fingerprint(room,api,still)!=key:
         raise RuntimeError('inputs changed during profiling')
     path.write_text(json.dumps(dict(key=key,rows=rows,errors=errors,decision=decision),indent=2))
     if decision['profile']:
-        shutil.copyfile(dest/f'{room}-{api}-history1.png',dest/f'{room}-{api}-roomhq.png')
+        shutil.copyfile(dest/f'{prefix}-history1.png',dest/f'{room}-{api}-roomhq.png')
     return decision
 
 
@@ -105,5 +119,6 @@ if __name__=='__main__':
     parser.add_argument('api',choices=['dxr','vulkan'])
     parser.add_argument('--train',action='store_true')
     parser.add_argument('--exact',action='store_true',help='require identical linear HDR hashes')
+    parser.add_argument('--still',action='store_true',help='compare with the previous accepted static-room profile')
     args=parser.parse_args()
-    print(run(args.room,args.api,args.train,args.exact))
+    print(run(args.room,args.api,args.train,args.exact,args.still))

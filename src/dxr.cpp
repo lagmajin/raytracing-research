@@ -626,7 +626,7 @@ int main(int argc,char** argv) {
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
         const char* roomShader=nullptr;
-        bool roomProfile=false;
+        bool roomProfile=false, roomStill=false;
         bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
@@ -687,12 +687,14 @@ int main(int argc,char** argv) {
                 continue;
             }
 #endif
-            if(arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
+            if(arg=="--roomstill" || arg=="--roomprofile" || arg=="--roomhq" || arg=="--castref" || arg=="--castcert" || arg=="--castplane") {
                 pipelineSetup=true;
-                roomProfile=arg=="--roomprofile";
+                roomStill=arg=="--roomstill";
+                roomProfile=roomStill || arg=="--roomprofile";
                 if(roomProfile && (spp!=1 || depth!=3 || transport::selection()))
                     throw std::runtime_error("roomprofile requires one sample, depth 3, beauty");
-                roomShader=arg=="--roomprofile" ? RT_DXR_SHADER_PATH ".roomprofile" :
+                roomShader=roomStill ? RT_DXR_SHADER_PATH ".roomstill" :
+                           arg=="--roomprofile" ? RT_DXR_SHADER_PATH ".roomprofile" :
                            arg=="--roomhq" ? RT_DXR_SHADER_PATH ".roomhq" :
                            arg=="--castref" ? RT_DXR_SHADER_PATH ".castref" :
                            arg=="--castplane" ? RT_DXR_SHADER_PATH ".castplane" : RT_DXR_SHADER_PATH ".castcert";
@@ -1353,6 +1355,8 @@ int main(int argc,char** argv) {
             }
             g.pad[1]=m.detail | (m.contact ? 256u : 0u) | (m.geometricContact ? 512u : 0u);
             g.textureLayer=m.albedoMap>=0 ? uint32_t(m.albedoMap+1) : 0;
+            if(roomStill && (g.pad[0]>1 || g.pad[1] || (m.kind==Kind::Light && g.reduced)))
+                throw std::runtime_error("roomstill requires plain emitters and basic or varnished surfaces");
             mats.push_back(g);
         }
         auto faceStart=std::chrono::steady_clock::now();
@@ -2595,6 +2599,11 @@ int main(int argc,char** argv) {
             params.group[2]=uint32_t(regionX+regionWidth); params.group[3]=uint32_t(regionY+regionHeight);
             params.temporal[3]=UINT32_MAX;
         }
+        if(roomStill && (params.temporal[0] || params.temporal[1] || params.temporal[2] ||
+                         params.temporal[3] || params.group[0] || params.group[1] || params.group[2] || params.group[3]))
+            throw std::runtime_error("roomstill requires default temporal and group controls");
+        if(roomStill && (params.intensity[1]!=-1.f || params.intensity[2] || params.intensity[3] || temporal))
+            throw std::runtime_error("roomstill requires a static textured room");
         for(unsigned frame=0;frame<frames;++frame) {
             if(temporal) {
                 for(float& a:params.intensity)

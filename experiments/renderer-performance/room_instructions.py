@@ -29,6 +29,6 @@ if __name__=='__main__':
     parser.add_argument('--sass',type=Path,nargs='*',default=[])
     args=parser.parse_args()
     result={v:dxil(Path('build-hybrid-preview-dxr')/('pathtrace.dxil.'+v),args.dxc)
-            for v in ('roomhq','roomprofile')}
+            for v in ('roomhq','roomprofile','roomstill')}
     result['sass']={p.name:sass(p.read_text()) for p in args.sass}
     print(json.dumps(result,indent=2))
