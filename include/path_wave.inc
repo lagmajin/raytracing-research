@@ -289,7 +289,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             return;
         }
         if(live) live=wfUpdate(i,size,sampleNo,samples);
-        if(sampleNo==samples) return;
+        if(sampleNo==samples) {
+#ifdef WF_PRECOMPUTE_LOG
+            // Include paths retired early by wfUpdate in the full-film prepare pass.
+            if(i<size && wfSplit()) wfPrepareFilter(i,size,samples);
+#endif
+            return;
+        }
     }
     uint record=sampleNo*3u*wfDepth()+step;
     if(worldQueue && step>0u) {

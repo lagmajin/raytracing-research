@@ -1921,3 +1921,39 @@ This noisy proxy does not establish full weave recovery. Bedroom has
 no explicit textile/wood tags. CPU, Mitsuba and full suite not rerun.
 tests/path_wave.py --check-model passed on both GPU paths with maximum
 absolute standalone inference difference 9.54e-6 versus NumPy.
+
+## Reusing log features in split Wavefront resolve
+
+Experimental shader define WF_PRECOMPUTE_LOG=1 for RT_PATH_WAVE
+(DXC and glslang, set on the shader compiler command line).
+Keep --path-global --path-half --path-optics --path-adaptive --path-split
+--path-neural. No new allocation or dispatch. After the last sample,
+including retired pixels, overwrite the dead origin plane with log
+reflection RGB and log-color luminance, and the specular accumulator
+with linear diffuse. The existing inter-dispatch barrier is required.
+Diffuse remodulation remains dependent on the center pixel.
+
+At full 5x5 support the three RGB log evaluations per pair become
+two per input plus one per pair, 75 to 27 per output on average.
+This ignores misses, rejected neighbors and compiler transformations.
+It adds two float4 stores per pixel (63.28 MiB at 1080p).
+No consistent gain, so leave the optimization opt-in.
+
+Same hardware, references and metrics as above. Baseline 3538138.
+Timings below are for the isolated shader experiment before wrapping
+it in a build switch. Order old6, cached6, cached5, cached6, old6,
+cached6. Means in ms, 5 spp only one observation. Compare only within API.
+
+|Scene/API|old6|cached6|cached5|linear MAE 6 / 5|display MAE 6 / 5|
+|---|---:|---:|---:|---:|---:|
+|Grey DXR|183.82|188.80|159.80|.008713 / .008972|6.70 / 6.89|
+|Grey Vulkan|610.82|598.91|569.75|.008862 / .009098|6.79 / 6.98|
+|Bedroom DXR|217.56|241.40|165.69|.094654 / .100684|9.35 / 10.00|
+|Bedroom Vulkan|609.60|626.85|501.39|.094856 / .100854|9.36 / 10.01|
+
+Old6 versus cached6 required zero absolute error. All four saved
+linear RGB pairs passed, including edges. At 5 spp sofa projection
+changed .179 to .182 DXR and .181 to .184 Vulkan, Bedroom floor
+.071 to .069 and .074 to .071. Use 5 for preview only. Bedroom DXR
+cached6 varied from 193.77 to 279.13 ms. No stable speedup claim.
+No animation, alpha, CPU, full suite or Mitsuba validation.

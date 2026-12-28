@@ -58,6 +58,11 @@ def main():
         combined = render(4, *common, "--path-split", "--path-neural")
         assert len({packed, neural, split, combined}) == 4, "filter selection inactive"
         assert combined == render(4, "--path-half", "--path-optics", "--path-neural", "--path-split"), "queue order affected denoise"
+        # Exercise retired paths, odd sample counts and the final partial group.
+        for cap in ("1", "5"):
+            for options in (("--path-split",), ("--path-split", "--path-neural")):
+                local = render(4, "--path-optics", *options, spp=cap)
+                assert local == render(4, "--path-global", "--path-optics", *options, spp=cap), "retired plane mismatch"
         original = scene.read_text()
         for tag in ("surface-optics cloth fiber-sheen", "surface-optics wood layered-wood"):
             scene.write_text(original.replace(tag, ""))

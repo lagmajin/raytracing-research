@@ -1,7 +1,21 @@
 // One neighbourhood traversal for the MLP features and the two lobe filters.
 // The unassisted MLP uses the identical three log-RGB bases as the CUDA model.
 #include "path_model.inc"
+// Reuse the retired ray origin plane. The existing dispatch barrier
+// publishes the log features before any neighbouring pixel reads them.
+void wfPrepareFilter(uint i,uint size,uint samples) {
+    F avg=queueMean(i);
+    V rgb=max(avg.xyz,V(0,0,0));
+    V spec=min(rgb,wfLoad(wfSpec(size,i)).xyz*(float(samples)/max(1.0,avg.w)));
+    wfStore(size+i,F(log(1.0+10.0*spec),signalY(log(1.0+10.0*rgb))));
+    wfStore(wfSpec(size,i),F(rgb-spec,0));
+}
 F wfFilter(uint i,uint size,WF_DIM dim,uint samples) {
+#ifdef WF_PRECOMPUTE_LOG
+    bool cached=wfSplit();
+#else
+    bool cached=false;
+#endif
     F center=queueMean(i), guide=resolveGuide(i,size);
     bool split=wfSplit();
     bool neural=(wfFlags()&64u)!=0u;
@@ -23,11 +37,15 @@ F wfFilter(uint i,uint size,WF_DIM dim,uint samples) {
         int col=clamp(int(i%dim.x)+dx,0,int(dim.x)-1);
         int row=clamp(int(i/dim.x)+dy,0,int(dim.y)-1);
         uint j=uint(row)*dim.x+uint(col);
-        F avg=queueMean(j);
-        V color=max(avg.xyz,zero);
+        F features;
+        if(cached) features=wfLoad(size+j);
+        else {
+            V rgbLog=log(1.0+10.0*max(queueMean(j).xyz,zero));
+            features=F(rgbLog,signalY(rgbLog));
+        }
         int ring=max(abs(dx),abs(dy));
-        V encoded=log(1.0+10.0*color);
-        float y=signalY(encoded);
+        V encoded=features.xyz;
+        float y=features.w;
         gx+=float(dx)*y;
         gy+=float(dy)*y;
         if(ring==0) y0=y;
@@ -46,7 +64,17 @@ F wfFilter(uint i,uint size,WF_DIM dim,uint samples) {
             wd=similarity/(1.0+5.0*dot(edge,edge));
             ws=similarity/(1.0+36.0*max(0.0,1.0-cosine)/(a.w*a.w+0.05)
                 +float(dx*dx+dy*dy)*0.24/(a.w*a.w+0.08+0.55*uncertainty));
-            reflected=min(color,wfLoad(wfSpec(size,j)).xyz*(float(samples)/avg.w));
+            V body;
+            if(cached) {
+                reflected=features.xyz;
+                body=wfLoad(wfSpec(size,j)).xyz;
+            } else {
+                F avg=queueMean(j);
+                V color=max(avg.xyz,zero);
+                V spec=min(color,wfLoad(wfSpec(size,j)).xyz*(float(samples)/avg.w));
+                body=color-spec;
+                reflected=log(1.0+10.0*spec);
+            }
             // Reapply the center albedo to incident diffuse illumination only.
             V ratio=albedo/max(b.xyz,floorColor);
             // Recover the small albedo band attenuated by log-domain
@@ -55,8 +83,7 @@ F wfFilter(uint i,uint size,WF_DIM dim,uint samples) {
                 V limit=V(.04,.04,.04);
                 ratio*=1.0+clamp(0.24*(ratio-1.0),-limit,limit);
             }
-            encoded=log(1.0+10.0*(color-reflected)*ratio);
-            reflected=log(1.0+10.0*reflected);
+            encoded=log(1.0+10.0*body*ratio);
         }
         if(ring==0) { d0=encoded; s0=reflected; }
         if(ring<=1) { d1+=wd*encoded; s1+=ws*reflected; dw1+=wd; sw1+=ws; }
