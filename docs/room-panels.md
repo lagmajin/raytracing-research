@@ -1,0 +1,43 @@
+# Static Vulkan shadow panels
+
+Same RTX 4070 Ti, Release build, fixed view, single secondary bounce and
+3840x2160 rays reduced to 1920x1080 (4 spp) as [room-still](room-still.md).
+Build rt_projected_vk and rt_nri_vk_gbuffer_probe. Run
+`python experiments/renderer-performance/room_history.py kitchen vulkan --panels --train --exact`
+and repeat with bathroom. Omit --train for cache hits. Optional --max-reuse N
+limits cached launches, inspired by sub1 107. It does not detect all changes
+or implement the paper's cost guarantee. Expiry can be expensive.
+
+The selector scans adjacent triangles for a shared diagonal and a near
+rectangle normal to X. It selects at most one per non-photometric light
+using area/distance squared, packing bounds in unused light lanes. Only for
+these static opaque room shaders. In real arithmetic a ray crossing the
+interior of the entire thickness slab must intersect the joined triangles.
+Guard bands cover edge, thickness and grazing uncertainty heuristically.
+No hardware finite precision proof. Fallback is normal traversal. The
+candidate also uses roomstill primary hits and 32-group strips, so this
+comparison measures the combination. No general transparent mesh support.
+
+[Raw results](measurements/room-panels.json). ABBA medians of warmed GPU
+batch times, then independent interleaved validation using room_shutter.native
+with roomhq, repeats=6, batches=21, paired=True, ray_only=True, still=True,
+panels=True, variant=roomprofile (Kitchen) or roomtrim (Bathroom).
+Discard two warmups and final unpaired capture, 18 pairs. No display,
+readback, scene build or process launch in GPU times.
+
+|Scene|Panels / CPU scan ms|ABBA ms A to B|Paired medians ms A to B|B wins|Decision|
+|---|---|---|---|---|---|
+|Kitchen|3 / 34.19|6.748 to 6.065|6.699 to 5.965|18|B|
+|Bathroom|0 / 13.60|4.201 to 4.514|3.937 to 4.461|0|A|
+
+Both linear HDR hashes matched within each scene. Zero display changes.
+Kitchen saves 10.96% by paired medians, about 47 frames to cover the scan
+alone. ABBA subprocess time 29.18 s corresponds to ~42,732 frames at
+the training delta. One cached Kitchen launch reported 7.343 ms, Bathroom
+3.941 ms. No stable 200 fps claim. Keep opt-in. Reversing shadow rays
+in a separate Kitchen pilot changed 171 display pixels, rejected.
+
+[Executable statistics](measurements/room-panels-stats.json) vs roomstill
+show Kitchen registers 72 to 80, shared bytes 6928 to 8464. No SASS
+representations. Stack zero and a suspicious local size near 2^36 do
+not establish whether spills changed. No DXR panel changes.

@@ -1022,6 +1022,21 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 }
 #endif
                 vec3 point = samplePoint(light, a, b, c, uv);
+#ifdef RT_ROOM_PANELS
+                // Reject only through the interior of the detected YZ panel.
+                if(light.emission.w>0. && all(lessThanEqual(max(abs(position),abs(point)),vec3(16)))) {
+                    float plane=light.normal.w;
+                    vec3 span=position-point;
+                    if((plane-point.x)*(position.x-plane)>0. && abs(span.x)>.01 &&
+                       min(abs(plane-point.x),abs(position.x-plane))>.001) {
+                        vec2 slope=span.yz/span.x;
+                        vec2 hit=point.yz+slope*(plane-point.x);
+                        vec2 margin=.0001+abs(slope)*light.emission.w;
+                        if(all(greaterThan(hit,light.axis.xy+margin)) &&
+                           all(lessThan(hit,light.axis.zw-margin))) continue;
+                    }
+                }
+#endif
 #ifdef RT_ROOM_DAY
                 if(radial(light)) point=light.positionArea.xyz;
 #endif

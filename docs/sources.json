@@ -132,7 +132,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "2debad8c41ed0197c31d5aa0397947c37f04e181",
+      "commit": "95bcf64fae709ba94a6605334b74c8c11fc78b2c",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -162,6 +162,9 @@
         "experiments/rendering/104-joint-schedule/note.md",
         "experiments/rendering/105-anytime-voc/note.md",
         "experiments/rendering/106-safe-portfolio/note.md",
+        "experiments/rendering/107-event-dwell/note.md",
+        "experiments/optimization/30-dwell-dp/note.md",
+        "experiments/proof/33-hidden-change/note.md",
         "experiments/optimization/29-switch-portfolio/note.md",
         "experiments/proof/32-adaptive-testing/note.md",
         "experiments/optimization/28-correlated-voc/note.md",

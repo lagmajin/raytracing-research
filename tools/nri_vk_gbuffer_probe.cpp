@@ -2,6 +2,7 @@
 #include "rt.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
+#include "room_panels.hpp"
 #include "pipeline_store.hpp"
 #include "scene_upload.hpp"
 #include "live_view.hpp"
@@ -474,7 +475,7 @@ struct SamplingOptions {
     bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
-    bool rayOnly=false;
+    bool rayOnly=false, roomPanels=false;
     const char* nodeFile=nullptr;
     const char* resolve=nullptr;
     bool cudaFilter=false, quickFilter=false;
@@ -1600,6 +1601,16 @@ private:
                     throw std::runtime_error("area light missing from triangle buffer");
                 light.meta[1] = uint32_t(first - triangleInfo.begin());
             }
+        }
+        if(sampling_.roomPanels) {
+            if(!sampling_.rayOnly || sampling_.nodeFile || sampling_.interactive || sampling_.history ||
+               sampling_.previousCamera || sampling_.gpuMean || sampling_.average || mixDir_ || emitVisibility_ ||
+               sampling_.bounces!=1 || sampling_.areaSamples!=2 || lights_.size()>16)
+                throw std::runtime_error("room panels require a fixed full-ray preview");
+            auto start=pso::Clock::now();
+            auto count=room_panels::select(vertices,lights_,float(scene.eye.x));
+            std::cout<<"room_panels="<<count<<" panel_build_ms="
+                     <<std::chrono::duration<double,std::milli>(pso::Clock::now()-start).count()<<'\n';
         }
         if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
         if(sampling_.localScene && lightBufferBytes)
@@ -3271,6 +3282,8 @@ int main(int argc, char** argv) {
             sampling.filmPair=true;
         } else if (option == "--packed-vertices") {
             sampling.packedVertices=true;
+        } else if (option == "--room-panels") {
+            sampling.roomPanels=true;
         } else if (option == "--ray-only") {
             sampling.rayOnly=true;
         } else if (option == "--local-scene") {

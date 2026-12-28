@@ -300,6 +300,13 @@ if(RT_ENABLE_NRI_PROBE)
         COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp ${flags}
           "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
           -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/${mode}.spv" VERBATIM)
+      if(mode STREQUAL "roomstill")
+        add_custom_command(TARGET rt_projected_vk POST_BUILD
+          COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp ${flags}
+            -DRT_ROOM_STRIP=32u -DRT_ROOM_PANELS=1
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
+            -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roompanels.spv" VERBATIM)
+      endif()
     endforeach()
     add_custom_command(OUTPUT "${RT_NRI_GBUFFER_SHADOW_SPV}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
@@ -1104,6 +1111,8 @@ if(WIN32)
 endif()
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(rt_room_panel_tests tests/room_panels.cpp)
+  add_test(NAME room_panels COMMAND rt_room_panel_tests)
   add_executable(rt_linking_visibility_tests tests/linking_visibility_modes.cpp)
   target_link_libraries(rt_linking_visibility_tests PRIVATE rtcore)
   add_test(NAME linking_visibility COMMAND rt_linking_visibility_tests)

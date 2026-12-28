@@ -1,0 +1,20 @@
+{
+  "bathroom-roompanels": [
+    "executable=CS subgroup=32",
+    "stat Register Count=80",
+    "stat Binary Size=166144",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476736",
+    "stat Shared Memory Size=6416",
+    "representations=0"
+  ],
+  "kitchen-roompanels": [
+    "executable=CS subgroup=32",
+    "stat Register Count=80",
+    "stat Binary Size=112128",
+    "stat Stack Size=0",
+    "stat Local Memory Size=68719476736",
+    "stat Shared Memory Size=8464",
+    "representations=0"
+  ]
+}

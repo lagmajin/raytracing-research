@@ -41,8 +41,10 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False):
     folder = root/room
+    if panels and (api!='vulkan' or not still):
+        raise ValueError('panel culling requires Vulkan still mode')
     if still and (mode!='roomhq' or dxr_profile or (api=='vulkan' and variant not in ('roomtrim','roomprofile'))):
         raise ValueError('still requires room beauty and a matching reference')
     if dxr_profile and (api!='dxr' or mode!='roomhq'):
@@ -91,7 +93,9 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 cmd+=['--timing-batches',str(batches)]
             if variant not in ('roomhq','roomstrip','roomprune','roomtail','roompacked','roomfast','roomdense','roomlocal','roomauto','roomrapid','roomtrim','roomprofile'):
                 raise ValueError('unknown room shader')
-            shader='roomstill' if still else variant if mode=='roomhq' else mode
+            if panels:
+                cmd.append('--room-panels')
+            shader='roompanels' if panels else 'roomstill' if still else variant if mode=='roomhq' else mode
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'
@@ -146,6 +150,9 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                                          for t in re.findall(r'reference_ms=([0-9.]+)',p.stdout)]
                     if len(row['reference_ms'])!=batches-1:
                         raise RuntimeError('incomplete paired timings')
+            if panels:
+                info=re.search(r'room_panels=(\d+) panel_build_ms=([0-9.eE+-]+)',p.stdout)
+                row.update(panels=int(info[1]),panel_build_ms=float(info[2]))
             if stats:
                 row['stats']=[s for s in p.stdout.splitlines() if s.startswith(('stat ','representations=','executable='))]
             row['triangle_bytes']=int(re.search(r'triangle_metadata_bytes=(\d+)',p.stdout).group(1))
