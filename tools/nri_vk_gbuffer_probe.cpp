@@ -1,11 +1,13 @@
 #include "../include/transport_aov.h"
 #include "rt.hpp"
+#include "scene_upload.hpp"
 #include "nri_vk_instances.hpp"
 
 #ifdef RT_PARALLEL_READBACK
 #include <oneapi/tbb/parallel_for.h>
 #include <oneapi/tbb/task_arena.h>
 #endif
+#include <future>
 #include <NRI.h>
 #include <Extensions/NRIDeviceCreation.h>
 #include <Extensions/NRIWrapperVK.h>
@@ -174,7 +176,11 @@ struct GpuObjects {
     VkShaderModule fragmentShader = VK_NULL_HANDLE;
     VkCommandPool commandPool = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
+    VkCommandPool copyPool = VK_NULL_HANDLE;
+    VkSemaphore ready = VK_NULL_HANDLE;
     ~GpuObjects() {
+        if (ready) vkDestroySemaphore(device, ready, nullptr);
+        if (copyPool) vkDestroyCommandPool(device, copyPool, nullptr);
         if (fence) vkDestroyFence(device, fence, nullptr);
         if (commandPool) vkDestroyCommandPool(device, commandPool, nullptr);
         if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
@@ -213,7 +219,7 @@ Buffer makeBuffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSize size,
 }
 
 Image makeImage(VkPhysicalDevice physical, VkDevice device, uint32_t width, uint32_t height,
-                VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect) {
+                VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, const uint32_t* families = nullptr) {
     Image result{};
     result.device = device;
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -226,6 +232,11 @@ Image makeImage(VkPhysicalDevice physical, VkDevice device, uint32_t width, uint
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = usage;
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (families) {
+        info.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        info.queueFamilyIndexCount = 2;
+        info.pQueueFamilyIndices = families;
+    }
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     vkCheck(vkCreateImage(device, &info, nullptr, &result.image), "vkCreateImage");
     VkMemoryRequirements requirements{};
@@ -288,6 +299,9 @@ struct alignas(16) GpuLightInfo {
     float axis[4];
 };
 struct SamplingOptions {
+    bool pipeline = false, transfer = false, ambiguousEdges = false;
+    uint32_t frames = 1, families[2]{};
+    VkQueue copyQueue = VK_NULL_HANDLE;
     uint32_t bounces = 0;
     uint32_t samples = 0;
     uint32_t areaSamples = 0, areaFloor = 0;
@@ -501,11 +515,7 @@ public:
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &outputEnd);
         outputTransferSrc_ = true;
-        VkBufferImageCopy copy{};
-        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        copy.imageExtent = {width_, height_, 1};
-        vkCmdCopyImageToBuffer(command, outputImage_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                               outputReadback_.buffer, 1, &copy);
+        if (!sampling_.copyQueue) recordCopy(command);
         if (emitVisibility_ || mixDir_ || transportCount_) {
             VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -518,6 +528,14 @@ public:
             vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                                  0, 0, nullptr, 1, &visibilityBarrier, 0, nullptr);
         }
+    }
+
+    void recordCopy(VkCommandBuffer command) const {
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {width_, height_, 1};
+        vkCmdCopyImageToBuffer(command, outputImage_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               outputReadback_.buffer, 1, &copy);
     }
 
     void setCpuPrepareMs(double milliseconds) { cpuPrepareMs_ = milliseconds; }
@@ -956,7 +974,8 @@ private:
             }
         }
         if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
-        std::map<std::array<uint32_t, 6>, std::pair<size_t, size_t>> edgeOwners;
+        struct EdgeOwner { size_t triangle, edge, opposite; };
+        std::map<std::array<uint32_t, 6>, EdgeOwner> edgeOwners;
         const size_t edgeCorners[3][2] = {{1, 2}, {2, 0}, {0, 1}};
         auto vertexKey = [](const Vertex& vertex) {
             std::array<uint32_t, 3> key{};
@@ -972,11 +991,21 @@ private:
                 auto b = vertexKey(vertices[triangle * 3 + edgeCorners[edge][1]]);
                 if (b < a) std::swap(a, b);
                 std::array<uint32_t, 6> key{a[0], a[1], a[2], b[0], b[1], b[2]};
-                const auto [owner, inserted] = edgeOwners.emplace(key, std::pair{triangle, edge});
+                const auto [owner, inserted] = edgeOwners.emplace(key, EdgeOwner{triangle, edge, 0});
                 if (!inserted) {
-                    const auto [otherTriangle, otherEdge] = owner->second;
-                    if (triangleInfo[otherTriangle].neighbors[otherEdge] != kMissId)
-                        throw std::runtime_error("direct-shadow edge fallback requires manifold triangle edges");
+                    const auto [otherTriangle, otherEdge, opposite] = owner->second;
+                    if (otherTriangle == SIZE_MAX) continue;
+                    auto& neighbor = triangleInfo[otherTriangle].neighbors[otherEdge];
+                    if (neighbor != kMissId) {
+                        if (!sampling_.ambiguousEdges)
+                            throw std::runtime_error("direct-shadow edge fallback requires manifold triangle edges");
+                        // No unique opposite face. Remove the first pair too.
+                        triangleInfo[neighbor].neighbors[opposite] = kMissId;
+                        neighbor = kMissId;
+                        owner->second.triangle = SIZE_MAX;
+                        continue;
+                    }
+                    owner->second.opposite = edge;
                     triangleInfo[triangle].neighbors[edge] = uint32_t(otherTriangle);
                     triangleInfo[otherTriangle].neighbors[otherEdge] = uint32_t(triangle);
                 }
@@ -1086,7 +1115,8 @@ private:
         gbufferImages_[5] = gbuffer.images[5].image;
         gbufferImages_[6] = gbuffer.images[6].image;
         outputImage_ = makeImage(physical_, device_, width_, height_, VK_FORMAT_R32G32B32A32_SFLOAT,
-            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+            sampling_.copyQueue ? sampling_.families : nullptr);
         outputReadback_ = makeBuffer(physical_, device_, VkDeviceSize(pixelCount_) * 16,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
@@ -1342,7 +1372,7 @@ CameraPush makeCameraPush(const Scene& scene, bool rayPlanePosition) {
     return push;
 }
 
-void render(const Scene& scene, const char* vertexPath, const char* fragmentPath,
+void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const char* fragmentPath,
             VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t queueFamily,
             uint32_t timestampValidBits,
             const char* dumpPath, bool rayPlanePosition, const char* directShaderPath,
@@ -1480,6 +1510,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     std::unique_ptr<RayQueryPass> rayQueryPass;
     double cpuPrepareMs = 0.0;
     if (directShadow) {
+        upload.finish(scene);
         rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
             gpu, directShaderPath, timestampValidBits, benchmarkPairs, offsetOriginSegment,
             emitVisibility, positionFetch, compactTrianglePositions, mixDir, sampling);
@@ -1625,13 +1656,49 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
                                    gpu.readback.buffer, 1, &copy);
         }
     };
+    VkCommandBuffer transfer = VK_NULL_HANDLE;
+    std::future<void> recorded;
+    if (sampling.copyQueue) {
+        poolInfo.queueFamilyIndex = sampling.families[1];
+        vkCheck(vkCreateCommandPool(device, &poolInfo, nullptr, &gpu.copyPool), "copy pool");
+        commandAllocation.commandPool = gpu.copyPool;
+        commandAllocation.commandBufferCount = 1;
+        vkCheck(vkAllocateCommandBuffers(device, &commandAllocation, &transfer), "copy commands");
+        VkSemaphoreCreateInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        vkCheck(vkCreateSemaphore(device, &info, nullptr, &gpu.ready), "copy semaphore");
+        recorded = std::async(std::launch::async, [&] {
+            VkCommandBufferBeginInfo start{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            vkCheck(vkBeginCommandBuffer(transfer, &start), "begin copy");
+            rayQueryPass->recordCopy(transfer);
+            vkCheck(vkEndCommandBuffer(transfer), "end copy");
+        });
+    }
     auto submitAndWait = [&](VkCommandBuffer command) {
         vkCheck(vkEndCommandBuffer(command), "vkEndCommandBuffer");
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &command;
-        vkCheck(vkQueueSubmit(queue, 1, &submit, gpu.fence), "vkQueueSubmit");
-        vkCheck(vkWaitForFences(device, 1, &gpu.fence, VK_TRUE, 30'000'000'000ull), "vkWaitForFences");
+        if (transfer) {
+            recorded.get();
+            submit.signalSemaphoreCount = 1;
+            submit.pSignalSemaphores = &gpu.ready;
+            vkCheck(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE), "graphics submit");
+            VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+            VkSubmitInfo copy{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            copy.waitSemaphoreCount = copy.commandBufferCount = 1;
+            copy.pWaitSemaphores = &gpu.ready;
+            copy.pWaitDstStageMask = &stage;
+            copy.pCommandBuffers = &transfer;
+            auto result = vkQueueSubmit(sampling.copyQueue, 1, &copy, gpu.fence);
+            if (result != VK_SUCCESS) vkQueueWaitIdle(queue);
+            vkCheck(result, "transfer submit");
+        } else vkCheck(vkQueueSubmit(queue, 1, &submit, gpu.fence), "vkQueueSubmit");
+        // A resident batch can legitimately exceed the single-draw timeout.
+        // Never destroy either pool with pending work on the timeout path.
+        const auto wait = vkWaitForFences(device, 1, &gpu.fence, VK_TRUE,
+                                          sampling.frames > 1 ? UINT64_MAX : 30'000'000'000ull);
+        if (wait != VK_SUCCESS) vkDeviceWaitIdle(device);
+        vkCheck(wait, "vkWaitForFences");
     };
 
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -1753,18 +1820,23 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
     }
 
     if (rayQueryPass) rayQueryPass->startWorkloadTimestamp(command, 2);
-    if (!fullPrimaryRay) {
-        recordRaster(command);
-        if (!directShadow || sampling.guides) recordGbufferReadback(command);
+    for (uint32_t frame = 0; frame < sampling.frames; ++frame) {
+        const bool last = frame + 1 == sampling.frames;
+        if (!fullPrimaryRay) {
+            recordRaster(command);
+            if (last && (!directShadow || sampling.guides)) recordGbufferReadback(command);
+        }
+        if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, last, last ? 3 : UINT32_MAX);
     }
-    if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, true, 3);
     submitAndWait(command);
     if (rayQueryPass) {
         rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
         rayQueryPass->printAsBuildTiming();
         std::cout << std::fixed << std::setprecision(6)
                   << "gpu_workload mode=" << (fullPrimaryRay ? "full-ray" : "hybrid")
-                  << " workload_ms=" << rayQueryPass->elapsedMs(2, 3) << "\n";
+                  << " workload_ms=" << rayQueryPass->elapsedMs(2, 3)
+                  << " frames=" << sampling.frames << " copy_queue=" << sampling.transfer
+                  << " pipeline_setup=" << sampling.pipeline << "\n";
     }
     if (sampling.guides) {
         std::ofstream stream(sampling.guides, std::ios::binary);
@@ -1945,6 +2017,7 @@ void render(const Scene& scene, const char* vertexPath, const char* fragmentPath
 
 int main(int argc, char** argv) {
     if (argc < 4) {
+        std::cerr << "Setup options: [--pipeline-setup] [--copy-queue] [--resident-frames N] [--allow-ambiguous-edges]\n";
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
@@ -2037,6 +2110,16 @@ int main(int argc, char** argv) {
             sampling.envImportance = true;
         } else if (option == "--mis") {
             sampling.mis = true;
+        } else if (option == "--pipeline-setup") {
+            sampling.pipeline = true;
+        } else if (option == "--copy-queue") {
+            sampling.transfer = true;
+        } else if (option == "--allow-ambiguous-edges") {
+            sampling.ambiguousEdges = true;
+        } else if (option == "--resident-frames" && i < argc) {
+            std::string count = argv[i++];
+            if (count.empty() || count.size()>4 || count.find_first_not_of("0123456789")!=std::string::npos ||
+                !(sampling.frames = uint32_t(std::stoul(count))) || sampling.frames>1024) return 2;
         } else if (option == "--no-visibility") {
             noVisibility = true;
         } else if (option == "--position-fetch") {
@@ -2225,16 +2308,23 @@ int main(int argc, char** argv) {
     VkDevice device = VK_NULL_HANDLE;
     try {
         Scene scene;
-        scene.load(argv[1]);
-        if (sampling.ssaa != 1) {
-            if (!directShaderPath || !noVisibility || benchmarkPairs || positionFetchBenchmarkPairs)
-                throw std::runtime_error("--ssaa requires --direct-shadow --no-visibility without benchmarks");
-            if (uint64_t(scene.width) * scene.height * sampling.ssaa * sampling.ssaa > UINT32_MAX)
-                throw std::runtime_error("supersampled film exceeds shader indexing");
-            scene.width *= sampling.ssaa;
-            scene.height *= sampling.ssaa;
-        }
-        scene.build();
+        if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
+            throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");
+        rt::SceneUpload upload;
+        auto loading = std::async(sampling.pipeline ? std::launch::async : std::launch::deferred, [&] {
+            upload.load(scene,argv[1],sampling.pipeline && directShaderPath);
+            if (sampling.ssaa != 1) {
+                if (!directShaderPath || !noVisibility || benchmarkPairs || positionFetchBenchmarkPairs)
+                    throw std::runtime_error("--ssaa requires --direct-shadow --no-visibility without benchmarks");
+                if (uint64_t(scene.width) * scene.height * sampling.ssaa * sampling.ssaa > UINT32_MAX)
+                    throw std::runtime_error("supersampled film exceeds shader indexing");
+                scene.width *= sampling.ssaa;
+                scene.height *= sampling.ssaa;
+            }
+            if (sampling.pipeline && directShaderPath) scene.prepareLights();
+            else scene.build();
+        });
+        if (!sampling.pipeline) loading.get();
         VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         application.pApplicationName = "rt_nri_vk_gbuffer_probe";
         application.applicationVersion = 1;
@@ -2328,7 +2418,20 @@ int main(int argc, char** argv) {
         VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         deviceInfo.pNext = &features13;
         deviceInfo.queueCreateInfoCount = 1;
-        deviceInfo.pQueueCreateInfos = &queueInfo;
+        VkDeviceQueueCreateInfo requested[2]{queueInfo,queueInfo};
+        if (sampling.transfer) {
+            for (uint32_t family = 0; family < families.size(); ++family) {
+                const auto flags = families[family].queueFlags;
+                if ((flags & VK_QUEUE_TRANSFER_BIT) && !(flags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT))) {
+                    sampling.families[0] = queueFamily;
+                    sampling.families[1] = requested[1].queueFamilyIndex = family;
+                    deviceInfo.queueCreateInfoCount = 2;
+                    break;
+                }
+            }
+            if (deviceInfo.queueCreateInfoCount != 2) throw std::runtime_error("no transfer-only queue");
+        }
+        deviceInfo.pQueueCreateInfos = requested;
         if (directShaderPath) {
             deviceInfo.enabledExtensionCount = uint32_t(rayQueryExtensions.size());
             deviceInfo.ppEnabledExtensionNames = rayQueryExtensions.data();
@@ -2356,7 +2459,9 @@ int main(int argc, char** argv) {
         if (coreResult != nri::Result::SUCCESS) throw std::runtime_error("NRI CoreInterface unavailable");
         VkQueue queue = VK_NULL_HANDLE;
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
-        render(scene, argv[2], argv[3], physical, device, queue, queueFamily,
+        if (sampling.transfer) vkGetDeviceQueue(device, sampling.families[1], 0, &sampling.copyQueue);
+        if (loading.valid()) loading.get();
+        render(scene, upload, argv[2], argv[3], physical, device, queue, queueFamily,
                timestampValidBits, dumpPath, rayPlanePosition, directShaderPath, directPfmPath,
                shadowVisibilityPath, fullPrimaryRay, offsetOriginSegment, !noVisibility, positionFetch,
                compactTrianglePositions,

@@ -9,6 +9,7 @@
 #include <pix3.h>
 #endif
 #include "rt.hpp"
+#include "scene_upload.hpp"
 #include "cloth_slots.hpp"
 #include "image_region.hpp"
 #include "environment_distribution.hpp"
@@ -279,7 +280,7 @@ struct Device {
     HANDLE event=nullptr;
     UINT64 fenceValue=0;
     ~Device() { if(event) CloseHandle(event); }
-    void submit(double* waitMs=nullptr) {
+    void submit(double* waitMs=nullptr,ID3D12CommandQueue* transfer=nullptr,ID3D12CommandList* copy=nullptr) {
         if(!fence) check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"CreateFence");
         if(!event) event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         if(!event) throw std::runtime_error("CreateEvent failed");
@@ -287,6 +288,11 @@ struct Device {
         ID3D12CommandList* lists[]={list.Get()}; queue->ExecuteCommandLists(1,lists);
         ++fenceValue;
         check(queue->Signal(fence.Get(),fenceValue),"Signal");
+        if(transfer) {
+            check(transfer->Wait(fence.Get(),fenceValue),"Copy queue wait");
+            transfer->ExecuteCommandLists(1,&copy);
+            check(transfer->Signal(fence.Get(),++fenceValue),"Copy queue signal");
+        }
         check(fence->SetEventOnCompletion(fenceValue,event),"SetEventOnCompletion");
         auto waitStart=std::chrono::steady_clock::now();
         DWORD wait=WaitForSingleObject(event,120000);
@@ -557,15 +563,15 @@ int main(int argc,char** argv) {
     if(argc<6) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
+        std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
-        const auto loadStart=std::chrono::steady_clock::now();
-        Scene scene; scene.load(argv[1]);
-        const double sceneLoadMs=std::chrono::duration<double,std::milli>(
-            std::chrono::steady_clock::now()-loadStart).count();
+        Scene scene;
+        bool pipelineSetup=false,copyQueue=false;
+
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
         int gridFactor=1; bool gridFit=false;
@@ -615,7 +621,7 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
-            bool compatible=arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
+            bool compatible=arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
@@ -745,6 +751,8 @@ int main(int argc,char** argv) {
             else if(arg=="--paired-transport" && i+1<argc) pairedTransport=argv[++i];
             else if(arg=="--paired-resident") pairedResident=true;
             else if(arg=="--half-indirect") halfIndirect=true;
+            else if(arg=="--pipeline-setup") pipelineSetup=true;
+            else if(arg=="--copy-queue") copyQueue=true;
             else if(arg=="--async-readback") asyncReadback=true;
             else if(arg=="--gpu-sum") gpuSum=true;
             else if(arg=="--submit-passes" && i+1<argc) {
@@ -864,6 +872,19 @@ int main(int argc,char** argv) {
             throw std::runtime_error("DXR tier 2.0 requires the rt_dxr_agility preview runtime");
 #endif
         }
+        if(copyQueue && gpuSum) throw std::runtime_error("--copy-queue requires CPU readback");
+        std::future<std::unique_ptr<Device>> initializing;
+#ifndef RT_AGILITY_PREVIEW
+        // The preview runtime must enable experimental features before device creation.
+        if(pipelineSetup) initializing=std::async(std::launch::async,[=] {
+            return std::make_unique<Device>(ommDemo || ommAlpha,requiredTier);
+        });
+#endif
+        SceneUpload upload;
+        const auto loadStart=std::chrono::steady_clock::now();
+        upload.load(scene,argv[1],pipelineSetup);
+        const double sceneLoadMs=std::chrono::duration<double,std::milli>(
+            std::chrono::steady_clock::now()-loadStart).count();
         if(!scene.opacityPixels.empty()) {
             if(ommAlpha || ommDemo) throw std::runtime_error("opacity-map currently supports the alpha-cutout path, not OMM modes");
             alphaCutout=true;
@@ -1048,7 +1069,8 @@ int main(int argc,char** argv) {
            noShadowTraversal || sampleLanes!=1 || move || ptlas || !sequence.empty() || !trajectory.empty() || mode ||
            recursive || bound || budget || roulette || emitterCV || guardCV || deviceLights || pathMode!="off" || eager))
             throw std::runtime_error("Wavefront modes require 1 spp, supported depth and ordinary static surface rendering");
-        Device d(ommDemo || ommAlpha,requiredTier);
+        auto deviceOwner=initializing.valid() ? initializing.get() : std::make_unique<Device>(ommDemo || ommAlpha,requiredTier);
+        Device& d=*deviceOwner;
         bool clustered=false;
 #ifdef RT_AGILITY_PREVIEW
         clustersPtlasSupported=previewFeaturesEnabled && supportsClusters(d.device.Get());
@@ -1813,6 +1835,38 @@ int main(int argc,char** argv) {
         d.list->EndQuery(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
         d.list->ResolveQueryData(asQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,asTicks.Get(),0);
 
+        // Retain the build allocator until its fence completes, including on
+        // exceptions while preparing texture uploads or creating the PSO.
+        struct BuildSubmission {
+            ComPtr<ID3D12CommandAllocator> allocator;
+            ComPtr<ID3D12GraphicsCommandList4> list;
+            ComPtr<ID3D12Fence> done;
+            HANDLE event=nullptr;
+            ~BuildSubmission() {
+                if(event) {
+                    if(done->GetCompletedValue()<1) WaitForSingleObject(event,INFINITE);
+                    CloseHandle(event);
+                }
+            }
+        } build;
+        if(pipelineSetup) {
+            check(d.device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&build.done)),"AS fence");
+            check(d.list->Close(),"Close AS commands");
+            build.list.Swap(d.list);
+            build.allocator.Swap(d.allocator);
+            check(d.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&d.allocator)),"Render allocator");
+            check(d.device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,d.allocator.Get(),nullptr,IID_PPV_ARGS(&d.list)),"Render list");
+            ID3D12CommandList* lists[]={build.list.Get()};
+            d.queue->ExecuteCommandLists(1,lists);
+            check(d.queue->Signal(build.done.Get(),1),"AS completion");
+            build.event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+            if(!build.event || FAILED(build.done->SetEventOnCompletion(1,build.event))) {
+                if(build.event) CloseHandle(build.event);
+                build.event=nullptr;
+                check(build.done->SetEventOnCompletion(1,nullptr),"Wait AS");
+            }
+        }
+        upload.finish(scene);
         std::unique_ptr<CheckerTexture> checker;
         const bool imageAlbedo=!scene.albedoPixels.empty() || !scene.materialAlbedoMaps.empty();
         const bool normalMapped=!scene.normalPixels.empty();
@@ -2063,6 +2117,23 @@ int main(int argc,char** argv) {
         if(gpuSum) sumBuffer=d.buffer(readBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                      D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto readback=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        ComPtr<ID3D12Resource> spare;
+        if(asyncReadback) spare=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        ComPtr<ID3D12CommandQueue> transfer;
+        ComPtr<ID3D12CommandAllocator> copyAllocator;
+        ComPtr<ID3D12GraphicsCommandList> copies[2];
+        std::future<void> recording;
+        if(copyQueue) recording=std::async(std::launch::async,[&] {
+            D3D12_COMMAND_QUEUE_DESC desc{};
+            desc.Type=D3D12_COMMAND_LIST_TYPE_COPY;
+            check(d.device->CreateCommandQueue(&desc,IID_PPV_ARGS(&transfer)),"Copy queue");
+            check(d.device->CreateCommandAllocator(desc.Type,IID_PPV_ARGS(&copyAllocator)),"Copy allocator");
+            for(int i=0;i<(asyncReadback?2:1);++i) {
+                check(d.device->CreateCommandList(0,desc.Type,copyAllocator.Get(),nullptr,IID_PPV_ARGS(&copies[i])),"Copy list");
+                copies[i]->CopyBufferRegion(i?spare.Get():readback.Get(),0,output.Get(),0,imageBytes);
+                check(copies[i]->Close(),"Close copy");
+            }
+        });
         auto counter=d.buffer(28,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto counterRead=d.buffer(28*submitPasses,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         uint32_t zero[7]{}; auto counterInit=d.upload(zero,sizeof(zero));
@@ -2376,19 +2447,20 @@ int main(int argc,char** argv) {
         D3D12_RESOURCE_BARRIER barrier{}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         barrier.Transition.pResource=output.Get(); barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
         barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-        barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+        barrier.Transition.StateAfter=copyQueue ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_SOURCE;
         d.list->ResourceBarrier(1,&barrier);
 #ifdef RT_PIX_EVENTS
         PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
-        if(!gpuSum) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+        if(!gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
         d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyBufferRegion(counterRead.Get(),0,counter.Get(),0,28);
 #ifdef RT_PIX_EVENTS
         PIXEndEvent(d.list.Get());
 #endif
-        d.submit();
+        if(recording.valid()) recording.get();
+        d.submit(nullptr,transfer.Get(),copies[0].Get());
         UINT64 frequency=0; check(d.queue->GetTimestampFrequency(&frequency),"GetTimestampFrequency");
         void* ptr=nullptr;
         D3D12_RANGE asRange{0,24};
@@ -2434,8 +2506,6 @@ int main(int argc,char** argv) {
         uint64_t batchTotals[4]{};
         // Only the device thread submits work. The CPU worker owns the previous
         // completed image until its future is joined before buffer reuse.
-        ComPtr<ID3D12Resource> spare;
-        if(asyncReadback) spare=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         auto sumImage=[&](ComPtr<ID3D12Resource> image) {
             D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
             void* mapped=nullptr;
@@ -2526,8 +2596,8 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
-            if(!gpuSum) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
-            else if(iteration+1==extra) {
+            if(!gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+            else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
                 sumBarrier.Transition.pResource=sumBuffer.Get();
                 d.list->ResourceBarrier(1,&sumBarrier);
@@ -2548,7 +2618,7 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(PIX_COLOR_DEFAULT,"Queue submit and fence wait");
 #endif
-            d.submit(&waitMs);
+            d.submit(&waitMs,transfer.Get(),copies[asyncReadback ? completedImages%2 : 0].Get());
 #ifdef RT_PIX_EVENTS
             PIXEndEvent();
 #endif
@@ -2956,6 +3026,8 @@ int main(int argc,char** argv) {
              <<", \"batch_tail_submissions\": "<<tailSubmits<<", \"batch_tail_ms\": "<<tailMs
              <<", \"submit_passes\": "<<submitPasses
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
+             <<", \"pipeline_setup\": "<<(pipelineSetup?"true":"false")
+             <<", \"copy_queue\": "<<(copyQueue?"true":"false")
              <<", \"async_readback\": "<<(asyncReadback?"true":"false")
 #ifdef RT_PARALLEL_READBACK
              <<", \"tbb_readback\": true"

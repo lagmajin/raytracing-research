@@ -640,7 +640,20 @@ static void transformObjRange(Scene& scene,size_t first,size_t end,const std::ar
         }
     }
 }
-void Scene::load(const std::string& path) {
+TextureImage Scene::readAlbedo(const std::string& path) {
+    TextureImage image;
+    double scale=1;
+    if(!readPfm(path,image.pixels,image.width,image.height,scale))
+        throw std::runtime_error("cannot read albedo map: "+path);
+    for(const auto& t:image.pixels)
+        if(t.x<0 || t.y<0 || t.z<0 || t.x>1 || t.y>1 || t.z>1)
+            throw std::runtime_error("albedo map values must be in [0,1]");
+    buildMipChain(image.pixels,image.width,image.height,image.mips,image.mipSize);
+    return image;
+}
+
+void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps) {
+    if(deferredMaps) deferredMaps->clear();
     ++buildRevision;
 #ifdef RT_WITH_EMBREE
     embree.reset();
@@ -985,13 +998,18 @@ void Scene::load(const std::string& path) {
                         continue;
                     }
                 }
-                std::vector<Vec> pixels; int mapWidth=0,mapHeight=0; double fileScale=1;
-                if(!readPfm(full.string(),pixels,mapWidth,mapHeight,fileScale)) throw std::runtime_error("cannot read albedo map: "+file);
-                for(Vec& texel:pixels) {
-                    if(texel.x<0 || texel.y<0 || texel.z<0 || texel.x>1 || texel.y>1 || texel.z>1) throw std::runtime_error("albedo map values must be in [0,1]");
+                if(target<0) {
+                    auto image=readAlbedo(full.string());
+                    albedoWidth=image.width; albedoHeight=image.height;
+                    albedoPixels=std::move(image.pixels); albedoMips=std::move(image.mips);
+                    albedoMipSize=std::move(image.mipSize);
+                } else {
+                    int id=int(materialImages.size());
+                    if(deferredMaps) deferredMaps->push_back(full.string());
+                    else materialAlbedoMaps.push_back(readAlbedo(full.string()));
+                    materials[target].albedoMap=id;
+                    materialImages.emplace(full,id);
                 }
-                if(target<0) { albedoPixels=std::move(pixels); albedoWidth=mapWidth; albedoHeight=mapHeight; buildMipChain(albedoPixels,albedoWidth,albedoHeight,albedoMips,albedoMipSize); }
-                else { int id=int(materialAlbedoMaps.size()); TextureImage image; image.width=mapWidth; image.height=mapHeight; image.pixels=std::move(pixels); buildMipChain(image.pixels,image.width,image.height,image.mips,image.mipSize); materialAlbedoMaps.push_back(std::move(image)); materials[target].albedoMap=id; materialImages.emplace(full,id); }
             } else if(op=="normal-map") {
                 std::string file;
                 if(!(in>>file)) throw std::runtime_error("normal-map requires a PFM path");

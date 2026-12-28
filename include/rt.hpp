@@ -376,7 +376,9 @@ struct Scene {
     std::vector<Node> nodes;
     std::vector<QuantizedNode> quantizedNodes;
     Box quantizationBounds;
-    void load(const std::string& path);
+    // GPU setup may defer per-material images until geometry has been uploaded.
+    void load(const std::string& path, std::vector<std::string>* deferredMaps=nullptr);
+    static TextureImage readAlbedo(const std::string& path);
     void build();
     void quantize();
     Box decode(const QuantizedNode& node) const;
