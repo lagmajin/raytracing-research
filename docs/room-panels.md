@@ -41,3 +41,12 @@ in a separate Kitchen pilot changed 171 display pixels, rejected.
 show Kitchen registers 72 to 80, shared bytes 6928 to 8464. No SASS
 representations. Stack zero and a suspicious local size near 2^36 do
 not establish whether spills changed. No DXR panel changes.
+
+### Selected-path monitoring
+
+Sub1 108 motivates observing the cached shader on reuse. Report warm_ms
+and relative_to_training using the same median after discarding two timings.
+No timing is imputed for the unselected shader and no transfer guarantee
+is assumed. After retraining, Kitchen Vulkan measured 6.340 ms vs 6.153
+(+3.0%), Bathroom DXR still 4.687 vs 4.229 (+10.8%). Both reused their
+own validated HDR hash. Single launches do not establish persistent drift.

@@ -63,16 +63,18 @@ def error(a,b):
                 rgb_max=int(np.max(np.abs(rgb))), changed_pixels=int(np.any(rgb!=0,axis=2).sum()))
 
 
+def warm_ms(row):
+    frames = ([s[0] for s in row['dxr_samples']] if row['api']=='dxr'
+              else row['batch_ms'])
+    if len(frames)!=(32 if row['api']=='dxr' else 9) or not all(0<t<1e6 for t in frames):
+        raise ValueError('invalid timings')
+    return median(frames[2:])
+
+
 def decide(rows, errors, exact):
     if len(rows)!=4 or len({(r['room'],r['api']) for r in rows})!=1:
         raise ValueError('expected one ABBA series')
-    times = []
-    for row in rows:
-        frames = ([s[0] for s in row['dxr_samples']] if row['api']=='dxr'
-                  else row['batch_ms'])
-        if len(frames)!=(32 if row['api']=='dxr' else 9) or not all(0<t<1e6 for t in frames):
-            raise ValueError('invalid timings')
-        times.append(median(frames[2:]))
+    times = [warm_ms(row) for row in rows]
     matches = len({r['sha256'] for r in rows})==1
     stable = rows[0]['sha256']==rows[3]['sha256'] and rows[1]['sha256']==rows[2]['sha256']
     close = errors['max_abs']<=.0002 and errors['rmse']<=.000001 and errors['rgb_max']<=1
@@ -97,12 +99,17 @@ def run(room, api, train, exact=False, still=False, panels=False, max_reuse=None
         policy = json.loads(path.read_text())
         uses=policy.get('uses',0)
         if policy.get('key')==key and (max_reuse is None or uses<max_reuse):
-            choice = decide(policy['rows'],policy['errors'],exact)['profile']
+            decision = decide(policy['rows'],policy['errors'],exact)
+            choice = decision['profile']
             row = render(room,api,choice,still=still,panels=panels)
             if row['sha256']==policy['rows'][int(choice)]['sha256']:
                 policy['uses']=uses+1
                 path.write_text(json.dumps(policy,indent=2))
-                return dict(reused=True,profile=choice,ms=row['ms'],uses=uses+1)
+                # Only the selected pipeline was observed. Do not infer the other cost.
+                reference=decision['candidate_ms' if choice else 'baseline_ms']
+                observed=warm_ms(row)
+                return dict(reused=True,profile=choice,ms=row['ms'],uses=uses+1,
+                            warm_ms=observed,relative_to_training=observed/reference)
             # Unexpected HDR changes invalidate the learned choice.
             path.unlink()
             render(room,api,False,still=still,panels=panels)
