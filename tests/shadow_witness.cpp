@@ -42,12 +42,13 @@ int main() {
     if(project({-1,.5f,1})!=0 || project({NAN,0,1})!=~0u) return 12;
     // A nearby depth in the tile alone must not shorten traversal.
     ranges[0]=1.09f;
-    if(reflectionLimit(a,d,d,u,v,1,3,3)<1e29f) return 13;
+    if(reflectionLimit(a,d,d,u,v,1,3,3,true)<1e29f) return 13;
     ranges[4]=1.09f;
-    float bound=reflectionLimit(a,d,d,u,v,1,3,3);
+    float bound=reflectionLimit(a,d,d,u,v,1,3,3,true);
     if(!(bound>0.1f && bound<0.102f)) return 14;
-    if(reflectionLimit({2,0,1},d,d,u,v,1,3,3)<1e29f) return 15;
-    if(reflectionLimit(a,d,d,u,v,1,1,1)!=bound) return 16;
+    if(reflectionLimit({2,0,1},d,d,u,v,1,3,3,true)<1e29f) return 15;
+    if(reflectionLimit(a,d,d,u,v,1,1,1,false)!=bound) return 16;
+    if(shadowCell(d,1,1)!=0 || shadowCell(u,4,9)>=9 || mapDepth(1)>=mapDepth(2)) return 17;
     auto hit=[&](float x,float y,float length) {
         return blocksSegment({x,y,0},d,length,a,u,v);
     };

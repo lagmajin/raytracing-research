@@ -218,6 +218,9 @@ uint faceSlot(uint instanceId, uint primitive) {
     return primitive+(primitive-min(primitive,firstSingle));
 }
 #define RT_SCREEN_DEPTH
+#define RT_DEPTH_TILES
+uint tileBase(uint w,uint h) { return ((control.y&0x10000u)!=0 ? 9u : 8u)*w*h; }
+float3 depthTile(uint tile,uint w,uint h) { return outputImage[tileBase(w,h)+tile].xyz; }
 float screenDepth(uint i,uint w) {
     return outputImage[7u*w*dimensions.y+i].x;
 }
@@ -291,6 +294,7 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
     h.found=q.CommittedStatus()!=COMMITTED_NOTHING;
 #ifdef RT_OPAQUE_WITNESS
     if(shadow && h.found && (control.y&0x00400000u)!=0) {
+        h.t=q.CommittedRayT();
         h.quadIndex=0xffffffffu;
         if(q.CommittedStatus()==COMMITTED_TRIANGLE_HIT && q.CommittedInstanceID()!=1)
             h.quadIndex=faceSlot(q.CommittedInstanceID(),q.CommittedPrimitiveIndex())/2;
@@ -767,6 +771,9 @@ void walkCloth(inout float3 pos,inout uint face,float3 target,uint maxEdges,floa
 static float3 lobeBins[7];
 static bool frameGlossy;
 static float3 frameIndirect;
+static float3 diffuseTail;
+static uint tailFace=0xffffffffu, tailCount=0;
+static float4 tailHistory;
 static float4 frameGuide, frameSurface;
 static float3 frameReflection;
 static bool splitFilter;
@@ -846,6 +853,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     mixPixel=pixelIndex; primaryLobe=0; coatShare=0;
     bool glossyPath=false, bouncedPath=false;
     float3 firstLighting=0;
+    bool collectTail=false;
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
 #ifdef RT_CHECKER
@@ -890,7 +898,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float invT=dot(d,rec.yzw);
                 if(invT>1e-29 && invT<1e6) limitT=1.01/invT;
             } else if(depth==2 && delta && dot(d,previousN)>0) {
-                limitT=reflectionLimit(o-eye.xyz,d,forward.xyz,right.xyz,up.xyz,lens.x,dimensions.x,dimensions.y);
+                limitT=reflectionLimit(o-eye.xyz,d,forward.xyz,right.xyz,up.xyz,lens.x,dimensions.x,dimensions.y,(control.y&0x4000u)!=0 && (temporal.z&65535u)>1u);
             }
         }
 #endif
@@ -1660,9 +1668,22 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                             visible=!cachedShadow(backupBlocker,so,sd/dist,dist);
 #endif
                                     }
+                                    uint mapSlot=0, mapPass=temporal.z&65535u;
+                                    bool mapped=reuse && (control.y&0x8000u)!=0 && mapPass>0;
+                                    [branch] if(mapped && visible) {
+                                        uint area=dimensions.x*dimensions.y;
+                                        mapSlot=11u+area+shadowCell(-sd/dist,qi,area);
+                                        if(mapPass>1) {
+                                            uint record=counters[mapSlot];
+                                            if(record<mapDepth(dist))
+                                                visible=!cachedShadow(record&0xffffffu,so,sd/dist,dist);
+                                        }
+                                    }
                                     [branch] if(visible) {
                                         Hit occluder=intersect(so,sd/dist,1e-6,dist-2e-5,true);
                                         visible=!occluder.found;
+                                        if(mapped && mapPass==1 && !visible && occluder.quadIndex<0x1000000u)
+                                            InterlockedMin(counters[mapSlot],mapDepth(dist-occluder.t)|occluder.quadIndex);
                                         if(reuse && !visible) {
                                             if((control.y&0x00100000u)!=0 && primaryBlocker!=occluder.quadIndex)
                                                 backupBlocker=primaryBlocker;
@@ -1722,6 +1743,20 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             }
         }
         if(depth==1) firstLighting=result;
+        // Freeze a prefix estimate only for pixels that stayed on one
+        // diffuse face. Never count a replay as a fresh cache sample.
+        if(depth==1 && (control.y&0x10000u)!=0 && m.kind==0 && h.quadIndex!=0xffffffffu) {
+            uint frame=temporal.z&65535u;
+            if(frame<8u) {
+                if(frame==0 && sampleId==0) tailFace=h.quadIndex;
+                collectTail=tailFace==h.quadIndex;
+            } else if((frame&1u)==0 && asuint(tailHistory.w)==h.quadIndex &&
+                      signalY(tailHistory.xyz)<0.15) {
+                result+=tailHistory.xyz;
+                bouncedPath=true;
+                break;
+            }
+        }
         if(terminal) break;
         // The random offset is independent of the surface used to set the budget.
         // Each pair or quartet has one eligible index. Leave emission, first
@@ -1816,7 +1851,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x0001ffffu;
+        uint rrDepth=control.y&0x00003fffu;
         if((control.y&0x00800000u)!=0 && depth>=2u) {
             // Limit amplification before the ordinary roulette depth.
             float energy=peak*etaScale;
@@ -1857,6 +1892,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         [unroll] for(uint t=0;t<4;++t) if(cutoffs[t]>lastRecorded) bins[t]+=result;
     }
 #endif
+    if(collectTail) {
+        diffuseTail+=result-firstLighting;
+        ++tailCount;
+    }
     if(glossyPath) frameGlossY+=signalY(result);
     if(bouncedPath) frameBounceY+=signalY(max(result-firstLighting,0));
     frameIndirect+=max(result-firstLighting,0);
@@ -2066,11 +2105,19 @@ void main(uint3 id : SV_DispatchThreadID) {
 #if defined(RT_OPAQUE_WITNESS) && RT_LANES <= 1
     bool share=refine && splitFilter && (control.y&0x00200000u)!=0;
     uint passId=temporal.z&65535u;
+    if((control.y&0x4000u)!=0 && passId==1 && pixel<((dimensions.x+3u)/4u)*((dimensions.y+3u)/4u))
+        outputImage[tileBase(dimensions.x,dimensions.y)+pixel]=float4(reduceDepthTile(pixel,dimensions.x,dimensions.y),0);
+    if((control.y&0x8000u)!=0 && passId==0 && pixel<65536u)
+        counters[11u+dimensions.x*dimensions.y+pixel]=0xffffffffu;
     if(share) {
         uint src=witnessSource(id.x,id.y,dimensions.x,dimensions.y,passId);
         if(src!=0xffffffffu) primaryBlocker=asuint(outputImage[4*dimensions.x*dimensions.y+src].z);
     }
 #endif
+    if((control.y&0x10000u)!=0 && (temporal.z&65535u)!=0) {
+        tailHistory=outputImage[8u*dimensions.x*dimensions.y+pixel];
+        tailFace=asuint(tailHistory.w);
+    }
     uint initial=rng, side=uint(sqrt(float(pixelSpp))+.5);
 #if RT_LANES > 1
     for(uint s=id.z;s<pixelSpp;s+=RT_LANES) {
@@ -2278,6 +2325,11 @@ void main(uint3 id : SV_DispatchThreadID) {
         sum+=Le*(asfloat(lights[cvIndex+3])*pixelSpp-float(covered));
     }
     uint stride=dimensions.x*dimensions.y;
+    if((control.y&0x10000u)!=0 && (temporal.z&65535u)<8u) {
+        float weight=1.0/float((temporal.z&65535u)+1u);
+        outputImage[8u*stride+pixel]=float4(lerp(tailHistory.xyz,diffuseTail/float(pixelSpp),weight),
+            asfloat(tailCount==pixelSpp ? tailFace : 0xffffffffu));
+    }
 #if defined(RT_OPAQUE_WITNESS) && RT_LANES <= 1
     if((control.y&0x00040000u)!=0) {
         uint base=7u*stride;

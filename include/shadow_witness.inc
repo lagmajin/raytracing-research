@@ -47,15 +47,50 @@ uint priorPixel(SV3 delta, SV3 f, SV3 r, SV3 upAxis, float scale, uint w, uint h
     return uint(y)*w+uint(x);
 }
 #ifdef RT_SCREEN_DEPTH
-// Two-level radial Hi-Z. Reduce only visited cells, then descend to
+// Sparse octahedral light-space map. Collisions are harmless only
+// because the stored primitive must block the exact current segment.
+uint shadowCell(SV3 v,uint light,uint pixels) {
+    v=v/(abs(v.x)+abs(v.y)+abs(v.z));
+    float x=v.z>=0 ? v.x : (1-abs(v.y))*(v.x<0 ? -1 : 1);
+    float y=v.z>=0 ? v.y : (1-abs(v.x))*(v.y<0 ? -1 : 1);
+    uint key=uint((x+1)*63.5)+128u*uint((y+1)*63.5);
+    return (key^(light*2654435761u))%min(pixels,65536u);
+}
+uint mapDepth(float dist) {
+    return uint(max(0.0,min(254.0,128.0+12.0*log2(max(dist,1e-6f)))))<<24u;
+}
+// One producer per coarse tile on the second pass, once the
+// first-pass depths are immutable. Readers start on pass three.
+SV3 reduceDepthTile(uint tile,uint w,uint h) {
+    uint cols=(w+3u)/4u;
+    uint left=(tile%cols)*4u, top=(tile/cols)*4u;
+    float lo=1e30, hi=0;
+    for(uint k=0u;k<16u;++k) {
+        uint p=min(top+k/4u,h-1u)*w+min(left+k%4u,w-1u);
+        float z=screenDepth(p,w);
+        lo=min(lo,z); hi=max(hi,z);
+    }
+    return SV3(lo,hi,0);
+}
+// Refine only visited cells, then descend to
 // the projected texel. A crossing is a search bound, never proof.
 float reflectionLimit(SV3 origin, SV3 dir, SV3 f, SV3 r, SV3 upAxis,
-                      float scale, uint w, uint h) {
+                      float scale, uint w, uint h, bool wide) {
     float t=max(0.001,length(origin)*0.025);
     for(uint stepId=0u;stepId<6u;++stepId) {
         SV3 v=origin+t*dir;
         uint i=priorPixel(v,f,r,upAxis,scale,w,h);
         if(i==0xffffffffu) break;
+        // Optional 4x4 -> 2x2 -> texel descent. Clamp partial edge cells.
+        if(wide) {
+            uint tile=((i/w)/4u)*((w+3u)/4u)+(i%w)/4u;
+#ifdef RT_DEPTH_TILES
+            SV3 bounds=depthTile(tile,w,h);
+#else
+            SV3 bounds=reduceDepthTile(tile,w,h);
+#endif
+            if(length(v)<bounds.x || length(v)>bounds.y+0.45*t) { t*=2.0; continue; }
+        }
         uint x=(i%w)&~1u, y=(i/w)&~1u;
         uint j=y*w+x, dx=min(1u,w-1u-x), dy=min(1u,h-1u-y)*w;
         float a=screenDepth(j,w), b=screenDepth(j+dx,w);

@@ -306,6 +306,7 @@ struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
+    uint32_t cacheFlags = 0;
     bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false, detailDenoise = false, pairedRR = false, shadowCV = false, sharedShadow = false, screenReuse = false, bandShadow = false, previousCamera = false;
     Vec oldEye{}, oldTarget{};
     bool pipeline = false, transfer = false, ambiguousEdges = false;
@@ -485,7 +486,7 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = sampling_.bounces | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u); push.meta[2] = sampling_.samples;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = sampling_.bounces | sampling_.cacheFlags | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u); push.meta[2] = sampling_.samples;
         push.meta[3] = (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
                      | (emitVisibility_ ? 4u : 0u) | (positionFetchActive_ ? 8u : 0u) | (mixDir_ ? 16u : 0u)
                      | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
@@ -1252,6 +1253,9 @@ private:
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
             const VkDeviceSize bytes = plane + (sampling_.varianceGuard ? plane+16 : 0)
+                + ((sampling_.cacheFlags&0x00400000u) ? 16ull*((width_+3ull)/4)*((height_+3ull)/4) : 0)
+                + ((sampling_.cacheFlags&0x01800000u) ? plane : 0)
+                + ((sampling_.cacheFlags&0x00800000u) ? std::min<VkDeviceSize>(plane,65536ull*16) : 0)
                 + (sampling_.previousCamera ? plane+64 : 0) + (sampling_.splitDenoise ? 4*plane : sampling_.resample ? 2*plane : 0);
             if (bytes > deviceStorageRange || (sampling_.varianceGuard && pixelCount_>65535ull*8192))
                 throw std::runtime_error("moment plane or active queue exceeds device limit");
@@ -2344,7 +2348,13 @@ int main(int argc, char** argv) {
                 sampling.oldTarget={std::stod(argv[i+3]),std::stod(argv[i+4]),std::stod(argv[i+5])};
             } catch (const std::exception&) { return 2; }
             i+=6; sampling.previousCamera=true;
-        } else if (option == "--shared-shadow" || option == "--band-shadow" || option == "--screen-reuse") {
+        } else if (option == "--shared-shadow" || option == "--band-shadow" || option == "--screen-reuse" ||
+                   option == "--hybrid-cache" || option == "--radiance-cache" || option == "--hybrid-shadow-map" || option == "--hierarchical-z") {
+            if(option=="--hybrid-cache") sampling.cacheFlags=0x01c00000u;
+            if(option=="--radiance-cache") sampling.cacheFlags=0x01000000u;
+            if(option=="--hybrid-shadow-map") sampling.cacheFlags=0x00800000u;
+            if(option=="--hierarchical-z") sampling.cacheFlags=0x00400000u;
+            if(sampling.cacheFlags) sampling.screenReuse=true;
             if(option == "--screen-reuse") sampling.screenReuse=true;
             if(option != "--shared-shadow") sampling.bandShadow=true;
             sampling.sharedShadow = sampling.shadowCV = sampling.pairedRR = sampling.detailDenoise = sampling.iterativeDenoise =

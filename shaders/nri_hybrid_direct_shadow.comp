@@ -342,6 +342,12 @@ float hitScale(uint primitive,vec3 outgoing) {
 }
 
 #define RT_SCREEN_DEPTH
+#define RT_DEPTH_TILES
+uint tileBase(uint w,uint h) {
+    uint area=w*h;
+    return (params.meta.y&0x00800000u)!=0u ? 7u*area+1u+min(area,65536u) : 6u*area+1u;
+}
+vec3 depthTile(uint tile,uint w,uint h) { return uintBitsToFloat(state[tileBase(w,h)+tile].xyz); }
 float screenDepth(uint i,uint w) {
     vec4 p=imageLoad(gPosition,ivec2(i%w,i/w));
     return p.w==1.0 ? length(p.xyz-params.eyeScale.xyz) : 0.0;
@@ -383,6 +389,18 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         if(backupBlocker!=0xffffffffu && cachedShadow(backupBlocker,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
 #endif
     }
+    uint mapSlot=0u;
+    bool mapped=reuse && (params.meta.y&0x00800000u)!=0u && params.right.w>0.0;
+    if(mapped) {
+        uvec2 dims=uvec2(imageSize(gPosition));
+        uint pixels=dims.x*dims.y;
+        mapSlot=7u*pixels+1u+shadowCell(-shadowDirection,lightIndex,pixels);
+        if(params.right.w>1.0) {
+            uint record=state[mapSlot].x;
+            if(record<mapDepth(shadowDistance) &&
+               cachedShadow(record&0xffffffu,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
+        }
+    }
     rayQueryEXT shadowQuery;
     rayQueryInitializeEXT(shadowQuery, sceneAS,
                           gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
@@ -412,6 +430,8 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         }
         blockerPrimitive = triangles[blockerTriangle].ids.x;
         blockerT = rayQueryGetIntersectionTEXT(shadowQuery, true);
+        if(mapped && params.right.w==1.0 && blockerTriangle<0x1000000u)
+            atomicMin(state[mapSlot].x,mapDepth(shadowDistance-blockerT)|blockerTriangle);
     }
     if (writeVisibility) {
         uint visibilityIndex = linearIndex * lightCount + lightIndex;
@@ -694,7 +714,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     coatShare=vec3(0);
     uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
     float travel = length(position - params.eyeScale.xyz);
-    uint bounces=params.meta.y & 0x01ffffffu;
+    uint bounces=params.meta.y & 0x003fffffu;
     bool paired=(params.meta.y & 0x80000000u)!=0u;
     for (uint depth = 0u; depth < bounces; ++depth) {
         if (!any(greaterThan(throughput, vec3(0)))) break;
@@ -761,7 +781,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
            (surface.kind==3u || surface.kind==5u) && side>0.0) {
             uvec2 dims=uvec2(imageSize(gPosition));
             limitT=reflectionLimit(origin-params.eyeScale.xyz,direction,params.forwardAspect.xyz,
-                params.right.xyz,params.up.xyz,params.eyeScale.w,dims.x,dims.y);
+                params.right.xyz,params.up.xyz,params.eyeScale.w,dims.x,dims.y,(params.meta.y&0x00400000u)!=0u && params.right.w>1.0);
         }
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, limitT);
         while (rayQueryProceedEXT(query)) {}
@@ -890,6 +910,13 @@ void main() {
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
     bool share=(params.meta.y&0x20000000u)!=0u && splitFilter();
     uint passId=uint(params.right.w);
+    if((params.meta.y&0x00400000u)!=0u && passId==1u) {
+        uint w=uint(dimensions.x), h=uint(dimensions.y);
+        if(linearIndex<((w+3u)/4u)*((h+3u)/4u))
+            state[tileBase(w,h)+linearIndex]=floatBitsToUint(vec4(reduceDepthTile(linearIndex,w,h),0));
+    }
+    if((params.meta.y&0x00800000u)!=0u && passId==0u && linearIndex<65536u)
+        state[7u*size+1u+linearIndex].x=0xffffffffu;
     bool publish=share && witnessWriter(uint(pixel.x),uint(pixel.y),passId);
     if(share) {
         uint src=witnessSource(uint(pixel.x),uint(pixel.y),uint(dimensions.x),uint(dimensions.y),passId);
@@ -1108,7 +1135,13 @@ void main() {
         material.kind==5u ? sqrt(clamp(material.emission.w,0.0,1.0)) : (frameGlossy ? 0.0 : 1.0));
     frameReflection=color*coatShare;
     vec3 directOnly = color;
-    if ((params.meta.w & 32u) != 0u) {
+    bool cacheDiffuse=(params.meta.y&0x01000000u)!=0u && material.kind==0u && material.finishData.w==0u;
+    uint historySlot=6u*size+1u+linearIndex;
+    vec4 history=vec4(0);
+    if(cacheDiffuse && passId>0u) history=uintBitsToFloat(state[historySlot]);
+    bool replay=cacheDiffuse && history.w>=6.0 && (passId&1u)==0u && signalY(history.xyz)<0.15;
+    if(replay) color+=history.xyz;
+    else if ((params.meta.w & 32u) != 0u) {
         uint paths = params.meta.z;
         for (uint path = 0u; path < paths; ++path) {
             pathEvents = 0u;
@@ -1119,6 +1152,10 @@ void main() {
             if ((params.meta.w & 512u) != 0u)
                 eventCounts += uvec3(pathEvents & 1u, (pathEvents >> 1u) & 1u, (pathEvents >> 2u) & 1u);
         }
+    }
+    if(cacheDiffuse && !replay) {
+        float n=history.w+1.0;
+        state[historySlot]=floatBitsToUint(vec4(mix(history.xyz,color-directOnly,1.0/n),n));
     }
     if (frameGlossy && material.finishData.w==0u) frameReflection=color;
     frameIndirect = length(color-directOnly);

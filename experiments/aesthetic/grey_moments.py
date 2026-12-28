@@ -37,7 +37,10 @@ def main():
     parser.add_argument("--shared-shadow", action="store_true", help="compare local and shared shadow witness modes")
     parser.add_argument("--band-shadow", action="store_true", help="compare shared and two-candidate band filtering modes")
     parser.add_argument("--screen-reuse", action="store_true", help="compare band mode and static visibility reuse")
+    parser.add_argument("--hybrid-cache", action="store_true", help="compare screen reuse and cached indirect transport")
     args = parser.parse_args()
+    if args.hybrid_cache:
+        args.screen_reuse = True
     if args.screen_reuse:
         args.band_shadow = True
     if args.band_shadow:
@@ -78,6 +81,8 @@ def main():
         modes = ("controlled", "shared") if args.shared_shadow else ("paired", "controlled")
     if args.band_shadow:
         modes = ("band", "screen") if args.screen_reuse else ("shared", "band")
+    if args.hybrid_cache:
+        modes = ("screen", "cached")
     results = {key: [] for key in modes}
     evaluated = {}
 
@@ -85,7 +90,7 @@ def main():
         ref = key == "reference"
         mode = key
         target = out/(mode+".pfm")
-        if key in ("paired", "controlled", "shared", "band", "screen"):
+        if key in ("paired", "controlled", "shared", "band", "screen", "cached"):
             key = "detail"
         n = ((24 if args.paired_rr else 64) if vk else 256) if ref else frames
         if key in ("fast","split"):
@@ -132,6 +137,8 @@ def main():
             cmd.append("--shadow-cv")
         elif mode == "shared":
             cmd.append("--shared-shadow")
+        elif mode == "cached":
+            cmd.append("--hybrid-cache")
         elif mode == "screen":
             cmd.append("--screen-reuse")
         elif mode == "band":

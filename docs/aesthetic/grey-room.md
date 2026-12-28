@@ -1320,3 +1320,61 @@ No moving camera, full suite, CPU renderer or Mitsuba comparison.
 
 Reviewed camera-research optics invariant tests and nuclear-transport
 Exp189 tail correction. Neither changes the visibility algorithm.
+
+## Hybrid indirect cache, sparse shadow map and three-level depth
+
+Use grey_moments.py --hybrid-cache to compare --screen-reuse (A)
+against --hybrid-cache (B). For isolation, choose exactly one of
+--radiance-cache, --hybrid-shadow-map, --hierarchical-z instead of B.
+Each includes A. Fixed camera and scene within one GPU mean batch.
+New modes remain opt-in.
+
+* Screen-space radiance cache: keep indirect RGB after first direct
+  lighting, with a fourth word for validity or count. DXR requires
+  all samples through eight passes to hit the same diffuse face.
+  Replay on matching diffuse hits on zero-based passes 8,10,12,14
+  of 16. Vulkan averages fresh diffuse tails on a fixed primary,
+  skipping coated finishes. Replay on passes 6 and 8 of 9. Both
+  require cached luminance below 0.15 in scene units. Direct light
+  stays fresh. No replay on primary mirrors or glass. Cache estimates
+  exclude replay, but adaptive statistics still see correlated samples.
+  Expect possible early convergence and brightness selection bias.
+  At most 4 of 16 or 2 of 9 continuation passes saved per eligible
+  sample in these runs. No world-space or inter-camera persistence.
+* Sparse shadow map: clear on pass zero. On pass one use atomic min
+  over sampled shadow blockers keyed by light and octahedral direction
+  from the sampled emitter. Pack logarithmic light-relative distance
+  and 24-bit triangle/face ID. Up to 65,536 slots. Ignore large IDs.
+  Later passes re-intersect the stored primitive on the actual finite
+  segment before rejecting light. Depth alone never proves visibility.
+  Collisions, finite area lights and non-nearest hits can reduce reuse.
+* Three radial depth levels: pass one reduces immutable first-pass
+  depths to a 4x4 min/max plane, read starting at pass two. Descend
+  to 2x2 and then a single pixel on demand. RT still verifies the
+  shortened interval and retries missed candidates. No host readback
+  of cache data. At 1080p the combined additional logical allocations
+  are 33,177,600 bytes for radiance, 2,073,600 for depth and 262,144
+  (DXR) or 1,048,576 (VK) for shadow records including padding.
+
+RTX 4070 Ti, Windows Release, 1920x1080, same input commands, seeds,
+adaptive thresholds and high-sample references as the band experiment.
+ABBA twice, four GPU dispatch/workload times per mode. Display MAE
+compares A with B (ACES x3, 8-bit). Both RMSE columns compare A/B
+against their API's existing high-sample render.
+
+| scene | API | A / B ms | change | display MAE | linear RMSE | display RMSE |
+|---|---|---|---:|---:|---|---|
+| Grey | DXR | 735.29 / 659.36 | -10.33% | 0.554 | 0.013902 / 0.013953 | 6.295 / 6.378 |
+| Grey | VK | 672.53 / 624.90 | -7.08% | 0.396 | 0.024095 / 0.024093 | 10.885 / 10.901 |
+| Bedroom | DXR | 699.53 / 706.70 | +1.02% | 0.180 | 0.112277 / 0.112349 | 6.259 / 6.311 |
+| Bedroom | VK | 815.22 / 758.22 | -6.99% | 0.430 | 0.472677 / 0.473023 | 7.313 / 7.562 |
+
+One additional full-HD run per single feature on each scene/API:
+shadow map and hierarchy individually matched A byte for byte, and
+radiance-only matched B. This does not isolate speedups. Significant
+timing drift (Grey DXR A 647–821 ms) limits attribution. Bedroom VK
+had 0.66% of pixels differing by more than 8 in any displayed channel,
+and the largest reference RMSE increase. No default change.
+Odd 107x83 active_queue.py --hybrid-cache --filter detail-denoise
+matched mask and compact on both APIs, mixed and empty. C++17
+shadow_witness passed. No animation, full suite or Mitsuba run.
