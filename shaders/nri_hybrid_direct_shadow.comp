@@ -76,6 +76,13 @@ layout(std430, set = 0, binding = 6) readonly buffer Triangles {
     TriangleData triangles[];
 };
 
+#ifdef RT_SPATIAL
+layout(constant_id=108) const uint sourceShift=8u;
+uint sourceTriangle(uint i) { return triangles[i].neighbors.w>>sourceShift; }
+#else
+uint sourceTriangle(uint i) { return i; }
+#endif
+
 struct LightData {
     vec4 positionArea;
     vec4 normal;
@@ -711,7 +718,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
             continue;
 #ifdef RT_ROOM_NODES
-        uint tri=rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery,false)+rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery,false);
+        uint tri=sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery,false)+rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery,false));
         uint mid=triangles[tri].ids.y;
 #ifdef RT_ROOM_POINT
         if(proxy(materials[mid])) continue;
@@ -738,7 +745,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
             continue;
         }
 #endif
-        uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, false) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, false);
+        uint candidateTriangle = sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, false) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, false));
         uint candidatePrimitive = triangles[candidateTriangle].ids.x;
         float candidateT = rayQueryGetIntersectionTEXT(shadowQuery, false);
         bool receiverSelfHit = candidatePrimitive == sourcePrimitiveId && candidateT < 1.0e-5;
@@ -753,7 +760,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     uint blockerPrimitive = kMissId;
     float blockerT = 0.0;
     if (!visible && (reuse || mapped || writeVisibility)) {
-        uint blockerTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, true);
+        uint blockerTriangle = sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(shadowQuery, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, true));
         if(reuse) {
             if((scenePaths()&0x10000000u)!=0u && primaryBlocker!=blockerTriangle)
                 backupBlocker=primaryBlocker;
@@ -1656,7 +1663,14 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         cutStats.y++;
 #endif
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, limitT);
+#ifdef RT_DIRECTION_BINS
+        // Within a workgroup schedule upward and downward traversals separately.
+        // Retain the query and all path state in the originating lane.
+        for(uint bin=0u;bin<2u;++bin)
+            if(uint(direction.y<0.)==bin) while(rayQueryProceedEXT(query)) {}
+#else
         while (rayQueryProceedEXT(query)) {}
+#endif
 #ifdef RT_SINGLE_OPENING
         if(roomRadius==0u)
 #endif
@@ -1668,7 +1682,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         // A transmitted ray is straight. Retain the original origin, PDF,
         // light distance and bounce budget for the complementary MIS weight.
         if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
-            uint pane=rayQueryGetIntersectionPrimitiveIndexEXT(query,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(query,true);
+            uint pane=sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(query,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(query,true));
             uint mat=triangles[pane].ids.y;
 #ifdef RT_ROOM_POINT
             if(proxy(materials[mat])) {
@@ -1692,7 +1706,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             result += transportLayer(depth + 2u, environmentLight(pixel, direction, throughput, depth+2u,position));
             break;
         }
-        uint index = rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
+        uint index = sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
         if(depth==0u && (scenePaths()&0x04080000u)!=0u && materials[triangles[index].ids.y].kind==0u)
             giNext=vec4(origin+direction*rayQueryGetIntersectionTEXT(query,true),uintBitsToFloat(index+1u));
         float hitDistance=rayQueryGetIntersectionTEXT(query,true);
@@ -2012,8 +2026,8 @@ void main() {
         selectedT=1.0e30;
         selectedBarycentrics=vec3(0);
         if(rayQueryGetIntersectionTypeEXT(primaryQuery,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
-            selectedTriangle=rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery,true)+
-                             rayQueryGetIntersectionInstanceCustomIndexEXT(primaryQuery,true);
+            selectedTriangle=sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery,true)+
+                             rayQueryGetIntersectionInstanceCustomIndexEXT(primaryQuery,true));
             selectedT=rayQueryGetIntersectionTEXT(primaryQuery,true);
             vec2 b=rayQueryGetIntersectionBarycentricsEXT(primaryQuery,true);
             selectedBarycentrics=vec3(1.-b.x-b.y,b);
@@ -2039,7 +2053,7 @@ void main() {
         while (rayQueryProceedEXT(primaryQuery)) {
             if (rayQueryGetIntersectionTypeEXT(primaryQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
                 continue;
-            uint candidateTriangle = rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery, false) + rayQueryGetIntersectionInstanceCustomIndexEXT(primaryQuery, false);
+            uint candidateTriangle = sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(primaryQuery, false) + rayQueryGetIntersectionInstanceCustomIndexEXT(primaryQuery, false));
 #ifdef RT_ROOM_NODES
             // Lighting proxies still participate in NEE and secondary paths.
             if(materials[triangles[candidateTriangle].ids.y].finishData.y==kMissId) continue;
@@ -2220,7 +2234,7 @@ void main() {
                               shifted+sigma*geometricNormal, 1e-7, -geometricNormal, 2.0*sigma);
         while (rayQueryProceedEXT(probe)) {}
         if (rayQueryGetIntersectionTypeEXT(probe,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
-            uint j = rayQueryGetIntersectionPrimitiveIndexEXT(probe,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(probe,true);
+            uint j = sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(probe,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(probe,true));
             TriangleData other = triangles[j];
             if (other.ids.y==materialId && abs(dot(normalize(other.normal.xyz),geometricNormal))>0.95) {
                 position = shifted+(sigma-rayQueryGetIntersectionTEXT(probe,true))*geometricNormal;

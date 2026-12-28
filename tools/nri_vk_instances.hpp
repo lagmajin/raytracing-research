@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <stdexcept>
@@ -68,4 +70,45 @@ Plan planInstances(const std::vector<Vertex>& vertices, uint32_t group) {
     return plan;
 }
 
+// Split median centroids on the widest axis. Keep original vertex and
+// shading records in place; only the AS index stream uses this order.
+template<class Vertex>
+std::vector<uint32_t> spatialOrder(const std::vector<Vertex>& v,uint32_t leaf,Plan& plan) {
+    if(!leaf || v.empty() || v.size()%3) throw std::runtime_error("invalid spatial input");
+    plan={};
+    std::vector<uint32_t> ids(v.size()/3);
+    std::vector<std::array<double,3>> centers(ids.size());
+    for(uint32_t i=0;i<ids.size();++i) {
+        ids[i]=i;
+        for(int k=0;k<3;++k) {
+            for(int j=0;j<3;++j) centers[i][k]+=v[i*3+j].position[k];
+            if(!std::isfinite(centers[i][k])) throw std::runtime_error("invalid centroid");
+        }
+    }
+    auto split=[&](auto&& self,uint32_t a,uint32_t b)->void {
+        auto lo=centers[ids[a]],hi=lo;
+        for(auto i=a+1;i<b;++i) for(int k=0;k<3;++k) {
+            lo[k]=std::min(lo[k],centers[ids[i]][k]);
+            hi[k]=std::max(hi[k],centers[ids[i]][k]);
+        }
+        int axis=0;
+        for(int k=1;k<3;++k) if(hi[k]-lo[k]>hi[axis]-lo[axis]) axis=k;
+        auto less=[&](uint32_t i,uint32_t j){
+            auto x=centers[i][axis],y=centers[j][axis];
+            return x==y ? i<j : x<y;
+        };
+        if(b-a<=leaf) {
+            std::sort(ids.begin()+a,ids.begin()+b,less);
+            plan.instances.push_back({a,uint32_t(plan.meshes.size()),{}});
+            plan.meshes.push_back({a,b-a});
+            return;
+        }
+        auto m=a+(b-a)/2;
+        std::nth_element(ids.begin()+a,ids.begin()+m,ids.begin()+b,less);
+        self(self,a,m);
+        self(self,m,b);
+    };
+    split(split,0,uint32_t(ids.size()));
+    return ids;
+}
 } // namespace vkpreview

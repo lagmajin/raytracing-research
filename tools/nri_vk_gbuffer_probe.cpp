@@ -359,8 +359,9 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false,bool spatial=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(spatial!=hasSpecId(code,108)) throw std::runtime_error("spatial BLAS requires matching primitive remap");
     if(connections!=hasSpecId(code,106)) throw std::runtime_error("connection masks and shader must match");
     if(beam!=hasSpecId(code,105)) throw std::runtime_error("beam and shader must match");
     if(stereoCache!=hasSpecId(code,104)) throw std::runtime_error("stereo cache and shader must match");
@@ -484,6 +485,7 @@ struct SamplingOptions {
     bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
+    uint32_t spatialLeaf=0;
     bool roomBound=false, roomOpaque=false;
     bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
     const char* nodeFile=nullptr;
@@ -1651,7 +1653,7 @@ private:
            sampling_.events || transportCount_ || scene.aperture!=0 || pathFlags()!=1))
             throw std::runtime_error("film steps require static pinhole room openings and at least two frames");
         uint32_t radius=0;
-        if(sampling_.roomBound || sampling_.roomOpaque) {
+        if(sampling_.roomBound || sampling_.roomOpaque || sampling_.spatialLeaf) {
             if(!sampling_.roomPanels || !sampling_.roomOpenings || !sampling_.stereo ||
                sampling_.fixedPrimary || sampling_.instanceTriangles || !sampling_.specializeScene)
                 throw std::runtime_error("room AS experiments require static uninstanced stereo openings");
@@ -1722,6 +1724,23 @@ private:
                 }
             }
         }
+        auto plan = vkpreview::planInstances(vertices, sampling_.instanceTriangles);
+        if(sampling_.spatialLeaf) {
+            if(!compactTrianglePositions_ || sampling_.connections || sampling_.beam ||
+               triangleInfo.size()>=0x1000000 || triangleInfo.size()*3!=vertices.size())
+                throw std::runtime_error("invalid spatial room topology");
+            auto start=pso::Clock::now();
+            auto order=vkpreview::spatialOrder(vertices,sampling_.spatialLeaf,plan);
+            spatialIndices_=makeBuffer(physical_,device_,vertices.size()*sizeof(uint32_t),
+                VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true,true);
+            auto dst=static_cast<uint32_t*>(spatialIndices_.mapped);
+            for(size_t i=0;i<order.size();++i) {
+                triangleInfo[i].neighbors[3]=(triangleInfo[i].neighbors[3]&255u)|(order[i]<<8);
+                for(unsigned j=0;j<3;++j) *dst++=3*order[i]+j;
+            }
+            std::cout<<"spatial_ms="<<std::chrono::duration<double,std::milli>(pso::Clock::now()-start).count()<<"\n";
+        }
         if (compactTrianglePositions_) {
             std::vector<GpuTriangleInfoCompact> compact;
             compact.reserve(triangleInfo.size());
@@ -1755,7 +1774,7 @@ private:
         properties.pNext = &asProperties;
         vkGetPhysicalDeviceProperties2(physical_, &properties);
         scratchAlignment_ = asProperties.minAccelerationStructureScratchOffsetAlignment;
-        const auto plan = vkpreview::planInstances(vertices, sampling_.instanceTriangles);
+
         if (plan.instances.size() > asProperties.maxInstanceCount)
             throw std::runtime_error("instance count exceeds device limit");
         meshes_.resize(plan.meshes.size());
@@ -1774,6 +1793,12 @@ private:
             geometry.vertexStride = sampling_.vertexStride();
             geometry.maxVertex = range.count*3 - 1;
             geometry.indexType = VK_INDEX_TYPE_NONE_KHR;
+            if(sampling_.spatialLeaf) {
+                geometry.vertexData.deviceAddress=bufferAddress(vertexBuffer.buffer);
+                geometry.maxVertex=uint32_t(vertices.size()-1);
+                geometry.indexType=VK_INDEX_TYPE_UINT32;
+                geometry.indexData.deviceAddress=bufferAddress(spatialIndices_.buffer)+VkDeviceSize(range.first)*12;
+            }
             mesh.build = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
             mesh.build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
             mesh.build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
@@ -2037,7 +2062,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2102,7 +2127,7 @@ private:
                     "fixed primary build pipeline");
         }
         if(sampling_.timingReference) {
-            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_,false,false,sampling_.filmShift);
+            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_,false,false,sampling_.filmShift,false,false,false,sampling_.spatialLeaf!=0);
             if(radius) spec.mapEntryCount=8; // reference has unrestricted traversal
             pipelineInfo.stage.module=reference;
             auto result=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&referencePipeline_);
@@ -2222,7 +2247,7 @@ private:
     VkAccelerationStructureBuildGeometryInfoKHR tlasBuild_{};
     VkAccelerationStructureBuildRangeInfoKHR tlasRange_{};
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
-    Buffer tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
+    Buffer spatialIndices_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
     Buffer visibility_;
     VkPipeline resolvePipeline_{};
     bool released_=false;
@@ -3420,6 +3445,9 @@ int main(int argc, char** argv) {
             }
         } else if (option == "--fixed-primary") {
             sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
+        } else if (option == "--room-spatial" && i<argc) {
+            sampling.spatialLeaf=uint32_t(std::stoul(argv[i++]));
+            if(sampling.spatialLeaf<1024) return 2;
         } else if (option == "--room-bound") {
             sampling.roomBound=true;
         } else if (option == "--room-opaque") {
