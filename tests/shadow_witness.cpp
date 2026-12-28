@@ -1,0 +1,27 @@
+// clang++ -std=c++17 -O2 tests/shadow_witness.cpp -o shadow_witness
+#include <algorithm>
+#include <cmath>
+struct float3 {
+    float x,y,z;
+    float3(float x,float y,float z):x(x),y(y),z(z) {}
+    float3 operator-(float3 v) const { return {x-v.x,y-v.y,z-v.z}; }
+    float3 operator/(float f) const { return {x/f,y/f,z/f}; }
+};
+float dot(float3 a,float3 b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+float3 cross(float3 a,float3 b) {
+    return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+}
+using std::max;
+#include "../include/shadow_witness.inc"
+
+int main() {
+    float3 a(0,0,1), u(1,0,0), v(0,1,0), d(0,0,1);
+    auto hit=[&](float x,float y,float length) {
+        return blocksSegment({x,y,0},d,length,a,u,v);
+    };
+    if(!hit(.25f,.25f,2) || !blocksSegment({.25f,.25f,0},d,2,a,v,u)) return 1;
+    if(hit(.25f,.25f,1) || hit(.25f,.25f,.5f) || hit(.25f,.25f,1.00001f)) return 2;
+    if(hit(.7f,.7f,2) || hit(.5f,.5f,2) || hit(.001f,.1f,2)) return 3;
+    if(blocksSegment({0,0,0},u,2,a,u,v) || blocksSegment({0,0,0},d,2,a,u,u)) return 4;
+    if(blocksSegment({.25f,.25f,2},d,2,a,u,v)) return 5;
+}

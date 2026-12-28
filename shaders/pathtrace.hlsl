@@ -217,6 +217,11 @@ uint faceSlot(uint instanceId, uint primitive) {
     uint firstSingle=2*(instanceId-2);
     return primitive+(primitive-min(primitive,firstSingle));
 }
+#include "../include/shadow_witness.inc"
+#if !defined(RT_ALPHA_CUTOUT) && !defined(RT_OMM) && !defined(RT_LIGHT_LINK) && !defined(RT_CLUSTERED)
+#define RT_OPAQUE_WITNESS
+static uint primaryBlocker=0xffffffffu;
+#endif
 Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 lightBit) {
     RayDesc ray;
     ray.Origin=o; ray.Direction=d; ray.TMin=lo; ray.TMax=hi;
@@ -276,6 +281,13 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
     }
     Hit h=(Hit)0;
     h.found=q.CommittedStatus()!=COMMITTED_NOTHING;
+#ifdef RT_OPAQUE_WITNESS
+    if(shadow && h.found && (control.y&0x00400000u)!=0) {
+        h.quadIndex=0xffffffffu;
+        if(q.CommittedStatus()==COMMITTED_TRIANGLE_HIT && q.CommittedInstanceID()!=1)
+            h.quadIndex=faceSlot(q.CommittedInstanceID(),q.CommittedPrimitiveIndex())/2;
+    }
+#endif
     if(!h.found || shadow) return h;
     h.t=q.CommittedRayT();
     h.instance=q.CommittedInstanceIndex();
@@ -1583,7 +1595,20 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_LIGHT_LINK
                                     visible=!intersectLinked(so,sd/dist,1e-6,dist-2e-5,true,linkRecords[qi].lightBit).found;
 #else
+#ifdef RT_OPAQUE_WITNESS
+                                    bool reuse=depth==1 && (control.y&0x00400000u)!=0;
+                                    [branch] if(reuse && primaryBlocker!=0xffffffffu) {
+                                        Quad blocker=quads[primaryBlocker];
+                                        visible=!blocksSegment(so,sd/dist,dist,blocker.p,blocker.u,blocker.v);
+                                    }
+                                    [branch] if(visible) {
+                                        Hit occluder=intersect(so,sd/dist,1e-6,dist-2e-5,true);
+                                        visible=!occluder.found;
+                                        if(reuse && !visible) primaryBlocker=occluder.quadIndex;
+                                    } else --counts.x;
+#else
                                     visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
+#endif
 #endif
                                     if(certified && !visible) InterlockedOr(counters[5],1u);
                                 }
@@ -1678,6 +1703,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             bool visible=mixWeight==1;
             if(mixWeight>0 && mixWeight<1) visible=drawPath(rng,depth,3,sampleId,pixelKey)<mixWeight;
             float su=drawPath(rng,depth,4,sampleId,pixelKey),sv=drawPath(rng,depth,5,sampleId,pixelKey);
+            if(depth==1 && (control.y&0x00400000u)!=0 && pixelSpp==4u) {
+                uint cell=sampleId^(hash(pixelKey^0xf47b8135u)&3u);
+                su=(su+float(cell&1u))*0.5;
+                sv=(sv+float(cell>>1u))*0.5;
+            }
             if(visible) wi=visibleReflection(n,d,m.alpha,su,sv);
             else wi=cosineSample(n,su,sv);
             float l=dot(n,wi);
@@ -1723,13 +1753,19 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
-        uint rrDepth=control.y&0x007fffffu;
+        uint rrDepth=control.y&0x003fffffu;
         if((control.y&0x00800000u)!=0 && depth>=2u) {
             // Limit amplification before the ordinary roulette depth.
             float energy=peak*etaScale;
             float q=rrDepth>0 && depth>=rrDepth ? min(0.95,energy)
                     : clamp(energy,depth==2u ? 0.75 : 0.5,1.0);
+            bool cv=(control.y&0x00400000u)!=0 && (dimensions.w>>24)==0 && (control.z&8u)==0;
+            if(cv && depth==3u) q=clamp(energy,0.125,0.95);
             float survival=pairedSurvival(pixelKey,sampleId,depth,q);
+            if(cv && depth==2u) {
+                float3 proxy=min(0.25*firstLighting,0.04*beta);
+                result+=proxy*(survival>0.0 ? 1.0-1.0/survival : 1.0);
+            }
             if(survival==0.0) break;
             beta/=survival;
         } else if(rrDepth>0 && depth>=rrDepth) {

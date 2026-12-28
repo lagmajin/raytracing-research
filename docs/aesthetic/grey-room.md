@@ -981,3 +981,102 @@ with an identity hash. tests/active_queue.py --paired-rr --filter
 detail-denoise matched compact and masked PFM bytes and counts
 (96441 DXR, 85841 VK, 71048 empty each). No full suite, CPU renderer,
 Mitsuba or other GPU rerun.
+
+## Shadow witness and roulette control
+
+--shadow-cv implies --paired-rr. Experimental beauty mode. Run
+grey_moments.py --shadow-cv in place of --paired-rr with the same
+scenes, --guard-error .18 DXR / .26 Vulkan and --bedroom on Bedroom.
+Same full-HD inputs, GPU, frame caps, references and ABBA protocol
+as the preceding section. Compare paired and controlled within this
+run. Do not compare absolute times from different GPU sessions.
+
+The cache adapts the invalidation idea in provable-skips rendering
+274-shadow-exactness-recheck. Unlike its voxel DDA, this stores a
+single blocker index per invocation. Never copy a Boolean visibility
+to a new segment. Retest the opaque triangle against the new finite
+segment. For DXR quads test only the first triangle, a subset even
+when the second triangle was the blocker. Reject grazing or edge
+hits and the segment ends. This is an FP32 heuristic for ordinary
+scene scales, not a proof of agreement with hardware for arbitrary
+coordinates. Fall back on uncertainty. No cross-frame invalidation
+needed. DXR skips this shortcut on linked, alpha, OMM and clustered
+variants. Vulkan excludes receiver and emitter IDs and visibility
+output. Single primary samples have little opportunity to reuse.
+
+computational-finance-cg rr_control_variate_bridge.jl uses the known
+mean of the roulette indicator Z. At the second scattering add
+B (1 - Z/q) before termination, with actual quantized probability q.
+The proxy B is the componentwise minimum of a quarter of observed
+lighting and 0.04 times path throughput, estimated before this draw.
+DXR uses first lighting, Vulkan uses the walk's accumulated radiance.
+This proxy depends on radiance units and can be poor in high contrast.
+It has zero expected correction under a conditionally uniform draw,
+not a guarantee of lower variance. It can produce signed residuals.
+Do not infer unbiased images after adaptive stopping and filtering.
+
+Other simultaneous changes: stratify the first DXR BSDF draw for
+four paths, tighten the third DXR survival budget, use .75/.5 survival
+floors for later Vulkan non-delta continuations, relax the pilot
+threshold 25% and increase neighborhood weights in detail resolve.
+The last two changes only apply with detail filtering. Aggressively
+thinning both early bounces raised display RMSE in all four trials.
+A temporally rotated Vulkan proposal was also discarded after Grey
+display RMSE rose from 11.16 to 11.73. Numbers below are for the
+combined mode and cannot isolate a control variate speedup.
+
+| scene | API | mode | passes | process ms | GPU ms | linear RMSE | display RMSE | bright |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| room | dxr | paired | 11.229 | 1889.0 | 1010.5 | 0.013721 | 6.221 | 22 |
+| room | dxr | controlled | 11.059 | 1839.5 | 955.7 | 0.013775 | 6.175 | 21 |
+| room | vk | paired | 7.675 | 3322.2 | 1327.8 | 0.024118 | 11.163 | 22 |
+| room | vk | controlled | 7.593 | 3235.5 | 1262.2 | 0.024017 | 10.772 | 45 |
+| bed | dxr | paired | 12.052 | 2243.7 | 947.9 | 0.114488 | 5.966 | 189 |
+| bed | dxr | controlled | 11.562 | 2178.7 | 903.7 | 0.110683 | 6.023 | 231 |
+| bed | vk | paired | 7.750 | 5129.1 | 1750.1 | 0.475801 | 7.158 | 201 |
+| bed | vk | controlled | 7.623 | 5245.8 | 1710.5 | 0.472045 | 7.020 | 329 |
+
+| scene | API | patch | prior contrast | prior error | new contrast | new error |
+|---|---|---|---:|---:|---:|---:|
+| room | dxr | sofa | 0.3934 | 4.4509 | 0.3218 | 4.4439 |
+| room | dxr | floor | 0.2481 | 3.4846 | 0.2625 | 3.3462 |
+| room | vk | sofa | 0.6413 | 3.8199 | 0.6338 | 3.8500 |
+| room | vk | floor | 0.0833 | 11.9994 | 0.0828 | 11.9782 |
+| bed | dxr | sheet | 0.2144 | 1.4018 | 0.2147 | 1.3896 |
+| bed | dxr | floor | 0.4668 | 2.5849 | 0.4718 | 2.5186 |
+| bed | dxr | wardrobe | 0.0967 | 2.3494 | 0.0977 | 2.2984 |
+| bed | vk | sheet | 0.4654 | 1.9736 | 0.4652 | 1.9562 |
+| bed | vk | floor | 0.5019 | 3.5097 | 0.4988 | 3.5070 |
+| bed | vk | wardrobe | 0.4095 | 3.5759 | 0.4020 | 3.5764 |
+
+| scene | API | flat pixels | flat high-band RMSE before / after | GPU time saved |
+|---|---|---:|---|---:|
+| room | DXR | 803057 | 1.798 / 1.707 | 5.42% |
+| room | VK | 704607 | 1.699 / 1.550 | 4.94% |
+| bed | DXR | 802872 | 1.904 / 1.849 | 4.66% |
+| bed | VK | 614839 | 2.155 / 1.943 | 2.26% |
+
+Flat mask: absolute reference center minus four-neighbor mean below
+one display code in mean RGB, border excluded. Measure the error in
+that difference against the same reference, using archived PNGs.
+This is a spatial noise proxy, not multi-seed variance. Smoothing
+can help this metric while losing detail (Grey DXR sofa contrast
+fell 18%). Bright residuals increased in three cases, especially
+Bedroom VK. Bedroom DXR display RMSE increased despite lower linear
+error. Bedroom VK process time rose 2.27%, and the small GPU timing
+difference is within run variability. Keep opt-in.
+
+Recompile with RT_DISABLE_SHADOW_WITNESS=1, leaving the rest on.
+PFM RGB matched exactly on all four comparisons. Separate DXR stats
+build (omit --no-stats) measured batch_shadow_rays for uncached and
+cached runs. Grey 187984088 to 186347068 (1637020 saved, 0.87%),
+Bedroom 230184539 to 227821648 (2362891 saved, 1.03%). Same PFM
+hash and pixel-pass count per scene. No VK query counter. A cache
+test costs a triangle fetch and arithmetic. These counts do not
+measure a standalone cache speedup.
+
+tests/shadow_witness.cpp passed with clang++ -std=c++17 -O2.
+tests/active_queue.py --shadow-cv --filter detail-denoise matched
+compact and masked runs (96031 DXR, 85412 VK, empty 71048).
+Single seed, tuned scenes, no full suite, CPU renderer, Mitsuba or
+other GPU validation.

@@ -8,6 +8,13 @@
 #define D3 float3
 #define D2 uint2
 #endif
+bool useShadowControl() {
+#ifdef GL_core_profile
+    return (params.meta.y&0x40000000u)!=0u;
+#else
+    return (control.y&0x00400000u)!=0u;
+#endif
+}
 float meanNoise(D4 mean, D4 m, D4 signals) {
     float rgb = dot(m.xyz,D3(0.2126,0.7152,0.0722));
     // Avoid counting a glossy bounce twice.
@@ -34,6 +41,7 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
 #else
     bool wideWeights=feedback;
 #endif
+    bool controlled=detailMode && !pilot && useShadowControl();
     float rough=a.w*a.w;
     // Relax the specular edge test only where the estimate is uncertain.
     float uncertainty=variance/(variance+0.009*y*y+1e-10);
@@ -66,15 +74,16 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
         float reliability=wideWeights ? 1.5 : (feedback ? 3.7 : 4.0);
         if(iterative && sharp && wideWeights) reliability*=0.75;
         if(detailMode && !pilot && !sharp) reliability*=0.45;
+        if(controlled) reliability*=0.4;
         float w=max(0.0,10.0*cosine-9.0)/
             ((1.0+0.45*float(dx*dx+dy*dy))*(1.0+(wideWeights ? 1.0 : 2.0)*contrast+(iterative ? 400.0 : 800.0)*depth*depth)*(1.0+reliability*v/(l*l+1e-6)));
         local+=w*l;
         support+=w;
         if(l>0.55*y && t.w<0.42*other.w*l) peers+=w;
         // A low central estimate can otherwise veto every brighter neighbor.
-        bool reliable=feedback && v<(detailMode ? 0.25 : (iterative ? 0.22 : 0.15))*l*l;
+        bool reliable=feedback && v<(controlled ? 0.35 : detailMode ? 0.25 : (iterative ? 0.22 : 0.15))*l*l;
         if(l>2.5*y+0.0005) {
-            if(!reliable || l>=(detailMode ? 6.0 : 5.0)*y+0.003) continue;
+            if(!reliable || l>=(controlled ? 8.0 : detailMode ? 6.0 : 5.0)*y+0.003) continue;
             if(!wideWeights) w*=detailMode ? 1.0 : (iterative ? 0.85 : 0.65);
         }
         D3 ratio=albedo/otherAlbedo;
@@ -137,10 +146,14 @@ D4 splitResolve(D2 xy,D2 dim,D4 center,D4 guide,float variance,bool feedback,boo
     if(iterative && sharp) ks*=wideWeights ? 1.2 : 1.0;
     if(detailMode && !pilot && !wideWeights) ks*=0.95;
     if(wideWeights) ks*=1.0+0.25*uncertainty;
+    if(controlled) { k*=1.65; ks*=1.35; }
+    // Avoid amplifying isolated positive residuals in dark neighborhoods.
+    if(controlled && peak>0.45 && peers<0.25 && variance>0.12*y*y && y<0.20)
+        scale=min(scale,cap/max(y,1e-8));
     if(!spike && peak<0.31 && y>cap) return center;
     D3 result=(scale*diffuse+k*lightSum)/(1.0+k*dw)
              +(scale*s.xyz+ks*glossSum)/(1.0+ks*sw);
-    center.xyz=result*min(1.0,(2.0*scale*y+0.0005)/max(1e-8,signalY(result)));
+    center.xyz=result*min(1.0,((controlled ? 3.0 : 2.0)*scale*y+0.0005)/max(1e-8,signalY(result)));
     return center;
 }
 D4 adaptiveResolve(D2 xy,D2 dim,bool smoothNoise,bool splitMode,bool feedback,bool iterative,bool detailMode) {
@@ -247,6 +260,7 @@ float iterativeBudget(D2 xy,D2 dim,float tolerance,uint passNumber,bool detailMo
         // Shrink isolated variance estimates toward the neighborhood.
         v=0.92*v+0.08*(filtered.w/8.0);
         limit*=raw>0.15 ? 1.25 : 1.75;
+        if(useShadowControl()) limit*=1.25;
     }
     float risk=(0.09*dot(delta,delta)+0.26*v+0.55*drift*drift)/(scale*scale);
     if(last>=0.0 && drift>1.6*scale && risk>1.5 && center.w<float(passNumber)) return 1.0;

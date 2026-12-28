@@ -33,7 +33,10 @@ def main():
     parser.add_argument("--guard-error", type=float, help="override tolerance only for guarded and compact modes")
     parser.add_argument("--reference", type=Path, help="reuse a matching high-sample PFM")
     parser.add_argument("--paired-rr", action="store_true", help="compare detail filtering with and without paired path roulette")
+    parser.add_argument("--shadow-cv", action="store_true", help="compare paired roulette against the shadow cache and control variate")
     args = parser.parse_args()
+    if args.shadow_cv:
+        args.paired_rr = True
     if args.paired_rr:
         args.detail = True
     vk = args.api == "vk"
@@ -62,6 +65,8 @@ def main():
         if args.iterative or args.feedback or args.split or args.fireflies or args.queue:
             parser.error("--detail is a separate comparison")
         modes = ("detail", "paired") if args.paired_rr else ("iterative", "detail")
+    if args.shadow_cv:
+        modes = ("paired", "controlled")
     results = {key: [] for key in modes}
     evaluated = {}
 
@@ -69,7 +74,7 @@ def main():
         ref = key == "reference"
         mode = key
         target = out/(mode+".pfm")
-        if key == "paired":
+        if key in ("paired", "controlled"):
             key = "detail"
         n = ((24 if args.paired_rr else 64) if vk else 256) if ref else frames
         if key in ("fast","split"):
@@ -112,6 +117,8 @@ def main():
             cmd += ["--indirect-bounces", "3", "--indirect-samples", "8" if ref else "2"]
         if mode == "paired":
             cmd.append("--paired-rr")
+        elif mode == "controlled":
+            cmd.append("--shadow-cv")
         key = mode
         start = time.perf_counter()
         proc = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True)
@@ -186,6 +193,19 @@ def main():
         print(key, "bright residuals", bright, "linear RMSE", np.mean((rgb[key]-rgb["reference"])**2)**0.5,
               "display MAE", np.abs(delta).mean(), "display RMSE", np.mean(delta**2)**0.5)
         Image.fromarray(screen[key]).save(out/(key+".png"))
+    if args.shadow_cv:
+        # Fixed mask from the reference, independent of the two estimates.
+        # This measures displayed fine residuals, not Monte Carlo variance.
+        def high_band(key):
+            a = screen[key].astype(np.float32).mean(axis=2)
+            return a[1:-1,1:-1] - .25*(a[2:,1:-1]+a[:-2,1:-1]+a[1:-1,2:]+a[1:-1,:-2])
+        high_ref = high_band("reference")
+        flat = np.abs(high_ref) < 1
+        for key in keys:
+            diff = high_band(key)-high_ref
+            print(key, "high band RMSE", np.sqrt(np.mean(diff**2)),
+                  "flat pixels", flat.sum(), "flat RMSE",
+                  np.sqrt(np.mean(diff[flat]**2)) if flat.any() else None)
     if args.fireflies:
         compare = ("compact", "fast", "denoise", "reference")
     if args.split or args.feedback or args.iterative or args.detail:
