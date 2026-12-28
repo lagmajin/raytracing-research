@@ -245,7 +245,7 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
                 for(int i=node.begin;i<node.end;++i) if(test(order[i]) && any) return true;
             } else { stack[count++]=node.right; stack[count++]=node.left; }
         }
-    } else if(!packed.empty() || !compactNodes.empty() || !tiledNodes.empty()) {
+    } else if(!packed.empty() || !compactNodes.empty() || !gridNodes.empty() || !tiledNodes.empty()) {
         auto traverse=[&](const auto& tree) {
             // Fixed packing needs at most ceil(56/3)*7+1 entries.
             // Area packing checks its own worst-case occupancy at build time.
@@ -363,6 +363,7 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
             return finish();
         };
         if(tileBvh && !tiledNodes.empty()) return traverse(tiledNodes);
+        if(!gridNodes.empty()) return traverse(GridView{gridNodes});
         return compactNodes.empty() ? traverse(packed) : traverse(compactNodes);
     } else if(wide && !nodes.empty()) {
         // Collapse two levels on traversal. No separate packed tree.

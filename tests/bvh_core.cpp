@@ -181,7 +181,7 @@ void rayCorpus() {
         oracle.push_back(h);
     }
     uint64_t count=0,pruned=0,interval=0,fallback=0,single=0;
-    for(int leaf=1;leaf<=8;++leaf) for(int mode=0;mode<14;++mode) {
+    for(int leaf=1;leaf<=8;++leaf) for(int mode=0;mode<15;++mode) {
         s.sah=mode!=0;
         s.bvhBuild.leafSize=leaf;
         s.bvhBuild.cacheGeometry=(mode%2!=0);
@@ -201,10 +201,27 @@ void rayCorpus() {
         s.tileBvh=mode==9;
         s.interval8=(mode==10 || mode==11 || mode==13);
         s.single8=mode>=12;
-        s.prefetch8=mode==13;
+        s.prefetch8=mode>=13;
+        s.history8=mode==14;
         s.guardFaces=(mode%2==1 || mode==12);
         s.sphereMode=mode==8 ? 2 : mode==11 ? 3 : 0;
         s.build();
+        if(mode==14) {
+            auto original=s.compactNodes;
+            s.packGrid8();
+            check(s.compactNodes.empty() && s.gridNodes.size()==original.size(),"grid storage");
+            for(size_t i=0;i<original.size();++i) {
+                auto decoded=s.gridNodes[i].expand();
+                const auto& n=original[i];
+                check(n.count==decoded.count,"grid lanes");
+                for(int j=0;j<n.count;++j) {
+                    check(n.child[j]==decoded.child[j],"grid child");
+                    for(int a=0;a<3;++a)
+                        check(decoded.lo[a][j]<=n.lo[a][j] && decoded.hi[a][j]>=n.hi[a][j],
+                              "grid lost endpoint");
+                }
+            }
+        }
         if(mode==3 || mode==4) s.quantize();
         check(s.bvhStats.maxLeaf<=leaf && s.bvhStats.leaves>0,"leaf limit");
         if(mode>=6) check(!s.bvhStats.packFallback && s.bvhStats.packStack>0 &&

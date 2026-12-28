@@ -49,7 +49,7 @@ int main(int argc,char** argv) {
         return 2;
     }
     try {
-        bool prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
+        bool grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -267,6 +267,8 @@ int main(int argc,char** argv) {
 #endif
             }
             else if(a=="--bvh-compare") bvhCompare=true;
+            else if(a=="--bvh-grid8") grid8=localBVH=true;
+            else if(a=="--bvh-history") history8=prefetch8=true;
             else if(a=="--bvh-prefetch") prefetch8=true;
             else if(a=="--bvh-lean") leanBVH=hotBVH=localBVH=true;
             else if(a=="--bvh-hot") hotBVH=localBVH=true;
@@ -604,6 +606,9 @@ int main(int argc,char** argv) {
         if(skipCustom) scene.prepareLights();
         else scene.build();
         scene.prefetch8=prefetch8;
+        scene.history8=history8;
+        if(grid8 && (interval8 || bvhCompare))
+            throw std::runtime_error("--bvh-grid8 excludes interval and paired BVH modes");
         if((prefetch8 || localBVH || primaryQuad) && (!single8 || scene.compactNodes.empty() || !motionPath.empty()))
             throw std::runtime_error("local BVH and primary quads require --single8 and a static scene");
         if(primaryQuad && (!scene.avx || interval8 || scene.hasLinks() || !scene.opacityPixels.empty() ||
@@ -622,6 +627,7 @@ int main(int argc,char** argv) {
         if(bvhCompare) throw std::runtime_error("BVH comparison cannot replay");
 #endif
         if(localBVH) scene.clusterCompact();
+        if(grid8) scene.packGrid8();
         if(hotBVH) scene.cacheLeafFaces(leanBVH);
         // In paired lean runs, use the previous full leaf cache as the control.
         if(leanBVH && bvhCompare) scene.cacheLeafFaces();
@@ -672,9 +678,9 @@ int main(int argc,char** argv) {
         size_t activeBytes=opt.quantized ? scene.quantizedNodes.size()*sizeof(QuantizedNode)+sizeof(Box) : fullBytes;
         const size_t leafCacheBytes=leanBVH ? scene.leanLeaves.size()*sizeof(LeanLeaf) : scene.leafKeys.size()*sizeof(LeafKey)+scene.leafFaces.size()*sizeof(LeafFace);
         activeBytes+=leafCacheBytes;
-        activeBytes+=scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8)+scene.tiledNodes.size()*sizeof(Tiled8);
+        activeBytes+=scene.gridNodes.size()*sizeof(Grid8)+scene.packed.size()*sizeof(Node8)+scene.compactNodes.size()*sizeof(Small8)+scene.tiledNodes.size()*sizeof(Tiled8);
         size_t reserved=scene.nodes.capacity()*sizeof(Node)+scene.packed.capacity()*sizeof(Node8)
-            +scene.compactNodes.capacity()*sizeof(Small8)+scene.tiledNodes.capacity()*sizeof(Tiled8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
+            +scene.gridNodes.capacity()*sizeof(Grid8)+scene.compactNodes.capacity()*sizeof(Small8)+scene.tiledNodes.capacity()*sizeof(Tiled8)+scene.quantizedNodes.capacity()*sizeof(QuantizedNode);
         if(clearSegments) {
             scene.segments.build(scene);
             scene.segments.audit=auditClear;
@@ -1501,7 +1507,7 @@ int main(int argc,char** argv) {
             <<", \"sphere_guard_threshold\": "<<sphereGuardThreshold
             <<", \"inline_leaves\": "<<scene.inlineLeaves<<", \"compact8\": "<<compact<<", \"tile_bvh4\": "<<tileBvh<<", \"adaptive\": "<<adaptive<<", \"nearest_only\": "<<nearestOnly
             <<", \"reserved_bytes\": "<<reserved
-            <<", \"packed_count\": "<<(scene.packed.size()+scene.compactNodes.size()+scene.tiledNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
+            <<", \"packed_count\": "<<(scene.packed.size()+scene.gridNodes.size()+scene.compactNodes.size()+scene.tiledNodes.size())<<", \"avx2\": "<<scene.avx<<", \"near_first\": "<<nearFirst
             <<", \"sah\": "<<sah<<", \"wide\": "<<wide<<", \"simd\": "<<scene.simd
             <<", \"node_count\": "<<(scene.nodes.size()+scene.quantizedNodes.size())
             <<", \"leaf_size\": "<<bvhBuild.leafSize<<", \"sah_sweep\": "<<bvhBuild.sweepLimit
@@ -1517,7 +1523,9 @@ int main(int argc,char** argv) {
             <<", \"face_outside\": "<<stats.faceOutside<<", \"face_divided\": "<<stats.faceDivided
             <<", \"leaf_cache_bytes\": "<<leafCacheBytes<<", \"quad_auto\": "<<autoQuad
             <<", \"quad_saved_groups\": "<<stats.quadSaved<<", \"quad_bypass\": "<<stats.quadBypass
-            <<", \"bvh_prefetch\": "<<prefetch8<<", \"compact_node_bytes\": "<<sizeof(Small8)
+            <<", \"bvh_prefetch\": "<<prefetch8<<", \"compact_node_bytes\": "<<(grid8 ? sizeof(Grid8) : sizeof(Small8))
+            <<", \"bvh_history\": "<<history8<<", \"prefetch_issued\": "<<stats.prefetchIssued
+            <<", \"prefetch_skipped\": "<<stats.prefetchSkipped
             <<", \"bvh_local\": "<<localBVH<<", \"primary_quads\": "<<stats.primaryQuads
             <<", \"quad_nodes\": "<<stats.quadNodes<<", \"quad_boxes\": "<<stats.quadBoxes
             <<", \"single8\": "<<(single8?"true":"false")<<", \"single_queries\": "<<stats.singleQueries

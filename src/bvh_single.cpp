@@ -7,16 +7,44 @@
 
 namespace rt {
 namespace {
+// Per worker, hash pending child IDs to two-bit confidence counters.
+// Collisions only affect hints, never ordering, pruning or hit results.
+thread_local uint8_t history[4096]{};
+unsigned slot(int id) { return (unsigned(id)*2654435761u)>>20; }
+
+inline const Small8& readNode(const Scene& s,int id,Small8& scratch) {
+    if(s.gridNodes.empty()) return s.compactNodes[id];
+#if defined(__x86_64__) || defined(_M_X64)
+    const auto& q=s.gridNodes[id];
+    scratch.count=q.count;
+    std::copy_n(q.child,8,scratch.child);
+    for(int a=0;a<3;++a) {
+        auto origin=_mm256_set1_ps(q.base[a]),step=_mm256_set1_ps(q.step[a]);
+        auto unpack=[&](int i) {
+            auto bytes=_mm_loadl_epi64(reinterpret_cast<const __m128i*>(q.plane[i]));
+            auto codes=_mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(bytes));
+            return _mm256_add_ps(origin,_mm256_mul_ps(step,codes));
+        };
+        _mm256_storeu_ps(scratch.lo[a],unpack(a));
+        _mm256_storeu_ps(scratch.hi[a],unpack(a+3));
+    }
+#else
+    scratch=s.gridNodes[id].expand();
+#endif
+    return scratch;
+}
+
 template<bool useInterval,bool any>
 void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const IntervalRay8* interval,int root=0) {
     // Keep the active child in a register. Only competing hits need a
     // stack slot. On ties, visit lanes in the original ascending order.
     struct Work { int id; double t; };
+    Small8 scratch;
     Work stack[Scene::stack8Capacity];
     int size=0,current=root;
     for(;;) {
         if(current>=0) {
-            const Small8& n=s.compactNodes[current];
+            const Small8& n=readNode(s,current,scratch);
             stats.boxTests+=n.count;
             ++stats.packedVisits;
             stats.packedGroups+=1+(!useInterval && n.count>4);
@@ -59,13 +87,27 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
                 // Never interpret a negative inline leaf as an array index.
                 if(s.prefetch8 && size>first) {
                     int sibling=stack[size-1].id;
-                    if(sibling>=0) {
+                    bool issue=true;
+                    if(s.history8) {
+                        auto& score=history[slot(sibling)];
+                        issue=score>=2;
+                        if(score) --score;
+                    }
+                    if(!issue) ++stats.prefetchSkipped;
+                    else if(sibling>=0 && !s.gridNodes.empty()) {
+                        ++stats.prefetchIssued;
+                        auto p=reinterpret_cast<const char*>(&s.gridNodes[sibling]);
+                        _mm_prefetch(p,_MM_HINT_T0);
+                        _mm_prefetch(p+64,_MM_HINT_T0);
+                    } else if(sibling>=0) {
+                        ++stats.prefetchIssued;
                         auto p=reinterpret_cast<const char*>(&s.compactNodes[sibling]);
                         _mm_prefetch(p,_MM_HINT_T0);
                         _mm_prefetch(p+64,_MM_HINT_T0);
                         _mm_prefetch(p+128,_MM_HINT_T0);
                         _mm_prefetch(p+192,_MM_HINT_T0);
                     } else if(!s.leanLeaves.empty()) {
+                        ++stats.prefetchIssued;
                         auto p=reinterpret_cast<const char*>(&s.leanLeaves[s.leafBegin(~sibling)]);
                         _mm_prefetch(p,_MM_HINT_T0);
                         _mm_prefetch(p+64,_MM_HINT_T0);
@@ -137,7 +179,14 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
         for(;;) {
             if(!size) return;
             Work next=stack[--size];
-            if((any && !useInterval) || next.t<=h.t) { current=next.id; break; }
+            if((any && !useInterval) || next.t<=h.t) {
+                if(s.history8) {
+                    auto& score=history[slot(next.id)];
+                    score=uint8_t(std::min(3,score+2));
+                }
+                current=next.id;
+                break;
+            }
             ++stats.prunedEntries;
         }
     }
@@ -155,7 +204,8 @@ struct Quad {
     __m256d origin[3],scale[3],lower;
 
     void descend(int id) {
-        const Small8& n=scene.compactNodes[id];
+        Small8 scratch;
+        const Small8& n=readNode(scene,id,scratch);
         ++stats.quadNodes;
         stats.quadBoxes+=n.count;
         stats.quadSaved+=4*((n.count+3)/4)-n.count;

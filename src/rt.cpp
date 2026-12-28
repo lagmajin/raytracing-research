@@ -675,7 +675,7 @@ void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps
     primitiveObjects.clear(); lightLinkMasks.clear(); shadowLinkMasks.clear(); lightLinkBits.clear();
     linkWordCount=0; lightLinkGroup.clear(); lightLinkWords.clear(); shadowLinkWords.clear();
     photometryData.clear();
-    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
+    materials.clear(); primitives.clear(); lights.clear(); nodes.clear(); packed.clear(); gridNodes.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.clear(); medium=Medium{};
     envColor=Vec{}; envPixels.clear(); envWidth=envHeight=0; envScale=1;
     albedoPixels.clear(); albedoWidth=albedoHeight=0; albedoMips.clear(); albedoMipSize.clear(); materialAlbedoMaps.clear();
     normalPixels.clear(); normalWidth=normalHeight=0;
@@ -1293,7 +1293,7 @@ void Scene::build() {
         }
     }
     packetByFirst.clear(); sphereBlocks.clear();
-    nodes.clear(); packed.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
+    nodes.clear(); packed.clear(); gridNodes.clear(); compactNodes.clear(); tiledNodes.clear(); quantizedNodes.clear(); order.resize(primitives.size()); std::iota(order.begin(),order.end(),0);
     bvhStats={};
     intervalBounds=false;
     leafBits=bvhBuild.leafSize>4 ? 3 : 2;

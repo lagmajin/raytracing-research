@@ -233,6 +233,55 @@ void Scene::packSpheres() {
     else if(compact) pack(compactNodes);
     else pack(packed);
 }
+Small8 Grid8::expand() const {
+    Small8 n;
+    n.count=count;
+    for(int j=0;j<count;++j) {
+        n.child[j]=child[j];
+        for(int a=0;a<3;++a) {
+            n.lo[a][j]=base[a]+step[a]*plane[a][j];
+            n.hi[a][j]=base[a]+step[a]*plane[a+3][j];
+        }
+    }
+    return n;
+}
+
+void Scene::packGrid8() {
+    std::vector<Grid8> dst(compactNodes.size());
+    for(size_t i=0;i<dst.size();++i) {
+        const auto& n=compactNodes[i];
+        auto& q=dst[i];
+        q.count=n.count;
+        std::copy_n(n.child,n.count,q.child);
+        for(int a=0;a<3;++a) {
+            float low=*std::min_element(n.lo[a],n.lo[a]+n.count);
+            float high=*std::max_element(n.hi[a],n.hi[a]+n.count);
+            q.base[a]=low;
+            if(low==high) continue;
+            // Leave one code for rounding at the upper edge. Check both
+            // fused and separate multiply/add before releasing the FP32 BVH.
+            float step=q.step[a]=std::nextafter(float((double(high)-low)/254),INFINITY);
+            if(!(step>0) || !std::isfinite(step*255))
+                throw std::runtime_error("BVH8 grid range unsupported");
+            for(int j=0;j<n.count;++j) for(int side=0;side<2;++side) {
+                float x=side ? n.hi[a][j] : n.lo[a][j];
+                int k=std::clamp(int((double(x)-low)/step),0,255);
+                for(;;k+=side ? 1 : -1) {
+                    if(k<0 || k>255) throw std::runtime_error("BVH8 grid cannot enclose bound");
+                    volatile float product=step*k;
+                    float y=low+product,z=std::fma(step,float(k),low);
+                    if(!std::isfinite(y) || !std::isfinite(z))
+                        throw std::runtime_error("BVH8 grid endpoint overflow");
+                    if(side ? std::min(y,z)>=x : std::max(y,z)<=x) break;
+                }
+                q.plane[a+3*side][j]=uint8_t(k);
+            }
+        }
+    }
+    gridNodes.swap(dst);
+    std::vector<Small8>().swap(compactNodes);
+}
+
 void Scene::cacheLeafFaces(bool lean) {
     if(lean) {
         leanLeaves.resize(order.size());

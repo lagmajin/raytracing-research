@@ -40,4 +40,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert lean_bytes > 0 and lean_bytes % 80 == 0
             if "--bvh-hot" in mode:
                 assert data["leaf_cache_bytes"] * 80 == lean_bytes * 136
+        for flags in ([], ["--bvh-history"], ["--bvh-history", "--quad-auto"]):
+            subprocess.run([args.exe, scene, frame, "3", "42", "4", "--single8", "--tile", "16",
+                            "--workers", "4", "--bvh-lean", "--bvh-grid8", *flags],
+                           check=True, stdout=subprocess.PIPE)
+            data = json.loads(Path(str(frame)+".json").read_text())
+            assert data["compact_node_bytes"] == 128
+            assert frame.read_bytes() == reference[0]
+            assert tuple(data[k] for k in ("primary_rays","bounce_rays","shadow_rays")) == reference[3:]
     print("Full packets, tile tails and subsequent samples OK")

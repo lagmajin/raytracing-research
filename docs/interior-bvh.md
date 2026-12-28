@@ -100,3 +100,27 @@ Windows、i7-13700KF、CPU AVX2、16 workers、tile 16、フルHD、1 spp、seed
 |Kitchen|68.98→64.67|535.21|530.49 (−0.88%)|533.75 (−0.27%)|
 
 PFM全バイト、各種レイ数、箱・形状の検査数が一致。配列の使用量は件数×サイズで6.25%減。先読みは圧縮のみより両室で遅く、Kitchenの小差は測定のばらつきに対して小さい。前回版との比較には分岐追加などのコード生成差も含む。キャッシュミス数と転送量は未測定。
+
+## 128 Bの量子化BVH8と履歴による先読み
+
+静的 --single8 用の --bvh-grid8 は各軸の原点と刻みをFP32で保持し、子の境界48個を各8 bitで外側に丸める。積和の融合あり・なし両方で包含を検査し、表現できない範囲では構築を中止する。子IDは整数のまま。構築後に元の配列を解放するので、下表の容量は構築時ピークを含まない。--interval8、--bvh-compare との同時使用は対象外。境界の拡大で探索順が変わるため、同距離の重複面などでの一致は保証しない。
+
+--bvh-history はワーカーごとの4096個のカウンタを子IDのハッシュで引く。スタックに残した次候補のスコアが2以上なら先読みし、候補時に1減算、実際にスタックから探索に移れば2加算する（0〜3に制限）。衝突はヒントの選択にのみ影響する。いずれも既定OFF。
+
+`python experiments/renderer-performance/interior_nodes.py previous.exe current.exe --grid`。前回版90c86f0と今回版の通常構成を上記と同じ条件で比較。CPU i7-13700KF、AVX2、フルHD、1 spp、深度4、16 workers、--bvh-lean、暖機後8回の中央値。[実測CSV](../experiments/renderer-performance/interior_grid.csv)の検査数と先読み件数は最後の出力フレーム。
+
+|部屋|内部ノード MiB|前回 ms|量子化 ms|量子化＋履歴 ms|
+|---|---:|---:|---:|---:|
+|Bathroom|27.95→13.98|618.35|622.33 (+0.64%)|708.97 (+14.65%)|
+|Kitchen|68.98→34.49|545.15|630.35 (+15.63%)|628.01 (+15.20%)|
+
+レイ数と基準PFMは一致。形状検査は浴室で35,954,361→43,780,904、台所で25,917,794→34,610,315に増加。先読み見送りは候補の約8.5% / 12.1%。復号と履歴管理の費用もあり、速度面では採用を見送る。キャッシュミスは未計測。
+
+### 同じシーンのGPU参考値
+
+RTX 4070 Ti、Windows、既存の build-hybrid-preview-dxr と build-hybrid-preview-vulkan の Release 実行ファイルで各3回起動した中央値。CPUの量子化BVHは使わない。DXRは 1 spp、seed 42、深度4、--compact-mesh --no-stats。Vulkanは rt_nri_vk_gbuffer_probe の ray-plane、direct-shadow、--no-visibility --allow-ambiguous-edges --area-samples 1。経路、計測区間、画質が異なり、API間の速度比は求めない。全PFMで有限値を確認。
+
+|部屋|DXR dispatch|DXR 起動〜終了|Vulkan hybrid workload|Vulkan 起動〜終了|
+|---|---:|---:|---:|---:|
+|Bathroom|7.11 ms|2.70 s|696.30 ms|4.64 s|
+|Kitchen|10.00 ms|4.01 s|417.53 ms|10.06 s|

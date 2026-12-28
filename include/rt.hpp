@@ -118,7 +118,7 @@ struct Stats {
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t deferredHits=0,resolvedHits=0,resolvedUVs=0;
-    uint64_t primaryQuads=0,quadNodes=0,quadBoxes=0,quadSaved=0,quadBypass=0;
+    uint64_t primaryQuads=0,quadNodes=0,quadBoxes=0,quadSaved=0,quadBypass=0,prefetchIssued=0,prefetchSkipped=0;
     uint64_t packedVisits=0,packedGroups=0,prunedEntries=0;
     uint64_t intervalMasks=0,intervalFallback=0,singleQueries=0;
     uint64_t faceInside=0,faceOutside=0,faceDivided=0;
@@ -152,6 +152,7 @@ struct Stats {
         resolvedHits+=b.resolvedHits;
         resolvedUVs+=b.resolvedUVs;
         primaryQuads+=b.primaryQuads; quadNodes+=b.quadNodes; quadBoxes+=b.quadBoxes;
+        prefetchIssued+=b.prefetchIssued; prefetchSkipped+=b.prefetchSkipped;
         quadSaved+=b.quadSaved; quadBypass+=b.quadBypass;
         packedVisits+=b.packedVisits;
         packedGroups+=b.packedGroups;
@@ -235,6 +236,18 @@ static_assert(sizeof(Small8)==240 && alignof(Small8)==16);
 #else
 static_assert(sizeof(Small8)==256);
 #endif
+// Six byte planes, each relative to a per-axis grid. Keep child IDs exact.
+struct alignas(64) Grid8 {
+    uint8_t plane[6][8]{};
+    float base[3]{},step[3]{};
+    int child[8]{},count=0;
+    Small8 expand() const;
+};
+static_assert(sizeof(Grid8)==128);
+struct GridView {
+    const std::vector<Grid8>& nodes;
+    Small8 operator[](size_t i) const { return nodes[i].expand(); }
+};
 // Two four-child blocks, with all six bound planes adjacent per block.
 struct alignas(32) Tiled8 {
     struct alignas(32) Block { float lo[3][4]{},hi[3][4]{}; } block[2];
@@ -396,7 +409,9 @@ struct Scene {
     std::vector<Sphere4> sphereBlocks;
     void packSpheres();
     bool inlineLeaves=false,compact=false,adaptive=false,nearestOnly=false;
-    bool prefetch8=false;
+    bool prefetch8=false,history8=false;
+    std::vector<Grid8> gridNodes;
+    void packGrid8();
     std::vector<Small8> compactNodes;
     bool tileBvh=false;
     std::vector<Tiled8> tiledNodes;
