@@ -1,0 +1,52 @@
+# 室内ベンチマークとCPUのBVH8探索
+
+標準の室内比較を次の2室に更新した。旧[Bedroom](bitterli-bedroom.md)と
+[The Grey & White Room](aesthetic/grey-room.md)の手順、結果は引き続き利用できる。
+
+- [Contemporary Bathroom](http://www.blendswap.com/blends/view/75302) はMareck作、[CC0](https://creativecommons.org/publicdomain/zero/1.0/)。855個のOBJと矩形光源1枚。
+- [Country Kitchen](http://www.blendswap.com/blends/view/42851) はJay-Artist作、[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。295個のOBJと矩形光源4枚。
+
+[Benedikt Bitterliの配布ページ](https://benedikt-bitterli.me/resources/)のMitsuba 3版を使用。
+アーカイブのSHA-256を照合し、素材とLICENSE.txtはローカルに展開する。素材は同梱しない。
+カメラ行列と画角55度、60度を使い、16:9に統一した。Bathroomの原版は正方形。
+比較用の変換ではplasticを拡散、導体を鏡面またはGGX、thin glassを通常のガラスに近似。
+マスクとバンプのラッパーを外し、下地を使った。色テクスチャは長辺1024以下で線形化。
+画質一致の比較対象は同じ変換後のシーンを使う従来のCPU実装。原版との一致は未検証。
+
+```
+python tools/interior_pair.py
+python tests/primary_quad.py rt_render.exe
+python experiments/renderer-performance/interior_bvh.py rt_render.exe --runs 7
+```
+
+## 探索方法
+
+- 基準は --single8。単一プリミティブ葉のBVH8で、1本のレイに対し4個の箱をAVX2で一括検査する。
+- --bvh-local は2階層を単位に親と直下の内部ノードを連続配置する。再配置中は一時的にもう一組のノード領域を必要とする。葉参照と兄弟順を変えず、構築時間に再配置も含める。
+- --primary-quad は同一行の隣接4画素の最初のサンプルをまとめ、共通の節では箱1個に対して4本を倍精度で検査する。各レイで近い順に並べ、距離が等しい場合は元の子番号を優先する。次の節が分かれるか一部が枝刈りされると、残りは各レイの既存カーネルで処理する。端数、2サンプル目以降、二次レイは従来経路。
+- 両方とも静止シーン、--single8 が必要。4本束ねる方式はAVX2、標準ピンホール、全画面、透明度マップなし、リンクなし、媒質なしの実験用。乱数列と加算順を維持するため、後続サンプルの乱数を先読みしない。
+
+## 測定
+
+Windows Release、Core i7-13700KF、16ワーカー、16角タイル、1920×1080、
+1 spp、seed 42、深度4。シーン読み込みと構築を除いた常駐描画7回の中央値。
+方式ごとにプロセスを起動。制御されたクロックやキャッシュミスの計測は行っていない。
+[全標本と画像ハッシュ](../experiments/renderer-performance/interior_bvh.csv)。
+
+|シーン|従来 ms|配置のみ ms|パケットのみ ms|併用 ms|
+|---|---:|---:|---:|---:|
+|Bathroom|568.987|542.332|677.408|610.830|
+|Kitchen|542.627|521.946|576.306|544.045|
+
+4方式でPFM全バイト、一次・反射等の継続・影の光線数、箱・プリミティブ検査数が一致。
+4本パケットは各室518,400組。箱の検査数を4倍のSIMD組数で割った論理レーン充足率は
+Bathroomで98.865%から99.013%、Kitchenで99.360%から99.413%。
+ハードウェアの実行効率を表すカウンタではない。既に空きが少なく、振り分けや子の整列の負担が残る。
+初期試行ではKitchenの配置のみで9%の悪化も観測した。7回の中央値だけで安定した短縮を保証できない。
+両機能とも既定では無効。通常の回帰検査とは別に3、4、17、97画素幅の3 sppを検査した。
+全体テスト、Mitsuba比較、CPU以外の速度比較は未実施。
+
+部屋紹介用の画像は別途RTX 4070 TiのDXRで描画した。1920×1080、深度6、
+--compact-mesh --no-stats --path-global --path-half --path-neural --path-split、
+それぞれ上限64 sppで8回（seed 42, 321, 900, 1977, 7111, 42123, 131313, 240123）。
+各回のフィルタ済み線形RGBを平均し、露出倍率1.15、ACESで表示した。

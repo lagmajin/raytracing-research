@@ -233,6 +233,32 @@ void Scene::packSpheres() {
     else if(compact) pack(compactNodes);
     else pack(packed);
 }
+// Two levels per cluster. Keep child lane order and leaf IDs unchanged.
+void Scene::clusterCompact() {
+    if(compactNodes.empty()) return;
+    std::vector<Small8> dst;
+    dst.reserve(compactNodes.size());
+    dst.push_back(compactNodes.front());
+    auto append=[&](int parent,int lane) {
+        int old=dst[parent].child[lane];
+        int next=int(dst.size());
+        dst.push_back(compactNodes[old]);
+        dst[parent].child[lane]=next;
+        return next;
+    };
+    auto emit=[&](auto&& self,int root)->void {
+        int start=int(dst.size());
+        for(int j=0;j<dst[root].count;++j)
+            if(dst[root].child[j]>=0) append(root,j);
+        int end=int(dst.size());
+        for(int i=start;i<end;++i)
+            for(int j=0;j<dst[i].count;++j)
+                if(dst[i].child[j]>=0) self(self,append(i,j));
+    };
+    emit(emit,0);
+    compactNodes.swap(dst);
+}
+
 void Scene::makeTiledNodes() {
     tiledNodes.clear();
     tiledNodes.resize(compactNodes.size());

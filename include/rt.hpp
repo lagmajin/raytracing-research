@@ -102,6 +102,7 @@ struct Stats {
 #endif
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t deferredHits=0,resolvedHits=0,resolvedUVs=0;
+    uint64_t primaryQuads=0,quadNodes=0,quadBoxes=0;
     uint64_t packedVisits=0,packedGroups=0,prunedEntries=0;
     uint64_t intervalMasks=0,intervalFallback=0,singleQueries=0;
     uint64_t faceInside=0,faceOutside=0,faceDivided=0;
@@ -134,6 +135,7 @@ struct Stats {
         deferredHits+=b.deferredHits;
         resolvedHits+=b.resolvedHits;
         resolvedUVs+=b.resolvedUVs;
+        primaryQuads+=b.primaryQuads; quadNodes+=b.quadNodes; quadBoxes+=b.quadBoxes;
         packedVisits+=b.packedVisits;
         packedGroups+=b.packedGroups;
         prunedEntries+=b.prunedEntries;
@@ -367,6 +369,9 @@ struct Scene {
     bool tileBvh=false;
     std::vector<Tiled8> tiledNodes;
     void makeTiledNodes();
+    void clusterCompact();
+    void resolvePathHit(const Ray&,Hit&,Stats&,bool brute=false) const;
+    void primaryQuad(const Ray*,Hit*,Stats&) const;
     static bool hasAvx2();
     std::vector<Node8> packed;
     static constexpr int stack8Capacity=160;

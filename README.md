@@ -1,6 +1,8 @@
 # Raytracing Research
 
-[Bitterli Bedroom 室内ベンチマーク](docs/bitterli-bedroom.md)
+[室内ベンチマーク　Contemporary Bathroom・Country Kitchen](docs/interior-bvh.md)
+
+[旧ベンチマーク　Bedroom](docs/bitterli-bedroom.md) / [The Grey & White Room](docs/aesthetic/grey-room.md)
 
 [Vulkan の面光源・材質・画質設定と実測](docs/vulkan-preview-quality.md)
 

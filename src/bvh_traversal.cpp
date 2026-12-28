@@ -157,6 +157,24 @@ bool Scene::linkedOccluded(const Ray& ray,int light,Stats& stats,bool brute) con
                                  : intersectGeometry<false,true>(ray,hit,stats,brute,true,light);
 }
 
+void Scene::resolvePathHit(const Ray& ray,Hit& h,Stats& stats,bool brute) const {
+    const auto& p=primitives[h.primitive];
+    h.p=ray.o+ray.d*h.t;
+    Vec n;
+    if(p.shape==Shape::Sphere) n=(h.p-p.p)/p.radius;
+    else if(!brute && !faceIndex.empty() && faceIndex[h.primitive]>=0) n=faceData[faceIndex[h.primitive]].normal;
+    else {
+        auto cr=cross(p.u,p.v);
+        n=cr/std::sqrt(dot(cr,cr));
+    }
+    h.n=p.shadingNormalAt(h.p,n);
+    ++stats.resolvedHits;
+    if(!albedoPixels.empty() || !normalPixels.empty() || !materialAlbedoMaps.empty()) {
+        h.uv=p.texcoordAt(h.p,n);
+        ++stats.resolvedUVs;
+    }
+}
+
 template<bool defer,bool linked>
 bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool any,int light) const {
     h.t=ray.hi; h.primitive=-1;
@@ -167,21 +185,7 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
     auto finish=[&]() {
         if(h.primitive<0) return false;
         if(defer && !any) {
-            const auto& p=primitives[h.primitive];
-            h.p=ray.o+ray.d*h.t;
-            Vec n;
-            if(p.shape==Shape::Sphere) n=(h.p-p.p)/p.radius;
-            else if(auto data=faceCache(h.primitive)) n=data->normal;
-            else {
-                auto cr=cross(p.u,p.v);
-                n=cr/std::sqrt(dot(cr,cr));
-            }
-            h.n=p.shadingNormalAt(h.p,n);
-            ++stats.resolvedHits;
-            if(!albedoPixels.empty() || !normalPixels.empty() || !materialAlbedoMaps.empty()) {
-                h.uv=p.texcoordAt(h.p,n);
-                ++stats.resolvedUVs;
-            }
+            resolvePathHit(ray,h,stats,brute);
         }
         return true;
     };

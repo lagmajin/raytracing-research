@@ -1,4 +1,5 @@
 #include "bvh8_kernel.hpp"
+#include "bvh_bounds.hpp"
 #include "bvh_primitives.hpp"
 #ifdef RT_REPLAY
 #include "replay.hpp"
@@ -7,12 +8,12 @@
 namespace rt {
 namespace {
 template<bool useInterval,bool any>
-void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const IntervalRay8* interval) {
+void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const IntervalRay8* interval,int root=0) {
     // Keep the active child in a register. Only competing hits need a
     // stack slot. On ties, visit lanes in the original ascending order.
     struct Work { int id; double t; };
     Work stack[Scene::stack8Capacity];
-    int size=0,current=0;
+    int size=0,current=root;
     for(;;) {
         if(current>=0) {
             const Small8& n=s.compactNodes[current];
@@ -100,7 +101,101 @@ void walk(const Scene& s,const Ray& r,Hit& h,Stats& stats,Vec inv,const Interval
         }
     }
 }
+
+// Four neighboring camera rays share one node fetch. Divergent subtrees
+// resume the ordinary four-box kernel, never a sparse ray vector.
+#if defined(__x86_64__) || defined(_M_X64)
+struct Quad {
+    const Scene& scene;
+    const Ray* rays;
+    Hit* hits;
+    Stats& stats;
+    Vec inv[4];
+    __m256d origin[3],scale[3],lower;
+
+    void descend(int id) {
+        const Small8& n=scene.compactNodes[id];
+        ++stats.quadNodes;
+        stats.quadBoxes+=n.count;
+        stats.packedVisits+=4;
+        stats.packedGroups+=n.count;
+        stats.boxTests+=4*n.count;
+        struct Entry { double t; int child; };
+        Entry list[4][8];
+        int count[4]={};
+        auto limit=_mm256_set_pd(hits[3].t,hits[2].t,hits[1].t,hits[0].t);
+        for(int j=0;j<n.count;++j) {
+            auto lo=lower,hi=limit;
+            for(int a=0;a<3;++a) {
+                auto x=_mm256_mul_pd(_mm256_sub_pd(_mm256_set1_pd(n.lo[a][j]),origin[a]),scale[a]);
+                auto y=_mm256_mul_pd(_mm256_sub_pd(_mm256_set1_pd(n.hi[a][j]),origin[a]),scale[a]);
+                lo=_mm256_max_pd(lo,_mm256_min_pd(x,y));
+                hi=_mm256_min_pd(hi,_mm256_max_pd(x,y));
+            }
+            lo=_mm256_mul_pd(lo,_mm256_set1_pd(1.-16.*std::numeric_limits<double>::epsilon()));
+            unsigned live=_mm256_movemask_pd(_mm256_cmp_pd(lo,hi,_CMP_LE_OQ));
+            if(!live) continue;
+            alignas(32) double t[4];
+            _mm256_store_pd(t,lo);
+            if(live==15 && !(count[0]|count[1]|count[2]|count[3])) {
+                for(int r=0;r<4;++r) {
+                    list[r][0]={t[r],n.child[j]};
+                    count[r]=1;
+                }
+                continue;
+            }
+            for(int r=0;r<4;++r) if(live&(1u<<r)) {
+                int pos=count[r]++;
+                // Stable ascending entry order preserves singleton ties.
+                while(pos && t[r]<list[r][pos-1].t) {
+                    list[r][pos]=list[r][pos-1]; --pos;
+                }
+                list[r][pos]={t[r],n.child[j]};
+            }
+        }
+        int k=0;
+        while(k<count[0] && k<count[1] && k<count[2] && k<count[3]) {
+            int child=list[0][k].child;
+            if(child<0 || child!=list[1][k].child || child!=list[2][k].child ||
+               child!=list[3][k].child) break;
+            if(list[0][k].t>hits[0].t || list[1][k].t>hits[1].t ||
+               list[2][k].t>hits[2].t || list[3][k].t>hits[3].t) break;
+            descend(child);
+            ++k;
+        }
+        for(int r=0;r<4;++r) for(int j=k;j<count[r];++j) {
+            if(list[r][j].t>hits[r].t) { ++stats.prunedEntries; continue; }
+            walk<false,false>(scene,rays[r],hits[r],stats,inv[r],nullptr,list[r][j].child);
+        }
+    }
+};
+#endif
 } // namespace
+
+void Scene::primaryQuad(const Ray* rays,Hit* hits,Stats& stats) const {
+#if defined(__x86_64__) || defined(_M_X64)
+    Quad q{*this,rays,hits,stats,{},{},{},{}};
+    for(int r=0;r<4;++r) {
+        hits[r]=Hit{};
+        hits[r].t=rays[r].hi;
+        if(!detail::rayInverse(rays[r],q.inv[r])) {
+            for(int j=0;j<4;++j) intersect(rays[j],hits[j],stats,false,false,HitAttributes::Path);
+            return;
+        }
+    }
+    for(int a=0;a<3;++a) {
+        q.origin[a]=_mm256_set_pd(rays[3].o[a],rays[2].o[a],rays[1].o[a],rays[0].o[a]);
+        q.scale[a]=_mm256_set_pd(q.inv[3][a],q.inv[2][a],q.inv[1][a],q.inv[0][a]);
+    }
+    q.lower=_mm256_set_pd(rays[3].lo,rays[2].lo,rays[1].lo,rays[0].lo);
+    ++stats.primaryQuads;
+    stats.singleQueries+=4;
+    q.descend(0);
+    for(int r=0;r<4;++r) if(hits[r].primitive>=0) resolvePathHit(rays[r],hits[r],stats);
+#else
+    for(int j=0;j<4;++j) intersect(rays[j],hits[j],stats,false,false,HitAttributes::Path);
+#endif
+}
 
 void walkSingle8(const Scene& s,const Ray& r,Hit& h,Stats& stats,bool any,
                  Vec inv,const IntervalRay8* interval) {

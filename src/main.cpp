@@ -44,11 +44,12 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local] [--primary-quad] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
+        bool localBVH=false,primaryQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -265,6 +266,8 @@ int main(int argc,char** argv) {
                 if(workers!=1) throw std::runtime_error("capture replay requires one worker");
 #endif
             }
+            else if(a=="--bvh-local") localBVH=true;
+            else if(a=="--primary-quad") primaryQuad=true;
             else if(a=="--task-pe-auto") taskAuto=true;
             else if(a=="--task-pe") taskPE=true;
             else if(a=="--task-split") taskSplit=true;
@@ -595,6 +598,19 @@ int main(int argc,char** argv) {
         auto t0=clock::now();
         if(skipCustom) scene.prepareLights();
         else scene.build();
+        if((localBVH || primaryQuad) && (!single8 || scene.compactNodes.empty() || !motionPath.empty()))
+            throw std::runtime_error("local BVH and primary quads require --single8 and a static scene");
+        if(primaryQuad && (!scene.avx || interval8 || scene.hasLinks() || !scene.opacityPixels.empty() ||
+           scene.medium.enabled || camera || scene.aperture || regionEnabled || !budgetPath.empty() ||
+           opt.hitAttributes!=HitAttributes::Path || scene.bvhStats.maxLeaf!=1))
+            throw std::runtime_error("primary quads require AVX2, an opaque full frame and default pinhole sampling");
+#ifdef RT_REPLAY
+        if(primaryQuad) throw std::runtime_error("primary quads cannot replay");
+#endif
+#ifdef RT_WITH_EMBREE
+        if(primaryQuad && backend!="off") throw std::runtime_error("primary quads require native BVH8");
+#endif
+        if(localBVH) scene.clusterCompact();
         double customMs=ms(t0,clock::now());
         if(tileRounds) {
             if(!compact || tileBvh || repeats || rounds || skipCustom)
@@ -810,6 +826,8 @@ int main(int argc,char** argv) {
             Hit primaryHits[8];
             Rng saved[8]={Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0),Rng(0)};
 #endif
+            Hit quadHits[4];
+            Ray quadRays[4];
             auto& tasks=*activeSchedule;
             for(auto job=tasks.next(worker);job.task<tileCount;job=tasks.next(worker)) {
               const int task=job.task;
@@ -916,7 +934,10 @@ int main(int argc,char** argv) {
                     if(cv) covered+=cv->contains(dx,dy);
                     double lensU=-1,lensV=-1;
                     if(scene.aperture>0) { lensU=rng.uniform(); lensV=rng.uniform(); }
-                    Ray ray=cacheCameraFrame ? cameraRay(cachedCameraFrame,x+dx,y+dy,lensU,lensV)
+                    const int quadLane=(x-x0)%4;
+                    const bool inQuad=primaryQuad && k==0 && x-quadLane+4<=x1;
+                    Ray ray=inQuad && quadLane ? quadRays[quadLane] :
+                            cacheCameraFrame ? cameraRay(cachedCameraFrame,x+dx,y+dy,lensU,lensV)
                                              : cameraRay(scene,x+dx,y+dy,lensU,lensV);
                     ++stats.primary;
                     if(ray.hi<ray.lo) continue; // stopped pupil samples still count in pixelSpp
@@ -939,7 +960,22 @@ int main(int argc,char** argv) {
 #endif
                     Hit rasterHit;
                     bool useRasterHit=false;
-                    if(useCpuPrimaryRaster) {
+                    // First sample only. Later samples depend on the path RNG.
+                    // Tile/row tails and all secondary rays use normal traversal.
+                    if(inQuad) {
+                        if(!quadLane) {
+                            quadRays[0]=ray;
+                            for(int j=1;j<4;++j) {
+                                Rng other(seed ^ ((uint64_t(index)+j+1)*0xd2b74407b1ce6e93ULL));
+                                double u=other.uniform(),v=other.uniform();
+                                quadRays[j]=cacheCameraFrame ? cameraRay(cachedCameraFrame,x+j+u,y+v)
+                                                         : cameraRay(scene,x+j+u,y+v);
+                            }
+                            scene.primaryQuad(quadRays,quadHits,stats);
+                        }
+                        opt.firstHit=&quadHits[quadLane];
+                        useRasterHit=true;
+                    } else if(useCpuPrimaryRaster) {
                         const size_t candidateIndex=size_t(y-cpuPrimaryBuffer.y0)*cpuPrimaryBuffer.width+
                                                     size_t(x-cpuPrimaryBuffer.x0);
                         const CpuPrimaryPixel& candidate=cpuPrimaryBuffer.pixels[candidateIndex];
@@ -1429,6 +1465,8 @@ int main(int argc,char** argv) {
             <<", \"bvh_max_leaf\": "<<scene.bvhStats.maxLeaf<<", \"build_scratch_bytes\": "<<scene.bvhStats.scratchBytes
             <<", \"guard_faces\": "<<(scene.guardFaces?"true":"false")<<", \"face_inside\": "<<stats.faceInside
             <<", \"face_outside\": "<<stats.faceOutside<<", \"face_divided\": "<<stats.faceDivided
+            <<", \"bvh_local\": "<<localBVH<<", \"primary_quads\": "<<stats.primaryQuads
+            <<", \"quad_nodes\": "<<stats.quadNodes<<", \"quad_boxes\": "<<stats.quadBoxes
             <<", \"single8\": "<<(single8?"true":"false")<<", \"single_queries\": "<<stats.singleQueries
             <<", \"interval8\": "<<(interval8?"true":"false")<<", \"interval_masks\": "<<stats.intervalMasks
             <<", \"interval_fallback\": "<<stats.intervalFallback

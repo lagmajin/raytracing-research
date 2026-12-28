@@ -20,27 +20,33 @@ URL = "https://benedikt-bitterli.me/resources/mitsuba/bedroom.zip"
 SHA = "4822faa52b80ec3bc2b08f5bb7714565614444709f46d7630c203a9f16faad3f"
 
 
-def prepare(archive, dest, size, closed):
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != SHA:
-        raise ValueError("Bedroom archive differs from pinned release")
+def prepare(archive, dest, size, closed, room="bedroom", digest=SHA, height=None):
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+        raise ValueError(f"{room} archive differs from pinned release")
     with zipfile.ZipFile(archive) as z:
         for item in z.namelist():
-            if item.startswith(("bedroom/models/", "bedroom/textures/")) or item in (
-                    "bedroom/LICENSE.txt", "bedroom/scene_v3.xml"):
+            if item.startswith((f"{room}/models/", f"{room}/textures/")) or item in (
+                    f"{room}/LICENSE.txt", f"{room}/scene_v3.xml"):
                 z.extract(item, dest)
-    folder = dest / "bedroom"
+    folder = dest / room
     root = ET.parse(folder / "scene_v3.xml").getroot()
     matrix = transform(root.find("sensor/transform"))
     camera = point(matrix, [0, 0, 0])+point(matrix, [0, 0, 1])+point(matrix, [0, 1, 0], 0)
-    lines = [f"size {size} {size*9//16}", "camera " + fmt(camera) + " 65"]
+    fov = root.find("sensor/float[@name='fov']").get("value") if room != "bedroom" else "65"
+    lines = [f"size {size} {height or size*9//16}", "camera " + fmt(camera) + " " + fov]
     for entry in root.findall("bsdf"):
-        name = entry.attrib["id"]
+        if room != "bedroom":
+            name = next(node.get("id") for node in entry.iter("bsdf") if node.get("id"))
+            while entry.find("bsdf") is not None:
+                entry = entry.find("bsdf")
+        else:
+            name = entry.attrib["id"]
         b = entry[0] if entry.get("type") == "twosided" else entry
         kind = b.get("type")
         texture = b.find("texture")
         if texture is not None:
             material = "diffuse 1 1 1"
-        elif kind == "diffuse":
+        elif kind in ("diffuse", "plastic", "roughplastic"):
             material = "diffuse " + fmt(vector(b.find("rgb").get("value")))
         elif kind == "conductor":
             material = "mirror 1 1 1"
@@ -49,7 +55,7 @@ def prepare(archive, dest, size, closed):
             n, k = rgb["eta"], rgb["k"]
             f0 = rgb["specular_reflectance"]*((n-1)**2+k*k)/((n+1)**2+k*k)
             material = "ggx " + fmt(f0) + " " + str(max(.125, float(b.find("float[@name='alpha']").get("value"))))
-        elif kind in ("dielectric", "roughdielectric"):
+        elif kind in ("dielectric", "roughdielectric", "thindielectric"):
             material = "glass 1 1 1 1.5"
         elif kind == "mask":
             material = "diffuse 0.531049 0.531049 0.531049"
@@ -77,7 +83,7 @@ def prepare(archive, dest, size, closed):
             emission = vector(shape.find("emitter/rgb").get("value"))
             lines.append(f"material lamp{index} light " + fmt(emission))
             lines.append(f"quad lamp{index} " + fmt(point(m, [-1,-1,0])+point(m,[2,0,0],0)+point(m,[0,2,0],0)))
-    scene = folder / "bedroom.rt"
+    scene = folder / (room+".rt")
     scene.write_text("\n".join(lines)+"\n")
     return scene
 
