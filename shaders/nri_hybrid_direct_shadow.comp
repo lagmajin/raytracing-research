@@ -668,7 +668,19 @@ vec4 giGlossRecord(MaterialData material,vec3 tint,vec3 n,vec3 view,vec3 wi) {
 }
 bool giCompactMode() { return (scenePaths()&0x00100000u)!=0u; }
 
+#define LIVE_GLSL
+#include "../include/live_history.inc"
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+    if(params.up.w==-2.0 || params.up.w==-3.0) {
+        ivec2 dim=imageSize(outputImage);
+        vec3 p=imageLoad(gPosition,pixel).xyz;
+        float z=frameGuide.w>0.0 ? dot(p-params.eyeScale.xyz,params.forwardAspect.xyz) : 0.0;
+        beauty.xyz=liveResolve(index,uint(dim.x),uint(dim.y),uint(params.right.w),beauty.xyz,
+            vec4(frameGuide.xyz,z),params.eyeScale.xyz,params.forwardAspect.xyz,
+            params.right.xyz,params.up.xyz,params.eyeScale.w,params.up.w==-3.0);
+        imageStore(outputImage,pixel,beauty);
+        return;
+    }
     if((scenePaths()&0x04080000u)!=0u) {
         ivec2 dims=imageSize(gPosition);
         uint base=6u*uint(dims.x*dims.y)+1u;

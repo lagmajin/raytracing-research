@@ -193,13 +193,14 @@ struct Device {
     bool ommSupported=false;
     int raytracingTier=0;
 
-    explicit Device(bool requireOmm=false,int requiredTier=0) {
+    explicit Device(bool requireOmm=false,int requiredTier=0,int adapterIndex=-1) {
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"CreateDXGIFactory2");
         for(UINT i=0;;++i) {
             ComPtr<IDXGIAdapter1> adapter;
             if(factory->EnumAdapterByGpuPreference(i,DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
                                                    IID_PPV_ARGS(&adapter))==DXGI_ERROR_NOT_FOUND) break;
+            if(adapterIndex>=0 && int(i)!=adapterIndex) continue;
             DXGI_ADAPTER_DESC1 desc{}; check(adapter->GetDesc1(&desc),"GetDesc1");
             if(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
             ComPtr<ID3D12Device5> candidate;
@@ -601,7 +602,8 @@ int main(int argc,char** argv) {
         pso::Options cacheOptions;
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
-        int presentFrames=-1;
+        bool liveHistory=false,nrdInput=false;
+        int presentFrames=-1,adapterIndex=-1;
         bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
@@ -653,6 +655,16 @@ int main(int argc,char** argv) {
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
             std::string arg=argv[i];
+            if(arg=="--temporal-view" || arg=="--nrd-input") {
+                liveHistory=interactive=pipelineSetup=localScene=true;
+                nrdInput=arg=="--nrd-input";
+                continue;
+            }
+            if(arg=="--adapter-index" && i+1<argc) {
+                adapterIndex=std::stoi(argv[++i]);
+                if(adapterIndex<0) throw std::runtime_error("invalid DXGI adapter index");
+                continue;
+            }
             if(arg=="--present" && i+1<argc) {
                 presentFrames=std::stoi(argv[++i]);
                 if(presentFrames<0) throw std::runtime_error("expected a non-negative frame count");
@@ -983,7 +995,7 @@ int main(int argc,char** argv) {
 #ifndef RT_AGILITY_PREVIEW
         // The preview runtime must enable experimental features before device creation.
         if(pipelineSetup) initializing=std::async(std::launch::async,[=] {
-            return std::make_unique<Device>(ommDemo || ommAlpha,requiredTier);
+            return std::make_unique<Device>(ommDemo || ommAlpha,requiredTier,adapterIndex);
         });
 #endif
         SceneUpload upload;
@@ -1180,7 +1192,7 @@ int main(int argc,char** argv) {
            noShadowTraversal || sampleLanes!=1 || move || ptlas || !sequence.empty() || !trajectory.empty() || mode ||
            recursive || bound || budget || roulette || emitterCV || guardCV || deviceLights || pathMode!="off" || eager))
             throw std::runtime_error("Wavefront modes require 1 spp, supported depth and ordinary static surface rendering");
-        auto deviceOwner=initializing.valid() ? initializing.get() : std::make_unique<Device>(ommDemo || ommAlpha,requiredTier);
+        auto deviceOwner=initializing.valid() ? initializing.get() : std::make_unique<Device>(ommDemo || ommAlpha,requiredTier,adapterIndex);
         Device& d=*deviceOwner;
         bool clustered=false;
 #ifdef RT_AGILITY_PREVIEW
@@ -2131,7 +2143,13 @@ int main(int argc,char** argv) {
         const bool staticGI=cacheFlags==0x3000u && !collect && !previousCamera && !giLoad && !giSave;
         const char* profile=staticGI && specializeScene && emitter=="uniform" && cameraFlags==0
             ? sceneFeatures.uniformProfile() : "";
-        auto shader=wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        if(liveHistory && (spp!=1 || collect || scene.aperture!=0 || scene.hasLinks() ||
+           regionEnabled || scene.medium.enabled || alphaCutout || lightMix || guideAov ||
+           spectrum.count || spectralPair || materialWave || materialSer || environmentNee ||
+           sampleLanes!=1 || risCandidates || cacheFlags || transport::selection() ||
+           (nrdInput && presentFrames>=0) || !(checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals)))
+            throw std::runtime_error("live history requires textured pinhole beauty, 1 spp and --no-stats");
+        auto shader=liveHistory ? loadComputeBinary(RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+".wave"+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         if(pathWave) shader=loadComputeBinary(pathPrefix+"0");
@@ -2314,7 +2332,10 @@ int main(int argc,char** argv) {
         uint64_t hierarchyBytes=(cacheFlags&0x4000u) ? 16ull*((scene.width+3ull)/4)*((scene.height+3ull)/4) : 0;
         if(hierarchyBytes && mixPixels*planes+hierarchyBytes/16>UINT32_MAX)
             throw std::runtime_error("Hi-Z index overflow");
-        auto output=d.buffer((pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        if(liveHistory && mixPixels>(UINT32_MAX-2u)/5u)
+            throw std::runtime_error("history exceeds shader indexing");
+        const uint64_t historyBytes=liveHistory ? 4*imageBytes+32 : 0;
+        auto output=d.buffer(historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> giUpload,giRead;
         gi_file::Header giIdentity{};
@@ -2356,7 +2377,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12Resource> sumBuffer;
         if(gpuSum) sumBuffer=d.buffer(readBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                      D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto readback=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto readback=d.buffer(readBytes+(nrdInput ? imageBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         ComPtr<ID3D12Resource> spare;
         if(asyncReadback) spare=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         ComPtr<ID3D12CommandQueue> transfer;
@@ -2927,6 +2948,11 @@ int main(int argc,char** argv) {
             bool compare=paired && part==((iteration+4)%2);
             Params dispatch=extra ? commands.front() : params;
             if(interactive) store3(dispatch.eye,scene.eye+live.offset);
+            if(liveHistory) {
+                dispatch.group[3]=uint32_t(iteration);
+                dispatch.group[2]=uint32_t(nrdInput);
+                dispatch.control[0]+=uint32_t(iteration);
+            }
             if(extra) dispatch.control[0]+=unsigned(iteration+1);
             if(gpuMean) dispatch.temporal[2]+=unsigned(iteration+1);
             if(capture && iteration>=0) dispatch.control[0]+=unsigned(iteration);
@@ -3013,6 +3039,10 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
+            if(nrdInput && live.save) {
+                const uint64_t offset=2*imageBytes+(iteration&1)*(2*imageBytes+16);
+                d.list->CopyBufferRegion(readback.Get(),imageBytes,output.Get(),offset,imageBytes);
+            }
             if(preview) preview->draw(d.list.Get(),output.Get());
             if((!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra))
                 d.list->CopyBufferRegion(readback.Get(),0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
@@ -3090,12 +3120,17 @@ int main(int argc,char** argv) {
             if(interactive) {
                 if(live.save) {
                     std::vector<Vec> frame(size_t(scene.width)*scene.height);
-                    D3D12_RANGE readRange{0,SIZE_T(imageBytes)};
+                    D3D12_RANGE readRange{0,SIZE_T(imageBytes*(nrdInput?2:1))};
                     void* raw=nullptr;
                     check(readback->Map(0,&readRange,&raw),"Map interactive view");
                     auto values=static_cast<const float*>(raw);
                     for(size_t i=0;i<frame.size();++i)
                         frame[i]={values[4*i],values[4*i+1],values[4*i+2]};
+                    if(nrdInput) {
+                        std::ofstream file(std::string(argv[2])+".guide",std::ios::binary);
+                        file.write(static_cast<const char*>(raw)+imageBytes,imageBytes);
+                        if(!file) throw std::runtime_error("write NRD guides");
+                    }
                     readback->Unmap(0,nullptr);
                     writePfm(argv[2],scene.width,scene.height,frame);
                 }

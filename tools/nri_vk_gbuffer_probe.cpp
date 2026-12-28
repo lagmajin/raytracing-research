@@ -388,7 +388,7 @@ struct StaticUploads {
 };
 
 struct SamplingOptions {
-    bool localScene=false,interactive=false;
+    bool localScene=false,interactive=false,history=false,nrdInput=false;
     bool specializeScene=true,materialWave=false,materialSer=false,pathWave=false,forceBins=false;
     uint32_t pathOptions=0;
     uint32_t pathPlanes() const { return (pathOptions&32u ? 2 : 0)+(pathOptions&16u ? 3 : 0)+(pathOptions&4u ? 7 : 8); }
@@ -458,7 +458,7 @@ public:
         if (timestampValidBits_) {
             VkQueryPoolCreateInfo queryInfo{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-            timestampQueryCount_ = 2 + (benchmarkPairs ? 4 * benchmarkPairs : 2);
+            timestampQueryCount_ = 2 + (benchmarkPairs ? 4 * benchmarkPairs : 3);
             queryInfo.queryCount = timestampQueryCount_;
             vkCheck(vkCreateQueryPool(device_, &queryInfo, nullptr, &timestampPool_), "vkCreateQueryPool(timestamps)");
         }
@@ -481,7 +481,7 @@ public:
     }
 
     void resetFrame(VkCommandBuffer command) {
-        if(timestampPool_) vkCmdResetQueryPool(command,timestampPool_,2,2);
+        if(timestampPool_) vkCmdResetQueryPool(command,timestampPool_,2,3);
         uploads_.pending.clear();
     }
     void recordBuild(VkCommandBuffer command) {
@@ -578,6 +578,7 @@ public:
         DirectPush push{};
         // Keep the push ABI. Frame zero retains the original random sequence.
         push.right[3] = float(sampleFrame_);
+        if(sampling_.history) push.up[3]=sampling_.nrdInput ? -3.f : -2.f;
         if (sampling_.gpuMean) push.up[3] = sampling_.adaptiveError > 0 ? sampling_.adaptiveError : -1.f;
         push.environment[0] = environment_.textureOffset;
         push.environment[1] = environment_.textureWidth;
@@ -622,7 +623,7 @@ public:
             VkBufferMemoryBarrier visibilityWaw{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityWaw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityWaw.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            if (sampling_.adaptiveError) visibilityWaw.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
+            if (sampling_.history || sampling_.adaptiveError) visibilityWaw.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
             visibilityWaw.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             visibilityWaw.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             visibilityWaw.buffer = visibility_.buffer;
@@ -747,7 +748,7 @@ public:
                 vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             }
         }
-        visibilityInitialized_ = emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
+        visibilityInitialized_ = sampling_.history || emitVisibility_ || mixDir_ || transportCount_ || sampling_.adaptiveError;
         if (timestampPool_ && timestampEndIndex != UINT32_MAX)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, timestampEndIndex);
 
@@ -766,7 +767,7 @@ public:
                              0, 0, nullptr, 0, nullptr, 1, &outputEnd);
         frames_[active_].transferSrc = true;
         if (!sampling_.copyQueue) recordCopy(command);
-        if (emitVisibility_ || mixDir_ || transportCount_ || sampling_.giSave) {
+        if (sampling_.nrdInput || emitVisibility_ || mixDir_ || transportCount_ || sampling_.giSave) {
             VkBufferMemoryBarrier visibilityBarrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
             visibilityBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             visibilityBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -903,6 +904,12 @@ public:
     }
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
+        if(sampling_.nrdInput) {
+            size_t offset=((sampleFrame_&1u)*(2ull*pixelCount_+1)+pixelCount_)*16;
+            std::ofstream file(std::string(pfmPath)+".guide",std::ios::binary);
+            file.write(static_cast<const char*>(visibility_.mapped)+offset,pixelCount_*16ull);
+            if(!file) throw std::runtime_error("write NRD guides");
+        }
         if(sampling_.giSave) gi_file::write(sampling_.giSave,giIdentity_,
             static_cast<char*>(visibility_.mapped)+16*(6ull*pixelCount_+1)+gi_file::bytes(pixelCount_));
         const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
@@ -1045,7 +1052,7 @@ private:
                     return kind == Kind::Diffuse || kind == Kind::GGX || kind == Kind::Glass;
                 });
                 sampling_.bounces = specular ? 4u : 1u;
-                sampling_.samples = stochastic ? 8u : 1u;
+                sampling_.samples = stochastic && !sampling_.history ? 8u : 1u;
             }
             offsetOriginSegment_ = true;
         }
@@ -1105,7 +1112,7 @@ private:
         if (lightBufferBytes > maxStorageRange)
             throw std::runtime_error("area-light data exceeds this device's maxStorageBufferRange");
         lightBuffer_ = makeBuffer(physical_, device_, std::max<VkDeviceSize>(lightBufferBytes, sizeof(GpuLightInfo)),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::vector<std::array<float, 4>> textureTexels;
         if (scene.photometryData.size()>deviceStorageRange/sizeof(textureTexels[0]))
             throw std::runtime_error("photometric tables exceed device storage");
@@ -1256,6 +1263,8 @@ private:
             }
         }
         if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
+        if(sampling_.localScene && lightBufferBytes)
+            uploads_.promote(physical_,device_,lightBuffer_,lightBufferBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         struct EdgeOwner { size_t triangle, edge, opposite; };
         std::map<std::array<uint32_t, 6>, EdgeOwner> edgeOwners;
         const size_t edgeCorners[3][2] = {{1, 2}, {2, 0}, {0, 1}};
@@ -1446,7 +1455,13 @@ private:
                             data.data(),gi_file::bytes(pixelCount_));
             }
         } else {
-            visibility_ = makeBuffer(physical_, device_, visibilityBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            if(sampling_.history) {
+                VkDeviceSize bytes=(4ull*pixelCount_+2)*16;
+                if(bytes>deviceStorageRange) throw std::runtime_error("history exceeds storage range");
+                visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                    sampling_.nrdInput ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT :
+                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,sampling_.nrdInput);
+            } else visibility_ = makeBuffer(physical_, device_, visibilityBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         }
 
@@ -2330,7 +2345,9 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         geometry.pending.clear();
         rt::LiveView view;
         const Vec eye=scene.eye,target=scene.target;
+        unsigned frame=0;
         while(view.next()) {
+            if(sampling.history) rayQueryPass->selectFrame(frame++ % 16777216u);
             auto start=std::chrono::steady_clock::now();
             scene.eye=eye+view.offset;
             scene.target=target+view.offset;
@@ -2340,11 +2357,14 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             rayQueryPass->resetFrame(command);
             rayQueryPass->startWorkloadTimestamp(command,2);
             if(!fullPrimaryRay) recordRaster(command);
-            rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,view.readback,3);
+            rayQueryPass->startWorkloadTimestamp(command,3);
+            rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,view.readback,4);
             submitAndWait(command);
             double wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
             if(view.save) rayQueryPass->writeOutputs(directPfmPath,shadowVisibilityPath);
-            std::cout<<"view_done gpu_ms="<<rayQueryPass->elapsedMs(2,3)<<" wall_ms="<<wall<<std::endl;
+            const double raster=timestampValidBits ? rayQueryPass->elapsedMs(2,3) : 0;
+            const double shading=timestampValidBits ? rayQueryPass->elapsedMs(3,4) : 0;
+            std::cout<<"view_done gpu_ms="<<raster+shading<<" wall_ms="<<wall<<" raster_ms="<<raster<<std::endl;
         }
     }
     if (sampling.guides) {
@@ -2698,6 +2718,9 @@ int main(int argc, char** argv) {
             sampling.average = sampling.transfer = sampling.overlap = true;
         } else if (option == "--average-frames") {
             sampling.average = true;
+        } else if (option=="--temporal-view" || option=="--nrd-input") {
+            sampling.history=sampling.interactive=sampling.pipeline=sampling.localScene=true;
+            sampling.nrdInput=option=="--nrd-input";
         } else if (option == "--interactive") {
             sampling.interactive=sampling.pipeline=sampling.localScene=true;
         } else if (option == "--local-scene") {
@@ -2900,6 +2923,9 @@ int main(int argc, char** argv) {
     VkDevice device = VK_NULL_HANDLE;
     try {
         Scene scene;
+        if(sampling.history && (fullPrimaryRay || sampling.events || sampling.materialWave ||
+           sampling.materialSer || transport::selection()))
+            throw std::runtime_error("live history requires hybrid pinhole beauty");
         if(sampling.localScene && !directShaderPath)
             throw std::runtime_error("local scene requires --direct-shadow");
         if(sampling.interactive && (!noVisibility || sampling.frames!=1 || sampling.transfer ||

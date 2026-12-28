@@ -802,6 +802,10 @@ float4 giGlossRecord(Material m,float3 n,float3 d,float3 wi,float mixWeight) {
 }
 static bool reuseGI;
 static float4 frameGuide, frameSurface;
+#ifdef RT_LIVE
+#include "../include/live_history.inc"
+static float liveDepth;
+#endif
 static float3 frameReflection;
 static bool splitFilter;
 static float frameGlossY, frameBounceY;
@@ -1049,6 +1053,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(depth==1) {
             glossyPath=m.kind==1 || m.kind==2 || m.kind==4;
             frameGlossy=frameGlossy || glossyPath;
+#ifdef RT_LIVE
+            if(sampleId==0) liveDepth=dot(p-eye.xyz,forward.xyz);
+#endif
             if(sampleId==0) frameGuide=float4(dot(h.n,d)<0 ? h.n : -h.n,h.t);
         }
 #ifdef RT_VOLUME
@@ -2685,7 +2692,13 @@ void main(uint3 id : SV_DispatchThreadID) {
         if(tolerance>0) outputImage[stride+pixel] = moments;
     } else
 #endif
+#ifdef RT_LIVE
+    outputImage[pixel]=float4(liveResolve(pixel,dimensions.x,dimensions.y,groups.w,
+        sum/float(pixelSpp),float4(frameGuide.xyz,liveDepth),eye.xyz,forward.xyz,right.xyz,
+        up.xyz,lens.x,groups.z!=0),1);
+#else
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
+#endif
 #endif
     if((control.z & 2u)!=0) {
         float pixelBound=omitted/float(pixelSpp);

@@ -120,14 +120,14 @@ if(RT_ENABLE_NRI_PROBE)
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
       COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_GBUFFER_SHADOW_SPV}"
-      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc
+      DEPENDS include/live_history.inc "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc
       VERBATIM)
     set(RT_NRI_COMPACT_SPV "${RT_NRI_SHADER_OUTPUT_DIR}/nri_hybrid_direct_shadow.compact.spv")
     add_custom_command(OUTPUT "${RT_NRI_COMPACT_SPV}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
       COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp -DNRI_COMPACT_TRIANGLE_DATA=1
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_COMPACT_SPV}"
-      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc
+      DEPENDS include/live_history.inc "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc
       VERBATIM)
     option(RT_BUILD_MATERIAL_SER "Compile hardware SER ray generation shaders" OFF)
     set(wave_spv "${RT_NRI_GBUFFER_SHADOW_SPV}.wave")
@@ -135,7 +135,7 @@ if(RT_ENABLE_NRI_PROBE)
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
       COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp -DRT_PATH_WAVE=1
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${wave_spv}"
-      DEPENDS shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc include/path_filter.inc include/path_model.inc
+      DEPENDS include/live_history.inc shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc include/path_filter.inc include/path_model.inc
         include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/active_queue.inc
         include/paired_rr.inc include/shadow_witness.inc VERBATIM)
     add_custom_target(rt_path_wave_vk DEPENDS "${wave_spv}")
@@ -145,7 +145,7 @@ if(RT_ENABLE_NRI_PROBE)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
         COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S rgen -DRT_SER=1
           "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${RT_NRI_GBUFFER_SHADOW_SPV}.ser"
-        DEPENDS shaders/nri_hybrid_direct_shadow.comp include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc VERBATIM)
+        DEPENDS include/live_history.inc shaders/nri_hybrid_direct_shadow.comp include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc VERBATIM)
       add_custom_target(rt_material_vk_ser DEPENDS "${RT_NRI_GBUFFER_SHADOW_SPV}.ser")
       add_dependencies(rt_nri_vk_gbuffer_probe rt_material_vk_ser)
     endif()
@@ -234,6 +234,10 @@ if(WIN32)
       endif()
     endforeach()
     add_executable(rt_nrd_probe tools/nrd_probe.cpp)
+    option(RT_NRD_RELEASE_SDK "Use a release Agility SDK for NRD" OFF)
+    if(RT_NRD_RELEASE_SDK)
+      target_compile_definitions(rt_nrd_probe PRIVATE RT_NRD_RELEASE_SDK)
+    endif()
     target_include_directories(rt_nrd_probe BEFORE PRIVATE
       "${RT_NRD_ROOT}/Include" "${RT_NRD_ROOT}/Integration"
       "${RT_NRI_ROOT}/Include")
@@ -342,6 +346,11 @@ if(WIN32)
       add_custom_command(OUTPUT "${DXR_SHADER}.spectral"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_SPECTRAL=1 -Fo "${DXR_SHADER}.spectral" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/spectral.hlsli shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+      add_custom_command(OUTPUT "${DXR_SHADER}.live"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1
+          -Fo "${DXR_SHADER}.live" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS shaders/pathtrace.hlsl include/live_history.inc include/surface_optics.inc include/frame_moments.inc VERBATIM)
+      add_custom_target(rt_live_shader DEPENDS "${DXR_SHADER}.live")
       add_custom_command(OUTPUT "${DXR_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -Fo "${DXR_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
@@ -740,7 +749,7 @@ if(WIN32)
       if(RT_WINDOWS_SDK_HAS_DXR_TIER_12)
         target_compile_definitions(rt_dxr PRIVATE RT_DXR_HAS_TIER_12=1)
       endif()
-      add_dependencies(rt_dxr dxr_shader dxr_volume)
+      add_dependencies(rt_dxr dxr_shader dxr_volume rt_live_shader)
       option(RT_BUILD_MATERIAL_SER "Compile hardware SER ray generation shaders" OFF)
       set(RT_MATERIAL_SER_SDK_DIR "" CACHE PATH "Optional unpacked D3D12 Agility SDK for material SER")
       foreach(variant base checker)

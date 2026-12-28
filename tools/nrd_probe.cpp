@@ -25,7 +25,12 @@
 using Microsoft::WRL::ComPtr;
 
 extern "C" {
-__declspec(dllexport) extern const UINT D3D12SDKVersion = D3D12_PREVIEW_SDK_VERSION;
+__declspec(dllexport) extern const UINT D3D12SDKVersion =
+#ifdef RT_NRD_RELEASE_SDK
+    D3D12_SDK_VERSION;
+#else
+    D3D12_PREVIEW_SDK_VERSION;
+#endif
 __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\";
 }
 
@@ -176,6 +181,58 @@ static std::array<float, 16> viewToClip(float fov, UINT width, UINT height) {
             0,0,-nearZ*farZ/(farZ-nearZ),0};
 }
 
+// Temporal preview supplies combined radiance and world normals, not separate
+// path lobes. Treat it as a diffuse approximation, never a measured hit distance.
+static Camera translatedCamera(Camera c,const std::string& path) {
+    std::ifstream input(path+".offset");
+    for(int i=0;i<3;i++) {
+        float v;
+        if(!(input>>v) || !std::isfinite(v)) throw std::runtime_error("invalid camera offset");
+        c.eye[i]+=v;
+        c.target[i]+=v;
+    }
+    return c;
+}
+
+static std::vector<float> liveAov(const std::string& path,UINT w,UINT h,const Camera& c,const Camera& prev) {
+    std::ifstream film(path,std::ios::binary), guide(path+".guide",std::ios::binary);
+    std::string tag;
+    UINT width=0,height=0;
+    float scale=0;
+    if(!(film>>tag>>width>>height>>scale) || tag!="PF" || w!=width || h!=height ||
+       scale!=-1 || film.get()!='\n') throw std::runtime_error("invalid live PFM");
+    const size_t n=size_t(w)*h;
+    std::vector<float> data(n*16,0),row(w*3);
+    if(!guide.read(reinterpret_cast<char*>(data.data()+8*n),n*16))
+        throw std::runtime_error("missing live normal/depth guide");
+    auto view=worldToView(c);
+    float delta[3]{};
+    for(int a=0;a<3;a++) for(int b=0;b<3;b++)
+        delta[a]+=view[4*b+a]*(c.eye[b]-prev.eye[b]);
+    const float focal=0.5f*w/std::tan(c.fov*3.14159265359f/360.f);
+    for(UINT y=0;y<h;y++) {
+        if(!film.read(reinterpret_cast<char*>(row.data()),w*12)) throw std::runtime_error("short film");
+        for(UINT x=0;x<w;x++) {
+            size_t i=4*(size_t(h-1-y)*w+x);
+            auto normal=data.data()+8*n+i, mv=data.data()+12*n+i;
+            float z=normal[3];
+            normal[3]=1;
+            mv[0]=z;
+            if(!(z>0) || !std::isfinite(z)) {
+                normal[0]=normal[1]=0; normal[2]=1; mv[0]=1e6f;
+                continue;
+            }
+            float zp=z+delta[2];
+            if(zp>0) {
+                mv[1]=(focal*delta[0]-(x+.5f-w*.5f)*delta[2])/(zp*w);
+                mv[2]=(-focal*delta[1]-(h*.5f-y-.5f)*delta[2])/(zp*h);
+            } else mv[1]=mv[2]=2;
+            for(int k=0;k<3;k++) data[i+k]=row[3*x+k];
+        }
+    }
+    return data;
+}
+
 static nrd::Resource wrap(ID3D12Resource* resource, DXGI_FORMAT format,
                           nrd::ResourceType slot, nrd::ResourceSnapshot& snapshot,
                           nri::AccessLayoutStage state) {
@@ -192,6 +249,7 @@ int main(int argc, char** argv) {
         std::string scenePath;
         std::vector<std::string> aovPaths;
         bool continueHistory = true;
+        const bool live=argc>=7 && std::string(argv[1])=="--live-sequence";
         UINT width = 64, height = 64;
         if ((argc == 4 || argc == 5) && std::string(argv[1]) == "--aov") {
             aovPaths.emplace_back(argv[2]);
@@ -200,7 +258,7 @@ int main(int argc, char** argv) {
             else height = width;
             if (width == 0 || height == 0 || width > 4096 || height > 4096)
                 throw std::runtime_error("AOV dimensions must be in 1..4096");
-        } else if (argc >= 7 && std::string(argv[1]) == "--aov-sequence") {
+        } else if (live || (argc >= 7 && std::string(argv[1]) == "--aov-sequence")) {
             scenePath = argv[2];
             width = static_cast<UINT>(std::stoul(argv[3]));
             height = static_cast<UINT>(std::stoul(argv[4]));
@@ -217,10 +275,9 @@ int main(int argc, char** argv) {
         }
         const bool useAov = !aovPaths.empty();
         const Camera camera = scenePath.empty() ? Camera{} : loadCamera(scenePath);
-        std::vector<std::vector<float>> rawFrames;
-        rawFrames.reserve(aovPaths.size());
-        for (const auto& path : aovPaths) rawFrames.push_back(loadAov(path, width, height));
-        const size_t frameCount = useAov ? rawFrames.size() : 1;
+        const size_t frameCount = useAov ? aovPaths.size() : 1;
+        std::vector<Camera> poses(frameCount,camera);
+        if(live) for(size_t i=0;i<frameCount;++i) poses[i]=translatedCamera(camera,aovPaths[i]);
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
         ComPtr<ID3D12Device> device;
@@ -439,7 +496,8 @@ int main(int argc, char** argv) {
                 check(uploadTexture->Map(0, &noRead, &mapped), "Map AOV upload buffer");
                 std::memset(mapped, 0, static_cast<size_t>(rawUploadBytes));
                 const size_t planeFloats = size_t(width) * height * 4;
-                const auto& rawValues = rawFrames[frame];
+                const auto rawValues=live ? liveAov(aovPaths[frame],width,height,poses[frame],poses[frame?frame-1:0])
+                                          : loadAov(aovPaths[frame],width,height);
                 for (UINT row = 0; row < height * 4; ++row) {
                     const size_t sourceOffset = size_t(row / height) * planeFloats + size_t(row % height) * width * 4;
                     std::memcpy(static_cast<char*>(mapped) + rawFootprint.Offset + size_t(row) * rawFootprint.Footprint.RowPitch,
@@ -494,14 +552,19 @@ int main(int argc, char** argv) {
             common.resourceSize[1] = common.rectSize[1] = static_cast<uint16_t>(height);
             common.resourceSizePrev[0] = common.rectSizePrev[0] = static_cast<uint16_t>(width);
             common.resourceSizePrev[1] = common.rectSizePrev[1] = static_cast<uint16_t>(height);
-            common.denoisingRange = 10.0f;
+            common.denoisingRange = live ? 10000.f : 10.0f;
             common.frameIndex = static_cast<uint32_t>(frame);
             common.accumulationMode = frame == 0 || !continueHistory
                 ? nrd::AccumulationMode::RESTART : nrd::AccumulationMode::CONTINUE;
-            const auto view = scenePath.empty() ? std::array<float,16>{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1} : worldToView(camera);
-            const auto projection = scenePath.empty() ? std::array<float,16>{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1} : viewToClip(camera.fov,width,height);
+            const auto view = scenePath.empty() ? std::array<float,16>{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1} : worldToView(poses[frame]);
+            auto projection = scenePath.empty() ? std::array<float,16>{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1} : viewToClip(camera.fov,width,height);
             std::copy(view.begin(), view.end(), common.worldToViewMatrix);
-            std::copy(view.begin(), view.end(), common.worldToViewMatrixPrev);
+            const auto previous=live && frame ? worldToView(poses[frame-1]) : view;
+            std::copy(previous.begin(),previous.end(),common.worldToViewMatrixPrev);
+            if(live) {
+                projection[0]=projection[5];
+                projection[5]*=float(width)/height;
+            }
             std::copy(projection.begin(), projection.end(), common.viewToClipMatrix);
             std::copy(projection.begin(), projection.end(), common.viewToClipMatrixPrev);
             integration.NewFrame();
@@ -576,7 +639,7 @@ int main(int argc, char** argv) {
         require(outputFinite == frameCount * size_t(width) * height * 8, "NRD output contains non-finite half values");
         require(outputNonzero != 0, "NRD output is entirely zero");
         std::cout << "nrd_probe=ok denoiser=RELAX_DIFFUSE_SPECULAR size=" << width << 'x' << height
-                  << " frames=" << frameCount << " input=" << (useAov ? "probe7" : "synthetic")
+                  << " frames=" << frameCount << " input=" << (live ? "combined-diffuse" : useAov ? "probe7" : "synthetic")
                   << " history=" << (frameCount > 1 && continueHistory ? "continued" : "restarted")
                   << " output_finite=" << outputFinite << " output_nonzero=" << outputNonzero
                   << " output_abs_sum=" << outputSum
