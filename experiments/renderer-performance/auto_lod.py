@@ -13,7 +13,8 @@ from PIL import Image
 
 from room_ray_lod import draw, out, read_pfm
 
-MODES = ("default", "shader", "texture", "both", "quality", "combo")
+from resident_lod import MODES, Session
+
 CACHE = out / "lod-profiles"
 
 
@@ -87,7 +88,7 @@ def identity(api, scene):
     for f in sorted(assets):
         stat = f.stat()
         h.update(str((f.resolve(),stat.st_size,stat.st_mtime_ns)).encode())
-    files = [scene, Path(__file__), Path(__file__).with_name("room_ray_lod.py")]
+    files = [scene, Path(__file__), Path(__file__).with_name("resident_lod.py"), Path(__file__).with_name("room_ray_lod.py")]
     if api=="dxr":
         files += [build/"Release/rt_dxr.exe"]
         files += [build/("pathtrace.dxil"+s) for s in ("",".checker",".checker.local")]
@@ -120,31 +121,47 @@ def cached(profile):
     return None
 
 
+def tune(session):
+    # Frame zero clears the accumulated mean. Measure both sweep directions,
+    # keeping only the first image of each mode. Confirmation needs no pixels.
+    start = time.perf_counter()
+    ref_ms = session.measure("ref", True)
+    sweep = time.perf_counter()
+    rows = []
+    for i,name in enumerate(MODES+MODES[::-1]):
+        rows.append(dict(mode=name,ms=session.measure(name,i<len(MODES))))
+    sweep_seconds = time.perf_counter()-sweep
+    data = evaluate(rows,session.path)
+    candidate = data["winner"]
+    if candidate != "default":
+        pairs = {"default":[],candidate:[]}
+        for name in ("default",candidate,candidate,"default"):
+            pairs[name].append(session.measure(name))
+        confirm(data,pairs["default"],pairs[candidate])
+    data.update(ref_ms=ref_ms,sweep_seconds=sweep_seconds,
+                tune_seconds=time.perf_counter()-start)
+    return data
+
+
 def render(api, scene, target, refresh=False):
     profile = identity(api,scene)
     mode = None if refresh else cached(profile)
     hit = mode is not None
     if mode is None:
-        with tempfile.TemporaryDirectory(dir=out) as tmp:
-            def path(name):
-                return Path(tmp)/(name+".pfm")
-            rows = []
-            for name in ("ref",)+MODES+MODES[::-1]:
-                _, ms = draw(api,None,name,True,scene=scene,target=path(name))
-                rows.append(dict(mode=name,ms=ms))
-            data = evaluate(rows,path)
-            candidate = data["winner"]
-            if candidate != "default":
-                pairs = {"default":[],candidate:[]}
-                for name in ("default",candidate,candidate,"default"):
-                    _, ms = draw(api,None,name,True,scene=scene,target=path(name))
-                    pairs[name].append(ms)
-                confirm(data,pairs["default"],pairs[candidate])
+        with tempfile.TemporaryDirectory(dir=out) as tmp, Session(api,scene,tmp) as session:
+            data = tune(session)
             mode = data["winner"]
-            save(profile,data)
-    x, ms = draw(api,None,mode,True,scene=scene,target=target)
+            # The exact requested image already exists from the forward sweep.
+            import shutil
+            shutil.copyfile(session.path(mode),target)
+            x = read_pfm(target)
+            ms = data["metrics"][mode]["ms"][0]
+        save(profile,data)
+    else:
+        x, ms = draw(api,None,mode,True,scene=scene,target=target)
     Image.fromarray(display(x)).save(target.with_suffix(".png"))
-    return dict(mode=mode, cache_hit=hit, ms=ms)
+    return dict(mode=mode, cache_hit=hit, ms=ms,
+                tune_seconds=0 if hit else data["tune_seconds"])
 
 
 if __name__=="__main__":

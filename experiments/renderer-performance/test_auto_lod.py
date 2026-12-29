@@ -21,6 +21,17 @@ class AutoLodTests(unittest.TestCase):
         for limit in (dict(mse=1.02),dict(mae8=1.1),dict(p99=9)):
             self.assertEqual(choose([70,70], **limit), "default")
 
+    def test_resident_readbacks(self):
+        with unittest.mock.patch.object(lod,"evaluate",return_value={"winner":"shader"}):
+            session = unittest.mock.Mock()
+            session.measure.side_effect = lambda m,copy=False: 90 if m=="shader" else 100
+            result = lod.tune(session)
+            self.assertEqual(result["winner"],"shader")
+            calls = [(call.args+(False,))[:2] for call in session.measure.call_args_list]
+            self.assertEqual([m for m,copy in calls if copy],["ref",*lod.MODES])
+            self.assertEqual(len(calls),17)
+            self.assertEqual([m for m,_ in calls[-4:]],["default","shader","shader","default"])
+
     def test_confirmation(self):
         for audit,expected in (([90,91],"shader"),([90,105],"default"),([98,99],"default")):
             data = {"winner":"shader"}

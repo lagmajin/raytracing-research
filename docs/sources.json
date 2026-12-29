@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "3ca15711a2135a754ffcfbb4f3c8fe94a748006b",
+      "commit": "8cbce81fda68a9f7331d7c74bfe4d3559d4ca9b3",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -171,6 +171,12 @@
         "experiments/rendering/115-partial-mixture/note.md",
         "experiments/proof/41-partial-order/note.md",
         "experiments/optimization/38-online-mixture/note.md",
+        "experiments/rendering/134-revisit-key/note.md",
+        "experiments/rendering/133-regime-reset/note.md",
+        "experiments/sampling/58-residual-life/note.md",
+        "experiments/sampling/57-median-recovery/note.md",
+        "experiments/proof/58-revisit-budget/note.md",
+        "experiments/proof/57-reset-cost/note.md",
         "experiments/rendering/132-overlap-prediction/note.md",
         "experiments/proof/56-predictable-cap/note.md",
         "experiments/sampling/56-overlap-shift/note.md",

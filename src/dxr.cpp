@@ -621,6 +621,7 @@ int main(int argc,char** argv) {
         Scene scene;
         bool gpuMean=false,varianceGuard=false,compactActive=false;
         uint32_t cacheFlags=0;
+        bool lodSession=false;
         unsigned rayLod=0, detailLod=0;
         bool footprintGI=false, earlyGI=false;
         bool resample=false,adaptiveDenoise=false,splitDenoise=false,feedbackDenoise=false,iterativeDenoise=false,detailDenoise=false,pairedRR=false,shadowCV=false,sharedShadow=false,screenReuse=false,bandShadow=false,previousCamera=false;
@@ -781,7 +782,7 @@ int main(int argc,char** argv) {
             if((arg=="--gi-load" || arg=="--gi-save") && i+1<argc) {
                 (arg=="--gi-load"?giLoad:giSave)=argv[++i]; continue;
             }
-            bool compatible=arg=="--shader-lod" || arg=="--texture-lod" || arg=="--ray-lod" || arg=="--screen-reuse" || arg=="--previous-camera" || arg=="--band-shadow" || arg=="--shared-shadow" || arg=="--shadow-cv" || arg=="--paired-rr" || arg=="--detail-denoise" || arg=="--iterative-denoise" || arg=="--feedback-denoise" || arg=="--split-denoise" || arg=="--firefly-resample" || arg=="--adaptive-denoise" || arg=="--variance-guard" || arg=="--compact-active" || arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
+            bool compatible=arg=="--lod-session" || arg=="--shader-lod" || arg=="--texture-lod" || arg=="--ray-lod" || arg=="--screen-reuse" || arg=="--previous-camera" || arg=="--band-shadow" || arg=="--shared-shadow" || arg=="--shadow-cv" || arg=="--paired-rr" || arg=="--detail-denoise" || arg=="--iterative-denoise" || arg=="--feedback-denoise" || arg=="--split-denoise" || arg=="--firefly-resample" || arg=="--adaptive-denoise" || arg=="--variance-guard" || arg=="--compact-active" || arg=="--gpu-mean" || arg=="--adaptive-error" || arg=="--frame-pipeline" || arg=="--pipeline-setup" || arg=="--copy-queue" || arg=="--async-readback" || arg=="--uniform-volume" || arg=="--batch-passes" || arg=="--rr-depth" || arg=="--wave-stats" || arg=="--no-stats" ||
                 arg=="--submit-passes" || arg=="--gpu-sum" || arg=="--gpu-tiles" || arg=="--indirect-tiles" || arg=="--albedo-budget" || arg=="--quarter-indirect" || arg=="--shadow-tiles" ||
                 arg=="--half-indirect" || arg=="--coherent-pairs" || arg=="--cost-shadow" || arg=="--cost-shadow-tau" ||
                 arg=="--compact-faces" || arg=="--compact-mesh" || arg=="--trace-mesh" || arg=="--object-runs";
@@ -795,6 +796,7 @@ int main(int argc,char** argv) {
             if(arg=="--band-shadow") bandShadow=true;
             if(arg=="--shared-shadow" || arg=="--band-shadow") { sharedShadow=shadowCV=pairedRR=detailDenoise=iterativeDenoise=feedbackDenoise=splitDenoise=adaptiveDenoise=resample=varianceGuard=true; continue; }
             if(arg=="--shadow-cv") { shadowCV=pairedRR=true; continue; }
+            if(arg=="--lod-session") { lodSession=true; continue; }
             if(arg=="--shader-lod") { detailLod|=4u; continue; }
             if(arg=="--texture-lod") { detailLod|=8u; continue; }
             if(arg=="--ray-lod") {
@@ -1138,7 +1140,10 @@ int main(int argc,char** argv) {
         if(halfIndirect && (batchPasses<2 || spp%2))
             throw std::runtime_error("--half-indirect requires even spp and a batch of two or more passes");
         if(uint64_t(seed)+batchPasses-1>UINT32_MAX) throw std::runtime_error("pass seed overflow");
-        if((rayLod || detailLod) && (rr || pairedRR || requestFast || wavefrontPrimary || raygen ||
+        if(lodSession && (!gpuMean || batchPasses!=2 || submitPasses!=2 || rayLod || detailLod ||
+                          collect || copyQueue || resample || adaptiveError || seed>UINT32_MAX-7))
+            throw std::runtime_error("--lod-session needs two ordinary GPU mean passes per submission");
+        if((lodSession || rayLod || detailLod) && (rr || pairedRR || requestFast || wavefrontPrimary || raygen ||
                       transportPolicy || roomProfile || scene.medium.enabled || halfIndirect || quarterIndirect ||
                       albedoBudget || gpuTiles || tileBudget))
             throw std::runtime_error("--ray-lod needs ordinary surface paths without other roulette or indirect budgets");
@@ -2303,7 +2308,7 @@ int main(int argc,char** argv) {
            sampleLanes!=1 || risCandidates || cacheFlags || transport::selection() ||
            (nrdInput && presentFrames>=0) || !(checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals)))
             throw std::runtime_error("live history requires textured pinhole beauty, 1 spp and --no-stats");
-        if((rayLod || detailLod) && clustered) throw std::runtime_error("--ray-lod requires inline traversal");
+        if((lodSession || rayLod || detailLod) && clustered) throw std::runtime_error("--ray-lod requires inline traversal");
         if((projectedShadows || transportPolicy) && (liveHistory || wavefrontPrimary || raygen || clustered)) {
             std::cerr<<"retaining existing traversal for this shader family\n";
             projectedShadows=transportPolicy=false;
@@ -3107,8 +3112,7 @@ int main(int argc,char** argv) {
             if(!gpuSum && !gpuMean) passSum.resize(size_t(scene.width)*scene.height);
             accumulatePass(0);
         }
-        const int extra=batchPasses-1;
-        const int iterations=extra ? extra : measures;
+
         LiveView live;
         if(interactive && (commands.size()!=1 || imageBytes!=bytes || frames!=1 || baselineMask))
             throw std::runtime_error("interactive mode requires one full image");
@@ -3125,6 +3129,11 @@ int main(int argc,char** argv) {
         std::mt19937 stereoOrder(114);
         int displayed=0;
         const auto displayStart=Timer::now();
+        ray_lod::Request request;
+        while(!lodSession || request.next()) {
+        const int extra=lodSession ? int(request.passes) : batchPasses-1;
+        const int iterations=extra ? extra : measures;
+        double lodMs=0;
         for(int iteration=interactive || extra ? 0 : -3;
             preview ? ((!presentFrames || displayed<presentFrames) && preview->poll(live,f,r,u)) :
             interactive ? live.next() : (iterations && iteration<iterations); ++iteration) {
@@ -3153,8 +3162,15 @@ int main(int argc,char** argv) {
                 dispatch.group[2]=realtimeNrd ? (flatNrd?2u:3u) : uint32_t(nrdInput);
                 dispatch.control[0]+=uint32_t(iteration);
             }
-            if(extra) dispatch.control[0]+=unsigned(iteration+1);
-            if(gpuMean) dispatch.temporal[2]+=unsigned(iteration+1);
+            const unsigned sampleOffset=unsigned(iteration)+(lodSession ? 0u : 1u);
+            if(extra) dispatch.control[0]+=sampleOffset;
+            if(gpuMean) dispatch.temporal[2]+=sampleOffset;
+            if(lodSession) {
+                unsigned code=(request.detail<<2u)|request.ray;
+                if((code&4u) && !normalMapped) code|=16u;
+                if((code&8u) && !checkerMode && scene.albedoPixels.empty()) code|=32u;
+                dispatch.control[1]=(dispatch.control[1]&~2047u)|(code ? 1025u+code : 0u);
+            }
             if(capture && iteration>=0) dispatch.control[0]+=unsigned(iteration);
             if(compare) dispatch.control[2]&=~(pairedResident ? 1024u : baselineMask);
             auto begin=std::chrono::steady_clock::now();
@@ -3251,7 +3267,7 @@ int main(int argc,char** argv) {
                 d.list->CopyBufferRegion(readback.Get(),imageBytes,output.Get(),offset,imageBytes);
             }
             if(preview) preview->draw(d.list.Get(),output.Get());
-            if((!stereo || (!compare && iteration+1==iterations)) && (!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra))
+            if((!stereo || (!compare && iteration+1==iterations)) && (!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra) && (!lodSession || request.save))
                 d.list->CopyBufferRegion(readback.Get(),0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
@@ -3292,6 +3308,7 @@ int main(int argc,char** argv) {
             for(int i=1;i<=slot;++i)
                 elapsed+=1000.*double(ts[3*i+1]-ts[3*i])/double(frequency);
             ticks->Unmap(0,nullptr);
+            if(lodSession) { lodMs+=elapsed; continue; }
             if(extra) {
                 for(int i=0;i<=slot;++i) accumulatePass(i);
                 gpuMs+=elapsed;
@@ -3349,6 +3366,21 @@ int main(int argc,char** argv) {
             if(iteration>=0) (compare?baseline:samples)<<(iteration?",":"")<<"["<<elapsed<<","<<wall<<"]";
         }
           }
+        if(!lodSession) break;
+        if(request.save) {
+            D3D12_RANGE range{0,SIZE_T(imageBytes)};
+            check(readback->Map(0,&range,&ptr),"Map LOD image");
+            const auto* data=static_cast<const float*>(ptr);
+            std::vector<Vec> pixels(size_t(scene.width)*scene.height);
+            for(size_t i=0;i<pixels.size();++i)
+                pixels[i]={data[4*i],data[4*i+1],data[4*i+2]};
+            readback->Unmap(0,nullptr);
+            writePfm(argv[2],scene.width,scene.height,pixels);
+        }
+        request.done(lodMs);
+        }
+        if(lodSession) return 0;
+        const int extra=batchPasses-1;
         if(preview) {
             preview->drain();
             const double seconds=std::chrono::duration<double>(Timer::now()-displayStart).count();

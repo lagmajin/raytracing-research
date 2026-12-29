@@ -515,6 +515,7 @@ struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
+    bool lodSession=false;
     unsigned rayLod=0, detailLod=0;
     bool footprintGI=false, earlyGI=false;
     uint32_t cacheFlags = 0;
@@ -1119,6 +1120,11 @@ public:
         std::swap(pipeline_,referencePipeline_);
         std::swap(roomQueue_,referenceRoomQueue_);
     }
+    void selectLod(const ray_lod::Request& r) {
+        sampling_.detailLod=r.detail;
+        sampling_.rayLod=r.ray;
+        sampling_.frames=r.passes;
+    }
     void selectFrame(unsigned frame) {
         active_ = sampling_.overlap ? frame%2 : 0;
         sampleFrame_ = frame;
@@ -1509,7 +1515,7 @@ private:
             }
         }
         auto appendMips = [&](const auto& levels, const auto& sizes) {
-            if (!sampling_.mipmaps && !(sampling_.detailLod&2u)) return;
+            if (!sampling_.lodSession && !sampling_.mipmaps && !(sampling_.detailLod&2u)) return;
             GpuMaterial unused{};
             for (size_t i = 1; i < levels.size(); ++i)
                 appendTexture(levels[i], sizes[i][0], sizes[i][1], unused);
@@ -1722,7 +1728,7 @@ private:
                 info.normal[0] = float(normal.x); info.normal[1] = float(normal.y); info.normal[2] = float(normal.z);
                 const size_t vertexBase = triangleInfo.size() * 3;
                 // UV density is nonnegative. Its sign marks almost planar shading.
-                if(sampling_.detailLod&1u) {
+                if(sampling_.lodSession || (sampling_.detailLod&1u)) {
                     bool flat=true;
                     for(size_t j=0;j<3;++j) {
                         const auto& n=vertices[vertexBase+j].shadingNormal;
@@ -2237,7 +2243,7 @@ private:
             sampling_.rayOnly && !sampling_.adaptiveError && !sampling_.varianceGuard &&
             !sampling_.compactActive && !sampling_.resample && !sampling_.adaptiveDenoise && !sampling_.interactive;
         const uint32_t data[]={featureMask_,uint32_t(lights_.size()),sampling_.samples,
-            (sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags(),
+            (sampling_.lodSession || sampling_.previousCamera || sampling_.giSave) ? UINT32_MAX : pathFlags(),
             fixedBeauty ? shadingFlags(true) : UINT32_MAX,sampling_.areaSamples,
             uint32_t(fixedBeauty && lights_.size()>1 && !sampling_.gpuMean && !sampling_.history && !sampling_.average &&
                      !emitVisibility_ && !mixDir_ && !transportCount_ && !sampling_.events),
@@ -3278,13 +3284,35 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             }
         }
         rayQueryPass->afterResolve(true);
-        if(!sampling.interactive) rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
+        if(!sampling.lodSession && !sampling.interactive) rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
         rayQueryPass->printAsBuildTiming();
         std::cout << std::fixed << std::setprecision(6)
                   << "gpu_workload mode=" << (fullPrimaryRay ? "full-ray" : "hybrid")
                   << " workload_ms=" << rayQueryPass->elapsedMs(2, 3)
                   << " frames=" << sampling.frames << " copy_queue=" << sampling.transfer
                   << " pipeline_setup=" << sampling.pipeline << "\n";
+    }
+    if(sampling.lodSession) {
+        geometry.pending.clear();
+        ray_lod::Request request;
+        while(request.next()) {
+            rayQueryPass->selectLod(request);
+            vkCheck(vkResetFences(device,1,&gpu.fence),"reset LOD fence");
+            vkCheck(vkResetCommandBuffer(command,0),"reset LOD batch");
+            vkCheck(vkBeginCommandBuffer(command,&begin),"begin LOD batch");
+            rayQueryPass->resetFrame(command);
+            rayQueryPass->startWorkloadTimestamp(command,2);
+            for(unsigned frame=0;frame<request.passes;++frame) {
+                rayQueryPass->selectFrame(frame);
+                if(!fullPrimaryRay) recordRaster(command);
+                const bool last=frame+1==request.passes;
+                rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,last && request.save,last ? 3 : UINT32_MAX);
+            }
+            submitAndWait(command);
+            if(request.save) rayQueryPass->writeOutputs(directPfmPath,shadowVisibilityPath);
+            request.done(rayQueryPass->elapsedMs(2,3));
+        }
+        return;
     }
     if(sampling.interactive) {
         geometry.pending.clear();
@@ -3633,6 +3661,8 @@ int main(int argc, char** argv) {
                 sampling.feedbackDenoise = sampling.splitDenoise = sampling.adaptiveDenoise = sampling.resample = sampling.varianceGuard = true;
         } else if (option == "--shadow-cv") {
             sampling.shadowCV = sampling.pairedRR = true;
+        } else if (option == "--lod-session") {
+            sampling.lodSession=true;
         } else if (option == "--shader-lod") {
             sampling.detailLod|=1u;
         } else if (option == "--texture-lod") {
@@ -3902,7 +3932,11 @@ int main(int argc, char** argv) {
         }
         offsetOriginSegment = true;
     }
-    if((sampling.rayLod || sampling.detailLod) && (!sampling.bounces || sampling.pairedRR || sampling.pathWave || sampling.roomPanels))
+    if(sampling.lodSession && (!sampling.gpuMean || sampling.frames!=2 || sampling.detailLod ||
+        sampling.rayLod || sampling.timingBatches!=1 || sampling.interactive || sampling.adaptiveError ||
+        sampling.resolve || sampling.mipmaps || benchmarkPairs || sampling.transfer))
+        throw std::runtime_error("--lod-session needs two ordinary GPU mean frames");
+    if((sampling.lodSession || sampling.rayLod || sampling.detailLod) && (!sampling.bounces || sampling.pairedRR || sampling.pathWave || sampling.roomPanels))
         throw std::runtime_error("--ray-lod requires ordinary indirect paths without paired RR");
     if (sampling.samples && !sampling.bounces) {
         std::cerr << "--indirect-samples requires --indirect-bounces\n";

@@ -7,7 +7,7 @@ import numpy as np
 from transport_sweep import out, root, read_pfm
 
 
-def draw(api, room, level, full=False, *, scene=None, target=None):
+def command(api, room, level, full=False, *, scene=None, target=None):
     scene = scene or root/room/(room+".rt" if full else "small.rt")
     f = target or out/f"lod-{api}-{room}-{level}.pfm"
     b = Path("build-hybrid-preview-"+api)
@@ -29,6 +29,11 @@ def draw(api, room, level, full=False, *, scene=None, target=None):
         if level=="combo": cmd += ["--ray-lod","quality"]
     elif level not in ("ref","default"):
         cmd += ["--ray-lod",level]
+    return cmd, f
+
+
+def draw(api, room, level, full=False, *, scene=None, target=None):
+    cmd, f = command(api,room,level,full,scene=scene,target=target)
     p = subprocess.run(cmd,text=True,stdout=subprocess.PIPE,check=True)
     if api=="dxr":
         gpu = json.loads(f.with_suffix(".pfm.json").read_text())["gpu_dispatch_ms"]
