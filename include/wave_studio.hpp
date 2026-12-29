@@ -121,6 +121,12 @@ struct Sequence {
             if(!count || count>64) throw std::runtime_error("RT_STUDIO_FRAMES needs 1..64");
         }
     }
+    // The first pass retires the last sample into Welford/history state.
+    // Only the second writes the display plane, overwritten at next primary.
+    bool finalOnly=std::getenv("RT_STUDIO_FINAL_ONLY")!=nullptr;
+    unsigned resolvePasses(unsigned frame) const {
+        return finalOnly && frame+1<count ? 1u : 2u;
+    }
     unsigned word(unsigned frame) const { return tag|(frame<<8); }
 };
 inline void frameTimes(const uint64_t* ticks,unsigned count,double scale,uint64_t mask=~uint64_t(0)) {

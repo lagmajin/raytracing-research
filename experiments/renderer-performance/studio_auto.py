@@ -77,6 +77,8 @@ def draw(api,scene,pfm,mode,spp):
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
     with admission(os.getenv("RT_STUDIO_GATE")):
         child=os.environ.copy()
+        if "RT_STUDIO_SLICE" in child or "RT_STUDIO_FINAL_ONLY" in child:
+            print("studio_resolve="+str(("RT_STUDIO_FINAL_ONLY" in child,child.get("RT_STUDIO_SLICE"))),flush=True)
         if os.environ.get("RT_STUDIO_SCHEDULE"):
             waited,busy=schedule(8.,limit=35,consecutive=3) if os.environ.get("RT_STUDIO_QUIET") else schedule(8.)
             if child.get("RT_STUDIO_FLOW") and busy is not None and busy>=35:
@@ -86,7 +88,7 @@ def draw(api,scene,pfm,mode,spp):
             print(f"studio_schedule_s={waited:.4f} gpu_percent={busy}",flush=True)
         proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True,env=child)
     for line in proc.stderr.splitlines():
-        if line.startswith(("studio_flow_ms=","studio_bounces_ms=","studio_local=","studio_variants=","studio_graph","studio_wave=","studio_enhanced=","studio_frames_ms=","studio_stages_ms=","studio_batch_ms=","studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
+        if line.startswith(("studio_slice_wait_ms=","studio_flow_ms=","studio_bounces_ms=","studio_local=","studio_variants=","studio_graph","studio_wave=","studio_enhanced=","studio_frames_ms=","studio_stages_ms=","studio_batch_ms=","studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
             print(line,flush=True)
     if proc.returncode:
         raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))
@@ -144,9 +146,9 @@ def profile(api,scene,spp,env=None):
     linear="RT_STUDIO_LINEAR" in env
     single="RT_STUDIO_SINGLE" in env
     geometry=tuple("RT_STUDIO_"+key in env for key in
-                   ("FLOW","LOOKAHEAD","NATIVE","TUBES","PADDED","TIGHT","LUT","PACE","DSTORAGE","STREAM","WAVE","PARTITION","SYNC","GRAPH","BVNDF","FIBER","LINKS","BOUNCE"))
+                   ("FLOW","LOOKAHEAD","FINAL_ONLY","NATIVE","TUBES","PADDED","TIGHT","LUT","PACE","DSTORAGE","STREAM","WAVE","PARTITION","SYNC","GRAPH","BVNDF","FIBER","LINKS","BOUNCE"))
     study=env.get("RT_STUDIO_BOUNCE")
-    h=hashlib.sha256(f"{study}/{geometry}/{single}/{linear}/{api}/{device[0]}/{spp}".encode())
+    h=hashlib.sha256(f"{env.get('RT_STUDIO_SLICE')}/{study}/{geometry}/{single}/{linear}/{api}/{device[0]}/{spp}".encode())
     for path in files:
         h.update(str(path.resolve()).encode())
         h.update(str(path.stat().st_size).encode())

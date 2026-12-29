@@ -125,6 +125,13 @@ f 3 2 4
         # The same static sample sequence divided into four resolves.
         os.environ["RT_STUDIO_FRAMES"]="4"
         _,sequenceImage=draw(api,gray,root/"sequence.pfm","wave",4)
+        os.environ["RT_STUDIO_FINAL_ONLY"]="1"
+        if os.name=="nt":
+            os.environ["RT_STUDIO_SLICE"]="2"
+        _,sliced=draw(api,gray,root/"sliced.pfm","wave",4)
+        np.testing.assert_array_equal(sequenceImage,sliced)
+        os.environ.pop("RT_STUDIO_SLICE",None)
+        del os.environ["RT_STUDIO_FINAL_ONLY"]
         del os.environ["RT_STUDIO_FRAMES"]
         _,singleImage=draw(api,gray,root/"single.pfm","wave",16)
         np.testing.assert_allclose(sequenceImage,singleImage,rtol=1e-5,atol=1e-6)

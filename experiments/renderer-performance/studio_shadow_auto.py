@@ -77,11 +77,20 @@ def main():
     parser.add_argument("--separate",choices=("64","lean","32","128"),default="64",
                         help="candidate for bounces that keep a separate shadow pass")
     parser.add_argument("--gate",type=Path,help="shared lock path for jobs targeting the same GPU")
+    parser.add_argument("--slice-frames",type=int,choices=range(1,65),metavar="1..64",
+                        help="Windows native GPU admission interval, in resident frames")
+    parser.add_argument("--final-only",action="store_true",help="resolve only the last display image")
     args=parser.parse_args()
     if not 1<=args.frames<=64:
         parser.error("frames must be 1..64")
     args.out.mkdir(exist_ok=True,parents=True)
     env=os.environ.copy()
+    if args.final_only:
+        env["RT_STUDIO_FINAL_ONLY"]="1"
+    if args.slice_frames:
+        env["RT_STUDIO_SLICE"]=str(args.slice_frames)
+    if "RT_STUDIO_SLICE" in env and (args.force_flow or args.gate or "RT_STUDIO_GATE" in env):
+        parser.error("choose one of native slicing, forced flow or process admission")
     if args.gate:
         env["RT_STUDIO_GATE"]=str(args.gate.resolve())
     for name in ("STAGES","FRAMES","LOCAL","FLOW","PACE","GRAPH","BOUNCE","FIBER","LINKS"):
@@ -96,7 +105,7 @@ def main():
             opts["RT_STUDIO_FRAMES"]=str(frames)
         else:
             opts["RT_STUDIO_STAGES"]="1"
-        if flow:
+        if flow and "RT_STUDIO_SLICE" not in opts:
             opts["RT_STUDIO_FLOW"]="1" if args.force_flow or args.api=="vulkan" else "pressure"
         dest=args.out/(args.api+"-"+label)
         proc=subprocess.run([sys.executable,str(Path(__file__).with_name("studio_ab.py")),args.api,

@@ -3,6 +3,7 @@
 #include "rt.hpp"
 #include <functional>
 #include "wave_studio.hpp"
+#include "studio_slice.hpp"
 #include <random>
 #include "../include/room_beams.hpp"
 #include "../include/room_connections.hpp"
@@ -732,7 +733,7 @@ public:
                      | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
     }
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
-                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0, std::function<VkCommandBuffer()> yieldBatch={},wave_studio::Flow* flow=nullptr) {
+                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0, std::function<VkCommandBuffer()> yieldBatch={},wave_studio::Flow* flow=nullptr,unsigned sliceFrames=0) {
         fullPrimaryRay_ = fullPrimaryRay;
         const uint32_t inputImages[6] = {0, 1, 3, 4, 5, 6};
         if (!fullPrimaryRay) {
@@ -998,10 +999,15 @@ public:
             }
             if(studioPool_) vkCmdResetQueryPool(command,studioPool_,0,stageCount_+1);
             for(unsigned frame=0;frame<sequence_.count;++frame) {
+                if(sliceFrames && frame && frame%sliceFrames==0) {
+                    command=yieldBatch();
+                    vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout_,0,1,
+                                            &frames_[active_].descriptors,0,nullptr);
+                }
                 if(studioPool_ && sequence_.count>1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,frame);
                 wave_studio::Batches batches;
                 for(uint32_t s=0;s<sampling_.samples;++s) {
-                    if(yieldBatch && (flow ? flow->boundary() : s==batches.next)) {
+                    if(yieldBatch && !sliceFrames && (flow ? flow->boundary() : s==batches.next)) {
                         command=yieldBatch();
                         if(!flow) batches.complete();
                         vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout_,0,1,
@@ -1050,7 +1056,7 @@ public:
                 }
                 if(sampling_.pathOptions&16u) {
                     push.meta[2]=0;
-                    for(unsigned pass=0;pass<2;++pass) {
+                    for(unsigned pass=0;pass<sequence_.resolvePasses(frame);++pass) {
                         push.right[3]=float(sampling_.samples+pass+sequence_.word(frame));
                         vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
                         vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
@@ -3474,6 +3480,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
                   << " readback_bytes=" << pixels*16ull*sampling.frames << "\n";
         return;
     }
+    wave_studio::Slice slice(sampling.pathWave && !sampling.studio.empty() && !transfer &&
+        sampling.frames==1 && (sampling.pathOptions&2050u)==2048u);
     for (uint32_t frame = 0; frame < sampling.frames; ++frame) {
         const bool last = frame + 1 == sampling.frames;
         if (sampling.gpuMean) rayQueryPass->selectFrame(frame);
@@ -3507,23 +3515,23 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             vkCheck(vkBeginCommandBuffer(command,&begin),"begin async commands");
             return command;
         };
-        else if(!sampling.studio.empty() && std::getenv("RT_STUDIO_PACE") && !transfer &&
+        else if(!sampling.studio.empty() && (slice.frames || std::getenv("RT_STUDIO_PACE")) && !transfer &&
            sampling.frames==1 && !(sampling.pathOptions&2u)) yieldBatch=[&] {
-            submitAndWait(command);
+            slice.submit([&]{ submitAndWait(command); });
             vkCheck(vkResetFences(device,1,&gpu.fence),"reset batch fence");
             vkCheck(vkResetCommandBuffer(command,0),"reset batch commands");
             vkCheck(vkBeginCommandBuffer(command,&begin),"begin batch");
             return command;
         };
         try {
-            if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, last, last ? 3 : UINT32_MAX,0,yieldBatch,asyncFlow ? &flow : nullptr);
+            if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, last, last ? 3 : UINT32_MAX,0,yieldBatch,asyncFlow ? &flow : nullptr,slice.frames);
             drain();
         } catch(...) {
             if(flow.pending) vkDeviceWaitIdle(device);
             throw;
         }
     }
-    submitAndWait(command);
+    slice.submit([&]{ submitAndWait(command); });
     if (rayQueryPass) {
         if(sampling.timingStream) {
             const unsigned stride=sampling.stereo ? sampling.frames : 1u;

@@ -17,6 +17,7 @@ __declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
 #endif
 #include "rt.hpp"
 #include "wave_studio.hpp"
+#include "studio_slice.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
 #include "pipeline_store.hpp"
@@ -2609,6 +2610,7 @@ int main(int argc,char** argv) {
             std::cerr<<"studio_graph="<<shadowGraph.ready<<"\n";
         }
         wave_studio::Sequence studioSequence(pathFlags);
+        wave_studio::Slice slice(standardStudio && !(pathFlags&2u) && batchPasses==1);
         ComPtr<ID3D12GraphicsCommandList7> enhanced;
         if(pathWave && (pathFlags&512u)) {
             if(std::getenv("RT_STUDIO_WAVE")) {
@@ -2944,6 +2946,13 @@ int main(int argc,char** argv) {
                 const bool asyncFlow=standardStudio && std::getenv("RT_STUDIO_FLOW") && !measures &&
                     batchPasses==1 && !globalPath && !copyQueue && !gpuSum && !shadowGraph.ready;
                 for(unsigned frame=0;frame<studioSequence.count;++frame) {
+                    if(slice.frames && frame && frame%slice.frames==0) {
+                        slice.submit([&]{ d.submit(); });
+                        check(d.allocator->Reset(),"studio slice allocator");
+                        check(d.list->Reset(d.allocator.Get(),nullptr),"studio slice reset");
+                        bindTraceResources();
+                        d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
+                    }
                     if(studioSequence.count>1 && sampleQuery) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,frame);
                     wave_studio::Batches batches;
                     const bool paced=(pathFlags&512u) && std::getenv("RT_STUDIO_PACE") && !measures &&
@@ -3023,7 +3032,7 @@ int main(int argc,char** argv) {
                     }
                     if(pathFlags&16u) {
                         d.list->SetPipelineState(pipeline.Get());
-                        for(unsigned pass=0;pass<2;++pass) {
+                        for(unsigned pass=0;pass<studioSequence.resolvePasses(frame);++pass) {
                             const unsigned phase[]={0u,unsigned(spp)+pass+studioSequence.word(frame),pathFlags};
                             d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
                             d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
@@ -3213,7 +3222,7 @@ int main(int argc,char** argv) {
             }
         } progress;
         if(framePipeline) check(d.device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&progress.done)),"Image fence");
-        d.submit(nullptr,framePipeline ? nullptr : transfer.Get(),copies[0].Get());
+        slice.submit([&]{ d.submit(nullptr,framePipeline ? nullptr : transfer.Get(),copies[0].Get()); });
         if(giSave) {
             void* data=nullptr;
             if(FAILED(giRead->Map(0,nullptr,&data))) throw std::runtime_error("GI map failed");
