@@ -30,10 +30,13 @@ def studio_lights(scene, camera, graph, path):
             v=mat@Vector((0,-(lamp.size_y if lamp.shape in ('RECTANGLE','ELLIPSE') else lamp.size),0))
             scale=math.pi*u.cross(v).length
         if scale>0:
-            lights.append([*p,int(point),*u,0,*v,0,*(Vector(lamp.color)*(lamp.energy/scale)),0])
+            lights.append([*p,int(point),*u,0,*v,0,*(Vector(lamp.color)*(lamp.energy/scale)),lamp.shadow_soft_size if point else 0])
     print('studio sources',len(lights),'points',sum(l[3] for l in lights),'radius',radius,'focus',focus)
     with path.open('w') as f:
         print(len(lights),radius,focus,file=f)
+        if lights:
+            lights[0][7]=dof.aperture_blades
+            lights[0][11]=dof.aperture_rotation
         for l in lights:
             print(*l,file=f)
 

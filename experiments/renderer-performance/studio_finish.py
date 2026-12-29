@@ -11,12 +11,14 @@ sys.path.insert(0,'tools')
 from pfm import read_pfm
 
 p=argparse.ArgumentParser()
+p.add_argument("--ev",type=float,default=0.0,help="additional exposure in stops")
 p.add_argument("blend")
 p.add_argument("oidn")
 p.add_argument("files",nargs="+",type=Path)
 args=p.parse_args()
 bpy.ops.wm.open_mainfile(filepath=str(Path(args.blend).resolve()),load_ui=False,use_scripts=False)
 scene=bpy.context.scene
+scene.view_settings.exposure+=args.ev
 scene.render.image_settings.file_format="PNG"
 scene.render.image_settings.color_mode="RGB"
 for path in args.files:
@@ -28,5 +30,8 @@ for path in args.files:
     rgba=np.ones((h,w,4),dtype=np.float32)
     rgba[:,:,:3]=x[::-1]
     image.pixels.foreach_set(rgba.ravel())
-    image.save_render(str(clean.with_suffix(".png").resolve()),scene=scene)
+    output=clean.with_suffix(".png")
+    if args.ev:
+        output=output.with_name(f"{output.stem}-ev{args.ev:+g}.png")
+    image.save_render(str(output.resolve()),scene=scene)
     bpy.data.images.remove(image)

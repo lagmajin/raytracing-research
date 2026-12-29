@@ -342,8 +342,28 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             V eyePos=wfEye(), rayDir=wfCamera(i,a,b);
             if(studio) {
                 F settings=wfLoad(studioBase);
-                float radius=settings.y*sqrt(wfRand(seed));
-                float phi=6.28318530718*wfRand(seed);
+                // Pixel-shifted R2 sequence covers the aperture even at low spp.
+                uint lensSeed=wfSeed(i)^0x69e224afu;
+                float radial=wfRand(lensSeed)+float(sampleNo)*.754877666;
+                float sector=wfRand(lensSeed)+float(sampleNo)*.569840296;
+                float radius=settings.y*sqrt(radial-floor(radial));
+                sector-=floor(sector);
+                float phi=6.28318530718*sector;
+                F aperture=wfLoad(studioBase+2u);
+                float blades=aperture.w;
+                if(blades>=3.0) {
+                    // Uniform triangle fan, including the radial Jacobian above.
+                    float edge=sector*blades;
+                    float halfAngle=3.14159265359/blades;
+                    float x=cos(halfAngle), y=(2.0*(edge-floor(edge))-1.0)*sin(halfAngle);
+                    phi=(2.0*floor(edge)+1.0)*halfAngle+wfLoad(studioBase+3u).w;
+#ifdef WF_DX
+                    phi+=atan2(y,x);
+#else
+                    phi+=atan(y,x);
+#endif
+                    radius*=sqrt(x*x+y*y);
+                }
                 V offset=wfLensOffset(radius*cos(phi),radius*sin(phi));
                 eyePos+=offset;
                 rayDir=normalize(rayDir*(settings.z/max(.0001,dot(rayDir,wfForward())))-offset);
@@ -449,6 +469,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 if(kind==0u) {
                     float a=wfRand(seed);
                     float b=wfRand(seed);
+                    // Stratify the first indirect direction independently from the lens.
+                    if(studio && bounce==0u) {
+                        uint giSeed=wfSeed(i)^0x164a28c5u;
+                        a=wfRand(giSeed)+float(sampleNo)*.414213562;
+                        b=wfRand(giSeed)+float(sampleNo)*.732050808;
+                        a-=floor(a); b-=floor(b);
+                    }
                     float guide=wfGuide(n,-d.xyz,tint,rough,finish);
                     if(finish==3u) {
                         nextDir=wfGloss(n,-d.xyz,rough,a,b);
@@ -479,13 +506,43 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         V w;
                         if(studio) {
                             // Analytic sources are not in the BVH. No BSDF competitor.
+                            // Streaming discrete importance sampling at every bounce.
+                            // Give every emitter positive support even at grazing angles.
+                            float total=0.0, chosen=0.0;
+                            for(uint l=0u;l<lightCount;++l) {
+                                uint q=studioBase+1u+4u*l;
+                                F pos=wfLoad(q);
+                                V delta=pos.xyz-org;
+                                float d2=max(dot(delta,delta),1e-8);
+                                V wi=delta/sqrt(d2);
+                                V areaN=cross(wfLoad(q+1u).xyz,wfLoad(q+2u).xyz);
+                                float area=length(areaN);
+                                float geom=pos.w>0.0 ? 1.0 : max(.04*area,dot(areaN,-wi));
+                                F emission=wfLoad(q+3u);
+                                float energy=dot(emission.xyz,V(.25,.55,.20));
+                                float score=max(1e-8,energy*geom*max(.05,dot(n,wi))/(d2+.25*area+emission.w*emission.w));
+                                total+=score;
+                                if(l==0u || wfRand(seed)*total<score) { k=l; chosen=score; }
+                            }
                             uint j=studioBase+1u+4u*k;
                             F center=wfLoad(j);
                             V Uaxis=wfLoad(j+1u).xyz,Vaxis=wfLoad(j+2u).xyz;
                             dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;
                             dist=max(1e-6,length(dir)); dir/=dist;
                             float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
-                            w=wfLoad(j+3u).xyz*factor/(dist*dist);
+                            F flux=wfLoad(j+3u);
+                            float attenuation=factor/(dist*dist);
+                            if(center.w>0.0 && flux.w>0.0) {
+                                // Receiver-facing disk, sampled in projected solid angle.
+                                // p(direction)=cos(theta)/(pi*sin(thetaMax)^2).
+                                float range2=dist*dist+flux.w*flux.w;
+                                float sin2=u*flux.w*flux.w/range2;
+                                float cs=sqrt(max(1e-12,1.0-sin2));
+                                dir=wfCosine(dir,sin2,v);
+                                dist/=cs;
+                                attenuation=1.0/(range2*cs);
+                            }
+                            w=flux.xyz*attenuation*(total/(chosen*float(lightCount)));
                             projected=0.;
                         } else w=wfLight(k,org,u,v,dir,dist,projected);
                         float ratio=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough,guide)*float(wfLights())*projected/max(dist*dist,1e-16);
