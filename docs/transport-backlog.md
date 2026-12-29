@@ -1,6 +1,6 @@
 # 光輸送の高速化バックログ
 
-順位・期待度・年は提案者の指定。年は書誌未照合。全件が追加検証待ち。
+順位・期待度・年は提案者の指定。年は書誌未照合。全38件。Area ReSTIRとEARSは[部分実装の結果](junkshop-studio.md)を参照。
 既存の部分実装を先に確認し、既存方式との差だけを測る。期待度は実測倍率を表さない。
 [Junkshopの実験](junkshop-studio.md)に合わせ、DXRとVulkanで同一時間と同一画質の両方を比較する。
 
@@ -29,3 +29,48 @@
 |Stratified Sampling of Projected Spherical Caps|2018|A|球形光源|地平線をまたぐ光源の分散と標本生成費|
 |Stochastic Transparency|2011|A|毛髪・半透明|多層毛髪の透過率と時間方向のちらつき|
 |Lightcuts|2005|B|多光源の集約|既存Light Treeに対する選択費と最大誤差|
+
+## Agility SDK・DirectX 12 の追加候補
+
+以下9件はDirectX 12向け。既存経路がある項目は適用範囲の拡大を検討する。
+対応機能を実機で確認し、未対応時は現行経路を使う。期待度は提案者の指定。
+
+|技術|期待度|改善対象|最初の検証|
+|---|---|---|---|
+|Work Graphs|S|レイのキュー管理・動的処理|既存Wavefrontとノード起動費・作業メモリを比較|
+|Enhanced Barriers|S|GPU同期待ち|同じ依存関係でバリア前後のGPU時間と検証層の警告を比較|
+|WavePrefixCountBits|S|生存レイの圧縮|pathtrace.hlslで使用済み。ローカルキューの予約回数と稼働率を比較|
+|WaveMatch|A+|同一材質・光源の集約|材質混在率ごとの重複ロード数と時間|
+|WaveMultiPrefix|A+|材質別キューの生成|材質別の予約回数、順序差と画質|
+|FP16演算の積極利用|A|レジスタ・帯域|FP32とスピル、HDR誤差、オーバーフローを比較|
+|Cooperative Vector|A|ニューラルキャッシュ|モデルを固定し推論時間と変換費を計測|
+|GPU Upload Heaps|B|CPU→GPU転送|初回転送と常駐更新時のCPU待ち・VRAMを比較|
+|ExecuteIndirectの追加活用|B|空キュー処理の削減|src/dxr.cppに既存呼び出しあり。空率別に引数生成込みで評価|
+
+## Vulkan の追加候補
+
+[NV拡張の検出記録](nri-vk-vendor-extension.md)に下記NV名9件を確認。
+名前の列挙、個別機能・プロパティ、デバイス作成時の有効化、正常描画、性能採否を
+別段階で管理する。この表の追加では機能ビット以降は未検証。非対応時は現行経路を維持。
+
+|拡張|期待度|用途|最初の検証|
+|---|---|---|---|
+|[VK_NV_shader_subgroup_partitioned](https://docs.vulkan.org/refpages/latest/refpages/source/VK_NV_shader_subgroup_partitioned.html)|S|材質別のスレッド集約|優先。木材12、金属8、ガラス5、毛髪7の32レーンで同一材質ID内の不変データ読み出し数と集約費。SERと別に測る|
+|[VK_KHR_synchronization2](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdPipelineBarrier2.html)|S|同期の最適化|1.3コア経路も確認。従来、Barrier2同範囲、実際の書込→読込に範囲限定の3条件で同期検証とGPU待ち時間を比較|
+|VK_NV_compute_occupancy_priority|A+|並行Compute処理の優先度|並走時の重なりとP95|
+|VK_NV_cooperative_vector|A|ニューラル推論|現行推論との変換込み時間と精度|
+|VK_NV_cooperative_matrix2|A|行列演算・キャッシュ推論|タイル占有率、端数処理と時間|
+|VK_NV_cluster_acceleration_structure|A|複雑な形状の管理|BLASとの構築費・メモリ・探索費|
+|VK_NV_partitioned_acceleration_structure|A|動的シーン|移動率別の更新費と交差一致|
+|VK_NV_shader_sm_builtins|A|SM単位の負荷分析|SM別仕事量の偏りと診断オーバーヘッド|
+|VK_NV_shader_image_footprint|B+|テクスチャ読み込み管理|ページ要求数と欠落率|
+|VK_NV_ray_tracing_motion_blur|B+|動画・モーションブラー|時刻別の交差と残像、構築費|
+
+## 共通WavefrontキューのWave単位集約（1件）
+
+[共有カウンタ](../include/path_wave.inc)へのレーン別加算をWaveごとに1回へ。
+DXRはWaveActiveSumと[WavePrefixCountBits](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/waveprefixcountbytes)、
+VulkanはsubgroupBallotとsubgroupAddを比較する。材質別予約はWaveMatchと
+WaveMultiPrefixの項目につなげる。影と継続の2種類の順位を独立に復元し、
+Wave間の同期は残す。空・全生存・部分Wave・可変幅で重複や欠落がないか確認する。
+64レーン全生存かつ幅32なら共有加算は理論上64→2回。実時間は未測定。

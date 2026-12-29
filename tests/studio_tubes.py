@@ -76,11 +76,17 @@ f 3 2 4
         assert np.all(counts[...,0]==4) and np.all(counts>=0) and np.all(counts==np.floor(counts))
         for key in ("RT_STUDIO_RAYS","RT_STUDIO_TIMING","RT_STUDIO_STAGES"):
             del os.environ[key]
-        for experiment in ("DEEP","GUIDE","PT","NRC","ROULETTE","LIGHT_MAP","WORLD","SPATIAL","AUTO","LENS","FOCUS","INDIRECT","STRATA"):
+        for experiment in ("DEEP","GUIDE","PT","NRC","ROULETTE","LIGHT_MAP","WORLD","SPATIAL","AUTO","LENS","FOCUS","INDIRECT","STRATA","AREA","EARS"):
             os.environ["RT_STUDIO_"+experiment]="1"
             _,trial=draw(api,gray,root/(experiment+".pfm"),"wave",8)
             assert np.isfinite(trial).all()
             del os.environ["RT_STUDIO_"+experiment]
+        for option in ("INDIRECT","AREA","EARS"):
+            os.environ["RT_STUDIO_"+option]="1"
+        _,combined=draw(api,gray,root/"area-ears.pfm","wave",12)
+        assert np.isfinite(combined).all() and combined.max()>0
+        for option in ("INDIRECT","AREA","EARS"):
+            del os.environ["RT_STUDIO_"+option]
         # The same static sample sequence divided into four resolves.
         os.environ["RT_STUDIO_FRAMES"]="4"
         _,sequenceImage=draw(api,gray,root/"sequence.pfm","wave",4)

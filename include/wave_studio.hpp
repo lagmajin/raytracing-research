@@ -51,6 +51,12 @@ struct Sequence {
             planes=1;
             tag|=1048576|262144;
         }
+        if((flags&512u) && (std::getenv("RT_STUDIO_AREA") || std::getenv("RT_STUDIO_EARS"))) {
+            if((scratch(flags) && (flags&(~8191u))!=8192u) || std::getenv("RT_STUDIO_FRAMES") || (flags&32u) || (tag&524288))
+                throw std::runtime_error("Area/EARS require an exclusive single-frame studio run");
+            if(std::getenv("RT_STUDIO_AREA")) { tag|=2097152; planes=3; }
+            if(std::getenv("RT_STUDIO_EARS")) { tag|=4194304; planes+=2; }
+        }
         if(std::getenv("RT_STUDIO_FOCUS")) tag|=262144;
         if(std::getenv("RT_STUDIO_WIDE")) tag|=32768;
         if(std::getenv("RT_STUDIO_INDEPENDENT")) tag|=131072;

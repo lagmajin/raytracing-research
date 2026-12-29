@@ -182,7 +182,14 @@ uint studioWord() {
     return uint(params.right.w);
 #endif
 }
+uint earBase(uint size,uint i) {
+    return wfHistory(size,i)+(((studioWord()&2097152u)!=0u ? 3u :
+                               ((studioWord()&1048576u)!=0u || (wfResearch()&8192u)!=0u) ? 1u : 0u))*size;
+}
+bool areaReplay(uint s){return s>=6u && (s%8u==6u || s%8u==7u);}
 void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
+    if((studioWord()&2097152u)!=0u && areaReplay(studioWord()&255u))
+        value*=wfLoad(wfHistory(size,i)+2u*size).x;
     wfAcc(i,value);
     if(bounce>0u && (studioWord()&1048576u)!=0u)
         wfAcc(wfHistory(size,i),value);
@@ -239,6 +246,12 @@ bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
     }
     if(sampleNo==0u) {
         uint j=wfHistory(size,i);
+        if((studioWord()&2097152u)!=0u) wfStore(j+size,F(0,0,0,0));
+        if((studioWord()&4194304u)!=0u) {
+            uint e=earBase(size,i);
+            wfStore(e,F(0,0,0,0));
+            wfStore(e+size,F(0,0,0,0));
+        }
         if((studioWord()&1048576u)!=0u) wfStore(j,F(0,0,0,0));
         if((wfResearch()&16384u)!=0u) wfStore(j,F(0,0,0,0));
         if((wfResearch()&1048576u)!=0u) {
@@ -274,6 +287,33 @@ bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
     }
     F prev=wfLoad(wfBasePlanes()*size+i);
     if(prev.w<0.0) return false;
+    // Publish after fresh even samples only. No writes to reservoirs
+    // during either member of a replay pair, even for retired neighbors.
+    if((studioWord()&2097152u)!=0u && (sampleNo&1u)!=0u && !areaReplay(sampleNo-1u)) {
+        uint h=wfHistory(size,i)+size;
+        F res=wfLoad(h);
+        float lum=signalY(wfLoad(i).xyz)*float(samples);
+        float target=1.0+.5*lum/(max(lum,0.0)+.1);
+        uint rng=wfSeed(i)^sampleNo*0x75bcd15u;
+        res.z+=target;
+        res.w+=1.0;
+        if(wfRand(rng)*res.z<target) res.xy=F(float(sampleNo-1u),target,0,0).xy;
+        wfStore(h,res);
+    }
+    if((studioWord()&4194304u)!=0u) {
+        uint e=earBase(size,i);
+        F obs=wfLoad(e+size);
+        if(obs.w>0.0 && wfLoad(e).w>0.0) {
+            F stats=wfLoad(e);
+            float tail=max(0.0,signalY(wfLoad(i).xyz-obs.xyz))*float(samples);
+            // Inverse inclusion weighting for the second moment of the
+            // unscaled continuation, using actual subsequent trace count.
+            stats.x+=tail*tail*stats.w;
+            stats.y+=obs.w/stats.w;
+            wfStore(e,stats);
+            wfStore(e+size,F(0,0,0,0));
+        }
+    }
     if((wfResearch()&229376u)!=0u) {
         uint j=wfHistory(size,i);
         F prefix=wfLoad(j+3u*size);
@@ -864,7 +904,25 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live && bounce==0u) {
             if(adaptive || sampleNo==0u) wfStore(i,F(0,0,0,0));
             if((wfResearch()&229376u)!=0u) wfStore(wfHistory(size,i)+2u*size,F(0,0,0,0));
-            uint seed=wfSeed(i)+sampleNo*0x9e3779b9u;
+            uint cameraPixel=i, cameraSample=sampleNo;
+            if((options&2097152u)!=0u && areaReplay(sampleNo)) {
+                uint neighbor=i^1u;
+                float correction=1.0;
+                if(neighbor<size && i/wfDimensions().x==neighbor/wfDimensions().x) {
+                    F res=wfLoad(wfHistory(size,neighbor)+size);
+                    if(res.w>=2.0 && res.y>0.0) {
+                        // Replay normalized film and pupil coordinates, not RGB.
+                        // Unit Jacobian under a one-pixel film translation.
+                        cameraPixel=neighbor;
+                        // The opposite point uses the same selected pair and
+                        // the same inverse selection probability.
+                        cameraSample=uint(res.x)+(sampleNo&1u);
+                        correction=res.z/(res.w*res.y);
+                    }
+                }
+                wfStore(wfHistory(size,i)+2u*size,F(correction,0,0,0));
+            }
+            uint seed=wfSeed(cameraPixel)+cameraSample*0x9e3779b9u;
             float a=wfRand(seed);
             float b=wfRand(seed);
             // Primary throughput and density are constants. Use the free
@@ -873,11 +931,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if(studio) {
                 F settings=wfLoad(studioBase);
                 // Pixel-shifted R2 sequence covers the aperture even at low spp.
-                uint lensSeed = wfSeed(i)^0x69e224afu;
+                uint lensSeed = wfSeed(cameraPixel)^0x69e224afu;
                 // Opposite samples at equal radius cancel the pair centroid for
                 // circular and even-bladed apertures. Keep odd polygons uniform.
-                float radial=wfRand(lensSeed)+float(sampleNo/2u)*.754877666;
-                float sector=wfRand(lensSeed)+float(sampleNo/2u)*.569840296+.5*float(sampleNo%2u);
+                float radial=wfRand(lensSeed)+float(cameraSample/2u)*.754877666;
+                float sector=wfRand(lensSeed)+float(cameraSample/2u)*.569840296+.5*float(cameraSample%2u);
                 if((options&524288u)!=0u) {
                     // Six equal-area annuli, six antipodal axes. Rotate the
                     // whole pattern per pixel and per twelve-sample block.
@@ -1002,6 +1060,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live) {
             F o=wfLoad(size+i), d=(bounce==0u ? wfLoad(2u*size+i) : wfDirection(size,i));
             F hit,attr;
+            if(bounce>=2u && (options&4194304u)!=0u) {
+                uint a=earBase(size,i)+size;
+                F obs=wfLoad(a);
+                if(bounce==2u) obs=F(wfLoad(i).xyz,0.0);
+                obs.w+=1.0;
+                wfStore(a,obs);
+            }
             wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
             if(live) {
@@ -1413,6 +1478,21 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             beta*=eta*eta;
                         }
                     }
+                }
+                if(!last && bounce==1u && (options&4194304u)!=0u) {
+                    uint e=earBase(size,i);
+                    F stats=wfLoad(e);
+                    float survival=1.0;
+                    if(kind==0u && stats.z>=3.0 && stats.y>0.0) {
+                        float budget=.02+.15*signalY(queueMean(i).xyz);
+                        float factor=sqrt((stats.x+budget*budget)/(stats.y+1.0))/budget;
+                        survival=clamp(factor,.55,1.0);
+                    }
+                    stats.z+=1.0;
+                    stats.w=survival;
+                    wfStore(e,stats);
+                    uint rr=wfSeed(i)^sampleNo*0xab7c31du^0x23d119adu;
+                    beta=wfRand(rr)<survival ? beta/survival : V(0,0,0);
                 }
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {
                     if(primarySplit) {
