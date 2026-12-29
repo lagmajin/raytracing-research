@@ -1531,8 +1531,10 @@ int main(int argc,char** argv) {
             while(hairBase && scene.materials[quads[hairBase-1].material].strand) --hairBase;
             if(!hairBase || hairBase>=0xffffffu || hairBase==quads.size())
                 throw std::runtime_error("expected native hair suffix");
+            const bool cacheRadius=std::getenv("RT_STUDIO_FIBER")!=nullptr;
             for(size_t i=hairBase;i<quads.size();++i) {
                 auto& q=quads[i];
+                if(cacheRadius) q.uv0[0]=wave_studio::fiberRadius2(q.u);
                 auto b=rt::fiberBounds(q.p,q.u,q.v);
                 hairBounds.push_back({b[0],b[1],b[2],b[3],b[4],b[5]});
             }
@@ -2387,7 +2389,12 @@ int main(int argc,char** argv) {
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+
             wave_studio::suffix(pathFlags)+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
-        if(pathWave) shader=loadComputeBinary(pathPrefix+"0");
+        const bool standardStudio=pathWave && (pathFlags&2048u) && std::string(wave_studio::suffix(pathFlags))==".wave";
+        const bool preFiber=standardStudio && std::getenv("RT_STUDIO_FIBER");
+        const bool treeLinks=standardStudio && std::getenv("RT_STUDIO_LINKS");
+        const bool byDepth=standardStudio && depth>1 && std::getenv("RT_STUDIO_BOUNCE");
+        if(standardStudio) std::cerr<<"studio_variants="<<preFiber<<","<<treeLinks<<","<<byDepth<<"\n";
+        if(pathWave) shader=loadComputeBinary(pathPrefix+(preFiber?"h0":"0"));
         pso::Entry cacheEntry;
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
@@ -2488,9 +2495,13 @@ int main(int argc,char** argv) {
                 }
             }
         }
-        ComPtr<ID3D12PipelineState> pathStages[2];
-        if(pathWave) for(unsigned j=0;j<2;++j) {
-            auto code=loadComputeBinary(pathPrefix+std::to_string(j+1));
+        ComPtr<ID3D12PipelineState> pathStages[4];
+        if(pathWave) for(unsigned j=0;j<(byDepth?4u:2u);++j) {
+            std::string key=std::to_string(j+1);
+            if(j==1 && preFiber) key="h2";
+            if(j!=1 && (treeLinks || byDepth))
+                key=std::string(treeLinks?"t":"b")+std::to_string(j==0 ? unsigned(byDepth) : j);
+            auto code=loadComputeBinary(pathPrefix+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature=rootSig.Get();
             desc.CS={code.data(),code.size()};
@@ -2929,7 +2940,9 @@ int main(int argc,char** argv) {
                             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
                         }
                         if(sampleQuery && studioSequence.count==1 && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
-                        d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
+                        if(byDepth && step%3==1 && step>=3)
+                            d.list->SetPipelineState(pathStages[step/3+1==unsigned(depth)?3:2].Get());
+                        else d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
                         const unsigned phase[]={step,s+studioSequence.word(frame),pathFlags|unsigned(forceBins)};
                         d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
                         const bool packedPrimary=(pathFlags&272u)==272u && s>=5 && step==0;

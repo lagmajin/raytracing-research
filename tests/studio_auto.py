@@ -8,9 +8,21 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"experiments/renderer-performance"))
 import studio_auto as studio
+from studio_metrics import timing_report
 
 
 def check(directory):
+    log=directory/"resident.log"
+    log.write_text('studio_variants=1,1,1\nstudio_frames_ms=450,500,520\n'
+                   '{"api":"dxr","spp":12,"selector":"tree","gpu_ms":1470,"sha256":"test"}')
+    report=timing_report([log],frames=True)
+    assert report["median_ms"]==500 and report["p95_ms"]==520 and report["over_500"]==1
+    try:
+        timing_report([log])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("batch duration counted as one frame")
     ticks=[0.]
     def delay(value): ticks[0]+=value
     data=iter([99,90,35])

@@ -53,7 +53,7 @@ def draw(api,scene,pfm,mode,spp):
         print(f"studio_schedule_s={waited:.4f} gpu_percent={busy}",flush=True)
     proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
     for line in proc.stderr.splitlines():
-        if line.startswith(("studio_graph","studio_wave=","studio_enhanced=","studio_frames_ms=","studio_stages_ms=","studio_batch_ms=","studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
+        if line.startswith(("studio_variants=","studio_graph","studio_wave=","studio_enhanced=","studio_frames_ms=","studio_stages_ms=","studio_batch_ms=","studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
             print(line,flush=True)
     if proc.returncode:
         raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))
@@ -87,6 +87,8 @@ def profile(api,scene,spp):
     files=[Path(__file__),scene,scene.with_suffix(".wfl")]
     if api=="dxr":
         files += [build/"Release/rt_dxr.exe",*sorted(build.glob("pathtrace.dxil.wave*.[012]"))]
+        if any("RT_STUDIO_"+k in os.environ for k in ("FIBER","LINKS","BOUNCE")):
+            files += sorted(build.glob("pathtrace.dxil.wave*.[htb][0123]"))
         if "RT_STUDIO_GRAPH" in os.environ:
             files += sorted(build.glob("pathtrace.dxil.wave*.graph"))
     else:
@@ -103,7 +105,7 @@ def profile(api,scene,spp):
     linear="RT_STUDIO_LINEAR" in os.environ
     single="RT_STUDIO_SINGLE" in os.environ
     geometry=tuple("RT_STUDIO_"+key in os.environ for key in
-                   ("NATIVE","TUBES","PADDED","TIGHT","LUT","PACE","DSTORAGE","STREAM","WAVE","PARTITION","SYNC","GRAPH","BVNDF"))
+                   ("NATIVE","TUBES","PADDED","TIGHT","LUT","PACE","DSTORAGE","STREAM","WAVE","PARTITION","SYNC","GRAPH","BVNDF","FIBER","LINKS","BOUNCE"))
     h=hashlib.sha256(f"{geometry}/{single}/{linear}/{api}/{device[0]}/{spp}".encode())
     for path in files:
         h.update(str(path.resolve()).encode())

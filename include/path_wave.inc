@@ -6,6 +6,15 @@
 // mean, M2 and guide planes after the resulting seven or eight planes.
 // Flags: 1 force sort, 2 global, 4 compressed, 8 finishes, 16 adaptive.
 #ifdef WF_DX
+#ifndef WF_HAIR
+#define WF_HAIR 0
+#endif
+#ifndef WF_LINK
+#define WF_LINK 0
+#endif
+#ifndef WF_BOUNCE
+#define WF_BOUNCE 0
+#endif
 #define V float3
 #define F float4
 #define U uint4
@@ -403,8 +412,9 @@ float wfRand(inout uint s) {
     x=(x^(x>>15u))*0x846ca68bu;
     return float((x^(x>>16u))>>8u)*(1.0/16777216.0);
 }
-float wfTreeScore(uint j,V p,V n) {
+float wfTreeScore(uint j,V p,V n,out float child) {
     F c=wfLoad(j), face=wfLoad(j+1u);
+    child=face.w;
     V delta=c.xyz-p;
     float d2=max(dot(delta,delta),1e-8);
     V wi=delta/sqrt(d2);
@@ -551,7 +561,7 @@ bool wfTubeTrace(V o,V d,float limit,out F hit,out F attr,out uint bin) {
     return found;
 }
 // Native AABB records encode center, perpendicular radius and segment.
-float wfFiberRoot(V o,V d,V base,V u,V v,float limit) {
+float wfFiberRoot(V o,V d,V base,V u,V v,float limit,float storedRadius2) {
     float len=length(v);
     if(len<1e-7) return -1.0;
     V axis=v/len;
@@ -559,7 +569,7 @@ float wfFiberRoot(V o,V d,V base,V u,V v,float limit) {
     V q=(o+nearT*d)-base;
     V dir=d-axis*dot(axis,d),radial=q-axis*dot(axis,q);
     float A=dot(dir,dir),B=dot(dir,radial);
-    float disc=B*B-A*(dot(radial,radial)-dot(u,u));
+    float disc=B*B-A*(dot(radial,radial)-(WF_HAIR!=0 ? storedRadius2 : dot(u,u)));
     if(A<1e-9 || disc<=0.0) return -1.0;
     float dt=(-B-sqrt(disc))/A;
     float z=dot(q+dt*d,axis), distanceT=nearT+dt;
@@ -575,7 +585,7 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,out F h,out F a,out 
     while(query.Proceed()) {
         if(query.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
             Quad f=quads[query.CandidateInstanceID()+query.CandidatePrimitiveIndex()];
-            float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit);
+            float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit,f.uv0.x);
             if(depthT>0.0) {
                 if(shadow) {
                     if((wfResearch()&16384u)!=0u) {
@@ -612,7 +622,7 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,out F h,out F a,out 
     while(rayQueryProceedEXT(query)) {
         if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionAABBEXT) {
             TriangleData f=triangles[rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+rayQueryGetIntersectionPrimitiveIndexEXT(query,false)];
-            float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit);
+            float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit,f.normal.x);
             if(depthT>0.0) {
                 if(shadow) {
                     if((wfResearch()&16384u)!=0u) {
@@ -879,6 +889,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     uint i=base+lane;
     uint phase=uint(WF_PHASE);
     uint bounce=step/3u;
+    // Only the material phase is specialized. Keep the actual RNG depth.
+    if(WF_BOUNCE==1) bounce=0u;
+    if(WF_BOUNCE>=2) bounce=max(1u,bounce);
+    if(WF_BOUNCE!=0) last=WF_BOUNCE==3;
     bool live=i<size;
     bool studio=(wfFlags()&512u)!=0u;
     uint studioBase=size*(wfBasePlanes()+((wfFlags()&16u)!=0u ? 3u : 0u)+(wfSplit() ? 2u : 0u));
@@ -1419,14 +1433,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     total=1.0; chosen=1.0;
                                     while(link>0) {
                                         uint node=root+6u*uint(link-1);
-                                        float left=wfTreeScore(node,org,n);
-                                        float right=wfTreeScore(node+3u,org,n);
+                                        float leftId,rightId;
+                                        float left=wfTreeScore(node,org,n,leftId);
+                                        float right=wfTreeScore(node+3u,org,n,rightId);
                                         float prob=clamp(left/max(1e-30,left+right),.025,.975);
                                         bool first=pick<prob;
                                         float mass=first ? prob : 1.0-prob;
                                         pick=min(.99999994,(first ? pick : pick-prob)/mass);
                                         chosen*=mass;
-                                        link=int(wfLoad(node+(first ? 1u : 4u)).w);
+                                        link=int(WF_LINK!=0 ? (first ? leftId : rightId) : wfLoad(node+(first ? 1u : 4u)).w);
                                     }
                                     k=uint(-link-1);
                                 } else for(uint l=0u;l<lightCount;++l) {

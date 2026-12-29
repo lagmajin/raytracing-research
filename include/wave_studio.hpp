@@ -11,6 +11,12 @@
 #include <vector>
 
 namespace wave_studio {
+// Native strand records never consume triangle UVs or interpolated normals.
+// Keep length and normalization together on the GPU for grazing intersections.
+inline float fiberRadius2(const float* u) {
+    return std::fma(u[2],u[2],std::fma(u[1],u[1],u[0]*u[0]));
+}
+
 // Optional local adaptive Wavefront experiments. Scratch follows light records.
 inline unsigned experiments(unsigned flags) {
     if ((flags&306u)!=16u) return 0;

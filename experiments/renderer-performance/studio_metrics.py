@@ -19,14 +19,21 @@ def load(path):
     return image.astype(np.float64)
 
 
-def timing_report(paths):
+def timing_report(paths, *, frames=False):
     """One homogeneous condition per call. Never combine counter runs with beauty."""
     rows, stages, memory = [], [], []
+    batches, variants = [], set()
     for path in paths:
         lines = path.read_text(encoding="utf8").splitlines()
         if not lines or not lines[-1].startswith('{"api"'):
             raise ValueError(f"incomplete studio_ab log: {path}")
         rows.append(json.loads(lines[-1]))
+        variants.add(next((line for line in lines if line.startswith("studio_variants=")), None))
+        batch = [line for line in lines if line.startswith("studio_frames_ms=")]
+        if len(batch) != int(frames):
+            raise ValueError(f"check frame timing mode for {path}")
+        if frames:
+            batches.append(list(map(float,batch[0].split("=")[1].split(","))))
         for line in lines:
             if line.startswith("studio_stages_ms="):
                 stages.append(list(map(float,line.split("=")[1].split(","))))
@@ -34,12 +41,14 @@ def timing_report(paths):
                 memory.append(int(dict(item.split("=") for item in line.split())["local"]))
     if len({(r["api"],r["spp"],r["selector"]) for r in rows})!=1 or len(stages) not in (0,len(rows)):
         raise ValueError("mixed API, sample count, selector or stage instrumentation")
-    ms = np.asarray([r["gpu_ms"] for r in rows])
+    if len(variants)!=1 or (frames and (len({len(b) for b in batches})!=1 or stages)):
+        raise ValueError("mixed shader variants or frame batches")
+    ms = np.concatenate(batches) if frames else np.asarray([r["gpu_ms"] for r in rows])
     if not np.isfinite(ms).all() or (ms<=0).any():
         raise ValueError("invalid GPU time")
     # Nearest rank: for short runs the tails are simply the maximum.
     p95,p99 = np.percentile(ms,[95,99],method="inverted_cdf")
-    return dict(api=rows[0]["api"],spp=rows[0]["spp"],n=len(rows),
+    return dict(api=rows[0]["api"],spp=rows[0]["spp"],n=len(ms),draws=len(rows),
                 unique_images=len({r["sha256"] for r in rows}),median_ms=float(np.median(ms)),
                 p95_ms=float(p95),p99_ms=float(p99),over_500=int((ms>500).sum()),
                 median_stages_ms=np.median(stages,axis=0).tolist() if stages else None,
@@ -50,14 +59,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--logs", action="store_true", help="same-setting studio_ab logs, one draw per file")
+    modes.add_argument("--frames", action="store_true", help="resident studio_ab logs, include every GPU frame")
     modes.add_argument("--reference", type=Path)
     modes.add_argument("--rays", action="store_true")
     modes.add_argument("--gloss", action="store_true", help="decode RT_STUDIO_GLOSS_COUNTS PFM")
     modes.add_argument("--hits", action="store_true", help="decode RT_STUDIO_HITS diagnostic PFM")
     parser.add_argument("images", nargs="+", type=Path)
     args = parser.parse_args()
-    if args.logs:
-        print(json.dumps(timing_report(args.images)))
+    if args.logs or args.frames:
+        print(json.dumps(timing_report(args.images,frames=args.frames)))
         return
     if args.reference:
         ref = load(args.reference)

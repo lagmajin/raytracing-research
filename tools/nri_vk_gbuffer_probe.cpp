@@ -488,6 +488,7 @@ struct StaticUploads {
 #endif
 #include "vk_executable_stats.inc"
 struct SamplingOptions {
+    bool preFiber=false,treeLinks=false,byDepth=false;
     bool studioBudget=false;
     bool studioWave=false,studioPartition=false,studioSync=false;
     bool executableStats=false,probeDeepBeauty=false;
@@ -579,6 +580,12 @@ public:
         if (transportCount_ && (mixDir_ || emitVisibility_))
             throw std::runtime_error("transport layers require --no-visibility without Light Mix");
         sampling_ = sampling;
+        if(sampling_.pathOptions&2048u) {
+            sampling_.preFiber=std::getenv("RT_STUDIO_FIBER")!=nullptr;
+            sampling_.treeLinks=std::getenv("RT_STUDIO_LINKS")!=nullptr;
+            sampling_.byDepth=sampling_.bounces>0 && std::getenv("RT_STUDIO_BOUNCE");
+            std::cerr<<"studio_variants="<<sampling_.preFiber<<","<<sampling_.treeLinks<<","<<sampling_.byDepth<<"\n";
+        }
         sequence_=wave_studio::Sequence(sampling_.pathOptions);
         if(std::strcmp(wave_studio::suffix(sampling_.pathOptions),".wave")!=0)
             sampling_.studioWave=sampling_.studioPartition=false;
@@ -1000,7 +1007,10 @@ public:
                     push.right[3]=float(s+sequence_.word(frame));
                     for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
                         if(studioPool_ && sequence_.count==1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,s*steps+j);
-                        vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,j%3 ? pathStages_[j%3-1] : pipeline_);
+                        auto activeStage=j%3 ? pathStages_[j%3-1] : pipeline_;
+                        if(sampling_.byDepth && j%3==1 && j>=3)
+                            activeStage=pathStages_[j/3==sampling_.bounces ? 3 : 2];
+                        vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,activeStage);
                         const bool packedPrimary=(sampling_.pathOptions&272u)==272u && s>=5 && j==0;
                         if(packedPrimary) {
                             push.meta[2]=steps;
@@ -1977,6 +1987,7 @@ private:
                 auto& q=triangleInfo[split+j];
                 float u[3],v[3];
                 for(int k=0;k<3;++k) {u[k]=q.b[k]-q.a[k]; v[k]=q.c[k]-q.a[k];}
+                if(sampling_.preFiber) q.normal[0]=wave_studio::fiberRadius2(u);
                 auto b=rt::fiberBounds(q.a,u,v);
                 boxes[j]={b[0],b[1],b[2],b[3],b[4],b[5]};
             }
@@ -2420,6 +2431,14 @@ private:
         const VkSpecializationMapEntry entries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{93,16,4},{94,20,4},{95,24,4},{101,28,4},{107,32,4}};
         VkSpecializationInfo spec{fixedBeauty ? (radius ? 9u : 8u) : 4u,entries,sizeof(data),data};
         if(sampling_.specializeScene) stage.pSpecializationInfo=&spec;
+        const VkSpecializationMapEntry primaryEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{85,16,4}};
+        uint32_t primaryValues[]={data[0],data[1],data[2],data[3],1};
+        VkSpecializationInfo primaryInfo{5,primaryEntries,sizeof(primaryValues),primaryValues};
+        if(sampling_.preFiber) {
+            if(!sampling_.specializeScene) { primaryInfo.mapEntryCount=1; primaryInfo.pMapEntries=primaryEntries+4; }
+            stage.pSpecializationInfo=&primaryInfo;
+            computeKey.add(primaryValues,sizeof(primaryValues));
+        }
         VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         pipelineInfo.stage = stage;
         pipelineInfo.layout = pipelineLayout_;
@@ -2507,12 +2526,13 @@ private:
             vkCheck(result,"timing reference pipeline");
         }
         if(sampling_.pathWave) {
-            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4}};
-            uint32_t values[]={data[0],data[1],data[2],data[3],0};
-            VkSpecializationInfo waveInfo{5,waveEntries,sizeof(values),values};
+            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4}};
+            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0};
+            VkSpecializationInfo waveInfo{8,waveEntries,sizeof(values),values};
             pipelineInfo.stage.pSpecializationInfo=&waveInfo;
-            for(unsigned i=0;i<2;++i) {
-                values[4]=i+1;
+            for(unsigned i=0;i<(sampling_.byDepth?4u:2u);++i) {
+                values[4]=i==1 ? 2 : 1;
+                values[7]=sampling_.byDepth && i!=1 ? (i==0?1:i) : 0;
                 vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&pathStages_[i]),"Wavefront stage");
             }
             pipelineInfo.stage=stage;
@@ -2644,7 +2664,7 @@ private:
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     Buffer tileReport_;
     VkPipeline ticketStage_{};
-    VkPipeline pathStages_[2]{};
+    VkPipeline pathStages_[4]{};
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
     VkShaderModule shader_ = VK_NULL_HANDLE;
 };

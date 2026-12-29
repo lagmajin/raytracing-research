@@ -12,7 +12,7 @@ from studio_auto import draw
 FEATURES = ("LIGHT_MAP", "ROULETTE", "WORLD", "SPATIAL", "AUTO", "LENS")
 
 
-SEQUENCE_FEATURES = ("STOP", "WIDE", "INDEPENDENT", "GRAPH", "BVNDF")
+SEQUENCE_FEATURES = ("STOP", "WIDE", "INDEPENDENT", "GRAPH", "BVNDF", "FIBER", "LINKS", "BOUNCE")
 
 
 def main():

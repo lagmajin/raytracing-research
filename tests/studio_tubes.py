@@ -71,6 +71,12 @@ f 3 2 4
             del os.environ[key]
         _,exact=draw(api,gray,root/"exact.pfm","wave",4)
         assert np.max(np.abs(lut-exact)) < .001
+        for key in ("FIBER","LINKS","BOUNCE"):
+            os.environ["RT_STUDIO_"+key]="1"
+        _,special=draw(api,gray,root/"special.pfm","wave",4)
+        np.testing.assert_array_equal(special,exact)
+        for key in ("FIBER","LINKS","BOUNCE"):
+            del os.environ["RT_STUDIO_"+key]
         # Mixed hair/background lanes must keep every pixel.
         switches=("WAVE","SYNC","PARTITION") if api=="vulkan" else ("WAVE","SYNC","GRAPH")
         for key in switches:

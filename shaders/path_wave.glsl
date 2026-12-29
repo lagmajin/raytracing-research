@@ -102,6 +102,9 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
     return m.diffuse.rgb*sampleAlbedo(m,uv,vec2(0));
 }
 layout(constant_id=84) const uint WF_PHASE=0u;
+layout(constant_id=85) const int WF_HAIR=0;
+layout(constant_id=86) const int WF_LINK=0;
+layout(constant_id=87) const int WF_BOUNCE=0;
 #include "../include/path_wave.inc"
 void main() {
     uvec2 dim=uvec2(imageSize(gPosition));
