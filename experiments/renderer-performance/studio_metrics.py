@@ -1,4 +1,4 @@
-"""Compare same-view studio A/B files or sum a dedicated RT_STUDIO_RAYS output."""
+"""Compare same-view studio A/B files or decode RT_STUDIO_RAYS and RT_STUDIO_HITS outputs."""
 import argparse
 import json
 from pathlib import Path
@@ -24,6 +24,7 @@ def main():
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--reference", type=Path)
     modes.add_argument("--rays", action="store_true")
+    modes.add_argument("--hits", action="store_true", help="decode RT_STUDIO_HITS diagnostic PFM")
     parser.add_argument("images", nargs="+", type=Path)
     args = parser.parse_args()
     if args.reference:
@@ -31,9 +32,20 @@ def main():
     for path in args.images:
         image = load(path)
         row = {"file": str(path)}
-        if args.rays:
+        if args.rays or args.hits:
             if path.suffix.lower() != ".pfm" or (image < 0).any() or (image != np.floor(image)).any():
                 raise ValueError("expected ray counts in linear PFM")
+            if args.hits:
+                counts = image.astype(np.uint64)
+                hits, trials = np.divmod(counts, 4096)
+                if (hits > trials).any() or image.max() >= 2**24:
+                    raise ValueError("invalid packed reuse counters")
+                for k, name in enumerate(("light_map", "tail_prediction", "reconnection")):
+                    n = int(trials[..., k].sum())
+                    h = int(hits[..., k].sum())
+                    row[name] = dict(trials=n, hits=h, rate=h/n if n else None)
+                print(json.dumps(row))
+                continue
             row.update(zip(("primary", "continuation_and_sss", "shadow"),
                            image.sum(axis=(0, 1), dtype=np.uint64).tolist()))
         else:

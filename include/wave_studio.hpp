@@ -23,13 +23,20 @@ inline unsigned experiments(unsigned flags) {
     if(std::getenv("RT_STUDIO_LIGHT_MAP")) f|=524288u|16384u;
     if(std::getenv("RT_STUDIO_WORLD")) f|=1048576u|131072u;
     if(std::getenv("RT_STUDIO_SPATIAL")) f|=2097152u|65536u;
+    if(std::getenv("RT_STUDIO_AUTO")) f|=4194304u|262144u;
+    if(std::getenv("RT_STUDIO_LENS")) f|=8388608u;
+    if(std::getenv("RT_STUDIO_HITS")) f|=8192u|524288u|16384u|1048576u|131072u|2097152u|65536u;
     return f;
 }
+inline const char* suffix(unsigned f) {
+    if(f&(~8191u & ~(262144u|4194304u|8388608u))) return ".wave.research";
+    return (f&262144u)?".wave.roulette":".wave";
+}
 inline unsigned scratch(unsigned f) {
-    if(f&2097152u) return 18u;
+    if(f&2097152u) return (f&8192u)?18u:17u;
     if(f&1048576u) return 13u;
     if(f&524288u) return 11u;
-    if(f&262144u && !(f&245760u)) return 1u;
+
     return (f&8192u)?1u:(f&65536u)?10u:(f&16384u)?8u:(f&131072u)?7u:(f&98304u)?5u:0u;
 }
 inline void stages(const uint64_t* ticks,unsigned count,double scale,uint64_t mask=~uint64_t(0)) {

@@ -9,7 +9,7 @@ import numpy as np
 
 from studio_auto import draw
 
-FEATURES = ("LIGHT_MAP", "ROULETTE", "WORLD", "SPATIAL")
+FEATURES = ("LIGHT_MAP", "ROULETTE", "WORLD", "SPATIAL", "AUTO", "LENS")
 
 
 def main():
@@ -23,7 +23,7 @@ def main():
     if args.pairs < 1 or args.spp < 1:
         parser.error("positive pairs and spp required")
     args.directory.mkdir(exist_ok=True, parents=True)
-    for k in ("NRC", "PT", "RAYS", "GUIDE", "DEEP", "PACE", "STAGES", "LINEAR"):
+    for k in ("NRC", "PT", "HITS", "RAYS", "GUIDE", "DEEP", "PACE", "STAGES", "LINEAR"):
         os.environ.pop("RT_STUDIO_"+k, None)
     os.environ.update(RT_STUDIO_QUIET="1", RT_STUDIO_SCHEDULE="1", RT_STUDIO_NATIVE="1")
     for api in ("dxr", "vulkan"):
