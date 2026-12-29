@@ -3,14 +3,29 @@
 #include "studio_snapshot.hpp"
 #include <future>
 #include <atomic>
+#include "studio_storage.hpp"
 
 namespace rt {
 inline std::array<float,6> fiberBounds(const float* p,const float* u,const float* v) {
-    float r=std::sqrt(u[0]*u[0]+u[1]*u[1]+u[2]*u[2])+1e-6f;
+    double r=std::hypot(double(u[0]),double(u[1]),double(u[2]));
+    double len2=double(v[0])*v[0]+double(v[1])*v[1]+double(v[2])*v[2];
+    static const bool tight=std::getenv("RT_STUDIO_TIGHT")!=nullptr;
     std::array<float,6> box;
+    // Preserve the old rounding and traversal order when the experiment is off.
+    if(!tight && !std::getenv("RT_STUDIO_PADDED")) {
+        float pad=std::sqrt(u[0]*u[0]+u[1]*u[1]+u[2]*u[2])+1e-6f;
+        for(int k=0;k<3;++k) {
+            box[k]=std::min(p[k],p[k]+v[k])-pad;
+            box[k+3]=std::max(p[k],p[k]+v[k])+pad;
+        }
+        return box;
+    }
     for(int k=0;k<3;++k) {
-        box[k]=std::min(p[k],p[k]+v[k])-r;
-        box[k+3]=std::max(p[k],p[k]+v[k])+r;
+        // Support of a circular cap projected on coordinate axis k.
+        double extent=tight && len2>0 ? r*std::sqrt(std::max(0.,1.-double(v[k])*v[k]/len2)) : r;
+        float pad=float(extent)+1e-6f+4*std::numeric_limits<float>::epsilon()*(std::abs(p[k])+std::abs(v[k]));
+        box[k]=std::min(p[k],p[k]+v[k])-pad;
+        box[k+3]=std::max(p[k],p[k]+v[k])+pad;
     }
     return box;
 }
@@ -32,6 +47,13 @@ inline std::future<void> streamRecords(const char* tag,void* dst,const void* sou
             if(hit) src=cache.payload;
         }
 #endif
+        if(hit && std::getenv("RT_STUDIO_DSTORAGE")) {
+            if(studioStorage(cache.entry.path,dst,bytes)) {
+                std::cerr<<"studio_stream=directstorage bytes="<<bytes<<"\n";
+                return;
+            }
+            std::cerr<<"studio_stream=directstorage_fallback\n";
+        }
         constexpr size_t chunk=4u<<20;
         for(size_t i=0;i<bytes;i+=chunk)
             std::memcpy(static_cast<unsigned char*>(dst)+i,src+i,std::min(chunk,bytes-i));

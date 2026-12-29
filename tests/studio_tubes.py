@@ -58,6 +58,19 @@ f 3 2 4
         os.environ.pop("RT_STUDIO_TUBES")
         os.environ["RT_STUDIO_NATIVE"]="1"
         _,analytic=draw(api,native,root/"native.pfm","wave",4)
+        # Colored transmission must keep the analytic path when the LUT
+        # is requested. The batch yield must not change any samples.
+        os.environ.update(RT_STUDIO_LUT="1",RT_STUDIO_PACE="1",RT_STUDIO_TIGHT="1")
+        _,fallback=draw(api,native,root/"fallback.pfm","wave",4)
+        assert np.array_equal(fallback,analytic)
+        gray=root/"gray.rt"
+        gray.write_text(native.read_text().replace("transmit .4 .25 .15","transmit .8 .8 .8"))
+        gray.with_suffix(".wfl").write_bytes(native.with_suffix(".wfl").read_bytes())
+        _,lut=draw(api,gray,root/"lut.pfm","wave",4)
+        for key in ("RT_STUDIO_LUT","RT_STUDIO_PACE","RT_STUDIO_TIGHT"):
+            del os.environ[key]
+        _,exact=draw(api,gray,root/"exact.pfm","wave",4)
+        assert np.max(np.abs(lut-exact)) < .001
         os.environ.pop("RT_STUDIO_NATIVE")
         print(api,"native",width(analytic))
         assert abs(width(analytic)-width(round_image))<=1

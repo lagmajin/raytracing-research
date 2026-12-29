@@ -1,6 +1,7 @@
 #include "../include/transport_aov.h"
 #include "../include/ray_lod.hpp"
 #include "rt.hpp"
+#include <functional>
 #include "wave_studio.hpp"
 #include <random>
 #include "../include/room_beams.hpp"
@@ -707,7 +708,7 @@ public:
                      | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
     }
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
-                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0) {
+                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0, std::function<void()> yieldBatch={}) {
         fullPrimaryRay_ = fullPrimaryRay;
         const uint32_t inputImages[6] = {0, 1, 3, 4, 5, 6};
         if (!fullPrimaryRay) {
@@ -971,7 +972,14 @@ public:
                 vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
                 stage.dstAccessMask|=VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
             }
+            wave_studio::Batches batches;
             for(uint32_t s=0;s<sampling_.samples;++s) {
+                if(yieldBatch && s==batches.next) {
+                    yieldBatch();
+                    batches.complete();
+                    vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout_,0,1,
+                                            &frames_[active_].descriptors,0,nullptr);
+                }
                 push.right[3]=float(s);
                 for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
                     vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,j%3 ? pathStages_[j%3-1] : pipeline_);
@@ -3375,7 +3383,15 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             if (!sampling.screenReuse || frame==0) recordRaster(command);
             if (last && (!directShadow || sampling.guides)) recordGbufferReadback(command);
         }
-        if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, last, last ? 3 : UINT32_MAX);
+        std::function<void()> yieldBatch;
+        if(!sampling.studio.empty() && std::getenv("RT_STUDIO_PACE") && !transfer &&
+           sampling.frames==1 && !(sampling.pathOptions&2u)) yieldBatch=[&] {
+            submitAndWait(command);
+            vkCheck(vkResetFences(device,1,&gpu.fence),"reset batch fence");
+            vkCheck(vkResetCommandBuffer(command,0),"reset batch commands");
+            vkCheck(vkBeginCommandBuffer(command,&begin),"begin batch");
+        };
+        if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, last, last ? 3 : UINT32_MAX,0,yieldBatch);
     }
     submitAndWait(command);
     if (rayQueryPass) {
@@ -4354,6 +4370,7 @@ int main(int argc, char** argv) {
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         if (sampling.transfer) vkGetDeviceQueue(device, sampling.families[1], 0, &sampling.copyQueue);
         if (loading.valid()) loading.get();
+        if(sampling.pathOptions&2048u) sampling.pathOptions|=wave_studio::fiberTable(scene,sampling.studio);
         sampling.wrapper=&creation;
         render(scene, upload, argv[2], argv[3], physical, device, queue, queueFamily,
                timestampValidBits, dumpPath, rayPlanePosition, directShaderPath, directPfmPath,

@@ -2578,6 +2578,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12Resource> studioUpload;
         if(pathFlags&512u) {
             auto data=wave_studio::read(argv[1]);
+            if(pathFlags&2048u) pathFlags|=wave_studio::fiberTable(scene,data);
             studioUpload=d.upload(data.data(),data.size()*sizeof(float));
             D3D12_RESOURCE_BARRIER b{};
             b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -2883,7 +2884,18 @@ int main(int argc,char** argv) {
             }
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
             if(pathWave) {
+                wave_studio::Batches batches;
+                const bool paced=(pathFlags&512u) && std::getenv("RT_STUDIO_PACE") && !measures &&
+                    batchPasses==1 && !globalPath && !copyQueue && !gpuSum;
                 for(unsigned s=0;s<unsigned(spp);++s) for(unsigned step=0;step<3u*unsigned(depth);++step) {
+                    if(paced && !step && s==batches.next) {
+                        d.submit();
+                        batches.complete();
+                        check(d.allocator->Reset(),"studio allocator");
+                        check(d.list->Reset(d.allocator.Get(),nullptr),"studio batch reset");
+                        bindTraceResources();
+                        d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
+                    }
                     if(sampleQuery && !step) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s);
                     d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
                     const unsigned phase[]={step,s,pathFlags|unsigned(forceBins)};

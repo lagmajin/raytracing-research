@@ -1,6 +1,7 @@
 #pragma once
 #include "pipeline_store.hpp"
 #include <cmath>
+#include <iostream>
 #include <algorithm>
 #include <cstdlib>
 #include <numeric>
@@ -11,6 +12,44 @@
 
 namespace wave_studio {
 constexpr unsigned bytes=1024*16;
+// Last 256 float4s are unused by small light trees. Heterogeneous
+// transmission or insufficient room keeps the analytic shader.
+template<class Scene>
+inline unsigned fiberTable(const Scene& scene,std::vector<float>& data) {
+    if(!std::getenv("RT_STUDIO_LUT") || data.size()>768*4) return 0;
+    float t=-1;
+    for(const auto& m:scene.materials) if(m.strand) {
+        float x=float(m.coeff[0]);
+        if(x!=float(m.coeff[1]) || x!=float(m.coeff[2]) || (t>=0 && t!=x)) return 0;
+        t=x;
+    }
+    if(!(t>0 && t<=1)) return 0;
+    data.resize(4096);
+    for(unsigned i=0;i<256;++i) {
+        double mu=double(i)/255;
+        double tau=std::pow(std::max(.0001f,t),std::sqrt(1-(1-mu*mu)/(1.55*1.55)));
+        double f=.04652+.95348*std::pow(1-mu,5);
+        double loop=f*tau;
+        auto p=&data[3072+4*i];
+        p[0]=float(f); p[1]=float(tau); p[2]=float(loop);
+        p[3]=float((1-f)*(1-f)*tau/(1-loop*loop));
+    }
+    return 4096;
+}
+
+// Fence-completion feedback, with bounded changes to avoid oscillation.
+struct Batches {
+    unsigned count=2, next=2;
+    rt::pso::Clock::time_point start=rt::pso::Clock::now();
+    void complete() {
+        double ms=rt::pso::elapsed(start);
+        if(ms>100) count=std::max(1u,count/2);
+        else if(ms<40) count=std::min(16u,2*count);
+        next+=count;
+        std::cerr<<"studio_batch_ms="<<ms<<" next="<<count<<"\n";
+        start=rt::pso::Clock::now();
+    }
+};
 // Each internal node stores two contiguous children, three float4s each.
 // Positive links address nodes (one-based), negative links address lights.
 inline void buildTree(std::vector<float>& data, unsigned count) {
