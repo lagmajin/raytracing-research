@@ -493,7 +493,7 @@ struct SamplingOptions {
     bool globalRoom=false, wideRoom=false, tiles=false, workerSweep=false;
     uint32_t ticketPhase=0;
     uint32_t tileWorkers=1024;
-    bool roomBound=false, roomOpaque=false;
+    bool roomBound=false, roomOpaque=false, roomLean=false;
     bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
     const char* nodeFile=nullptr;
     const char* resolve=nullptr;
@@ -1121,6 +1121,7 @@ public:
         if (timestampPool_)
             std::cout << std::fixed << std::setprecision(6)
                       << "gpu_as_build_ms=" << elapsedMs(0, 1)
+                      << " requested_as_bytes=" << asStorageBytes_
                       << " timestamp_period_ns=" << timestampPeriodNs_ << "\n";
     }
 
@@ -1858,6 +1859,7 @@ private:
             mesh.build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
             mesh.build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
                 | (positionFetch_ ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR : 0);
+            if(sampling_.roomLean) mesh.build.flags |= VK_BUILD_ACCELERATION_STRUCTURE_LOW_MEMORY_BIT_KHR;
             mesh.build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
             mesh.build.geometryCount = 1;
             mesh.build.pGeometries = &mesh.geometry;
@@ -2512,6 +2514,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         throw std::runtime_error("stereo needs full-ray room openings and two frames");
     if(sampling.timingBatches>100 && (!sampling.timingStream || !sampling.fixedPrimary || sampling.frames!=1))
         throw std::runtime_error("extended timing stream requires single-frame fixed primary");
+    if(sampling.roomLean && sampling.ticketPhase!=4)
+        throw std::runtime_error("--room-lean requires warp tickets");
     if((sampling.workerSweep && (!sampling.timingStream || !sampling.tiles || sampling.tileWorkers!=1024)) ||
        (sampling.tileWorkers!=1024 && !sampling.tiles))
         throw std::runtime_error("worker sweep requires a room tile timing stream");
@@ -3656,6 +3660,8 @@ int main(int argc, char** argv) {
             if(sampling.spatialLeaf<1024) return 2;
         } else if (option == "--room-bound") {
             sampling.roomBound=true;
+        } else if (option == "--room-lean") {
+            sampling.roomLean=true;
         } else if (option == "--room-opaque") {
             sampling.roomOpaque=true;
         } else if (option == "--room-openings") {

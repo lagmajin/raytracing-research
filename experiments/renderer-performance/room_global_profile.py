@@ -1,4 +1,5 @@
 """Collect RT and warp counters separately from uninstrumented timings."""
+import argparse
 import json
 import subprocess
 import sys
@@ -17,10 +18,15 @@ def profile(room, shader):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lean", action="store_true", help="compare warp BLAS build policies")
+    args = parser.parse_args()
+    shaders = ("warp", "lean") if args.lean else ("openingsfast", "roomglobal")
+    name = "room-lean" if args.lean else "room-global"
     results = {}
     for room in ("kitchen","bathroom"):
-        for shader in ("openingsfast","roomglobal"):
+        for shader in shaders:
             print(room, shader, flush=True)
             results[f"{room}-{shader}"] = profile(room, shader)
-    Path("docs/measurements/room-global-profile.json").write_text(
+    Path(f"docs/measurements/{name}-profile.json").write_text(
         json.dumps(results,indent=2)+"\n", newline="\n")

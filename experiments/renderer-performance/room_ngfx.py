@@ -95,7 +95,7 @@ def capture(cmd, ngfx, label, compact=False, metric_set=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('room', choices=['kitchen', 'bathroom'])
-    parser.add_argument('shader', choices=['roomprofile','roompanels','roomopenings','roomwave','roomglobal','roomwide','openingsfast','dxr'])
+    parser.add_argument('shader', choices=['roomprofile','roompanels','roomopenings','roomwave','roomglobal','roomwide','openingsfast','warp','duo','lean','dxr'])
     parser.add_argument('--ngfx', type=Path)
     parser.add_argument('--compact-ids', action='store_true', help='renumber Vulkan SPIR-V IDs for a repeat compile')
     parser.add_argument("--ada-set", type=int, choices=[0,1,2])
@@ -107,6 +107,9 @@ if __name__ == '__main__':
     dxr = args.shader == 'dxr'
     options = {} if dxr else dict(ray_only=True, variant='roomprofile', batches=40,
                                   panels=args.shader!='roomprofile', openings=args.shader=='roomopenings')
+    if args.shader in ("warp","duo","lean"):
+        from room_beams import path
+        options.update(openings=True, fast_openings=True, stereo=False, offsets=path, tiles="duo" if args.shader=="duo" else "warp", room_lean=args.shader=="lean", workers=2048)
     if args.shader in ("roomwave", "openingsfast", "roomglobal", "roomwide"):
         from room_beams import path
         options.update(openings=True, fast_openings=True, stereo=False, offsets=path, wave=args.shader=="roomwave", global_room=args.shader=="roomglobal", wide=args.shader=="roomwide")
