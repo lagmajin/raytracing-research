@@ -52,3 +52,31 @@ Vulkan は両室で ray 単独より全併用が短い。DXR は両室で ray �
 `python experiments/renderer-performance/room_detail_lod.py` の後に `python experiments/renderer-performance/room_lod_review.py` を実行。out/transport に各画像と左右の比較を保存。表示は x/(1+x) の後に 1/2.2 乗。[各回と単独設定の測定値](measurements/detail-lod.json)。
 
 サブ研究 3ca1571 の rendering/132、proof/56、sampling/56 と Issue 22 の追記も確認。負荷変動時の予測誤差、再計測の費用が残る。今回の短い静止試験から履歴による自動切替の優位は判断しない。
+
+## シーンと GPU ごとの自動選択
+
+リポジトリ直下で次の共通ランチャーを使う。DXR と Vulkan の既存の実行ファイル、上記と同じビルド配置、Python、NumPy、Pillow、変換済み 1920×1080 の室内シーンが必要。出力は PFM と同名の PNG。個別の exe の既定動作は変更しない。
+
+```powershell
+python experiments/renderer-performance/auto_lod.py dxr out/interiors/kitchen/kitchen.rt out/kitchen-auto.pfm
+python experiments/renderer-performance/auto_lod.py vulkan out/interiors/bathroom/bathroom.rt out/bathroom-auto.pfm
+```
+
+- 初回は参照8パスと、既定・shader・texture・両者・ray quality・全併用の2パスを往復比較。線形 MSE が既定比 +1% 以内、既定との表示 RGB 各成分の絶対差が平均1、99パーセンタイル8以内（255段階幅）を条件にする。単一 seed の経験的な判定で、局所誤差保証はない。
+- 往復とも既定より短く平均5%以上短縮した候補から最速を選ぶ。さらに既定と候補を逆順含めて再測定し同じ時間条件を要求。落選時は既定。6候補の再測定12回を4回に絞る代わりに次点を取り逃す。
+- out/transport/lod-profiles に24時間保存。GPU名・UUID・ドライバ、API、バイナリ・シェーダー・スクリプト・シーン本体、OBJと画像のパス・サイズ・更新時刻を照合。nvidia-smi で1台に絞れない場合や未知のシーン命令ではキャッシュしない。負荷変化や同サイズ同時刻の素材置換には `--refresh`。静止室内の固定プリセット専用で、動画・他GPUは未検証。
+
+### RTX 4070 Ti、ドライバ621.47、前節と同じフルHD条件
+
+[全試行](measurements/auto-lod.json)。metrics は選定、validation.auto は暫定候補、final_ms は再確認後に別プロセスで各1回測った GPU ms。既定に戻った場合にも独立に実行したため時間が揺れる。画素は選択した設定と完全一致した。
+
+|対象|暫定→確定|既定|全併用|自動|全併用→自動の線形 MSE|
+|---|---|---:|---:|---:|---:|
+|DXR Kitchen|texture→既定|81.22|88.66|81.34|0.232043 → 0.211933|
+|DXR Bathroom|既定→既定|87.83|88.06|88.12|1.173082 → 1.146587|
+|Vulkan Kitchen|texture→既定|409.74|357.27|486.36|1.072101 → 1.071495|
+|Vulkan Bathroom|両者→両者|650.95|503.19|537.49|2.396004 → 2.395432|
+
+DXR Kitchen は全併用の表示差 p99 が103で失格。texture は暫定で平均87.83 ms 対111.83 ms、再確認で90.43 ms 対83.76 ms と逆転。Vulkan Kitchen は往路406.52 ms 対400.50 ms で見送り。全併用の方が速い条件もあり、保守的な選択が常に最速とは言えない。Vulkan Bathroom は確認時も平均548.85 ms 対624.46 ms。負荷の推移を分離できず、長期の短縮率は未確定。
+
+`python experiments/renderer-performance/room_auto_lod.py` で再測定し out/transport に既定・全併用・自動の順で原寸比較を作る。今回の測定は同じビルド・seed の前節の参照PFMを再利用。12回の選定だけで壁時計16.3〜58.8秒を要した。参照と確認の費用は別途必要。初回の単発レンダリングを速める用途には向かない。サブ研究は 3ca1571、Issue 22 まで更新なし。研究132の再計測費の問題を踏まえ、予測と再確認を別に記録した。

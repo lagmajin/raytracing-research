@@ -7,9 +7,9 @@ import numpy as np
 from transport_sweep import out, root, read_pfm
 
 
-def draw(api, room, level, full=False):
-    scene = root/room/(room+".rt" if full else "small.rt")
-    f = out/f"lod-{api}-{room}-{level}.pfm"
+def draw(api, room, level, full=False, *, scene=None, target=None):
+    scene = scene or root/room/(room+".rt" if full else "small.rt")
+    f = target or out/f"lod-{api}-{room}-{level}.pfm"
     b = Path("build-hybrid-preview-"+api)
     n = (8 if level=="ref" else 2) if full else (32 if level=="ref" else 6)
     if api=="dxr":
@@ -35,7 +35,10 @@ def draw(api, room, level, full=False):
     else:
         gpu = float(re.search(r"\bworkload_ms=([0-9.]+)",p.stdout)[1])
     x = read_pfm(f)
-    assert x.shape==((1080,1920,3) if full else (180,320,3)) and np.isfinite(x).all()
+    if x.shape!=((1080,1920,3) if full else (180,320,3)) or not np.isfinite(x).all():
+        raise ValueError("unexpected LOD render dimensions or pixels")
+    if not np.isfinite(gpu) or gpu<=0:
+        raise ValueError("invalid GPU timestamp")
     return x,gpu
 
 
