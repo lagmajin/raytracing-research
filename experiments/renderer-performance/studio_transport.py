@@ -12,7 +12,7 @@ from studio_auto import draw
 FEATURES = ("LIGHT_MAP", "ROULETTE", "WORLD", "SPATIAL", "AUTO", "LENS")
 
 
-SEQUENCE_FEATURES = ("STOP", "WIDE", "INDEPENDENT")
+SEQUENCE_FEATURES = ("STOP", "WIDE", "INDEPENDENT", "GRAPH", "BVNDF")
 
 
 def main():
@@ -22,18 +22,23 @@ def main():
     parser.add_argument("--spp", type=int, default=48)
     parser.add_argument("--features", nargs="+", choices=FEATURES+SEQUENCE_FEATURES, default=FEATURES)
     parser.add_argument("--frames", type=int, default=1, help="static subframes per dispatch sequence")
+    parser.add_argument("--api", choices=("dxr","vulkan"))
     parser.add_argument("--pairs", type=int, default=2)
     args = parser.parse_args()
+    if args.api=="vulkan" and set(args.features)=={"GRAPH"}:
+        parser.error("Work Graphs require DXR")
     if args.pairs < 1 or args.spp < 1:
         parser.error("positive pairs and spp required")
     if not 1 <= args.frames <= 64:
         parser.error("--frames must be in 1..64")
     os.environ["RT_STUDIO_FRAMES"] = str(args.frames)
     args.directory.mkdir(exist_ok=True, parents=True)
-    for k in ("NRC", "PT", "HITS", "RAYS", "GUIDE", "DEEP", "PACE", "STAGES", "LINEAR"):
+    for k in ("NRC", "PT", "HITS", "RAYS", "GLOSS_COUNTS", "GUIDE", "DEEP", "PACE", "STAGES", "LINEAR"):
         os.environ.pop("RT_STUDIO_"+k, None)
     os.environ.update(RT_STUDIO_QUIET="1", RT_STUDIO_SCHEDULE="1", RT_STUDIO_NATIVE="1")
-    for api in ("dxr", "vulkan"):
+    for api in ((args.api,) if args.api else ("dxr", "vulkan")):
+        if api=="vulkan" and set(args.features)=={"GRAPH"}:
+            continue
         ratios = []
         for pair in range(args.pairs):
             times = {}

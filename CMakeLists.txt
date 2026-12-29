@@ -1143,6 +1143,23 @@ if(WIN32)
             shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         endforeach()
       endforeach()
+      # Keep the compute path buildable with older DXC releases.
+      execute_process(COMMAND "${DXC_EXECUTABLE}" -help OUTPUT_VARIABLE rt_graph_profiles)
+      if(rt_graph_profiles MATCHES "lib_6_8")
+        foreach(graph_variant IN ITEMS plain checker)
+          set(graph_path "${DXR_SHADER}.wave")
+          set(graph_args "")
+          if(graph_variant STREQUAL "checker")
+            string(APPEND graph_path ".checker")
+            set(graph_args -D RT_CHECKER=1)
+          endif()
+          list(APPEND path_outputs "${graph_path}.graph")
+          add_custom_command(OUTPUT "${graph_path}.graph"
+            COMMAND "${DXC_EXECUTABLE}" -T lib_6_8 -O3 -D RT_PATH_WAVE=1 -D RT_NO_STATS=1 -D WF_GRAPH=1 -D WF_PHASE=2 ${graph_args} -Fo "${graph_path}.graph" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
+            VERBATIM)
+        endforeach()
+      endif()
       add_custom_target(rt_path_wave_dxr DEPENDS ${path_outputs})
       add_dependencies(rt_dxr rt_path_wave_dxr)
       if(RT_BUILD_MATERIAL_SER)

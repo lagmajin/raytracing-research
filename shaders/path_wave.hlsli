@@ -69,9 +69,37 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
     return c;
 }
 #include "../include/path_wave.inc"
+#ifdef WF_GRAPH
+struct GridRecord { uint3 grid : SV_DispatchGrid; };
+struct TileRecord { uint base; };
+// Cull empty 64-pixel shadow tiles before launching the ray-query node.
+[Shader("node")]
+[NodeLaunch("broadcasting")]
+[NodeIsProgramEntry]
+[NodeMaxDispatchGrid(65535,1,1)]
+[NumThreads(64,1,1)]
+void QueueShadow(DispatchNodeInputRecord<GridRecord> input, uint3 tid:SV_DispatchThreadID,
+                 [MaxRecords(64)] NodeOutput<TileRecord> TraceShadow) {
+    uint base=tid.x*64, size=dimensions.x*dimensions.y;
+    bool activeTile=false;
+    if(base<size) activeTile=asuint(outputImage[6*size+base].y)!=0;
+    ThreadNodeOutputRecords<TileRecord> work=TraceShadow.GetThreadNodeOutputRecords(activeTile ? 1 : 0);
+    if(activeTile) work.Get().base=base;
+    work.OutputComplete();
+}
+[Shader("node")]
+[NodeLaunch("broadcasting")]
+[NodeDispatchGrid(1,1,1)]
+[NumThreads(64,1,1)]
+void TraceShadow(DispatchNodeInputRecord<TileRecord> tile,uint lane:SV_GroupIndex) {
+    wfRun(tile.Get().base,lane,dimensions.x*dimensions.y,groups.x,groups.y,dimensions.z,false,false);
+}
+#else
 [numthreads(8,8,1)]
 void main(uint3 groupId:SV_GroupID,uint lane:SV_GroupIndex) {
     uint base=(groupId.y*((dimensions.x+7)/8)+groupId.x)*64;
     if(base>=dimensions.x*dimensions.y) return;
     wfRun(base,lane,dimensions.x*dimensions.y,groups.x,groups.y,dimensions.z,(groups.z&1u)!=0u,groups.x/3u+1u==(dimensions.w&0xffffffu));
 }
+
+#endif

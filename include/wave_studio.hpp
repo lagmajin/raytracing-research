@@ -17,7 +17,7 @@ inline unsigned experiments(unsigned flags) {
     unsigned mode=0;
     for(auto key:{"RT_STUDIO_NRC","RT_STUDIO_PT","RT_STUDIO_GUIDE","RT_STUDIO_DEEP","RT_STUDIO_RAYS"})
         mode=2*mode+unsigned(std::getenv(key)!=nullptr);
-    if(mode&1) return 8192u;
+    if((mode&1) || std::getenv("RT_STUDIO_GLOSS_COUNTS")) return 8192u;
     unsigned f=mode<<13;
     if(std::getenv("RT_STUDIO_ROULETTE")) f|=262144u;
     if(std::getenv("RT_STUDIO_LIGHT_MAP")) f|=524288u|16384u;
@@ -40,11 +40,12 @@ inline unsigned scratch(unsigned f) {
     return (f&8192u)?1u:(f&65536u)?10u:(f&16384u)?8u:(f&131072u)?7u:(f&98304u)?5u:0u;
 }
 // Local static-view sequences. The high bits of the sample word are
-// represented exactly by the Vulkan float push constant (at most 23 bits).
+// represented exactly by the Vulkan float push constant (at most 24 bits).
 struct Sequence {
     unsigned count=1, tag=0, planes=0;
     explicit Sequence(unsigned flags) : planes(scratch(flags)) {
         if((flags&2354u)!=2064u) return;
+        if((flags&512u) && std::getenv("RT_STUDIO_BVNDF")) tag|=8388608;
         if((flags&512u) && std::getenv("RT_STUDIO_STRATA")) tag|=524288;
         if((flags&512u) && std::getenv("RT_STUDIO_INDIRECT")) {
             if(planes) throw std::runtime_error("Indirect filter needs exclusive studio history");
@@ -58,7 +59,9 @@ struct Sequence {
             if(std::getenv("RT_STUDIO_EARS")) { tag|=4194304; planes+=2; }
         }
         if(std::getenv("RT_STUDIO_FOCUS")) tag|=262144;
-        if(std::getenv("RT_STUDIO_WIDE")) tag|=32768;
+        if((flags&8192u) && !(flags&2097152u)) {
+            if(std::getenv("RT_STUDIO_GLOSS_COUNTS")) tag|=32768;
+        } else if(std::getenv("RT_STUDIO_WIDE")) tag|=32768;
         if(std::getenv("RT_STUDIO_INDEPENDENT")) tag|=131072;
         if(std::getenv("RT_STUDIO_STOP") && (flags&1572864u)) {
             tag|=65536;

@@ -367,6 +367,7 @@ static std::vector<char> loadComputeBinary(const std::string& file) {
     if(!f) throw std::runtime_error("Cannot read shader");
     return bytes;
 }
+#include "studio_graph.hpp"
 static bool projectedShadows=false, transportPolicy=false;
 static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool fast,int formula=0,int probe=0,int lanes=1,bool filter=false,bool noStats=false,bool noShadowTraversal=false,bool ris=false,bool spatial=false,bool merge=false,bool temporalEntry=false,bool checker=false,bool omm=false,bool alphaCutout=false,bool ommAlpha=false,const SpectralInput* spectrum=nullptr,bool stochasticAlbedo=false,bool stochasticNormal=false,bool linked=false,bool lightMix=false,bool environmentNee=false,bool denoiseAov=false,bool uniformVolume=false,bool staticGI=false,const char* profile="",bool* localCloth=nullptr) {
     const char* path = volume ? RT_VOLUME_SHADER_PATH : fast ? RT_SPECIAL_SHADER_PATH : RT_DXR_SHADER_PATH;
@@ -2575,6 +2576,13 @@ int main(int argc,char** argv) {
             throw std::runtime_error("stereo requires resident pinhole triangle rooms");
         const bool lodHD=lodSession && scene.width==1920 && scene.height==1080;
         const uint64_t lodScratch=lodHD ? ray_lod::Request::scratchBytes : 0;
+        StudioGraph shadowGraph;
+        if(pathWave && (pathFlags&512u) && std::getenv("RT_STUDIO_GRAPH")) {
+            if(!globalPath && uint64_t(scene.width)*scene.height<=65535ull*4096 &&
+               std::string(wave_studio::suffix(pathFlags))==".wave")
+                shadowGraph.init(d,rootSig.Get(),pathPrefix+"graph");
+            std::cerr<<"studio_graph="<<shadowGraph.ready<<"\n";
+        }
         wave_studio::Sequence studioSequence(pathFlags);
         ComPtr<ID3D12GraphicsCommandList7> enhanced;
         if(pathWave && (pathFlags&512u)) {
@@ -2932,7 +2940,9 @@ int main(int argc,char** argv) {
                             d.uavBarrier();
                             d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
                         }
-                        if(globalPath && (step || packedPrimary)) {
+                        if(shadowGraph.ready && step%3==2)
+                            shadowGraph.dispatch(scene.width*scene.height);
+                        else if(globalPath && (step || packedPrimary)) {
                             auto moveState=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) {
                                 auto barrier=counterBarrier;
                                 barrier.Transition.pResource=r;

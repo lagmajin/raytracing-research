@@ -251,7 +251,7 @@ F studioPacked(F a,F b) {
 F studioBias(F x){return F(wfUnpack(bits(x.x)),wfUnpack(bits(x.y)));}
 F studioSlope(F x){return F(wfUnpack(bits(x.z)),wfUnpack(bits(x.w)));}
 void wfCountRay(uint size,uint i,V count) {
-    if((wfResearch()&8192u)!=0u && !studioStats()) {
+    if((wfResearch()&8192u)!=0u && !studioStats() && (studioWord()&32768u)==0u) {
         uint j=wfHistory(size,i);
         wfStore(j,wfLoad(j)+F(count,0));
     }
@@ -428,10 +428,21 @@ V wfCosine(V n,float a,float b) {
 }
 // Isotropic GGX visible-normal sampling (spherical cap). Return the
 // reflection density in solid angle for both sides of the MIS pair.
-V wfGloss(V n,V v,float alpha,float a,float b) {
+// Tokuyoshi & Eto, isotropic upper-hemisphere case. The stretched
+// cap area ratio is also the inverse density change for valid directions.
+float wfCapK(float nv,float alpha) {
+    if((studioWord()&8388608u)==0u || nv<=0.0 || alpha>1.0 || alpha<=0.0)
+        return 1.0;
+    float s=sqrt(max(0.0,1.0-nv*nv));
+    float a2=alpha*alpha;
+    return min(1.0,(1.0-a2)*(1.0+s)/(1.0+s+a2*(1.0-s))+1e-6);
+}
+V wfGloss(V n,V v,float alpha,float a,float b,out float areaRatio) {
     V t=normalize(cross(n,abs(n.z)<.99 ? V(0,0,1) : V(0,1,0)));
     V stretched=normalize(v*alpha+n*((1.0-alpha)*dot(n,v)));
-    float z=1.0-a*(1.0+dot(n,stretched));
+    float k=wfCapK(dot(n,v),alpha), c=dot(n,stretched);
+    areaRatio=k==1.0 ? 1.0 : (1.0+k*c)/(1.0+c);
+    float z=1.0-a*(1.0+k*c);
     float phi=6.28318530718*b;
     V h=stretched+n*z+(t*cos(phi)+cross(n,t)*sin(phi))*sqrt(max(0.0,1.0-z*z));
     h=h*alpha+n*((1.0-alpha)*dot(n,h));
@@ -478,6 +489,11 @@ float wfGuide(V n,V v,V c,float rough,uint finish) {
     return clamp(q,.08,.75);
 }
 float wfMixturePdf(V n,V t,V v,V l,V c,uint finish,float rough,float guide) {
+    if(finish==3u && (studioWord()&8388608u)!=0u) {
+        float nv=sfClamp(dot(n,v));
+        float len=sqrt(rough*rough+(1.0-rough*rough)*nv*nv);
+        return wfPdf(n,v,l,finish,rough)*(len+nv)/max(1e-12,len+wfCapK(nv,rough)*nv);
+    }
     if(finish!=1u || (wfFlags()&8u)==0u) return wfPdf(n,v,l,finish,rough);
     float nl=dot(n,l);
     if(nl<=0.0 || dot(v+l,v+l)<1e-16) return 0.0;
@@ -1278,10 +1294,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
                     float guide=wfGuide(n,-d.xyz,tint,rough,finish);
                     if(finish==3u) {
-                        nextDir=wfGloss(n,-d.xyz,rough,a,b);
+                        float areaRatio;
+                        nextDir=wfGloss(n,-d.xyz,rough,a,b,areaRatio);
                         float nl=sfClamp(dot(n,nextDir));
+                        // Separate diagnostic: proposed, below-horizon, valid.
+                        if(!last && (wfResearch()&8192u)!=0u && !studioStats() && (options&32768u)!=0u)
+                            wfAcc(wfHistory(size,i),nl>0.0 ? V(1,0,1) : V(1,1,0));
                         if(metal>=0.0) beta=incoming*wfMetal(tint,-d.xyz,nextDir,rough);
-                        beta*=2.0*nl/(nl+sqrt(rough*rough+(1.0-rough*rough)*nl*nl));
+                        beta*=areaRatio*2.0*nl/(nl+sqrt(rough*rough+(1.0-rough*rough)*nl*nl));
                     } else if(finish==1u && (wfFlags()&8u)!=0u) {
                         nextDir=a<guide ? wfCoatSample(n,axis,-d.xyz,wfCoatAlpha(tint,rough),a/guide,b)
                                        : wfCosine(n,(a-guide)/(1.0-guide),b);

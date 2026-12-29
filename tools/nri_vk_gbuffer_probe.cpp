@@ -488,6 +488,7 @@ struct StaticUploads {
 #endif
 #include "vk_executable_stats.inc"
 struct SamplingOptions {
+    bool studioBudget=false;
     bool studioWave=false,studioPartition=false,studioSync=false;
     bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false, filmPair=false;
@@ -1256,6 +1257,16 @@ public:
     void setPositionFetchActive(bool active) { positionFetchActive_ = active; }
 
     double elapsedMs(uint32_t beginIndex, uint32_t endIndex) const {
+        if(stagePending_ && sampling_.studioBudget) {
+            VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+            VkPhysicalDeviceMemoryProperties2 mem{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+            mem.pNext=&budget;
+            vkGetPhysicalDeviceMemoryProperties2(physical_,&mem);
+            VkDeviceSize local=0;
+            for(uint32_t j=0;j<mem.memoryProperties.memoryHeapCount;++j)
+                if(mem.memoryProperties.memoryHeaps[j].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) local+=budget.heapUsage[j];
+            std::cerr<<"studio_budget=complete local="<<local<<"\n";
+        }
         if(stagePending_) {
             std::vector<uint64_t> ticks(stageCount_+1);
             vkCheck(vkGetQueryPoolResults(device_,studioPool_,0,stageCount_+1,ticks.size()*8,ticks.data(),8,
@@ -4296,6 +4307,12 @@ int main(int argc, char** argv) {
             vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, extensions.data()),
                     "vkEnumerateDeviceExtensionProperties");
             if(sampling.pathOptions&512u) {
+                if(std::getenv("RT_STUDIO_STAGES") && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
+                    return !std::strcmp(e.extensionName,VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+                })) {
+                    rayQueryExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+                    sampling.studioBudget=true;
+                }
                 VkPhysicalDeviceSubgroupProperties sg{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
                 VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
                 props.pNext=&sg;
