@@ -28,7 +28,11 @@ def timing_report(paths, *, frames=False):
         if not lines or not lines[-1].startswith('{"api"'):
             raise ValueError(f"incomplete studio_ab log: {path}")
         rows.append(json.loads(lines[-1]))
-        variants.add((any(l.startswith("studio_flow_ms=") for l in lines),tuple(line for line in lines if line.startswith(("studio_variants=","studio_local=","studio_resolve=")))))
+        # One automatic policy can choose a different width for every job.
+        automatic=any(l.startswith("studio_pressure_percent=") for l in lines)
+        policy="auto" if automatic else any(l.startswith("studio_flow_ms=") for l in lines)
+        variants.add((policy,tuple(line for line in lines if line.startswith(
+            ("studio_variants=","studio_local=","studio_resolve=")))))
         batch = [line for line in lines if line.startswith("studio_frames_ms=")]
         if len(batch) != int(frames):
             raise ValueError(f"check frame timing mode for {path}")

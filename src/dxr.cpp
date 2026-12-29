@@ -17,7 +17,6 @@ __declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
 #endif
 #include "rt.hpp"
 #include "wave_studio.hpp"
-#include "studio_slice.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
 #include "pipeline_store.hpp"
@@ -2945,6 +2944,7 @@ int main(int argc,char** argv) {
                 const bool lookahead=std::getenv("RT_STUDIO_LOOKAHEAD")!=nullptr;
                 const bool asyncFlow=standardStudio && std::getenv("RT_STUDIO_FLOW") && !measures &&
                     batchPasses==1 && !globalPath && !copyQueue && !gpuSum && !shadowGraph.ready;
+                if(asyncFlow) flow.tune(spp);
                 for(unsigned frame=0;frame<studioSequence.count;++frame) {
                     if(slice.frames && frame && frame%slice.frames==0) {
                         slice.submit([&]{ d.submit(); });

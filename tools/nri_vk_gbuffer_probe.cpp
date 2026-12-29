@@ -3,7 +3,6 @@
 #include "rt.hpp"
 #include <functional>
 #include "wave_studio.hpp"
-#include "studio_slice.hpp"
 #include <random>
 #include "../include/room_beams.hpp"
 #include "../include/room_connections.hpp"
@@ -3502,6 +3501,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             flow.completed();
         };
         std::function<VkCommandBuffer()> yieldBatch;
+        if(asyncFlow) flow.tune(sampling.samples);
         if(asyncFlow) yieldBatch=[&] {
             vkCheck(vkEndCommandBuffer(command),"end async batch");
             drain();

@@ -65,6 +65,17 @@ def check(directory):
     log=directory/"resident.log"
     log.write_text('studio_variants=1,1,1\nstudio_wait_ms=500 frames=3\nstudio_wait_ms=1000 frames=3\nstudio_frames_ms=450,500,520\n'
                    '{"api":"dxr","spp":12,"selector":"tree","gpu_ms":1470,"sha256":"test"}')
+    first=directory/"auto1.log"
+    second=directory/"auto2.log"
+    first.write_text("studio_pressure_percent=6 initial_spp=12\n"+log.read_text())
+    second.write_text("studio_pressure_percent=81 initial_spp=4\nstudio_flow_ms=180 submitted=4 next=4\n"+log.read_text())
+    timing_report([first,second],frames=True)
+    try:
+        timing_report([log,first],frames=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("automatic and fixed policies mixed")
     report=timing_report([log],frames=True)
     assert report["median_fence_total_ms"]==1500 and report["median_gpu_total_ms"]==1470
     assert report["median_ms"]==500 and report["p95_ms"]==520 and report["over_500"]==1

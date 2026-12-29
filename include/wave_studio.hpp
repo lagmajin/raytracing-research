@@ -1,5 +1,6 @@
 #pragma once
 #include "pipeline_store.hpp"
+#include "studio_slice.hpp"
 #include <cmath>
 #include <iostream>
 #include <algorithm>
@@ -173,9 +174,20 @@ struct Flow {
     unsigned width=4, recorded=0, pending=0;
     rt::pso::Clock::time_point sent{};
     double budget;
+    bool firstAuto=false;
     explicit Flow(unsigned spp):budget(500./std::max(1u,spp)) {
         const char* mode=std::getenv("RT_STUDIO_FLOW");
         if(mode && std::string(mode)=="busy") width=1;
+    }
+    void tune(unsigned spp) {
+        const char* mode=std::getenv("RT_STUDIO_FLOW");
+        if(!mode || std::string(mode)!="auto") return;
+        int load=studioLoad();
+        // Leave a full sample group on unknown load.
+        firstAuto=true;
+        width=load>=80 ? 4u : load>=45 ? 6u : std::max(1u,spp);
+        width=std::min(width,std::max(1u,spp));
+        std::cerr<<"studio_pressure_percent="<<load<<" initial_spp="<<width<<"\n";
     }
     bool boundary() { return recorded++==width; }
     void submitted() {
@@ -186,7 +198,10 @@ struct Flow {
     void completed() {
         double ms=rt::pso::elapsed(sent);
         const double per=ms/pending;
-        if(per>budget) width=std::max(1u,width/2);
+        // The first fence also covers setup (including AS work), so it is
+        // not a representative per-sample observation.
+        if(firstAuto) firstAuto=false;
+        else if(per>budget) width=std::max(1u,width/2);
         else if(per<.7*budget) width=std::min(12u,width*2);
         std::cerr<<"studio_flow_ms="<<ms<<" submitted="<<pending<<" next="<<width<<"\n";
         pending=0;

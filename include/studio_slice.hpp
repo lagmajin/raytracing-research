@@ -11,8 +11,34 @@
 #endif
 
 namespace wave_studio {
-// Same-session, cooperating local renderers. Never hold the mutex while
-// recording commands, loading scene files or encoding the returned image.
+// Read immediately before recording, after host scene setup. The optional
+// Windows NVML C ABI is resolved from System32 only, with no SDK dependency.
+inline int studioLoad() {
+#ifdef _WIN32
+    HMODULE lib=LoadLibraryExW(L"nvml.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if(!lib) return -1;
+    struct Rates { unsigned gpu,memory; } rates{};
+    auto init=reinterpret_cast<int(*)()>(GetProcAddress(lib,"nvmlInit_v2"));
+    auto stop=reinterpret_cast<int(*)()>(GetProcAddress(lib,"nvmlShutdown"));
+    auto count=reinterpret_cast<int(*)(unsigned*)>(GetProcAddress(lib,"nvmlDeviceGetCount_v2"));
+    auto get=reinterpret_cast<int(*)(unsigned,void**)>(GetProcAddress(lib,"nvmlDeviceGetHandleByIndex_v2"));
+    auto read=reinterpret_cast<int(*)(void*,Rates*)>(GetProcAddress(lib,"nvmlDeviceGetUtilizationRates"));
+    int load=-1;
+    if(init && stop && count && get && read && init()==0) {
+        unsigned n=0;
+        void* device=nullptr;
+        if(count(&n)==0 && n==1 && get(0,&device)==0 && read(device,&rates)==0 && rates.gpu<=100)
+            load=int(rates.gpu);
+        stop();
+    }
+    FreeLibrary(lib);
+    return load;
+#else
+    return -1;
+#endif
+}
+
+// Only hold the mutex around submission and completion.
 struct Slice {
     unsigned frames=0;
 #ifdef _WIN32

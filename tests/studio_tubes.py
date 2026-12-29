@@ -92,6 +92,11 @@ f 3 2 4
         os.environ.update(RT_STUDIO_LOCAL="mask10",RT_STUDIO_FLOW="busy")
         _,async12=draw(api,edge,root/"async12.pfm","wave",12)
         np.testing.assert_array_equal(async12,ref12)
+        os.environ["RT_STUDIO_FLOW"]="auto"
+        os.environ["RT_STUDIO_LOCAL"]="mask3:32" if api=="dxr" else "mask7:32"
+        _,tuned=draw(api,edge,root/"tuned12.pfm","wave",12)
+        np.testing.assert_array_equal(tuned,ref12)
+        os.environ.update(RT_STUDIO_LOCAL="mask10",RT_STUDIO_FLOW="busy")
         if api=="dxr":
             os.environ["RT_STUDIO_LOOKAHEAD"]="1"
             _,ahead12=draw(api,edge,root/"ahead12.pfm","wave",12)
