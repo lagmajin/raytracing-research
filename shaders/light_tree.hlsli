@@ -4,6 +4,9 @@ float treeScore(uint i,float3 p,uint level) {
     uint k=control.w+12*i;
     float3 center=asfloat(uint3(lights[k],lights[k+1],lights[k+2]));
     float3 normal=asfloat(uint3(lights[k+4],lights[k+5],lights[k+6]));
+    float power=asfloat(lights[k+3]);
+    // Negative power marks an experimentally trained, position-independent mass.
+    if(power<0) return -power;
     float3 delta=p-center;
     float d2=max(1e-12,dot(delta,delta));
     // Proxy only. NEE and hit MIS query the same segment from the same vertex.
@@ -12,7 +15,7 @@ float treeScore(uint i,float3 p,uint level) {
         float margin=min(.25,1e-4*rsqrt(d2));
         if(intersect(p,-delta,margin,1-margin,true).found) visibility=.12;
     }
-    return visibility*asfloat(lights[k+3])*(.05+max(0.,dot(normal,delta)*rsqrt(d2)))/(d2+asfloat(lights[k+7]));
+    return visibility*power*(.05+max(0.,dot(normal,delta)*rsqrt(d2)))/(d2+asfloat(lights[k+7]));
 }
 float spatialScore(uint qi,float3 p) {
     Quad q=quads[qi];
@@ -51,12 +54,20 @@ uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
         return target;
     }
     if(control.z & 65536u) {
-        uint id=0, pos=0, level=0;
+        uint id=0, pos=0, level=0, first=0, end=control.w;
         if(!sampleLight) pos=quads[target].pad0&0x7fffffffu;
         [loop] while(true) {
             uint k=control.w+id*12;
             uint leaf=lights[k+11];
             if(leaf!=0xffffffffu) return lights[leaf];
+            float learned=asfloat(lights[k+3]);
+            if(learned<0 && asfloat(lights[k+4])>=.8*asfloat(lights[k+5])) {
+                uint count=end-first;
+                uint selected=sampleLight ? first+min(uint(u*count),count-1) : pos;
+                pdf/=count;
+                uint ordered=control.w+12*(2*control.w-1);
+                return lights[lights[ordered+selected]];
+            }
             uint l=lights[k+8],r=lights[k+9];
             float a=treeScore(l,p,level),b=treeScore(r,p,level);
             level++;
@@ -64,6 +75,7 @@ uint selectEmitter(float3 p,float3 receiver,uint target,float u,out float pdf) {
             bool left=sampleLight ? u<q : pos<lights[k+10];
             u=left ? u/q : (u-q)/(1-q);
             pdf*=left ? q : 1-q;
+            if(left) end=lights[k+10]; else first=lights[k+10];
             id=left ? l : r;
         }
     }

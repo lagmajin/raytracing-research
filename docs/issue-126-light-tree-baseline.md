@@ -19,3 +19,7 @@ Kitchen small.rtで880受光面、480可視候補、学習16.31 msの一回測�
 RTX 4070 Ti、DXR、320×180、depth 6、compact mesh。tree・256 spp・seed 871を参照として別途描画し、一様選択とtreeの32 spp、各3 seedを比較。いずれも同じジオメトリとカメラ。線形RGBの全画素MSEは一様0.09269、0.08054、0.08165、tree 0.07856、0.05570、0.05804。参照にもサンプリングノイズがあり真値との誤差ではない。32 spp常駐GPU時間中央値は各起動の7測定から一様9.273、9.490、10.963 ms、tree 11.891、11.277、10.611 ms。初期化・読み戻しは含まない。平均差と最大差、各測定値は [JSONL](measurements/kitchen-light-quality-126.jsonl)。画像はローカル out/kitchen-ref126.pfm と out/k126-方式-seed.pfm。再集計は experiments/renderer-performance/kitchen_light_quality.py。候補の実行には --no-stats --resident 9 --light-sampling 方式 を指定した。
 
 これは既存方式の評価で、学習型カットの描画、Vulkan、等時間比較は未実施。速度のばらつきがあるため1回の差を一般化しない。
+
+## DXR 画面単位パイロットの試作
+
+--light-sampling learned は8画素間隔のカメラ可視点から光源中心への遮蔽、余弦と逆二乗を用いた代理寄与をCPUで求め、正の事前値とともに光源木に保存。観測の最小値が最大値の80%以上の部分木を均等選択し、逆評価も同じ密度を使う。光源面の積分、BRDF、間接光と空間分割された学習は含まず論文方式の完全再現ではない。画像は32 spp、3 seed、depth 6、320×180、RTX 4070 Tiで測定。独立256 spp参照に対する線形RGB MSEは0.10438、0.07510、0.07874、各7回の常駐dispatch中央値は11.2794、9.85088、11.1329 ms。初期化と学習はdispatchに含まない。既存treeのMSEは0.07856、0.05570、0.05804で、この条件では試作を既定採用しない。[生データ](measurements/kitchen-learned-cut-126.jsonl)。実際のGPUカット発生率と逆PDFの独立検算、Vulkan、照明変化と高品質参照への収束は未検証。

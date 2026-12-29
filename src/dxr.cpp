@@ -1726,19 +1726,56 @@ int main(int argc,char** argv) {
                 std::memcpy(packedLights.data()+lights.size(),header,sizeof(header));
                 packedLights.insert(packedLights.end(),scene.emitterCdf.begin(),scene.emitterCdf.end());
                 for(size_t j=0;j<lights.size();j++) quads[lights[j]].pad0=uint32_t(j);
-            } else if(emitter=="tree" || emitter=="visibility") {
+            } else if(emitter=="tree" || emitter=="visibility" || emitter=="learned") {
                 if(emitter=="visibility") cameraFlags|=524288;
                 cameraFlags|=65536;
                 scene.buildLightTree();
+                std::vector<double> trained(scene.lightTree.size()), minimum(trained.size()), maximum(trained.size());
+                if(emitter=="learned") {
+                    std::vector<double> pilot(scene.lights.size(),.001);
+                    auto camera=makeCameraFrame(scene);
+                    Stats pilotStats{};
+                    for(int y=4;y<scene.height;y+=8) for(int x=4;x<scene.width;x+=8) {
+                        Hit hit;
+                        if(!scene.intersect(cameraRay(camera,x+.5,y+.5),hit,pilotStats)) continue;
+                        for(size_t j=0;j<pilot.size();++j) {
+                            const auto& source=scene.lightInfo[j];
+                            Vec delta=source.center-hit.p;
+                            double distance=length(delta);
+                            if(distance<=1e-5) continue;
+                            Vec direction=delta/distance;
+                            double receive=std::max(0.,dot(hit.n,direction));
+                            double emit=std::max(0.,-dot(source.normal,direction));
+                            if(receive==0 || emit==0) continue;
+                            Hit blocker;
+                            if(scene.intersect(Ray{hit.p,direction,1e-5,distance-1e-5},blocker,pilotStats,false,true)) continue;
+                            pilot[j]+=source.power*receive*emit/(distance*distance);
+                        }
+                    }
+                    for(size_t k=trained.size();k--;) {
+                        const auto& node=scene.lightTree[k];
+                        trained[k]=node.index>=0 ? pilot.at(node.index) : trained.at(node.left)+trained.at(node.right);
+                        minimum[k]=node.index>=0 ? trained[k] : std::min(minimum.at(node.left),minimum.at(node.right));
+                        maximum[k]=node.index>=0 ? trained[k] : std::max(maximum.at(node.left),maximum.at(node.right));
+                    }
+                }
                 for(size_t j=0;j<lights.size();j++) quads[lights[j]].pad0=scene.leafPosition[j];
+                size_t treeIndex=0;
                 for(const auto& node:scene.lightTree) {
                     float terms[8];
-                    store3(terms,node.center); terms[3]=float(node.power);
+                    store3(terms,node.center); terms[3]=emitter=="learned" ? -float(trained[treeIndex]) : float(node.power);
+                    ++treeIndex;
                     store3(terms+4,node.normal); terms[7]=float(node.radius2);
+                    if(emitter=="learned") { terms[4]=float(minimum[treeIndex-1]); terms[5]=float(maximum[treeIndex-1]); }
                     size_t k=packedLights.size(); packedLights.resize(k+12);
                     std::memcpy(packedLights.data()+k,terms,sizeof(terms));
                     packedLights[k+8]=node.left; packedLights[k+9]=node.right;
                     packedLights[k+10]=node.split; packedLights[k+11]=node.index;
+                }
+                if(emitter=="learned") {
+                    size_t start=packedLights.size();
+                    packedLights.resize(start+lights.size());
+                    for(size_t j=0;j<lights.size();++j) packedLights[start+scene.leafPosition[j]]=uint32_t(j);
                 }
             } else if(emitter=="power" || emitter=="spatial") {
                 cameraFlags|=emitter=="power" ? 131072 : 262144;
