@@ -416,6 +416,7 @@ struct Scene {
     bool fold=false;
     bool eight=false,avx=false,nearFirst=false;
     bool reciprocal=false,cacheFaces=false,guardFaces=false;
+    bool materialUV=false;
     std::vector<int> faceIndex;
     std::vector<FaceData> faceData;
     std::vector<LeafFace> leafFaces;

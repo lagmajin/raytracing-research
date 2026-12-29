@@ -169,7 +169,13 @@ void Scene::resolvePathHit(const Ray& ray,Hit& h,Stats& stats,bool brute) const 
     }
     h.n=p.shadingNormalAt(h.p,n);
     ++stats.resolvedHits;
-    if(!albedoPixels.empty() || !normalPixels.empty() || !materialAlbedoMaps.empty()) {
+    bool needUV=!albedoPixels.empty() || !normalPixels.empty() || !materialAlbedoMaps.empty();
+    if(materialUV && p.material>=0 && size_t(p.material)<materials.size()) {
+        const auto& m=materials[p.material];
+        needUV=!albedoPixels.empty() || !normalPixels.empty() || m.albedoMap>=0 ||
+               m.detail!=0 || m.finish==Finish::Fabric;
+    }
+    if(needUV) {
         h.uv=p.texcoordAt(h.p,n);
         ++stats.resolvedUVs;
     }

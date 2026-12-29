@@ -148,6 +148,22 @@ void payloads() {
               "any hit should not resolve attributes");
     }
     s.opacityPixels.clear();
+    s.materialAlbedoMaps.resize(1);
+    s.materialUV=true;
+    for(int mode=0;mode<4;++mode) {
+        auto& m=s.materials[0];
+        m.albedoMap=mode==1 ? 0 : -1;
+        m.detail=mode==2 ? 11u : 0u;
+        m.finish=mode==3 ? Finish::Fabric : Finish::Plain;
+        Stats stats;
+        Hit full,path;
+        check(s.intersect(r,full,stats) && s.intersect(r,path,stats,false,false,HitAttributes::Path),
+              "material UV hit");
+        check(stats.resolvedUVs==unsigned(mode!=0),"material UV demand");
+        check(full.primitive==path.primitive && full.t==path.t && (mode==0 || full.uv==path.uv),
+              "material UV payload");
+    }
+    s.materialUV=false;
     s.primitives={tri,tri};
     s.build();
     Hit h;
