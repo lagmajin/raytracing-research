@@ -491,6 +491,7 @@ struct SamplingOptions {
     bool minimizeOverlap=false,liveTune=false;
     uint32_t spatialLeaf=0;
     bool globalRoom=false, wideRoom=false, tiles=false, workerSweep=false;
+    uint32_t ticketPhase=0;
     uint32_t tileWorkers=1024;
     bool roomBound=false, roomOpaque=false;
     bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
@@ -591,6 +592,7 @@ public:
         if(resolvePipeline_) vkDestroyPipeline(device_,resolvePipeline_,nullptr);
         if(serPipeline_) vkDestroyPipeline(device_,serPipeline_,nullptr);
         if(serShader_) vkDestroyShaderModule(device_,serShader_,nullptr);
+        if(ticketStage_) vkDestroyPipeline(device_,ticketStage_,nullptr);
         for(auto p:pathStages_) if(p) vkDestroyPipeline(device_,p,nullptr);
         if (referencePipeline_) vkDestroyPipeline(device_, referencePipeline_, nullptr);
         if(primaryBuild_) vkDestroyPipeline(device_,primaryBuild_,nullptr);
@@ -865,7 +867,7 @@ public:
                 traceStages() | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
         }
         vkCmdPushConstants(command, pipelineLayout_, traceShaders(), 0, sizeof(push), &push);
-        if((sampling_.tiles || sampling_.globalRoom) && !referenceActive_) {
+        if((sampling_.tiles || sampling_.globalRoom) && (!referenceActive_ || sampling_.ticketPhase)) {
             VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             auto sync=[&](VkPipelineStageFlags from,VkAccessFlags src,VkPipelineStageFlags to,VkAccessFlags dst) {
                 barrier.srcAccessMask=src; barrier.dstAccessMask=dst;
@@ -879,14 +881,21 @@ public:
             vkCmdUpdateBuffer(command,visibility_.buffer,0,sampling_.tiles ? 32 : 16,init);
             sync(VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                 rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
-            if(sampling_.tiles) vkCmdDispatch(command,(((width_+31)/32)*((height_+31)/32)+63)/64,1,1);
-            else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
-            sync(cs,rw,cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
-            vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pathStages_[0]);
-            vkCmdDispatchIndirect(command,visibility_.buffer,sampling_.tiles ? 0 : 4);
-            if(sampling_.tiles) {
-                vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pathStages_[1]);
+            if(sampling_.ticketPhase && !referenceActive_) {
+                vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,ticketStage_);
                 vkCmdDispatch(command,workerOverride ? workerOverride : sampling_.tileWorkers,1,1);
+            } else {
+                if(sampling_.tiles) vkCmdDispatch(command,(((width_+31)/32)*((height_+31)/32)+63)/64,1,1);
+                else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                sync(cs,rw,cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+                vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pathStages_[0]);
+                vkCmdDispatchIndirect(command,visibility_.buffer,sampling_.tiles ? 0 : 4);
+                if(sampling_.tiles) {
+                    vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pathStages_[1]);
+                    // Ticket comparisons keep the original persistent baseline fixed.
+                    const uint32_t workers = sampling_.ticketPhase && referenceActive_ ? 1024u : sampling_.tileWorkers;
+                    vkCmdDispatch(command,workerOverride ? workerOverride : workers,1,1);
+                }
             }
             sync(cs,rw,cs,rw);
         } else if(sampling_.pathWave) {
@@ -1928,7 +1937,19 @@ private:
                deviceProperties.limits.maxComputeWorkGroupInvocations<1024 ||
                deviceProperties.limits.maxComputeWorkGroupSize[2]<16 || 32*(count+1)>deviceStorageRange)
                 throw std::runtime_error("unsupported room tile profile");
-            visibility_=makeBuffer(physical_,device_,32*(count+1),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+            if(sampling_.ticketPhase) {
+                if(!hasSpecId(readSpirv(shaderPath),113) ||
+                   (sampling_.timingReference && std::string(sampling_.timingReference)!=shaderPath))
+                    throw std::runtime_error("ticket mode requires roompersist for both stages");
+                VkPhysicalDeviceSubgroupProperties subgroup{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+                VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+                props.pNext=&subgroup;
+                vkGetPhysicalDeviceProperties2(physical_,&props);
+                if(sampling_.ticketPhase==4 && subgroup.subgroupSize!=32)
+                    throw std::runtime_error("warp tickets require subgroup size 32");
+            }
+            const VkDeviceSize queueBytes=sampling_.ticketPhase && !sampling_.timingReference ? 32 : 32*(count+1);
+            visibility_=makeBuffer(physical_,device_,queueBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                 VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                 VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
             tileReport_=makeBuffer(physical_,device_,32,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -2190,10 +2211,10 @@ private:
         if(sampling_.executableStats) reportExecutable(device_,pipeline_);
         if(sampling_.tiles) {
             if(!fixedBeauty) throw std::runtime_error("tile queue needs beauty");
-            VkSpecializationMapEntry fields[10];
+            VkSpecializationMapEntry fields[11];
             std::copy_n(entries,8,fields);
             fields[8]={111,32,4}; fields[9]={112,36,4};
-            uint32_t values[10]={};
+            uint32_t values[11]={};
             std::copy_n(data,8,values);
             VkSpecializationInfo options{10,fields,sizeof(values),values};
             auto stageInfo=pipelineInfo;
@@ -2202,6 +2223,13 @@ private:
                 values[8]=i+1; values[9]=i==0 ? 16 : 1;
                 vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&stageInfo,nullptr,&pathStages_[i]),"tile worker");
                 if(sampling_.executableStats) reportExecutable(device_,pathStages_[i]);
+            }
+            if(sampling_.ticketPhase) {
+                fields[10]={113,40,4};
+                values[8]=sampling_.ticketPhase; values[9]=1; values[10]=sampling_.ticketPhase==4 ? 4 : 8;
+                options.mapEntryCount=11;
+                vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&stageInfo,nullptr,&ticketStage_),"direct tile tickets");
+                if(sampling_.executableStats) reportExecutable(device_,ticketStage_);
             }
         }
         if(sampling_.globalRoom) {
@@ -2232,7 +2260,7 @@ private:
                     "fixed primary build pipeline");
         }
         if(sampling_.timingReference) {
-            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_,false,false,sampling_.filmShift,false,false,false,sampling_.spatialLeaf!=0);
+            auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_,false,false,sampling_.filmShift,false,false,false,sampling_.spatialLeaf!=0,false,false,sampling_.ticketPhase!=0);
             if(radius) spec.mapEntryCount=8; // reference has unrestricted traversal
             pipelineInfo.stage.module=reference;
             auto result=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&referencePipeline_);
@@ -2368,6 +2396,7 @@ private:
     VkPipeline primaryBuild_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     Buffer tileReport_;
+    VkPipeline ticketStage_{};
     VkPipeline pathStages_[2]{};
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
     VkShaderModule shader_ = VK_NULL_HANDLE;
@@ -3598,6 +3627,9 @@ int main(int argc, char** argv) {
             sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
         } else if (option == "--room-wide") {
             sampling.wideRoom=true;
+        } else if (option=="--direct-tickets" || option=="--warp-tickets") {
+            sampling.tiles=true;
+            sampling.ticketPhase=option=="--warp-tickets" ? 4 : 3;
         } else if (option == "--tile-workers" && i<argc) {
             const char* input=argv[i++];
             const char* end=input+std::strlen(input);

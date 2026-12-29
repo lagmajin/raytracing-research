@@ -38,12 +38,15 @@ if __name__ == "__main__":
     refs = json.loads((root/"room-connections-vulkan-check.json").read_text())
     import argparse
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode",choices=["persist","direct","warp"],default="persist")
     parser.add_argument("--sweep", action="store_true")
     parser.add_argument("--workers", type=int, default=1024)
     args=parser.parse_args()
     data = {}
     for room in ("kitchen", "bathroom"):
         digest = next(v["reference"] for v in refs[room] if v["offset"] == path[-1])
-        data[room] = [run(room, "persist", digest, args.workers, args.sweep) for _ in range(2)]
+        data[room] = [run(room, args.mode, digest, args.workers, args.sweep) for _ in range(2)]
     suffix="-sweep" if args.sweep else "" if args.workers==1024 else f"-{args.workers}"
+    if args.mode!="persist":
+        suffix="-"+args.mode+suffix
     (root/f"room-tile-frames{suffix}.json").write_text(json.dumps(data, indent=2)+"\n", newline="\n")

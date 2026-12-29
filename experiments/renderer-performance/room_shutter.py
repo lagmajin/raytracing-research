@@ -44,7 +44,7 @@ def material_scene(folder, native_hd=False):
 def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, spatial=0, bins=False, overlap=False, wave=False, live=False, global_room=False, wide=False, tiles=None, workers=1024, worker_sweep=False):
     if (workers!=1024 or worker_sweep) and not tiles:
         raise ValueError("workers require a tile shader")
-    if tiles is not None and (native_hd or tiles not in ("auto","persist","chunk") or fast_openings is not True or
+    if tiles is not None and (native_hd or tiles not in ("auto","persist","chunk","direct","warp") or fast_openings is not True or
                               spatial or wave or bins or room_bound or live or global_room or wide):
         raise ValueError("invalid room tile profile")
     if wide and (global_room or fast_openings is not True or spatial or wave or bins or live):
@@ -150,6 +150,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     ref='openingsfast' if fast_openings=='side' or room_bound else 'roomopenings'
                 if spatial or bins or wave or global_room or wide or tiles:
                     ref='spatialroom' if spatial else 'openingsfast'
+                if tiles in ("direct","warp"):
+                    ref="roompersist"
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
                 cmd+=['--no-pipeline-cache','--executable-stats']
@@ -186,7 +188,11 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     cmd+=["--room-tiles","--tile-workers",str(workers)]
                     if worker_sweep:
                         cmd.append("--tile-worker-sweep")
-                    shader={"auto":"roomtiles","persist":"roompersist","chunk":"roomchunk"}[tiles]
+                    if tiles in ("direct","warp"):
+                        cmd.append("--"+tiles+"-tickets")
+                        shader="roompersist"
+                    else:
+                        shader={"auto":"roomtiles","persist":"roompersist","chunk":"roomchunk"}[tiles]
                 if wide:
                     cmd.append("--room-wide")
                     shader="roomwide"
@@ -270,7 +276,12 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     raise RuntimeError("missing GPU tile counters")
                 w,t,j=map(int,counts.groups())
                 expected=((2*im.shape[1]+31)//32)*((2*im.shape[0]+31)//32)
-                if w+t!=expected or j!=16*t+workers*(4 if tiles=="chunk" else 1) or (tiles=="persist" and w):
+                if tiles in ("direct","warp"):
+                    height=4 if tiles=="warp" else 8
+                    blocks=((2*im.shape[1]+7)//8)*((2*im.shape[0]+height-1)//height)
+                    if w or t or j!=blocks+workers:
+                        raise RuntimeError(("direct coverage",w,t,j,blocks,workers))
+                elif w+t!=expected or j!=16*t+workers*(4 if tiles=="chunk" else 1) or (tiles=="persist" and w):
                     raise RuntimeError(("tile coverage", w,t,j))
                 row.update(wide_tiles=w,persistent_tiles=t,tickets=j)
             if global_room:

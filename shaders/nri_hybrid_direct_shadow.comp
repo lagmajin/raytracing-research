@@ -1,4 +1,8 @@
 #version 460
+#ifdef RT_FORCE_PERSIST
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#endif
 #ifdef RT_GLOBAL_ROOM
 #extension GL_KHR_shader_subgroup_ballot : require
 #endif
@@ -49,7 +53,11 @@ uvec3 stripPixel() {
 #define RT_PIXEL_ID gl_GlobalInvocationID
 #endif
 #ifdef RT_GPU_TILES
+#ifdef RT_FORCE_PERSIST
+layout(local_size_x=8,local_size_y=8,local_size_y_id=113,local_size_z_id=112) in;
+#else
 layout(local_size_x=8,local_size_y=8,local_size_z_id=112) in;
+#endif
 layout(constant_id=111) const uint tilePhase=0u;
 shared uint ticket;
 #elif defined(RT_ROOM_WIDE)
@@ -2583,6 +2591,35 @@ void main() {
     ivec2 dim=imageSize(outputImage);
     uvec2 grid=(uvec2(dim)+31u)/32u;
     uint total=grid.x*grid.y;
+#ifdef RT_FORCE_PERSIST
+    // No list for a homogeneous queue. Generate tickets in short vertical
+    // strips; the last strip may have fewer than 32 columns.
+    if(tilePhase>=3u) {
+        uint rows=gl_WorkGroupSize.y;
+        uint columns=(uint(dim.x)+7u)/8u;
+        uint height=(uint(dim.y)+rows-1u)/rows;
+        uint count=columns*height;
+        uint span=32u*height;
+        for(;;) {
+            uint q=0u;
+            if(tilePhase==4u) {
+                if(subgroupElect()) q=atomicAdd(state[1].y,1u);
+                q=subgroupBroadcastFirst(q);
+            } else {
+                if(gl_LocalInvocationIndex==0u) ticket=atomicAdd(state[1].y,1u);
+                barrier();
+                q=ticket;
+                barrier();
+            }
+            if(q>=count) break;
+            uint left=(q/span)*32u, width=min(32u,columns-left);
+            uint local=q%span;
+            uvec2 tile=uvec2(left+local%width,local/width);
+            shadePixel(ivec2(tile*gl_WorkGroupSize.xy+gl_LocalInvocationID.xy));
+        }
+        return;
+    }
+#endif
     if(tilePhase==0u) {
         uint id=gl_WorkGroupID.x*64u+gl_LocalInvocationIndex;
         if(id>=total) return;

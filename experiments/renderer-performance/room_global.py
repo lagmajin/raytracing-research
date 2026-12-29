@@ -26,18 +26,20 @@ def paired_stats(row):
                 base_range=[float(a.min()),float(a.max())])
 
 
-def run(room, refs, wide=False, repeat=False, tiles=None):
+def run(room, refs, wide=False, repeat=False, tiles=None, workers=1024):
     hashes = {v["offset"]:v["reference"] for v in refs}
     results = []
     for i in range(1 if repeat else len(path)):
         offsets = path[i:] + path[:i]
         row,_ = native(room,"vulkan","roomhq",len(path),offsets=offsets,still=True,
                        stereo=False,ray_only=True,variant="roomprofile",openings=True,
-                       panels=True,fast_openings=True,global_room=not wide and not tiles,wide=wide,tiles=tiles,paired=i==0,
+                       panels=True,fast_openings=True,global_room=not wide and not tiles,wide=wide,tiles=tiles,workers=workers,paired=i==0,
                        batches=35 if i==0 else 1,stats=i==1)
         row["match"] = row["sha256"] == hashes[offsets[-1]]
         if not i:
             row["paired"]=paired_stats(row)
+            if tiles in ("warp","direct"):
+                row.update(reference_workers=1024, candidate_workers=workers)
         results.append(row)
         print(room,i,row["match"],row.get("paired"),flush=True)
         if not row["match"]:
@@ -53,14 +55,19 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--wide", action="store_true")
-    modes.add_argument("--tiles", choices=["auto","persist","chunk"])
+    modes.add_argument("--tiles", choices=["auto","persist","chunk","direct","warp"])
     parser.add_argument("--repeat", action="store_true", help="reverse room order, final pose only")
+    parser.add_argument("--workers",type=int,default=1024)
     args = parser.parse_args()
+    if args.workers != 1024 and args.tiles not in ("warp","direct"):
+        parser.error("--workers requires warp or direct")
     rooms = ("bathroom","kitchen") if args.repeat else ("kitchen","bathroom")
-    data = {room:run(room, refs[room], args.wide, args.repeat, args.tiles) for room in rooms}
+    data = {room:run(room, refs[room], args.wide, args.repeat, args.tiles,args.workers) for room in rooms}
     name = "room-wide" if args.wide else "room-global"
     if args.tiles:
         name="room-tiles-"+args.tiles
+    if args.workers != 1024:
+        name += f"-{args.workers}"
     if args.repeat:
         name += "-repeat"
     (root/(name+".json")).write_text(json.dumps(data,indent=2)+"\n",newline="\n")
