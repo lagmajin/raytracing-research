@@ -1,0 +1,32 @@
+[
+  {
+    "seed": 11,
+    "secondary_samples": 1,
+    "gpu_workload_ms": 11.743232
+  },
+  {
+    "seed": 11,
+    "secondary_samples": 4,
+    "gpu_workload_ms": 9.97888
+  },
+  {
+    "seed": 23,
+    "secondary_samples": 1,
+    "gpu_workload_ms": 11.413504
+  },
+  {
+    "seed": 23,
+    "secondary_samples": 4,
+    "gpu_workload_ms": 15.210496
+  },
+  {
+    "seed": 37,
+    "secondary_samples": 1,
+    "gpu_workload_ms": 7.969792
+  },
+  {
+    "seed": 37,
+    "secondary_samples": 4,
+    "gpu_workload_ms": 9.802272
+  }
+]

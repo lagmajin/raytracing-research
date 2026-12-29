@@ -2075,6 +2075,9 @@ private:
             std::cout<<"room_panels="<<count<<" panel_build_ms="
                      <<std::chrono::duration<double,std::milli>(pso::Clock::now()-start).count()<<'\n';
         }
+        // Triangle indices and optional panel metadata are resolved after the
+        // learned-tree tail is built. Preserve those updates in every mode.
+        std::copy(lights_.begin(),lights_.end(),packedLights.begin());
         if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, packedLights.data(), size_t(lightBufferBytes));
         if(sampling_.localScene && lightBufferBytes)
             uploads_.promote(physical_,device_,lightBuffer_,lightBufferBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
