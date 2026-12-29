@@ -71,6 +71,16 @@ f 3 2 4
             del os.environ[key]
         _,exact=draw(api,gray,root/"exact.pfm","wave",4)
         assert np.max(np.abs(lut-exact)) < .001
+        os.environ.update(RT_STUDIO_RAYS="1", RT_STUDIO_TIMING="1", RT_STUDIO_STAGES="1")
+        _,counts=draw(api,gray,root/"counts.pfm","wave",4)
+        assert np.all(counts[...,0]==4) and np.all(counts>=0) and np.all(counts==np.floor(counts))
+        for key in ("RT_STUDIO_RAYS","RT_STUDIO_TIMING","RT_STUDIO_STAGES"):
+            del os.environ[key]
+        for experiment in ("DEEP","GUIDE","PT","NRC"):
+            os.environ["RT_STUDIO_"+experiment]="1"
+            _,trial=draw(api,gray,root/(experiment+".pfm"),"wave",8)
+            assert np.isfinite(trial).all()
+            del os.environ["RT_STUDIO_"+experiment]
         os.environ.pop("RT_STUDIO_NATIVE")
         print(api,"native",width(analytic))
         assert abs(width(analytic)-width(round_image))<=1

@@ -11,6 +11,22 @@
 #include <vector>
 
 namespace wave_studio {
+// Optional local adaptive Wavefront experiments. Scratch follows light records.
+inline unsigned experiments(unsigned flags) {
+    if ((flags&306u)!=16u) return 0;
+    unsigned mode=0;
+    for(auto key:{"RT_STUDIO_NRC","RT_STUDIO_PT","RT_STUDIO_GUIDE","RT_STUDIO_DEEP","RT_STUDIO_RAYS"})
+        mode=2*mode+unsigned(std::getenv(key)!=nullptr);
+    return (mode&1 ? 1 : mode)<<13;
+}
+inline unsigned scratch(unsigned f) {
+    return (f&8192u)?1u:(f&65536u)?10u:(f&16384u)?8u:(f&131072u)?7u:(f&98304u)?5u:0u;
+}
+inline void stages(const uint64_t* ticks,unsigned count,double scale,uint64_t mask=~uint64_t(0)) {
+    double ms[3]{};
+    for(unsigned i=0;i<count;++i) ms[i%3]+=double((ticks[i+1]-ticks[i])&mask)*scale;
+    std::cerr<<"studio_stages_ms="<<ms[0]<<","<<ms[1]<<","<<ms[2]<<"\n";
+}
 constexpr unsigned bytes=1024*16;
 // Last 256 float4s are unused by small light trees. Heterogeneous
 // transmission or insufficient room keeps the analytic shader.

@@ -2382,7 +2382,9 @@ int main(int argc,char** argv) {
             projectedShadows=transportPolicy=false;
         }
         auto shader=roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? RT_DXR_SHADER_PATH ".live.motion" : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
-        const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+".wave"+
+        if(pathWave && (pathFlags&2048u)) pathFlags|=wave_studio::experiments(pathFlags);
+        const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+
+            (wave_studio::scratch(pathFlags) ? ".wave.research" : ".wave")+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         if(pathWave) shader=loadComputeBinary(pathPrefix+"0");
         pso::Entry cacheEntry;
@@ -2573,7 +2575,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("stereo requires resident pinhole triangle rooms");
         const bool lodHD=lodSession && scene.width==1920 && scene.height==1080;
         const uint64_t lodScratch=lodHD ? ray_lod::Request::scratchBytes : 0;
-        auto output=d.buffer(((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        auto output=d.buffer(wave_studio::scratch(pathFlags)*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> studioUpload;
         if(pathFlags&512u) {
@@ -2679,11 +2681,12 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12QueryHeap> query;
         check(d.device->CreateQueryHeap(&qh,IID_PPV_ARGS(&query)),"CreateQueryHeap");
         auto ticks=d.buffer(24*submitPasses,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        const unsigned strideTiming=pathWave && std::getenv("RT_STUDIO_STAGES") ? 3u*depth : 1u;
         ComPtr<ID3D12QueryHeap> sampleQuery;
         ComPtr<ID3D12Resource> sampleTicks;
         if(pathWave && std::getenv("RT_STUDIO_TIMING") && spp<=4096 && !measures && batchPasses==1) {
             auto desc=qh;
-            desc.Count=UINT(spp)+1;
+            desc.Count=UINT(spp)*strideTiming+1;
             check(d.device->CreateQueryHeap(&desc,IID_PPV_ARGS(&sampleQuery)),"Studio timing heap");
             sampleTicks=d.buffer(8ull*desc.Count,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         }
@@ -2896,7 +2899,7 @@ int main(int argc,char** argv) {
                         bindTraceResources();
                         d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
                     }
-                    if(sampleQuery && !step) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s);
+                    if(sampleQuery && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
                     d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
                     const unsigned phase[]={step,s,pathFlags|unsigned(forceBins)};
                     d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
@@ -2927,8 +2930,8 @@ int main(int argc,char** argv) {
                     d.uavBarrier();
                 }
                 if(sampleQuery) {
-                    d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,UINT(spp));
-                    d.list->ResolveQueryData(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,UINT(spp)+1,sampleTicks.Get(),0);
+                    d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,UINT(spp)*strideTiming);
+                    d.list->ResolveQueryData(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,UINT(spp)*strideTiming+1,sampleTicks.Get(),0);
                 }
                 if(pathFlags&16u) {
                     d.list->SetPipelineState(pipeline.Get());
@@ -3151,11 +3154,12 @@ int main(int argc,char** argv) {
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
         if(sampleQuery) {
-            D3D12_RANGE range{0,8ull*(spp+1)};
+            D3D12_RANGE range{0,8ull*(spp*strideTiming+1)};
             check(sampleTicks->Map(0,&range,&ptr),"Studio samples");
             auto t=static_cast<const uint64_t*>(ptr);
+            if(strideTiming>1) wave_studio::stages(t,spp*strideTiming,1000./frequency);
             std::cerr<<"studio_samples_ms=";
-            for(int i=0;i<spp;++i) std::cerr<<(i?",":"")<<1000.*double(t[i+1]-t[i])/frequency;
+            for(int i=0;i<spp;++i) std::cerr<<(i?",":"")<<1000.*double(t[(i+1)*strideTiming]-t[i*strideTiming])/frequency;
             std::cerr<<"\n";
             sampleTicks->Unmap(0,nullptr);
         }

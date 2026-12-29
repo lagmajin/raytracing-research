@@ -139,8 +139,42 @@ F resolveGuide(uint i,uint size){return wfLoad((wfBasePlanes()+2u)*size+i);}
 #include "path_filter.inc"
 // The final shadow dispatch only covers visible candidates. Retire the
 // previous sample on the next full-film launch, including misses.
+uint wfResearch() {
+#ifdef WF_RESEARCH
+    return wfFlags();
+#else
+    return 0u;
+#endif
+}
+// Scratch is per film pixel, never per sorted lane. Local queues only.
+float wfRand(inout uint s);
+uint wfHistory(uint size,uint i) {
+    return (wfBasePlanes()+3u+(wfSplit()?2u:0u))*size+1024u+i;
+}
+void wfCountRay(uint size,uint i,V count) {
+    if((wfResearch()&8192u)!=0u) {
+        uint j=wfHistory(size,i);
+        wfStore(j,wfLoad(j)+F(count,0));
+    }
+}
 bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
     if(sampleNo==0u) {
+        uint j=wfHistory(size,i);
+        if((wfResearch()&16384u)!=0u) wfStore(j,F(0,0,0,0));
+        if((wfResearch()&65536u)!=0u) {
+            wfStore(j+8u*size,F(0,0,0,0));
+            wfStore(j+9u*size,F(0,0,0,0));
+        }
+        if((wfResearch()&229376u)!=0u) wfStore(j+2u*size,F(0,0,0,0));
+        if((wfResearch()&229376u)!=0u) {
+            wfStore(j+3u*size,F(0,0,0,0));
+            wfStore(j+4u*size,F(0,0,0,0));
+        }
+        if((wfResearch()&131072u)!=0u) {
+            wfStore(j+5u*size,F(0,0,0,0));
+            wfStore(j+6u*size,F(0,0,0,0));
+        }
+        if((wfResearch()&8192u)!=0u) wfStore(j,F(0,0,0,0));
         if(wfSplit()) {
             wfStore(wfAlbedo(size,i),F(0,0,0,0));
             wfStore(wfSpec(size,i),F(0,0,0,0));
@@ -152,6 +186,43 @@ bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
     }
     F prev=wfLoad(wfBasePlanes()*size+i);
     if(prev.w<0.0) return false;
+    if((wfResearch()&229376u)!=0u) {
+        uint j=wfHistory(size,i);
+        F prefix=wfLoad(j+3u*size);
+        if(prefix.w>0.0) {
+            V tail=max(V(0,0,0),(wfLoad(i).xyz-prefix.xyz)*float(samples));
+            F proposal=wfLoad(j+2u*size);
+            float score=dot(tail,V(.2126,.7152,.0722));
+            if((wfResearch()&98304u)==32768u) {
+                // Directional first moment of measured indirect contributions.
+                F prior=wfLoad(j+4u*size);
+                V moment=prior.xyz*.8+proposal.xyz*min(score,2.0);
+                wfStore(j+4u*size,F(moment,length(moment)));
+            } else if((wfResearch()&65536u)!=0u) {
+                F reservoir=wfLoad(j+4u*size);
+                float mass=.875*reservoir.w+score;
+                uint state=wfSeed(i)^sampleNo*0x94d049bbu;
+                F selected=wfLoad(j+8u*size);
+                if(score>0.0 && wfRand(state)*mass<score) {
+                    reservoir.xyz=proposal.xyz;
+                    selected.xyz=tail/score;
+                }
+                // Same forgetting factor for effective path count and target mass.
+                wfStore(j+8u*size,F(selected.xyz,.875*selected.w+1.0));
+                wfStore(j+4u*size,F(reservoir.xyz,mass));
+            }
+            if((wfResearch()&131072u)!=0u) {
+                // Online linear readout of two fixed ReLU features (bias, elevation).
+                F bias=wfLoad(j+5u*size), slope=wfLoad(j+6u*size);
+                float x=max(0.0,proposal.z);
+                V err=tail-bias.xyz-x*slope.xyz;
+                V delta=err*(.2/(1.0+x*x));
+                wfStore(j+5u*size,F(bias.xyz+delta,bias.w+1.0));
+                wfStore(j+6u*size,F(slope.xyz+x*delta,.8*slope.w+.2*dot(err,err)));
+            }
+            wfStore(j+3u*size,F(0,0,0,0));
+        }
+    }
     F m=wfLoad((wfBasePlanes()+1u)*size+i);
     F avg=updateMoments(wfLoad(i).xyz*float(samples),prev,m,0.18);
     wfStore(wfBasePlanes()*size+i,avg);
@@ -326,6 +397,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,out F h,out F a,out 
             float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit);
             if(depthT>0.0) {
                 if(shadow) {
+                    if((wfResearch()&16384u)!=0u) {
+                        h.w=h.w==0.0 ? depthT : min(h.w,depthT);
+                        a.w=max(a.w,depthT);
+                    }
                     if(commonT>0.0) h.xyz*=commonT;
                     else h.xyz*=clamp(materials[f.material].lo.xyz,V(0,0,0),V(1,1,1))*.909;
                 }
@@ -359,6 +434,10 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,out F h,out F a,out 
             float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit);
             if(depthT>0.0) {
                 if(shadow) {
+                    if((wfResearch()&16384u)!=0u) {
+                        h.w=h.w==0.0 ? depthT : min(h.w,depthT);
+                        a.w=max(a.w,depthT);
+                    }
                     if(commonT>0.0) h.xyz*=commonT;
                     else h.xyz*=clamp(materials[f.ids.y].coeff[0].xyz,V(0,0,0),V(1,1,1))*.909;
                 }
@@ -393,13 +472,15 @@ bool wfIntersect(V o,V d,out F h,out F a,out uint k) {
     if((wfFlags()&1024u)!=0u) return wfTubeTrace(o,d,1e30,h,a,k);
     return wfProxyHit(o,d,1e-6,1e30,h,a,k);
 }
-bool wfVisible(V o,V d,float limit,uint studioBase,out V transmittance) {
+bool wfVisible(V o,V d,float limit,uint studioBase,out V transmittance,out F depths) {
+    depths=F(0,0,0,0);
     transmittance=V(1,1,1);
     if((wfFlags()&2048u)!=0u) {
         F nh,na; uint nk;
         float commonT=(wfFlags()&4096u)!=0u ? .909*wfLoad(studioBase+1023u).y : 0.0;
         bool clear=!wfNative(o,d,limit,true,commonT,nh,na,nk);
         transmittance=nh.xyz;
+        depths=F(nh.w,na.w,limit,0);
         return clear;
     }
     if((wfFlags()&1024u)==0u) return wfProxyVisible(o,d,limit);
@@ -559,6 +640,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live) i=wfIndex(6u*size+i,3u);
     } else if(adaptive && phase==0u && step==0u) {
         if(sampleNo>samples) {
+            if((wfResearch()&8192u)!=0u) {
+                if(live) wfStore(i,wfLoad(wfHistory(size,i)));
+                return;
+            }
             WF_DIM dim=wfDimensions();
             // Literal arguments let both shader compilers specialize the
             // inner stencil without a storage selection branch per tap.
@@ -588,6 +673,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     if(phase==0u) {
         if(live && bounce==0u) {
             if(adaptive || sampleNo==0u) wfStore(i,F(0,0,0,0));
+            if((wfResearch()&229376u)!=0u) wfStore(wfHistory(size,i)+2u*size,F(0,0,0,0));
             uint seed=wfSeed(i)+sampleNo*0x9e3779b9u;
             float a=wfRand(seed);
             float b=wfRand(seed);
@@ -624,9 +710,36 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             wfStore(2u*size+i,F(rayDir,1));
         }
         if(live) live=wfLoad(size+i).w>0.0;
+        if(live && bounce==1u && (wfResearch()&229376u)!=0u) {
+            uint j=wfHistory(size,i);
+            F proposal=wfLoad(j+2u*size);
+            if(proposal.w>0.0) {
+                wfStore(j+2u*size,F(proposal.xyz,0));
+                if((wfResearch()&65536u)!=0u && sampleNo%2u!=0u) {
+                    F selected=wfLoad(j+8u*size);
+                    F reservoir=wfLoad(j+4u*size);
+                    if(selected.w>3.0 && reservoir.w>0.0) {
+                        wfAdd(size,i,selected.xyz*(reservoir.w/(selected.w*float(samples))),bounce,0.0);
+                        wfStore(size+i,F(0,0,0,0));
+                        live=false;
+                    }
+                }
+                if(live && (wfResearch()&131072u)!=0u) {
+                    F bias=wfLoad(j+5u*size), slope=wfLoad(j+6u*size);
+                    if(bias.w>=6.0 && slope.w<.0001 && sampleNo%4u!=0u) {
+                        V prediction=max(V(0,0,0),bias.xyz+max(0.0,proposal.z)*slope.xyz);
+                        wfAdd(size,i,prediction/float(samples),bounce,0.0);
+                        wfStore(size+i,F(0,0,0,0));
+                        live=false;
+                    }
+                }
+                if(live) wfStore(j+3u*size,F(wfLoad(i).xyz,1));
+            }
+        }
         if(live) {
             F o=wfLoad(size+i), d=(bounce==0u ? wfLoad(2u*size+i) : wfDirection(size,i));
             F hit,attr;
+            wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
             if(live) {
                 if(adaptive && step==0u && sampleNo==0u) wfStore((wfBasePlanes()+2u)*size+i,hit);
@@ -649,7 +762,35 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if(live) {
                 F o=wfLoad(4u*size+i);
                 V attenuation;
-                if(wfVisible(o.xyz,wfLoad(5u*size+i).xyz,o.w,studioBase,attenuation))
+                V direction=wfLoad(5u*size+i).xyz;
+                bool deep=(wfResearch()&16384u)!=0u && bounce==0u;
+                uint j=wfHistory(size,i);
+                bool visible=false;
+                // Sparse receiver-side deep shadow sample. Reuse only a
+                // translucent segment with close endpoints, never a black occluder.
+                if(deep) {
+                    F origin=wfLoad(j);
+                    if(origin.w>0.0 && distance(origin.xyz,o.xyz)<.001) {
+                        F segment=wfLoad(j+size);
+                        F depths=wfLoad(j+7u*size);
+                        // Two depth knots. Never interpolate inside the hair bundle.
+                        visible=o.w<=depths.z && distance(segment.xyz,direction)*o.w<.001 &&
+                            (o.w<depths.x-.001 || o.w>depths.y+.001);
+                        float tau=o.w<depths.x ? 1.0 : segment.w;
+                        attenuation=V(tau,tau,tau);
+                    }
+                }
+                if(!visible) {
+                    wfCountRay(size,i,V(0,0,1));
+                    F knots;
+                    visible=wfVisible(o.xyz,direction,o.w,studioBase,attenuation,knots);
+                    if(deep && visible && attenuation.x<1.0 && attenuation.x==attenuation.y && attenuation.x==attenuation.z) {
+                        wfStore(j,F(o.xyz,1));
+                        wfStore(j+size,F(direction,attenuation.x));
+                        wfStore(j+7u*size,knots);
+                    }
+                }
+                if(visible)
                     wfAdd(size,i,attenuation*wfLoad(weightSlot+i).xyz,bounce,wfLoad(weightSlot+i).w);
             }
             return;
@@ -708,6 +849,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 V probe=p+n*.015+radius*(tangent*cos(phi)+cross(n,tangent)*sin(phi));
                 F h2,a2;
                 uint b2;
+                if(radius<=.012) wfCountRay(size,i,V(0,1,0));
                 if(radius<=.012 && wfIntersect(probe,-n,h2,a2,b2) && bits(a2.z)==bits(attr.z) &&
                    abs(h2.w-.015)<.006 && dot(h2.xyz,n)>.8) {
                     V invD=V(625.0,1.0/.0011,1.0/.0009);
@@ -776,6 +918,31 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(finish==4u) beta/=a<.7 ? .7 : .3;
                     }
                     pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
+                    if(bounce==0u && !last && finish==0u && skin==0.0 && (wfResearch()&229376u)!=0u) {
+                        uint j=wfHistory(size,i);
+                        F prior=wfLoad(j+4u*size);
+                        if((wfResearch()&65536u)!=0u) {
+                            // Identity path shift is approximate inside a small static receiver footprint.
+                            F anchor=wfLoad(j+9u*size);
+                            if(bits(anchor.w)!=bits(attr.w) || distance(anchor.xyz,p)>.004 || dot(n,prior.xyz)<=0.0) {
+                                prior=F(0,0,0,0);
+                                wfStore(j+4u*size,prior);
+                                wfStore(j+8u*size,prior);
+                                wfStore(j+9u*size,F(p,attr.w));
+                            }
+                        }
+                        if((wfResearch()&98304u)==32768u && prior.w>0.0) prior.xyz/=prior.w;
+                        if(prior.w>0.0 && dot(n,prior.xyz)>.25 && (wfResearch()&98304u)!=0u) {
+                            // Full-support mixture. A sample below the receiver has zero weight.
+                            uint mixSeed=seed^0xe594b3adu;
+                            if(wfRand(mixSeed)<.2) nextDir=wfCosine(prior.xyz,a,b);
+                            float cosine=max(0.0,dot(n,nextDir));
+                            float density=.8*cosine+.2*max(0.0,dot(prior.xyz,nextDir));
+                            beta*=cosine/max(1e-10,density);
+                            pdf=density/3.14159265;
+                        }
+                        wfStore(j+2u*size,F(nextDir,1));
+                    }
                     uint lightCount=studio ? uint(wfLoad(studioBase).x) : wfLights();
                     if(lightCount>0u) {
                         uint k=min(uint(wfRand(seed)*float(lightCount)),lightCount-1u);
