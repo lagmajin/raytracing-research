@@ -29,21 +29,25 @@ def codec(folder):
 
 
 def sampling():
-    # Synthetic path distributions: log-normal brightness, occasional occlusion.
+    # Match the shader's prefix moments and the new sample innovation.
     rng=np.random.default_rng(42)
     n=120000
-    signal=10**rng.uniform(-3,1,(n,1))
-    paths=signal*rng.lognormal(0,rng.uniform(0,1,(n,1)),(n,12))
-    paths*=rng.random(paths.shape)>rng.uniform(0,.5,(n,1))
-    prefix=paths[:,:6]
-    mean=prefix.mean(1)
-    scale=np.maximum(.02,mean)
-    cv=prefix.std(1,ddof=1)/scale
-    last=np.abs(prefix[:,-1]-mean)/scale
-    # Predict the probability of a small change after six further paths.
-    target=np.abs(paths.mean(1)-mean)<.12*scale
+    signal=10**rng.uniform(-3,1,(n,1,1))*rng.uniform(.15,1,(n,1,3))
+    paths=signal*rng.lognormal(0,rng.uniform(0,1,(n,1,1)),(n,12,1))
+    paths*=rng.random((n,12,1))>rng.uniform(0,.5,(n,1,1))
+    paths*=rng.uniform(.8,1.2,paths.shape)
+    count=rng.integers(4,11,n)
+    norm=lambda x:np.linalg.norm(x,axis=1)
+    mask=np.arange(12)[None,:,None]<count[:,None,None]
+    mean=(paths*mask).sum(1)/count[:,None]
+    scale=np.maximum(.02,norm(mean))
+    cv=np.sqrt((((paths-mean[:,None])**2)*mask).sum((1,2))/(count-1))/scale
+    sample=paths[np.arange(n),count]
+    last=norm(sample-mean)/scale
+    after=mean+(sample-mean)/(count+1)[:,None]
+    target=norm(paths.mean(1)-after)<.12*scale
     features=np.column_stack([np.maximum(0,1-cv),np.maximum(0,.5-last),
-                              np.maximum(0,1-mean*10),np.ones(n)])
+                              np.maximum(0,1-scale*10),count/12,np.ones(n)])
     print("adaptive readout",np.linalg.lstsq(features,target,rcond=None)[0])
 
 

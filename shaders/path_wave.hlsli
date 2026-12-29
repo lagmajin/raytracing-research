@@ -60,6 +60,20 @@ float3 studioTex(uint layer,float2 uv) {
     return checkerTexture.SampleLevel(checkerSampler,float3(uv,layer),0).rgb;
 }
 #endif
+#ifdef WF_CLEAR_SHADOW
+// OBJ export flips Blender V, so the bitangent follows decreasing OBJ V.
+float3 glassNormal(float3 n,float3 e1,float3 e2,float2 du,float2 dv,float2 xy) {
+    float det=du.x*dv.y-du.y*dv.x;
+    if(abs(det)<1e-12) return n;
+    float3 t=(e1*dv.y-e2*du.y)*sign(det);
+    t-=n*dot(t,n);
+    if(dot(t,t)<1e-16) return n;
+    t=normalize(t);
+    float3 b=cross(n,t);
+    if(dot(b,(e1*dv.x-e2*du.x)*sign(det))<0.0) b=-b;
+    return normalize(n*sqrt(max(1e-6,1.0-dot(xy,xy)))+t*xy.x+b*xy.y);
+}
+#endif
 float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin,out float metal,out float3 transmission) {
     glow=0; skin=0; metal=-1.0; transmission=0;
     Material m=materials[asuint(a.z)];
@@ -76,7 +90,16 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
     if(finish==4u) { transmission=m.lo.xyz; return m.color; }
     float3 c=m.color;
 #ifdef RT_CHECKER
-    if(kind==2u && m.textureLayer!=0u) rough=studioTex(m.textureLayer,a.xy).r;
+    if(kind==2u && m.textureLayer!=0u) {
+        float3 packedMap=studioTex(m.textureLayer,a.xy);
+        rough=packedMap.r;
+#ifdef WF_CLEAR_SHADOW
+        if(m.alpha<0 && asuint(a.w)!=0xffffffffu) {
+            Quad face=quads[asuint(a.w)];
+            axis=glassNormal(n,face.u,face.v,face.uvU,face.uvV,packedMap.gb*2.0-1.0);
+        }
+#endif
+    }
     if((groups.z&512u)!=0u && kind==0 && all(c==1.0) && intensity.y<0) {
         float2 uv=clamp(frac(a.xy),.001,.999)*.5;
         float3 props=studioTex(m.textureLayer,uv+float2(0,.5));

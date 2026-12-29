@@ -404,13 +404,13 @@ bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
     V value=wfLoad(i).xyz*float(samples);
     float tolerance=.18;
     // Both native + tube bits select NAS. Native traversal takes precedence.
-    if((wfFlags()&3072u)==3072u && prev.w>=5.0 && samples>=8u) {
+    if((wfFlags()&3072u)==3072u && prev.w>=4.0 && prev.w<11.0 && samples==12u) {
         float scale=max(.02,length(prev.xyz));
         float cv=sqrt(max(0.0,(m.x+m.y+m.z)/(prev.w-1.0)))/scale;
         float last=length(value-prev.xyz)/scale;
         V hidden=max(V(0,0,0),V(1.0-cv,.5-last,1.0-10.0*scale));
-        float score=.22303629+dot(hidden,V(.61745511,.08797365,.10317819));
-        if(scale>.03 && last<1.0) tolerance+=.085*clamp((score-.40)*5.0,0.0,1.0);
+        float score=-.09981636+.07502449*prev.w+dot(hidden,V(.48621215,.18489065,.03400678));
+        if(scale>.035 && last<.85 && cv<.95) tolerance+=.105*clamp((score-.48)*4.0,0.0,1.0);
     }
     F avg=updateMoments(value,prev,m,tolerance);
     wfStore(wfBasePlanes()*size+i,avg);
@@ -1627,17 +1627,38 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
                 } else {
 #ifdef WF_CLEAR_SHADOW
-                    if(kind==2u && rough>0.0) {
-                        // Sample a GGX micro-normal; reject rays on the wrong geometric side.
-                        V axisG=normalize(cross(n,abs(n.z)<.99 ? V(0,0,1) : V(1,0,0)));
-                        float u=wfRand(seed), phi=6.2831853*wfRand(seed);
-                        V g=normalize(n+rough*rough*sqrt(u/max(1e-6,1.0-u))*
-                            (cos(phi)*axisG+sin(phi)*cross(n,axisG)));
-                        float ratioG=dot(hit.xyz,d.xyz)<0.0 ? 1.0/ior : ior;
-                        if(dot(g,d.xyz)<0.0 && dot(reflect(d.xyz,g),n)>0.0 &&
-                           dot(refract(d.xyz,g,ratioG),n)<=0.0) n=g;
-                    }
-#endif
+                    if(kind==2u) {
+                        // Sample the visible GGX normal over the full cap. Fresnel
+                        // selects reflection vs transmission, leaving G2/G1(view)
+                        // for separable Smith and eta^2 in radiance transport.
+                        V ns=dot(axis,d.xyz)<-1e-5 ? axis : n;
+                        float eta=dot(hit.xyz,d.xyz)<0.0 ? 1.0/ior : ior;
+                        float alphaG=rough*rough;
+                        V g=ns;
+                        if(alphaG>0.0) {
+                            V v=-d.xyz;
+                            V vh=normalize(alphaG*v+(1.0-alphaG)*dot(ns,v)*ns);
+                            V tg=normalize(cross(ns,abs(ns.z)<.99 ? V(0,0,1) : V(0,1,0)));
+                            float z=1.0-wfRand(seed)*(1.0+dot(ns,vh));
+                            float phi=6.28318530718*wfRand(seed);
+                            V h=vh+z*ns+sqrt(max(0.0,1.0-z*z))*(cos(phi)*tg+sin(phi)*cross(ns,tg));
+                            V m=alphaG*h+(1.0-alphaG)*dot(h,ns)*ns;
+                            if(dot(m,m)>1e-20) g=normalize(m);
+                        }
+                        float ci=sfClamp(-dot(d.xyz,g));
+                        float ct2=1.0-eta*eta*(1.0-ci*ci);
+                        float ct=sqrt(max(0.0,ct2));
+                        float rs=(eta*ci-ct)/max(1e-8,eta*ci+ct);
+                        float rp=(ci-eta*ct)/max(1e-8,ci+eta*ct);
+                        bool transmit=ct2>0.0 && wfRand(seed)>=.5*(rs*rs+rp*rp);
+                        nextDir=transmit ? eta*d.xyz+(eta*ci-ct)*g : reflect(d.xyz,g);
+                        float side=transmit ? -1.0 : 1.0;
+                        float co=side*dot(ns,nextDir);
+                        if(co<=0.0 || side*dot(n,nextDir)<=0.0 || ci<=0.0) beta=V(0,0,0);
+                        else beta*=(transmit ? eta*eta : 1.0)*(2.0*co)/
+                            (co+sqrt(co*co+alphaG*alphaG*max(0.0,1.0-co*co)));
+                    } else nextDir=reflect(d.xyz,n);
+#else
                     nextDir=reflect(d.xyz,n);
                     if(kind==2u) {
                         float eta=dot(hit.xyz,d.xyz)<0.0 ? 1.0/ior : ior;
@@ -1649,6 +1670,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             beta*=eta*eta;
                         }
                     }
+#endif
                 }
                 if(!last && bounce==1u && (options&4194304u)!=0u) {
                     uint e=earBase(size,i);

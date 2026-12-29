@@ -1716,7 +1716,10 @@ private:
             case Kind::Light: gpu.kind = 1; break;
             case Kind::Unlit: gpu.kind = 2; break;
             case Kind::Mirror: gpu.kind = 3; break;
-            case Kind::Glass: gpu.kind = 4; break;
+            case Kind::Glass:
+                gpu.kind = 4;
+                if((sampling_.pathOptions&2048u) && std::getenv("RT_STUDIO_NORMAL")) gpu.emission[3]=-1.f;
+                break;
             case Kind::GGX:
                 gpu.kind = 5;
                 gpu.diffuse[3] = float(m.invLoss);
@@ -1737,12 +1740,15 @@ private:
                     gpu.textureOffset=uint32_t(textureTexels.size());
                     gpu.textureWidth=image.width;
                     gpu.textureHeight=image.height;
-                    textureTexels.resize(textureTexels.size()+(image.pixels.size()+7)/8);
+                    const bool rgb8=wave_studio::qualityAtlas();
+                    const size_t stride=rgb8 ? 4 : 2;
+                    textureTexels.resize(textureTexels.size()+(image.pixels.size()*stride+15)/16);
                     auto dst=reinterpret_cast<unsigned char*>(textureTexels.data()+gpu.textureOffset);
                     for(auto& c:image.pixels) {
-                        uint16_t z=wave_studio::latent(float(c.x),float(c.y),float(c.z));
-                        std::memcpy(dst,&z,2);
-                        dst+=2;
+                        uint32_t z=rgb8 ? wave_studio::atlasRGB8(float(c.x),float(c.y),float(c.z))
+                                        : wave_studio::latent(float(c.x),float(c.y),float(c.z));
+                        std::memcpy(dst,&z,stride);
+                        dst+=stride;
                     }
                 } else appendTexture(image.pixels, image.width, image.height, gpu);
                 appendMips(image.mips, image.mipSize);

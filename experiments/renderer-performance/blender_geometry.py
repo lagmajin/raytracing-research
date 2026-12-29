@@ -12,6 +12,7 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
+parser.add_argument('--studio-glass-normal',action='store_true',help='pack tangent normal XY with roughness for RT_STUDIO_NORMAL')
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
@@ -31,6 +32,8 @@ parser.add_argument('--photographic',action='store_true',help='Classroom sun, ap
 args=parser.parse_args()
 if args.studio_hair and not args.studio:
     parser.error('--studio-hair requires --studio')
+if args.studio_glass_normal:
+    args.studio_glass_map=True
 if args.studio_glass_map:
     args.studio_glass=True
 if args.studio_glass and not args.studio:
@@ -306,7 +309,7 @@ with ExitStack() as stack:
                     if glass and args.studio_glass_map and key[1]:
                         tag='mapGlass'+str(len(converted))
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
-                        if glass_map(m,path):
+                        if glass_map(m,path,args.studio_glass_normal):
                             converted[key]=tag
                             print('material',tag,glass[0],file=out)
                             print('albedo-map',tag,path.name,file=out)

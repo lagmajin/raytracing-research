@@ -21,7 +21,7 @@ class Studio:
         self.output.parent.mkdir(parents=True,exist_ok=True)
         cmd=studio_command(api,Path(scene),self.output,"wave",spp)+["--studio-service"]
         env={k:v for k,v in os.environ.items() if not k.startswith("RT_STUDIO_") or
-             k in ("RT_STUDIO_CACHE","RT_STUDIO_STREAM","RT_STUDIO_SNAPSHOT","RT_STUDIO_LOCAL","RT_STUDIO_GLASS","RT_STUDIO_NTC","RT_STUDIO_NAS")}
+             k in ("RT_STUDIO_CACHE","RT_STUDIO_STREAM","RT_STUDIO_SNAPSHOT","RT_STUDIO_LOCAL","RT_STUDIO_GLASS","RT_STUDIO_NTC","RT_STUDIO_NAS","RT_STUDIO_NORMAL")}
         env.update(RT_STUDIO_NATIVE="1",RT_STUDIO_INDIRECT="1",RT_STUDIO_LUT="1")
         if ("RT_STUDIO_GLASS" in env or "RT_STUDIO_NTC" in env) and env.get("RT_STUDIO_LOCAL")=="64":
             del env["RT_STUDIO_LOCAL"]  # 64 is already the glass shader's default

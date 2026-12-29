@@ -46,7 +46,7 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
-#ifdef WF_NTC
+#if defined(WF_NTC) || defined(WF_RGB8)
 vec3 studioTex(MaterialData m,vec2 uv) {
     ivec2 dim=ivec2(m.textureWidth,m.textureHeight);
     if(dim.x==0) return vec3(1);
@@ -56,6 +56,9 @@ vec3 studioTex(MaterialData m,vec2 uv) {
     for(uint j=0u;j<4u;++j) {
         ivec2 q=wrapTexel(ivec2(floor(p))+ivec2(j&1u,j>>1u),dim);
         uint idx=uint(q.y*dim.x+q.x);
+#ifdef WF_RGB8
+        c[j]=unpackUnorm4x8(floatBitsToUint(texels[m.textureOffset+idx/4u][idx&3u])).xyz;
+#else
         uint pairBits=floatBitsToUint(texels[m.textureOffset+idx/8u][(idx>>1u)&3u]);
         uint z=(pairBits>>((idx&1u)*16u))&65535u;
         // Inverse quantizer: channel-wise linear skip plus one fitted ReLU.
@@ -63,11 +66,26 @@ vec3 studioTex(MaterialData m,vec2 uv) {
         vec3 h=vec3(112,116,112)/255.0;
         vec3 k=vec3(16,32,16);
         c[j]=v*(h/k)+max(v-k,vec3(0,0,0))*((1.0-h)/(k-1.0)-h/k);
+#endif
     }
     return mix(mix(c[0],c[1],f.x),mix(c[2],c[3],f.x),f.y);
 }
 #else
 vec3 studioTex(MaterialData m,vec2 uv) { return sampleAlbedo(m,uv,vec2(0)); }
+#endif
+#ifdef WF_CLEAR_SHADOW
+// OBJ export flips Blender V, so the bitangent follows decreasing OBJ V.
+vec3 glassNormal(vec3 n,vec3 e1,vec3 e2,vec2 du,vec2 dv,vec2 xy) {
+    float det=du.x*dv.y-du.y*dv.x;
+    if(abs(det)<1e-12) return n;
+    vec3 t=(e1*dv.y-e2*du.y)*sign(det);
+    t-=n*dot(t,n);
+    if(dot(t,t)<1e-16) return n;
+    t=normalize(t);
+    vec3 b=cross(n,t);
+    if(dot(b,(e1*dv.x-e2*du.x)*sign(det))<0.0) b=-b;
+    return normalize(n*sqrt(max(1e-6,1.0-dot(xy,xy)))+t*xy.x+b*xy.y);
+}
 #endif
 vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal,out vec3 transmission) {
     glow=vec3(0); skin=0.; metal=-1.0; transmission=vec3(0);
@@ -112,7 +130,21 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
     vec2 uv;
     triangleAttributes(floatBitsToUint(a.w),vec3(1.-a.x-a.y,a.xy),n,uv);
     if(kind==2u) {
-        rough=m.textureWidth>0u ? studioTex(m,uv).r : 0.0;
+        vec3 packedMap=m.textureWidth>0u ? studioTex(m,uv) : vec3(0);
+        rough=packedMap.r;
+#ifdef WF_CLEAR_SHADOW
+        if(m.emission.w<0.0 && m.textureWidth>0u) {
+            uint idG=floatBitsToUint(a.w);
+            TriangleData face=triangles[idG];
+            uint j=idG*3u*vertexStrideWords+normalWord+3u;
+            vec2 p=vec2(vertexWords[j],vertexWords[j+1u]);
+            j+=vertexStrideWords;
+            vec2 u=vec2(vertexWords[j],vertexWords[j+1u])-p;
+            j+=vertexStrideWords;
+            vec2 v=vec2(vertexWords[j],vertexWords[j+1u])-p;
+            axis=glassNormal(ng,face.b.xyz-face.a.xyz,face.c.xyz-face.a.xyz,u,v,packedMap.gb*2.0-1.0);
+        }
+#endif
         return m.diffuse.rgb;
     }
     if((uint(params.up.w)&512u)!=0u && kind==0u && m.textureWidth>0u && all(equal(m.diffuse.rgb,vec3(1)))) {

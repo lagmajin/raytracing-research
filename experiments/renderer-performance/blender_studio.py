@@ -84,7 +84,7 @@ def image_pixels(node):
     return data.reshape(h,w,4)[y[:,None],x,:3].clip(0,1)
 
 
-def glass_map(material,path):
+def glass_map(material,path,normal=False):
     # Only called for a validated camera_glass graph. Keep authored UVs.
     output=next(n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
                 and n.is_active_output and n.target in ('ALL','CYCLES'))
@@ -99,9 +99,26 @@ def glass_map(material,path):
     x=pixels@np.array([.2126,.7152,.0722],dtype='f')
     lut=np.array([ramp.color_ramp.evaluate(i/4096)[0] for i in range(4097)])
     values=np.interp(x,np.linspace(0,1,len(lut)),lut).clip(0,1)
+    packed=np.repeat(values[:,:,None],3,axis=2)
+    if normal:
+        packed[:,:,1:]=.5
+        node=source(glass.inputs['Normal'])
+        if node:
+            if (node.type!='NORMAL_MAP' or node.space!='TANGENT' or node.uv_map or
+                    node.inputs['Strength'].is_linked):
+                raise ValueError('expected tangent normal map with active UVs and constant strength')
+            tex=source(node.inputs['Color'])
+            if not tex or tex.type!='TEX_IMAGE' or tex.inputs['Vector'].is_linked:
+                raise ValueError('expected normal image using active UVs')
+            vector=2*image_pixels(tex)-1
+            strength=float(node.inputs['Strength'].default_value)
+            vector*=strength
+            vector[:,:,2]+=1-strength
+            vector/=np.maximum(np.linalg.norm(vector,axis=2,keepdims=True),1e-8)
+            packed[:,:,1:]=.5+.5*vector[:,:,:2]
     with path.open('wb') as f:
         f.write(b'PF\n512 512\n-1.0\n')
-        np.repeat(values[:,:,None],3,axis=2).astype('<f4').tofile(f)
+        packed.astype('<f4').tofile(f)
     return True
 
 

@@ -93,8 +93,40 @@ obj strand1"""))
             "material panel diffuse .5 .5 .5\nalbedo-map panel endpoints.pfm"))
         regular=fresh(covered)
         assert regular!=baseline
-        os.environ["RT_STUDIO_NTC"]="1"
-        packed=fresh(covered)
-        del os.environ["RT_STUDIO_NTC"]
-        assert regular==packed
+        for mode in ("1","quality"):
+            os.environ["RT_STUDIO_NTC"]=mode
+            packed=fresh(covered)
+            del os.environ["RT_STUDIO_NTC"]
+            assert regular==packed
         print(api,"packed endpoints OK")
+
+        # A sloping tangent normal must redirect camera rays. Keep roughness
+        # fixed and use the same GGX branch and sampler for the two images.
+        atlas.write_bytes(b"PF\n3 3\n-1.0\n"+struct.pack("<fff",.15,.65,.45)*9)
+        (root/"pane.obj").write_text("""v -6 -6 .4
+v 14 -6 .4
+v -6 14 .4
+vt 0 0
+vt 1 0
+vt 0 1
+f 1/1 2/2 3/3
+""")
+        covered.write_text(scene.read_text().replace("obj strand1","""material pane glass 1 1 1 1.45
+albedo-map pane endpoints.pfm
+obj pane pane.obj
+obj strand1"""))
+        os.environ["RT_STUDIO_GLASS"]="1"
+        plain=fresh(covered)
+        os.environ["RT_STUDIO_NORMAL"]="1"
+        mapped=fresh(covered)
+        assert mapped!=plain
+        os.environ["RT_STUDIO_NTC"]="quality"
+        os.environ["RT_STUDIO_NAS"]="1"
+        fresh(covered)
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+        from pfm import read_pfm
+        pixels=read_pfm(out)
+        assert pixels.min()>=0 and pixels.max()>0
+        for key in ("GLASS","NORMAL","NTC","NAS"):
+            del os.environ["RT_STUDIO_"+key]
+        print(api,"rough transmission and normals OK")

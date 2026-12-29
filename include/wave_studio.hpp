@@ -83,12 +83,22 @@ inline uint16_t latent(float r,float g,float b) {
     };
     return uint16_t(code(r,112.f/255,16)|(code(g,116.f/255,32)<<5)|(code(b,112.f/255,16)<<11));
 }
+// High quality for normalized Studio maps: preserve the source byte grid.
+inline bool qualityAtlas() {
+    const char* mode=std::getenv("RT_STUDIO_NTC");
+    return mode && std::string(mode)=="quality";
+}
+inline uint32_t atlasRGB8(float r,float g,float b) {
+    auto code=[](float x){return uint32_t(.5f+255.f*std::clamp(x,0.f,1.f));};
+    return code(r)|(code(g)<<8)|(code(b)<<16);
+}
 inline bool compressedAtlas(unsigned f) {
     return (f&2048u) && std::getenv("RT_STUDIO_NTC");
 }
 inline const char* suffix(unsigned f) {
     if(compressedAtlas(f)) {
         if(f&~8191u) throw std::runtime_error("NTC requires standard native Wavefront");
+        if(qualityAtlas()) return std::getenv("RT_STUDIO_GLASS") ? ".wave.qualityglass" : ".wave.quality";
         return std::getenv("RT_STUDIO_GLASS") ? ".wave.ntcglass" : ".wave.ntc";
     }
     if((f&2048u) && std::getenv("RT_STUDIO_GLASS")) {

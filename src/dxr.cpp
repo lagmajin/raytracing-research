@@ -535,7 +535,8 @@ struct CheckerTexture {
         D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT; hp.CreationNodeMask=hp.VisibleNodeMask=1;
         D3D12_RESOURCE_DESC td{}; td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         td.Width=width; td.Height=height; td.DepthOrArraySize=UINT16(layerCount); td.MipLevels=UINT16(mipCount);
-        td.Format=ntc ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R32G32B32A32_FLOAT; td.SampleDesc.Count=1;
+        const bool rgb8=ntc && wave_studio::qualityAtlas();
+        td.Format=rgb8 ? DXGI_FORMAT_R8G8B8A8_UNORM : ntc ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R32G32B32A32_FLOAT; td.SampleDesc.Count=1;
         check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&texture)),"Create albedo texture array");
         const UINT subCount=layerCount*mipCount;
         std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(subCount);
@@ -570,7 +571,8 @@ struct CheckerTexture {
                     if(!ntc) std::memcpy(row,sourceRow,size_t(w)*sizeof(pixels[0]));
                     else for(unsigned x=0;x<w;++x) {
                         auto& c=sourceRow[x];
-                        reinterpret_cast<uint16_t*>(row)[x]=wave_studio::latent(c[0],c[1],c[2]);
+                        if(rgb8) reinterpret_cast<uint32_t*>(row)[x]=wave_studio::atlasRGB8(c[0],c[1],c[2]);
+                        else reinterpret_cast<uint16_t*>(row)[x]=wave_studio::latent(c[0],c[1],c[2]);
                     }
                 }
                 if(w==1 && h==1) break;
@@ -1422,6 +1424,7 @@ int main(int argc,char** argv) {
             }
             GMaterial g{}; store3(g.color,lightMix && m.kind==Kind::Light ? Vec{1,1,1} : m.color); g.kind=uint32_t(m.kind); g.ior=float(m.kind==Kind::GGX ? m.visible : m.ior); g.alpha=float(m.alpha);
             if(m.alpha<.25 && g.alpha==.25f) g.alpha=std::nextafter(.25f,0.f);
+            if((pathFlags&2048u) && m.kind==Kind::Glass && std::getenv("RT_STUDIO_NORMAL")) g.alpha=-1.f;
             g.invLoss=float(m.invLoss);
             g.reduced=m.photometryOffset==UINT32_MAX ? uint32_t(m.reduced) : m.photometryOffset+1;
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
