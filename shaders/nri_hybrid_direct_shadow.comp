@@ -996,6 +996,18 @@ vec3 dEmit=vec3(0),dPoint=vec3(0),dWindow=vec3(0),dDirect=vec3(0),dIndirect=vec3
 #ifndef RT_LEARNED_FLOOR
 #define RT_LEARNED_FLOOR 0.05
 #endif
+#ifndef RT_SECONDARY_LIGHT_SAMPLES
+#define RT_SECONDARY_LIGHT_SAMPLES 1
+#endif
+#if RT_SECONDARY_LIGHT_SAMPLES < 1 || RT_SECONDARY_LIGHT_SAMPLES > 16
+#error RT_SECONDARY_LIGHT_SAMPLES must be between 1 and 16
+#endif
+#ifdef RT_DEPTH_ENERGY_AUDIT
+vec3 largestIndirect=vec3(0);
+float currentCorrection=1.;
+uint currentLamp=0xffffffffu;
+float currentMinLightDistance=1.e30;
+#endif
 layout(constant_id=122) const uint learnedLightTree=1u;
 #ifdef RT_LEARNED_CUT_AUDIT
 vec3 learnedAudit=vec3(0);
@@ -1027,7 +1039,11 @@ uint learnedLamp(uint pixel,uint key,out float correction) {
 #ifdef RT_LEARNED_CUT_AUDIT
             auditLearned(node.meta.w,pdf,false);
 #endif
-            correction=1./pdf; return node.meta.w;
+            correction=1./pdf;
+#ifdef RT_DEPTH_ENERGY_AUDIT
+            currentCorrection=correction; currentLamp=node.meta.w;
+#endif
+            return node.meta.w;
         }
         if(node.positionArea.y>=.8*node.positionArea.z) {
             uint n=end-first,ordered=count+(2u*count-1u);
@@ -1037,6 +1053,9 @@ uint learnedLamp(uint pixel,uint key,out float correction) {
             auditLearned(target,pdf/float(n),true);
 #endif
             correction=float(n)/pdf;
+#ifdef RT_DEPTH_ENERGY_AUDIT
+            currentCorrection=correction; currentLamp=target;
+#endif
             return target;
         }
         float left=lights[count+node.meta.x].positionArea.x;
@@ -1093,6 +1112,9 @@ uint blockedLights=0u;
 #endif
 vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                     vec3 geometricNormal, vec3 shadingNormal, vec3 albedo, uint vertexKey, MaterialData m, vec3 incident, uint continuations) {
+#if defined(RT_DEPTH_ENERGY_AUDIT) && defined(RT_LEARNED_LIGHT_TREE)
+    currentMinLightDistance=1.e30;
+#endif
     vec3 color=vec3(0), totalCoat=vec3(0);
     uint firstLight=0u,endLight=sceneLights();
     float correction=1.0;
@@ -1185,6 +1207,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             const uint count = 1u;
 #else
             uint count = vertexKey == 0u ? primaryBudget : 1u;
+#ifdef RT_LEARNED_LIGHT_TREE
+            if(vertexKey!=0u && learnedLightTree!=0u) count=RT_SECONDARY_LIGHT_SAMPLES;
+#endif
 #endif
             vec3 a, b, c;
             trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
@@ -1317,6 +1342,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                      shadingNormal, i, light, point, m, incident, vec2(count, (roomFlags() & 64u) != 0u ? continuations : 0u),lightSample);
                 if(w>0.0) {
+#if defined(RT_DEPTH_ENERGY_AUDIT) && defined(RT_LEARNED_LIGHT_TREE)
+                    currentMinLightDistance=min(currentMinLightDistance,length(point-position));
+#endif
 #ifdef RT_FIXED_MASK
                     if(primaryRead==0u && cacheable) activeSamples|=bit;
 #endif
@@ -1497,7 +1525,19 @@ bool giCompactMode() { return (scenePaths()&0x00100000u)!=0u; }
 uint diffuseId=kMissId;
 vec3 indirectPilot=vec3(0);
 #endif
+#ifdef RT_DEPTH_ENERGY_AUDIT
+vec3 depthEnergy=vec3(0);
+vec2 indirectClasses=vec2(0);
+#endif
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+#ifdef RT_DEPTH_ENERGY_AUDIT
+#ifdef RT_LEARNED_LIGHT_TREE
+    imageStore(outputImage,pixel,vec4(largestIndirect,1.));
+#else
+    imageStore(outputImage,pixel,vec4(indirectClasses,depthEnergy.z-indirectClasses.x-indirectClasses.y,1.));
+#endif
+    return;
+#endif
 #ifdef RT_LEARNED_CUT_AUDIT
     imageStore(outputImage,pixel,vec4(learnedAudit,1.));
     return;
@@ -1616,6 +1656,9 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
 }
 
 vec3 transportLayer(uint endpoint, vec3 value) {
+#ifdef RT_DEPTH_ENERGY_AUDIT
+    depthEnergy[min(endpoint,3u)-1u]+=value.r;
+#endif
 #ifdef RT_ROOM_DIAG
 #ifdef RT_ROOM_LOBES
     // First scattering event defines the family. A light hit after one
@@ -2006,6 +2049,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                     float pLight = t*t / (lightCos * triangle.normal.w);
                     float nB = depth == 0u ? float(sceneSamples()) : 1.0;
                     float nL = depth == 0u ? float(primaryBudget) : 1.0;
+#if defined(RT_LEARNED_LIGHT_TREE) && !defined(RT_SINGLE_OPENING)
+                    if(depth>0u && learnedLightTree!=0u && roomAreaSamples()>1u)
+                        nL=float(RT_SECONDARY_LIGHT_SAMPLES);
+#endif
 #ifdef RT_TRANSPORT_POLICY
                     if(strategy==2u) break;
                     if(strategy==0u)
@@ -2017,6 +2064,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #endif
                 if (surface.finishData.z!=0u) throughput*=hitScale(triangle.ids.x,-direction);
                 mixHit(pixel,triangle.ids.x,depth+2u,throughput*surface.emission.rgb);
+#ifdef RT_DEPTH_ENERGY_AUDIT
+                if(depth>0u) indirectClasses.x+=(throughput*surface.emission.rgb).r;
+#endif
                 result += transportLayer(depth + 2u, throughput * surface.emission.rgb);
                 if ((roomFlags() & 16u) != 0u)
                     for (uint i = 0u; i < sceneLights(); ++i)
@@ -2078,8 +2128,16 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if(dot(shadingNormal,direction)>=0.0 && (surface.kind==0u || surface.kind==5u))
             shadingNormal=geometricNormal;
 #endif
-        if ((surface.kind == 0u || surface.kind == 5u))
-            result += transportLayer(depth + 3u, directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput, 1u + path * 4u + depth, surface, incident, uint(depth + 1u < bounces)));
+        if ((surface.kind == 0u || surface.kind == 5u)) {
+            vec3 indirectDirect=directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput, 1u + path * 4u + depth, surface, incident, uint(depth + 1u < bounces));
+#ifdef RT_DEPTH_ENERGY_AUDIT
+            indirectClasses.y+=indirectDirect.r;
+#ifdef RT_LEARNED_LIGHT_TREE
+            if(indirectDirect.r>largestIndirect.x) largestIndirect=vec3(indirectDirect.r,currentMinLightDistance,float(currentLamp));
+#endif
+#endif
+            result += transportLayer(depth + 3u, indirectDirect);
+        }
     }
     return result;
 }

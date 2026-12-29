@@ -10,12 +10,12 @@ def power(a, b):
     return a*a / (a*a+b*b)
 
 
-def evaluate(q, light_density, bsdf_density, contributions):
+def evaluate(q, light_density, bsdf_density, contributions, light_samples=1, bsdf_samples=1):
     # The renderer forms MIS weights per emitter before roulette-selecting
     # one NEE term, then multiplies the selected term by 1/q.
-    light = sum(qi * (ci * power(pl, pb) / qi)
+    light = sum(qi * (ci * power(light_samples * pl, bsdf_samples * pb) / qi)
                 for qi, pl, pb, ci in zip(q, light_density, bsdf_density, contributions))
-    bsdf = sum(ci * power(pb, pl)
+    bsdf = sum(ci * power(bsdf_samples * pb, light_samples * pl)
                for pl, pb, ci in zip(light_density, bsdf_density, contributions))
     return light + bsdf
 
@@ -28,5 +28,8 @@ for q in ((.25, .25, .25, .25), (.85, .07, .04, .04),
         ((1., 1., 1., 1.), (1., 1., 1., 1.)),
     ):
         contribution = (.2, .7, .04, 3.)
-        assert isclose(evaluate(q, light_density, bsdf_density, contribution),
-                       sum(contribution), rel_tol=1e-12)
+        for light_samples in (1, 4, 8):
+            for bsdf_samples in (1, 4, 16):
+                assert isclose(evaluate(q, light_density, bsdf_density, contribution,
+                                        light_samples, bsdf_samples),
+                               sum(contribution), rel_tol=1e-12)
