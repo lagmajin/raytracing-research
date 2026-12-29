@@ -314,7 +314,7 @@ struct Device {
     }
     UINT64 fenceValue=0;
     ~Device() { if(event) CloseHandle(event); }
-    void submit(double* waitMs=nullptr,ID3D12CommandQueue* transfer=nullptr,ID3D12CommandList* copy=nullptr) {
+    void submit(double* waitMs=nullptr,ID3D12CommandQueue* transfer=nullptr,ID3D12CommandList* copy=nullptr,bool defer=false) {
         if(!fence) check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"CreateFence");
         if(!event) event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         if(!event) throw std::runtime_error("CreateEvent failed");
@@ -328,6 +328,9 @@ struct Device {
             transfer->ExecuteCommandLists(1,&copy);
             check(transfer->Signal(fence.Get(),++fenceValue),"Copy queue signal");
         }
+        if(!defer) finishBatch(waitMs);
+    }
+    void finishBatch(double* waitMs=nullptr) {
         check(fence->SetEventOnCompletion(fenceValue,event),"SetEventOnCompletion");
         const bool profile=std::getenv("RT_STUDIO_TIMING")!=nullptr;
         auto cpu=[] {
@@ -2499,8 +2502,9 @@ int main(int argc,char** argv) {
             }
         }
         ComPtr<ID3D12PipelineState> pathStages[4];
-        if(pathWave) for(unsigned j=0;j<(byDepth?4u:2u);++j) {
+        if(pathWave) for(unsigned j=0;j<(byDepth?4u:localStudy.mask?3u:2u);++j) {
             std::string key=std::to_string(j+1);
+            if(j==2 && localStudy.mask) key="r7";
             if(j==1 && preFiber) key="h2";
             if(j!=1 && (treeLinks || byDepth))
                 key=std::string(treeLinks?"t":"b")+std::to_string(j==0 ? unsigned(byDepth) : j);
@@ -2934,13 +2938,24 @@ int main(int argc,char** argv) {
             }
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
             if(pathWave) {
+                wave_studio::Flow flow(spp);
+                const bool asyncFlow=standardStudio && std::getenv("RT_STUDIO_FLOW") && !measures &&
+                    batchPasses==1 && !globalPath && !copyQueue && !gpuSum && !shadowGraph.ready;
                 for(unsigned frame=0;frame<studioSequence.count;++frame) {
                     if(studioSequence.count>1 && sampleQuery) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,frame);
                     wave_studio::Batches batches;
                     const bool paced=(pathFlags&512u) && std::getenv("RT_STUDIO_PACE") && !measures &&
                         batchPasses==1 && !globalPath && !copyQueue && !gpuSum;
                     for(unsigned s=0;s<unsigned(spp);++s) for(unsigned step=0;step<3u*unsigned(depth);++step) {
-                        if(paced && !step && s==batches.next) {
+                        if(asyncFlow && !step && flow.boundary()) {
+                            if(flow.pending) { d.finishBatch(); flow.completed(); }
+                            d.submit(nullptr,nullptr,nullptr,true);
+                            flow.submitted();
+                            // Reset the list but retain the allocator until the final fence.
+                            check(d.list->Reset(d.allocator.Get(),nullptr),"studio async reset");
+                            bindTraceResources();
+                            d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
+                        } else if(!asyncFlow && paced && !step && s==batches.next) {
                             d.submit();
                             batches.complete();
                             check(d.allocator->Reset(),"studio allocator");
@@ -2949,8 +2964,9 @@ int main(int argc,char** argv) {
                             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
                         }
                         if(sampleQuery && studioSequence.count==1 && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
-                        if(step%3==2 && localStudy.inlineShadow(step/3+1==unsigned(depth))) continue;
-                        if(byDepth && step%3==1 && step>=3)
+                        if(step%3==2 && localStudy.inlineShadow(step/3,step/3+1==unsigned(depth))) continue;
+                        if(step%3==1 && localStudy.fused(step/3)) d.list->SetPipelineState(pathStages[2].Get());
+                        else if(byDepth && step%3==1 && step>=3)
                             d.list->SetPipelineState(pathStages[step/3+1==unsigned(depth)?3:2].Get());
                         else d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
                         const unsigned phase[]={step,s+studioSequence.word(frame),pathFlags|unsigned(forceBins)};
@@ -3230,7 +3246,10 @@ int main(int argc,char** argv) {
             auto t=static_cast<const uint64_t*>(ptr);
             if(studioSequence.count>1) wave_studio::frameTimes(t,studioSequence.count,1000./frequency);
             else {
-                if(strideTiming>1) wave_studio::stages(t,spp*strideTiming,1000./frequency);
+                if(strideTiming>1) {
+                    wave_studio::stages(t,spp*strideTiming,1000./frequency);
+                    wave_studio::bounceTimes(t,spp*strideTiming,depth,1000./frequency);
+                }
                 std::cerr<<"studio_samples_ms=";
                 for(int i=0;i<spp;++i) std::cerr<<(i?",":"")<<1000.*double(t[(i+1)*strideTiming]-t[i*strideTiming])/frequency;
                 std::cerr<<"\n";

@@ -732,7 +732,7 @@ public:
                      | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
     }
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
-                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0, std::function<void()> yieldBatch={}) {
+                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0, std::function<VkCommandBuffer()> yieldBatch={},wave_studio::Flow* flow=nullptr) {
         fullPrimaryRay_ = fullPrimaryRay;
         const uint32_t inputImages[6] = {0, 1, 3, 4, 5, 6};
         if (!fullPrimaryRay) {
@@ -1001,18 +1001,19 @@ public:
                 if(studioPool_ && sequence_.count>1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,frame);
                 wave_studio::Batches batches;
                 for(uint32_t s=0;s<sampling_.samples;++s) {
-                    if(yieldBatch && s==batches.next) {
-                        yieldBatch();
-                        batches.complete();
+                    if(yieldBatch && (flow ? flow->boundary() : s==batches.next)) {
+                        command=yieldBatch();
+                        if(!flow) batches.complete();
                         vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout_,0,1,
                                                 &frames_[active_].descriptors,0,nullptr);
                     }
                     push.right[3]=float(s+sequence_.word(frame));
                     for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
                         if(studioPool_ && sequence_.count==1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,s*steps+j);
-                        if(j%3==2 && sampling_.localStudy.inlineShadow(j/3==sampling_.bounces)) continue;
+                        if(j%3==2 && sampling_.localStudy.inlineShadow(j/3,j/3==sampling_.bounces)) continue;
                         auto activeStage=j%3 ? pathStages_[j%3-1] : pipeline_;
-                        if(sampling_.byDepth && j%3==1 && j>=3)
+                        if(j%3==1 && sampling_.localStudy.fused(j/3)) activeStage=pathStages_[2];
+                        else if(sampling_.byDepth && j%3==1 && j>=3)
                             activeStage=pathStages_[j/3==sampling_.bounces ? 3 : 2];
                         vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,activeStage);
                         const bool packedPrimary=(sampling_.pathOptions&272u)==272u && s>=5 && j==0;
@@ -1290,6 +1291,8 @@ public:
             vkCheck(vkGetQueryPoolResults(device_,studioPool_,0,stageCount_+1,ticks.size()*8,ticks.data(),8,
                 VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT),"studio stages");
             (sequence_.count>1 ? wave_studio::frameTimes : wave_studio::stages)(ticks.data(),stageCount_,timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
+            if(sequence_.count==1) wave_studio::bounceTimes(ticks.data(),stageCount_,1+sampling_.bounces,
+                timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
             stagePending_=false;
         }
         uint64_t timestamps[2]{};
@@ -2538,7 +2541,8 @@ private:
             uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,sampling_.localStudy.route,8};
             VkSpecializationInfo waveInfo{10,waveEntries,sizeof(values),values};
             pipelineInfo.stage.pSpecializationInfo=&waveInfo;
-            for(unsigned i=0;i<(sampling_.byDepth?4u:2u);++i) {
+            for(unsigned i=0;i<(sampling_.byDepth?4u:sampling_.localStudy.mask?3u:2u);++i) {
+                if(i==2 && sampling_.localStudy.mask) values[8]=7;
                 values[9]=i==1 ? sampling_.localStudy.rows : 8;
                 values[4]=i==1 ? 2 : 1;
                 values[7]=sampling_.byDepth && i!=1 ? (i==0?1:i) : 0;
@@ -3477,15 +3481,47 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             if (!sampling.screenReuse || frame==0) recordRaster(command);
             if (last && (!directShadow || sampling.guides)) recordGbufferReadback(command);
         }
-        std::function<void()> yieldBatch;
-        if(!sampling.studio.empty() && std::getenv("RT_STUDIO_PACE") && !transfer &&
+        wave_studio::Flow flow(sampling.samples);
+        const bool asyncFlow=sampling.pathWave && !sampling.studio.empty() && !transfer &&
+            sampling.frames==1 && (sampling.pathOptions&2050u)==2048u && std::getenv("RT_STUDIO_FLOW");
+        auto drain=[&] {
+            if(!flow.pending) return;
+            const auto start=std::chrono::steady_clock::now();
+            vkCheck(vkWaitForFences(device,1,&gpu.fence,VK_TRUE,UINT64_MAX),"wait async batch");
+            if(std::getenv("RT_STUDIO_TIMING")) std::cerr<<"studio_wait_ms="<<
+                std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<" async=1\n";
+            vkCheck(vkResetFences(device,1,&gpu.fence),"reset async fence");
+            flow.completed();
+        };
+        std::function<VkCommandBuffer()> yieldBatch;
+        if(asyncFlow) yieldBatch=[&] {
+            vkCheck(vkEndCommandBuffer(command),"end async batch");
+            drain();
+            VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            info.commandBufferCount=1;
+            info.pCommandBuffers=&command;
+            vkCheck(vkQueueSubmit(queue,1,&info,gpu.fence),"submit async batch");
+            flow.submitted();
+            command=command==commands[0] ? commands[1] : commands[0];
+            vkCheck(vkResetCommandBuffer(command,0),"reset async commands");
+            vkCheck(vkBeginCommandBuffer(command,&begin),"begin async commands");
+            return command;
+        };
+        else if(!sampling.studio.empty() && std::getenv("RT_STUDIO_PACE") && !transfer &&
            sampling.frames==1 && !(sampling.pathOptions&2u)) yieldBatch=[&] {
             submitAndWait(command);
             vkCheck(vkResetFences(device,1,&gpu.fence),"reset batch fence");
             vkCheck(vkResetCommandBuffer(command,0),"reset batch commands");
             vkCheck(vkBeginCommandBuffer(command,&begin),"begin batch");
+            return command;
         };
-        if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, last, last ? 3 : UINT32_MAX,0,yieldBatch);
+        try {
+            if (rayQueryPass) rayQueryPass->recordDispatch(command, scene, fullPrimaryRay, last, last ? 3 : UINT32_MAX,0,yieldBatch,asyncFlow ? &flow : nullptr);
+            drain();
+        } catch(...) {
+            if(flow.pending) vkDeviceWaitIdle(device);
+            throw;
+        }
     }
     submitAndWait(command);
     if (rayQueryPass) {

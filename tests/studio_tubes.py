@@ -88,6 +88,11 @@ f 3 2 4
             _,routed=draw(api,edge,root/"routed.pfm","wave",4)
             np.testing.assert_array_equal(routed,edge_ref)
         del os.environ["RT_STUDIO_LOCAL"]
+        _,ref12=draw(api,edge,root/"ref12.pfm","wave",12)
+        os.environ.update(RT_STUDIO_LOCAL="mask10",RT_STUDIO_FLOW="busy")
+        _,async12=draw(api,edge,root/"async12.pfm","wave",12)
+        np.testing.assert_array_equal(async12,ref12)
+        del os.environ["RT_STUDIO_LOCAL"],os.environ["RT_STUDIO_FLOW"]
         # Mixed hair/background lanes must keep every pixel.
         switches=("WAVE","SYNC","PARTITION") if api=="vulkan" else ("WAVE","SYNC","GRAPH")
         for key in switches:

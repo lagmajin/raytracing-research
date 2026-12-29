@@ -8,10 +8,19 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"experiments/renderer-performance"))
 import studio_auto as studio
+import studio_shadow_auto as shadows
 from studio_metrics import timing_report
 
 
 def check(directory):
+    base=dict(sha256="a",gpu_ms=400,depth=[100]*4)
+    alt=dict(base,gpu_ms=369,depth=[90,99,80,100])
+    alt2=dict(base,gpu_ms=387,depth=[95,95,96,101])
+    assert shadows.candidate([base,alt,alt2,base])==5
+    assert shadows.accept(base,[alt,alt2])
+    for bad in (dict(alt,sha256="b"),dict(alt,gpu_ms=501)):
+        assert not shadows.candidate([base,alt,bad,base])
+        assert not shadows.accept(base,[alt,bad])
     log=directory/"resident.log"
     log.write_text('studio_variants=1,1,1\nstudio_wait_ms=500 frames=3\nstudio_wait_ms=1000 frames=3\nstudio_frames_ms=450,500,520\n'
                    '{"api":"dxr","spp":12,"selector":"tree","gpu_ms":1470,"sha256":"test"}')

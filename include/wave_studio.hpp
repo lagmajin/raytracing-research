@@ -13,7 +13,9 @@
 namespace wave_studio {
 struct LocalStudy {
     unsigned route=0,rows=8;
-    bool inlineShadow(bool last) const { return route==7 || (route==8 && last); }
+    unsigned mask=0;
+    bool fused(unsigned bounce) const { return bounce<32 && ((mask>>bounce)&1u); }
+    bool inlineShadow(unsigned bounce,bool last) const { return fused(bounce) || route==7 || (route==8 && last); }
     void configure(bool local) {
         const char* mode=std::getenv("RT_STUDIO_LOCAL");
         if(!mode) return;
@@ -21,7 +23,11 @@ struct LocalStudy {
            std::getenv("RT_STUDIO_LINKS") || std::getenv("RT_STUDIO_BOUNCE"))
             throw std::runtime_error("RT_STUDIO_LOCAL requires plain local native Wavefront");
         std::string name(mode);
-        if(name=="root") route=1;
+        if(name.rfind("mask",0)==0) {
+            if(name.size()==4 || name.find_first_not_of("0123456789",4)!=std::string::npos)
+                throw std::runtime_error("Expected decimal shadow mask");
+            mask=std::stoul(name.substr(4));
+        } else if(name=="root") route=1;
         else if(name=="direction") route=2;
         else if(name=="light") route=3;
         else if(name=="endpoint") route=4;
@@ -145,6 +151,42 @@ inline unsigned fiberTable(const Scene& scene,std::vector<float>& data) {
 }
 
 // Fence-completion feedback, with bounded changes to avoid oscillation.
+// Only one submitted batch is outstanding. The next is recorded while it runs.
+// Use elapsed completion time as a pressure signal, not a GPU occupancy counter.
+struct Flow {
+    unsigned width=4, recorded=0, pending=0;
+    rt::pso::Clock::time_point sent{};
+    double budget;
+    explicit Flow(unsigned spp):budget(500./std::max(1u,spp)) {
+        const char* mode=std::getenv("RT_STUDIO_FLOW");
+        if(mode && std::string(mode)=="busy") width=1;
+    }
+    bool boundary() { return recorded++==width; }
+    void submitted() {
+        pending=recorded-1;
+        recorded=1;
+        sent=rt::pso::Clock::now();
+    }
+    void completed() {
+        double ms=rt::pso::elapsed(sent);
+        const double per=ms/pending;
+        if(per>budget) width=std::max(1u,width/2);
+        else if(per<.7*budget) width=std::min(12u,width*2);
+        std::cerr<<"studio_flow_ms="<<ms<<" submitted="<<pending<<" next="<<width<<"\n";
+        pending=0;
+    }
+};
+
+inline void bounceTimes(const uint64_t* ticks,unsigned count,unsigned depth,double scale,uint64_t mask=~uint64_t(0)) {
+    std::cerr<<"studio_bounces_ms=";
+    for(unsigned d=0;d<depth;++d) {
+        double total=0;
+        for(unsigned k=3*d;k+3<=count;k+=3*depth)
+            total+=double((ticks[k+3]-ticks[k])&mask)*scale;
+        std::cerr<<(d?",":"")<<total;
+    }
+    std::cerr<<"\n";
+}
 struct Batches {
     unsigned count=2, next=2;
     rt::pso::Clock::time_point start=rt::pso::Clock::now();

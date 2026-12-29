@@ -1157,3 +1157,20 @@ shr の inline は同じ組の 64 比で Vulkan 中央値 10.2% 短縮、DXR は
 PNG も同一。既定は変えず、Vulkan の inline を追加検証候補とする。
 sub1 212〜213 は非負和での桁落ち防止と周期圧縮でのビット一致を検証したが、
 全画面の任意の影に周期性を仮定できない。今回の省略は同じ光線の中間記録に限定。
+
+## バウンス別の影統合と非同期送信
+
+RTX 4070 Ti、Release、Junkshop 1920×1080、静止、native hair、tree、適応上限12 spp、深度4。常駐10枚の各GPU時間、最後だけ読戻し。初期化、競合回避待ち、OIDN、表示変換は含めない。各列は基準→試験の中央値 ms（最大）。2回目は試験を先行。
+
+| API | 1回目 | 2回目 |
+|---|---|---|
+| DXR 分離＋分割送信 |238.57 (279.11) → 384.96 (467.66)|232.26 (350.00) → 358.88 (396.47)|
+| Vulkan mask3＋分割送信 |282.03 (324.63) → 249.68 (285.35)|256.24 (292.02) → 235.78 (295.94)|
+
+各API内で基準と最終PFM完全一致。2回目の10枚合計GPU時間はDXR 2395→3550 ms、Vulkan 2516→2383 ms。Vulkanでも最大値は2回目に悪化。外部負荷を固定しておらず、影統合と送信の寄与は分離できない。DXRは分割を常用せず、低負荷時一括に戻す追試で中央値299.83、最大415.23 ms、画像一致。高競合下の500 ms保証なし。
+
+既存のnativeキャッシュ設定と RT_STUDIO_INDIRECT=1 で python experiments/renderer-performance/studio_shadow_auto.py vulkan out/interiors/studio/native.rt out/transport/policy を実行。dxr は --force-flow で表の分割試験。通常描画は変更なし。
+分離/統合/統合/分離で既存の段境界時刻を深度別に合算。500 ms超や最終画像不一致を棄却し、両順で3%以上速い段だけ RT_STUDIO_LOCAL=maskN の下位ビットから統合。組合せも対照の前後で3%以上の改善を要求。DXRは候補なし、Vulkanは最初の2段で285.27/286.19対304.71 ms。別プロセス校正に各25.42/64.64秒を要し単発用途には不利。
+
+RT_STUDIO_FLOW=1 は次のコマンドをGPU処理中に記録。フェンス完了までの経過時間を標本数で割り、予算超で半減、70%未満で倍増（1〜12）。開始前に最大8秒待ち、最終GPU使用率35%以上なら1標本で開始。DXRの自動試験はこの時だけ分割する。計測はGPU全体の混雑の兆候で、他プロセスの因果判定はできない。
+[Laineら](https://research.nvidia.com/publication/2013-07_megakernels-considered-harmful-wavefront-path-tracing-gpus)と[PBRT](https://pbr-book.org/4ed/Wavefront_Rendering_on_GPUs/Path_Tracer_Implementation)の分離設計を比較基準とした。sub1 #22 の214〜217は同点の丸め、再判定、圧縮と集計の総費用を検討。64環で圧縮後も遅くなる例があり、段だけで決めず全体を再測定した。同点処理自体は移植対象外。218は予告段階で未検証。
