@@ -1,0 +1,146 @@
+{
+  "dxr-kitchen": {
+    "rows": [
+      {
+        "queue": false,
+        "mode": "default",
+        "seconds": 0.21129110001493245,
+        "extra": 0,
+        "mse": 0.21193259666564654
+      },
+      {
+        "queue": true,
+        "mode": "default",
+        "seconds": 0.31719129998236895,
+        "extra": 6,
+        "mse": 0.21193259666564654
+      },
+      {
+        "queue": true,
+        "mode": "default",
+        "seconds": 0.20881320000626147,
+        "extra": 0,
+        "mse": 0.21193259666564654
+      },
+      {
+        "queue": false,
+        "mode": "default",
+        "seconds": 0.21423659997526556,
+        "extra": 0,
+        "mse": 0.21193259666564654
+      }
+    ],
+    "seconds": [
+      0.212763849995099,
+      0.2630022499943152
+    ]
+  },
+  "dxr-bathroom": {
+    "rows": [
+      {
+        "queue": false,
+        "mode": "default",
+        "seconds": 0.22155430004931986,
+        "extra": 0,
+        "mse": 1.1465867807977506
+      },
+      {
+        "queue": true,
+        "mode": "default",
+        "seconds": 0.2345028999261558,
+        "extra": 0,
+        "mse": 1.1465867807977506
+      },
+      {
+        "queue": true,
+        "mode": "default",
+        "seconds": 0.22105070005636662,
+        "extra": 0,
+        "mse": 1.1465867807977506
+      },
+      {
+        "queue": false,
+        "mode": "default",
+        "seconds": 0.2177210000809282,
+        "extra": 0,
+        "mse": 1.1465867807977506
+      }
+    ],
+    "seconds": [
+      0.21963765006512403,
+      0.22777679999126121
+    ]
+  },
+  "vulkan-kitchen": {
+    "rows": [
+      {
+        "queue": false,
+        "mode": "both",
+        "seconds": 3.6565635000588372,
+        "extra": 6,
+        "mse": 1.0700014771405162
+      },
+      {
+        "queue": true,
+        "mode": "combo",
+        "seconds": 3.853884799988009,
+        "extra": 6,
+        "mse": 1.0721009342463799
+      },
+      {
+        "queue": true,
+        "mode": "combo",
+        "seconds": 3.7982712000375614,
+        "extra": 6,
+        "mse": 1.0721009342463799
+      },
+      {
+        "queue": false,
+        "mode": "combo",
+        "seconds": 4.2805580999702215,
+        "extra": 6,
+        "mse": 1.0721009342463799
+      }
+    ],
+    "seconds": [
+      3.9685608000145294,
+      3.826078000012785
+    ]
+  },
+  "vulkan-bathroom": {
+    "rows": [
+      {
+        "queue": false,
+        "mode": "texture",
+        "seconds": 4.579498800099827,
+        "extra": 6,
+        "mse": 2.395283446659383
+      },
+      {
+        "queue": true,
+        "mode": "default",
+        "seconds": 3.968151699984446,
+        "extra": 0,
+        "mse": 2.3953181429657784
+      },
+      {
+        "queue": true,
+        "mode": "default",
+        "seconds": 3.9773702999809757,
+        "extra": 0,
+        "mse": 2.3953181429657784
+      },
+      {
+        "queue": false,
+        "mode": "default",
+        "seconds": 4.010139100020751,
+        "extra": 0,
+        "mse": 2.3953181429657784
+      }
+    ],
+    "seconds": [
+      4.294818950060289,
+      3.972760999982711
+    ]
+  }
+}

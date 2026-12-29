@@ -800,7 +800,7 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags() | (lodRequest_.preview ? 4096u : 0u); push.meta[2] = sampling_.samples | (lodRequest_.metric==7 ? 0x80000000u : 0u);
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags() | (lodRequest_.preview ? 4096u : 0u); push.meta[2] = sampling_.samples | (lodRequest_.metric==7 ? (lodRequest_.compact ? 0xc0000000u : 0x80000000u) : 0u);
         push.meta[3] = shadingFlags(fullPrimaryRay);
         if(sampling_.stereo) {
             for(int i=0;i<3;++i) push.eyeScale[i]+=offset*push.right[i];
@@ -993,6 +993,8 @@ public:
         } else if (indirect)
             vkCmdDispatchIndirect(command,visibility_.buffer,queueOffset+4);
         else if(sampling_.wideRoom && !referenceActive_) vkCmdDispatch(command,width_/128,(height_+7)/8,1);
+        else if(lodRequest_.compact && lodRequest_.metric==7)
+            vkCmdDispatchIndirect(command,visibility_.buffer,lodRequest_.argsOffset);
         else if(lodRequest_.preview) vkCmdDispatch(command,80,45,1);
         else vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
         if (copyOutputs && sampling_.resample) {
@@ -1043,6 +1045,14 @@ public:
             else {
                 reduce(lodRequest_.metric-1,240,3);
                 reduce(3,16,1);
+                if(lodRequest_.compact && lodRequest_.metric==6) {
+                    reduce(7,16,1);
+                    VkMemoryBarrier queue{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                    queue.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+                    queue.dstAccessMask=VK_ACCESS_INDIRECT_COMMAND_READ_BIT|VK_ACCESS_SHADER_READ_BIT;
+                    vkCmdPipelineBarrier(command,traceStages(),VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT|traceStages(),
+                                         0,1,&queue,0,nullptr,0,nullptr);
+                }
                 VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
                 ready.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
                 ready.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
@@ -2021,12 +2031,12 @@ private:
            deviceProperties.limits.maxComputeWorkGroupSize[2]<16))
             throw std::runtime_error("wide room needs 1024 invocations and width divisible by 128");
         if(sampling_.lodSession && width_==1920 && height_==1080) {
-            const VkDeviceSize size=lodRequest_.resultOffset+lodRequest_.resultBytes;
+            const VkDeviceSize size=lodRequest_.scratchBytes;
             if(size>deviceStorageRange || mixDir_ || transportCount_ || emitVisibility_ || sampling_.tiles ||
                sampling_.varianceGuard || sampling_.screenReuse || sampling_.cacheFlags || sampling_.events)
                 throw std::runtime_error("LOD reduction needs exclusive storage");
             visibility_=makeBuffer(physical_,device_,size,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
             tileReport_=makeBuffer(physical_,device_,lodRequest_.resultBytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true);
         } else if(sampling_.tiles) {
@@ -3341,7 +3351,10 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             rayQueryPass->startWorkloadTimestamp(command,2);
             for(unsigned frame=0;frame<request.passes;++frame) {
                 rayQueryPass->selectFrame(request.start+frame);
-                if(!fullPrimaryRay) recordRaster(command);
+                // The six compact passes share the same scene, projection and
+                // primary attachments. Rebuild once per request, never across views.
+                if(!fullPrimaryRay && (!request.compact || request.metric!=7 || frame==0))
+                    recordRaster(command);
                 const bool last=frame+1==request.passes;
                 rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,last && request.save,last ? 3 : UINT32_MAX);
             }

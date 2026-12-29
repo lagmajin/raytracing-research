@@ -199,7 +199,7 @@ uint roomAreaSamples() { return fixedAreaSamples==kMissId ? params.environment.w
 #define roomAreaSamples() params.environment.w
 #endif
 uint sceneLights() { return fixedLights==kMissId ? params.meta.x : fixedLights; }
-uint sceneSamples() { return fixedSamples==kMissId ? (params.meta.z&0x7fffffffu) : fixedSamples; }
+uint sceneSamples() { return fixedSamples==kMissId ? (params.meta.z&0x3fffffffu) : fixedSamples; }
 uint scenePaths() { return fixedPaths==kMissId ? params.meta.y : fixedPaths; }
 MaterialData sceneMaterial(uint id) {
     MaterialData m=materials[id];
@@ -1551,6 +1551,7 @@ vec3 transportLayer(uint endpoint, vec3 value) {
 #define LOD4 vec4
 #define LOD_READ(i) uintBitsToFloat(state[i])
 #define LOD_WRITE(i,v) state[i]=floatBitsToUint(v)
+#define LOD_ARGS(i,n) state[i]=uvec4(n,1u,1u,0u)
 #define LOD_PIXEL(i) imageLoad(outputImage,ivec2(int(i%1920u),int(i/1920u)))
 #include "../include/lod_error.inc"
 #ifdef RT_GLOBAL_ROOM
@@ -2045,7 +2046,10 @@ void main() {
         lodReduce(params.meta.y&7u,uint(pixel.x+1920*pixel.y));
         return;
     }
-    if(roomAccumulation()==-1. && (params.meta.z&0x80000000u)!=0u && params.up.w==-1. &&
+    if(roomAccumulation()==-1. && (params.meta.z&0xc0000000u)==0xc0000000u) {
+        int tile=int(uintBitsToFloat(state[4179729+pixel.x/8].x));
+        pixel=ivec2(tile%240,tile/240)*8+(pixel&7);
+    } else if(roomAccumulation()==-1. && (params.meta.z&0x80000000u)!=0u &&
        state[4147200+pixel.x/8+(pixel.y/8)*240].w==0u) return;
     // One primary G-buffer sample at the center of each 3x3 cell.
     if((params.meta.y&4096u)!=0u) pixel=pixel*3+1;

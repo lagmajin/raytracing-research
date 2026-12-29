@@ -2504,7 +2504,7 @@ int main(int argc,char** argv) {
         if(stereo && (!measures || scene.aperture!=0 || !spheres.empty() || imageBytes!=bytes))
             throw std::runtime_error("stereo requires resident pinhole triangle rooms");
         const bool lodHD=lodSession && scene.width==1920 && scene.height==1080;
-        const uint64_t lodScratch=lodHD ? ray_lod::Request::resultOffset+ray_lod::Request::resultBytes : 0;
+        const uint64_t lodScratch=lodHD ? ray_lod::Request::scratchBytes : 0;
         auto output=d.buffer(lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> giUpload,giRead;
@@ -2572,7 +2572,7 @@ int main(int argc,char** argv) {
         const UINT headerBytes=globalPath ? 32+16*3*spp*depth : varianceGuard ? 44 : 28;
         ComPtr<ID3D12Resource> activeArgs;
         ComPtr<ID3D12CommandSignature> activeSignature;
-        if(compactActive || globalPath) {
+        if(compactActive || globalPath || lodHD) {
             activeArgs=d.buffer(16,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
             D3D12_INDIRECT_ARGUMENT_DESC arg{};
             arg.Type=D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH;
@@ -3170,7 +3170,7 @@ int main(int argc,char** argv) {
             if(extra) dispatch.control[0]+=sampleOffset;
             if(gpuMean) dispatch.temporal[2]+=sampleOffset;
             if(lodSession) {
-                if(request.metric==7) dispatch.temporal[2]=0xad0b0000u|sampleOffset;
+                if(request.metric==7) dispatch.temporal[2]=(request.compact ? 0xad0c0000u : 0xad0b0000u)|sampleOffset;
                 if(request.preview) {
                     dispatch.dimensions[0]=640;
                     dispatch.dimensions[1]=360;
@@ -3240,7 +3240,16 @@ int main(int argc,char** argv) {
                     transition(activeArgs.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
                 }
             }
-            if(request.preview) d.list->Dispatch(80,45,1);
+            if(request.compact && request.metric==7) {
+                auto args=counterBarrier;
+                args.Transition.pResource=activeArgs.Get();
+                args.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;
+                args.Transition.StateAfter=D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+                d.list->ResourceBarrier(1,&args);
+                d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),0,nullptr,0);
+                std::swap(args.Transition.StateBefore,args.Transition.StateAfter);
+                d.list->ResourceBarrier(1,&args);
+            } else if(request.preview) d.list->Dispatch(80,45,1);
             else dispatchRender(dispatch, wfStageCount && iteration>=0 && !compare);
             sumPass(false);
             if(resample && iteration+1==extra) {
@@ -3288,8 +3297,14 @@ int main(int argc,char** argv) {
                     reduce(request.metric-1,240,3);
                     d.uavBarrier();
                     reduce(3,16,1);
+                    if(request.compact && request.metric==6) {
+                        d.uavBarrier();
+                        reduce(7,16,1);
+                    }
                 }
                 d.list->ResourceBarrier(1,&barrier);
+                if(request.compact && request.metric==6)
+                    d.list->CopyBufferRegion(activeArgs.Get(),0,output.Get(),imageBytes+request.argsOffset,12);
                 if(request.metric>1)
                     d.list->CopyBufferRegion(counterRead.Get(),28*submitPasses,output.Get(),imageBytes+request.resultOffset,request.resultBytes);
             }

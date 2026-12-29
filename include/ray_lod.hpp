@@ -11,7 +11,9 @@ struct Request {
     unsigned detail=0, ray=0, passes=2;
     static constexpr unsigned resultOffset=(1920*1080*2+32400)*16;
     static constexpr unsigned resultBytes=128*16;
-    bool save=false, preview=false;
+    static constexpr unsigned argsOffset=resultOffset+resultBytes;
+    static constexpr unsigned scratchBytes=argsOffset+(1+32400)*16;
+    bool save=false, preview=false, compact=false;
     unsigned metric=0, start=0;
     bool prefixReady=false, tilesReady=false;
     void report(const void* mapped) const {
@@ -27,6 +29,10 @@ struct Request {
     bool next() {
         unsigned mode, copy;
         if(!(std::cin>>mode>>copy)) return false;
+        // 12 builds the compact queue, 13 consumes it on the very next command.
+        if(copy==13 && !compact) throw std::runtime_error("missing LOD queue");
+        compact=copy==12 || copy==13;
+        if(compact) copy-=2;
         // 6 captures the first two ordinary passes, 7 immediately extends them. 9 also saves the prefix RGB.
         if(mode>6 || copy>11 || (copy==10 && (!prefixReady || mode==0 || mode==6)) ||
            (copy==11 && (!tilesReady || mode!=6)) || (copy==8 && (mode==0 || mode==6)) || ((copy==6 || copy==9) && mode!=0) ||

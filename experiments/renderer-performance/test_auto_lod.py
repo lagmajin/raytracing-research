@@ -91,6 +91,11 @@ class AutoLodTests(unittest.TestCase):
         for lhs,expected in [(1.009,"both"),(1.01,"default")]:
             s.sparse.return_value = (20,dict(tiles=200,lhs=lhs,rhs=1))
             self.assertEqual(lod.tile_tune(s,"both")["winner"],expected)
+        s.classify.assert_called_with("both",compact=True)
+        s.sparse.assert_called_with(compact=True)
+        lod.tile_tune(s,"both",compact=False)
+        s.classify.assert_called_with("both",compact=False)
+        s.sparse.assert_called_with(compact=False)
         s.classify.return_value = (8,dict(mae8=.3,tail8=.01,mse=.002))
         self.assertEqual(lod.tile_tune(s,"both")["ref_passes"],0)
 

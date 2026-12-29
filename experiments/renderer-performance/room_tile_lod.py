@@ -23,7 +23,7 @@ def compare(api, scene, key, moved):
             if old:
                 d = a.paired_tune(s,hint)
             else:
-                d = a.tile_tune(s,hint)
+                d = a.tile_tune(s,hint,compact=False)
             elapsed = (time.perf_counter()-start)*1000
             w = d["winner"]
             rows.append(dict(old=old,wall_ms=elapsed,mode=w,extra=d["ref_passes"],full=d["full_ms"],ratio=d.get("ratio"),bound=d.get("bound")))

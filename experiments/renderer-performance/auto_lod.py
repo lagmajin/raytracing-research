@@ -345,7 +345,7 @@ def drift_ratio(before, baseline, after):
     return b*(c/b)**((t1-t0)/(t2-t0))/a
 
 
-def tile_tune(session,hint=None):
+def tile_tune(session,hint=None,*,compact=True):
     start = time.perf_counter()
     if hint=="default":
         return paired_tune(session,hint)
@@ -365,13 +365,13 @@ def tile_tune(session,hint=None):
     # Bound expensive outliers before producing the second candidate.
     if before[0]<base[0]*(.95 if session.api=="dxr" else 1.05):
         t0 = time.perf_counter()
-        ms,err = session.classify(mode)
+        ms,err = session.classify(mode,compact=compact)
         after = ms,(t0+time.perf_counter())*.5
         times[mode].append(ms)
         ratio = drift_ratio(before,base,after)
         data.update(ratio=ratio,display_error=err)
         if (ratio is not None and ratio<=.95 and err["mae8"]<=1 and err["tail8"]<.01):
-            ref_ms,bound = session.sparse()
+            ref_ms,bound = session.sparse(compact=compact)
             data.update(ref_ms=ref_ms,bound=bound,ref_passes=6)
             # Leave roundoff headroom below the 1.01 full-image limit.
             if bound["lhs"]<=1.0099*bound["rhs"]:

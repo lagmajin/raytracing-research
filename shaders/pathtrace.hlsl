@@ -188,6 +188,7 @@ uint hash(uint x) {
 #define LOD4 float4
 #define LOD_READ(i) outputImage[2073600u+(i)]
 #define LOD_WRITE(i,v) outputImage[2073600u+(i)]=(v)
+#define LOD_ARGS(i,n) LOD_WRITE(i,asfloat(uint4(n,1u,1u,0u)))
 #define LOD_PIXEL(i) outputImage[i]
 #include "../include/lod_error.inc"
 float random(inout uint state) {
@@ -2307,6 +2308,11 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+    if(schedule==0xad0cu) {
+        uint tile=uint(outputImage[2073600u+4179729u+id.x/8u].x);
+        id.xy=uint2(tile%240u,tile/240u)*8u+(id.xy&7u);
+        schedule=0xacc0u;
+    }
     if(schedule==0xad0bu) {
         if(outputImage[4147200u+id.x/8u+(id.y/8u)*240u].w==0.) return;
         schedule=0xacc0u;
@@ -2894,7 +2900,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         float tolerance = asfloat(temporal.y);
         float4 previous = 0, moments = 0;
         if(!firstMean) {
-            previous = temporal.z==0xad0b0002u ? outputImage[2073600u+pixel] : outputImage[pixel];
+            previous = (temporal.z==0xad0b0002u || temporal.z==0xad0c0002u) ? outputImage[2073600u+pixel] : outputImage[pixel];
             if(tolerance>0) moments = outputImage[stride+pixel];
         }
         float4 oldMoments=moments;

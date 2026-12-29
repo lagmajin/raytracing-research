@@ -13,6 +13,22 @@ void lodReduce(uint task, uint lane) {
         LOD_WRITE(2u*pixels+tiles+lane,sum);
         return;
     }
+    if(task==7u) {
+        // Task 3 already counted each stripe. Exclusive offsets give every
+        // producer a disjoint range without atomics or a CPU count readback.
+        if(lane>=128u) return;
+        const uint args=2u*pixels+tiles+128u;
+        uint dst=0u;
+        for(uint k=0u;k<lane;++k) dst+=uint(LOD_READ(args-128u+k).w);
+        for(uint i=lane;i<tiles;i+=128u) {
+            if(LOD_READ(2u*pixels+i).w>0.) {
+                LOD_WRITE(args+1u+dst,LOD4(float(i),0.,0.,0.));
+                ++dst;
+            }
+        }
+        if(lane==127u) LOD_ARGS(args,dst);
+        return;
+    }
     if(lane>=tiles) return;
     uint start=(lane/240u)*15360u+(lane%240u)*8u;
     // Task 5 saves the candidate and classifies tiles. Task 6 bounds
@@ -55,6 +71,7 @@ void lodReduce(uint task, uint lane) {
     if(task==6u) sum.w=traceTile ? 1. : 0.;
     LOD_WRITE(2u*pixels+lane,sum);
 }
+#undef LOD_ARGS
 #undef LOD3
 #undef LOD4
 #undef LOD_READ

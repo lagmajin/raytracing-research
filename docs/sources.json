@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "f9a3fa6d4f611f2daecb39e35dda3c2804a2f9f8",
+      "commit": "46bebee8e1810a39a8a5d13f09f760b0b0571b15",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -171,6 +171,9 @@
         "experiments/rendering/115-partial-mixture/note.md",
         "experiments/proof/41-partial-order/note.md",
         "experiments/optimization/38-online-mixture/note.md",
+        "experiments/rendering/140-ring-transfer/note.md",
+        "experiments/proof/64-ring-fences/note.md",
+        "experiments/sampling/64-event-censoring/note.md",
         "experiments/rendering/139-version-union/note.md",
         "experiments/proof/63-version-tiles/note.md",
         "experiments/sampling/63-version-census/note.md",
