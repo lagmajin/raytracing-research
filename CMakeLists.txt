@@ -930,18 +930,22 @@ if(WIN32)
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_RIS=1 -D RT_NO_STATS=1 -Fo "${RIS_SHADER}.nostats" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
       set(SPATIAL_SHADER "${CMAKE_CURRENT_BINARY_DIR}/pathtrace.dxil.spatial")
-      foreach(entry main spatialMain temporalMain)
+      foreach(entry main spatialMain temporalMain pairMain matchMain)
+        set(spatial_source shaders/pathtrace.hlsl)
         if(entry STREQUAL "main")
           set(suffix nostats)
         elseif(entry STREQUAL "spatialMain")
           set(suffix merge)
+        elseif(entry MATCHES "^(pair|match)Main$")
+          set(suffix "${CMAKE_MATCH_1}")
+          set(spatial_source shaders/restir_pairs.hlsl)
         else()
           set(suffix temporal)
         endif()
         add_custom_command(OUTPUT "${SPATIAL_SHADER}.${suffix}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E ${entry} -O3 -D RT_RIS=1 -D RT_RIS_SPATIAL=1 -D RT_NO_STATS=1
-            -Fo "${SPATIAL_SHADER}.${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+            -Fo "${SPATIAL_SHADER}.${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/${spatial_source}"
+          DEPENDS ${spatial_source} shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${SPATIAL_SHADER}.${suffix}")
       endforeach()
       add_custom_command(OUTPUT "${NOSTATS_SHADER}"

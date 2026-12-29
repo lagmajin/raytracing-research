@@ -614,7 +614,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 [--ris-neighbors pair|match] | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene;
@@ -648,6 +648,7 @@ int main(int argc,char** argv) {
         int sampleLanes=1;
         unsigned risCandidates=0;
         bool spatialRis=false, temporalRis=false;
+        std::string risNeighbors;
         float risCameraShift=0;
         float previousLightScale=1;
         bool changePreviousLight=false;
@@ -856,6 +857,11 @@ int main(int argc,char** argv) {
                 int n=std::stoi(argv[++i]);
                 if(n<1 || n>64) throw std::runtime_error("RIS candidates must be 1..64");
                 risCandidates=unsigned(n);
+            }
+            else if(arg=="--ris-neighbors" && i+1<argc) {
+                risNeighbors=argv[++i];
+                if(risNeighbors!="pair" && risNeighbors!="match")
+                    throw std::runtime_error("expected pair or match");
             }
             else if(arg=="--spatial-ris" && i+1<argc) {
                 int n=std::stoi(argv[++i]);
@@ -2223,6 +2229,8 @@ int main(int argc,char** argv) {
            baselineMask || !trajectory.empty() || emitter!="uniform" || bound || budget || roulette ||
            emitterCV || guardCV || clearSegments || noShadowTraversal || ser || lights.empty()))
             throw std::runtime_error("RIS requires ordinary inline surface rendering, uniform lights and no shadow policies");
+        if(!risNeighbors.empty() && (!spatialRis || temporalRis))
+            throw std::runtime_error("--ris-neighbors requires spatial RIS without temporal reuse");
         if(spatialRis && (!staticNoStats || spp!=1 || depth<2 || terminalNee || move || ptlas ||
                           pathMode!="off" || eager))
             throw std::runtime_error("Spatial RIS requires 1 spp, depth >= 2, static no-stats and ordinary surface paths");
@@ -2393,7 +2401,7 @@ int main(int argc,char** argv) {
             check(d.device->CreateComputePipelineState(&desc,IID_PPV_ARGS(&pathStages[j])),"Wavefront stage PSO");
         }
         if(spatialRis) {
-            auto mergeShader=readShader(false,false,false,false,0,0,1,false,true,false,true,true,true,temporalRis);
+            auto mergeShader=!risNeighbors.empty() ? loadComputeBinary(std::string(RT_DXR_SHADER_PATH ".spatial.")+risNeighbors) : readShader(false,false,false,false,0,0,1,false,true,false,true,true,true,temporalRis);
             D3D12_COMPUTE_PIPELINE_STATE_DESC merge=ps;
             merge.CS={mergeShader.data(),mergeShader.size()};
             check(d.device->CreateComputePipelineState(&merge,IID_PPV_ARGS(&spatialPipeline)),"Spatial RIS merge PSO");
@@ -2580,7 +2588,8 @@ int main(int argc,char** argv) {
             d.uavBarrier();
             d.list->SetPipelineState(spatialPipeline.Get());
             d.list->EndQuery(spatialQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
-            d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+            const unsigned sx=risNeighbors.empty()?8:16, sy=risNeighbors=="match"?16:8;
+            d.list->Dispatch((scene.width+sx-1)/sx,(scene.height+sy-1)/sy,1);
             d.list->EndQuery(spatialQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
             d.list->ResolveQueryData(spatialQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,spatialTicks.Get(),0);
         };
@@ -3649,6 +3658,7 @@ int main(int argc,char** argv) {
              <<", \"history_primitive_mismatch\": "<<(temporalRis?counts[3]:0)
             <<", \"history_record_bytes\": "<<(temporalRis && !invalidateTemporalHistory?spatialBytes:0)
              <<", \"history_accepted\": "<<(temporalRis?counts[0]:0)<<", \"history_rejected\": "<<(temporalRis?counts[1]:0)
+             <<", \"ris_neighbors\": \""<<risNeighbors<<"\""
              <<", \"spatial_merge_ms\": ["<<spatialTimes.str()<<"]"
              <<", \"checker_mode\": \""<<(checkerMode==2 ? "cone" : checkerMode==1 ? "fixed" : "off")<<"\", \"checker_mip_bytes\": "<<(checkerMode ? 349524 : 0)
              <<", \"alpha_cutout_mode\": \""<<(ommAlpha?"omm":alphaCutout?"texture":"off")<<"\", \"omm_demo\": "<<(ommDemo?"true":"false")<<", \"omm_array_resource_width_bytes\": "<<ommArrayBytes
