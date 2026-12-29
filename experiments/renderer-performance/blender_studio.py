@@ -2,7 +2,39 @@
 import math
 import numpy as np
 from mathutils import Vector
-from blender_surface import source
+from blender_surface import coating, source
+
+
+def camera_glass(material):
+    """Extract the camera branch of the shadow/reflection bypass.
+
+    Approximate the interface with smooth glass. Do not infer transmission
+    from an arbitrary Mix Shader or from an unconnected Principled node.
+    """
+    output=next((n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
+                 and n.is_active_output and n.target in ('ALL','CYCLES')),None)
+    mix=source(output.inputs['Surface']) if output else None
+    if not mix or mix.type!='MIX_SHADER' or mix.mute:
+        return None
+    gate,glass,clear=map(source,mix.inputs)
+    if (not gate or gate.type!='MATH' or gate.operation!='MAXIMUM' or gate.mute or
+            not glass or glass.type!='BSDF_PRINCIPLED' or glass.mute or
+            not clear or clear.type!='BSDF_TRANSPARENT' or clear.mute):
+        return None
+    inputs=gate.inputs[:2]
+    if not all(source(s) and source(s).type=='LIGHT_PATH' for s in inputs):
+        return None
+    if {s.links[0].from_socket.identifier for s in inputs}!={'Is Shadow Ray','Is Reflection Ray'}:
+        return None
+    for key,expected in [('Metallic',0),('Alpha',1),('Transmission Weight',1)]:
+        socket=glass.inputs[key]
+        if socket.is_linked or socket.default_value!=expected:
+            return None
+    tint=glass.inputs['Base Color']
+    ior=glass.inputs['IOR']
+    if tint.is_linked or ior.is_linked or not 1<=ior.default_value<=4:
+        return None
+    return coating('glass',tint.default_value[:3],ior.default_value),None
 
 
 def studio_lights(scene, camera, graph, path):

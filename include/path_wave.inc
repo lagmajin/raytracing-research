@@ -596,9 +596,23 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,out F h,out F a,out 
 #ifdef WF_DX
     RayDesc ray;
     ray.Origin=o; ray.Direction=d; ray.TMin=1e-6; ray.TMax=limit;
+#ifdef WF_CLEAR_SHADOW
+    // Blender Light Path override. Keep ordinary visibility rays opaque.
+    RayQuery<RAY_FLAG_NONE> query;
+    query.TraceRayInline(world,shadow ? (RAY_FLAG_FORCE_NON_OPAQUE|RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH)
+                                      : RAY_FLAG_FORCE_OPAQUE,255,ray);
+#else
     RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
     query.TraceRayInline(world,shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE,255,ray);
+#endif
     while(query.Proceed()) {
+#ifdef WF_CLEAR_SHADOW
+        if(query.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
+            uint slot=faceSlot(query.CandidateInstanceID(),query.CandidatePrimitiveIndex())/2u;
+            if(materials[quads[slot].material].kind!=2u) query.CommitNonOpaqueTriangleHit();
+            continue;
+        }
+#endif
         if(query.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
             Quad f=quads[query.CandidateInstanceID()+query.CandidatePrimitiveIndex()];
             float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit,f.uv0.x);
@@ -634,8 +648,20 @@ bool wfNative(V o,V d,float limit,bool shadow,float commonT,out F h,out F a,out 
     k=m.kind==4u ? ((m.texturePad.x&127u)==2u ? 2u : 1u) : m.kind==0u ? 0u : 3u;
 #else
     rayQueryEXT query;
-    rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT|(shadow?gl_RayFlagsTerminateOnFirstHitEXT:0u),255u,o,1e-6,d,limit);
+#ifdef WF_CLEAR_SHADOW
+    uint flags=shadow ? (gl_RayFlagsNoOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT) : gl_RayFlagsOpaqueEXT;
+#else
+    uint flags=gl_RayFlagsOpaqueEXT|(shadow?gl_RayFlagsTerminateOnFirstHitEXT:0u);
+#endif
+    rayQueryInitializeEXT(query,sceneAS,flags,255u,o,1e-6,d,limit);
     while(rayQueryProceedEXT(query)) {
+#ifdef WF_CLEAR_SHADOW
+        if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionTriangleEXT) {
+            uint slot=rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+rayQueryGetIntersectionPrimitiveIndexEXT(query,false);
+            if(materials[triangles[slot].ids.y].kind!=4u) rayQueryConfirmIntersectionEXT(query);
+            continue;
+        }
+#endif
         if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionAABBEXT) {
             TriangleData f=triangles[rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+rayQueryGetIntersectionPrimitiveIndexEXT(query,false)];
             float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit,f.normal.x);

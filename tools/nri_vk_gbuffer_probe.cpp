@@ -125,6 +125,8 @@ uint32_t memoryType(VkPhysicalDevice physical, uint32_t bits, VkMemoryPropertyFl
     vkGetPhysicalDeviceMemoryProperties(physical, &properties);
     for (uint32_t i = 0; i < properties.memoryTypeCount; ++i)
         if ((bits & (1u << i)) && (properties.memoryTypes[i].propertyFlags & flags) == flags) return i;
+    if(flags&VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
+        return memoryType(physical,bits,flags & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
     throw std::runtime_error("required Vulkan memory type is unavailable");
 }
 
@@ -513,7 +515,7 @@ struct SamplingOptions {
     const char* timingReference=nullptr;
     bool realtimeNrd=false,flatNrd=false;
     const nri::DeviceCreationVKDesc* wrapper=nullptr;
-    bool localScene=false,interactive=false,history=false,nrdInput=false;
+    bool studioService=false,localScene=false,interactive=false,history=false,nrdInput=false;
     bool specializeScene=true,materialWave=false,materialSer=false,pathWave=false,forceBins=false;
     std::vector<float> studio;
     uint32_t pathOptions=0;
@@ -606,6 +608,7 @@ public:
             queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
             timestampQueryCount_ = sampling_.timingStream ? 6+(sampling_.timingBatches-1)*(sampling_.stereo ? sampling_.frames : 1u) :
                 2 + (benchmarkPairs ? 4 * benchmarkPairs : 3);
+            if(sampling_.studioService) timestampQueryCount_=6;
             queryInfo.queryCount = timestampQueryCount_;
             vkCheck(vkCreateQueryPool(device_, &queryInfo, nullptr, &timestampPool_), "vkCreateQueryPool(timestamps)");
             if(!sampling_.studio.empty() && sampling_.samples<=4096 && (sequence_.count>1 || std::getenv("RT_STUDIO_STAGES"))) {
@@ -638,8 +641,15 @@ public:
         for (auto& mesh : meshes_) if (mesh.handle) destroyAS_(device_, mesh.handle, nullptr);
     }
 
+    size_t updateStudio(VkCommandBuffer command,const StudioEdit& edit,const Scene& scene) {
+        delta_.update(edit,scene,sampling_.studio,[&](unsigned id,const auto& rgb) {
+            vkCmdUpdateBuffer(command,materialBuffer_.buffer,
+                id*sizeof(GpuMaterial)+offsetof(GpuMaterial,diffuse),12,rgb.data());
+        });
+        return delta_.bytes;
+    }
     void resetFrame(VkCommandBuffer command) {
-        if(timestampPool_) vkCmdResetQueryPool(command,timestampPool_,2,3);
+        if(timestampPool_) vkCmdResetQueryPool(command,timestampPool_,2,sampling_.studioService ? 4 : 3);
         uploads_.pending.clear();
     }
     template<class Flush>
@@ -978,8 +988,11 @@ public:
             const bool global=(sampling_.pathOptions&2u)!=0u;
             const VkDeviceSize planeEnd=VkDeviceSize(pixelCount_)*16*sampling_.pathPlanes();
             const VkDeviceSize headers=planeEnd+(sampling_.studio.empty()?0:wave_studio::bytes);
-            if(!sampling_.studio.empty()) {
-                vkCmdUpdateBuffer(command,visibility_.buffer,planeEnd,sampling_.studio.size()*sizeof(float),sampling_.studio.data());
+            if(!sampling_.studio.empty() && (!sampling_.studioService || !studioReady_ || delta_.bytes)) {
+                const auto& records=studioReady_ ? delta_.lights : sampling_.studio;
+                if(!records.empty())
+                    vkCmdUpdateBuffer(command,visibility_.buffer,planeEnd,records.size()*sizeof(float),records.data());
+                studioReady_=sampling_.studioService;
                 VkMemoryBarrier lights{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
                 lights.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
                 lights.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
@@ -1413,6 +1426,10 @@ public:
         if(sampling_.giSave) gi_file::write(sampling_.giSave,giIdentity_,
             static_cast<char*>(visibility_.mapped)+16*(6ull*pixelCount_+1)+gi_file::bytes(pixelCount_));
         const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
+        if(sampling_.studioService) {
+            rt::saveStudio(pfmPath,width_,height_,rgba);
+            return;
+        }
         if(sampling_.resolve) {
             resolveFilm(pfmPath,[&](size_t i){ return Vec{rgba[4*i],rgba[4*i+1],rgba[4*i+2]}; });
             if(roomDiagnostic_) {
@@ -2169,7 +2186,8 @@ private:
                 sampling_.copyQueue ? sampling_.families : nullptr);
             const VkDeviceSize readPixels=sampling_.resolve ? VkDeviceSize(filmWidth())*filmHeight() : pixelCount_;
             frames_[i].staging = makeBuffer(physical_, device_, readPixels * 16 * resolvePlanes(),
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                (sampling_.studioService ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0), true);
         }
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
@@ -2615,6 +2633,8 @@ private:
     bool offsetOriginSegment_ = false;
     GpuMaterial environment_{};
     SamplingOptions sampling_;
+    StudioDelta delta_;
+    bool studioReady_=false;
     ray_lod::Request lodRequest_;
 #ifdef RT_LIVE_NRD
     std::unique_ptr<VkRelax> relax_;
@@ -3584,29 +3604,43 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     if(sampling.interactive) {
         geometry.pending.clear();
         rt::LiveView view;
-        const Vec eye=scene.eye,target=scene.target;
+        const Vec eye=scene.eye,target=scene.target,originalUp=scene.up;
         const Vec front=unit(target-eye),right=unit(cross(front,scene.up)),up=cross(right,front);
         unsigned frame=0;
-        while(view.next()) {
+        if(sampling.studioService && timestampValidBits)
+            std::cout<<"studio_ready as_ms="<<rayQueryPass->elapsedMs(0,1)<<" warm_gpu_ms="<<rayQueryPass->elapsedMs(2,3)<<"\n";
+        while(view.next(sampling.studioService ? &scene : nullptr,sampling.studioService ? int(sampling.studio[0]) : 0)) {
             if(sampling.history) rayQueryPass->selectFrame(frame++ % 16777216u);
             auto start=std::chrono::steady_clock::now();
             scene.eye=eye+view.offset;
             scene.target=scene.eye+view.direction(front,right,up)*length(target-eye);
             scene.up=up;
+            if(sampling.studioService && !view.yaw && !view.pitch) {
+                scene.target=target+view.offset;
+                scene.up=originalUp;
+            }
             vkCheck(vkResetFences(device,1,&gpu.fence),"reset view fence");
             vkCheck(vkResetCommandBuffer(command,0),"reset view");
             vkCheck(vkBeginCommandBuffer(command,&begin),"begin view");
             rayQueryPass->resetFrame(command);
+            const auto updated=sampling.studioService ? rayQueryPass->updateStudio(command,view.edit,scene) : 0;
             rayQueryPass->startWorkloadTimestamp(command,2);
             if(!fullPrimaryRay) recordRaster(command);
             rayQueryPass->startWorkloadTimestamp(command,3);
             rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,view.readback,4);
+            if(sampling.studioService) rayQueryPass->startWorkloadTimestamp(command,5);
+            auto waitStart=std::chrono::steady_clock::now();
             submitAndWait(command);
             double wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            auto saveStart=std::chrono::steady_clock::now();
             if(view.save) rayQueryPass->writeOutputs(directPfmPath,shadowVisibilityPath);
             const double raster=timestampValidBits ? rayQueryPass->elapsedMs(2,3) : 0;
             const double shading=timestampValidBits ? rayQueryPass->elapsedMs(3,4) : 0;
-            std::cout<<"view_done gpu_ms="<<raster+shading<<" wall_ms="<<wall<<" raster_ms="<<raster<<std::endl;
+            std::cout<<"view_done gpu_ms="<<raster+shading<<" wall_ms="<<wall<<" raster_ms="<<raster;
+            if(sampling.studioService) std::cout<<" copy_ms="<<(timestampValidBits ? rayQueryPass->elapsedMs(4,5) : 0.)
+                     <<" fence_ms="<<std::chrono::duration<double,std::milli>(saveStart-waitStart).count()
+                     <<" update_bytes="<<updated<<" save_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-saveStart).count();
+            std::cout<<std::endl;
         }
     }
     if (sampling.guides) {
@@ -3984,6 +4018,8 @@ int main(int argc, char** argv) {
         } else if (option=="--temporal-view" || option=="--nrd-input") {
             sampling.history=sampling.interactive=sampling.pipeline=sampling.localScene=true;
             sampling.nrdInput=option=="--nrd-input";
+        } else if (option == "--studio-service") {
+            sampling.studioService=sampling.interactive=sampling.pipeline=sampling.localScene=true;
         } else if (option == "--interactive") {
             sampling.interactive=sampling.pipeline=sampling.localScene=true;
         } else if (option == "--probe-deep-beauty") {
@@ -4282,9 +4318,12 @@ int main(int argc, char** argv) {
             throw std::runtime_error("live history requires hybrid pinhole beauty");
         if(sampling.localScene && !directShaderPath)
             throw std::runtime_error("local scene requires --direct-shadow");
+        if(sampling.studioService && (!sampling.pathWave || !rt::studioServiceSupported(sampling.pathOptions) ||
+            sampling.history))
+            throw std::runtime_error("studio service needs local native adaptive Wavefront");
         if(sampling.interactive && (!noVisibility || sampling.frames!=1 || sampling.transfer ||
             sampling.guides || sampling.gpuMean || sampling.average || benchmarkPairs || mixDir ||
-            sampling.pathWave || sampling.cacheFlags || sampling.ssaa!=1))
+            (sampling.pathWave && !sampling.studioService) || sampling.cacheFlags || sampling.ssaa!=1))
             throw std::runtime_error("interactive requires one plain --no-visibility beauty frame");
         if ((sampling.transfer || sampling.frames > 1) && (!directShaderPath || benchmarkPairs))
             throw std::runtime_error("copy queue and resident frames require non-benchmark direct shadow");

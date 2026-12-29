@@ -1,18 +1,94 @@
 #pragma once
 #include "rt.hpp"
+#include "wave_studio.hpp"
+#include <array>
+#include <cstring>
 #include <iostream>
 #include <sstream>
 
 namespace rt {
 // Commands use absolute offsets from the loaded pose, avoiding drift.
+// Read mapped RGBA once, in forward order, including on write-combined heaps.
+inline void saveStudio(const char* path,int width,int height,const float* rgba) {
+    std::vector<float> rgb(size_t(width)*height*3);
+    std::vector<float> row(size_t(width)*4);
+    for(int y=0;y<height;++y) {
+        std::memcpy(row.data(),rgba+size_t(y)*width*4,row.size()*sizeof(float));
+        float* dst=rgb.data()+size_t(height-y-1)*width*3;
+        for(int x=0;x<width;++x)
+            for(int k=0;k<3;++k) dst[x*3+k]=row[x*4+k]+0.f;
+    }
+    std::ofstream f(path,std::ios::binary);
+    f<<"PF\n"<<width<<" "<<height<<"\n-1.0\n";
+    f.write(reinterpret_cast<const char*>(rgb.data()),rgb.size()*sizeof(float));
+    f.close();
+    if(!f) throw std::runtime_error("studio PFM write failed");
+}
+
+inline bool studioServiceSupported(unsigned flags) {
+    constexpr unsigned nativeAdaptive=2048u|512u|16u;
+    if(flags!=nativeAdaptive) return false;
+    for(auto key:{"RT_STUDIO_FRAMES","RT_STUDIO_FLOW","RT_STUDIO_SLICE","RT_STUDIO_GRAPH",
+                  "RT_STUDIO_AREA","RT_STUDIO_EARS","RT_STUDIO_PACE"})
+        if(std::getenv(key)) return false;
+    return wave_studio::experiments(flags)==0;
+}
+
+struct StudioEdit {
+    int light=-1, material=-1;
+    float gain=1;
+    std::array<float,3> rgb{};
+    bool parse(std::istream& in,const Scene& scene,int count) {
+        if(!(in>>light>>gain>>material>>rgb[0]>>rgb[1]>>rgb[2]) ||
+           light< -1 || light>=count || !(gain>=0 && gain<=1000) ||
+           material< -1 || material>=int(scene.materials.size())) return false;
+        for(float c:rgb) if(!(c>=0 && c<=1)) return false;
+        if(material<0) return true;
+        const auto& m=scene.materials[material];
+        return m.kind==Kind::Diffuse && !m.strand;
+    }
+};
+
+struct StudioDelta {
+    StudioEdit previous;
+    std::vector<float> lights;
+    size_t bytes=0;
+    // Requests describe absolute overrides, so changing indices also restores the old one.
+    template<class Patch>
+    void update(const StudioEdit& edit,const Scene& scene,const std::vector<float>& original,Patch patch) {
+        lights.clear();
+        bytes=0;
+        if(edit.light!=previous.light || (edit.light>=0 && edit.gain!=previous.gain)) {
+            unsigned count=unsigned(original.at(0));
+            lights.assign(original.begin(),original.begin()+4+16*count);
+            lights[3]=0;
+            if(edit.light>=0) for(unsigned k=0;k<3;++k)
+                lights[4+16*edit.light+12+k]*=edit.gain;
+            wave_studio::buildTree(lights,count);
+            bytes=lights.size()*sizeof(float);
+        }
+        if(previous.material>=0 && previous.material!=edit.material) {
+            auto c=scene.materials[previous.material].color;
+            patch(previous.material,std::array<float,3>{float(c.x),float(c.y),float(c.z)});
+            bytes+=12;
+        }
+        if(edit.material>=0 && (previous.material!=edit.material || previous.rgb!=edit.rgb)) {
+            patch(edit.material,edit.rgb);
+            bytes+=12;
+        }
+        previous=edit;
+    }
+};
+
 struct LiveView {
+    StudioEdit edit;
     Vec offset{};
     double yaw=0,pitch=0;
     Vec direction(Vec f,Vec r,Vec u) const {
         return (f*std::cos(yaw)+r*std::sin(yaw))*std::cos(pitch)+u*std::sin(pitch);
     }
     bool save=false,readback=true;
-    bool next() {
+    bool next(const Scene* studio=nullptr,int lights=0) {
         std::cout<<"view_ready"<<std::endl;
         std::string line;
         while(std::getline(std::cin,line)) {
@@ -20,6 +96,14 @@ struct LiveView {
             std::string op,extra;
             input>>op;
             if(op=="quit") return false;
+            StudioEdit nextEdit;
+            if(op=="studio" && studio) {
+                if(!nextEdit.parse(input,*studio,lights)) {
+                    std::cout<<"view_error invalid light or diffuse material"<<std::endl;
+                    continue;
+                }
+                op="rotate";
+            }
             Vec v{};
             double y=0,p=0;
             bool pose=op=="rotate" || op=="rotate-step" || op=="rotate-trace";
@@ -33,6 +117,7 @@ struct LiveView {
             if((op=="view" || op=="step" || op=="trace") && input>>v.x>>v.y>>v.z &&
                !(input>>extra) && std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})<1e12 &&
                std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)) {
+                edit=nextEdit;
                 offset=v; yaw=y; pitch=p;
                 save=op=="view";
                 readback=op!="trace";

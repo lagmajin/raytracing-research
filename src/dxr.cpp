@@ -671,7 +671,7 @@ int main(int argc,char** argv) {
         bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false, beam=false, connections=false, terminalBounds=false;
         bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
-        bool localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
+        bool studioService=false,localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
         double viewEmpty=-1;
@@ -777,6 +777,7 @@ int main(int argc,char** argv) {
                 interactive=pipelineSetup=localScene=true;
                 continue;
             }
+            if(arg=="--studio-service") { studioService=interactive=pipelineSetup=localScene=true; continue; }
             if(arg=="--interactive") { interactive=pipelineSetup=localScene=true; continue; }
             if(arg=="--local-scene") { localScene=true; continue; }
             if(arg=="--path-studio") { pathWave=true; pathFlags|=512u; if(std::getenv("RT_STUDIO_NATIVE")) pathFlags|=2048u; else if(std::getenv("RT_STUDIO_TUBES")) pathFlags|=1024u; continue; }
@@ -1111,7 +1112,9 @@ int main(int argc,char** argv) {
             throw std::runtime_error("--frame-pipeline requires a beauty batch of at least two passes without GPU tiles");
         if(copyQueue && gpuSum) throw std::runtime_error("--copy-queue requires CPU readback");
         if(interactive) {
-            if(measures || batchPasses!=1 || pathWave || copyQueue || probe ||
+            if(studioService && (!pathWave || !studioServiceSupported(pathFlags) || liveHistory))
+                throw std::runtime_error("studio service needs local native adaptive Wavefront");
+            if(measures || batchPasses!=1 || (pathWave && !studioService) || copyQueue || probe ||
                formula || mode || !sequence.empty() || gpuMean || gpuSum || pairedResident)
                 throw std::runtime_error("--interactive requires a single plain beauty dispatch");
             measures=1;
@@ -1926,6 +1929,9 @@ int main(int argc,char** argv) {
                 mats[i].pad[1]|=clothBase;
         }
         auto matBuf=d.upload(mats);
+        auto editUpload=studioService ? matBuf : ComPtr<ID3D12Resource>{};
+        StudioDelta delta;
+        std::vector<float> originalLights;
         auto photometryBuf=d.upload(profileData);
         ComPtr<ID3D12Resource> spectralBuf;
         if(spectralPair) {
@@ -2631,6 +2637,7 @@ int main(int argc,char** argv) {
         if(pathFlags&512u) {
             auto data=wave_studio::read(argv[1]);
             if(pathFlags&2048u) pathFlags|=wave_studio::fiberTable(scene,data);
+            if(studioService) originalLights=data;
             studioUpload=d.upload(data.data(),data.size()*sizeof(float));
             D3D12_RESOURCE_BARRIER b{};
             b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -3255,6 +3262,7 @@ int main(int argc,char** argv) {
         check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
+        if(studioService) std::cout<<"studio_ready as_ms="<<asMs<<" warm_gpu_ms="<<gpuMs<<"\n";
         if(sampleQuery) {
             D3D12_RANGE range{0,8ull*(studioQueries+1)};
             check(sampleTicks->Map(0,&range,&ptr),"Studio samples");
@@ -3374,7 +3382,7 @@ int main(int argc,char** argv) {
         double lodMs=0;
         for(int iteration=interactive || extra ? 0 : -3;
             preview ? ((!presentFrames || displayed<presentFrames) && preview->poll(live,f,r,u)) :
-            interactive ? live.next() : (iterations && iteration<iterations); ++iteration) {
+            interactive ? live.next(studioService ? &scene : nullptr,studioService ? int(originalLights[0]) : 0) : (iterations && iteration<iterations); ++iteration) {
           const bool paired=pairedResident || baselineMask || formula || probeBase || stereoPair;
           const int refPart=stereoPair ? int(stereoOrder()&1u) : ((iteration+4)%2);
           for(int part=0;part<(paired?2:1);++part) {
@@ -3434,6 +3442,30 @@ int main(int argc,char** argv) {
                 check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase || stereoPair) ? referencePSO.Get() : pipeline.Get()),"Reset list");
             } else {
                 d.list->SetPipelineState(pipeline.Get());
+            }
+            if(studioService) {
+                auto patch=[&](ID3D12Resource* dst,ID3D12Resource* upload,D3D12_RESOURCE_STATES state,
+                               size_t offset,size_t src,const void* data,size_t n) {
+                    void* ptr=nullptr;
+                    D3D12_RANGE empty{0,0};
+                    check(upload->Map(0,&empty,&ptr),"map edit");
+                    std::memcpy(static_cast<char*>(ptr)+src,data,n);
+                    upload->Unmap(0,nullptr);
+                    D3D12_RESOURCE_BARRIER b{};
+                    b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    b.Transition={dst,0,state,D3D12_RESOURCE_STATE_COPY_DEST};
+                    d.list->ResourceBarrier(1,&b);
+                    d.list->CopyBufferRegion(dst,offset,upload,src,n);
+                    std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
+                    d.list->ResourceBarrier(1,&b);
+                };
+                delta.update(live.edit,scene,originalLights,[&](unsigned id,const auto& rgb) {
+                    size_t off=id*sizeof(GMaterial)+offsetof(GMaterial,color);
+                    patch(matBuf.Get(),editUpload.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                          off,off,rgb.data(),12);
+                });
+                if(!delta.lights.empty()) patch(output.Get(),studioUpload.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    pathPlanes*bytes,0,delta.lights.data(),delta.lights.size()*sizeof(float));
             }
             bindTraceResources();
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&dispatch,0);
@@ -3622,7 +3654,14 @@ int main(int argc,char** argv) {
                 readback->Unmap(0,nullptr);
             }
             if(interactive) {
-                if(live.save) {
+                const auto saveStart=Timer::now();
+                if(live.save && studioService) {
+                    void* raw=nullptr;
+                    D3D12_RANGE range{0,SIZE_T(imageBytes)};
+                    check(readback->Map(0,&range,&raw),"Map studio frame");
+                    saveStudio(argv[2],scene.width,scene.height,static_cast<const float*>(raw));
+                    readback->Unmap(0,nullptr);
+                } else if(live.save) {
                     std::vector<Vec> frame(size_t(scene.width)*scene.height);
                     D3D12_RANGE readRange{0,SIZE_T(imageBytes*(nrdInput?2:1))};
                     void* raw=nullptr;
@@ -3638,7 +3677,10 @@ int main(int argc,char** argv) {
                     readback->Unmap(0,nullptr);
                     writePfm(argv[2],scene.width,scene.height,frame);
                 }
-                std::cout<<"view_done gpu_ms="<<elapsed<<" wall_ms="<<wall<<std::endl;
+                std::cout<<"view_done gpu_ms="<<elapsed<<" wall_ms="<<wall;
+                if(studioService) std::cout<<" copy_ms="<<copyMs<<" fence_ms="<<waitMs<<" update_bytes="<<delta.bytes
+                    <<" save_ms="<<std::chrono::duration<double,std::milli>(Timer::now()-saveStart).count();
+                std::cout<<std::endl;
                 continue;
             }
             if(iteration>=0 && !compare)

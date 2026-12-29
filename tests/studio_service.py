@@ -1,0 +1,83 @@
+"""Resident Studio vs independent GPU renders, including edit rollback."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/renderer-performance"))
+from studio_service import Studio
+from studio_auto import studio_command
+from studio_tubes import convert
+
+with tempfile.TemporaryDirectory() as folder:
+    root=Path(folder)
+    src=root/"strand.rt"
+    src.write_text("""size 128 96
+camera 2 0 2 0 0 0 0 1 0 45
+material panel diffuse .5 .5 .5
+material strand1 hair .3 .1 .05 transmit .4 .4 .4
+env .8 .8 .8
+triangle panel -8 -8 -1 20 0 0 0 20 0
+obj strand1 sample.obj
+""")
+    src.with_suffix(".wfl").write_text("""2 0 3
+0 1 2 1 0 0 0 0 0 0 0 0 1 1 1 0
+1 2 1 1 0 0 0 0 0 0 0 0 .3 .2 .1 0
+""")
+    (root/"sample.obj").write_text("""v -.25 -2 0
+v .25 -2 0
+v -.25 2 0
+v .25 2 0
+f 1 2 3
+f 3 2 4
+""")
+    scene=root/"native.rt"
+    convert(src,scene,native=True)
+    changed=root/"changed.rt"
+    changed.write_text(scene.read_text().replace("diffuse .5 .5 .5","diffuse 1 0 0"))
+    changed.with_suffix(".wfl").write_text(scene.with_suffix(".wfl").read_text().replace("1 1 1 0\n","0 0 0 0\n"))
+    out=root/"beauty.pfm"
+    for k in list(os.environ):
+        if k.startswith("RT_STUDIO_"):
+            del os.environ[k]
+    os.environ.update(RT_STUDIO_NATIVE="1",RT_STUDIO_INDIRECT="1",RT_STUDIO_LUT="1")
+    for api in ("dxr","vulkan"):
+        def fresh(path):
+            subprocess.run(studio_command(api,path,out,"wave",12),check=True)
+            return out.read_bytes()
+        baseline=fresh(scene)
+        reference=fresh(changed)
+        assert reference!=baseline
+        with Studio(api,scene,out) as studio:
+            assert studio.render()["update_bytes"]==0 and out.read_bytes()==baseline
+            edit=dict(light=0,gain=0,material=0,rgb=(1,0,0))
+            assert studio.render(**edit)["update_bytes"]==252
+            assert out.read_bytes()==reference
+            for invalid in [dict(light=2),dict(material=1),dict(pitch=2)]:
+                try:
+                    studio.render(**invalid)
+                except ValueError:
+                    continue
+                raise AssertionError(invalid)
+            assert studio.render(**edit)["update_bytes"]==0 and out.read_bytes()==reference
+            assert studio.render(light=0,gain=0)["update_bytes"]==12
+            assert out.read_bytes() not in (baseline,reference)
+            assert studio.render(yaw=.15)["update_bytes"]==240 and out.read_bytes()!=baseline
+            assert studio.render()["update_bytes"]==0 and out.read_bytes()==baseline
+            print(api,"resident scene and edits OK")
+
+        # A glass sheet between both point lights and the panel. The same
+        # shader variant must preserve opaque blockers.
+        covered=root/"covered.rt"
+        covered.with_suffix(".wfl").write_bytes(scene.with_suffix(".wfl").read_bytes())
+        for finish in ("glass 1 1 1 1.45","diffuse .5 .5 .5"):
+            covered.write_text(scene.read_text().replace("obj strand1",f"""material sheet {finish}
+triangle sheet -6 .8 -6 20 0 0 0 0 20
+obj strand1"""))
+            regular=fresh(covered)
+            os.environ["RT_STUDIO_GLASS"]="1"
+            clear=fresh(covered)
+            del os.environ["RT_STUDIO_GLASS"]
+            assert (regular!=clear)==finish.startswith("glass")
+        print(api,"glass and opaque shadows OK")

@@ -134,8 +134,15 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "0778f58388d2f274fa70b073b8ba0f1704ed90d7",
+      "commit": "3e34264e94ad3783cf307baee5df900a8ed8a71f",
       "topics": [
+        "experiments/rendering/241-votes/note.md",
+        "experiments/rendering/240-drift/note.md",
+        "experiments/rendering/239-bypass/note.md",
+        "experiments/rendering/238-guard/note.md",
+        "experiments/rendering/237-schedule/note.md",
+        "experiments/rendering/236-padded/note.md",
+        "experiments/rendering/235-julia/note.md",
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
         "experiments/rendering/79-moving-triangle-sos/note.md",

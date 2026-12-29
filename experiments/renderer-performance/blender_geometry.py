@@ -12,6 +12,7 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
+parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--base-color-fallback',action='store_true',
                     help='retain directly supported Principled albedo when other inputs are unsupported')
@@ -29,8 +30,10 @@ parser.add_argument('--photographic',action='store_true',help='Classroom sun, ap
 args=parser.parse_args()
 if args.studio_hair and not args.studio:
     parser.error('--studio-hair requires --studio')
+if args.studio_glass and not args.studio:
+    parser.error('--studio-glass requires --studio')
 if args.studio:
-    from blender_studio import studio_lights, studio_map
+    from blender_studio import studio_lights, studio_map, camera_glass
     args.nodes=True
 if args.base_color_fallback:
     args.nodes=True
@@ -296,7 +299,8 @@ with ExitStack() as stack:
                     any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 if key not in converted:
-                    if args.studio and key[1]:
+                    glass=camera_glass(m) if args.studio_glass else None
+                    if args.studio and key[1] and not glass:
                         tag='mapStudio'+str(len(converted))
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
                         if studio_map(m,path):
@@ -305,7 +309,7 @@ with ExitStack() as stack:
                             print('albedo-map',tag,path.name,file=out)
                             slots.append(tag)
                             continue
-                    entry=surface(m)
+                    entry=glass or surface(m)
                     if not entry and args.base_color_fallback:
                         output=next((n for n in m.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
                                      and n.is_active_output and n.target in ('ALL','CYCLES')),None)

@@ -65,7 +65,7 @@ def admission(path,timeout=90.):
         yield
 
 
-def draw(api,scene,pfm,mode,spp):
+def studio_command(api,scene,pfm,mode,spp):
     build = Path("build-hybrid-preview-"+api)
     if api=="dxr":
         cmd = [build/"Release/rt_dxr.exe",scene,pfm,str(spp),"42","4","--compact-mesh","--no-stats","--local-scene"]
@@ -75,6 +75,11 @@ def draw(api,scene,pfm,mode,spp):
                s/"nri_gbuffer.frag.spv","--position-mode","ray-plane","--direct-shadow",
                s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--local-scene","--no-visibility","--allow-ambiguous-edges",
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
+    return cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"]
+
+
+def draw(api,scene,pfm,mode,spp):
+    cmd=studio_command(api,scene,pfm,mode,spp)
     with admission(os.getenv("RT_STUDIO_GATE")):
         child=os.environ.copy()
         if "RT_STUDIO_SLICE" in child or "RT_STUDIO_FINAL_ONLY" in child:
@@ -86,7 +91,7 @@ def draw(api,scene,pfm,mode,spp):
             elif child.get("RT_STUDIO_FLOW")=="pressure":
                 del child["RT_STUDIO_FLOW"]
             print(f"studio_schedule_s={waited:.4f} gpu_percent={busy}",flush=True)
-        proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True,env=child)
+        proc = subprocess.run(cmd,capture_output=True,text=True,env=child)
     for line in proc.stderr.splitlines():
         if line.startswith(("studio_pressure_percent=","studio_slice_wait_ms=","studio_flow_ms=","studio_bounces_ms=","studio_local=","studio_variants=","studio_graph","studio_wave=","studio_enhanced=","studio_frames_ms=","studio_stages_ms=","studio_batch_ms=","studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
             print(line,flush=True)

@@ -76,6 +76,10 @@ inline unsigned experiments(unsigned flags) {
     return f;
 }
 inline const char* suffix(unsigned f) {
+    if((f&2048u) && std::getenv("RT_STUDIO_GLASS")) {
+        if(f&~8191u) throw std::runtime_error("glass shadows need the base native studio shader");
+        return ".wave.glass";
+    }
     if(f&(~8191u & ~(262144u|4194304u|8388608u))) return ".wave.research";
     return (f&262144u)?".wave.roulette":".wave";
 }
