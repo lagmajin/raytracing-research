@@ -2507,7 +2507,8 @@ int main(int argc,char** argv) {
             if(j!=1 && byDepth && (depthMode=="clone" ||
                (depthMode=="first" && j!=0) || (depthMode=="last" && j!=3) ||
                (depthMode=="middle" && j!=2))) key=treeLinks ? "t0" : "1";
-            if(j==0 && localStudy.route) key="r"+std::to_string(localStudy.route);
+            if(j==1 && localStudy.route>=6) key="l6";
+            if(j==0 && localStudy.route && localStudy.route!=6) key="r"+std::to_string(localStudy.route);
             if(j==1 && localStudy.rows!=8) key="s"+std::to_string(localStudy.rows);
             auto code=loadComputeBinary(pathPrefix+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
@@ -2948,6 +2949,7 @@ int main(int argc,char** argv) {
                             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
                         }
                         if(sampleQuery && studioSequence.count==1 && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
+                        if(step%3==2 && localStudy.inlineShadow(step/3+1==unsigned(depth))) continue;
                         if(byDepth && step%3==1 && step>=3)
                             d.list->SetPipelineState(pathStages[step/3+1==unsigned(depth)?3:2].Get());
                         else d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());

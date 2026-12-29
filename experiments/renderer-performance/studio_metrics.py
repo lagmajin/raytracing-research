@@ -22,7 +22,7 @@ def load(path):
 def timing_report(paths, *, frames=False):
     """One homogeneous condition per call. Never combine counter runs with beauty."""
     rows, stages, memory = [], [], []
-    batches, variants = [], set()
+    batches, variants, waits = [], set(), []
     for path in paths:
         lines = path.read_text(encoding="utf8").splitlines()
         if not lines or not lines[-1].startswith('{"api"'):
@@ -34,6 +34,13 @@ def timing_report(paths, *, frames=False):
             raise ValueError(f"check frame timing mode for {path}")
         if frames:
             batches.append(list(map(float,batch[0].split("=")[1].split(","))))
+        # Fence intervals can include AS uploads, competing work and readback.
+        # Sum only within the submission log, never add them to GPU timestamps.
+        wait = [float(line.split()[0].split("=")[1]) for line in lines if line.startswith("studio_wait_ms=")]
+        if wait:
+            if not np.isfinite(wait).all() or min(wait)<0:
+                raise ValueError("invalid fence duration")
+            waits.append(sum(wait))
         for line in lines:
             if line.startswith("studio_stages_ms="):
                 stages.append(list(map(float,line.split("=")[1].split(","))))
@@ -51,6 +58,8 @@ def timing_report(paths, *, frames=False):
     return dict(api=rows[0]["api"],spp=rows[0]["spp"],n=len(ms),draws=len(rows),
                 unique_images=len({r["sha256"] for r in rows}),median_ms=float(np.median(ms)),
                 p95_ms=float(p95),p99_ms=float(p99),over_500=int((ms>500).sum()),
+                median_fence_total_ms=float(np.median(waits)) if len(waits)==len(rows) else None,
+                median_gpu_total_ms=float(np.median([r["gpu_ms"] for r in rows])),
                 median_stages_ms=np.median(stages,axis=0).tolist() if stages else None,
                 max_completion_local_bytes=max(memory,default=None))
 

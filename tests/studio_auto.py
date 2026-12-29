@@ -13,9 +13,10 @@ from studio_metrics import timing_report
 
 def check(directory):
     log=directory/"resident.log"
-    log.write_text('studio_variants=1,1,1\nstudio_frames_ms=450,500,520\n'
+    log.write_text('studio_variants=1,1,1\nstudio_wait_ms=500 frames=3\nstudio_wait_ms=1000 frames=3\nstudio_frames_ms=450,500,520\n'
                    '{"api":"dxr","spp":12,"selector":"tree","gpu_ms":1470,"sha256":"test"}')
     report=timing_report([log],frames=True)
+    assert report["median_fence_total_ms"]==1500 and report["median_gpu_total_ms"]==1470
     assert report["median_ms"]==500 and report["p95_ms"]==520 and report["over_500"]==1
     try:
         timing_report([log])

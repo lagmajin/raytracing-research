@@ -679,6 +679,13 @@ bool wfIntersect(V o,V d,out F h,out F a,out uint k) {
     if((wfFlags()&1024u)!=0u) return wfTubeTrace(o,d,1e30,h,a,k);
     return wfProxyHit(o,d,1e-6,1e30,h,a,k);
 }
+// Native-only shadow path. Keep colored fiber transmission and the LUT.
+V wfNativeShadow(V o,V d,float limit,uint studioBase) {
+    F nh,na; uint nk;
+    float commonT=(wfFlags()&4096u)!=0u ? .909*wfLoad(studioBase+1023u).y : 0.0;
+    bool blocked=wfNative(o,d,limit,true,commonT,nh,na,nk);
+    return blocked ? V(0,0,0) : nh.xyz;
+}
 bool wfVisible(V o,V d,float limit,uint studioBase,out V transmittance,out F depths) {
     depths=F(0,0,0,0);
     transmittance=V(1,1,1);
@@ -969,6 +976,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         live=i<wfCount(wfHeader(size,record-1u));
         if(live) i=wfIndex(6u*size+i,(phase+2u)%3u);
     }
+    bool fusedShadow=WF_ROUTE==7 || (WF_ROUTE==8 && last);
     bool continuing=false;
     uint bin=0u;
     if(phase==0u) {
@@ -1165,6 +1173,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 F o=wfLoad(4u*size+i);
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
+                if(WF_ROUTE>=6) {
+                    F energy=wfLoad(weightSlot+i);
+                    V tr=wfNativeShadow(o.xyz,direction,o.w,studioBase);
+                    if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,tr*energy.xyz,bounce,energy.w);
+                    return;
+                }
                 bool lightMap=(wfResearch()&524288u)!=0u;
                 bool stopped=lightMap && studioCold(size,i,0u);
                 bool deep=!stopped && (wfResearch()&16384u)!=0u && bounce==0u;
@@ -1533,8 +1547,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(finish==4u && dot(dir,n)<0.0) org=p-n*1e-5;
                         w*=finish==4u ? abs(dot(dir,n)) : max(dot(dir,n),0.0);
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {
-                            wfStore(4u*size+i,F(org,dist-2e-5));
-                            wfStore(5u*size+i,F(dir,0));
+                            if(!fusedShadow) {
+                                wfStore(4u*size+i,F(org,dist-2e-5));
+                                wfStore(5u*size+i,F(dir,0));
+                            }
                             // Approximate spatial key for the known unoccluded shadow endpoint.
                             // Only reorder work, never alter the sampled ray or its weight.
                             if(WF_ROUTE==4 && studio && wfLoad(studioBase).w>0.0) {
@@ -1566,7 +1582,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 live=wfRand(rr)<survival;
                                 energy/=survival;
                             }
-                            wfStore(weightSlot+i,F(energy,share));
+                            if(fusedShadow) {
+                                V tr=wfNativeShadow(org,dir,dist-2e-5,studioBase);
+                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,tr*energy,bounce,share);
+                            } else wfStore(weightSlot+i,F(energy,share));
                         }
                     }
                 } else {
@@ -1610,6 +1629,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
         }
     }
+    if(fusedShadow && phase==1u) return;
     if(stream && phase==1u) {
         // One packed reservation for shadow and continuation. Each byte
         // counts at most 64 lanes, so the low byte cannot carry.

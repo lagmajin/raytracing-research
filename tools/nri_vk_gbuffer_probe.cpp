@@ -1010,6 +1010,7 @@ public:
                     push.right[3]=float(s+sequence_.word(frame));
                     for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
                         if(studioPool_ && sequence_.count==1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,s*steps+j);
+                        if(j%3==2 && sampling_.localStudy.inlineShadow(j/3==sampling_.bounces)) continue;
                         auto activeStage=j%3 ? pathStages_[j%3-1] : pipeline_;
                         if(sampling_.byDepth && j%3==1 && j>=3)
                             activeStage=pathStages_[j/3==sampling_.bounces ? 3 : 2];
@@ -3187,8 +3188,12 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         // Studio records several frames inside one submission independently of
         // the outer frame loop. Preserve the finite single-frame allowance.
         const uint64_t count = rayQueryPass ? rayQueryPass->studioFrames() : 1u;
+        const auto waitStart=std::chrono::steady_clock::now();
         const auto wait = vkWaitForFences(device, 1, &gpu.fence, VK_TRUE,
                                           sampling.frames > 1 ? UINT64_MAX : count * 30'000'000'000ull);
+        if(std::getenv("RT_STUDIO_TIMING") && rayQueryPass)
+            std::cerr<<"studio_wait_ms="<<std::chrono::duration<double,std::milli>(
+                std::chrono::steady_clock::now()-waitStart).count()<<" frames="<<count<<" result="<<wait<<"\n";
         if (wait != VK_SUCCESS) vkDeviceWaitIdle(device);
         vkCheck(wait, "vkWaitForFences");
     };

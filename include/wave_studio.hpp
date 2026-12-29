@@ -13,6 +13,7 @@
 namespace wave_studio {
 struct LocalStudy {
     unsigned route=0,rows=8;
+    bool inlineShadow(bool last) const { return route==7 || (route==8 && last); }
     void configure(bool local) {
         const char* mode=std::getenv("RT_STUDIO_LOCAL");
         if(!mode) return;
@@ -25,6 +26,9 @@ struct LocalStudy {
         else if(name=="light") route=3;
         else if(name=="endpoint") route=4;
         else if(name=="branch") route=5;
+        else if(name=="lean") route=6;
+        else if(name=="inline") route=7;
+        else if(name=="tail") route=8;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");

@@ -57,8 +57,13 @@ def draw(api,scene,pfm,mode,spp):
             print(line,flush=True)
     if proc.returncode:
         raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))
-    ms = (json.loads(pfm.with_suffix(".pfm.json").read_text())["gpu_dispatch_ms"] if api=="dxr"
-          else float(re.search(r"\bworkload_ms=([0-9.]+)",proc.stdout)[1]))
+    if api=="dxr":
+        ms=json.loads(pfm.with_suffix(".pfm.json").read_text())["gpu_dispatch_ms"]
+    else:
+        timing=re.search(r"\bworkload_ms=\s*([^\s]+)",proc.stdout)
+        if timing is None:
+            raise RuntimeError(f"missing Vulkan timestamp: {proc.stdout[-500:]}")
+        ms=float(timing[1])
     x=read_pfm(pfm)
     if not np.isfinite(x).all() or x.max()<=0 or not 0<ms<1e7:
         raise RuntimeError("invalid studio render")
