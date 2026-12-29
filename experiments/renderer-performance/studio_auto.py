@@ -53,7 +53,7 @@ def draw(api,scene,pfm,mode,spp):
         print(f"studio_schedule_s={waited:.4f} gpu_percent={busy}",flush=True)
     proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
     for line in proc.stderr.splitlines():
-        if line.startswith(("studio_variants=","studio_graph","studio_wave=","studio_enhanced=","studio_frames_ms=","studio_stages_ms=","studio_batch_ms=","studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
+        if line.startswith(("studio_local=","studio_variants=","studio_graph","studio_wave=","studio_enhanced=","studio_frames_ms=","studio_stages_ms=","studio_batch_ms=","studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
             print(line,flush=True)
     if proc.returncode:
         raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))
@@ -106,7 +106,8 @@ def profile(api,scene,spp):
     single="RT_STUDIO_SINGLE" in os.environ
     geometry=tuple("RT_STUDIO_"+key in os.environ for key in
                    ("NATIVE","TUBES","PADDED","TIGHT","LUT","PACE","DSTORAGE","STREAM","WAVE","PARTITION","SYNC","GRAPH","BVNDF","FIBER","LINKS","BOUNCE"))
-    h=hashlib.sha256(f"{geometry}/{single}/{linear}/{api}/{device[0]}/{spp}".encode())
+    study=os.getenv("RT_STUDIO_BOUNCE")
+    h=hashlib.sha256(f"{study}/{geometry}/{single}/{linear}/{api}/{device[0]}/{spp}".encode())
     for path in files:
         h.update(str(path.resolve()).encode())
         h.update(str(path.stat().st_size).encode())
@@ -126,6 +127,10 @@ def render(api,scene,target,spp=8,refresh=False):
         cache=None
     out.mkdir(exist_ok=True,parents=True)
     target.parent.mkdir(exist_ok=True,parents=True)
+    if "RT_STUDIO_LOCAL" in os.environ:
+        # The local queue layout excludes the global and stream candidates.
+        ms,_=draw(api,scene,target,"wave",spp)
+        return dict(hit=False,winner="wave",ms=ms,seconds=time.perf_counter()-started)
     if cache and cache.exists() and not refresh and 0<=time.time()-cache.stat().st_mtime<86400:
         try:
             mode=json.loads(cache.read_text())["winner"]

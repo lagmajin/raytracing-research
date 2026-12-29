@@ -68,6 +68,8 @@ layout(local_size_x=8,local_size_y=8,local_size_z_id=112) in;
 #endif
 layout(constant_id=111) const uint tilePhase=0u;
 shared uint ticket;
+#elif defined(RT_PATH_WAVE)
+layout(local_size_x=8,local_size_y=8,local_size_y_id=113) in;
 #elif defined(RT_ROOM_WIDE)
 // Sixteen virtual 8x8 tiles per workgroup, same strip order.
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 16) in;

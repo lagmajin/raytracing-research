@@ -95,9 +95,12 @@ void TraceShadow(DispatchNodeInputRecord<TileRecord> tile,uint lane:SV_GroupInde
     wfRun(tile.Get().base,lane,dimensions.x*dimensions.y,groups.x,groups.y,dimensions.z,false,false);
 }
 #else
-[numthreads(8,8,1)]
+#ifndef WF_ROWS
+#define WF_ROWS 8
+#endif
+[numthreads(8,WF_ROWS,1)]
 void main(uint3 groupId:SV_GroupID,uint lane:SV_GroupIndex) {
-    uint base=(groupId.y*((dimensions.x+7)/8)+groupId.x)*64;
+    uint base=(groupId.y*((dimensions.x+7)/8)+groupId.x)*(8*WF_ROWS);
     if(base>=dimensions.x*dimensions.y) return;
     wfRun(base,lane,dimensions.x*dimensions.y,groups.x,groups.y,dimensions.z,(groups.z&1u)!=0u,groups.x/3u+1u==(dimensions.w&0xffffffu));
 }

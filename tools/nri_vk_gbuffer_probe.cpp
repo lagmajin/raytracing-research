@@ -488,6 +488,7 @@ struct StaticUploads {
 #endif
 #include "vk_executable_stats.inc"
 struct SamplingOptions {
+    wave_studio::LocalStudy localStudy;
     bool preFiber=false,treeLinks=false,byDepth=false;
     bool studioBudget=false;
     bool studioWave=false,studioPartition=false,studioSync=false;
@@ -586,6 +587,8 @@ public:
             sampling_.byDepth=sampling_.bounces>0 && std::getenv("RT_STUDIO_BOUNCE");
             std::cerr<<"studio_variants="<<sampling_.preFiber<<","<<sampling_.treeLinks<<","<<sampling_.byDepth<<"\n";
         }
+        sampling_.localStudy.configure(sampling_.pathWave && (sampling_.pathOptions&2048u) &&
+            !(sampling_.pathOptions&2u) && std::string(wave_studio::suffix(sampling_.pathOptions))==".wave");
         sequence_=wave_studio::Sequence(sampling_.pathOptions);
         if(std::strcmp(wave_studio::suffix(sampling_.pathOptions),".wave")!=0)
             sampling_.studioWave=sampling_.studioPartition=false;
@@ -1021,7 +1024,10 @@ public:
                         push.meta[2]=j;
                         vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
                         if(global && (j || packedPrimary)) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
-                        else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                        else {
+                            uint32_t rows=j%3==2 ? sampling_.localStudy.rows : 8;
+                            vkCmdDispatch(command,(width_+7)/8,(height_+rows-1)/rows,1);
+                        }
                         if(sampling_.studioSync && !global) {
                             // Local dispatches consume only compute storage writes.
                             VkMemoryBarrier2 memory{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -2526,11 +2532,12 @@ private:
             vkCheck(result,"timing reference pipeline");
         }
         if(sampling_.pathWave) {
-            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4}};
-            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0};
-            VkSpecializationInfo waveInfo{8,waveEntries,sizeof(values),values};
+            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4}};
+            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,sampling_.localStudy.route,8};
+            VkSpecializationInfo waveInfo{10,waveEntries,sizeof(values),values};
             pipelineInfo.stage.pSpecializationInfo=&waveInfo;
             for(unsigned i=0;i<(sampling_.byDepth?4u:2u);++i) {
+                values[9]=i==1 ? sampling_.localStudy.rows : 8;
                 values[4]=i==1 ? 2 : 1;
                 values[7]=sampling_.byDepth && i!=1 ? (i==0?1:i) : 0;
                 vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&pipelineInfo,nullptr,&pathStages_[i]),"Wavefront stage");

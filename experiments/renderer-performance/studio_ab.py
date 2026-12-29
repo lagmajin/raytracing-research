@@ -25,6 +25,7 @@ def run(api, scene, directory, spp, selectors):
             del image
             print(json.dumps(dict(api=api, selector=selector, spp=spp, gpu_ms=ms,
                                   draw_seconds=seconds, file=str(target),
+                                  bounce=os.getenv("RT_STUDIO_BOUNCE"),
                                   sha256=hashlib.sha256(target.read_bytes()).hexdigest())), flush=True)
     finally:
         if previous is None:

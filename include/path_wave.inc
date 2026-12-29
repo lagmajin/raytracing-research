@@ -6,6 +6,9 @@
 // mean, M2 and guide planes after the resulting seven or eight planes.
 // Flags: 1 force sort, 2 global, 4 compressed, 8 finishes, 16 adaptive.
 #ifdef WF_DX
+#ifndef WF_ROUTE
+#define WF_ROUTE 0
+#endif
 #ifndef WF_HAIR
 #define WF_HAIR 0
 #endif
@@ -412,15 +415,28 @@ float wfRand(inout uint s) {
     x=(x^(x>>15u))*0x846ca68bu;
     return float((x^(x>>16u))>>8u)*(1.0/16777216.0);
 }
-float wfTreeScore(uint j,V p,V n,out float child) {
-    F c=wfLoad(j), face=wfLoad(j+1u);
+#if !defined(WF_DX) || WF_ROUTE==1
+WF_SHARED F wfTop[6];
+#endif
+float wfTreeScore(uint j,uint rootIndex,V p,V n,out float child) {
+    F c,face;
+    float radius2;
+#if !defined(WF_DX) || WF_ROUTE==1
+    if(WF_ROUTE==1 && j-rootIndex<6u) {
+        uint offset=j-rootIndex;
+        c=wfTop[offset]; face=wfTop[offset+1u]; radius2=wfTop[offset+2u].x;
+    } else
+#endif
+    {
+        c=wfLoad(j); face=wfLoad(j+1u); radius2=wfLoad(j+2u).x;
+    }
     child=face.w;
     V delta=c.xyz-p;
     float d2=max(dot(delta,delta),1e-8);
     V wi=delta/sqrt(d2);
     float projected=dot(face.xyz,face.xyz)>0.0 ? max(.04,dot(face.xyz,-wi)) : 1.0;
     float incidence=max(face.w<0.0 ? .05 : .35,dot(n,wi));
-    return c.w*projected*incidence/(d2+wfLoad(j+2u).x);
+    return c.w*projected*incidence/(d2+radius2);
 }
 V wfMetal(V f0,V view,V lightDir,float alpha) {
     float x=1.0-sqrt(sfClamp(.5+.5*dot(view,lightDir)));
@@ -1136,9 +1152,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         }
     } else {
         if(!worldQueue) {
-            uint queued=bits(wfLoad(6u*size+base).y);
+            // Shadow workers can consume half a queue or two independent queues.
+            uint tile=phase==2u ? i&~63u : base;
+            if(tile>=size) return;
+            uint queued=bits(wfLoad(6u*size+tile).y);
             if(queued==0u) return;
-            live=lane<queued;
+            live=(i-tile)<queued;
             if(live && queued!=65u) i=bits(wfLoad(6u*size+i).x);
         }
         if(phase==2u) {
@@ -1204,6 +1223,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
             return;
         }
+#if !defined(WF_DX) || WF_ROUTE==1
+        if(WF_ROUTE==1 && studio) {
+            F header=wfLoad(studioBase);
+            if(header.w>0.0 && lane<6u)
+                wfTop[lane]=wfLoad(studioBase+1u+4u*uint(header.x)+lane);
+            WF_SYNC;
+        }
+#endif
         // Local queues overwrite their input. Global streams use disjoint words.
         if(!stream) {
 #ifdef WF_DX
@@ -1434,8 +1461,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     while(link>0) {
                                         uint node=root+6u*uint(link-1);
                                         float leftId,rightId;
-                                        float left=wfTreeScore(node,org,n,leftId);
-                                        float right=wfTreeScore(node+3u,org,n,rightId);
+                                        float left=wfTreeScore(node,root,org,n,leftId);
+                                        float right=wfTreeScore(node+3u,root,org,n,rightId);
                                         float prob=clamp(left/max(1e-30,left+right),.025,.975);
                                         bool first=pick<prob;
                                         float mass=first ? prob : 1.0-prob;
@@ -1484,6 +1511,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 sumScore+=score;
                                 if(candidate==0u || wfRand(seed)*sumScore<score) {
                                     selectedW=w; selectedDir=dir;
+                                    if(WF_ROUTE==3) bin=k&3u;
                                     selectedDist=dist; selectedScore=score;
                                 }
                             }
@@ -1501,6 +1529,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {
                             wfStore(4u*size+i,F(org,dist-2e-5));
                             wfStore(5u*size+i,F(dir,0));
+                            if(WF_ROUTE==2) bin=(dir.x<0.0 ? 1u : 0u)|(dir.z<0.0 ? 2u : 0u);
                             V directSpec;
                             V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
                             if(finish==4u) reflectance=dot(n,dir)<0.0 ? transmission : reflectance+.075*transmission*(1.0-reflectance);

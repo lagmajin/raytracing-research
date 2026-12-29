@@ -11,6 +11,24 @@
 #include <vector>
 
 namespace wave_studio {
+struct LocalStudy {
+    unsigned route=0,rows=8;
+    void configure(bool local) {
+        const char* mode=std::getenv("RT_STUDIO_LOCAL");
+        if(!mode) return;
+        if(!local || std::getenv("RT_STUDIO_GRAPH") || std::getenv("RT_STUDIO_FIBER") ||
+           std::getenv("RT_STUDIO_LINKS") || std::getenv("RT_STUDIO_BOUNCE"))
+            throw std::runtime_error("RT_STUDIO_LOCAL requires plain local native Wavefront");
+        std::string name(mode);
+        if(name=="root") route=1;
+        else if(name=="direction") route=2;
+        else if(name=="light") route=3;
+        else if(name=="32") rows=4;
+        else if(name=="128") rows=16;
+        else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");
+        std::cerr<<"studio_local="<<name<<"\n";
+    }
+};
 // Native strand records never consume triangle UVs or interpolated normals.
 // Keep length and normalization together on the GPU for grazing intersections.
 inline float fiberRadius2(const float* u) {

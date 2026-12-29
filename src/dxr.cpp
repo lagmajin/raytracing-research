@@ -2393,6 +2393,9 @@ int main(int argc,char** argv) {
         const bool preFiber=standardStudio && std::getenv("RT_STUDIO_FIBER");
         const bool treeLinks=standardStudio && std::getenv("RT_STUDIO_LINKS");
         const bool byDepth=standardStudio && depth>1 && std::getenv("RT_STUDIO_BOUNCE");
+        wave_studio::LocalStudy localStudy;
+        localStudy.configure(standardStudio && !(pathFlags&2u));
+        const std::string depthMode=byDepth ? std::getenv("RT_STUDIO_BOUNCE") : "";
         if(standardStudio) std::cerr<<"studio_variants="<<preFiber<<","<<treeLinks<<","<<byDepth<<"\n";
         if(pathWave) shader=loadComputeBinary(pathPrefix+(preFiber?"h0":"0"));
         pso::Entry cacheEntry;
@@ -2501,6 +2504,11 @@ int main(int argc,char** argv) {
             if(j==1 && preFiber) key="h2";
             if(j!=1 && (treeLinks || byDepth))
                 key=std::string(treeLinks?"t":"b")+std::to_string(j==0 ? unsigned(byDepth) : j);
+            if(j!=1 && byDepth && (depthMode=="clone" ||
+               (depthMode=="first" && j!=0) || (depthMode=="last" && j!=3) ||
+               (depthMode=="middle" && j!=2))) key=treeLinks ? "t0" : "1";
+            if(j==0 && localStudy.route) key="r"+std::to_string(localStudy.route);
+            if(j==1 && localStudy.rows!=8) key="s"+std::to_string(localStudy.rows);
             auto code=loadComputeBinary(pathPrefix+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature=rootSig.Get();
@@ -2970,7 +2978,10 @@ int main(int argc,char** argv) {
                             // Count is clamped to one command, so empty queues execute no dispatch.
                             d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),4,activeArgs.Get(),0);
                             moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,D3D12_RESOURCE_STATE_COPY_DEST);
-                        } else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                        } else {
+                            const unsigned rows=step%3==2 ? localStudy.rows : 8;
+                            d.list->Dispatch((scene.width+7)/8,(scene.height+rows-1)/rows,1);
+                        }
                         if(enhanced) {
                             D3D12_GLOBAL_BARRIER dependency{D3D12_BARRIER_SYNC_COMPUTE_SHADING,
                                 D3D12_BARRIER_SYNC_COMPUTE_SHADING,D3D12_BARRIER_ACCESS_UNORDERED_ACCESS,

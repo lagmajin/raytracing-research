@@ -77,6 +77,17 @@ f 3 2 4
         np.testing.assert_array_equal(special,exact)
         for key in ("FIBER","LINKS","BOUNCE"):
             del os.environ["RT_STUDIO_"+key]
+        # Partial 64-lane queue and incomplete 128-lane shadow group.
+        edge=root/"edge.rt"
+        edge.write_text(gray.read_text().replace("128 96","127 95",1))
+        edge.with_suffix(".wfl").write_bytes(gray.with_suffix(".wfl").read_bytes())
+        _,edge_ref=draw(api,edge,root/"edge_ref.pfm","wave",4)
+        assert edge_ref.shape[:2]==(95,127)
+        for variant in ("32","128","root","direction","light"):
+            os.environ["RT_STUDIO_LOCAL"]=variant
+            _,routed=draw(api,edge,root/"routed.pfm","wave",4)
+            np.testing.assert_array_equal(routed,edge_ref)
+        del os.environ["RT_STUDIO_LOCAL"]
         # Mixed hair/background lanes must keep every pixel.
         switches=("WAVE","SYNC","PARTITION") if api=="vulkan" else ("WAVE","SYNC","GRAPH")
         for key in switches:
