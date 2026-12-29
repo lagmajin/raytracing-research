@@ -1457,6 +1457,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     if(candidate!=0u) pick+=.5625;
                                     pick-=floor(pick);
                                     int link=1;
+                                    uint prefixBin=0u, prefixBit=2u;
                                     total=1.0; chosen=1.0;
                                     while(link>0) {
                                         uint node=root+6u*uint(link-1);
@@ -1465,12 +1466,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         float right=wfTreeScore(node+3u,root,org,n,rightId);
                                         float prob=clamp(left/max(1e-30,left+right),.025,.975);
                                         bool first=pick<prob;
+                                        if(WF_ROUTE==5) {
+                                            if(!first) prefixBin|=prefixBit;
+                                            prefixBit>>=1u;
+                                        }
                                         float mass=first ? prob : 1.0-prob;
                                         pick=min(.99999994,(first ? pick : pick-prob)/mass);
                                         chosen*=mass;
                                         link=int(WF_LINK!=0 ? (first ? leftId : rightId) : wfLoad(node+(first ? 1u : 4u)).w);
                                     }
                                     k=uint(-link-1);
+                                    if(WF_ROUTE==5 && trials==1u) bin=prefixBin;
                                 } else for(uint l=0u;l<lightCount;++l) {
                                     uint q=studioBase+1u+4u*l;
                                     F pos=wfLoad(q);
@@ -1529,6 +1535,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {
                             wfStore(4u*size+i,F(org,dist-2e-5));
                             wfStore(5u*size+i,F(dir,0));
+                            // Approximate spatial key for the known unoccluded shadow endpoint.
+                            // Only reorder work, never alter the sampled ray or its weight.
+                            if(WF_ROUTE==4 && studio && wfLoad(studioBase).w>0.0) {
+                                uint root=studioBase+1u+4u*lightCount;
+                                V pivot=.5*(wfLoad(root).xyz+wfLoad(root+3u).xyz);
+                                V endDelta=org+dir*dist-pivot;
+                                bin=(endDelta.x<0.0 ? 1u : 0u)|(endDelta.z<0.0 ? 2u : 0u);
+                            }
                             if(WF_ROUTE==2) bin=(dir.x<0.0 ? 1u : 0u)|(dir.z<0.0 ? 2u : 0u);
                             V directSpec;
                             V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;

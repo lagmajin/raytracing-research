@@ -1269,6 +1269,7 @@ public:
                                frames_[slot].staging.buffer, 1, &copy);
     }
 
+    uint32_t studioFrames() const { return sampling_.pathWave ? sequence_.count : 1u; }
     void setCpuPrepareMs(double milliseconds) { cpuPrepareMs_ = milliseconds; }
     void setPositionFetchActive(bool active) { positionFetchActive_ = active; }
 
@@ -3183,8 +3184,11 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         } else vkCheck(vkQueueSubmit(queue, 1, &submit, gpu.fence), "vkQueueSubmit");
         // A resident batch can legitimately exceed the single-draw timeout.
         // Never destroy either pool with pending work on the timeout path.
+        // Studio records several frames inside one submission independently of
+        // the outer frame loop. Preserve the finite single-frame allowance.
+        const uint64_t count = rayQueryPass ? rayQueryPass->studioFrames() : 1u;
         const auto wait = vkWaitForFences(device, 1, &gpu.fence, VK_TRUE,
-                                          sampling.frames > 1 ? UINT64_MAX : 30'000'000'000ull);
+                                          sampling.frames > 1 ? UINT64_MAX : count * 30'000'000'000ull);
         if (wait != VK_SUCCESS) vkDeviceWaitIdle(device);
         vkCheck(wait, "vkWaitForFences");
     };

@@ -23,6 +23,8 @@ struct LocalStudy {
         if(name=="root") route=1;
         else if(name=="direction") route=2;
         else if(name=="light") route=3;
+        else if(name=="endpoint") route=4;
+        else if(name=="branch") route=5;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");

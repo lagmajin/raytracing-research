@@ -83,7 +83,7 @@ f 3 2 4
         edge.with_suffix(".wfl").write_bytes(gray.with_suffix(".wfl").read_bytes())
         _,edge_ref=draw(api,edge,root/"edge_ref.pfm","wave",4)
         assert edge_ref.shape[:2]==(95,127)
-        for variant in ("32","128","root","direction","light"):
+        for variant in ("32","128","root","direction","light","endpoint","branch"):
             os.environ["RT_STUDIO_LOCAL"]=variant
             _,routed=draw(api,edge,root/"routed.pfm","wave",4)
             np.testing.assert_array_equal(routed,edge_ref)
