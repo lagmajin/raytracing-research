@@ -523,7 +523,7 @@ struct OmmAlphaTexture {
 struct CheckerTexture {
     ComPtr<ID3D12Resource> texture,normalTexture,environmentTexture;
     ComPtr<ID3D12DescriptorHeap> heap;
-    explicit CheckerTexture(Device& d,const Scene& scene,bool diagnostic) {
+    explicit CheckerTexture(Device& d,const Scene& scene,bool diagnostic,bool ntc) {
         unsigned width=scene.albedoWidth>0?unsigned(scene.albedoWidth):0u;
         unsigned height=scene.albedoHeight>0?unsigned(scene.albedoHeight):0u;
         for(const auto& image:scene.materialAlbedoMaps) { width=std::max(width,unsigned(image.width)); height=std::max(height,unsigned(image.height)); }
@@ -535,12 +535,13 @@ struct CheckerTexture {
         D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT; hp.CreationNodeMask=hp.VisibleNodeMask=1;
         D3D12_RESOURCE_DESC td{}; td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         td.Width=width; td.Height=height; td.DepthOrArraySize=UINT16(layerCount); td.MipLevels=UINT16(mipCount);
-        td.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; td.SampleDesc.Count=1;
+        td.Format=ntc ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R32G32B32A32_FLOAT; td.SampleDesc.Count=1;
         check(d.device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&texture)),"Create albedo texture array");
         const UINT subCount=layerCount*mipCount;
         std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(subCount);
         std::vector<UINT> rows(subCount); std::vector<UINT64> rowBytes(subCount); UINT64 total=0;
         d.device->GetCopyableFootprints(&td,0,subCount,0,footprints.data(),rows.data(),rowBytes.data(),&total);
+        if(std::getenv("RT_STUDIO_NATIVE")) std::cerr<<"studio_atlas_bytes="<<d.device->GetResourceAllocationInfo(0,1,&td).SizeInBytes<<"\n";
         auto upload=d.buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
         void* mapped=nullptr; D3D12_RANGE empty{0,0}; check(upload->Map(0,&empty,&mapped),"Map albedo upload");
         for(UINT layer=0;layer<layerCount;++layer) {
@@ -563,7 +564,15 @@ struct CheckerTexture {
             unsigned w=width,h=height;
             for(UINT mip=0;mip<mipCount;++mip) {
                 UINT sub=layer*mipCount+mip;
-                for(unsigned y=0;y<h;++y) std::memcpy(static_cast<char*>(mapped)+footprints[sub].Offset+y*footprints[sub].Footprint.RowPitch,pixels.data()+size_t(y)*w,size_t(w)*sizeof(pixels[0]));
+                for(unsigned y=0;y<h;++y) {
+                    auto row=static_cast<char*>(mapped)+footprints[sub].Offset+y*footprints[sub].Footprint.RowPitch;
+                    auto sourceRow=pixels.data()+size_t(y)*w;
+                    if(!ntc) std::memcpy(row,sourceRow,size_t(w)*sizeof(pixels[0]));
+                    else for(unsigned x=0;x<w;++x) {
+                        auto& c=sourceRow[x];
+                        reinterpret_cast<uint16_t*>(row)[x]=wave_studio::latent(c[0],c[1],c[2]);
+                    }
+                }
                 if(w==1 && h==1) break;
                 unsigned nw=std::max(1u,w/2),nh=std::max(1u,h/2); std::vector<std::array<float,4>> next(size_t(nw)*nh);
                 for(unsigned y=0;y<nh;++y) for(unsigned x=0;x<nw;++x) {
@@ -587,9 +596,10 @@ struct CheckerTexture {
         D3D12_DESCRIPTOR_HEAP_DESC hd{}; hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors=4; hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         check(d.device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)),"Create albedo heap");
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{}; srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+        srv.Format=td.Format; srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
         srv.Texture2DArray.MipLevels=mipCount; srv.Texture2DArray.ArraySize=layerCount;
         auto first=heap->GetCPUDescriptorHandleForHeapStart(); d.device->CreateShaderResourceView(texture.Get(),&srv,first);
+        srv.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; // normal and environment retain FP32
         unsigned nw=scene.normalPixels.empty()?1u:unsigned(scene.normalWidth),nh=scene.normalPixels.empty()?1u:unsigned(scene.normalHeight);
         D3D12_RESOURCE_DESC nd{}; nd.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D; nd.Width=nw; nd.Height=nh; nd.DepthOrArraySize=1; nd.MipLevels=1;
         nd.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; nd.SampleDesc.Count=1;
@@ -2252,7 +2262,7 @@ int main(int argc,char** argv) {
         const bool environmentMapped=!scene.envPixels.empty();
         const bool smoothNormals=std::any_of(scene.primitives.begin(),scene.primitives.end(),[](const Primitive& p){return p.hasNormals;}) &&
             !(alphaCutout || ommAlpha || ommDemo || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || formula || probe || mode || temporal || recursive || pairedResident || risCandidates || spatialRis || temporalRis || requestFast);
-        if(checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals) checker=std::make_unique<CheckerTexture>(d,scene,checkerMode!=0);
+        if(checkerMode || imageAlbedo || normalMapped || environmentMapped || smoothNormals) checker=std::make_unique<CheckerTexture>(d,scene,checkerMode!=0,wave_studio::compressedAtlas(pathFlags));
         std::unique_ptr<OmmAlphaTexture> alphaTexture;
         if(alphaCutout || ommAlpha) alphaTexture=std::make_unique<OmmAlphaTexture>(d,scene);
         if(checker && alphaCutout) {
@@ -2396,6 +2406,7 @@ int main(int argc,char** argv) {
         }
         auto shader=roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? RT_DXR_SHADER_PATH ".live.motion" : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         if(pathWave && (pathFlags&2048u)) pathFlags|=wave_studio::experiments(pathFlags);
+        if((pathFlags&2048u) && std::getenv("RT_STUDIO_NAS")) pathFlags|=1024u;
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+
             wave_studio::suffix(pathFlags)+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");

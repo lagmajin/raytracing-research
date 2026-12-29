@@ -75,7 +75,22 @@ inline unsigned experiments(unsigned flags) {
     if(std::getenv("RT_STUDIO_HITS")) f|=8192u|524288u|16384u|1048576u|131072u|2097152u|65536u;
     return f;
 }
+// Inverse of the fitted residual ReLU decoder in path_wave.*.
+inline uint16_t latent(float r,float g,float b) {
+    auto code=[](float x,float h,unsigned k) {
+        x=std::clamp(x,0.f,1.f);
+        return unsigned(.5f+(x<h ? x*k/h : k+(x-h)*(k-1)/(1-h)));
+    };
+    return uint16_t(code(r,112.f/255,16)|(code(g,116.f/255,32)<<5)|(code(b,112.f/255,16)<<11));
+}
+inline bool compressedAtlas(unsigned f) {
+    return (f&2048u) && std::getenv("RT_STUDIO_NTC");
+}
 inline const char* suffix(unsigned f) {
+    if(compressedAtlas(f)) {
+        if(f&~8191u) throw std::runtime_error("NTC requires standard native Wavefront");
+        return std::getenv("RT_STUDIO_GLASS") ? ".wave.ntcglass" : ".wave.ntc";
+    }
     if((f&2048u) && std::getenv("RT_STUDIO_GLASS")) {
         if(f&~8191u) throw std::runtime_error("glass shadows need the base native studio shader");
         return ".wave.glass";

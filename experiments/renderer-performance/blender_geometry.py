@@ -12,6 +12,7 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
+parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--base-color-fallback',action='store_true',
@@ -30,10 +31,12 @@ parser.add_argument('--photographic',action='store_true',help='Classroom sun, ap
 args=parser.parse_args()
 if args.studio_hair and not args.studio:
     parser.error('--studio-hair requires --studio')
+if args.studio_glass_map:
+    args.studio_glass=True
 if args.studio_glass and not args.studio:
     parser.error('--studio-glass requires --studio')
 if args.studio:
-    from blender_studio import studio_lights, studio_map, camera_glass
+    from blender_studio import studio_lights, studio_map, camera_glass, glass_map
     args.nodes=True
 if args.base_color_fallback:
     args.nodes=True
@@ -300,6 +303,15 @@ with ExitStack() as stack:
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 if key not in converted:
                     glass=camera_glass(m) if args.studio_glass else None
+                    if glass and args.studio_glass_map and key[1]:
+                        tag='mapGlass'+str(len(converted))
+                        path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
+                        if glass_map(m,path):
+                            converted[key]=tag
+                            print('material',tag,glass[0],file=out)
+                            print('albedo-map',tag,path.name,file=out)
+                            slots.append(tag)
+                            continue
                     if args.studio and key[1] and not glass:
                         tag='mapStudio'+str(len(converted))
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')

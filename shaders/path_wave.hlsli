@@ -36,12 +36,36 @@ bool wfProxyHit(float3 o,float3 d,float low,float high,out float4 h,out float4 a
     }
     return x.found;
 }
+#if defined(WF_NTC) && defined(RT_CHECKER)
+float3 studioTex(uint layer,float2 uv) {
+    uint width,height,layers;
+    checkerTexture.GetDimensions(width,height,layers);
+    float2 p=frac(uv)*float2(width,height)-.5;
+    float2 f=frac(p);
+    float3 c[4];
+    [unroll] for(uint j=0;j<4;j++) {
+        int2 q=int2(floor(p))+int2(j&1u,j>>1);
+        q=(q+int2(width,height))%int2(width,height);
+        uint z=uint(checkerTexture.Load(int4(q,layer,0)).r*65535.0+.5);
+        // Inverse quantizer: channel-wise linear skip plus one fitted ReLU.
+        float3 v=float3(z&31u,(z>>5u)&63u,z>>11u);
+        float3 h=float3(112,116,112)/255.0;
+        float3 k=float3(16,32,16);
+        c[j]=v*(h/k)+max(v-k,float3(0,0,0))*((1.0-h)/(k-1.0)-h/k);
+    }
+    return lerp(lerp(c[0],c[1],f.x),lerp(c[2],c[3],f.x),f.y);
+}
+#elif defined(RT_CHECKER)
+float3 studioTex(uint layer,float2 uv) {
+    return checkerTexture.SampleLevel(checkerSampler,float3(uv,layer),0).rgb;
+}
+#endif
 float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin,out float metal,out float3 transmission) {
     glow=0; skin=0; metal=-1.0; transmission=0;
     Material m=materials[asuint(a.z)];
     kind=m.kind==5 ? 4 : m.kind==4 ? 0 : m.kind;
     ior=m.ior;
-    rough=m.alpha;
+    rough=kind==2u ? 0.0 : m.alpha;
     finish=(m.texturePad.x&128u)!=0u ? (m.texturePad.x&127u) : 0u;
     if(m.kind==4u && m.texturePad.x==0u) { finish=3u; rough=max(rough,.001); }
     axis=0;
@@ -52,19 +76,20 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
     if(finish==4u) { transmission=m.lo.xyz; return m.color; }
     float3 c=m.color;
 #ifdef RT_CHECKER
+    if(kind==2u && m.textureLayer!=0u) rough=studioTex(m.textureLayer,a.xy).r;
     if((groups.z&512u)!=0u && kind==0 && all(c==1.0) && intensity.y<0) {
         float2 uv=clamp(frac(a.xy),.001,.999)*.5;
-        float3 props=checkerTexture.SampleLevel(checkerSampler,float3(uv+float2(0,.5),m.textureLayer),0).rgb;
-        glow=4*checkerTexture.SampleLevel(checkerSampler,float3(uv+float2(.5,0),m.textureLayer),0).rgb;
-        c=checkerTexture.SampleLevel(checkerSampler,float3(uv,m.textureLayer),0).rgb;
+        float3 props=studioTex(m.textureLayer,uv+float2(0,.5));
+        glow=4*studioTex(m.textureLayer,uv+float2(.5,0));
+        c=studioTex(m.textureLayer,uv);
         skin=props.b;
-        if(skin>0) c=lerp(c,checkerTexture.SampleLevel(checkerSampler,float3(uv+.5,m.textureLayer),0).rgb,skin);
+        if(skin>0) c=lerp(c,studioTex(m.textureLayer,uv+.5),skin);
         rough=clamp(props.r*props.r,.025,1.0);
         metal=clamp(props.g,0.0,1.0);
         return c;
     }
     if(intensity.y<0 && (kind==0 || kind==4))
-        c*=checkerTexture.SampleLevel(checkerSampler,float3(a.xy*m.uvScale+m.uvOffset,m.textureLayer),0).rgb;
+        c*=studioTex(m.textureLayer,a.xy*m.uvScale+m.uvOffset);
 #endif
     return c;
 }

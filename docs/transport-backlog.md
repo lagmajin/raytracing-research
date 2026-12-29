@@ -102,6 +102,8 @@ VRAM、レイ数、交差・材質・影のGPU時間を記録する。計数と�
 
 ## ニューラル系の候補（15件）
 
+Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・実測](junkshop-studio.md#学習による標本配分とテクスチャ圧縮)あり。両方とも既定では無効。
+
 提示順。段階と期待度は提案時の評価。SDKの提供状況や当レンダラーでの採用を示すものではない。
 [既存の学習実験](../experiments/renderer-performance/neural_probes.md)、
 [デノイズ実験](../experiments/renderer-performance/neural_filter.md)、

@@ -84,6 +84,27 @@ def image_pixels(node):
     return data.reshape(h,w,4)[y[:,None],x,:3].clip(0,1)
 
 
+def glass_map(material,path):
+    # Only called for a validated camera_glass graph. Keep authored UVs.
+    output=next(n for n in material.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
+                and n.is_active_output and n.target in ('ALL','CYCLES'))
+    glass=source(source(output.inputs['Surface']).inputs[1])
+    ramp=source(glass.inputs['Roughness'])
+    if not ramp or ramp.type!='VALTORGB' or ramp.color_ramp.interpolation!='LINEAR':
+        return False
+    image=source(ramp.inputs[0])
+    if not image or image.type!='TEX_IMAGE' or not image.image or image.inputs['Vector'].is_linked:
+        return False
+    pixels=image_pixels(image)
+    x=pixels@np.array([.2126,.7152,.0722],dtype='f')
+    lut=np.array([ramp.color_ramp.evaluate(i/4096)[0] for i in range(4097)])
+    values=np.interp(x,np.linspace(0,1,len(lut)),lut).clip(0,1)
+    with path.open('wb') as f:
+        f.write(b'PF\n512 512\n-1.0\n')
+        np.repeat(values[:,:,None],3,axis=2).astype('<f4').tofile(f)
+    return True
+
+
 def studio_map(material,path):
     nodes=material.node_tree.nodes
     p=next((n for n in nodes if n.type=='BSDF_PRINCIPLED'),None)

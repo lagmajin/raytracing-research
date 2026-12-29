@@ -401,7 +401,18 @@ bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
         }
     }
     F m=wfLoad((wfBasePlanes()+1u)*size+i);
-    F avg=updateMoments(wfLoad(i).xyz*float(samples),prev,m,0.18);
+    V value=wfLoad(i).xyz*float(samples);
+    float tolerance=.18;
+    // Both native + tube bits select NAS. Native traversal takes precedence.
+    if((wfFlags()&3072u)==3072u && prev.w>=5.0 && samples>=8u) {
+        float scale=max(.02,length(prev.xyz));
+        float cv=sqrt(max(0.0,(m.x+m.y+m.z)/(prev.w-1.0)))/scale;
+        float last=length(value-prev.xyz)/scale;
+        V hidden=max(V(0,0,0),V(1.0-cv,.5-last,1.0-10.0*scale));
+        float score=.22303629+dot(hidden,V(.61745511,.08797365,.10317819));
+        if(scale>.03 && last<1.0) tolerance+=.085*clamp((score-.40)*5.0,0.0,1.0);
+    }
+    F avg=updateMoments(value,prev,m,tolerance);
     wfStore(wfBasePlanes()*size+i,avg);
     wfStore((wfBasePlanes()+1u)*size+i,m);
     return avg.w>0.0;
@@ -1615,6 +1626,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         }
                     }
                 } else {
+#ifdef WF_CLEAR_SHADOW
+                    if(kind==2u && rough>0.0) {
+                        // Sample a GGX micro-normal; reject rays on the wrong geometric side.
+                        V axisG=normalize(cross(n,abs(n.z)<.99 ? V(0,0,1) : V(1,0,0)));
+                        float u=wfRand(seed), phi=6.2831853*wfRand(seed);
+                        V g=normalize(n+rough*rough*sqrt(u/max(1e-6,1.0-u))*
+                            (cos(phi)*axisG+sin(phi)*cross(n,axisG)));
+                        float ratioG=dot(hit.xyz,d.xyz)<0.0 ? 1.0/ior : ior;
+                        if(dot(g,d.xyz)<0.0 && dot(reflect(d.xyz,g),n)>0.0 &&
+                           dot(refract(d.xyz,g,ratioG),n)<=0.0) n=g;
+                    }
+#endif
                     nextDir=reflect(d.xyz,n);
                     if(kind==2u) {
                         float eta=dot(hit.xyz,d.xyz)<0.0 ? 1.0/ior : ior;

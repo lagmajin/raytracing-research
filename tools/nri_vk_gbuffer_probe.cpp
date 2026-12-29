@@ -1731,7 +1731,20 @@ private:
                 if (size_t(m.albedoMap) >= scene.materialAlbedoMaps.size())
                     throw std::runtime_error("material albedo map index is out of range");
                 const TextureImage& image = scene.materialAlbedoMaps[size_t(m.albedoMap)];
-                appendTexture(image.pixels, image.width, image.height, gpu);
+                if(wave_studio::compressedAtlas(sampling_.pathOptions)) {
+                    if(hasGlobalTexture || sampling_.mipmaps || sampling_.lodSession || sampling_.detailLod)
+                        throw std::runtime_error("NTC needs material-local level-zero atlases");
+                    gpu.textureOffset=uint32_t(textureTexels.size());
+                    gpu.textureWidth=image.width;
+                    gpu.textureHeight=image.height;
+                    textureTexels.resize(textureTexels.size()+(image.pixels.size()+7)/8);
+                    auto dst=reinterpret_cast<unsigned char*>(textureTexels.data()+gpu.textureOffset);
+                    for(auto& c:image.pixels) {
+                        uint16_t z=wave_studio::latent(float(c.x),float(c.y),float(c.z));
+                        std::memcpy(dst,&z,2);
+                        dst+=2;
+                    }
+                } else appendTexture(image.pixels, image.width, image.height, gpu);
                 appendMips(image.mips, image.mipSize);
             } else if (hasGlobalTexture && m.kind != Kind::GGX) {
                 gpu.textureOffset = globalTexture.textureOffset;
@@ -1857,6 +1870,7 @@ private:
         }
         if (textureTexels.empty()) textureTexels.push_back({1, 1, 1, 1});
         const VkDeviceSize textureBytes = VkDeviceSize(textureTexels.size()) * sizeof(textureTexels[0]);
+        if(sampling_.pathOptions&2048u) std::cerr<<"studio_texel_buffer_bytes="<<textureBytes<<"\n";
         if (textureBytes > deviceStorageRange)
             throw std::runtime_error("combined albedo and environment textures exceed this device's maxStorageBufferRange");
         textureBuffer_ = makeBuffer(physical_, device_, textureBytes,
@@ -4577,6 +4591,7 @@ int main(int argc, char** argv) {
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         if (sampling.transfer) vkGetDeviceQueue(device, sampling.families[1], 0, &sampling.copyQueue);
         if (loading.valid()) loading.get();
+        if((sampling.pathOptions&2048u) && std::getenv("RT_STUDIO_NAS")) sampling.pathOptions|=1024u;
         if(sampling.pathOptions&2048u) sampling.pathOptions|=wave_studio::experiments(sampling.pathOptions)|wave_studio::fiberTable(scene,sampling.studio);
         sampling.wrapper=&creation;
         render(scene, upload, argv[2], argv[3], physical, device, queue, queueFamily,

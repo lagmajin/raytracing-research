@@ -134,8 +134,12 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "3e34264e94ad3783cf307baee5df900a8ed8a71f",
+      "commit": "389781ffc3f46562479186afa69d45bec37ca494",
       "topics": [
+        "experiments/rendering/245-ring/note.md",
+        "experiments/rendering/244-support/note.md",
+        "experiments/rendering/243-checkpoints/note.md",
+        "experiments/rendering/242-interval/note.md",
         "experiments/rendering/241-votes/note.md",
         "experiments/rendering/240-drift/note.md",
         "experiments/rendering/239-bypass/note.md",

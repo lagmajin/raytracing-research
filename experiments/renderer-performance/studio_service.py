@@ -21,9 +21,9 @@ class Studio:
         self.output.parent.mkdir(parents=True,exist_ok=True)
         cmd=studio_command(api,Path(scene),self.output,"wave",spp)+["--studio-service"]
         env={k:v for k,v in os.environ.items() if not k.startswith("RT_STUDIO_") or
-             k in ("RT_STUDIO_CACHE","RT_STUDIO_STREAM","RT_STUDIO_SNAPSHOT","RT_STUDIO_LOCAL","RT_STUDIO_GLASS")}
+             k in ("RT_STUDIO_CACHE","RT_STUDIO_STREAM","RT_STUDIO_SNAPSHOT","RT_STUDIO_LOCAL","RT_STUDIO_GLASS","RT_STUDIO_NTC","RT_STUDIO_NAS")}
         env.update(RT_STUDIO_NATIVE="1",RT_STUDIO_INDIRECT="1",RT_STUDIO_LUT="1")
-        if "RT_STUDIO_GLASS" in env and env.get("RT_STUDIO_LOCAL")=="64":
+        if ("RT_STUDIO_GLASS" in env or "RT_STUDIO_NTC" in env) and env.get("RT_STUDIO_LOCAL")=="64":
             del env["RT_STUDIO_LOCAL"]  # 64 is already the glass shader's default
         start=time.perf_counter()
         self.proc=subprocess.Popen(cmd,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
@@ -55,6 +55,14 @@ class Studio:
             raise ValueError("expected numeric controls and two triples")
         start=time.perf_counter()
         print("studio",*args,file=self.proc.stdin,flush=True)
+        report=self._read()
+        report["total_ms"]=(time.perf_counter()-start)*1000
+        return report
+
+    def trace(self):
+        """Render the initial pose without copying or saving an image. Clears overrides."""
+        start=time.perf_counter()
+        print("trace 0 0 0",file=self.proc.stdin,flush=True)
         report=self._read()
         report["total_ms"]=(time.perf_counter()-start)*1000
         return report

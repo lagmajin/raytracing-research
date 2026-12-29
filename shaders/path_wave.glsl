@@ -46,6 +46,29 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
+#ifdef WF_NTC
+vec3 studioTex(MaterialData m,vec2 uv) {
+    ivec2 dim=ivec2(m.textureWidth,m.textureHeight);
+    if(dim.x==0) return vec3(1);
+    vec2 p=fract(uv*m.uvTransform.xy+m.uvTransform.zw)*vec2(dim)-.5;
+    vec2 f=fract(p);
+    vec3 c[4];
+    for(uint j=0u;j<4u;++j) {
+        ivec2 q=wrapTexel(ivec2(floor(p))+ivec2(j&1u,j>>1u),dim);
+        uint idx=uint(q.y*dim.x+q.x);
+        uint pairBits=floatBitsToUint(texels[m.textureOffset+idx/8u][(idx>>1u)&3u]);
+        uint z=(pairBits>>((idx&1u)*16u))&65535u;
+        // Inverse quantizer: channel-wise linear skip plus one fitted ReLU.
+        vec3 v=vec3(z&31u,(z>>5u)&63u,z>>11u);
+        vec3 h=vec3(112,116,112)/255.0;
+        vec3 k=vec3(16,32,16);
+        c[j]=v*(h/k)+max(v-k,vec3(0,0,0))*((1.0-h)/(k-1.0)-h/k);
+    }
+    return mix(mix(c[0],c[1],f.x),mix(c[2],c[3],f.x),f.y);
+}
+#else
+vec3 studioTex(MaterialData m,vec2 uv) { return sampleAlbedo(m,uv,vec2(0)); }
+#endif
 vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal,out vec3 transmission) {
     glow=vec3(0); skin=0.; metal=-1.0; transmission=vec3(0);
 #ifdef WF_PARTITION
@@ -88,18 +111,22 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
     vec3 n;
     vec2 uv;
     triangleAttributes(floatBitsToUint(a.w),vec3(1.-a.x-a.y,a.xy),n,uv);
+    if(kind==2u) {
+        rough=m.textureWidth>0u ? studioTex(m,uv).r : 0.0;
+        return m.diffuse.rgb;
+    }
     if((uint(params.up.w)&512u)!=0u && kind==0u && m.textureWidth>0u && all(equal(m.diffuse.rgb,vec3(1)))) {
         uv=clamp(fract(uv),.001,.999)*.5;
-        vec3 props=sampleAlbedo(m,uv+vec2(0,.5),vec2(0));
-        glow=4.*sampleAlbedo(m,uv+vec2(.5,0),vec2(0));
-        vec3 c=sampleAlbedo(m,uv,vec2(0));
+        vec3 props=studioTex(m,uv+vec2(0,.5));
+        glow=4.*studioTex(m,uv+vec2(.5,0));
+        vec3 c=studioTex(m,uv);
         skin=props.b;
-        if(skin>0.) c=mix(c,sampleAlbedo(m,uv+.5,vec2(0)),skin);
+        if(skin>0.) c=mix(c,studioTex(m,uv+.5),skin);
         rough=clamp(props.r*props.r,.025,1.0);
         metal=clamp(props.g,0.0,1.0);
         return c;
     }
-    return m.diffuse.rgb*sampleAlbedo(m,uv,vec2(0));
+    return m.diffuse.rgb*studioTex(m,uv);
 }
 layout(constant_id=88) const int WF_ROUTE=0;
 layout(constant_id=84) const uint WF_PHASE=0u;

@@ -63,7 +63,9 @@ f 3 2 4
             assert studio.render(**edit)["update_bytes"]==0 and out.read_bytes()==reference
             assert studio.render(light=0,gain=0)["update_bytes"]==12
             assert out.read_bytes() not in (baseline,reference)
-            assert studio.render(yaw=.15)["update_bytes"]==240 and out.read_bytes()!=baseline
+            last=out.read_bytes()
+            assert studio.trace()["update_bytes"]==240 and out.read_bytes()==last
+            assert studio.render(yaw=.15)["update_bytes"]==0 and out.read_bytes()!=baseline
             assert studio.render()["update_bytes"]==0 and out.read_bytes()==baseline
             print(api,"resident scene and edits OK")
 
@@ -81,3 +83,18 @@ obj strand1"""))
             del os.environ["RT_STUDIO_GLASS"]
             assert (regular!=clear)==finish.startswith("glass")
         print(api,"glass and opaque shadows OK")
+
+        # RGB endpoints are exact codes. Use a non-multiple of eight texels
+        # to exercise the final partially packed Vulkan vector.
+        import struct
+        atlas=root/"endpoints.pfm"
+        atlas.write_bytes(b"PF\n3 3\n-1.0\n"+struct.pack("<fff",1,0,1)*9)
+        covered.write_text(scene.read_text().replace("material panel diffuse .5 .5 .5",
+            "material panel diffuse .5 .5 .5\nalbedo-map panel endpoints.pfm"))
+        regular=fresh(covered)
+        assert regular!=baseline
+        os.environ["RT_STUDIO_NTC"]="1"
+        packed=fresh(covered)
+        del os.environ["RT_STUDIO_NTC"]
+        assert regular==packed
+        print(api,"packed endpoints OK")
