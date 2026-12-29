@@ -15,7 +15,10 @@ void main(uint3 tid:SV_DispatchThreadID) {
     uint light=(left?0:2)+(first?0:1);
     float forward=(left?root:1-root)*(first?p:1-p);
     // Independently recover the path from the sampled index.
-    float inverse=(light<2?root:1-root)*((light%2)==0?p:1-p);
+    float2 reversePair=light<2?w.xy:w.zw;
+    bool reverseCut=min(reversePair.x,reversePair.y)>=.8*max(reversePair.x,reversePair.y);
+    float reverseP=reverseCut?.5:(.05+.9*reversePair.x/(reversePair.x+reversePair.y));
+    float inverse=(light<2?root:1-root)*((light%2)==0?reverseP:1-reverseP);
     b[4+i*4]=light;
     b[5+i*4]=asuint(forward);
     b[6+i*4]=asuint(inverse);
