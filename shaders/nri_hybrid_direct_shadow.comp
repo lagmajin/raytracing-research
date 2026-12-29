@@ -2600,11 +2600,34 @@ void main() {
         uint height=(uint(dim.y)+rows-1u)/rows;
         uint count=columns*height;
         uint span=32u*height;
+        if(tilePhase==6u) {
+            // Adjacent pairs along each row, including partial final strips.
+            for(;;) {
+                uint first=0u;
+                if(subgroupElect()) first=atomicAdd(state[1].y,2u);
+                first=subgroupBroadcastFirst(first);
+                if(first>=count) break;
+                for(uint i=0u;i<2u && first+i<count;++i) {
+                    uint q=first+i, left=(q/span)*32u;
+                    uint width=min(32u,columns-left), local=q%span;
+                    uvec2 tile=uvec2(left+local%width,local/width);
+                    shadePixel(ivec2(tile*gl_WorkGroupSize.xy+gl_LocalInvocationID.xy));
+                }
+            }
+            return;
+        }
+        // Seed eight rounds without atomics. Leave the tail dynamically balanced.
+        uint seed=tilePhase==5u ? min(8u,count/gl_NumWorkGroups.x) : 0u;
+        uint fixedEnd=seed*gl_NumWorkGroups.x;
+        uint nextId=gl_WorkGroupID.x;
         for(;;) {
             uint q=0u;
-            if(tilePhase==4u) {
+            if(tilePhase==5u && nextId<fixedEnd) {
+                q=nextId;
+                nextId+=gl_NumWorkGroups.x;
+            } else if(tilePhase>=4u) {
                 if(subgroupElect()) q=atomicAdd(state[1].y,1u);
-                q=subgroupBroadcastFirst(q);
+                q=fixedEnd+subgroupBroadcastFirst(q);
             } else {
                 if(gl_LocalInvocationIndex==0u) ticket=atomicAdd(state[1].y,1u);
                 barrier();
@@ -2615,6 +2638,11 @@ void main() {
             uint left=(q/span)*32u, width=min(32u,columns-left);
             uint local=q%span;
             uvec2 tile=uvec2(left+local%width,local/width);
+            // Group queries from a 32x16 footprint to share traversal data.
+            if(tilePhase==5u && ((columns|height)&3u)==0u) {
+                uint block=q>>4u, stride=columns>>2u;
+                tile=4u*uvec2(block%stride,block/stride)+uvec2(q&3u,(q>>2u)&3u);
+            }
             shadePixel(ivec2(tile*gl_WorkGroupSize.xy+gl_LocalInvocationID.xy));
         }
         return;

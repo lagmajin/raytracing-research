@@ -38,7 +38,7 @@ def run(room, refs, wide=False, repeat=False, tiles=None, workers=1024):
         row["match"] = row["sha256"] == hashes[offsets[-1]]
         if not i:
             row["paired"]=paired_stats(row)
-            if tiles in ("warp","direct"):
+            if tiles in ("warp","direct","cluster","duo"):
                 row.update(reference_workers=1024, candidate_workers=workers)
         results.append(row)
         print(room,i,row["match"],row.get("paired"),flush=True)
@@ -55,12 +55,12 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--wide", action="store_true")
-    modes.add_argument("--tiles", choices=["auto","persist","chunk","direct","warp"])
+    modes.add_argument("--tiles", choices=["auto","persist","chunk","direct","warp","cluster","duo"])
     parser.add_argument("--repeat", action="store_true", help="reverse room order, final pose only")
     parser.add_argument("--workers",type=int,default=1024)
     args = parser.parse_args()
-    if args.workers != 1024 and args.tiles not in ("warp","direct"):
-        parser.error("--workers requires warp or direct")
+    if args.workers != 1024 and args.tiles not in ("warp","direct","cluster","duo"):
+        parser.error("--workers requires warp, direct, cluster or duo")
     rooms = ("bathroom","kitchen") if args.repeat else ("kitchen","bathroom")
     data = {room:run(room, refs[room], args.wide, args.repeat, args.tiles,args.workers) for room in rooms}
     name = "room-wide" if args.wide else "room-global"

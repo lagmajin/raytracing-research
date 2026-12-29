@@ -1705,11 +1705,11 @@ private:
            sampling_.events || transportCount_ || scene.aperture!=0 || pathFlags()!=1))
             throw std::runtime_error("film steps require static pinhole room openings and at least two frames");
         uint32_t radius=0;
-        if(sampling_.roomBound || sampling_.roomOpaque || sampling_.spatialLeaf) {
+        if(sampling_.ticketPhase>=5 || sampling_.roomBound || sampling_.roomOpaque || sampling_.spatialLeaf) {
             if(!sampling_.roomPanels || !sampling_.roomOpenings || !sampling_.stereo ||
                sampling_.fixedPrimary || sampling_.instanceTriangles || !sampling_.specializeScene)
                 throw std::runtime_error("room AS experiments require static uninstanced stereo openings");
-            if(sampling_.roomBound) {
+            if(sampling_.roomBound || sampling_.ticketPhase>=5) {
                 double r2=0;
                 for(const auto& v:vertices) {
                     double d=0;
@@ -1945,7 +1945,7 @@ private:
                 VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
                 props.pNext=&subgroup;
                 vkGetPhysicalDeviceProperties2(physical_,&props);
-                if(sampling_.ticketPhase==4 && subgroup.subgroupSize!=32)
+                if(sampling_.ticketPhase>=4 && subgroup.subgroupSize!=32)
                     throw std::runtime_error("warp tickets require subgroup size 32");
             }
             const VkDeviceSize queueBytes=sampling_.ticketPhase && !sampling_.timingReference ? 32 : 32*(count+1);
@@ -2211,10 +2211,10 @@ private:
         if(sampling_.executableStats) reportExecutable(device_,pipeline_);
         if(sampling_.tiles) {
             if(!fixedBeauty) throw std::runtime_error("tile queue needs beauty");
-            VkSpecializationMapEntry fields[11];
+            VkSpecializationMapEntry fields[12];
             std::copy_n(entries,8,fields);
             fields[8]={111,32,4}; fields[9]={112,36,4};
-            uint32_t values[11]={};
+            uint32_t values[12]={};
             std::copy_n(data,8,values);
             VkSpecializationInfo options{10,fields,sizeof(values),values};
             auto stageInfo=pipelineInfo;
@@ -2226,8 +2226,13 @@ private:
             }
             if(sampling_.ticketPhase) {
                 fields[10]={113,40,4};
-                values[8]=sampling_.ticketPhase; values[9]=1; values[10]=sampling_.ticketPhase==4 ? 4 : 8;
+                values[8]=sampling_.ticketPhase; values[9]=1; values[10]=sampling_.ticketPhase>=4 ? 4 : 8;
                 options.mapEntryCount=11;
+                if(sampling_.ticketPhase>=5) {
+                    fields[11]={107,44,4};
+                    values[11]=radius;
+                    options.mapEntryCount=12;
+                }
                 vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&stageInfo,nullptr,&ticketStage_),"direct tile tickets");
                 if(sampling_.executableStats) reportExecutable(device_,ticketStage_);
             }
@@ -3627,9 +3632,9 @@ int main(int argc, char** argv) {
             sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
         } else if (option == "--room-wide") {
             sampling.wideRoom=true;
-        } else if (option=="--direct-tickets" || option=="--warp-tickets") {
+        } else if (option=="--direct-tickets" || option=="--warp-tickets" || option=="--cluster-tickets" || option=="--duo-tickets") {
             sampling.tiles=true;
-            sampling.ticketPhase=option=="--warp-tickets" ? 4 : 3;
+            sampling.ticketPhase=option=="--duo-tickets" ? 6 : option=="--cluster-tickets" ? 5 : option=="--warp-tickets" ? 4 : 3;
         } else if (option == "--tile-workers" && i<argc) {
             const char* input=argv[i++];
             const char* end=input+std::strlen(input);
