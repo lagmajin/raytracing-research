@@ -23,3 +23,9 @@ RTX 4070 Ti、DXR、320×180、depth 6、compact mesh。tree・256 spp・seed 87
 ## DXR 画面単位パイロットの試作
 
 --light-sampling learned は8画素間隔のカメラ可視点から光源中心への遮蔽、余弦と逆二乗を用いた代理寄与をCPUで求め、正の事前値とともに光源木に保存。観測の最小値が最大値の80%以上の部分木を均等選択し、逆評価も同じ密度を使う。光源面の積分、BRDF、間接光と空間分割された学習は含まず論文方式の完全再現ではない。画像は32 spp、3 seed、depth 6、320×180、RTX 4070 Tiで測定。独立256 spp参照に対する線形RGB MSEは0.10438、0.07510、0.07874、各7回の常駐dispatch中央値は11.2794、9.85088、11.1329 ms。初期化と学習はdispatchに含まない。既存treeのMSEは0.07856、0.05570、0.05804で、この条件では試作を既定採用しない。[生データ](measurements/kitchen-learned-cut-126.jsonl)。実際のGPUカット発生率と逆PDFの独立検算、Vulkan、照明変化と高品質参照への収束は未検証。
+
+## Vulkan上の4灯PDF検査
+
+RTX 4070 Ti、621.47、Vulkan compute、65536点。KitchenのCPUパイロット値440.593、13.6043、6.8576、5.78514を固定の2分木に入力。選択PDFと選択IDからの逆PDFのFP32ビット列が全件一致、4灯の頻度もPDFと2/65536以内で一致。子の2値が近いとき一様化する条件は4874回（7.44%）成立。4値すべて1の別試験では65536回成立、各灯16384回。2条件で確率和1、検査エラー0。
+
+固定木の独立compute試験であり、Kitchenの実際の光源木の並び、GPUレンダラーへの統合、DXR版の逆PDFや発生率を検証した結果ではない。実行は `dxc -spirv -T cs_6_0 -E main experiments/renderer-performance/vk_light_cut.hlsl -Fo out/vk-light-cut.spv` 後、Releaseの `rt_vk_light_cut` にSPIR-Vと4つの正の値を渡す。
