@@ -577,6 +577,7 @@ public:
         if (transportCount_ && (mixDir_ || emitVisibility_))
             throw std::runtime_error("transport layers require --no-visibility without Light Mix");
         sampling_ = sampling;
+        sequence_=wave_studio::Sequence(sampling_.pathOptions);
         positionFetch_ = positionFetch;
         positionFetchActive_ = positionFetch;
         compactTrianglePositions_ = compactTrianglePositions;
@@ -590,8 +591,8 @@ public:
                 2 + (benchmarkPairs ? 4 * benchmarkPairs : 3);
             queryInfo.queryCount = timestampQueryCount_;
             vkCheck(vkCreateQueryPool(device_, &queryInfo, nullptr, &timestampPool_), "vkCreateQueryPool(timestamps)");
-            if(!sampling_.studio.empty() && sampling_.samples<=4096 && std::getenv("RT_STUDIO_STAGES")) {
-                stageCount_=3*(1+sampling_.bounces)*sampling_.samples;
+            if(!sampling_.studio.empty() && sampling_.samples<=4096 && (sequence_.count>1 || std::getenv("RT_STUDIO_STAGES"))) {
+                stageCount_=sequence_.count>1 ? sequence_.count : 3*(1+sampling_.bounces)*sampling_.samples;
                 queryInfo.queryCount=stageCount_+1;
                 vkCheck(vkCreateQueryPool(device_,&queryInfo,nullptr,&studioPool_),"studio timestamps");
             }
@@ -979,45 +980,52 @@ public:
                 stage.dstAccessMask|=VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
             }
             if(studioPool_) vkCmdResetQueryPool(command,studioPool_,0,stageCount_+1);
-            wave_studio::Batches batches;
-            for(uint32_t s=0;s<sampling_.samples;++s) {
-                if(yieldBatch && s==batches.next) {
-                    yieldBatch();
-                    batches.complete();
-                    vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout_,0,1,
-                                            &frames_[active_].descriptors,0,nullptr);
+            for(unsigned frame=0;frame<sequence_.count;++frame) {
+                if(studioPool_ && sequence_.count>1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,frame);
+                wave_studio::Batches batches;
+                for(uint32_t s=0;s<sampling_.samples;++s) {
+                    if(yieldBatch && s==batches.next) {
+                        yieldBatch();
+                        batches.complete();
+                        vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout_,0,1,
+                                                &frames_[active_].descriptors,0,nullptr);
+                    }
+                    push.right[3]=float(s+sequence_.word(frame));
+                    for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
+                        if(studioPool_ && sequence_.count==1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,s*steps+j);
+                        vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,j%3 ? pathStages_[j%3-1] : pipeline_);
+                        const bool packedPrimary=(sampling_.pathOptions&272u)==272u && s>=5 && j==0;
+                        if(packedPrimary) {
+                            push.meta[2]=steps;
+                            vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
+                            vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                            vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
+                        }
+                        push.meta[2]=j;
+                        vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
+                        if(global && (j || packedPrimary)) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
+                        else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                        vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
+                    }
                 }
-                push.right[3]=float(s);
-                for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
-                    if(studioPool_) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,s*steps+j);
-                    vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,j%3 ? pathStages_[j%3-1] : pipeline_);
-                    const bool packedPrimary=(sampling_.pathOptions&272u)==272u && s>=5 && j==0;
-                    if(packedPrimary) {
-                        push.meta[2]=steps;
+                vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_);
+                if(studioPool_ && sequence_.count==1) {
+                    vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,stageCount_);
+                    stagePending_=true;
+                }
+                if(sampling_.pathOptions&16u) {
+                    push.meta[2]=0;
+                    for(unsigned pass=0;pass<2;++pass) {
+                        push.right[3]=float(sampling_.samples+pass+sequence_.word(frame));
                         vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
                         vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
                         vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
                     }
-                    push.meta[2]=j;
-                    vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
-                    if(global && (j || packedPrimary)) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
-                    else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
-                    vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
                 }
             }
-            vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_);
-            if(studioPool_) {
+            if(studioPool_ && sequence_.count>1) {
                 vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,stageCount_);
                 stagePending_=true;
-            }
-            if(sampling_.pathOptions&16u) {
-                push.meta[2]=0;
-                for(unsigned pass=0;pass<2;++pass) {
-                    push.right[3]=float(sampling_.samples+pass);
-                    vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
-                    vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
-                    vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
-                }
             }
             push.meta[2]=UINT32_MAX;
             vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
@@ -1236,7 +1244,7 @@ public:
             std::vector<uint64_t> ticks(stageCount_+1);
             vkCheck(vkGetQueryPoolResults(device_,studioPool_,0,stageCount_+1,ticks.size()*8,ticks.data(),8,
                 VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT),"studio stages");
-            wave_studio::stages(ticks.data(),stageCount_,timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
+            (sequence_.count>1 ? wave_studio::frameTimes : wave_studio::stages)(ticks.data(),stageCount_,timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
             stagePending_=false;
         }
         uint64_t timestamps[2]{};
@@ -2183,7 +2191,7 @@ private:
             visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
             std::cout<<"primary_cache_bytes="<<bytes<<'\n';
         } else if(sampling_.pathWave) {
-            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16*(sampling_.pathPlanes()+wave_studio::scratch(sampling_.pathOptions))+(sampling_.studio.empty()?0:wave_studio::bytes);
+            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16*(sampling_.pathPlanes()+sequence_.planes)+(sampling_.studio.empty()?0:wave_studio::bytes);
             if(sampling_.pathOptions&2u) {
                 if((pixelCount_+63ull)/64>deviceProperties.limits.maxComputeWorkGroupCount[0])
                     throw std::runtime_error("Global path queues exceed dispatch limit");
@@ -2532,6 +2540,7 @@ private:
     std::vector<GpuLightInfo> lights_;
     uint32_t timestampValidBits_ = 0;
     uint32_t timestampQueryCount_ = 0;
+    wave_studio::Sequence sequence_{0};
     VkQueryPool studioPool_=VK_NULL_HANDLE;
     unsigned stageCount_=0;
     mutable bool stagePending_=false;

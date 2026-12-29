@@ -12,16 +12,23 @@ from studio_auto import draw
 FEATURES = ("LIGHT_MAP", "ROULETTE", "WORLD", "SPATIAL", "AUTO", "LENS")
 
 
+SEQUENCE_FEATURES = ("STOP", "WIDE", "INDEPENDENT")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scene", type=Path)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--spp", type=int, default=48)
-    parser.add_argument("--features", nargs="+", choices=FEATURES, default=FEATURES)
+    parser.add_argument("--features", nargs="+", choices=FEATURES+SEQUENCE_FEATURES, default=FEATURES)
+    parser.add_argument("--frames", type=int, default=1, help="static subframes per dispatch sequence")
     parser.add_argument("--pairs", type=int, default=2)
     args = parser.parse_args()
     if args.pairs < 1 or args.spp < 1:
         parser.error("positive pairs and spp required")
+    if not 1 <= args.frames <= 64:
+        parser.error("--frames must be in 1..64")
+    os.environ["RT_STUDIO_FRAMES"] = str(args.frames)
     args.directory.mkdir(exist_ok=True, parents=True)
     for k in ("NRC", "PT", "HITS", "RAYS", "GUIDE", "DEEP", "PACE", "STAGES", "LINEAR"):
         os.environ.pop("RT_STUDIO_"+k, None)
@@ -32,7 +39,7 @@ def main():
             times = {}
             images = {}
             for variant in (("base", "test") if pair % 2 == 0 else ("test", "base")):
-                for name in FEATURES:
+                for name in FEATURES+SEQUENCE_FEATURES:
                     key = "RT_STUDIO_"+name
                     if variant == "test" and name in args.features:
                         os.environ[key] = "1"
@@ -51,7 +58,7 @@ def main():
                 rmse = float(np.sqrt(np.mean(delta*delta)))
                 del delta
                 ratios.append(times["test"]/times["base"])
-            print(json.dumps(dict(api=api, pair=pair, gpu_ms=times, spp=args.spp,
+            print(json.dumps(dict(api=api, pair=pair, gpu_ms=times, spp=args.spp, frames=args.frames,
                                   features=args.features, linear_rmse=rmse)), flush=True)
         if not ratios:
             raise RuntimeError("no completed pair for "+api)

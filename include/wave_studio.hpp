@@ -39,6 +39,34 @@ inline unsigned scratch(unsigned f) {
 
     return (f&8192u)?1u:(f&65536u)?10u:(f&16384u)?8u:(f&131072u)?7u:(f&98304u)?5u:0u;
 }
+// Local static-view sequences. The high bits of the sample word are
+// represented exactly by the Vulkan float push constant (at most 23 bits).
+struct Sequence {
+    unsigned count=1, tag=0, planes=0;
+    explicit Sequence(unsigned flags) : planes(scratch(flags)) {
+        if((flags&2354u)!=2064u) return;
+        if(std::getenv("RT_STUDIO_WIDE")) tag|=32768;
+        if(std::getenv("RT_STUDIO_INDEPENDENT")) tag|=131072;
+        if(std::getenv("RT_STUDIO_STOP") && (flags&1572864u)) {
+            tag|=65536;
+            planes=18;
+        }
+        if(const char* value=std::getenv("RT_STUDIO_FRAMES")) {
+            if(flags&8192u) throw std::runtime_error("Separate diagnostic and frame passes");
+            size_t used=0;
+            count=unsigned(std::stoi(value,&used));
+            if(value[used]) throw std::runtime_error("Invalid RT_STUDIO_FRAMES");
+            if(!count || count>64) throw std::runtime_error("RT_STUDIO_FRAMES needs 1..64");
+        }
+    }
+    unsigned word(unsigned frame) const { return tag|(frame<<8); }
+};
+inline void frameTimes(const uint64_t* ticks,unsigned count,double scale,uint64_t mask=~uint64_t(0)) {
+    std::cerr<<"studio_frames_ms=";
+    for(unsigned i=0;i<count;++i)
+        std::cerr<<(i?",":"")<<double((ticks[i+1]-ticks[i])&mask)*scale;
+    std::cerr<<"\n";
+}
 inline void stages(const uint64_t* ticks,unsigned count,double scale,uint64_t mask=~uint64_t(0)) {
     double ms[3]{};
     for(unsigned i=0;i<count;++i) ms[i%3]+=double((ticks[i+1]-ticks[i])&mask)*scale;

@@ -81,6 +81,19 @@ f 3 2 4
             _,trial=draw(api,gray,root/(experiment+".pfm"),"wave",8)
             assert np.isfinite(trial).all()
             del os.environ["RT_STUDIO_"+experiment]
+        # The same static sample sequence divided into four resolves.
+        os.environ["RT_STUDIO_FRAMES"]="4"
+        _,sequenceImage=draw(api,gray,root/"sequence.pfm","wave",4)
+        del os.environ["RT_STUDIO_FRAMES"]
+        _,singleImage=draw(api,gray,root/"single.pfm","wave",16)
+        np.testing.assert_allclose(sequenceImage,singleImage,rtol=1e-5,atol=1e-6)
+        sequence = ("FRAMES","WORLD","LIGHT_MAP","SPATIAL","STOP","WIDE","INDEPENDENT")
+        for key in sequence:
+            os.environ["RT_STUDIO_"+key]="3" if key=="FRAMES" else "1"
+        _,history=draw(api,gray,root/"history.pfm","wave",12)
+        assert np.isfinite(history).all() and history.max()>0
+        for key in sequence:
+            del os.environ["RT_STUDIO_"+key]
         os.environ.pop("RT_STUDIO_NATIVE")
         print(api,"native",width(analytic))
         assert abs(width(analytic)-width(round_image))<=1

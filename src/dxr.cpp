@@ -2575,7 +2575,8 @@ int main(int argc,char** argv) {
             throw std::runtime_error("stereo requires resident pinhole triangle rooms");
         const bool lodHD=lodSession && scene.width==1920 && scene.height==1080;
         const uint64_t lodScratch=lodHD ? ray_lod::Request::scratchBytes : 0;
-        auto output=d.buffer(wave_studio::scratch(pathFlags)*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        const wave_studio::Sequence studioSequence(pathFlags);
+        auto output=d.buffer(studioSequence.planes*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> studioUpload;
         if(pathFlags&512u) {
@@ -2686,9 +2687,10 @@ int main(int argc,char** argv) {
         const unsigned strideTiming=pathWave && std::getenv("RT_STUDIO_STAGES") ? 3u*depth : 1u;
         ComPtr<ID3D12QueryHeap> sampleQuery;
         ComPtr<ID3D12Resource> sampleTicks;
-        if(pathWave && std::getenv("RT_STUDIO_TIMING") && spp<=4096 && !measures && batchPasses==1) {
+        const unsigned studioQueries=studioSequence.count>1 ? studioSequence.count : UINT(spp)*strideTiming;
+        if(pathWave && (studioSequence.count>1 || std::getenv("RT_STUDIO_TIMING")) && spp<=4096 && !measures && batchPasses==1) {
             auto desc=qh;
-            desc.Count=UINT(spp)*strideTiming+1;
+            desc.Count=studioQueries+1;
             check(d.device->CreateQueryHeap(&desc,IID_PPV_ARGS(&sampleQuery)),"Studio timing heap");
             sampleTicks=d.buffer(8ull*desc.Count,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         }
@@ -2889,60 +2891,67 @@ int main(int argc,char** argv) {
             }
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
             if(pathWave) {
-                wave_studio::Batches batches;
-                const bool paced=(pathFlags&512u) && std::getenv("RT_STUDIO_PACE") && !measures &&
-                    batchPasses==1 && !globalPath && !copyQueue && !gpuSum;
-                for(unsigned s=0;s<unsigned(spp);++s) for(unsigned step=0;step<3u*unsigned(depth);++step) {
-                    if(paced && !step && s==batches.next) {
-                        d.submit();
-                        batches.complete();
-                        check(d.allocator->Reset(),"studio allocator");
-                        check(d.list->Reset(d.allocator.Get(),nullptr),"studio batch reset");
-                        bindTraceResources();
-                        d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
-                    }
-                    if(sampleQuery && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
-                    d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
-                    const unsigned phase[]={step,s,pathFlags|unsigned(forceBins)};
-                    d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
-                    const bool packedPrimary=(pathFlags&272u)==272u && s>=5 && step==0;
-                    if(packedPrimary) {
-                        const unsigned select[]={3u*unsigned(depth),s,pathFlags|unsigned(forceBins)};
-                        d.list->SetComputeRoot32BitConstants(7,3,select,offsetof(Params,group)/4);
-                        d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
-                        d.uavBarrier();
+                for(unsigned frame=0;frame<studioSequence.count;++frame) {
+                    if(studioSequence.count>1 && sampleQuery) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,frame);
+                    wave_studio::Batches batches;
+                    const bool paced=(pathFlags&512u) && std::getenv("RT_STUDIO_PACE") && !measures &&
+                        batchPasses==1 && !globalPath && !copyQueue && !gpuSum;
+                    for(unsigned s=0;s<unsigned(spp);++s) for(unsigned step=0;step<3u*unsigned(depth);++step) {
+                        if(paced && !step && s==batches.next) {
+                            d.submit();
+                            batches.complete();
+                            check(d.allocator->Reset(),"studio allocator");
+                            check(d.list->Reset(d.allocator.Get(),nullptr),"studio batch reset");
+                            bindTraceResources();
+                            d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
+                        }
+                        if(sampleQuery && studioSequence.count==1 && (!step || strideTiming>1)) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s*strideTiming+step);
+                        d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
+                        const unsigned phase[]={step,s+studioSequence.word(frame),pathFlags|unsigned(forceBins)};
                         d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
-                    }
-                    if(globalPath && (step || packedPrimary)) {
-                        auto moveState=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) {
-                            auto barrier=counterBarrier;
-                            barrier.Transition.pResource=r;
-                            barrier.Transition.StateBefore=before;
-                            barrier.Transition.StateAfter=after;
-                            d.list->ResourceBarrier(1,&barrier);
-                        };
-                        moveState(counter.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
-                        d.list->CopyBufferRegion(activeArgs.Get(),0,counter.Get(),32+16*(s*3*depth+step-1),16);
-                        moveState(counter.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                        moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
-                        // Count is clamped to one command, so empty queues execute no dispatch.
-                        d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),4,activeArgs.Get(),0);
-                        moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,D3D12_RESOURCE_STATE_COPY_DEST);
-                    } else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
-                    d.uavBarrier();
-                }
-                if(sampleQuery) {
-                    d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,UINT(spp)*strideTiming);
-                    d.list->ResolveQueryData(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,UINT(spp)*strideTiming+1,sampleTicks.Get(),0);
-                }
-                if(pathFlags&16u) {
-                    d.list->SetPipelineState(pipeline.Get());
-                    for(unsigned pass=0;pass<2;++pass) {
-                        const unsigned phase[]={0u,unsigned(spp)+pass,pathFlags};
-                        d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
-                        d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                        const bool packedPrimary=(pathFlags&272u)==272u && s>=5 && step==0;
+                        if(packedPrimary) {
+                            const unsigned select[]={3u*unsigned(depth),s,pathFlags|unsigned(forceBins)};
+                            d.list->SetComputeRoot32BitConstants(7,3,select,offsetof(Params,group)/4);
+                            d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                            d.uavBarrier();
+                            d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
+                        }
+                        if(globalPath && (step || packedPrimary)) {
+                            auto moveState=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) {
+                                auto barrier=counterBarrier;
+                                barrier.Transition.pResource=r;
+                                barrier.Transition.StateBefore=before;
+                                barrier.Transition.StateAfter=after;
+                                d.list->ResourceBarrier(1,&barrier);
+                            };
+                            moveState(counter.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+                            d.list->CopyBufferRegion(activeArgs.Get(),0,counter.Get(),32+16*(s*3*depth+step-1),16);
+                            moveState(counter.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                            moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+                            // Count is clamped to one command, so empty queues execute no dispatch.
+                            d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),4,activeArgs.Get(),0);
+                            moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,D3D12_RESOURCE_STATE_COPY_DEST);
+                        } else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
                         d.uavBarrier();
                     }
+                    if(sampleQuery && studioSequence.count==1) {
+                        d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,UINT(spp)*strideTiming);
+                        d.list->ResolveQueryData(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,UINT(spp)*strideTiming+1,sampleTicks.Get(),0);
+                    }
+                    if(pathFlags&16u) {
+                        d.list->SetPipelineState(pipeline.Get());
+                        for(unsigned pass=0;pass<2;++pass) {
+                            const unsigned phase[]={0u,unsigned(spp)+pass+studioSequence.word(frame),pathFlags};
+                            d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
+                            d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                            d.uavBarrier();
+                        }
+                    }
+                }
+                if(studioSequence.count>1 && sampleQuery) {
+                    d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,studioQueries);
+                    d.list->ResolveQueryData(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,studioQueries+1,sampleTicks.Get(),0);
                 }
             } else if(wavefrontPrimary) {
                 const bool wfTiming=recordWf && wfQuery;
@@ -3156,13 +3165,16 @@ int main(int argc,char** argv) {
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
         if(sampleQuery) {
-            D3D12_RANGE range{0,8ull*(spp*strideTiming+1)};
+            D3D12_RANGE range{0,8ull*(studioQueries+1)};
             check(sampleTicks->Map(0,&range,&ptr),"Studio samples");
             auto t=static_cast<const uint64_t*>(ptr);
-            if(strideTiming>1) wave_studio::stages(t,spp*strideTiming,1000./frequency);
-            std::cerr<<"studio_samples_ms=";
-            for(int i=0;i<spp;++i) std::cerr<<(i?",":"")<<1000.*double(t[(i+1)*strideTiming]-t[i*strideTiming])/frequency;
-            std::cerr<<"\n";
+            if(studioSequence.count>1) wave_studio::frameTimes(t,studioSequence.count,1000./frequency);
+            else {
+                if(strideTiming>1) wave_studio::stages(t,spp*strideTiming,1000./frequency);
+                std::cerr<<"studio_samples_ms=";
+                for(int i=0;i<spp;++i) std::cerr<<(i?",":"")<<1000.*double(t[(i+1)*strideTiming]-t[i*strideTiming])/frequency;
+                std::cerr<<"\n";
+            }
             sampleTicks->Unmap(0,nullptr);
         }
         // Repeat after the initial complete submission. AS and pipeline remain resident.
