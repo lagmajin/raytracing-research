@@ -11,6 +11,7 @@ MODES = ("default", "shader", "texture", "both", "quality", "combo")
 
 class Session:
     def __init__(self, api, scene, directory):
+        self.api = api
         self.directory = Path(directory)
         self.frame = self.directory/"batch.pfm"
         cmd,_ = command(api,None,"default",True,scene=scene,target=self.frame)
@@ -34,8 +35,8 @@ class Session:
     def probe(self, mode):
         return self.request(mode,2)[0]
 
-    def prefix(self):
-        return self.request("default",6)[0]
+    def prefix(self, save=False):
+        return self.request("default",9 if save else 6)[0]
 
     def extend(self):
         return self.request("ref",7)
@@ -64,7 +65,7 @@ class Session:
                     raise ValueError(line)
                 if action in (4,5,7,8) and error is None:
                     raise RuntimeError("missing GPU reduction")
-                if action in (1,8):
+                if action in (1,8,9):
                     self.frame.replace(self.path(mode))
                 return ms,error
         raise RuntimeError("renderer exited before completing "+mode)

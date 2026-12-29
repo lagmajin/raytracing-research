@@ -291,6 +291,52 @@ def reuse_tune(session, hint=None):
     return data
 
 
+def paired_tune(session, hint=None):
+    """A saved baseline doubles as the first two reference passes."""
+    start = time.perf_counter()
+    low = {}
+    if hint is None:
+        # Rank within each family. Absolute low resolution speed is not a gate.
+        low = {m:session.probe(m) for m in MODES[1:]}
+        best = [min(group,key=low.get) for group in (MODES[1:4],MODES[4:])]
+    else:
+        best = [] if hint=="default" else [hint]
+    times = {m:[session.measure(m)] for m in best} if hint is None else {}
+    base = times["default"] = [session.prefix(True) if best else session.measure("default",True)]
+    # Reject marginal DXR pilots before paying for six more reference passes.
+    limit = base[0]*(.90 if session.api=="dxr" else 1.)
+    viable = (sorted((m for m in best if times[m][0]<limit),key=lambda m:times[m][0])
+              if hint is None else best)
+    data = dict(winner="default",full_ms=times,low_ms=low,ref_passes=0,hint=hint)
+    if viable:
+        ms,error = session.extend()
+        metrics = {"default":dict(ms=base,**error)}
+        data.update(metrics=metrics,ref_ms=ms,ref_passes=6)
+        for m in viable:
+            measured,error = session.metric(m,True)
+            trial = times.setdefault(m,[])
+            trial.append(measured)
+            row = metrics[m] = dict(ms=trial,**error)
+            select({"default":metrics["default"],m:row})
+            if not row["safe"] or max(trial)>=base[0]:
+                continue
+            # A large win is provisional. Resolve small margins with reverse timing.
+            if max(trial)>.90*base[0]:
+                if len(trial)==1:
+                    trial.append(session.measure(m))
+                if len(base)==1:
+                    base.append(session.measure("default"))
+                if not survives(base,trial):
+                    continue
+            data.update(winner=m,output_ms=measured)
+            break
+    if hint is None:
+        data["opponent"]="default" if data["winner"]!="default" else min(best,key=lambda m:mean(times[m]))
+    data.setdefault("output_ms",base[0])
+    data.update(swept=time.time(),tune_seconds=time.perf_counter()-start)
+    return data
+
+
 def render(api, scene, target, refresh=False):
     view = {}
     profile = identity(api,scene,view)
@@ -312,7 +358,7 @@ def render(api, scene, target, refresh=False):
             if check is None:
                 hint = nearby(view) if not refresh and not data else None
                 event = "tune" if hint is None else "camera"
-                data = reuse_tune(session,hint)
+                data = paired_tune(session,hint)
                 if view and hint is None:
                     save(view["profile"],dict(winner=data["winner"],pose=view["pose"]))
                 elapsed = data["tune_seconds"]

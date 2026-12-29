@@ -41,6 +41,41 @@ class AutoLodTests(unittest.TestCase):
         self.assertEqual(lod.reuse_tune(s,"default")["ref_passes"],0)
         s.probe.assert_not_called()
 
+    def test_paired_move(self):
+        from unittest.mock import Mock, call
+        s = Mock()
+        err = dict(mse=1,mae8=0,tail8=0)
+        s.prefix.return_value = 10
+        s.extend.return_value = (30,err)
+        s.metric.return_value = (8,err)
+        d = lod.paired_tune(s,"texture")
+        self.assertEqual(d["winner"],"texture")
+        self.assertEqual(s.method_calls,[call.prefix(True),call.extend(),call.metric("texture",True)])
+        s.metric.return_value = (9.2,err)
+        s.measure.side_effect = [10.1,10]
+        self.assertEqual(lod.paired_tune(s,"texture")["winner"],"default")
+        s.metric.return_value = (5,dict(err,mse=1.02))
+        self.assertEqual(lod.paired_tune(s,"texture")["winner"],"default")
+        s.measure.side_effect = [10]
+        self.assertEqual(lod.paired_tune(s,"default")["ref_passes"],0)
+
+    def test_paired_first_view(self):
+        from unittest.mock import Mock
+        s = Mock()
+        s.probe.side_effect = [1,2,3,1,2]
+        s.measure.side_effect = [11,12]
+        s.prefix.return_value = 10
+        d = lod.paired_tune(s)
+        self.assertEqual(d["winner"],"default")
+        self.assertEqual(d["opponent"],"shader")
+        s.extend.assert_not_called()
+        s.prefix.assert_called_once_with(True)
+        s.api = "dxr"
+        s.probe.side_effect = [1,2,3,1,2]
+        s.measure.side_effect = [9.4,9.8]
+        self.assertEqual(lod.paired_tune(s)["ref_passes"],0)
+        s.extend.assert_not_called()
+
     def test_selector(self):
         def choose(times, mse=1, mae8=0, p99=0):
             return lod.select({
