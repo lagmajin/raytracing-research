@@ -31,15 +31,32 @@ class Session:
     def path(self, mode):
         return self.directory/(mode+".pfm")
 
+    def probe(self, mode):
+        return self.request(mode,2)[0]
+
+    def metric(self, mode):
+        return self.request(mode,3 if mode=="ref" else 4 if mode=="default" else 5)
+
     def measure(self, mode, save=False):
+        return self.request(mode,int(save))[0]
+
+    def request(self, mode, action):
+        error = None
         code = (MODES+("ref",)).index(mode)
-        print(code,int(save),file=self.process.stdin,flush=True)
+        print(code,action,file=self.process.stdin,flush=True)
         for line in self.process.stdout:
+            if line.startswith("lod_error "):
+                mse,mae,tail = map(float,line.split()[1:])
+                if not all(math.isfinite(x) and x>=0 for x in (mse,mae,tail)):
+                    raise ValueError(line)
+                error = dict(mse=mse,mae8=mae,tail8=tail)
             if line.startswith("lod_ms="):
                 ms = float(line.split("=")[1])
                 if not math.isfinite(ms) or ms<=0:
                     raise ValueError(line)
-                if save:
+                if action>=4 and error is None:
+                    raise RuntimeError("missing GPU reduction")
+                if action==1:
                     self.frame.replace(self.path(mode))
-                return ms
+                return ms,error
         raise RuntimeError("renderer exited before completing "+mode)

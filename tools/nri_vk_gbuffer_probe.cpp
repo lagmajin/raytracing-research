@@ -800,7 +800,7 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags(); push.meta[2] = sampling_.samples;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags() | (lodRequest_.preview ? 4096u : 0u); push.meta[2] = sampling_.samples;
         push.meta[3] = shadingFlags(fullPrimaryRay);
         if(sampling_.stereo) {
             for(int i=0;i<3;++i) push.eyeScale[i]+=offset*push.right[i];
@@ -993,6 +993,7 @@ public:
         } else if (indirect)
             vkCmdDispatchIndirect(command,visibility_.buffer,queueOffset+4);
         else if(sampling_.wideRoom && !referenceActive_) vkCmdDispatch(command,width_/128,(height_+7)/8,1);
+        else if(lodRequest_.preview) vkCmdDispatch(command,80,45,1);
         else vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
         if (copyOutputs && sampling_.resample) {
             // The list is dead after the last indirect dispatch. Reuse it as
@@ -1027,6 +1028,28 @@ public:
             if(timestampEndIndex!=UINT32_MAX && (!sampling_.timingReference || copyOutputs))
                 recordResolve(command,copyOutputs);
             return;
+        }
+        if(lodRequest_.metric && timestampEndIndex!=UINT32_MAX) {
+            auto reduce=[&](unsigned task,unsigned x,unsigned y) {
+                VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                ready.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+                ready.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
+                vkCmdPipelineBarrier(command,traceStages(),traceStages(),0,1,&ready,0,nullptr,0,nullptr);
+                push.meta[1]=0xad0a0000u|task;
+                vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
+                vkCmdDispatch(command,x,y,1);
+            };
+            if(lodRequest_.metric==1) reduce(0,240,135);
+            else {
+                reduce(lodRequest_.metric-1,240,3);
+                reduce(3,16,1);
+                VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                ready.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+                ready.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+                vkCmdPipelineBarrier(command,traceStages(),VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&ready,0,nullptr,0,nullptr);
+                VkBufferCopy copy{lodRequest_.resultOffset,0,lodRequest_.resultBytes};
+                vkCmdCopyBuffer(command,visibility_.buffer,tileReport_.buffer,1,&copy);
+            }
         }
         if (!copyOutputs) return;
         if(sampling_.tiles) {
@@ -1121,10 +1144,14 @@ public:
         std::swap(roomQueue_,referenceRoomQueue_);
     }
     void selectLod(const ray_lod::Request& r) {
+        if((r.metric || r.preview) && (width_!=1920 || height_!=1080))
+            throw std::runtime_error("LOD probes require full HD");
+        lodRequest_=r;
         sampling_.detailLod=r.detail;
         sampling_.rayLod=r.ray;
         sampling_.frames=r.passes;
     }
+    void reportLod() const { lodRequest_.report(tileReport_.mapped); }
     void selectFrame(unsigned frame) {
         active_ = sampling_.overlap ? frame%2 : 0;
         sampleFrame_ = frame;
@@ -1993,7 +2020,16 @@ private:
            sampling_.liveTune || width_%128 || deviceProperties.limits.maxComputeWorkGroupInvocations<1024 ||
            deviceProperties.limits.maxComputeWorkGroupSize[2]<16))
             throw std::runtime_error("wide room needs 1024 invocations and width divisible by 128");
-        if(sampling_.tiles) {
+        if(sampling_.lodSession && width_==1920 && height_==1080) {
+            const VkDeviceSize size=lodRequest_.resultOffset+lodRequest_.resultBytes;
+            if(size>deviceStorageRange || mixDir_ || transportCount_ || emitVisibility_ || sampling_.tiles ||
+               sampling_.varianceGuard || sampling_.screenReuse || sampling_.cacheFlags || sampling_.events)
+                throw std::runtime_error("LOD reduction needs exclusive storage");
+            visibility_=makeBuffer(physical_,device_,size,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+            tileReport_=makeBuffer(physical_,device_,lodRequest_.resultBytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true);
+        } else if(sampling_.tiles) {
             uint64_t count=uint64_t((width_+31)/32)*((height_+31)/32);
             if(!sampling_.stereo || !sampling_.roomOpenings || sampling_.fixedPrimary ||
                sampling_.wideRoom || sampling_.globalRoom || sampling_.beam || sampling_.connections ||
@@ -2405,6 +2441,7 @@ private:
     bool offsetOriginSegment_ = false;
     GpuMaterial environment_{};
     SamplingOptions sampling_;
+    ray_lod::Request lodRequest_;
 #ifdef RT_LIVE_NRD
     std::unique_ptr<VkRelax> relax_;
 #endif
@@ -3310,6 +3347,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             }
             submitAndWait(command);
             if(request.save) rayQueryPass->writeOutputs(directPfmPath,shadowVisibilityPath);
+            if(request.metric>1) rayQueryPass->reportLod();
             request.done(rayQueryPass->elapsedMs(2,3));
         }
         return;

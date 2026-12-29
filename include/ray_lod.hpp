@@ -1,5 +1,6 @@
 #pragma once
 #include <iostream>
+#include <iomanip>
 #include <stdexcept>
 #include <string_view>
 
@@ -8,15 +9,30 @@ namespace ray_lod {
 // reference. Only the first observation and final beauty need RGB readback.
 struct Request {
     unsigned detail=0, ray=0, passes=2;
-    bool save=false;
+    static constexpr unsigned resultOffset=(1920*1080*2+32400)*16;
+    static constexpr unsigned resultBytes=128*16;
+    bool save=false, preview=false;
+    unsigned metric=0;
+    void report(const void* mapped) const {
+        const auto* v=static_cast<const float*>(mapped);
+        double mse=0,mae=0,tail=0;
+        for(unsigned i=0;i<128;++i) {
+            mse+=v[4*i]; mae+=v[4*i+1]; tail+=v[4*i+2];
+        }
+        constexpr double count=1920*1080*3;
+        std::cout<<"lod_error "<<std::scientific<<std::setprecision(12)
+                 <<mse/count<<" "<<mae/count<<" "<<tail/count<<"\n";
+    }
     bool next() {
         unsigned mode, copy;
         if(!(std::cin>>mode>>copy)) return false;
-        if(mode>6 || copy>1) throw std::runtime_error("invalid resident LOD command");
+        if(mode>6 || copy>5 || ((mode==6)!=(copy==3) && copy>=3)) throw std::runtime_error("invalid resident LOD command");
         detail=mode==5 ? 3 : mode<4 ? mode : 0;
         ray=mode==4 || mode==5;
         passes=mode==6 ? 8 : 2;
-        save=copy!=0;
+        save=copy==1;
+        preview=copy==2;
+        metric=copy>=3 ? copy-2 : 0;
         return true;
     }
     void done(double ms) const {

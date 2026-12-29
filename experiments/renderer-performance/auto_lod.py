@@ -30,7 +30,8 @@ def select(metrics):
         times = row["ms"]
         # Require a win in each direction and a 5% margin overall.
         row["safe"] = (row["mse"] <= base["mse"]*1.01 and
-                       row["mae8"] <= 1 and row["p99"] <= 8)
+                       row["mae8"] <= 1 and
+                       (row["tail8"] < .01 if "tail8" in row else row["p99"] <= 8))
         if (row["safe"] and len(times)==len(base["ms"])==2 and
                 all(0 < t < b for t,b in zip(times,base["ms"])) and
                 mean(times) <= .95*mean(base["ms"])):
@@ -143,19 +144,53 @@ def tune(session):
     return data
 
 
+def screen(session):
+    # Keep one material-only choice even if roulette dominates the low-res ranking.
+    times = {m:[] for m in MODES}
+    for m in MODES+MODES[::-1]:
+        times[m].append(session.probe(m))
+    best = [min(group,key=lambda m:mean(times[m])) for group in (MODES[1:4],MODES[4:])]
+    return times, best
+
+
+def fast_tune(session):
+    start = time.perf_counter()
+    low, best = screen(session)
+    screened = time.perf_counter()
+    ref_ms,_ = session.metric("ref")
+    metrics = {}
+    for mode in ["default",*best]:
+        ms,error = session.metric(mode)
+        metrics[mode] = dict(ms=[ms],**error)
+    # Reject visible differences before spending another full frame on timing.
+    select(metrics)
+    for mode in reversed(["default",*best]):
+        if metrics[mode]["safe"]:
+            metrics[mode]["ms"].append(session.measure(mode))
+    candidate = select(metrics)
+    data = dict(winner=candidate,metrics=metrics,low_ms=low,ref_ms=ref_ms,
+                screen_seconds=screened-start)
+    if candidate!="default":
+        pairs = {"default":[],candidate:[]}
+        for name in ("default",candidate,candidate,"default"):
+            pairs[name].append(session.measure(name))
+        confirm(data,pairs["default"],pairs[candidate])
+    data["tune_seconds"] = time.perf_counter()-start
+    return data
+
+
 def render(api, scene, target, refresh=False):
     profile = identity(api,scene)
     mode = None if refresh else cached(profile)
     hit = mode is not None
     if mode is None:
         with tempfile.TemporaryDirectory(dir=out) as tmp, Session(api,scene,tmp) as session:
-            data = tune(session)
+            data = fast_tune(session)
             mode = data["winner"]
-            # The exact requested image already exists from the forward sweep.
+            ms = session.measure(mode,True)
             import shutil
             shutil.copyfile(session.path(mode),target)
             x = read_pfm(target)
-            ms = data["metrics"][mode]["ms"][0]
         save(profile,data)
     else:
         x, ms = draw(api,None,mode,True,scene=scene,target=target)

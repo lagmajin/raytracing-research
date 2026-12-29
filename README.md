@@ -1,6 +1,6 @@
 # Raytracing Research
 
-[DXR / Vulkan : Ray LOD (--ray-lod)](docs/ray-lod.md)
+[DXR / Vulkan のレイ・材質・テクスチャ LOD と GPU 自動選択](docs/ray-lod.md)
 
 [室内ベンチマーク　Contemporary Bathroom・Country Kitchen](docs/interior-bvh.md)
 

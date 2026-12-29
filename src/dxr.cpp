@@ -2503,7 +2503,9 @@ int main(int argc,char** argv) {
         const uint64_t historyBytes=liveHistory ? 4*imageBytes+128 : 0;
         if(stereo && (!measures || scene.aperture!=0 || !spheres.empty() || imageBytes!=bytes))
             throw std::runtime_error("stereo requires resident pinhole triangle rooms");
-        auto output=d.buffer((stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        const bool lodHD=lodSession && scene.width==1920 && scene.height==1080;
+        const uint64_t lodScratch=lodHD ? ray_lod::Request::resultOffset+ray_lod::Request::resultBytes : 0;
+        auto output=d.buffer(lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> giUpload,giRead;
         gi_file::Header giIdentity{};
@@ -3131,6 +3133,8 @@ int main(int argc,char** argv) {
         const auto displayStart=Timer::now();
         ray_lod::Request request;
         while(!lodSession || request.next()) {
+        if((request.metric || request.preview) && !lodHD)
+            throw std::runtime_error("LOD probes require full HD");
         const int extra=lodSession ? int(request.passes) : batchPasses-1;
         const int iterations=extra ? extra : measures;
         double lodMs=0;
@@ -3166,6 +3170,10 @@ int main(int argc,char** argv) {
             if(extra) dispatch.control[0]+=sampleOffset;
             if(gpuMean) dispatch.temporal[2]+=sampleOffset;
             if(lodSession) {
+                if(request.preview) {
+                    dispatch.dimensions[0]=640;
+                    dispatch.dimensions[1]=360;
+                }
                 unsigned code=(request.detail<<2u)|request.ray;
                 if((code&4u) && !normalMapped) code|=16u;
                 if((code&8u) && !checkerMode && scene.albedoPixels.empty()) code|=32u;
@@ -3231,7 +3239,8 @@ int main(int argc,char** argv) {
                     transition(activeArgs.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
                 }
             }
-            dispatchRender(dispatch, wfStageCount && iteration>=0 && !compare);
+            if(request.preview) d.list->Dispatch(80,45,1);
+            else dispatchRender(dispatch, wfStageCount && iteration>=0 && !compare);
             sumPass(false);
             if(resample && iteration+1==extra) {
                 d.uavBarrier();
@@ -3262,6 +3271,27 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
+            if(request.metric && iteration+1==extra) {
+                // Timestamp excludes the error reduction, included in wall time.
+                auto metricBarrier=barrier;
+                std::swap(metricBarrier.Transition.StateBefore,metricBarrier.Transition.StateAfter);
+                d.list->ResourceBarrier(1,&metricBarrier);
+                Params stats=dispatch;
+                auto reduce=[&](unsigned task,unsigned x,unsigned y) {
+                    stats.temporal[2]=0xad0a0000u|task;
+                    d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&stats,0);
+                    d.list->Dispatch(x,y,1);
+                };
+                if(request.metric==1) reduce(0,240,135);
+                else {
+                    reduce(request.metric-1,240,3);
+                    d.uavBarrier();
+                    reduce(3,16,1);
+                }
+                d.list->ResourceBarrier(1,&barrier);
+                if(request.metric>1)
+                    d.list->CopyBufferRegion(readback.Get(),0,output.Get(),imageBytes+request.resultOffset,request.resultBytes);
+            }
             if(nrdInput && live.save) {
                 const uint64_t offset=2*imageBytes+(iteration&1)*(2*imageBytes+64);
                 d.list->CopyBufferRegion(readback.Get(),imageBytes,output.Get(),offset,imageBytes);
@@ -3376,6 +3406,12 @@ int main(int argc,char** argv) {
                 pixels[i]={data[4*i],data[4*i+1],data[4*i+2]};
             readback->Unmap(0,nullptr);
             writePfm(argv[2],scene.width,scene.height,pixels);
+        }
+        if(request.metric>1) {
+            D3D12_RANGE range{0,request.resultBytes};
+            check(readback->Map(0,&range,&ptr),"Map LOD reduction");
+            request.report(ptr);
+            readback->Unmap(0,nullptr);
         }
         request.done(lodMs);
         }

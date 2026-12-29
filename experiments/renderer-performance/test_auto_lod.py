@@ -21,6 +21,25 @@ class AutoLodTests(unittest.TestCase):
         for limit in (dict(mse=1.02),dict(mae8=1.1),dict(p99=9)):
             self.assertEqual(choose([70,70], **limit), "default")
 
+    def test_screened_candidates_and_quality_gate(self):
+        session = unittest.mock.Mock()
+        probe = dict(zip(lod.MODES,(100,90,80,85,75,70)))
+        session.probe.side_effect = probe.get
+        session.measure.side_effect = probe.get
+        def metric(mode):
+            if mode=="ref":
+                return 300,None
+            return probe[mode],dict(mse=1,mae8=.1,tail8=.01 if mode=="combo" else 0)
+        session.metric.side_effect = metric
+        result = lod.fast_tune(session)
+        self.assertEqual(session.probe.call_count,12)
+        self.assertEqual([c.args[0] for c in session.metric.call_args_list],
+                         ["ref","default","texture","combo"])
+        self.assertEqual(result["winner"],"texture")
+        self.assertFalse(result["metrics"]["combo"]["safe"])
+        self.assertTrue(all(len(c.args)==1 and c.args[0]!="combo"
+                            for c in session.measure.call_args_list))
+
     def test_resident_readbacks(self):
         with unittest.mock.patch.object(lod,"evaluate",return_value={"winner":"shader"}):
             session = unittest.mock.Mock()

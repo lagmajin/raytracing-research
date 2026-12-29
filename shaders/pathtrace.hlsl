@@ -184,6 +184,12 @@ uint hash(uint x) {
 }
 #define RR_HASH hash
 #include "../include/paired_rr.inc"
+#define LOD3 float3
+#define LOD4 float4
+#define LOD_READ(i) outputImage[2073600u+(i)]
+#define LOD_WRITE(i,v) outputImage[2073600u+(i)]=(v)
+#define LOD_PIXEL(i) outputImage[i]
+#include "../include/lod_error.inc"
 float random(inout uint state) {
     state = hash(state + 0x9e3779b9u);
     return (float(state >> 8) + 0.5) * (1.0 / 16777216.0);
@@ -2301,6 +2307,10 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+    if(schedule==0xad0au) {
+        lodReduce(temporal.z&3u,id.x+id.y*1920u);
+        return;
+    }
 #ifndef RT_SER
     if(schedule==0xad09u) {
         if(id.x<dimensions.x && id.y<dimensions.y)
