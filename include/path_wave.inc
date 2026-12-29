@@ -167,6 +167,24 @@ float wfRand(inout uint s) {
     x=(x^(x>>15u))*0x846ca68bu;
     return float((x^(x>>16u))>>8u)*(1.0/16777216.0);
 }
+float wfTreeScore(uint j,V p,V n) {
+    F c=wfLoad(j), face=wfLoad(j+1u);
+    V delta=c.xyz-p;
+    float d2=max(dot(delta,delta),1e-8);
+    V wi=delta/sqrt(d2);
+    float projected=dot(face.xyz,face.xyz)>0.0 ? max(.04,dot(face.xyz,-wi)) : 1.0;
+    float incidence=max(face.w<0.0 ? .05 : .35,dot(n,wi));
+    return c.w*projected*incidence/(d2+wfLoad(j+2u).x);
+}
+V wfMetal(V f0,V view,V lightDir,float alpha) {
+    float x=1.0-sqrt(sfClamp(.5+.5*dot(view,lightDir)));
+    V white=V(1,1,1);
+    V fresnel=f0+(white-f0)*(x*x*x*x*x);
+    // Approximate repeated microfacet reflections by a geometric series.
+    // A heuristic fit to loss, not a measured GGX energy LUT.
+    V mean=f0+(white-f0)/21.0;
+    return fresnel/(white-mean*(.45*alpha));
+}
 V wfCosine(V n,float a,float b) {
     V u=normalize(cross(n,abs(n.z)<0.99 ? V(0,0,1) : V(0,1,0)));
     float phi=6.28318530718*b;
@@ -344,27 +362,25 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 F settings=wfLoad(studioBase);
                 // Pixel-shifted R2 sequence covers the aperture even at low spp.
                 uint lensSeed=wfSeed(i)^0x69e224afu;
-                float radial=wfRand(lensSeed)+float(sampleNo)*.754877666;
-                float sector=wfRand(lensSeed)+float(sampleNo)*.569840296;
+                // Opposite samples at equal radius cancel the pair centroid for
+                // circular and even-bladed apertures. Keep odd polygons uniform.
+                float radial=wfRand(lensSeed)+float(sampleNo/2u)*.754877666;
+                float sector=wfRand(lensSeed)+float(sampleNo/2u)*.569840296+.5*float(sampleNo%2u);
                 float radius=settings.y*sqrt(radial-floor(radial));
                 sector-=floor(sector);
                 float phi=6.28318530718*sector;
+                float x=1.0, y=0.0;
                 F aperture=wfLoad(studioBase+2u);
                 float blades=aperture.w;
                 if(blades>=3.0) {
                     // Uniform triangle fan, including the radial Jacobian above.
                     float edge=sector*blades;
                     float halfAngle=3.14159265359/blades;
-                    float x=cos(halfAngle), y=(2.0*(edge-floor(edge))-1.0)*sin(halfAngle);
+                    x=cos(halfAngle); y=(2.0*(edge-floor(edge))-1.0)*sin(halfAngle);
                     phi=(2.0*floor(edge)+1.0)*halfAngle+wfLoad(studioBase+3u).w;
-#ifdef WF_DX
-                    phi+=atan2(y,x);
-#else
-                    phi+=atan(y,x);
-#endif
-                    radius*=sqrt(x*x+y*y);
                 }
-                V offset=wfLensOffset(radius*cos(phi),radius*sin(phi));
+                float cp=radius*cos(phi), sp=radius*sin(phi);
+                V offset=wfLensOffset(cp*x-sp*y,sp*x+cp*y);
                 eyePos+=offset;
                 rayDir=normalize(rayDir*(settings.z/max(.0001,dot(rayDir,wfForward())))-offset);
             }
@@ -423,20 +439,33 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             uint finish;
             float rough;
             V glow;
-            float skin;
-            V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin);
+            float skin,metal;
+            V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal);
+            // Choose one lobe with its mixture weight, preserving partial metallic maps.
+            if(metal>=0.0) {
+                uint lobeSeed=seed^0x829e8a45u;
+                finish=wfRand(lobeSeed)<metal ? 3u : 0u;
+                if(finish==3u) skin=0.0;
+            }
             if(studio && max(glow.x,max(glow.y,glow.z))>0.0) wfAdd(size,i,beta*glow/float(samples),bounce,0.0);
             if(skin>0.0 && wfRand(seed)<skin) {
                 // Local diffusion approximation: reconnect to the same material
                 // at a nearby point, rejecting silhouette and back-face crossings.
-                float radius=min(.012,-.003*log(max(1e-6,wfRand(seed))));
+                // Normalized diffusion: 1/4 short and 3/4 long radial exponential.
+                // Reweight the shared proposal by channel-specific diffusion profiles.
+                float scale=wfRand(seed)<.25 ? .0012 : .0036;
+                float radius=-scale*log(max(1e-6,wfRand(seed)));
                 float phi=6.28318530718*wfRand(seed);
                 V tangent=normalize(cross(n,abs(n.z)<.99 ? V(0,0,1) : V(0,1,0)));
                 V probe=p+n*.015+radius*(tangent*cos(phi)+cross(n,tangent)*sin(phi));
                 F h2,a2;
                 uint b2;
-                if(wfIntersect(probe,-n,h2,a2,b2) && bits(a2.z)==bits(attr.z) &&
+                if(radius<=.012 && wfIntersect(probe,-n,h2,a2,b2) && bits(a2.z)==bits(attr.z) &&
                    abs(h2.w-.015)<.006 && dot(h2.xyz,n)>.8) {
+                    V invD=V(625.0,1.0/.0011,1.0/.0009);
+                    V profile=invD*(exp(-radius*invD)+exp((-radius/3.0)*invD));
+                    float proposal=(exp(-radius/.0012)+exp(-radius/.0036))/.0012;
+                    tint*=profile/proposal;
                     p=probe-n*h2.w;
                     n=h2.xyz;
                 }
@@ -480,6 +509,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     if(finish==3u) {
                         nextDir=wfGloss(n,-d.xyz,rough,a,b);
                         float nl=sfClamp(dot(n,nextDir));
+                        if(metal>=0.0) beta=incoming*wfMetal(tint,-d.xyz,nextDir,rough);
                         beta*=2.0*nl/(nl+sqrt(rough*rough+(1.0-rough*rough)*nl*nl));
                     } else if(finish==1u && (wfFlags()&8u)!=0u) {
                         nextDir=a<guide ? wfCoatSample(n,axis,-d.xyz,wfCoatAlpha(tint,rough),a/guide,b)
@@ -509,7 +539,33 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             // Streaming discrete importance sampling at every bounce.
                             // Give every emitter positive support even at grazing angles.
                             float total=0.0, chosen=0.0;
-                            for(uint l=0u;l<lightCount;++l) {
+                            if(wfLoad(studioBase).w>0.0) {
+                                uint root=studioBase+1u+4u*lightCount;
+                                // One shifted radical inverse sequence, remapped within each
+                                // chosen interval. Keep the full probability for normalization.
+                                uint pickSeed=wfSeed(i)^((bounce+1u)*0xd1b54a35u);
+#ifdef WF_DX
+                                uint reversed=reversebits(sampleNo);
+#else
+                                uint reversed=bitfieldReverse(sampleNo);
+#endif
+                                float pick=wfRand(pickSeed)+float(reversed>>8u)/16777216.0;
+                                pick-=floor(pick);
+                                int link=1;
+                                total=1.0; chosen=1.0;
+                                while(link>0) {
+                                    uint node=root+6u*uint(link-1);
+                                    float left=wfTreeScore(node,org,n);
+                                    float right=wfTreeScore(node+3u,org,n);
+                                    float prob=clamp(left/max(1e-30,left+right),.025,.975);
+                                    bool first=pick<prob;
+                                    float mass=first ? prob : 1.0-prob;
+                                    pick=min(.99999994,(first ? pick : pick-prob)/mass);
+                                    chosen*=mass;
+                                    link=int(wfLoad(node+(first ? 1u : 4u)).w);
+                                }
+                                k=uint(-link-1);
+                            } else for(uint l=0u;l<lightCount;++l) {
                                 uint q=studioBase+1u+4u*l;
                                 F pos=wfLoad(q);
                                 V delta=pos.xyz-org;
@@ -552,7 +608,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             wfStore(4u*size+i,F(org,dist-2e-5));
                             wfStore(5u*size+i,F(dir,0));
                             V directSpec;
-                            V response=wfResponse(tint,n,axis,-d.xyz,dir,finish,rough,directSpec);
+                            V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
+                            V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,directSpec);
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
                             wfStore(weightSlot+i,F(incoming*response*w*(float(lightCount)/(3.14159265*float(samples))),share));
                             live=true;

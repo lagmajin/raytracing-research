@@ -46,8 +46,8 @@ bool wfIntersect(vec3 o,vec3 d,out vec4 h,out vec4 a,out uint bin) {
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
-vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin) {
-    glow=vec3(0); skin=0.;
+vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal) {
+    glow=vec3(0); skin=0.; metal=-1.0;
     MaterialData m=sceneMaterial(floatBitsToUint(a.z));
     kind=m.kind==1u ? 3u : m.kind==2u ? 4u : m.kind==3u ? 1u : m.kind==4u ? 2u : 0u;
     ior=m.diffuse.w;
@@ -70,8 +70,8 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
         vec3 c=sampleAlbedo(m,uv,vec2(0));
         skin=props.b;
         if(skin>0.) c=mix(c,sampleAlbedo(m,uv+.5,vec2(0)),skin);
-        rough=max(.06,props.r*props.r);
-        finish=props.g>.5 ? 3u : 0u;
+        rough=clamp(props.r*props.r,.025,1.0);
+        metal=clamp(props.g,0.0,1.0);
         return c;
     }
     return m.diffuse.rgb*sampleAlbedo(m,uv,vec2(0));

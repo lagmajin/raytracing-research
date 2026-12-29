@@ -36,8 +36,8 @@ bool wfIntersect(float3 o,float3 d,out float4 h,out float4 a,out uint bin) {
     }
     return x.found;
 }
-float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin) {
-    glow=0; skin=0;
+float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin,out float metal) {
+    glow=0; skin=0; metal=-1.0;
     Material m=materials[asuint(a.z)];
     kind=m.kind==5 ? 4 : m.kind==4 ? 0 : m.kind;
     ior=m.ior;
@@ -58,8 +58,8 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
         c=checkerTexture.SampleLevel(checkerSampler,float3(uv,m.textureLayer),0).rgb;
         skin=props.b;
         if(skin>0) c=lerp(c,checkerTexture.SampleLevel(checkerSampler,float3(uv+.5,m.textureLayer),0).rgb,skin);
-        rough=max(.06,props.r*props.r);
-        finish=props.g>.5 ? 3u : 0u;
+        rough=clamp(props.r*props.r,.025,1.0);
+        metal=clamp(props.g,0.0,1.0);
         return c;
     }
     if(intensity.y<0 && (kind==0 || kind==4))

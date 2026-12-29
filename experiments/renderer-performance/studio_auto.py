@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import time
@@ -18,12 +19,12 @@ MODES = ("wave","global","stream")
 def draw(api,scene,pfm,mode,spp):
     build = Path("build-hybrid-preview-"+api)
     if api=="dxr":
-        cmd = [build/"Release/rt_dxr.exe",scene,pfm,str(spp),"42","4","--compact-mesh","--no-stats"]
+        cmd = [build/"Release/rt_dxr.exe",scene,pfm,str(spp),"42","4","--compact-mesh","--no-stats","--local-scene"]
     else:
         s = build/"nri-shaders"
         cmd = [build/"Release/rt_nri_vk_gbuffer_probe.exe",scene,s/"nri_gbuffer.vert.spv",
                s/"nri_gbuffer.frag.spv","--position-mode","ray-plane","--direct-shadow",
-               s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--no-visibility","--allow-ambiguous-edges",
+               s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--local-scene","--no-visibility","--allow-ambiguous-edges",
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
     proc = subprocess.run(cmd+["--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
     if proc.returncode:
@@ -66,7 +67,8 @@ def profile(api,scene,spp):
         for line in src:
             if line.startswith((b"albedo-map ",b"obj ")):
                 files.append(scene.parent/line.decode().split()[2])
-    h=hashlib.sha256(f"{api}/{device[0]}/{spp}".encode())
+    linear="RT_STUDIO_LINEAR" in os.environ
+    h=hashlib.sha256(f"{linear}/{api}/{device[0]}/{spp}".encode())
     for path in files:
         h.update(str(path.resolve()).encode())
         h.update(str(path.stat().st_size).encode())
