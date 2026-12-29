@@ -1,5 +1,6 @@
 """Select a Wavefront queue by measured GPU time and retain the winning image."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -38,6 +39,32 @@ def schedule(max_wait, sample=None, clock=time.monotonic, sleep=time.sleep, *, l
         delay=min(1.,delay*1.6)
 
 
+@contextmanager
+def admission(path,timeout=90.):
+    """Serialize cooperating benchmark jobs across APIs. Closing releases on crash."""
+    if not path:
+        yield
+        return
+    start=time.monotonic()
+    with Path(path).open("a+b") as lock:
+        lock.seek(0)
+        while True:
+            try:
+                if os.name=="nt":
+                    import msvcrt
+                    msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                break
+            except (BlockingIOError,PermissionError):
+                if time.monotonic()-start>=timeout:
+                    raise TimeoutError("studio GPU admission timed out")
+                time.sleep(.05)
+        print(f"studio_admission_s={time.monotonic()-start:.4f}",flush=True)
+        yield
+
+
 def draw(api,scene,pfm,mode,spp):
     build = Path("build-hybrid-preview-"+api)
     if api=="dxr":
@@ -48,15 +75,16 @@ def draw(api,scene,pfm,mode,spp):
                s/"nri_gbuffer.frag.spv","--position-mode","ray-plane","--direct-shadow",
                s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--local-scene","--no-visibility","--allow-ambiguous-edges",
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
-    child=os.environ.copy()
-    if os.environ.get("RT_STUDIO_SCHEDULE"):
-        waited,busy=schedule(8.,limit=35,consecutive=3) if os.environ.get("RT_STUDIO_QUIET") else schedule(8.)
-        if child.get("RT_STUDIO_FLOW") and busy is not None and busy>=35:
-            child["RT_STUDIO_FLOW"]="busy"
-        elif child.get("RT_STUDIO_FLOW")=="pressure":
-            del child["RT_STUDIO_FLOW"]
-        print(f"studio_schedule_s={waited:.4f} gpu_percent={busy}",flush=True)
-    proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True,env=child)
+    with admission(os.getenv("RT_STUDIO_GATE")):
+        child=os.environ.copy()
+        if os.environ.get("RT_STUDIO_SCHEDULE"):
+            waited,busy=schedule(8.,limit=35,consecutive=3) if os.environ.get("RT_STUDIO_QUIET") else schedule(8.)
+            if child.get("RT_STUDIO_FLOW") and busy is not None and busy>=35:
+                child["RT_STUDIO_FLOW"]="busy"
+            elif child.get("RT_STUDIO_FLOW")=="pressure":
+                del child["RT_STUDIO_FLOW"]
+            print(f"studio_schedule_s={waited:.4f} gpu_percent={busy}",flush=True)
+        proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True,env=child)
     for line in proc.stderr.splitlines():
         if line.startswith(("studio_flow_ms=","studio_bounces_ms=","studio_local=","studio_variants=","studio_graph","studio_wave=","studio_enhanced=","studio_frames_ms=","studio_stages_ms=","studio_batch_ms=","studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
             print(line,flush=True)

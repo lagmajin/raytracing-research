@@ -24,9 +24,19 @@ struct LocalStudy {
             throw std::runtime_error("RT_STUDIO_LOCAL requires plain local native Wavefront");
         std::string name(mode);
         if(name.rfind("mask",0)==0) {
-            if(name.size()==4 || name.find_first_not_of("0123456789",4)!=std::string::npos)
+            // A fused bounce has no shadow dispatch. Tune only the remaining ones.
+            const auto end=name.find(':',4);
+            const auto bits=name.substr(4,end-4);
+            if(end!=std::string::npos) {
+                auto variant=name.substr(end+1);
+                if(variant=="lean") route=6;
+                else if(variant=="32") rows=4;
+                else if(variant=="128") rows=16;
+                else throw std::runtime_error("Invalid separate shadow variant");
+            }
+            if(bits.empty() || bits.find_first_not_of("0123456789")!=std::string::npos)
                 throw std::runtime_error("Expected decimal shadow mask");
-            mask=std::stoul(name.substr(4));
+            mask=std::stoul(bits);
         } else if(name=="root") route=1;
         else if(name=="direction") route=2;
         else if(name=="light") route=3;

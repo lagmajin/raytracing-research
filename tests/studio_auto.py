@@ -1,5 +1,6 @@
 """Queue selection and quality guard, no GPU required."""
 import json
+import subprocess
 import time
 import sys
 import tempfile
@@ -15,6 +16,34 @@ from studio_metrics import timing_report
 
 
 def check(directory):
+    def simulate(cmd,env,**kwargs):
+        batch="RT_STUDIO_FRAMES" in env
+        marker="studio_frames_ms=300,580" if batch else "studio_bounces_ms=120,130,140,150"
+        row=dict(sha256="a"*64,gpu_ms=880 if batch else 540,file="result")
+        return subprocess.CompletedProcess(cmd,0,"studio_local=64\n"+marker+"\n"+json.dumps(row))
+    with patch.object(shadows,"policy_key",return_value="test"), \
+         patch.object(sys,"argv",["shadow","dxr","unused.rt",str(directory),"--frames","2"]), \
+         patch.object(subprocess,"run",side_effect=simulate) as run:
+        shadows.main()
+        assert run.call_count==2 and not (directory/"dxr-test.json").exists()
+        record=directory/"dxr-test.json"
+        record.write_text(json.dumps(dict(key="test",mode="64",flow=False,
+                                          sha256="a"*64,time=time.time())))
+        shadows.main()
+        assert run.call_count==3 and not record.exists()
+    gate=directory/"admit.lock"
+    with studio.admission(gate):
+        try:
+            with studio.admission(gate,timeout=0):
+                raise AssertionError("second job admitted")
+        except TimeoutError:
+            pass
+    with studio.admission(gate,timeout=0):
+        pass
+    baseline=dict(peak=440,gpu_ms=4000)
+    assert shadows.stable_win(baseline,dict(peak=435,gpu_ms=3800))
+    assert not shadows.stable_win(baseline,dict(peak=490,gpu_ms=3800))
+    assert not shadows.stable_win(dict(peak=510,gpu_ms=4000),dict(peak=430,gpu_ms=3600))
     base=dict(sha256="a",gpu_ms=400,depth=[100]*4)
     alt=dict(base,gpu_ms=369,depth=[90,99,80,100])
     alt2=dict(base,gpu_ms=387,depth=[95,95,96,101])
