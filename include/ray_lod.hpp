@@ -13,33 +13,35 @@ struct Request {
     static constexpr unsigned resultBytes=128*16;
     bool save=false, preview=false;
     unsigned metric=0, start=0;
-    bool prefixReady=false;
+    bool prefixReady=false, tilesReady=false;
     void report(const void* mapped) const {
         const auto* v=static_cast<const float*>(mapped);
-        double mse=0,mae=0,tail=0;
+        double mse=0,mae=0,tail=0,tiles=0;
         for(unsigned i=0;i<128;++i) {
-            mse+=v[4*i]; mae+=v[4*i+1]; tail+=v[4*i+2];
+            mse+=v[4*i]; mae+=v[4*i+1]; tail+=v[4*i+2]; tiles+=v[4*i+3];
         }
         constexpr double count=1920*1080*3;
-        std::cout<<"lod_error "<<std::scientific<<std::setprecision(12)
-                 <<mse/count<<" "<<mae/count<<" "<<tail/count<<"\n";
+        std::cout<<(metric==7 ? "lod_bound " : "lod_error ")<<std::scientific<<std::setprecision(12)
+                 <<mse/count<<" "<<mae/count<<" "<<(metric==7 ? tiles : tail/count)<<"\n";
     }
     bool next() {
         unsigned mode, copy;
         if(!(std::cin>>mode>>copy)) return false;
         // 6 captures the first two ordinary passes, 7 immediately extends them. 9 also saves the prefix RGB.
-        if(mode>6 || copy>9 || (copy==8 && (mode==0 || mode==6)) || ((copy==6 || copy==9) && mode!=0) ||
+        if(mode>6 || copy>11 || (copy==10 && (!prefixReady || mode==0 || mode==6)) ||
+           (copy==11 && (!tilesReady || mode!=6)) || (copy==8 && (mode==0 || mode==6)) || ((copy==6 || copy==9) && mode!=0) ||
            (copy==7 && (mode!=6 || !prefixReady)) ||
            (copy>=3 && copy<=5 && ((mode==6)!=(copy==3))))
             throw std::runtime_error("invalid resident LOD command");
+        tilesReady=copy==10;
         prefixReady=copy==6 || copy==9;
-        start=copy==7 ? 2u : 0u;
+        start=(copy==7 || copy==11) ? 2u : 0u;
         detail=mode==5 ? 3 : mode<4 ? mode : 0;
         ray=mode==4 || mode==5;
         passes=(mode==6 ? 8 : 2)-start;
-        save=copy==1 || copy==8 || copy==9;
+        save=copy==1 || copy==8 || copy==9 || copy==10;
         preview=copy==2;
-        metric=copy==8 ? 3u : prefixReady ? 1u : copy>=3 ? copy-2 : 0;
+        metric=copy>=10 ? copy-4 : copy==8 ? 3u : prefixReady ? 1u : copy>=3 ? copy-2 : 0;
         return true;
     }
     void done(double ms) const {

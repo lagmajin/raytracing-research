@@ -800,7 +800,7 @@ public:
         push.forwardAspect[2] = float(camera.forward.z); push.forwardAspect[3] = float(camera.height) / camera.width;
         push.right[0] = float(camera.right.x); push.right[1] = float(camera.right.y); push.right[2] = float(camera.right.z);
         push.up[0] = float(camera.up.x); push.up[1] = float(camera.up.y); push.up[2] = float(camera.up.z);
-        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags() | (lodRequest_.preview ? 4096u : 0u); push.meta[2] = sampling_.samples;
+        push.meta[0] = uint32_t(lights_.size()); push.meta[1] = pathFlags() | (lodRequest_.preview ? 4096u : 0u); push.meta[2] = sampling_.samples | (lodRequest_.metric==7 ? 0x80000000u : 0u);
         push.meta[3] = shadingFlags(fullPrimaryRay);
         if(sampling_.stereo) {
             for(int i=0;i<3;++i) push.eyeScale[i]+=offset*push.right[i];

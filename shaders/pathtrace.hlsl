@@ -2307,6 +2307,10 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+    if(schedule==0xad0bu) {
+        if(outputImage[4147200u+id.x/8u+(id.y/8u)*240u].w==0.) return;
+        schedule=0xacc0u;
+    }
     if(schedule==0xad0au) {
         lodReduce(temporal.z&7u,id.x+id.y*1920u);
         return;
@@ -2890,7 +2894,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         float tolerance = asfloat(temporal.y);
         float4 previous = 0, moments = 0;
         if(!firstMean) {
-            previous = outputImage[pixel];
+            previous = temporal.z==0xad0b0002u ? outputImage[2073600u+pixel] : outputImage[pixel];
             if(tolerance>0) moments = outputImage[stride+pixel];
         }
         float4 oldMoments=moments;

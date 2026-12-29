@@ -1,0 +1,727 @@
+{
+  "vulkan-bathroom": {
+    "check": {
+      "sparse": 582.772288,
+      "dense": 2609.348128,
+      "lhs": 0.3735822873057,
+      "rhs": 0.3730216556125,
+      "tiles": 4764
+    },
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 9429.763399995863,
+        "mode": "texture",
+        "extra": 6,
+        "full": {
+          "texture": [
+            734.894976,
+            660.635776
+          ],
+          "combo": [
+            604.833088,
+            615.966304
+          ],
+          "default": [
+            788.187808,
+            770.098144
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 4778.8719000527635,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "combo": [
+            795.060352,
+            641.14912
+          ],
+          "default": [
+            969.120288
+          ]
+        },
+        "ratio": 0.7458095127676866,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 5355.905400007032,
+        "mode": "both",
+        "extra": 6,
+        "full": {
+          "both": [
+            794.448576,
+            794.20752
+          ],
+          "default": [
+            902.10784
+          ]
+        },
+        "ratio": 0.880542534241926,
+        "bound": {
+          "lhs": 0.3735822873057,
+          "rhs": 0.3730216556125,
+          "tiles": 4764
+        }
+      },
+      {
+        "old": true,
+        "wall_ms": 10391.45070000086,
+        "mode": "shader",
+        "extra": 6,
+        "full": {
+          "shader": [
+            830.446432,
+            726.844736
+          ],
+          "combo": [
+            777.732928,
+            693.838912
+          ],
+          "default": [
+            894.3472,
+            776.605984
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      }
+    ],
+    "hint": null,
+    "gpu_ms": {
+      "both": 782.711936,
+      "default": 1002.383744
+    },
+    "mse": [
+      2.3953181429657784,
+      2.395465980607234,
+      2.3954321689454146
+    ],
+    "mae8": 0.23284207818930042
+  },
+  "vulkan-bathroom-move": {
+    "check": {
+      "sparse": 582.253888,
+      "dense": 2997.939136,
+      "lhs": 0.3830577420992,
+      "rhs": 0.3825373858385,
+      "tiles": 4842
+    },
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 6212.897300021723,
+        "mode": "both",
+        "extra": 6,
+        "full": {
+          "default": [
+            1014.583328
+          ],
+          "both": [
+            657.672512
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 4788.589400006458,
+        "mode": "both",
+        "extra": 6,
+        "full": {
+          "both": [
+            704.59376,
+            873.591488
+          ],
+          "default": [
+            889.171712
+          ]
+        },
+        "ratio": 0.8661897982251875,
+        "bound": {
+          "lhs": 0.3830577420992,
+          "rhs": 0.3825373858385,
+          "tiles": 4842
+        }
+      },
+      {
+        "old": false,
+        "wall_ms": 4232.336400076747,
+        "mode": "both",
+        "extra": 6,
+        "full": {
+          "both": [
+            678.457472,
+            665.354048
+          ],
+          "default": [
+            840.996736
+          ]
+        },
+        "ratio": 0.800091092514109,
+        "bound": {
+          "lhs": 0.3830577420992,
+          "rhs": 0.3825373858385,
+          "tiles": 4842
+        }
+      },
+      {
+        "old": true,
+        "wall_ms": 5440.044800052419,
+        "mode": "both",
+        "extra": 6,
+        "full": {
+          "default": [
+            806.170784
+          ],
+          "both": [
+            679.800192
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      }
+    ],
+    "hint": "both",
+    "gpu_ms": {
+      "both": 810.928064,
+      "default": 945.98416
+    },
+    "mse": [
+      2.399195206405493,
+      2.3992739048120284,
+      2.3992739048120284
+    ],
+    "mae8": 0.2337040252057613
+  },
+  "vulkan-kitchen": {
+    "check": {
+      "sparse": 454.25184,
+      "dense": 1668.59792,
+      "lhs": 0.5133904759954,
+      "rhs": 0.5148297145293,
+      "tiles": 277
+    },
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 6554.514499963261,
+        "mode": "both",
+        "extra": 6,
+        "full": {
+          "both": [
+            510.753056,
+            507.72192
+          ],
+          "quality": [
+            568.034624
+          ],
+          "default": [
+            606.145728
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 2616.1002999870107,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "shader": [
+            497.337952
+          ],
+          "default": [
+            468.805856
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 4441.096800030209,
+        "mode": "combo",
+        "extra": 6,
+        "full": {
+          "combo": [
+            361.368128,
+            367.411936
+          ],
+          "default": [
+            433.325824
+          ]
+        },
+        "ratio": 0.8395027616992453,
+        "bound": {
+          "lhs": 0.8374465707693,
+          "rhs": 0.8363831523809,
+          "tiles": 13074
+        }
+      },
+      {
+        "old": true,
+        "wall_ms": 6960.981299984269,
+        "mode": "combo",
+        "extra": 6,
+        "full": {
+          "texture": [
+            535.05456
+          ],
+          "combo": [
+            402.98144,
+            495.78768
+          ],
+          "default": [
+            522.945984,
+            576.04592
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      }
+    ],
+    "hint": null,
+    "gpu_ms": {
+      "combo": 482.79168,
+      "default": 634.354848
+    },
+    "mse": [
+      1.0714952058057265,
+      1.0721009342463799,
+      1.0721009342463799
+    ],
+    "mae8": 0.6334275334362139
+  },
+  "vulkan-kitchen-move": {
+    "check": {
+      "sparse": 395.471744,
+      "dense": 2147.56128,
+      "lhs": 0.01651801407157,
+      "rhs": 0.01644897069899,
+      "tiles": 308
+    },
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 3982.846599887125,
+        "mode": "combo",
+        "extra": 6,
+        "full": {
+          "default": [
+            544.869216
+          ],
+          "combo": [
+            411.594176
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 3418.552599963732,
+        "mode": "combo",
+        "extra": 6,
+        "full": {
+          "combo": [
+            310.660128,
+            328.475328
+          ],
+          "default": [
+            407.501696
+          ]
+        },
+        "ratio": 0.7791239147682635,
+        "bound": {
+          "lhs": 0.3728567986429,
+          "rhs": 0.3713750407921,
+          "tiles": 12952
+        }
+      },
+      {
+        "old": false,
+        "wall_ms": 3306.5877999179065,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "combo": [
+            594.308992,
+            342.134432
+          ],
+          "default": [
+            649.276128
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": true,
+        "wall_ms": 4066.041100071743,
+        "mode": "default",
+        "extra": 6,
+        "full": {
+          "default": [
+            473.273312
+          ],
+          "combo": [
+            510.76208
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      }
+    ],
+    "hint": "combo",
+    "gpu_ms": {
+      "default": 499.952736
+    },
+    "mse": [
+      0.5786400619724384,
+      0.5786400619724384,
+      0.5786400619724384
+    ],
+    "mae8": 0.0
+  },
+  "dxr-bathroom": {
+    "check": {
+      "sparse": 648.85344,
+      "dense": 293.118976,
+      "lhs": 0.9476657164146,
+      "rhs": 0.9453487886029,
+      "tiles": 24080
+    },
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 717.7030999446288,
+        "mode": "default",
+        "extra": 6,
+        "full": {
+          "texture": [
+            82.663424
+          ],
+          "quality": [
+            70.757376,
+            93.452288
+          ],
+          "default": [
+            78.641152
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 412.14450006373227,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "quality": [
+            86.733824,
+            90.268416
+          ],
+          "default": [
+            91.326464
+          ]
+        },
+        "ratio": 0.9670866181809016,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 843.3553000213578,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "quality": [
+            156.326912,
+            262.42064
+          ],
+          "default": [
+            261.03952
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": true,
+        "wall_ms": 482.9698000103235,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "shader": [
+            120.411808
+          ],
+          "combo": [
+            87.197696
+          ],
+          "default": [
+            69.46304
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      }
+    ],
+    "hint": null,
+    "gpu_ms": {
+      "default": 275.60624
+    },
+    "mse": [
+      1.1465867807977506,
+      1.1465867807977506,
+      1.1465867807977506
+    ],
+    "mae8": 0.0
+  },
+  "dxr-bathroom-move": {
+    "check": {
+      "sparse": 209.764256,
+      "dense": 259.67728,
+      "lhs": 0.9346540757167,
+      "rhs": 0.9335797420549,
+      "tiles": 23961
+    },
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 136.76819996908307,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "default": [
+            96.944
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 123.98260005284101,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "default": [
+            81.924096
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 110.36529997363687,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "default": [
+            72.263808
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": true,
+        "wall_ms": 118.27149998862296,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "default": [
+            80.997888
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      }
+    ],
+    "hint": "default",
+    "gpu_ms": {
+      "default": 73.700032
+    },
+    "mse": [
+      1.1394136630864817,
+      1.1394136630864817,
+      1.1394136630864817
+    ],
+    "mae8": 0.0
+  },
+  "dxr-kitchen": {
+    "check": {
+      "sparse": 246.473664,
+      "dense": 242.120896,
+      "lhs": 0.01381979468919,
+      "rhs": 0.01336448230984,
+      "tiles": 2259
+    },
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 319.6401000022888,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "shader": [
+            75.212224
+          ],
+          "combo": [
+            71.957504
+          ],
+          "default": [
+            68.851648
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 230.21519999019802,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "quality": [
+            69.647904
+          ],
+          "default": [
+            70.700832
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 353.4543999703601,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "quality": [
+            68.52464,
+            71.547392
+          ],
+          "default": [
+            72.785696
+          ]
+        },
+        "ratio": 0.9596407210479526,
+        "bound": null
+      },
+      {
+        "old": true,
+        "wall_ms": 715.8450999995694,
+        "mode": "shader",
+        "extra": 6,
+        "full": {
+          "shader": [
+            64.9936,
+            68.66576
+          ],
+          "quality": [
+            72.7168
+          ],
+          "default": [
+            73.774848,
+            73.434912
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      }
+    ],
+    "hint": null,
+    "gpu_ms": {
+      "default": 76.1192
+    },
+    "mse": [
+      0.21193259666564654,
+      0.21193259667691516,
+      0.21193259666564654
+    ],
+    "mae8": 0.0
+  },
+  "dxr-kitchen-move": {
+    "check": {
+      "sparse": 208.778624,
+      "dense": 202.258016,
+      "lhs": 0.01832211402463,
+      "rhs": 0.01784901968614,
+      "tiles": 2474
+    },
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 109.68579992186278,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "default": [
+            70.4512
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 112.1432000072673,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "default": [
+            69.461472
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": false,
+        "wall_ms": 113.38170000817627,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "default": [
+            71.772896
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      },
+      {
+        "old": true,
+        "wall_ms": 108.21920004673302,
+        "mode": "default",
+        "extra": 0,
+        "full": {
+          "default": [
+            68.671008
+          ]
+        },
+        "ratio": null,
+        "bound": null
+      }
+    ],
+    "hint": "default",
+    "gpu_ms": {
+      "default": 68.644448
+    },
+    "mse": [
+      0.17330722977696608,
+      0.17330722977696608,
+      0.17330722977696608
+    ],
+    "mae8": 0.0
+  }
+}

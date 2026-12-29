@@ -3170,6 +3170,7 @@ int main(int argc,char** argv) {
             if(extra) dispatch.control[0]+=sampleOffset;
             if(gpuMean) dispatch.temporal[2]+=sampleOffset;
             if(lodSession) {
+                if(request.metric==7) dispatch.temporal[2]=0xad0b0000u|sampleOffset;
                 if(request.preview) {
                     dispatch.dimensions[0]=640;
                     dispatch.dimensions[1]=360;

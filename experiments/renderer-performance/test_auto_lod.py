@@ -76,6 +76,29 @@ class AutoLodTests(unittest.TestCase):
         self.assertEqual(lod.paired_tune(s)["ref_passes"],0)
         s.extend.assert_not_called()
 
+    def test_load_interpolation(self):
+        # A 21% load rise over the bracket gives 10% at its midpoint.
+        self.assertAlmostEqual(lod.drift_ratio((8,0),(11,1),(9.68,2)),.8)
+        self.assertIsNone(lod.drift_ratio((8,0),(10,1),(11,2)))
+        self.assertIsNone(lod.drift_ratio((8,0),(10,0),(8,2)))
+
+    def test_sparse_guard(self):
+        from unittest.mock import Mock
+        s = Mock(api="vulkan")
+        s.measure.return_value = 8
+        s.prefix.return_value = 10
+        s.classify.return_value = (8,dict(mae8=.3,tail8=.001,mse=.002))
+        for lhs,expected in [(1.009,"both"),(1.01,"default")]:
+            s.sparse.return_value = (20,dict(tiles=200,lhs=lhs,rhs=1))
+            self.assertEqual(lod.tile_tune(s,"both")["winner"],expected)
+        s.classify.return_value = (8,dict(mae8=.3,tail8=.01,mse=.002))
+        self.assertEqual(lod.tile_tune(s,"both")["ref_passes"],0)
+
+    def test_skipped_pixel_bound(self):
+        for x in (-100,-1,0,1,100):
+            for d in (-1,-.005,0,.005,1):
+                self.assertLessEqual((x+d)**2-1.01*x*x,101*d*d+1e-10)
+
     def test_selector(self):
         def choose(times, mse=1, mae8=0, p99=0):
             return lod.select({

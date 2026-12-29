@@ -337,6 +337,51 @@ def paired_tune(session, hint=None):
     return data
 
 
+def drift_ratio(before, baseline, after):
+    """Interpolate multiplicative load at the baseline's time midpoint."""
+    (b,t0),(a,t1),(c,t2) = before,baseline,after
+    if not t0<t1<t2 or max(b,c)>1.25*min(b,c):
+        return None
+    return b*(c/b)**((t1-t0)/(t2-t0))/a
+
+
+def tile_tune(session,hint=None):
+    start = time.perf_counter()
+    if hint=="default":
+        return paired_tune(session,hint)
+    low = {} if hint else {m:session.probe(m) for m in MODES[1:]}
+    mode = hint or min(low,key=low.get)
+
+    def timed(fn):
+        t0 = time.perf_counter()
+        ms = fn()
+        return ms,(t0+time.perf_counter())*.5
+
+    before = timed(lambda:session.measure(mode))
+    base = timed(lambda:session.prefix(True))
+    times = {mode:[before[0]],"default":[base[0]]}
+    data = dict(winner="default",output_ms=base[0],low_ms=low,full_ms=times,
+                hint=hint,ref_passes=0)
+    # Bound expensive outliers before producing the second candidate.
+    if before[0]<base[0]*(.95 if session.api=="dxr" else 1.05):
+        t0 = time.perf_counter()
+        ms,err = session.classify(mode)
+        after = ms,(t0+time.perf_counter())*.5
+        times[mode].append(ms)
+        ratio = drift_ratio(before,base,after)
+        data.update(ratio=ratio,display_error=err)
+        if (ratio is not None and ratio<=.95 and err["mae8"]<=1 and err["tail8"]<.01):
+            ref_ms,bound = session.sparse()
+            data.update(ref_ms=ref_ms,bound=bound,ref_passes=6)
+            # Leave roundoff headroom below the 1.01 full-image limit.
+            if bound["lhs"]<=1.0099*bound["rhs"]:
+                data.update(winner=mode,output_ms=ms)
+    if not hint:
+        data["opponent"]=mode if data["winner"]=="default" else "default"
+    data.update(swept=time.time(),tune_seconds=time.perf_counter()-start)
+    return data
+
+
 def render(api, scene, target, refresh=False):
     view = {}
     profile = identity(api,scene,view)
@@ -358,7 +403,7 @@ def render(api, scene, target, refresh=False):
             if check is None:
                 hint = nearby(view) if not refresh and not data else None
                 event = "tune" if hint is None else "camera"
-                data = paired_tune(session,hint)
+                data = tile_tune(session,hint)
                 if view and hint is None:
                     save(view["profile"],dict(winner=data["winner"],pose=view["pose"]))
                 elapsed = data["tune_seconds"]

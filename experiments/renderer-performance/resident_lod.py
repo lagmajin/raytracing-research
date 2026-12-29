@@ -41,6 +41,12 @@ class Session:
     def extend(self):
         return self.request("ref",7)
 
+    def classify(self, mode):
+        return self.request(mode,10)
+
+    def sparse(self):
+        return self.request("ref",11)
+
     def metric(self, mode, save=False):
         if save:
             return self.request(mode,8)
@@ -54,6 +60,11 @@ class Session:
         code = (MODES+("ref",)).index(mode)
         print(code,action,file=self.process.stdin,flush=True)
         for line in self.process.stdout:
+            if line.startswith("lod_bound ") and action==11:
+                lhs,rhs,tiles = map(float,line.split()[1:])
+                if not all(math.isfinite(x) and x>=0 for x in (lhs,rhs,tiles)) or tiles>32400:
+                    raise ValueError(line)
+                error = dict(lhs=lhs,rhs=rhs,tiles=int(tiles))
             if line.startswith("lod_error "):
                 mse,mae,tail = map(float,line.split()[1:])
                 if not all(math.isfinite(x) and x>=0 for x in (mse,mae,tail)):
@@ -63,9 +74,9 @@ class Session:
                 ms = float(line.split("=")[1])
                 if not math.isfinite(ms) or ms<=0:
                     raise ValueError(line)
-                if action in (4,5,7,8) and error is None:
+                if action in (4,5,7,8,10,11) and error is None:
                     raise RuntimeError("missing GPU reduction")
-                if action in (1,8,9):
+                if action in (1,8,9,10):
                     self.frame.replace(self.path(mode))
                 return ms,error
         raise RuntimeError("renderer exited before completing "+mode)
