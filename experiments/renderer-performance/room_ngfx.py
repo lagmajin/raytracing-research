@@ -13,6 +13,23 @@ from room_instructions import sass
 from room_shutter import native, dest
 
 
+def frame_metrics(directory):
+    # Nsight exports tab-delimited text despite the .xls extension.
+    table = directory / "BASE" / "GPUTRACE_FRAME.xls"
+    metrics = {}
+    if table.exists():
+        for line in table.read_text(encoding="utf-8-sig").splitlines():
+            name, sep, value = line.partition("\t")
+            if sep and any(key in name for key in ("sm__throughput.", "lts__throughput.",
+                    "dramc__throughput.", "l1tex__throughput.", "sector_hit_rate",
+                    "warps_active_shader_cs", "smsp__inst_executed_pipe_")):
+                try:
+                    metrics[name] = float(value)
+                except ValueError:
+                    continue
+    return metrics
+
+
 def text_info(elf):
     data = elf.read_bytes()
     if not data.startswith(b'\x7fELF\x02\x01'):
@@ -48,6 +65,10 @@ def capture(cmd, ngfx, label, compact=False):
     log = directory/'ngfx.log'
     with log.open('w') as output:
         status = subprocess.run(args, cwd=directory, stdout=output, stderr=subprocess.STDOUT)
+    metrics = frame_metrics(directory)
+    if metrics:
+        (directory/"frame.json").write_text(json.dumps(metrics, indent=2))
+        print(metrics, flush=True)
     elf = directory/'ucode.elf'
     if not elf.exists():
         if status.returncode == 0:
@@ -71,7 +92,7 @@ def capture(cmd, ngfx, label, compact=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('room', choices=['kitchen', 'bathroom'])
-    parser.add_argument('shader', choices=['roomprofile','roompanels','roomopenings','dxr'])
+    parser.add_argument('shader', choices=['roomprofile','roompanels','roomopenings','roomwave','openingsfast','dxr'])
     parser.add_argument('--ngfx', type=Path)
     parser.add_argument('--compact-ids', action='store_true', help='renumber Vulkan SPIR-V IDs for a repeat compile')
     args = parser.parse_args()
@@ -82,6 +103,9 @@ if __name__ == '__main__':
     dxr = args.shader == 'dxr'
     options = {} if dxr else dict(ray_only=True, variant='roomprofile', batches=40,
                                   panels=args.shader!='roomprofile', openings=args.shader=='roomopenings')
+    if args.shader in ("roomwave", "openingsfast"):
+        from room_beams import path
+        options.update(openings=True, fast_openings=True, stereo=False, offsets=path, wave=args.shader=="roomwave")
     native(args.room, 'dxr' if dxr else 'vulkan', 'roomhq', 128 if dxr else 6,
            still=args.shader!='roomprofile', **options,
            trace=lambda cmd: capture(cmd, ngfx.resolve(), args.room+'-'+args.shader, args.compact_ids))

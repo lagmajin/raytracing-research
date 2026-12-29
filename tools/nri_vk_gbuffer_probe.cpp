@@ -485,6 +485,7 @@ struct SamplingOptions {
     bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
+    bool minimizeOverlap=false,liveTune=false;
     uint32_t spatialLeaf=0;
     bool roomBound=false, roomOpaque=false;
     bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
@@ -1725,12 +1726,14 @@ private:
             }
         }
         auto plan = vkpreview::planInstances(vertices, sampling_.instanceTriangles);
+        if(sampling_.minimizeOverlap && !sampling_.spatialLeaf)
+            throw std::runtime_error("overlap splitting requires spatial BLAS");
         if(sampling_.spatialLeaf) {
             if(!compactTrianglePositions_ || sampling_.connections || sampling_.beam ||
                triangleInfo.size()>=0x1000000 || triangleInfo.size()*3!=vertices.size())
                 throw std::runtime_error("invalid spatial room topology");
             auto start=pso::Clock::now();
-            auto order=vkpreview::spatialOrder(vertices,sampling_.spatialLeaf,plan);
+            auto order=vkpreview::spatialOrder(vertices,sampling_.spatialLeaf,plan,sampling_.minimizeOverlap);
             spatialIndices_=makeBuffer(physical_,device_,vertices.size()*sizeof(uint32_t),
                 VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true,true);
@@ -1740,6 +1743,7 @@ private:
                 for(unsigned j=0;j<3;++j) *dst++=3*order[i]+j;
             }
             std::cout<<"spatial_ms="<<std::chrono::duration<double,std::milli>(pso::Clock::now()-start).count()<<"\n";
+            std::cout<<"overlap_volume="<<vkpreview::overlapVolume(vertices,order,plan)<<"\n";
         }
         if (compactTrianglePositions_) {
             std::vector<GpuTriangleInfoCompact> compact;
@@ -2372,6 +2376,9 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         throw std::runtime_error("stereo needs full-ray room openings and two frames");
     if(sampling.timingBatches>100 && (!sampling.timingStream || !sampling.fixedPrimary || sampling.frames!=1))
         throw std::runtime_error("extended timing stream requires single-frame fixed primary");
+    if(sampling.liveTune && (!sampling.timingReference || !sampling.stereo || sampling.fixedPrimary ||
+       !sampling.roomOpenings || sampling.timingStream || sampling.timingBatches<10))
+        throw std::runtime_error("live tuning needs paired uncached stereo batches");
     if(sampling.timingStream && (sampling.timingReference || sampling.timingBatches<2 ||
        sampling.frames>2 || !sampling.rayOnly))
         throw std::runtime_error("--timing-stream requires short unpaired ray-only batches");
@@ -2908,15 +2915,19 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     if(sampling.timingStream) rayQueryPass->startWorkloadTimestamp(command,5);
     // Independently randomize the first method in each two-batch block.
     std::mt19937 order(114);
+    bool useReference=true;
+    double lastMs=0, ratio=1;
+    unsigned probes=0;
     bool flip=false;
     for(unsigned batch=1;batch<sampling.timingBatches;++batch) {
         if(sampling.stereo && (batch&1u)) flip=(order()&1u)!=0;
         if(!sampling.timingStream) rayQueryPass->startWorkloadTimestamp(command,2);
-        const bool paired=sampling.timingReference!=nullptr;
+        const bool audit=!sampling.liveTune || batch<=4 || batch%8==0 || !lastMs;
+        const bool paired=sampling.timingReference!=nullptr && audit;
         const bool referenceFirst=paired && (bool(batch&1u)!=flip);
         if(sampling.stereo && paired) std::cout<<"reference_first="<<int(referenceFirst)<<' ';
         for(unsigned pass=0;pass<(paired ? 2u : 1u);++pass) {
-            const bool reference=paired && (referenceFirst==(pass==0));
+            const bool reference=paired ? referenceFirst==(pass==0) : sampling.liveTune && useReference;
             if(reference) rayQueryPass->swapTimingPipeline();
             for(unsigned f=0;f<sampling.frames;++f) {
                 if(sampling.gpuMean) rayQueryPass->selectFrame(f);
@@ -2927,8 +2938,26 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         }
         if(sampling.timingStream) continue;
         submitAndWait(command);
-        if(!paired) rayQueryPass->afterResolve(false);
+        if(!sampling.timingReference) rayQueryPass->afterResolve(false);
         const unsigned start=referenceFirst ? 3 : 2;
+        if(sampling.liveTune) {
+            double t=rayQueryPass->elapsedMs(start,start+1);
+            std::cout<<"live_mode="<<(paired ? "audit" : useReference ? "base" : "wave")<<" ";
+            if(paired) {
+                double base=rayQueryPass->elapsedMs(5-start,6-start);
+                if(base>0 && t>0) {
+                    ratio=probes ? .5*ratio+.5*t/base : t/base;
+                    ++probes;
+                    if(probes>=4 && ratio<.98) useReference=false;
+                    if(ratio>1.01) useReference=true;
+                }
+                lastMs=useReference ? base : t;
+            } else if(t>lastMs*1.1 || t<lastMs*.9) {
+                lastMs=0;
+                probes=0;
+                useReference=true;
+            } else lastMs=t;
+        }
         std::cout<<"resident_batch="<<batch<<" batch_ms="<<rayQueryPass->elapsedMs(start,start+1);
         if(paired) std::cout<<" reference_ms="<<rayQueryPass->elapsedMs(5-start,6-start);
         std::cout<<std::endl;
@@ -2937,6 +2966,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         vkCheck(vkBeginCommandBuffer(command,&begin),"begin timing command");
         rayQueryPass->resetFrame(command);
     }
+    if(sampling.liveTune && useReference) rayQueryPass->swapTimingPipeline();
     if (rayQueryPass) rayQueryPass->startWorkloadTimestamp(command, 2);
     if (sampling.average) {
         // Two pairs of images and staging buffers. Copy completion releases the
@@ -3445,6 +3475,10 @@ int main(int argc, char** argv) {
             }
         } else if (option == "--fixed-primary") {
             sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
+        } else if (option == "--room-overlap") {
+            sampling.minimizeOverlap=true;
+        } else if (option == "--room-live-tune") {
+            sampling.liveTune=true;
         } else if (option == "--room-spatial" && i<argc) {
             sampling.spatialLeaf=uint32_t(std::stoul(argv[i++]));
             if(sampling.spatialLeaf<1024) return 2;

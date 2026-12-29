@@ -316,8 +316,11 @@ if(RT_ENABLE_NRI_PROBE)
             -DRT_ROOM_STRIP=32u -DRT_ROOM_OPENINGS=1
             "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp"
             -o "${CMAKE_CURRENT_BINARY_DIR}/cuts/roomopenings.spv" VERBATIM)
-        foreach(profile openingsfast sideexit openingscount sidecount spatialroom spatialbins directionbins)
+        foreach(profile openingsfast sideexit openingscount sidecount spatialroom spatialbins directionbins roomwave)
           set(extra_flags "")
+          if(profile STREQUAL "roomwave")
+            list(APPEND extra_flags -DRT_ROOM_WAVE=1)
+          endif()
           if(profile MATCHES "^spatial")
             list(APPEND extra_flags -DRT_SPATIAL=1)
           endif()

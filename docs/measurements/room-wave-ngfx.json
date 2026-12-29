@@ -1,0 +1,54 @@
+[
+  {
+    "label": "kitchen-openingsfast",
+    "ngfx_exit": 1,
+    "compact": true,
+    "code": [
+      {
+        "bytes": 105600,
+        "sha256": "0f43b023deca4bf3aa2cb384d81f4c019c4caf2671f47144df83621c3ef3c79d"
+      }
+    ],
+    "counters_unavailable": true,
+    "sha256": "12b2c676d5a4709b81e20111050e4ab61636ffcd045e81e09d77a4838b354916",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "80"
+    ],
+    "sections": [
+      "main_2"
+    ],
+    "static_instructions": 6520,
+    "local_loads": 0,
+    "local_stores": 0
+  },
+  {
+    "label": "kitchen-roomwave",
+    "ngfx_exit": 1,
+    "compact": true,
+    "code": [
+      {
+        "bytes": 109824,
+        "sha256": "0ad420fa1df3ded837fffde9a313559da0275cef415152f057e417f8e13d8740"
+      }
+    ],
+    "counters_unavailable": true,
+    "sha256": "1ad68911bed7c11f36a6081cf5b311c8d0784b6a796c1d21ff0c8751bfa47187",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "80"
+    ],
+    "sections": [
+      "main_2"
+    ],
+    "static_instructions": 6784,
+    "local_loads": 0,
+    "local_stores": 0
+  }
+]

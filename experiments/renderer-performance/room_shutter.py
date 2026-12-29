@@ -41,7 +41,9 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, spatial=0, bins=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, spatial=0, bins=False, overlap=False, wave=False, live=False):
+    if overlap and not spatial or wave and (spatial or bins or fast_openings is not True) or live and not (wave and paired):
+        raise ValueError("invalid room wave or overlap options")
     if (spatial or bins) and fast_openings is not True:
         raise ValueError("spatial profiles require single openings")
     if (room_bound or room_opaque) and fast_openings is not True:
@@ -137,7 +139,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     ref='filmtrace'
                 if stereo or beam or connections or fast_openings:
                     ref='openingsfast' if fast_openings=='side' or room_bound else 'roomopenings'
-                if spatial or bins:
+                if spatial or bins or wave:
                     ref='spatialroom' if spatial else 'openingsfast'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
@@ -171,6 +173,12 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 shader='roomconnections'
             if fast_openings:
                 shader=profiles[fast_openings]
+                if overlap:
+                    cmd.append("--room-overlap")
+                if wave:
+                    shader="roomwave"
+                if live:
+                    cmd.append("--room-live-tune")
                 if spatial:
                     shader="spatialbins" if bins else "spatialroom"
                     cmd+=["--room-spatial",str(spatial)]
@@ -237,6 +245,9 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
             row['baseline']=json.loads(Path(str(f)+'.json').read_text())['baseline_ms']
         if api=='vulkan':
             if spatial or bins or fast_openings is True:
+                volume=re.search(r'overlap_volume=([-0-9.eE+]+)',p.stdout)
+                if volume:
+                    row["overlap_volume"]=float(volume[1])
                 row["blas"]=int(re.search(r'blas_count=(\d+)',p.stdout)[1])
                 row["sort_ms"]=float(re.search(r'spatial_ms=([0-9.eE+-]+)',p.stdout)[1]) if spatial else 0
                 row["as_ms"]=float(re.search(r'gpu_as_build_ms=([0-9.eE+-]+)',p.stdout)[1])
@@ -253,7 +264,11 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 if paired:
                     row['reference_ms']=[float(t)/(1 if quality or film_pair else repeats)
                                          for t in re.findall(r'reference_ms=([0-9.]+)',p.stdout)]
-                    if len(row['reference_ms'])!=batches-1:
+                    if live:
+                        row["live"]=re.findall(r"live_mode=(\w+)",p.stdout)
+                        if len(row["live"])!=batches-1 or row["live"].count("audit")!=len(row["reference_ms"]):
+                            raise RuntimeError("incomplete live telemetry")
+                    elif len(row['reference_ms'])!=batches-1:
                         raise RuntimeError('incomplete paired timings')
             if panels:
                 info=re.search(r'room_panels=(\d+) panel_build_ms=([0-9.eE+-]+)',p.stdout)

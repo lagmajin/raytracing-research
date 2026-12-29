@@ -73,7 +73,7 @@ Plan planInstances(const std::vector<Vertex>& vertices, uint32_t group) {
 // Split median centroids on the widest axis. Keep original vertex and
 // shading records in place; only the AS index stream uses this order.
 template<class Vertex>
-std::vector<uint32_t> spatialOrder(const std::vector<Vertex>& v,uint32_t leaf,Plan& plan) {
+std::vector<uint32_t> spatialOrder(const std::vector<Vertex>& v,uint32_t leaf,Plan& plan,bool overlap=false) {
     if(!leaf || v.empty() || v.size()%3) throw std::runtime_error("invalid spatial input");
     plan={};
     std::vector<uint32_t> ids(v.size()/3);
@@ -104,6 +104,38 @@ std::vector<uint32_t> spatialOrder(const std::vector<Vertex>& v,uint32_t leaf,Pl
             return;
         }
         auto m=a+(b-a)/2;
+        if(overlap) {
+            // Same leaf counts as median splitting. Compare all three axes
+            // using full triangle extents, not just the centroid boxes.
+            double best=1.e300;
+            int chosen=axis;
+            for(axis=0;axis<3;++axis) {
+                std::nth_element(ids.begin()+a,ids.begin()+m,ids.begin()+b,less);
+                double lower[2][3], upper[2][3];
+                for(int j=0;j<2;++j) for(int k=0;k<3;++k) {
+                    lower[j][k]=1.e100;
+                    upper[j][k]=-1.e100;
+                }
+                for(auto i=a;i<b;++i) for(int t=0;t<3;++t) for(int k=0;k<3;++k) {
+                    double x=v[ids[i]*3+t].position[k];
+                    int j=i>=m;
+                    lower[j][k]=std::min(lower[j][k],x);
+                    upper[j][k]=std::max(upper[j][k],x);
+                }
+                double cost=0,common[3];
+                bool intersects=true;
+                for(int k=0;k<3;++k) {
+                    int l=(k+1)%3;
+                    for(int j=0;j<2;++j)
+                        cost+=(upper[j][k]-lower[j][k])*(upper[j][l]-lower[j][l]);
+                    common[k]=std::min(upper[0][k],upper[1][k])-std::max(lower[0][k],lower[1][k]);
+                    intersects &= common[k]>=0;
+                }
+                if(intersects) for(int k=0;k<3;++k) cost+=2*common[k]*common[(k+1)%3];
+                if(cost<best) { best=cost; chosen=axis; }
+            }
+            axis=chosen;
+        }
         std::nth_element(ids.begin()+a,ids.begin()+m,ids.begin()+b,less);
         self(self,a,m);
         self(self,m,b);
@@ -111,4 +143,30 @@ std::vector<uint32_t> spatialOrder(const std::vector<Vertex>& v,uint32_t leaf,Pl
     split(split,0,uint32_t(ids.size()));
     return ids;
 }
+// Pairwise intersection volume, counting each pair once. Diagnostic only.
+template<class Vertex>
+double overlapVolume(const std::vector<Vertex>& vertices,const std::vector<uint32_t>& order,const Plan& plan) {
+    struct Box { double lo[3],hi[3]; };
+    if(plan.meshes.size()>256) return -1; // cap the quadratic diagnostic
+    std::vector<Box> boxes;
+    double volume=0;
+    for(auto range:plan.meshes) {
+        Box box{{1.e100,1.e100,1.e100},{-1.e100,-1.e100,-1.e100}};
+        for(auto i=range.first;i<range.first+range.count;++i)
+            for(int t=0;t<3;++t) for(int k=0;k<3;++k) {
+                double x=vertices[3*order[i]+t].position[k];
+                box.lo[k]=std::min(box.lo[k],x);
+                box.hi[k]=std::max(box.hi[k],x);
+            }
+        for(const auto& other:boxes) {
+            double v=1;
+            for(int k=0;k<3;++k)
+                v*=std::max(0.,std::min(box.hi[k],other.hi[k])-std::max(box.lo[k],other.lo[k]));
+            volume+=v;
+        }
+        boxes.push_back(box);
+    }
+    return volume;
+}
+
 } // namespace vkpreview

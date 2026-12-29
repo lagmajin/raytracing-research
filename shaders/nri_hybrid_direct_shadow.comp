@@ -1,4 +1,8 @@
 #version 460
+#ifdef RT_ROOM_WAVE
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#endif
 #ifdef RT_SINGLE_OPENING
 #if !defined(RT_MATCHED_CENTER) || !defined(RT_ROOM_OPENINGS)
 #error Single opening requires a one-sample room profile
@@ -1662,6 +1666,42 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #ifdef RT_PATH_AUDIT
         cutStats.y++;
 #endif
+#ifdef RT_ROOM_WAVE
+        // A register queue on 32-lane subgroups. Compact the negative Y
+        // rays into the first active slots. Inactive lanes are never read.
+        uint slot=gl_SubgroupInvocationID, restore=slot;
+        if(gl_SubgroupSize==32u) {
+            uint mask=subgroupBallot(true).x;
+            uint neg=subgroupBallot(direction.y<0.).x;
+            uint below=(1u<<slot)-1u;
+            uint rank=bitCount(mask&below), n=bitCount(neg);
+            uint target=direction.y<0. ? bitCount(neg&below) : n+bitCount(mask&~neg&below);
+            uint source=rank<n ? neg : mask&~neg;
+            uint k=rank<n ? rank : rank-n;
+            for(uint j=0;j<k;++j) source&=source-1u;
+            for(uint j=0;j<target;++j) mask&=mask-1u;
+            slot=uint(findLSB(source));
+            restore=uint(findLSB(mask));
+        }
+        vec3 qo=subgroupShuffle(origin,slot), qd=subgroupShuffle(direction,slot);
+        rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT,0xffu,qo,1.e-7,qd,subgroupShuffle(limitT,slot));
+        while(rayQueryProceedEXT(query)) {}
+        uint hit=kMissId;
+        float t=0.;
+        vec2 bc=vec2(0);
+        if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
+            hit=rayQueryGetIntersectionPrimitiveIndexEXT(query,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(query,true);
+            t=rayQueryGetIntersectionTEXT(query,true);
+            bc=rayQueryGetIntersectionBarycentricsEXT(query,true);
+        }
+        uint index=subgroupShuffle(hit,restore);
+        float hitDistance=subgroupShuffle(t,restore);
+        vec2 bary=subgroupShuffle(bc,restore);
+        if(index==kMissId) {
+            result+=transportLayer(depth+2u,environmentLight(pixel,direction,throughput,depth+2u,position));
+            break;
+        }
+#else
         rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, limitT);
 #ifdef RT_DIRECTION_BINS
         // Within a workgroup schedule upward and downward traversals separately.
@@ -1711,6 +1751,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             giNext=vec4(origin+direction*rayQueryGetIntersectionTEXT(query,true),uintBitsToFloat(index+1u));
         float hitDistance=rayQueryGetIntersectionTEXT(query,true);
         vec2 bary=rayQueryGetIntersectionBarycentricsEXT(query,true);
+#endif
 #ifdef RT_SER
         // Finish reading query state before moving the invocation.
         if(depth==0u) reorderThreadNV(int(triangles[index].ids.y),5);
