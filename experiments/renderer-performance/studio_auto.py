@@ -87,7 +87,8 @@ def choose(times):
     return min(eligible,key=lambda m:median(times[m]),default="wave")
 
 
-def profile(api,scene,spp):
+def profile(api,scene,spp,env=None):
+    env=os.environ if env is None else env
     device=subprocess.check_output(
         ["nvidia-smi","--query-gpu=uuid,driver_version","--format=csv,noheader"],
         text=True,timeout=5).strip().splitlines()
@@ -97,26 +98,26 @@ def profile(api,scene,spp):
     files=[Path(__file__),scene,scene.with_suffix(".wfl")]
     if api=="dxr":
         files += [build/"Release/rt_dxr.exe",*sorted(build.glob("pathtrace.dxil.wave*.[012]"))]
-        if any("RT_STUDIO_"+k in os.environ for k in ("FIBER","LINKS","BOUNCE")):
+        if any("RT_STUDIO_"+k in env for k in ("FIBER","LINKS","BOUNCE")):
             files += sorted(build.glob("pathtrace.dxil.wave*.[htb][0123]"))
-        if "RT_STUDIO_GRAPH" in os.environ:
+        if "RT_STUDIO_GRAPH" in env:
             files += sorted(build.glob("pathtrace.dxil.wave*.graph"))
     else:
         files += [build/"Release/rt_nri_vk_gbuffer_probe.exe",
                   build/"nri-shaders/nri_hybrid_direct_shadow.comp.spv.wave"]
         for key, variant in (("WAVE","subgroup"),("PARTITION","partition")):
-            if "RT_STUDIO_"+key in os.environ:
+            if "RT_STUDIO_"+key in env:
                 files.append(build/("nri-shaders/nri_hybrid_direct_shadow.comp.spv.wave."+variant))
     # The studio exporter writes material declarations before its triangle list.
     with scene.open("rb") as src:
         for line in src:
             if line.startswith((b"albedo-map ",b"obj ")):
                 files.append(scene.parent/line.decode().split()[2])
-    linear="RT_STUDIO_LINEAR" in os.environ
-    single="RT_STUDIO_SINGLE" in os.environ
-    geometry=tuple("RT_STUDIO_"+key in os.environ for key in
-                   ("FLOW","NATIVE","TUBES","PADDED","TIGHT","LUT","PACE","DSTORAGE","STREAM","WAVE","PARTITION","SYNC","GRAPH","BVNDF","FIBER","LINKS","BOUNCE"))
-    study=os.getenv("RT_STUDIO_BOUNCE")
+    linear="RT_STUDIO_LINEAR" in env
+    single="RT_STUDIO_SINGLE" in env
+    geometry=tuple("RT_STUDIO_"+key in env for key in
+                   ("FLOW","LOOKAHEAD","NATIVE","TUBES","PADDED","TIGHT","LUT","PACE","DSTORAGE","STREAM","WAVE","PARTITION","SYNC","GRAPH","BVNDF","FIBER","LINKS","BOUNCE"))
+    study=env.get("RT_STUDIO_BOUNCE")
     h=hashlib.sha256(f"{study}/{geometry}/{single}/{linear}/{api}/{device[0]}/{spp}".encode())
     for path in files:
         h.update(str(path.resolve()).encode())

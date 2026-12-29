@@ -92,6 +92,11 @@ f 3 2 4
         os.environ.update(RT_STUDIO_LOCAL="mask10",RT_STUDIO_FLOW="busy")
         _,async12=draw(api,edge,root/"async12.pfm","wave",12)
         np.testing.assert_array_equal(async12,ref12)
+        if api=="dxr":
+            os.environ["RT_STUDIO_LOOKAHEAD"]="1"
+            _,ahead12=draw(api,edge,root/"ahead12.pfm","wave",12)
+            np.testing.assert_array_equal(ahead12,ref12)
+            del os.environ["RT_STUDIO_LOOKAHEAD"]
         del os.environ["RT_STUDIO_LOCAL"],os.environ["RT_STUDIO_FLOW"]
         # Mixed hair/background lanes must keep every pixel.
         switches=("WAVE","SYNC","PARTITION") if api=="vulkan" else ("WAVE","SYNC","GRAPH")

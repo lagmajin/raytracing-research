@@ -330,8 +330,9 @@ struct Device {
         }
         if(!defer) finishBatch(waitMs);
     }
-    void finishBatch(double* waitMs=nullptr) {
-        check(fence->SetEventOnCompletion(fenceValue,event),"SetEventOnCompletion");
+    void finishBatch(double* waitMs=nullptr,UINT64 target=0) {
+        if(!target) target=fenceValue;
+        check(fence->SetEventOnCompletion(target,event),"SetEventOnCompletion");
         const bool profile=std::getenv("RT_STUDIO_TIMING")!=nullptr;
         auto cpu=[] {
             FILETIME start,end,k,u;
@@ -350,7 +351,7 @@ struct Device {
         if(waitMs) *waitMs=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-waitStart).count();
         if(profile) std::cerr<<"studio_wait_ms="<<rt::pso::elapsed(waitStart)
-            <<" thread_ms="<<double(cpu()-before)*.0001<<" fence="<<fenceValue<<"\n";
+            <<" thread_ms="<<double(cpu()-before)*.0001<<" fence="<<target<<"\n";
         if(wait!=WAIT_OBJECT_0) {
             check(device->GetDeviceRemovedReason(),"Device removed");
             throw std::runtime_error("GPU wait timed out");
@@ -2939,6 +2940,7 @@ int main(int argc,char** argv) {
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
             if(pathWave) {
                 wave_studio::Flow flow(spp);
+                const bool lookahead=std::getenv("RT_STUDIO_LOOKAHEAD")!=nullptr;
                 const bool asyncFlow=standardStudio && std::getenv("RT_STUDIO_FLOW") && !measures &&
                     batchPasses==1 && !globalPath && !copyQueue && !gpuSum && !shadowGraph.ready;
                 for(unsigned frame=0;frame<studioSequence.count;++frame) {
@@ -2948,8 +2950,12 @@ int main(int argc,char** argv) {
                         batchPasses==1 && !globalPath && !copyQueue && !gpuSum;
                     for(unsigned s=0;s<unsigned(spp);++s) for(unsigned step=0;step<3u*unsigned(depth);++step) {
                         if(asyncFlow && !step && flow.boundary()) {
-                            if(flow.pending) { d.finishBatch(); flow.completed(); }
+                            // Queue the successor before waiting for the previous fence.
+                            // Same queue, same allocator, no reset of allocator memory until drain.
+                            const auto previous=d.fenceValue;
+                            if(flow.pending && !lookahead) { d.finishBatch(); flow.completed(); }
                             d.submit(nullptr,nullptr,nullptr,true);
+                            if(flow.pending && lookahead) { d.finishBatch(nullptr,previous); flow.completed(); }
                             flow.submitted();
                             // Reset the list but retain the allocator until the final fence.
                             check(d.list->Reset(d.allocator.Get(),nullptr),"studio async reset");

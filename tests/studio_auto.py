@@ -1,4 +1,6 @@
 """Queue selection and quality guard, no GPU required."""
+import json
+import time
 import sys
 import tempfile
 from pathlib import Path
@@ -21,6 +23,16 @@ def check(directory):
     for bad in (dict(alt,sha256="b"),dict(alt,gpu_ms=501)):
         assert not shadows.candidate([base,alt,bad,base])
         assert not shadows.accept(base,[alt,bad])
+    cache=directory/"shadow.json"
+    entry=dict(key="a",mode="mask3",flow=True,time=time.time(),sha256="a"*64)
+    cache.write_text(json.dumps(entry))
+    assert shadows.cached(cache,"a")==entry and shadows.cached(cache,"b") is None
+    for change in (dict(time=time.time()-86401),dict(time=time.time()+120),
+                   dict(flow="1"),dict(mode="mask16")):
+        cache.write_text(json.dumps(dict(entry,**change)))
+        assert shadows.cached(cache,"a") is None
+    cache.write_text("{")
+    assert shadows.cached(cache,"a") is None
     log=directory/"resident.log"
     log.write_text('studio_variants=1,1,1\nstudio_wait_ms=500 frames=3\nstudio_wait_ms=1000 frames=3\nstudio_frames_ms=450,500,520\n'
                    '{"api":"dxr","spp":12,"selector":"tree","gpu_ms":1470,"sha256":"test"}')

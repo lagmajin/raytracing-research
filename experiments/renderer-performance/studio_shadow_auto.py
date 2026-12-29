@@ -1,5 +1,7 @@
 """Calibrate four shadow bounces with paired GPU timestamps, then render locally."""
 import argparse
+import hashlib
+import tempfile
 import json
 import math
 import os
@@ -7,6 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+
+import studio_auto
 
 
 def candidate(rows):
@@ -25,6 +29,33 @@ def accept(control, trials):
                for r in trials) and 0<control["gpu_ms"]<=500 and len(trials)==2
 
 
+def policy_key(args,env):
+    # Key the effective child configuration, including the inline DXIL variant.
+    profile=studio_auto.profile(args.api,args.scene,12,env)
+    if profile is None:
+        return None
+    settings=sorted((k,v) for k,v in env.items() if k.startswith("RT_"))
+    h=hashlib.sha256(json.dumps([profile.name,settings,args.frames]).encode())
+    files=[Path(__file__),Path(__file__).with_name("studio_ab.py")]
+    if args.api=="dxr":
+        files+=sorted(Path("build-hybrid-preview-dxr").glob("pathtrace.dxil.wave*.r7"))
+    for f in files:
+        h.update(hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def cached(path,key):
+    try:
+        data=json.loads(path.read_text())
+        if (key and data["key"]==key and 0<=time.time()-data["time"]<86400
+            and data["mode"] in ["64"]+["mask"+str(i) for i in range(1,16)]
+            and type(data["flow"]) is bool and isinstance(data["sha256"],str)):
+            return data
+    except (OSError,ValueError,KeyError,TypeError):
+        pass
+    return None
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("api",choices=("dxr","vulkan"))
@@ -32,6 +63,7 @@ def main():
     parser.add_argument("out",type=Path)
     parser.add_argument("--frames",type=int,default=10)
     parser.add_argument("--force-flow",action="store_true",help="also split idle DXR submissions for A/B")
+    parser.add_argument("--refresh",action="store_true",help="repeat full calibration")
     args=parser.parse_args()
     if not 1<=args.frames<=64:
         parser.error("frames must be 1..64")
@@ -40,6 +72,8 @@ def main():
     for name in ("STAGES","FRAMES","LOCAL","FLOW","PACE","GRAPH","BOUNCE","FIBER","LINKS"):
         env.pop("RT_STUDIO_"+name,None)
     env.update(RT_STUDIO_NATIVE="1",RT_STUDIO_TIMING="1",RT_STUDIO_QUIET="1",RT_STUDIO_SCHEDULE="1")
+
+    env.pop("RT_STUDIO_LINEAR",None)
 
     def trial(label, mode, frames=0, flow=False):
         opts=dict(env,RT_STUDIO_LOCAL=mode)
@@ -67,6 +101,20 @@ def main():
         return row
 
     start=time.monotonic()
+    try:
+        key=None if args.force_flow else policy_key(args,env)
+    except (OSError,subprocess.SubprocessError):
+        key=None
+    cache=args.out/(args.api+"-"+str(key)+".json")
+    saved=None if args.refresh else cached(cache,key)
+    if saved:
+        lookup=time.monotonic()-start
+        row=trial("reuse",saved["mode"],args.frames,saved["flow"])
+        if row["sha256"]==saved["sha256"] and 0<row["gpu_ms"]<=500*args.frames:
+            print(json.dumps(dict(hit=True,validated=saved["mode"],calibration_seconds=lookup,
+                split=row["split"],frames=args.frames,file=row["file"],gpu_ms=row["gpu_ms"])))
+            return
+        cache.unlink(missing_ok=True)
     pilots=[trial("pilot"+str(i),m) for i,m in enumerate(("64","inline","inline","64"))]
     mask=candidate(pilots)
     mode="mask"+str(mask) if mask else "64"
@@ -81,7 +129,16 @@ def main():
     test=trial("adaptive",mode,args.frames,True)
     if base["sha256"]!=test["sha256"]:
         raise RuntimeError("resident image mismatch")
-    print(json.dumps(dict(candidate=mask,validated=mode,calibration_seconds=elapsed,
+    # Retain a fused or split policy only after a resident win as well.
+    win=0<base["gpu_ms"]<=500*args.frames and 0<test["gpu_ms"]<.97*base["gpu_ms"]
+    selected=test if win else base
+    chosen=mode if win else "64"
+    if key and 0<selected["gpu_ms"]<=500*args.frames:
+        with tempfile.NamedTemporaryFile("w",dir=args.out,delete=False) as tmp:
+            json.dump(dict(key=key,time=time.time(),mode=chosen,flow=win and test["split"],
+                           sha256=selected["sha256"]),tmp)
+        os.replace(tmp.name,cache)
+    print(json.dumps(dict(hit=False,selected=chosen,file=selected["file"],candidate=mask,validated=mode,calibration_seconds=elapsed,
         split=test["split"],resident_faster=test["gpu_ms"]<base["gpu_ms"],frames=args.frames)))
 
 
