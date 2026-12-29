@@ -45,6 +45,7 @@ struct Sequence {
     unsigned count=1, tag=0, planes=0;
     explicit Sequence(unsigned flags) : planes(scratch(flags)) {
         if((flags&2354u)!=2064u) return;
+        if(std::getenv("RT_STUDIO_FOCUS")) tag|=262144;
         if(std::getenv("RT_STUDIO_WIDE")) tag|=32768;
         if(std::getenv("RT_STUDIO_INDEPENDENT")) tag|=131072;
         if(std::getenv("RT_STUDIO_STOP") && (flags&1572864u)) {

@@ -709,11 +709,44 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,V fiberTransmission,uin
 F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
     WF_DIM xy=WF_DIM(i%dim.x,i/dim.x);
     F result=adaptiveResolve(xy,dim,true,false,false,false,false);
-    if((wfFlags()&8388608u)==0u || samples>24u) return result;
+    bool focusFilter=(studioWord()&262144u)!=0u;
+    if((!focusFilter && (wfFlags()&8388608u)==0u) || samples>24u) return result;
     F optics=wfLoad(studioBase);
     float z=resolveGuide(i,size).w;
     if(z<=0.0 || optics.y<=0.0) return result;
     float blur=optics.y*abs(1.0-optics.z/z);
+    if(focusFilter) {
+        // Immutable lens history. Reduce spatial shrinkage as temporal support grows.
+        F m=queueMean(i);
+        float v=meanNoise(m,queueMoments(i,size),resolveSignal(i,size));
+        float y=signalY(result.xyz);
+        float defocus=clamp(blur*130.0,0.0,1.0);
+        float strength=(.32+.54*defocus)*v/(v+.012*y*y+1e-10)
+                       *min(1.0,12.0/max(m.w,1.0));
+        if(strength<.02) return result;
+        V sum=result.xyz;
+        float weight=1.0;
+        for(int dy=-2;dy<=2;++dy) for(int dx=-2;dx<=2;++dx) {
+            int x=int(xy.x)+dx, row=int(xy.y)+dy;
+            if(x<0 || row<0 || x>=int(dim.x) || row>=int(dim.y) || (dx==0 && dy==0)) continue;
+            uint j=uint(row)*dim.x+uint(x);
+            F g=resolveGuide(j,size);
+            if(g.w<=0.0 || (z-optics.z)*(g.w-optics.z)<0.0) continue;
+            float dz=abs(g.w-z)/min(g.w,z);
+            float match=dot(g.xyz,resolveGuide(i,size).xyz);
+            if(dz>.025+.1*defocus || match<.985-.25*defocus) continue;
+            F q=queueMean(j);
+            float l=signalY(q.xyz);
+            float noise=meanNoise(q,queueMoments(j,size),resolveSignal(j,size));
+            float contrast=(y-l)/(y+l+.001);
+            float w=1.0/(1.0+.28*float(dx*dx+dy*dy)+25.0*dz+
+                         (14.0-10.0*defocus)*contrast*contrast+noise/(l*l+.000001));
+            sum+=q.xyz*w;
+            weight+=w;
+        }
+        result.xyz+=strength*(sum/weight-result.xyz);
+        return result;
+    }
     float amount=clamp((blur-.003)*65.0,0.0,.85);
     if(amount<=0.0) return result;
     // Sample the firefly-limited estimator, never the raw noisy mean.
@@ -851,7 +884,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if(proposal.w>0.0) {
                 wfStore(j+2u*size,F(proposal.xyz,0));
                 if((wfResearch()&2097152u)!=0u && sampleNo>=5u && sampleNo%2u!=0u) {
-                    bool wide=(options&32768u)!=0u;
+                    bool strictReuse=(options&262144u)!=0u;
+                    bool wide=(options&32768u)!=0u && !strictReuse;
                     for(uint attempt=0u;live && attempt<(wide ? 4u : 1u);++attempt) {
                         uint neighbor=i^1u;
                         if(wide) {
@@ -879,7 +913,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     float qy=max(0.0,dot(ny,oldWi))*max(0.0,-dot(nz,oldWi))/(dy*dy);
                                     uint pick = wfSeed(i)^sampleNo*0xd1b54a35u^attempt*0x85ebca6bu;
                                     float balance=qy/max(qx+qy,1e-20);
-                                    if(qx>.8*qy && qx<1.25*qy && wfRand(pick)<balance) {
+                                    if(qx>.8*qy && qx<1.25*qy &&
+                                       (!strictReuse || (abs(qx-qy)<.05*qy && dot(wi,oldWi)>.9995 &&
+                                                         dot(nx,ny)>.999 && distance(x.xyz,y.xyz)<.006)) &&
+                                       wfRand(pick)<balance) {
                                         V tau; F knots;
                                         studioTick(size,i,V(0,0,1));
                                         if(wfVisible(x.xyz+nx*1e-5,wi,dx-4e-5,studioBase,tau,knots) &&

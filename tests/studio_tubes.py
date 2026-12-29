@@ -76,7 +76,7 @@ f 3 2 4
         assert np.all(counts[...,0]==4) and np.all(counts>=0) and np.all(counts==np.floor(counts))
         for key in ("RT_STUDIO_RAYS","RT_STUDIO_TIMING","RT_STUDIO_STAGES"):
             del os.environ[key]
-        for experiment in ("DEEP","GUIDE","PT","NRC","ROULETTE","LIGHT_MAP","WORLD","SPATIAL","AUTO","LENS"):
+        for experiment in ("DEEP","GUIDE","PT","NRC","ROULETTE","LIGHT_MAP","WORLD","SPATIAL","AUTO","LENS","FOCUS"):
             os.environ["RT_STUDIO_"+experiment]="1"
             _,trial=draw(api,gray,root/(experiment+".pfm"),"wave",8)
             assert np.isfinite(trial).all()
@@ -87,7 +87,7 @@ f 3 2 4
         del os.environ["RT_STUDIO_FRAMES"]
         _,singleImage=draw(api,gray,root/"single.pfm","wave",16)
         np.testing.assert_allclose(sequenceImage,singleImage,rtol=1e-5,atol=1e-6)
-        sequence = ("FRAMES","WORLD","LIGHT_MAP","SPATIAL","STOP","WIDE","INDEPENDENT")
+        sequence = ("FRAMES","WORLD","LIGHT_MAP","SPATIAL","STOP","WIDE","INDEPENDENT","FOCUS")
         for key in sequence:
             os.environ["RT_STUDIO_"+key]="3" if key=="FRAMES" else "1"
         _,history=draw(api,gray,root/"history.pfm","wave",12)
