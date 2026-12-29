@@ -29,3 +29,9 @@ RTX 4070 Ti、DXR、320×180、depth 6、compact mesh。tree・256 spp・seed 87
 RTX 4070 Ti、621.47、Vulkan compute、65536点。KitchenのCPUパイロット値440.593、13.6043、6.8576、5.78514を固定の2分木に入力。選択PDFと選択IDからの逆PDFのFP32ビット列が全件一致、4灯の頻度もPDFと2/65536以内で一致。子の2値が近いとき一様化する条件は4874回（7.44%）成立。4値すべて1の別試験では65536回成立、各灯16384回。2条件で確率和1、検査エラー0。
 
 固定木の独立compute試験であり、Kitchenの実際の光源木の並び、GPUレンダラーへの統合、DXR版の逆PDFや発生率を検証した結果ではない。実行は `dxc -spirv -T cs_6_0 -E main experiments/renderer-performance/vk_light_cut.hlsl -Fo out/vk-light-cut.spv` 後、Releaseの `rt_vk_light_cut` にSPIR-Vと4つの正の値を渡す。
+
+## Vulkanの既存MIS方式の切り分け
+
+`RT_TRANSPORT_POLICY` では光源を確率qで1灯選び、各光源の直接光項を通常の光源点PDFとBSDF PDFでMIS重み付けした後に1/qを掛ける。BSDF側は同じ光源点PDFを用いる。各光源の和を光源選択で確率的に推定する構成で、期待値の式では q × (直接光項/q) とBSDF項の各光源別MIS重みが相補になる。`tests/light_selection_mis_identity.py` は正のqと有限のPDFについて離散的な恒等式を検査する。
+
+光源選択確率を両方のMIS重みに含める混合分布として書き換える場合、直接光側の正規化とBSDF側の逆PDFを同時に変更する必要がある。現在のテストはGPUシェーダー、非一様光源面、ゼロPDF、遮蔽、時間方向の学習との独立性を検証しない。Vulkanの学習型選択とKitchen実測は未実装。
