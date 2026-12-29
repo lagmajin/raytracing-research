@@ -1073,6 +1073,13 @@ if(WIN32)
           DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         list(APPEND formula_variants "${variant}")
       endforeach()
+      foreach(probe 11 12 13 14 15)
+        set(variant "${DXR_SHADER}.probe${probe}")
+        add_custom_command(OUTPUT "${variant}"
+          COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D MH_MODE=${probe} -Fo "${variant}" "${CMAKE_CURRENT_SOURCE_DIR}/experiments/renderer-performance/dxr_multi_hit.hlsl"
+          DEPENDS experiments/renderer-performance/dxr_multi_hit.hlsl shaders/pathtrace.hlsl VERBATIM)
+        list(APPEND formula_variants "${variant}")
+      endforeach()
       foreach(probe 1 2 3 4 5 6 7 8 9 10)
         set(variant "${DXR_SHADER}.probe${probe}")
         add_custom_command(OUTPUT "${variant}"

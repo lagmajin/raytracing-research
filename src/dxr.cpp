@@ -2408,7 +2408,7 @@ int main(int argc,char** argv) {
            terminalNee || mode || temporal || recursive || emitter!="uniform" || bound || budget || roulette ||
            eager || clearSegments || auditClear || emitterCV || guardCV || deviceLights || pathMode!="off"))
             throw std::runtime_error("Checker requires ordinary inline surface and --no-stats --static-no-stats");
-        if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || formula || probe || mode || temporal || recursive || pairedResident))
+        if((imageAlbedo || normalMapped || environmentMapped) && (checkerMode || ommAlpha || ommDemo || requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || wavefrontCompact || wavefrontBounce || wavefrontTransport || raygen || clustered || formula || (probe && probe<11) || mode || temporal || recursive || pairedResident))
             throw std::runtime_error("texture maps require standard inline transport");
         if((stochasticAlbedo || stochasticNormal) && ((!imageAlbedo && stochasticAlbedo) || (!normalMapped && stochasticNormal) || !staticNoStats || collect || checkerMode || alphaCutout || ommAlpha || ommDemo ||
            requestFast || risCandidates || spatialRis || temporalRis || wavefrontPrimary || raygen || clustered || med.enabled ||
@@ -2436,9 +2436,13 @@ int main(int argc,char** argv) {
             requestFast || temporal || mode || scene.medium.enabled || raygen || clustered ||
             !trajectory.empty() || baselineMask || measures%2==0))
             throw std::runtime_error("Formula comparison requires ordinary inline surface and odd resident count");
+        if(probe>=11 && (!spheres.empty() || spp!=1 || sampleLanes!=1 || probeBase || pathWave ||
+                         lightMix || scene.hasLinks() || alphaCutout || roomShader || liveHistory ||
+                         staticNoStats || wavefrontPrimary || risCandidates || guideAov || matchedCenter))
+            throw std::runtime_error("Multi-hit probe needs ordinary triangle-only 1 spp, --no-stats --resident N");
         if(probeBase && (probe<2 || probeBase<2 || probeBase>4 || measures%2==0))
             throw std::runtime_error("Use primary probes 2..4 and odd resident count for paired diagnostics");
-        if(probe && (probe<1 || probe>10 || formula || !measures || requestFast || collect ||
+        if(probe && (probe<1 || probe>15 || formula || !measures || requestFast || collect ||
                      mode || temporal || scene.medium.enabled || raygen || clustered || baselineMask ||
                      pairedResident || !trajectory.empty() || spp>1024))
             throw std::runtime_error("Probe requires resident inline surface, --no-stats and spp <=1024");
@@ -2489,7 +2493,8 @@ int main(int argc,char** argv) {
             std::cerr<<"retaining existing traversal for this shader family\n";
             projectedShadows=transportPolicy=false;
         }
-        auto shader=roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? motionHistory : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=probe>=11 ? loadComputeBinary(std::string(RT_DXR_SHADER_PATH)+".probe"+std::to_string(probe)) :
+                    roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? motionHistory : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         if(pathWave && (pathFlags&2048u)) pathFlags|=wave_studio::experiments(pathFlags);
         if((pathFlags&2048u) && std::getenv("RT_STUDIO_NAS")) pathFlags|=1024u;
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+

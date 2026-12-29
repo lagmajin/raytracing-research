@@ -1,0 +1,25 @@
+# 19 planes at 10 depths. Camera footprint stays inside every plane.
+size 32 32
+camera 0 0 5 0 0 0 0 1 0 20
+material pane glass 1 1 1 1.5
+material lamp light 1 1 1
+quad pane -4 -5 0.0 9 0 0 0 8 0
+quad pane -4 -5 0.0 9 0 0 0 8 0
+quad pane -4 -5 0.1 9 0 0 0 8 0
+quad pane -4 -5 0.1 9 0 0 0 8 0
+quad pane -4 -5 0.2 9 0 0 0 8 0
+quad pane -4 -5 0.2 9 0 0 0 8 0
+quad pane -4 -5 0.3 9 0 0 0 8 0
+quad pane -4 -5 0.3 9 0 0 0 8 0
+quad pane -4 -5 0.4 9 0 0 0 8 0
+quad pane -4 -5 0.4 9 0 0 0 8 0
+quad pane -4 -5 0.5 9 0 0 0 8 0
+quad pane -4 -5 0.5 9 0 0 0 8 0
+quad pane -4 -5 0.6 9 0 0 0 8 0
+quad pane -4 -5 0.6 9 0 0 0 8 0
+quad pane -4 -5 0.7 9 0 0 0 8 0
+quad pane -4 -5 0.7 9 0 0 0 8 0
+quad pane -4 -5 0.8 9 0 0 0 8 0
+quad pane -4 -5 0.8 9 0 0 0 8 0
+quad pane -4 -5 0.9 9 0 0 0 8 0
+quad lamp -1 4 1 2 0 0 0 0 1
