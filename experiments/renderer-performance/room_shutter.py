@@ -41,7 +41,12 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, spatial=0, bins=False, overlap=False, wave=False, live=False, global_room=False, wide=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, spatial=0, bins=False, overlap=False, wave=False, live=False, global_room=False, wide=False, tiles=None, workers=1024, worker_sweep=False):
+    if (workers!=1024 or worker_sweep) and not tiles:
+        raise ValueError("workers require a tile shader")
+    if tiles is not None and (native_hd or tiles not in ("auto","persist","chunk") or fast_openings is not True or
+                              spatial or wave or bins or room_bound or live or global_room or wide):
+        raise ValueError("invalid room tile profile")
     if wide and (global_room or fast_openings is not True or spatial or wave or bins or live):
         raise ValueError("wide room needs single opening samples")
     if global_room and (fast_openings is not True or spatial or wave or bins or room_bound or live):
@@ -143,7 +148,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     ref='filmtrace'
                 if stereo or beam or connections or fast_openings:
                     ref='openingsfast' if fast_openings=='side' or room_bound else 'roomopenings'
-                if spatial or bins or wave or global_room or wide:
+                if spatial or bins or wave or global_room or wide or tiles:
                     ref='spatialroom' if spatial else 'openingsfast'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
@@ -177,6 +182,11 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 shader='roomconnections'
             if fast_openings:
                 shader=profiles[fast_openings]
+                if tiles:
+                    cmd+=["--room-tiles","--tile-workers",str(workers)]
+                    if worker_sweep:
+                        cmd.append("--tile-worker-sweep")
+                    shader={"auto":"roomtiles","persist":"roompersist","chunk":"roomchunk"}[tiles]
                 if wide:
                     cmd.append("--room-wide")
                     shader="roomwide"
@@ -254,6 +264,15 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
         if stereo_pair:
             row['baseline']=json.loads(Path(str(f)+'.json').read_text())['baseline_ms']
         if api=='vulkan':
+            if tiles:
+                counts=re.search(r"wide_tiles=(\d+) persistent_tiles=(\d+) tickets=(\d+)",p.stdout)
+                if not counts:
+                    raise RuntimeError("missing GPU tile counters")
+                w,t,j=map(int,counts.groups())
+                expected=((2*im.shape[1]+31)//32)*((2*im.shape[0]+31)//32)
+                if w+t!=expected or j!=16*t+workers*(4 if tiles=="chunk" else 1) or (tiles=="persist" and w):
+                    raise RuntimeError(("tile coverage", w,t,j))
+                row.update(wide_tiles=w,persistent_tiles=t,tickets=j)
             if global_room:
                 row["queue_bytes"]=int(re.search(r'global_room_bytes=(\d+)',p.stdout)[1])
             if spatial or bins or fast_openings is True:
@@ -273,6 +292,11 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 if len(times)!=batches-1:
                     raise RuntimeError('incomplete GPU batch timings')
                 row.update(batch_ms=times+[ms])
+                if stream and stereo is not None:
+                    views=[float(t) for t in re.findall(r'view_ms=([0-9.]+)',p.stdout)]
+                    if len(views)!=(batches-1)*repeats or min(views)<=0:
+                        raise RuntimeError("incomplete per-view timestamps")
+                    row["view_ms"]=views
                 if paired:
                     row['reference_ms']=[float(t)/(1 if quality or film_pair else repeats)
                                          for t in re.findall(r'reference_ms=([0-9.]+)',p.stdout)]

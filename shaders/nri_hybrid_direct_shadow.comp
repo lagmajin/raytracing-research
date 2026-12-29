@@ -48,7 +48,11 @@ uvec3 stripPixel() {
 #else
 #define RT_PIXEL_ID gl_GlobalInvocationID
 #endif
-#ifdef RT_ROOM_WIDE
+#ifdef RT_GPU_TILES
+layout(local_size_x=8,local_size_y=8,local_size_z_id=112) in;
+layout(constant_id=111) const uint tilePhase=0u;
+shared uint ticket;
+#elif defined(RT_ROOM_WIDE)
 // Sixteen virtual 8x8 tiles per workgroup, same strip order.
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 16) in;
 #else
@@ -1960,6 +1964,12 @@ uint materialBin(uint i,uint size) {
 #ifdef RT_ROOM_STREAM
 #include "room_stream.glsl"
 #endif
+#ifdef RT_GPU_TILES
+void shadePixel(ivec2 pixel) {
+    // Persistent workers own multiple paths over their lifetime.
+    primaryBlocker=backupBlocker=kMissId;
+    coatShare=vec3(0);
+#else
 void main() {
 #ifdef RT_GLOBAL_ROOM
     if(secondaryPass!=0u) {
@@ -1976,6 +1986,7 @@ void main() {
     }
 #endif
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
+#endif
     ivec2 dimensions = imageSize(outputImage);
     bool compact = (roomFlags() & compactBit) != 0u;
     bool detailMode=(roomFlags() & guardedBit)==0u;
@@ -2554,5 +2565,73 @@ void main() {
     uint marker = primaryBudget == 0u ? 0u : (primaryBudget == roomAreaSamples() - 4u ? 2u : 1u);
     uint packed = marker | (eventCounts.x << 2u) | (eventCounts.y << 9u) | (eventCounts.z << 16u);
     storeTransport(pixel, linearIndex, vec4(color, float(packed)));
+}
+#endif
+#ifdef RT_GPU_TILES
+// A classification error changes scheduling only. Both paths retrace
+// the original pixel rays, including the exact material and shadow tests.
+uint pilotMaterial(uvec2 p,ivec2 dim) {
+    rayQueryEXT query;
+    vec3 d=cameraRay(vec2(min(p,uvec2(dim)-1u))+.5,dim);
+    rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT,255u,params.eyeScale.xyz,1.e-6,d,1.e30);
+    while(rayQueryProceedEXT(query)) {}
+    if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) return kMissId;
+    uint tri=rayQueryGetIntersectionPrimitiveIndexEXT(query,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(query,true);
+    return triangles[tri].ids.y;
+}
+void main() {
+    ivec2 dim=imageSize(outputImage);
+    uvec2 grid=(uvec2(dim)+31u)/32u;
+    uint total=grid.x*grid.y;
+    if(tilePhase==0u) {
+        uint id=gl_WorkGroupID.x*64u+gl_LocalInvocationIndex;
+        if(id>=total) return;
+#ifdef RT_TILE_CHUNK
+        // Keep nearby work in the same 8-column strip, including a partial strip.
+        uint span=8u*grid.y, left=(id/span)*8u, width=min(8u,grid.x-left);
+        uint local=id%span;
+        id=left+local%width+(local/width)*grid.x;
+#endif
+#ifndef RT_FORCE_PERSIST
+        uvec2 p=32u*uvec2(id%grid.x,id/grid.x);
+        uint a=pilotMaterial(p+6u,dim), b=pilotMaterial(p+25u,dim);
+        if(a==b && (a==kMissId || materials[a].kind==0u)) {
+            uint q=atomicAdd(state[0].x,1u);
+            state[2u+q].x=id;
+            return;
+        }
+#endif
+        uint q=atomicAdd(state[1].x,1u);
+        state[2u+total+q].x=id;
+        return;
+    }
+    if(tilePhase==1u) {
+        uint id=state[2u+gl_WorkGroupID.x].x, z=gl_LocalInvocationID.z;
+        uvec2 p=32u*uvec2(id%grid.x,id/grid.x)+8u*uvec2(z%4u,z/4u);
+        shadePixel(ivec2(p+gl_LocalInvocationID.xy));
+        return;
+    }
+    // One ticket owns one or four adjacent 8x8 subtiles.
+#ifdef RT_TILE_CHUNK
+    const uint chunk=4u;
+#else
+    const uint chunk=1u;
+#endif
+    for(;;) {
+        if(gl_LocalInvocationIndex==0u) ticket=atomicAdd(state[1].y,chunk);
+        barrier();
+        uint slot=ticket;
+        barrier();
+        if(slot>=state[1].x*16u) break;
+        uint id=state[2u+total+slot/16u].x;
+        uvec2 p=32u*uvec2(id%grid.x,id/grid.x)+8u*uvec2(slot%4u,(slot/4u)%4u);
+#ifdef RT_TILE_CHUNK
+        [[dont_unroll]]
+        for(uint j=0u;j<chunk;++j)
+            shadePixel(ivec2(p+gl_LocalInvocationID.xy+uvec2(8u*j,0u)));
+#else
+        shadePixel(ivec2(p+gl_LocalInvocationID.xy));
+#endif
+    }
 }
 #endif

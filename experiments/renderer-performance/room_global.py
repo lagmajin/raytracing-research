@@ -26,14 +26,14 @@ def paired_stats(row):
                 base_range=[float(a.min()),float(a.max())])
 
 
-def run(room, refs, wide=False, repeat=False):
+def run(room, refs, wide=False, repeat=False, tiles=None):
     hashes = {v["offset"]:v["reference"] for v in refs}
     results = []
     for i in range(1 if repeat else len(path)):
         offsets = path[i:] + path[:i]
         row,_ = native(room,"vulkan","roomhq",len(path),offsets=offsets,still=True,
                        stereo=False,ray_only=True,variant="roomprofile",openings=True,
-                       panels=True,fast_openings=True,global_room=not wide,wide=wide,paired=i==0,
+                       panels=True,fast_openings=True,global_room=not wide and not tiles,wide=wide,tiles=tiles,paired=i==0,
                        batches=35 if i==0 else 1,stats=i==1)
         row["match"] = row["sha256"] == hashes[offsets[-1]]
         if not i:
@@ -51,12 +51,16 @@ if __name__=="__main__":
     root=Path("docs/measurements")
     refs=json.loads((root/"room-connections-vulkan-check.json").read_text())
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wide", action="store_true")
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--wide", action="store_true")
+    modes.add_argument("--tiles", choices=["auto","persist","chunk"])
     parser.add_argument("--repeat", action="store_true", help="reverse room order, final pose only")
     args = parser.parse_args()
     rooms = ("bathroom","kitchen") if args.repeat else ("kitchen","bathroom")
-    data = {room:run(room, refs[room], args.wide, args.repeat) for room in rooms}
+    data = {room:run(room, refs[room], args.wide, args.repeat, args.tiles) for room in rooms}
     name = "room-wide" if args.wide else "room-global"
+    if args.tiles:
+        name="room-tiles-"+args.tiles
     if args.repeat:
         name += "-repeat"
     (root/(name+".json")).write_text(json.dumps(data,indent=2)+"\n",newline="\n")

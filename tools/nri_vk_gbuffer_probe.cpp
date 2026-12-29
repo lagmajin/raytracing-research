@@ -359,8 +359,9 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false,bool spatial=false,bool globalRoom=false,bool wideRoom=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false,bool spatial=false,bool globalRoom=false,bool wideRoom=false,bool tiles=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(tiles!=hasSpecId(code,111)) throw std::runtime_error("room tile shader mismatch");
     if(wideRoom!=hasSpecId(code,110)) throw std::runtime_error("wide room shader mismatch");
     if(globalRoom!=hasSpecId(code,109)) throw std::runtime_error("global room shader mismatch");
     if(spatial!=hasSpecId(code,108)) throw std::runtime_error("spatial BLAS requires matching primitive remap");
@@ -489,7 +490,8 @@ struct SamplingOptions {
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
     bool minimizeOverlap=false,liveTune=false;
     uint32_t spatialLeaf=0;
-    bool globalRoom=false, wideRoom=false;
+    bool globalRoom=false, wideRoom=false, tiles=false, workerSweep=false;
+    uint32_t tileWorkers=1024;
     bool roomBound=false, roomOpaque=false;
     bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
     const char* nodeFile=nullptr;
@@ -576,7 +578,7 @@ public:
         if (timestampValidBits_) {
             VkQueryPoolCreateInfo queryInfo{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-            timestampQueryCount_ = sampling_.timingStream ? 5+sampling_.timingBatches :
+            timestampQueryCount_ = sampling_.timingStream ? 6+(sampling_.timingBatches-1)*(sampling_.stereo ? sampling_.frames : 1u) :
                 2 + (benchmarkPairs ? 4 * benchmarkPairs : 3);
             queryInfo.queryCount = timestampQueryCount_;
             vkCheck(vkCreateQueryPool(device_, &queryInfo, nullptr, &timestampPool_), "vkCreateQueryPool(timestamps)");
@@ -655,7 +657,7 @@ public:
                      | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
     }
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
-                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX) {
+                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0) {
         fullPrimaryRay_ = fullPrimaryRay;
         const uint32_t inputImages[6] = {0, 1, 3, 4, 5, 6};
         if (!fullPrimaryRay) {
@@ -863,7 +865,7 @@ public:
                 traceStages() | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
         }
         vkCmdPushConstants(command, pipelineLayout_, traceShaders(), 0, sizeof(push), &push);
-        if(sampling_.globalRoom && !referenceActive_) {
+        if((sampling_.tiles || sampling_.globalRoom) && !referenceActive_) {
             VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             auto sync=[&](VkPipelineStageFlags from,VkAccessFlags src,VkPipelineStageFlags to,VkAccessFlags dst) {
                 barrier.srcAccessMask=src; barrier.dstAccessMask=dst;
@@ -873,14 +875,19 @@ public:
             constexpr auto rw=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
             sync(cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT|cs,VK_ACCESS_TRANSFER_WRITE_BIT|rw);
-            const uint32_t init[]={0,256,0,1};
-            vkCmdUpdateBuffer(command,visibility_.buffer,0,sizeof(init),init);
+            const uint32_t init[]={0,sampling_.tiles ? 1u : 256u,sampling_.tiles ? 1u : 0u,1,0,0,0,0};
+            vkCmdUpdateBuffer(command,visibility_.buffer,0,sampling_.tiles ? 32 : 16,init);
             sync(VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                 rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
-            vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+            if(sampling_.tiles) vkCmdDispatch(command,(((width_+31)/32)*((height_+31)/32)+63)/64,1,1);
+            else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
             sync(cs,rw,cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
             vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pathStages_[0]);
-            vkCmdDispatchIndirect(command,visibility_.buffer,4);
+            vkCmdDispatchIndirect(command,visibility_.buffer,sampling_.tiles ? 0 : 4);
+            if(sampling_.tiles) {
+                vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pathStages_[1]);
+                vkCmdDispatch(command,workerOverride ? workerOverride : sampling_.tileWorkers,1,1);
+            }
             sync(cs,rw,cs,rw);
         } else if(sampling_.pathWave) {
             VkMemoryBarrier stage{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -968,6 +975,14 @@ public:
             return;
         }
         if (!copyOutputs) return;
+        if(sampling_.tiles) {
+            VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            ready.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+            ready.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+            vkCmdPipelineBarrier(command,traceStages(),VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&ready,0,nullptr,0,nullptr);
+            VkBufferCopy copy{0,0,32};
+            vkCmdCopyBuffer(command,visibility_.buffer,tileReport_.buffer,1,&copy);
+        }
 
         VkImageMemoryBarrier outputEnd{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         outputEnd.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -1182,6 +1197,10 @@ public:
     }
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
+        if(sampling_.tiles) {
+            auto counts=static_cast<const uint32_t*>(tileReport_.mapped);
+            std::cout<<"wide_tiles="<<counts[0]<<" persistent_tiles="<<counts[4]<<" tickets="<<counts[5]<<"\n";
+        }
         if(sampling_.nrdInput) {
             size_t offset=((sampleFrame_&1u)*(2ull*pixelCount_+4)+pixelCount_)*16;
             std::ofstream file(std::string(pfmPath)+".guide",std::ios::binary);
@@ -1900,7 +1919,21 @@ private:
            sampling_.liveTune || width_%128 || deviceProperties.limits.maxComputeWorkGroupInvocations<1024 ||
            deviceProperties.limits.maxComputeWorkGroupSize[2]<16))
             throw std::runtime_error("wide room needs 1024 invocations and width divisible by 128");
-        if(sampling_.globalRoom) {
+        if(sampling_.tiles) {
+            uint64_t count=uint64_t((width_+31)/32)*((height_+31)/32);
+            if(!sampling_.stereo || !sampling_.roomOpenings || sampling_.fixedPrimary ||
+               sampling_.wideRoom || sampling_.globalRoom || sampling_.beam || sampling_.connections ||
+               sampling_.spatialLeaf || sampling_.roomBound || sampling_.liveTune || sampling_.resolve ||
+               sampling_.samples!=1 || count>deviceProperties.limits.maxComputeWorkGroupCount[0] ||
+               deviceProperties.limits.maxComputeWorkGroupInvocations<1024 ||
+               deviceProperties.limits.maxComputeWorkGroupSize[2]<16 || 32*(count+1)>deviceStorageRange)
+                throw std::runtime_error("unsupported room tile profile");
+            visibility_=makeBuffer(physical_,device_,32*(count+1),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+            tileReport_=makeBuffer(physical_,device_,32,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true);
+        } else if(sampling_.globalRoom) {
             if(!sampling_.stereo || !sampling_.roomOpenings || sampling_.fixedPrimary ||
                sampling_.samples!=1 || sampling_.beam || sampling_.connections || sampling_.spatialLeaf ||
                sampling_.roomBound || sampling_.liveTune || sampling_.pathWave || sampling_.resolve)
@@ -2104,7 +2137,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2155,6 +2188,22 @@ private:
                 return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
             });
         if(sampling_.executableStats) reportExecutable(device_,pipeline_);
+        if(sampling_.tiles) {
+            if(!fixedBeauty) throw std::runtime_error("tile queue needs beauty");
+            VkSpecializationMapEntry fields[10];
+            std::copy_n(entries,8,fields);
+            fields[8]={111,32,4}; fields[9]={112,36,4};
+            uint32_t values[10]={};
+            std::copy_n(data,8,values);
+            VkSpecializationInfo options{10,fields,sizeof(values),values};
+            auto stageInfo=pipelineInfo;
+            stageInfo.stage.pSpecializationInfo=&options;
+            for(unsigned i=0;i<2;++i) {
+                values[8]=i+1; values[9]=i==0 ? 16 : 1;
+                vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&stageInfo,nullptr,&pathStages_[i]),"tile worker");
+                if(sampling_.executableStats) reportExecutable(device_,pathStages_[i]);
+            }
+        }
         if(sampling_.globalRoom) {
             if(!fixedBeauty) throw std::runtime_error("global queue needs beauty");
             VkSpecializationMapEntry fields[9];
@@ -2318,6 +2367,7 @@ private:
     VkPipeline referencePipeline_ = VK_NULL_HANDLE;
     VkPipeline primaryBuild_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
+    Buffer tileReport_;
     VkPipeline pathStages_[2]{};
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
     VkShaderModule shader_ = VK_NULL_HANDLE;
@@ -2428,11 +2478,15 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         throw std::runtime_error("stereo needs full-ray room openings and two frames");
     if(sampling.timingBatches>100 && (!sampling.timingStream || !sampling.fixedPrimary || sampling.frames!=1))
         throw std::runtime_error("extended timing stream requires single-frame fixed primary");
+    if((sampling.workerSweep && (!sampling.timingStream || !sampling.tiles || sampling.tileWorkers!=1024)) ||
+       (sampling.tileWorkers!=1024 && !sampling.tiles))
+        throw std::runtime_error("worker sweep requires a room tile timing stream");
     if(sampling.liveTune && (!sampling.timingReference || !sampling.stereo || sampling.fixedPrimary ||
        !sampling.roomOpenings || sampling.timingStream || sampling.timingBatches<10))
         throw std::runtime_error("live tuning needs paired uncached stereo batches");
     if(sampling.timingStream && (sampling.timingReference || sampling.timingBatches<2 ||
-       sampling.frames>2 || !sampling.rayOnly))
+       (sampling.stereo ? uint64_t(sampling.frames)*sampling.timingBatches>192 : sampling.frames>2) ||
+       !sampling.rayOnly))
         throw std::runtime_error("--timing-stream requires short unpaired ray-only batches");
     if(sampling.timingReference && (!sampling.rayOnly || sampling.timingBatches<2))
         throw std::runtime_error("--timing-reference requires --ray-only and at least two timing batches");
@@ -2984,7 +3038,13 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             for(unsigned f=0;f<sampling.frames;++f) {
                 if(sampling.gpuMean) rayQueryPass->selectFrame(f);
                 const unsigned end=sampling.timingStream ? 5+batch : 3+pass;
-                rayQueryPass->recordDispatch(command,scene,true,false,f+1==sampling.frames ? end : UINT32_MAX);
+                const bool frameTiming=sampling.timingStream && sampling.stereo;
+                const auto timestamp=frameTiming ? 6+(batch-1)*sampling.frames+f :
+                    (f+1==sampling.frames ? end : UINT32_MAX);
+                // Two warmup sweeps then symmetric blocks over the same resident scene.
+                constexpr uint32_t workers[]={256,512,1024,2048,2048,1024,512,256};
+                const uint32_t overrideCount=sampling.workerSweep && batch>2 ? workers[(batch-3)%8] : 0;
+                rayQueryPass->recordDispatch(command,scene,true,false,timestamp,overrideCount);
             }
             if(reference) rayQueryPass->swapTimingPipeline();
         }
@@ -3100,8 +3160,17 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     submitAndWait(command);
     if (rayQueryPass) {
         if(sampling.timingStream) {
-            for(unsigned b=1;b<sampling.timingBatches;++b)
-                std::cout<<"resident_batch="<<b<<" batch_ms="<<rayQueryPass->elapsedMs(4+b,5+b)<<"\n";
+            const unsigned stride=sampling.stereo ? sampling.frames : 1u;
+            for(unsigned b=1;b<sampling.timingBatches;++b) {
+                double total=0;
+                for(unsigned f=0;f<stride;++f) {
+                    const unsigned q=5+(b-1)*stride+f;
+                    double t=rayQueryPass->elapsedMs(q,q+1);
+                    if(sampling.stereo) std::cout<<"view_ms="<<std::fixed<<std::setprecision(6)<<t<<"\n";
+                    total+=t;
+                }
+                std::cout<<"resident_batch="<<b<<" batch_ms="<<total<<"\n";
+            }
         }
         rayQueryPass->afterResolve(true);
         if(!sampling.interactive) rayQueryPass->writeOutputs(directPfmPath, shadowVisibilityPath);
@@ -3529,6 +3598,16 @@ int main(int argc, char** argv) {
             sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
         } else if (option == "--room-wide") {
             sampling.wideRoom=true;
+        } else if (option == "--tile-workers" && i<argc) {
+            const char* input=argv[i++];
+            const char* end=input+std::strlen(input);
+            auto parsed=std::from_chars(input,end,sampling.tileWorkers);
+            if(parsed.ec!=std::errc{} || parsed.ptr!=end || sampling.tileWorkers<64 || sampling.tileWorkers>8192)
+                return 2;
+        } else if (option == "--tile-worker-sweep") {
+            sampling.workerSweep=true;
+        } else if (option == "--room-tiles") {
+            sampling.tiles=true;
         } else if (option == "--room-global") {
             sampling.globalRoom=true;
         } else if (option == "--room-overlap") {
