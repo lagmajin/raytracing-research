@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "1e8ada33320d0bfe13455771e2eff83c52c5b0ee",
+      "commit": "3ca15711a2135a754ffcfbb4f3c8fe94a748006b",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -171,6 +171,12 @@
         "experiments/rendering/115-partial-mixture/note.md",
         "experiments/proof/41-partial-order/note.md",
         "experiments/optimization/38-online-mixture/note.md",
+        "experiments/rendering/132-overlap-prediction/note.md",
+        "experiments/proof/56-predictable-cap/note.md",
+        "experiments/sampling/56-overlap-shift/note.md",
+        "experiments/rendering/131-adjacent-clock/note.md",
+        "experiments/proof/55-gap-bounds/note.md",
+        "experiments/sampling/55-stale-choice/note.md",
         "experiments/proof/54-overlap-clock/note.md",
         "experiments/sampling/54-winner-replay/note.md",
         "experiments/rendering/130-replay-residual/note.md",

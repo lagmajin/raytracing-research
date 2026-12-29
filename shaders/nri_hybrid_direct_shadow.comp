@@ -304,7 +304,7 @@ vec3 sampleAlbedo(MaterialData m, vec2 rawUv, vec2 footprint) {
 
 vec2 rayFootprint(TriangleData tri, float distanceToCamera, vec3 ray) {
     float diameter = 2.0 * params.eyeScale.w * distanceToCamera / float(imageSize(outputImage).x);
-    return uintBitsToFloat(tri.ids.zw) * diameter / max(0.02, abs(dot(tri.normal.xyz, ray)));
+    return abs(uintBitsToFloat(tri.ids.zw)) * diameter / max(0.02, abs(dot(tri.normal.xyz, ray)));
 }
 
 bool intersectTrianglePoints(vec3 a, vec3 b, vec3 c, vec3 ray, out float t, out vec3 barycentrics) {
@@ -1559,7 +1559,8 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     key=scramble(key ^ uint(RT_WALK_TEST_SEED));
 #endif
     float travel = length(position - params.eyeScale.xyz);
-    uint bounces=scenePaths() & 0x0001ffffu;
+    uint bounces=scenePaths() & 0x00001fffu;
+    uint lodLevel=(scenePaths()>>15u)&3u;
     bool paired=(scenePaths() & 0x80000000u)!=0u;
     for (uint depth = 0u; depth < bounces; ++depth) {
 #ifdef RT_GLOBAL_ROOM
@@ -1695,6 +1696,15 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         }
 #endif
 #endif
+        if(lodLevel!=0u && !delta && surface.kind==0u && surface.finishData.w==0u) {
+            float energy=max(throughput.r,max(throughput.g,throughput.b))*float(sceneSamples());
+            float q=diffuseLodProbability(lodLevel,depth+1u,energy);
+            if(q<1.0) {
+                float survival=pairedSurvival(key,path,depth+1u,q);
+                if(survival==0.0) break;
+                throughput/=survival;
+            }
+        }
         if(paired) {
             if(all(equal(throughput,vec3(0)))) break;
             // The initial throughput already contains 1 / path count.
@@ -1904,10 +1914,24 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         }
         position = origin + direction * hitDistance;
         vec2 uv;
+        bool cheapDiffuse=depth>=1u && !delta && surface.kind==0u && surface.finishData.w==0u;
+#ifndef RT_ROOM_NODES
+        if(cheapDiffuse && (scenePaths()&8192u)!=0u && surface.textureWidth==0u &&
+           (triangle.ids.z&0x80000000u)!=0u) {
+            shadingNormal=geometricNormal;
+            uv=vec2(0);
+        } else
+#endif
         triangleAttributes(index, vec3(1.0 - bary.x - bary.y, bary), shadingNormal, uv);
         travel += hitDistance;
         vec2 fp=rayFootprint(triangle,travel,direction);
-        vec3 tint=surface.diffuse.rgb*sampleAlbedo(surface,uv,fp);
+        vec3 tint=surface.diffuse.rgb;
+        if(cheapDiffuse && (scenePaths()&16384u)!=0u &&
+           max(surface.textureWidth,surface.textureHeight)>1u && (roomFlags()&1024u)==0u) {
+            ivec2 size=ivec2(surface.textureWidth,surface.textureHeight);
+            tint*=bilinear(surface.textureOffset+uint(size.x*size.y),max(size/2,ivec2(1)),
+                           uv*surface.uvTransform.xy+surface.uvTransform.zw);
+        } else tint*=sampleAlbedo(surface,uv,fp);
 #ifdef RT_ROOM_NODES
         vec3 grainNormal=shadingNormal;
         roomNodes(surface,position,uv,geometricNormal,direction,shadingNormal,tint,true);

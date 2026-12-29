@@ -1273,9 +1273,15 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         if(hasSharedTextureSample) sharedTextureSample=float2(random(rng),random(rng));
 #endif
 #ifdef RT_CHECKER
+        uint detailCode=(control.y&2047u)>1025u ? (control.y&2047u)-1025u : 0u;
+        bool cheapDiffuse=depth>=3u && !delta && m.kind==0u && m.texturePad.x==0u;
         coneRadius+=h.t*coneSpread;
         float normalVariance=smoothNormalVariance(h,p,coneRadius);
-        if(m.kind!=3 && h.quadIndex!=0xffffffffu) {
+        bool skipNeutral=false;
+#ifndef RT_STOCHASTIC_NORMAL
+        skipNeutral=(detailCode&16u)!=0u && m.kind==0u;
+#endif
+        if(m.kind!=3 && h.quadIndex!=0xffffffffu && !skipNeutral && !(cheapDiffuse && (detailCode&4u)!=0u)) {
             Quad nq=quads[h.quadIndex];
             float det=nq.uvU.x*nq.uvV.y-nq.uvU.y*nq.uvV.x;
             if(abs(det)>1e-8) {
@@ -1307,14 +1313,18 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
 #ifdef RT_CHECKER
         float3 localTex=1;
-        if(m.kind==0 || (m.kind==4 && m.textureLayer!=0)) {
+        bool whiteLayer=false;
+#ifndef RT_STOCHASTIC_ALBEDO
+        whiteLayer=(detailCode&32u)!=0u && m.textureLayer==0;
+#endif
+        if(!whiteLayer && (m.kind==0 || (m.kind==4 && m.textureLayer!=0))) {
 #ifdef RT_LIGHT_MIX
             // The intensity vector carries light coefficients in this variant;
             // do not interpret it as the checker/albedo mode selector.
             float lod=albedoLod(h,m,coneRadius);
             float2 texcoord=h.uv*m.uvScale+m.uvOffset;
 #else
-            float lod=intensity.y>0 ? checkerLod(p,h.n,d,coneRadius) : intensity.y<0 ? albedoLod(h,m,coneRadius) : 0;
+            float lod=cheapDiffuse && (detailCode&8u)!=0u && intensity.y<0 ? 1.0 : intensity.y>0 ? checkerLod(p,h.n,d,coneRadius) : intensity.y<0 ? albedoLod(h,m,coneRadius) : 0;
             float2 texcoord=intensity.y<0 ? h.uv*m.uvScale+m.uvOffset : checkerUv(p,h.n);
 #endif
 #ifdef RT_STOCHASTIC_ALBEDO
@@ -2168,7 +2178,17 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         float peak=max(beta.x,max(beta.y,beta.z));
         if(peak<=0) break;
         uint rrDepth=control.y&0x000007ffu;
-        if((control.y&0x00800000u)!=0 && depth>=2u) {
+        // RR depths are capped at 1025 by the host. Higher codes select LOD.
+        if(rrDepth>1025u) {
+            if(!rough && !delta && m.texturePad.x==0) {
+                float q=diffuseLodProbability((rrDepth-1025u)&3u,depth,peak*etaScale);
+                if(q<1.0) {
+                    float survival=pairedSurvival(pixelKey,sampleId,depth,q);
+                    if(survival==0.0) break;
+                    beta/=survival;
+                }
+            }
+        } else if((control.y&0x00800000u)!=0 && depth>=2u) {
             // Limit amplification before the ordinary roulette depth.
             float energy=peak*etaScale;
             float q=rrDepth>0 && depth>=rrDepth ? min(0.95,energy)

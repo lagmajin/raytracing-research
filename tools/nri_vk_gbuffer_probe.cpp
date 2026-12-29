@@ -1,4 +1,5 @@
 #include "../include/transport_aov.h"
+#include "../include/ray_lod.hpp"
 #include "rt.hpp"
 #include <random>
 #include "../include/room_beams.hpp"
@@ -514,6 +515,7 @@ struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
+    unsigned rayLod=0, detailLod=0;
     bool footprintGI=false, earlyGI=false;
     uint32_t cacheFlags = 0;
     bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false, detailDenoise = false, pairedRR = false, shadowCV = false, sharedShadow = false, screenReuse = false, bandShadow = false, previousCamera = false;
@@ -690,7 +692,7 @@ public:
     }
 
     uint32_t pathFlags() const {
-        return sampling_.bounces | (sampling_.footprintGI ? 0x00040000u : 0u) | (sampling_.earlyGI ? 0x00020000u : 0u) | sampling_.cacheFlags | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u);
+        return sampling_.bounces | (sampling_.detailLod<<13u) | (sampling_.rayLod<<15u) | (sampling_.footprintGI ? 0x00040000u : 0u) | (sampling_.earlyGI ? 0x00020000u : 0u) | sampling_.cacheFlags | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u);
     }
     uint32_t shadingFlags(bool fullPrimaryRay) const {
         return (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
@@ -1507,7 +1509,7 @@ private:
             }
         }
         auto appendMips = [&](const auto& levels, const auto& sizes) {
-            if (!sampling_.mipmaps) return;
+            if (!sampling_.mipmaps && !(sampling_.detailLod&2u)) return;
             GpuMaterial unused{};
             for (size_t i = 1; i < levels.size(); ++i)
                 appendTexture(levels[i], sizes[i][0], sizes[i][1], unused);
@@ -1719,6 +1721,15 @@ private:
                 }
                 info.normal[0] = float(normal.x); info.normal[1] = float(normal.y); info.normal[2] = float(normal.z);
                 const size_t vertexBase = triangleInfo.size() * 3;
+                // UV density is nonnegative. Its sign marks almost planar shading.
+                if(sampling_.detailLod&1u) {
+                    bool flat=true;
+                    for(size_t j=0;j<3;++j) {
+                        const auto& n=vertices[vertexBase+j].shadingNormal;
+                        flat &= n[0]*normal.x+n[1]*normal.y+n[2]*normal.z > .99999;
+                    }
+                    if(flat) info.ids[2]|=0x80000000u;
+                }
                 if(sampling_.packedVertices && compactTrianglePositions_) {
                     // Cache material class in the unused fourth adjacency lane.
                     info.neighbors[3]=materials[info.ids[1]].kind+1u;
@@ -3486,7 +3497,7 @@ int main(int argc, char** argv) {
         std::cerr << "usage: rt_nri_vk_gbuffer_probe scene.rt gbuffer.vert.spv gbuffer.frag.spv "
                      "[--position-mode interpolate|ray-plane] [--dump-tsv file.tsv] "
                      "[--direct-shadow compute.spv image.pfm [visibility.tsv] [--no-visibility [--light-mix-dir new-directory]]] "
-                     "[--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --world-gi | --compact-gi] [--previous-camera EX EY EZ TX TY TZ] [--indirect-bounces 1..4 (up to 8 with single-path room resolve) [--indirect-samples 1..64]] "
+                     "[--shader-lod] [--texture-lod] [--ray-lod off|quality|balanced|fast] [--instance-triangles count] [--mipmaps] [--ssaa 1..4] [--adaptive-area [--area-floor count]] [--glass-events events.pfm] [--denoise-guides guides.raw] [--mis] [--env-importance] [--area-samples 1..64] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --world-gi | --compact-gi] [--previous-camera EX EY EZ TX TY TZ] [--indirect-bounces 1..4 (up to 8 with single-path room resolve) [--indirect-samples 1..64]] "
                      "[--direct-mode hybrid|full-ray] "
                      "[--position-fetch] "
                      "[--position-fetch-benchmark pairs buffer.pfm buffer.tsv fetch.pfm fetch.tsv] "
@@ -3622,6 +3633,13 @@ int main(int argc, char** argv) {
                 sampling.feedbackDenoise = sampling.splitDenoise = sampling.adaptiveDenoise = sampling.resample = sampling.varianceGuard = true;
         } else if (option == "--shadow-cv") {
             sampling.shadowCV = sampling.pairedRR = true;
+        } else if (option == "--shader-lod") {
+            sampling.detailLod|=1u;
+        } else if (option == "--texture-lod") {
+            sampling.detailLod|=2u;
+        } else if (option == "--ray-lod") {
+            if(i>=argc) throw std::runtime_error("missing --ray-lod value");
+            sampling.rayLod=ray_lod::parse(argv[i++]);
         } else if (option == "--paired-rr") {
             sampling.pairedRR = true;
         } else if (option == "--detail-denoise") {
@@ -3884,6 +3902,8 @@ int main(int argc, char** argv) {
         }
         offsetOriginSegment = true;
     }
+    if((sampling.rayLod || sampling.detailLod) && (!sampling.bounces || sampling.pairedRR || sampling.pathWave || sampling.roomPanels))
+        throw std::runtime_error("--ray-lod requires ordinary indirect paths without paired RR");
     if (sampling.samples && !sampling.bounces) {
         std::cerr << "--indirect-samples requires --indirect-bounces\n";
         return 2;
