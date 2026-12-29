@@ -46,3 +46,11 @@ Vulkan SDK と BUILD_TESTING=ON で rt_vk_dwivedi をビルドしリポジトリ
 foreach($k in 0,1){dxc -spirv -T cs_6_0 -E main "-DTRAIN=$k" experiments/renderer-performance/dwivedi.hlsl -Fo out/dw$k.spv; if($LASTEXITCODE){exit 1}}
 out/backlog-release/Release/rt_vk_dwivedi.exe out/dw1.spv out/dw0.spv
 ```
+
+## DirectX 12 計算シェーダー
+
+RTX 4070 Ti、driver 621.47、Windows、Release、262144経路、16 seed。Vulkan版と同じ乱数・カーネルで、境界学習と追跡のGPUタイムスタンプを分離。各起動の初め2周を除外。コピーとCPU集計は分散時間積から除外。[生データ](measurements/d3d-dwivedi-127.csv)。DXR交差器は使用していない。
+
+厚い逆光の等方散乱では通常の追跡中央値0.072704 ms、BILLは0.056832 ms。学習込みの分散×時間は7.9026e-5から3.6254e-5に減少。前方散乱 g=0.7では通常2.5860e-4に対してBILL 0.015960で約61.7倍。距離のみの誘導では0.00023484。独立した高品質画像との比較、実シーン、DXRの媒質統合は未検証。既定には採用しない。
+
+ビルドは `rt_d3d_dwivedi` ターゲット。`dwivedi.hlsl` を `dxc -T cs_6_0 -E main -DTRAIN=1` と `-DTRAIN=0` でそれぞれコンパイルし、生成した2ファイルをその順に実行ファイルに渡す。

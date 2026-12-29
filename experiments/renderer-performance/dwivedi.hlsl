@@ -1,7 +1,12 @@
 // Unit sphere experiment. Compile twice with TRAIN=1 and TRAIN=0.
 struct Args { uint config,mode,seed; };
+#ifdef __spirv__
 [[vk::push_constant]] ConstantBuffer<Args> a;
 [[vk::binding(0,0)]] RWStructuredBuffer<float> buf;
+#else
+ConstantBuffer<Args> a : register(b0);
+RWStructuredBuffer<float> buf : register(u0);
+#endif
 static const float3 Z=float3(0,0,1);
 float rnd(inout uint s) {
     s=s*747796405u+2891336453u;

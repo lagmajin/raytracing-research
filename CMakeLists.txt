@@ -536,6 +536,8 @@ if(WIN32)
   else()
     message(STATUS "Windows SDK lacks DXR tier 1.2 declarations; rt_dxr_tier_caps is disabled")
   endif()
+  add_executable(rt_d3d_dwivedi EXCLUDE_FROM_ALL experiments/renderer-performance/d3d_dwivedi.cpp)
+  target_link_libraries(rt_d3d_dwivedi PRIVATE d3d12 dxgi)
   # Optional diagnostics use recent Windows SDK headers and are not required
   # for the normal build or for running the platform-independent tests.
   foreach(probe work_graphs_caps work_graphs_run work_graphs_classify work_graphs_compaction sampler_feedback_probe sampler_feedback_run)
