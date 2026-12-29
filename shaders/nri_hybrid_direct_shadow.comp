@@ -992,6 +992,62 @@ vec3 dEmit=vec3(0),dPoint=vec3(0),dWindow=vec3(0),dDirect=vec3(0),dIndirect=vec3
 #endif
 #endif
 #if defined(RT_TRANSPORT_POLICY) || defined(RT_ROOM_ADAPT)
+#ifdef RT_LEARNED_LIGHT_TREE
+layout(constant_id=122) const uint learnedLightTree=1u;
+#ifdef RT_LEARNED_CUT_AUDIT
+vec3 learnedAudit=vec3(0);
+void auditLearned(uint target,float selected,bool usedCut) {
+    uint count=sceneLights(),ordered=count+2u*count-1u,pos=0u;
+    while(pos<count && lights[ordered+pos].meta.x!=target) ++pos;
+    float inverse=1.; uint nodeId=0u,first=0u,end=count;
+    for(uint depth=0u;depth<32u && pos<count;++depth) {
+        LightData node=lights[count+nodeId];
+        if(node.meta.w!=0xffffffffu) break;
+        if(node.positionArea.y>=.8*node.positionArea.z) { inverse/=float(end-first); break; }
+        float a=lights[count+node.meta.x].positionArea.x,b=lights[count+node.meta.y].positionArea.x;
+        float p=.05+.9*a/(a+b);
+        bool left=pos<node.meta.z;
+        inverse*=left?p:1.-p;
+        if(left) end=node.meta.z; else first=node.meta.z;
+        nodeId=left?node.meta.x:node.meta.y;
+    }
+    learnedAudit+=vec3(1.,usedCut?1.:0.,pos>=count || abs(inverse-selected)>1.e-6 ? 1.:0.);
+}
+#endif
+uint learnedLamp(uint pixel,uint key,out float correction) {
+    uint count=sceneLights(),id=0u,first=0u,end=count;
+    float u=uniform01(scramble(pixel^scramble(key+0xd4b893abu)^scramble(uint(params.right.w))));
+    float pdf=1.;
+    for(uint depth=0u;depth<32u;++depth) {
+        LightData node=lights[count+id];
+        if(node.meta.w!=0xffffffffu) {
+#ifdef RT_LEARNED_CUT_AUDIT
+            auditLearned(node.meta.w,pdf,false);
+#endif
+            correction=1./pdf; return node.meta.w;
+        }
+        if(node.positionArea.y>=.8*node.positionArea.z) {
+            uint n=end-first,ordered=count+(2u*count-1u);
+            uint index=first+min(uint(u*float(n)),n-1u);
+            uint target=lights[ordered+index].meta.x;
+#ifdef RT_LEARNED_CUT_AUDIT
+            auditLearned(target,pdf/float(n),true);
+#endif
+            correction=float(n)/pdf;
+            return target;
+        }
+        float left=lights[count+node.meta.x].positionArea.x;
+        float right=lights[count+node.meta.y].positionArea.x;
+        float p=.05+.9*left/(left+right);
+        bool choose=u<p;
+        u=choose?u/p:(u-p)/(1.-p);
+        pdf*=choose?p:1.-p;
+        if(choose) end=node.meta.z; else first=node.meta.z;
+        id=choose?node.meta.x:node.meta.y;
+    }
+    correction=1.; return kMissId;
+}
+#endif
 // Importance on secondary vertices, retaining support at every lamp.
 // The existing two MIS weights remain complementary because we estimate
 // the original sum over lights using an inverse selection probability.
@@ -1043,7 +1099,12 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
     if(strategy==2u) continuations=0u;
     if(vertexKey!=0u && sceneLights()>1u && sceneLights()<=8u &&
        (roomFlags()&20u)==0u && (roomFlags()>>24u)==0u) {
-        uint lamp=drawLamp(linearIndex,vertexKey,position,shadingNormal,0u,correction);
+        uint lamp;
+#ifdef RT_LEARNED_LIGHT_TREE
+        if(learnedLightTree!=0u) lamp=learnedLamp(linearIndex,vertexKey,correction);
+        else
+#endif
+        lamp=drawLamp(linearIndex,vertexKey,position,shadingNormal,0u,correction);
         if(lamp!=kMissId) { firstLight=lamp; endLight=lamp+1u; }
     }
 #endif
@@ -1434,6 +1495,10 @@ uint diffuseId=kMissId;
 vec3 indirectPilot=vec3(0);
 #endif
 void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
+#ifdef RT_LEARNED_CUT_AUDIT
+    imageStore(outputImage,pixel,vec4(learnedAudit,1.));
+    return;
+#endif
 #ifdef RT_ROOM_DIAG
     if(diagnostic!=0u) {
 #ifdef RT_ROOM_LOBES

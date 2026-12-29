@@ -35,3 +35,13 @@ RTX 4070 Ti、621.47、Vulkan compute、65536点。KitchenのCPUパイロット�
 `RT_TRANSPORT_POLICY` では光源を確率qで1灯選び、各光源の直接光項を通常の光源点PDFとBSDF PDFでMIS重み付けした後に1/qを掛ける。BSDF側は同じ光源点PDFを用いる。各光源の和を光源選択で確率的に推定する構成で、期待値の式では q × (直接光項/q) とBSDF項の各光源別MIS重みが相補になる。`tests/light_selection_mis_identity.py` は正のqと有限のPDFについて離散的な恒等式を検査する。
 
 光源選択確率を両方のMIS重みに含める混合分布として書き換える場合、直接光側の正規化とBSDF側の逆PDFを同時に変更する必要がある。現在のテストはGPUシェーダー、非一様光源面、ゼロPDF、遮蔽、時間方向の学習との独立性を検証しない。Vulkanの学習型選択とKitchen実測は未実装。
+
+## Vulkan実レンダラーへの実験統合
+
+RT_TRANSPORT_POLICY と RT_LEARNED_LIGHT_TREE を指定してシェーダーをコンパイルすると、Specialization ID 122 を認識したホストがCPU側で8画素間隔の可視面から光源中心への可視性付き代理寄与を学習し、正の事前値を加えた二分木を光源バッファ末尾へ追加する。二次レイの直接光だけを選択確率で補正する。既存の光源別MISを使うため、BSDF側を混合PDF形式に変更していない。内部の最小・最大重みが0.8以上であれば部分木を一様抽選。面全体の遮蔽、BRDF、空間別学習は含まず、論文方式の完全再現ではない。8灯以下の静的表面シーンに限定した実験オプション。
+
+RTX 4070 Ti、driver 621.47、Kitchen 320×180、Vulkan full-ray、MIS、2バウンス。area samples 4・indirect samples 4の各1回を、同じVulkanの64・64参照と比較。線形RGB MSEは既存policy 0.38629、学習型 918.18、最大絶対差は140.26と7528.63。GPU workload時間は3.498 msと3.051 ms、CPU準備は3150 msと3907 ms、学習自体は17.02 ms。参照もノイズがあり、実測は1回で等時間比較ではない。深刻な外れ値があるため既定採用しない。
+
+RT_LEARNED_CUT_AUDITも指定した診断シェーダーで各画素の抽選・カット・逆PDF差を出力。423603抽選、カット0、逆PDF絶対差1e-6超0。1画面の検査であり他の光源配置や確率の極端な場合を保証しない。通常の画像には診断処理を入れていない。
+
+`glslangValidator -V --target-env vulkan1.2 -S comp -DRT_TRANSPORT_POLICY=1 -DRT_LEARNED_LIGHT_TREE=1 shaders/nri_hybrid_direct_shadow.comp -o learned.spv` で作成し、rt_nri_vk_gbuffer_probeの --direct-shadow に渡す。Kitchenでは --position-mode ray-plane --allow-ambiguous-edges --no-visibility --direct-mode full-ray --mis を使用。光源更新、独立seed、等時間・追加画質測定は未検証。

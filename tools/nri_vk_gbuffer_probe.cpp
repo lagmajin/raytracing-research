@@ -1694,7 +1694,49 @@ private:
             }
             lights_.push_back(info);
         }
-        const VkDeviceSize lightBufferBytes = VkDeviceSize(lights_.size()) * sizeof(GpuLightInfo);
+        std::vector<GpuLightInfo> packedLights=lights_;
+        if(hasSpecId(readSpirv(shaderPath),122)) {
+            if(scene.lights.empty() || scene.lights.size()>8 || scene.medium.enabled)
+                throw std::runtime_error("learned light tree requires 1..8 surface lights");
+            Scene trainer=scene;
+            trainer.build(); trainer.prepareLights(); trainer.buildLightTree();
+            std::vector<double> weights(trainer.lights.size(),.001);
+            auto camera=makeCameraFrame(trainer);
+            Stats st{};
+            auto start=std::chrono::steady_clock::now();
+            for(int y=4;y<trainer.height;y+=8) for(int x=4;x<trainer.width;x+=8) {
+                Hit hit;
+                if(!trainer.intersect(cameraRay(camera,x+.5,y+.5),hit,st)) continue;
+                for(size_t j=0;j<weights.size();++j) {
+                    const auto& light=trainer.lightInfo[j]; Vec delta=light.center-hit.p;
+                    double distance=length(delta); if(distance<=1e-5) continue;
+                    Vec dir=delta/distance;
+                    double a=std::max(0.,dot(hit.n,dir)),b=std::max(0.,-dot(light.normal,dir));
+                    if(a==0 || b==0) continue;
+                    Hit blocker;
+                    if(trainer.intersect(Ray{hit.p,dir,1e-5,distance-1e-5},blocker,st,false,true)) continue;
+                    weights[j]+=light.power*a*b/(distance*distance);
+                }
+            }
+            std::vector<double> mass(trainer.lightTree.size()),lo(mass.size()),hi(mass.size());
+            for(size_t k=mass.size();k--;) {
+                const auto& n=trainer.lightTree[k];
+                if(n.index>=0) mass[k]=lo[k]=hi[k]=weights.at(n.index);
+                else { mass[k]=mass.at(n.left)+mass.at(n.right); lo[k]=std::min(lo.at(n.left),lo.at(n.right)); hi[k]=std::max(hi.at(n.left),hi.at(n.right)); }
+                if(!std::isfinite(mass[k]) || mass[k]>std::numeric_limits<float>::max())
+                    throw std::runtime_error("learned light mass exceeds finite GPU range");
+            }
+            for(size_t k=0;k<mass.size();++k) {
+                const auto& n=trainer.lightTree[k]; GpuLightInfo node{};
+                node.positionArea[0]=float(mass[k]); node.positionArea[1]=float(lo[k]); node.positionArea[2]=float(hi[k]);
+                node.meta[0]=uint32_t(n.left); node.meta[1]=uint32_t(n.right); node.meta[2]=uint32_t(n.split); node.meta[3]=uint32_t(n.index);
+                packedLights.push_back(node);
+            }
+            size_t first=packedLights.size(); packedLights.resize(first+weights.size());
+            for(size_t j=0;j<weights.size();++j) packedLights[first+trainer.leafPosition[j]].meta[0]=uint32_t(j);
+            std::cout<<"learned_light_training_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<"\n";
+        }
+        const VkDeviceSize lightBufferBytes = VkDeviceSize(packedLights.size()) * sizeof(GpuLightInfo);
         if (lightBufferBytes > maxStorageRange)
             throw std::runtime_error("area-light data exceeds this device's maxStorageBufferRange");
         lightBuffer_ = makeBuffer(physical_, device_, std::max<VkDeviceSize>(lightBufferBytes, sizeof(GpuLightInfo)),
@@ -2033,7 +2075,7 @@ private:
             std::cout<<"room_panels="<<count<<" panel_build_ms="
                      <<std::chrono::duration<double,std::milli>(pso::Clock::now()-start).count()<<'\n';
         }
-        if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, lights_.data(), size_t(lightBufferBytes));
+        if (lightBufferBytes) std::memcpy(lightBuffer_.mapped, packedLights.data(), size_t(lightBufferBytes));
         if(sampling_.localScene && lightBufferBytes)
             uploads_.promote(physical_,device_,lightBuffer_,lightBufferBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         if(sampling_.connections) {
