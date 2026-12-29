@@ -993,6 +993,9 @@ vec3 dEmit=vec3(0),dPoint=vec3(0),dWindow=vec3(0),dDirect=vec3(0),dIndirect=vec3
 #endif
 #if defined(RT_TRANSPORT_POLICY) || defined(RT_ROOM_ADAPT)
 #ifdef RT_LEARNED_LIGHT_TREE
+#ifndef RT_LEARNED_FLOOR
+#define RT_LEARNED_FLOOR 0.05
+#endif
 layout(constant_id=122) const uint learnedLightTree=1u;
 #ifdef RT_LEARNED_CUT_AUDIT
 vec3 learnedAudit=vec3(0);
@@ -1005,7 +1008,7 @@ void auditLearned(uint target,float selected,bool usedCut) {
         if(node.meta.w!=0xffffffffu) break;
         if(node.positionArea.y>=.8*node.positionArea.z) { inverse/=float(end-first); break; }
         float a=lights[count+node.meta.x].positionArea.x,b=lights[count+node.meta.y].positionArea.x;
-        float p=.05+.9*a/(a+b);
+        float p=RT_LEARNED_FLOOR+(1.-2.*RT_LEARNED_FLOOR)*a/(a+b);
         bool left=pos<node.meta.z;
         inverse*=left?p:1.-p;
         if(left) end=node.meta.z; else first=node.meta.z;
@@ -1038,7 +1041,7 @@ uint learnedLamp(uint pixel,uint key,out float correction) {
         }
         float left=lights[count+node.meta.x].positionArea.x;
         float right=lights[count+node.meta.y].positionArea.x;
-        float p=.05+.9*left/(left+right);
+        float p=RT_LEARNED_FLOOR+(1.-2.*RT_LEARNED_FLOOR)*left/(left+right);
         bool choose=u<p;
         u=choose?u/p:(u-p)/(1.-p);
         pdf*=choose?p:1.-p;
