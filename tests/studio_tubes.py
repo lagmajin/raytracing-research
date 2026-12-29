@@ -1,0 +1,53 @@
+"""Check the tube proxy layout and analytic GPU silhouette on an oblique ray."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import numpy as np
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/renderer-performance"))
+from studio_tubes import convert
+from studio_auto import draw
+
+with tempfile.TemporaryDirectory() as folder:
+    root=Path(folder)
+    src=root/"strand.rt"
+    src.write_text("""size 128 96
+camera 2 0 2 0 0 0 0 1 0 45
+material strand1 hair .3 .1 .05 transmit .4 .25 .15
+env .8 .8 .8
+obj strand1 sample.obj
+""")
+    src.with_suffix(".wfl").write_text("1 0 3\n0 1 2 1 0 0 0 0 0 0 0 0 .1 .1 .1 0\n")
+    (root/"sample.obj").write_text("""v -.25 -2 0
+v .25 -2 0
+v -.25 2 0
+v .25 2 0
+f 1 2 3
+f 3 2 4
+""")
+    tube=root/"tube.rt"
+    convert(src,tube)
+    mesh=(root/"tube-strand1.obj").read_text().splitlines()
+    assert len(mesh)==24
+    points=[]
+    for row in mesh:
+        op,*nums=row.split()
+        if op=="v":
+            points.append(np.array(nums,float))
+        else:
+            a,b,c=[points[int(i)-1] for i in nums]
+            normal=np.cross(b-a,c-a)
+            center=a+.5*(b+c-2*a)-.25*normal/np.linalg.norm(normal)
+            assert np.linalg.norm(center)<1e-6
+    for api in ("dxr","vulkan"):
+        os.environ.pop("RT_STUDIO_TUBES",None)
+        _,box=draw(api,tube,root/"box.pfm","wave",4)
+        os.environ["RT_STUDIO_TUBES"]="1"
+        _,round_image=draw(api,tube,root/"round.pfm","wave",4)
+        # Square support along the diagonal is sqrt(2) times the cylinder.
+        def width(image):
+            y=image[48].mean(axis=1)
+            return np.count_nonzero(abs(y-y[0])>.05)
+        print(api,width(box),width(round_image))
+        assert 0 < width(round_image) < width(box)

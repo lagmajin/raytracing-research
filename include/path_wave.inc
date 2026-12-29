@@ -253,6 +253,61 @@ float wfMixturePdf(V n,V t,V v,V l,V c,uint finish,float rough,float guide) {
     float p=nh/(4.0*3.14159265*ax*ay*q*q*max(1e-8,dot(v,h)));
     return (1.0-guide)*nl/3.14159265+guide*p;
 }
+// studio_tubes emits right triangles on a square enclosing each finite
+// cylinder. Re-query up to the best analytic entry to preserve hit order.
+bool wfTubeTrace(V o,V d,float limit,out F hit,out F attr,out uint bin) {
+    float low=1e-6;
+    hit=F(0,0,0,limit); attr=F(0,0,0,0); bin=0u;
+    bool found=false;
+    for(uint j=0u;j<32u && low<hit.w;++j) {
+        F h,a; uint k;
+        if(!wfProxyHit(o,d,low,hit.w,h,a,k)) break;
+#ifdef WF_DX
+        bool hair=materials[bits(a.z)].texturePad.x==132u && bits(a.w)!=0xffffffffu;
+#else
+        bool hair=materials[bits(a.z)].finishData.x==4u;
+#endif
+        if(!hair) {
+            if(h.w<hit.w) {hit=h; attr=a; bin=k; found=true;}
+            break;
+        }
+#ifdef WF_DX
+        Quad face=quads[bits(a.w)];
+        V base=face.p, u=face.u, v=face.v;
+#else
+        TriangleData face=triangles[bits(a.w)];
+        V base=face.a.xyz, u=face.b.xyz-base, v=face.c.xyz-base;
+#endif
+        low=h.w+max(1e-6,2e-7*h.w);
+        V outward=normalize(cross(u,v));
+        if(dot(outward,d)>=0.0) continue;
+        float radius=.5*length(u), len=length(v);
+        if(len<1e-7 || radius<1e-7) continue;
+        V axis=v/len;
+        // Solve near the box entry to avoid subtracting camera-scale squares.
+        V q=(o+h.w*d)-(base+.5*u-radius*outward);
+        V dir=d-axis*dot(d,axis), radial=q-axis*dot(q,axis);
+        float A=dot(dir,dir), B=dot(dir,radial);
+        float det=B*B-A*(dot(radial,radial)-radius*radius);
+        if(A<1e-9 || det<=0.0) continue;
+        float dt=(-B-sqrt(det))/A;
+        float axial=dot(q+dt*d,axis);
+        if(axial<0.0 || axial>len || dt< -2e-6 || h.w+dt>=hit.w || h.w+dt<=1e-6) continue;
+        hit=F(normalize(radial+dt*dir),h.w+dt);
+        attr=a; bin=k; found=true;
+    }
+    return found;
+}
+bool wfIntersect(V o,V d,out F h,out F a,out uint k) {
+    if((wfFlags()&1024u)!=0u) return wfTubeTrace(o,d,1e30,h,a,k);
+    return wfProxyHit(o,d,1e-6,1e30,h,a,k);
+}
+bool wfVisible(V o,V d,float limit) {
+    if((wfFlags()&1024u)==0u) return wfProxyVisible(o,d,limit);
+    F h,a; uint k;
+    return !wfTubeTrace(o,d,limit,h,a,k);
+}
+
 // Refine a ribbon candidate against the lateral wall in its local frame.
 // Keep visibility and ray offsets on the proxy (no second exit surface).
 void wfCylinder(uint id,V p,V d,inout V n,inout V axis) {
@@ -282,7 +337,7 @@ void wfCylinder(uint id,V p,V d,inout V n,inout V axis) {
 }
 // GraphicsLab layered_bsdf coatAzimuth, with a bounded heuristic phase
 // coefficient instead of the reference random-walk tables. Reciprocal in v,l.
-V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,out V spec) {
+V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,V fiberTransmission,out V spec) {
     spec=V(0,0,0);
     if(finish==0u) return c;
     if(finish==4u) {
@@ -292,6 +347,24 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,out V spec) {
         float delta=tv+tl;
         float longitudinal=exp(-12.0*delta*delta);
         float forward=exp(-3.0*delta*delta);
+        if((wfFlags()&1024u)!=0u) {
+            // Effective keratin IOR. Diameter transmittance to optical depth,
+            // Snell chord length and Schlick interface loss. Odd and even
+            // passes escape on opposite sides of the idealized cylinder.
+            float mu=sfClamp(dot(n,v));
+            float ct=sqrt(1.0-(1.0-mu*mu)/(1.55*1.55));
+            float f=.04652+.95348*sfSquare(sfSquare(1.0-mu))*(1.0-mu);
+            V tau=exp(log(clamp(fiberTransmission,V(.0001,.0001,.0001),V(1,1,1)))*ct);
+            V loop=f*tau;
+            V through=sfSquare(1.0-f)*tau/(1.0-loop*loop);
+            // Partition the non-interface energy between a pigment body
+            // and clear internal paths. TT + TRT <= 1-f even at tau=1.
+            const float clearShare=.30;
+            if(dot(n,l)<0.0) return clearShare*through*(.9+.1*forward);
+            spec=V(f,f,f)*longitudinal;
+            V body=(1.0-clearShare)*c*(.96+.04*forward)*(1.0-f);
+            return spec+clearShare*through*loop*(.5+.5*forward)+body;
+        }
         // Geometric return series for repeated internal paths. Reserve
         // part of the single-scatter term for their wider angular spread.
         V pass=clamp(c,V(0,0,0),V(1,1,1));
@@ -488,7 +561,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             V glow,transmission;
             float skin,metal;
             V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
-            if(finish==4u) wfCylinder(bits(attr.w),p,d.xyz,n,axis);
+            if(finish==4u) {
+                if((wfFlags()&1024u)==0u) wfCylinder(bits(attr.w),p,d.xyz,n,axis);
+                else {
+#ifdef WF_DX
+                    axis=normalize(quads[bits(attr.w)].v);
+#else
+                    TriangleData tube=triangles[bits(attr.w)];
+                    axis=normalize(tube.c.xyz-tube.a.xyz);
+#endif
+                }
+            }
             // Choose one lobe with its mixture weight, preserving partial metallic maps.
             if(metal>=0.0) {
                 uint lobeSeed=seed^0x829e8a45u;
@@ -563,7 +646,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         nextDir=a<guide ? wfCoatSample(n,axis,-d.xyz,wfCoatAlpha(tint,rough),a/guide,b)
                                        : wfCosine(n,(a-guide)/(1.0-guide),b);
                         float pMix=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
-                        nextResponse=wfResponse(tint,n,axis,-d.xyz,nextDir,finish,rough,nextSpec);
+                        nextResponse=wfResponse(tint,n,axis,-d.xyz,nextDir,finish,rough,transmission,nextSpec);
                         beta=incoming*nextResponse
                             *(max(0.0,dot(n,nextDir))/(3.14159265*max(pMix,1e-12)));
                     } else {
@@ -571,7 +654,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             nextDir=a<.7 ? wfCosine(n,a/.7,b) : wfCosine(-n,(a-.7)/.3,b);
                         else nextDir=wfCosine(n,a,b);
                         V albedo=finish==4u ? (a>=.7 ? transmission : tint+.075*transmission*(1.0-tint)) : tint;
-                        nextResponse=wfResponse(albedo,n,axis,-d.xyz,nextDir,finish,rough,nextSpec);
+                        nextResponse=wfResponse(albedo,n,axis,-d.xyz,nextDir,finish,rough,transmission,nextSpec);
                         beta=incoming*nextResponse;
                         if(finish==4u) beta/=a<.7 ? .7 : .3;
                     }
@@ -686,7 +769,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             V directSpec;
                             V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
                             if(finish==4u) reflectance=dot(n,dir)<0.0 ? transmission : reflectance+.075*transmission*(1.0-reflectance);
-                            V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,directSpec);
+                            V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,transmission,directSpec);
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
                             wfStore(weightSlot+i,F(incoming*response*w*(float(lightCount)/(3.14159265*float(samples))),share));
                             live=true;

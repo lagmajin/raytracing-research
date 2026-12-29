@@ -28,7 +28,7 @@ def draw(api,scene,pfm,mode,spp):
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
     proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
     for line in proc.stderr.splitlines():
-        if line.startswith(("studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
+        if line.startswith(("studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
             print(line,flush=True)
     if proc.returncode:
         raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))

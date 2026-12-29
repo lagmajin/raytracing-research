@@ -226,6 +226,7 @@ struct Device {
             if(requireOmm) continue;
 #endif
             device=candidate;
+            if(std::getenv("RT_STUDIO_TIMING")) adapter.As(&budgetAdapter);
             LARGE_INTEGER version{};
             if(SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),&version)))
                 driverVersion=uint64_t(version.QuadPart);
@@ -302,12 +303,22 @@ struct Device {
     }
     ComPtr<ID3D12Fence> fence;
     HANDLE event=nullptr;
+    ComPtr<IDXGIAdapter3> budgetAdapter;
+    void budget(const char* phase) {
+        if(!budgetAdapter) return;
+        DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
+        if(SUCCEEDED(budgetAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&local)) &&
+           SUCCEEDED(budgetAdapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,&shared)))
+            std::cerr<<"studio_budget="<<phase<<" local="<<local.CurrentUsage<<" limit="<<local.Budget
+                     <<" shared="<<shared.CurrentUsage<<" shared_limit="<<shared.Budget<<"\n";
+    }
     UINT64 fenceValue=0;
     ~Device() { if(event) CloseHandle(event); }
     void submit(double* waitMs=nullptr,ID3D12CommandQueue* transfer=nullptr,ID3D12CommandList* copy=nullptr) {
         if(!fence) check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"CreateFence");
         if(!event) event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         if(!event) throw std::runtime_error("CreateEvent failed");
+        budget("submit");
         check(list->Close(),"Close command list");
         ID3D12CommandList* lists[]={list.Get()}; queue->ExecuteCommandLists(1,lists);
         ++fenceValue;
@@ -327,7 +338,12 @@ struct Device {
         };
         auto before=profile ? cpu() : 0;
         auto waitStart=std::chrono::steady_clock::now();
-        DWORD wait=WaitForSingleObject(event,120000);
+        DWORD wait=WaitForSingleObject(event,profile ? 250 : 120000);
+        while(wait==WAIT_TIMEOUT && profile && rt::pso::elapsed(waitStart)<120000) {
+            budget("pending");
+            wait=WaitForSingleObject(event,250);
+        }
+        budget("complete");
         if(waitMs) *waitMs=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-waitStart).count();
         if(profile) std::cerr<<"studio_wait_ms="<<rt::pso::elapsed(waitStart)
@@ -758,7 +774,7 @@ int main(int argc,char** argv) {
             }
             if(arg=="--interactive") { interactive=pipelineSetup=localScene=true; continue; }
             if(arg=="--local-scene") { localScene=true; continue; }
-            if(arg=="--path-studio") { pathWave=true; pathFlags|=512u; continue; }
+            if(arg=="--path-studio") { pathWave=true; pathFlags|=512u; if(std::getenv("RT_STUDIO_TUBES")) pathFlags|=1024u; continue; }
             if(arg=="--path-stream") { pathWave=true; pathFlags|=258u; continue; }
             if(arg=="--path-guide") { pathWave=true; pathFlags|=136u; continue; }
             if(arg=="--path-split" || arg=="--path-neural") {

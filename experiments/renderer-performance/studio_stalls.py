@@ -8,8 +8,14 @@ from statistics import median
 def summarize(log, threshold):
     samples = []
     wait = {}
+    budgets = []
     for line in log:
-        if line.startswith("studio_wait_ms="):
+        if line.startswith("studio_budget="):
+            rec = dict(item.split("=") for item in line.split())
+            if rec["studio_budget"] == "submit":
+                budgets = []
+            budgets.append((int(rec["local"]), int(rec["limit"]), int(rec["shared"])))
+        elif line.startswith("studio_wait_ms="):
             wait = dict(item.split("=") for item in line.split())
         elif line.startswith("studio_samples_ms="):
             samples = list(map(float, line.split("=")[1].split(",")))
@@ -27,7 +33,10 @@ def summarize(log, threshold):
                     bursts.append(dict(first=start+1, last=i, total_ms=sum(samples[start:i])))
                     start = None
             yield dict(file=draw["file"], gpu_ms=draw["gpu_ms"], median_ms=median(samples),
-                       fence=wait, bursts=bursts)
+                       fence=wait, bursts=bursts, budget_samples=len(budgets),
+                       min_headroom_bytes=min((limit-used for used,limit,_ in budgets),default=None),
+                       shared_range_bytes=(max(b[2] for b in budgets)-min(b[2] for b in budgets)
+                                           if budgets else None))
             samples, wait = [], {}
     if samples:
         raise ValueError("incomplete draw")

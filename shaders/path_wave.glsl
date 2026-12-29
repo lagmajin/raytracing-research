@@ -26,15 +26,15 @@ vec3 wfLight(uint k,vec3 p,float u,float v,out vec3 d,out float t,out float proj
     projected=l.positionArea.w*max(0.,dot(l.normal.xyz,-d));
     return profileScale(l,-d)*l.emission.rgb*projected/max(t*t,1e-16);
 }
-bool wfVisible(vec3 o,vec3 d,float t) {
+bool wfProxyVisible(vec3 o,vec3 d,float t) {
     rayQueryEXT q;
     rayQueryInitializeEXT(q,sceneAS,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,255u,o,1e-6,d,t);
     while(rayQueryProceedEXT(q)) {}
     return rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT;
 }
-bool wfIntersect(vec3 o,vec3 d,out vec4 h,out vec4 a,out uint bin) {
+bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uint bin) {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q,sceneAS,gl_RayFlagsOpaqueEXT,255u,o,1e-6,d,1e30);
+    rayQueryInitializeEXT(q,sceneAS,gl_RayFlagsOpaqueEXT,255u,o,low,d,high);
     while(rayQueryProceedEXT(q)) {}
     bin=0u;
     if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionTriangleEXT) return false;

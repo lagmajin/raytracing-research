@@ -25,9 +25,9 @@ float3 wfLight(uint k,float3 p,float u,float v,out float3 d,out float t,out floa
     projected=max(0.,dot(emitterAreaVector(q),-d));
     return emitterRadiance(q,-d)*projected/max(t*t,1e-16);
 }
-bool wfVisible(float3 o,float3 d,float t) {return !intersect(o,d,1e-6,t,true).found;}
-bool wfIntersect(float3 o,float3 d,out float4 h,out float4 a,out uint bin) {
-    Hit x=intersect(o,d,1e-6,1e30,false);
+bool wfProxyVisible(float3 o,float3 d,float t) {return !intersect(o,d,1e-6,t,true).found;}
+bool wfProxyHit(float3 o,float3 d,float low,float high,out float4 h,out float4 a,out uint bin) {
+    Hit x=intersect(o,d,low,high,false);
     h=float4(x.n,x.t); a=float4(x.uv,asfloat(x.material),asfloat(x.quadIndex));
     bin=0;
     if(x.found) {

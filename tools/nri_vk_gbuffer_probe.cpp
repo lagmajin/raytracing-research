@@ -3695,6 +3695,7 @@ int main(int argc, char** argv) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
         } else if (option=="--path-studio") {
             sampling.pathWave=true; sampling.pathOptions|=512u;
+            if(std::getenv("RT_STUDIO_TUBES")) sampling.pathOptions|=1024u;
             sampling.studio=wave_studio::read(argv[1]);
         } else if (option=="--path-stream") {
             sampling.pathWave=true; sampling.pathOptions|=258u;

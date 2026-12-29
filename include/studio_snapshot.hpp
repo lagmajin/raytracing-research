@@ -4,6 +4,15 @@
 #include <sstream>
 #include <iostream>
 #include <type_traits>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace rt {
 // Native snapshot of the restricted Blender export. No pointers, BVH nodes
@@ -11,6 +20,37 @@ namespace rt {
 struct StudioSnapshot {
     pso::Entry entry;
     std::vector<unsigned char> data;
+    const unsigned char* payload=nullptr;
+    size_t length=0;
+#ifdef _WIN32
+    const void* view=nullptr;
+    ~StudioSnapshot() { if(view) UnmapViewOfFile(view); }
+    bool map(const pso::Options& opt) {
+        entry.path=std::filesystem::path(opt.directory)/("studio-scene-v2-"+std::to_string(entry.key)+".bin");
+        HANDLE h=CreateFileW(entry.path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+                             nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(h==INVALID_HANDLE_VALUE) return false;
+        LARGE_INTEGER size{};
+        using Header=pso::Entry::Header;
+        HANDLE section=nullptr;
+        if(GetFileSizeEx(h,&size) && size.QuadPart>int64_t(sizeof(Header)) &&
+           uint64_t(size.QuadPart)<=sizeof(Header)+entry.maxBytes)
+            section=CreateFileMappingW(h,nullptr,PAGE_READONLY,0,0,nullptr);
+        CloseHandle(h);
+        if(!section) return false;
+        view=MapViewOfFile(section,FILE_MAP_READ,0,0,0);
+        CloseHandle(section);
+        if(!view) return false;
+        Header meta;
+        std::memcpy(&meta,view,sizeof(meta));
+        auto p=static_cast<const unsigned char*>(view)+sizeof(meta);
+        if(meta[0]!=pso::Entry::magic || meta[1]!=entry.key ||
+           meta[2]!=size_t(size.QuadPart)-sizeof(meta) || pso::hash(p,meta[2])!=meta[3]) return false;
+        payload=p;
+        length=meta[2];
+        return true;
+    }
+#endif
     size_t pos=0;
     bool reading=false;
     template<class T> void pod(T& value) {
@@ -20,8 +60,8 @@ struct StudioSnapshot {
     void block(void* ptr,size_t n) {
         if(!n) return;
         if(reading) {
-            if(n>data.size()-pos) throw std::length_error("snapshot");
-            std::memcpy(ptr,data.data()+pos,n);
+            if(n>length-pos) throw std::length_error("snapshot");
+            std::memcpy(ptr,payload+pos,n);
             pos+=n;
         } else {
             if(n>entry.maxBytes-data.size()) throw std::length_error("snapshot");
@@ -35,7 +75,7 @@ struct StudioSnapshot {
         size_t n=v.size();
         pod(n);
         if(reading) {
-            if(n>(data.size()-pos)/sizeof(Item)) throw std::length_error("snapshot array");
+            if(n>(length-pos)/sizeof(Item)) throw std::length_error("snapshot array");
             v.resize(n);
         }
         block(v.data(),n*sizeof(Item));
@@ -47,6 +87,32 @@ struct StudioSnapshot {
         if(reading) v.resize(n);
         for(auto& x:v) fn(x);
     }
+    // PFM samples originate as floats. Keep geometry in double precision
+    // to avoid changing shared edges. Coarser mip averages are rounded once.
+    void pixels(std::vector<Vec>& v) {
+        size_t n=v.size();
+        pod(n);
+        using RGB=std::array<float,3>;
+        if(reading) {
+            if(n>(length-pos)/sizeof(RGB)) throw std::length_error("snapshot pixels");
+            v.resize(n);
+        } else {
+            if(n>(entry.maxBytes-data.size())/sizeof(RGB)) throw std::length_error("snapshot pixels");
+            pos=data.size();
+            data.resize(pos+n*sizeof(RGB));
+        }
+        for(auto& c:v) {
+            RGB rgb;
+            if(reading) {
+                std::memcpy(&rgb,payload+pos,sizeof(rgb));
+                c={rgb[0],rgb[1],rgb[2]};
+            } else {
+                rgb={float(c.x),float(c.y),float(c.z)};
+                std::memcpy(data.data()+pos,&rgb,sizeof(rgb));
+            }
+            pos+=sizeof(rgb);
+        }
+    }
     void scene(Scene& s) {
         pod(s.width); pod(s.height); pod(s.eye); pod(s.target); pod(s.up);
         pod(s.fov); pod(s.envColor);
@@ -54,7 +120,7 @@ struct StudioSnapshot {
         each(s.materialNames,[&](auto& name){list(name);});
         each(s.materialAlbedoMaps,[&](auto& m){
             pod(m.width); pod(m.height); list(m.mipSize);
-            each(m.mips,[&](auto& level){list(level);});
+            each(m.mips,[&](auto& level){pixels(level);});
             if(reading) m.pixels=m.mips.at(0);
         });
         list(s.primitives);
@@ -89,20 +155,28 @@ struct StudioSnapshot {
     bool load(Scene& s,const std::string& file) {
         pso::Options opt{true,std::getenv("RT_STUDIO_SNAPSHOT")};
         if(!opt.active() || s.buildRevision || !prepare(file)) return false;
-        data=entry.read(opt,"studio-scene-v1");
-        if(!data.empty()) {
+#ifdef _WIN32
+        if(!std::getenv("RT_STUDIO_BUFFERED")) map(opt);
+        else
+#endif
+        {
+            data=entry.read(opt,"studio-scene-v2");
+            payload=data.data();
+            length=data.size();
+        }
+        if(length) {
             try {
                 Scene restored;
                 reading=true;
                 scene(restored);
-                if(pos!=data.size()) return false;
+                if(pos!=length) return false;
                 // The allowed material set contains no cloth, but DXR indexes
                 // the two derived arrays unconditionally for every material.
                 restored.clothNormalMask.resize(restored.materials.size());
                 restored.clothMultipleObjects.resize(restored.materials.size());
                 restored.buildRevision=1;
                 s=std::move(restored);
-                std::cerr<<"studio_scene_cache=hit bytes="<<data.size()<<"\n";
+                std::cerr<<"studio_scene_cache=hit bytes="<<length<<"\n";
                 return true;
             } catch(...) { return false; }
         }
@@ -112,7 +186,7 @@ struct StudioSnapshot {
         try {
             size_t estimate=s.primitives.size()*sizeof(Primitive)+1024*1024;
             for(auto& m:s.materialAlbedoMaps) {
-                for(auto& level:m.mips) estimate+=level.size()*sizeof(Vec);
+                for(auto& level:m.mips) estimate+=level.size()*3*sizeof(float);
             }
             if(estimate>entry.maxBytes) return true;
             data.reserve(estimate);
