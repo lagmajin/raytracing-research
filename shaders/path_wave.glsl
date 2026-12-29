@@ -48,7 +48,26 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
 }
 vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal,out vec3 transmission) {
     glow=vec3(0); skin=0.; metal=-1.0; transmission=vec3(0);
+#ifdef WF_PARTITION
+    // Partition only currently shading lanes. UV and geometry remain per hit.
+    uint id=floatBitsToUint(a.z);
+    uvec4 peers=subgroupPartitionNV(id);
+    uint leader=subgroupBallotFindLSB(peers);
+    MaterialData m;
+    if(gl_SubgroupInvocationID==leader) m=sceneMaterial(id);
+    m.diffuse=subgroupShuffle(m.diffuse,leader);
+    m.emission=subgroupShuffle(m.emission,leader);
+    m.uvTransform=subgroupShuffle(m.uvTransform,leader);
+    m.kind=subgroupShuffle(m.kind,leader);
+    m.textureOffset=subgroupShuffle(m.textureOffset,leader);
+    m.textureWidth=subgroupShuffle(m.textureWidth,leader);
+    m.textureHeight=subgroupShuffle(m.textureHeight,leader);
+    m.coeff[0]=subgroupShuffle(m.coeff[0],leader);
+    m.coeff[1]=subgroupShuffle(m.coeff[1],leader);
+    m.finishData=subgroupShuffle(m.finishData,leader);
+#else
     MaterialData m=sceneMaterial(floatBitsToUint(a.z));
+#endif
     kind=m.kind==1u ? 3u : m.kind==2u ? 4u : m.kind==3u ? 1u : m.kind==4u ? 2u : 0u;
     ior=m.diffuse.w;
     axis=vec3(0);

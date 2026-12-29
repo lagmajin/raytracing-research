@@ -2575,7 +2575,22 @@ int main(int argc,char** argv) {
             throw std::runtime_error("stereo requires resident pinhole triangle rooms");
         const bool lodHD=lodSession && scene.width==1920 && scene.height==1080;
         const uint64_t lodScratch=lodHD ? ray_lod::Request::scratchBytes : 0;
-        const wave_studio::Sequence studioSequence(pathFlags);
+        wave_studio::Sequence studioSequence(pathFlags);
+        ComPtr<ID3D12GraphicsCommandList7> enhanced;
+        if(pathWave && (pathFlags&512u)) {
+            if(std::getenv("RT_STUDIO_WAVE")) {
+                D3D12_FEATURE_DATA_D3D12_OPTIONS1 caps{};
+                if(SUCCEEDED(d.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1,&caps,sizeof(caps))) && caps.WaveOps)
+                    studioSequence.tag|=16384u;
+                std::cerr<<"studio_wave="<<bool(studioSequence.tag&16384u)<<"\n";
+            }
+            if(!globalPath && std::getenv("RT_STUDIO_SYNC")) {
+                D3D12_FEATURE_DATA_D3D12_OPTIONS12 caps{};
+                if(SUCCEEDED(d.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12,&caps,sizeof(caps))) && caps.EnhancedBarriersSupported)
+                    d.list.As(&enhanced);
+                std::cerr<<"studio_enhanced="<<bool(enhanced)<<"\n";
+            }
+        }
         auto output=d.buffer(studioSequence.planes*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> studioUpload;
@@ -2933,7 +2948,16 @@ int main(int argc,char** argv) {
                             d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),4,activeArgs.Get(),0);
                             moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,D3D12_RESOURCE_STATE_COPY_DEST);
                         } else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
-                        d.uavBarrier();
+                        if(enhanced) {
+                            D3D12_GLOBAL_BARRIER dependency{D3D12_BARRIER_SYNC_COMPUTE_SHADING,
+                                D3D12_BARRIER_SYNC_COMPUTE_SHADING,D3D12_BARRIER_ACCESS_UNORDERED_ACCESS,
+                                D3D12_BARRIER_ACCESS_UNORDERED_ACCESS};
+                            D3D12_BARRIER_GROUP group{};
+                            group.Type=D3D12_BARRIER_TYPE_GLOBAL;
+                            group.NumBarriers=1;
+                            group.pGlobalBarriers=&dependency;
+                            enhanced->Barrier(1,&group);
+                        } else d.uavBarrier();
                     }
                     if(sampleQuery && studioSequence.count==1) {
                         d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,UINT(spp)*strideTiming);

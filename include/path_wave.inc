@@ -24,6 +24,31 @@
 #define WF_SYNC barrier()
 #define WF_ADD(dst,x,old) old=atomicAdd(dst,x)
 #endif
+// Four byte counters, at most 64 increments each. Addition cannot
+// carry between bins. All lanes enter, including holes with a zero addend.
+#if defined(WF_DX) || defined(WF_SUBGROUP)
+#ifdef WF_DX
+#define WF_SUM(x) WaveActiveSum(x)
+#define WF_PREFIX(x) WavePrefixSum(x)
+#define WF_FIRST WaveIsFirstLane()
+#define WF_READ(x) WaveReadLaneFirst(x)
+#else
+#define WF_SUM(x) subgroupAdd(x)
+#define WF_PREFIX(x) subgroupExclusiveAdd(x)
+#define WF_FIRST (gl_SubgroupInvocationID==subgroupBroadcastFirst(gl_SubgroupInvocationID))
+#define WF_READ(x) subgroupBroadcastFirst(x)
+#endif
+#define WF_RESERVE(counter,delta,result) { \
+    uint increment=(delta); \
+    if((options&16384u)!=0u) { \
+        uint totalWave=WF_SUM(increment), priorWave=0u; \
+        if(WF_FIRST && totalWave!=0u) { WF_ADD(counter,totalWave,priorWave); } \
+        result=WF_READ(priorWave)+WF_PREFIX(increment); \
+    } else if(increment!=0u) { WF_ADD(counter,increment,result); } \
+}
+#else
+#define WF_RESERVE(counter,delta,result) { uint increment=(delta); if(increment!=0u) { WF_ADD(counter,increment,result); } }
+#endif
 // Dispatch records are {count, ceil(count/64), 1, 1}. A distinct record
 // per producer keeps even skipped passes empty without CPU readback.
 #ifdef WF_DX
@@ -854,7 +879,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(lane==0u) wfNext=0u;
         WF_SYNC;
         uint pos=0u;
-        if(live) { WF_ADD(wfNext,1u,pos); }
+        WF_RESERVE(wfNext,live ? 1u : 0u,pos)
         WF_SYNC;
         if(lane==0u && wfNext>0u)
             wfStart=wfReserve(wfHeader(size,sampleNo*3u*wfDepth()-1u),wfNext);
@@ -1513,7 +1538,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(lane==0u) wfCounts=0u;
         WF_SYNC;
         uint addend=(live ? 1u : 0u)+(continuing ? 256u : 0u), pos=0u;
-        if(addend!=0u) { WF_ADD(wfCounts,addend,pos); }
+        WF_RESERVE(wfCounts,addend,pos)
         WF_SYNC;
         if(lane==0u && (wfCounts&255u)!=0u)
             wfStart=wfReserve(wfHeader(size,record),wfCounts&255u);
@@ -1528,7 +1553,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(lane==0u) wfNext=0u;
         WF_SYNC;
         uint pos=0u;
-        if(continuing) { WF_ADD(wfNext,1u,pos); }
+        WF_RESERVE(wfNext,continuing ? 1u : 0u,pos)
         WF_SYNC;
         if(lane==0u && wfNext>0u) wfStart=wfReserve(wfHeader(size,record+1u),wfNext);
         WF_SYNC;
@@ -1538,7 +1563,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     if(lane==0u) wfCounts=0u;
     WF_SYNC;
     uint rank=0u;
-    if(live) { WF_ADD(wfCounts,1u<<(8u*bin),rank); }
+    WF_RESERVE(wfCounts,live ? 1u<<(8u*bin) : 0u,rank)
     WF_SYNC;
     uint prefix=wfCounts*0x01010101u;
     uint count=prefix>>24u;

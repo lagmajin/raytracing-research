@@ -51,7 +51,7 @@
 
 [NV拡張の検出記録](nri-vk-vendor-extension.md)に下記NV名9件を確認。
 名前の列挙、個別機能・プロパティ、デバイス作成時の有効化、正常描画、性能採否を
-別段階で管理する。この表の追加では機能ビット以降は未検証。非対応時は現行経路を維持。
+別段階で管理する。先頭2件と共通キューは[Junkshopで実験済み](junkshop-studio.md)。その他は機能ビット以降未検証。非対応時は現行経路を維持。
 
 |拡張|期待度|用途|最初の検証|
 |---|---|---|---|
@@ -73,4 +73,4 @@ DXRはWaveActiveSumと[WavePrefixCountBits](https://learn.microsoft.com/en-us/wi
 VulkanはsubgroupBallotとsubgroupAddを比較する。材質別予約はWaveMatchと
 WaveMultiPrefixの項目につなげる。影と継続の2種類の順位を独立に復元し、
 Wave間の同期は残す。空・全生存・部分Wave・可変幅で重複や欠落がないか確認する。
-64レーン全生存かつ幅32なら共有加算は理論上64→2回。実時間は未測定。
+64レーン全生存かつ幅32なら共有加算は理論上64→2回。DXRとVulkanの実時間は[Junkshop測定](junkshop-studio.md)参照。

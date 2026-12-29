@@ -1,4 +1,12 @@
 #version 460
+#ifdef WF_SUBGROUP
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#endif
+#ifdef WF_PARTITION
+#extension GL_NV_shader_subgroup_partitioned : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#endif
 #ifdef RT_FORCE_PERSIST
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_ballot : require

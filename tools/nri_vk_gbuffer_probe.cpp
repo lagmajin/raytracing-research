@@ -488,6 +488,7 @@ struct StaticUploads {
 #endif
 #include "vk_executable_stats.inc"
 struct SamplingOptions {
+    bool studioWave=false,studioPartition=false,studioSync=false;
     bool executableStats=false,probeDeepBeauty=false;
     bool packedVertices=false, filmPair=false;
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
@@ -578,6 +579,11 @@ public:
             throw std::runtime_error("transport layers require --no-visibility without Light Mix");
         sampling_ = sampling;
         sequence_=wave_studio::Sequence(sampling_.pathOptions);
+        if(std::strcmp(wave_studio::suffix(sampling_.pathOptions),".wave")!=0)
+            sampling_.studioWave=sampling_.studioPartition=false;
+        if(sampling_.studioWave) sequence_.tag|=16384u;
+        if(sampling_.pathOptions&512u)
+            std::cerr<<"studio_wave="<<sampling_.studioWave<<" partition="<<sampling_.studioPartition<<" sync2="<<sampling_.studioSync<<"\n";
         positionFetch_ = positionFetch;
         positionFetchActive_ = positionFetch;
         compactTrianglePositions_ = compactTrianglePositions;
@@ -1005,7 +1011,17 @@ public:
                         vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
                         if(global && (j || packedPrimary)) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
                         else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
-                        vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
+                        if(sampling_.studioSync && !global) {
+                            // Local dispatches consume only compute storage writes.
+                            VkMemoryBarrier2 memory{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                            memory.srcStageMask=memory.dstStageMask=VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+                            memory.srcAccessMask=VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                            memory.dstAccessMask=VK_ACCESS_2_SHADER_STORAGE_READ_BIT|VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                            VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                            dep.memoryBarrierCount=1;
+                            dep.pMemoryBarriers=&memory;
+                            vkCmdPipelineBarrier2(command,&dep);
+                        } else vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
                     }
                 }
                 vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_);
@@ -2364,7 +2380,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+wave_studio::suffix(sampling_.pathOptions)).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+(sampling_.studioPartition ? ".wave.partition" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -4279,6 +4295,30 @@ int main(int argc, char** argv) {
             std::vector<VkExtensionProperties> extensions(extensionCount);
             vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, extensions.data()),
                     "vkEnumerateDeviceExtensionProperties");
+            if(sampling.pathOptions&512u) {
+                VkPhysicalDeviceSubgroupProperties sg{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+                VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+                props.pNext=&sg;
+                vkGetPhysicalDeviceProperties2(physical,&props);
+                const auto supports=[&](VkSubgroupFeatureFlags mask) {
+                    return (sg.supportedStages&VK_SHADER_STAGE_COMPUTE_BIT) && (sg.supportedOperations&mask)==mask;
+                };
+                const auto basic=VK_SUBGROUP_FEATURE_BASIC_BIT|VK_SUBGROUP_FEATURE_BALLOT_BIT|VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
+                sampling.studioWave=std::getenv("RT_STUDIO_WAVE") && supports(basic);
+                if(std::getenv("RT_STUDIO_PARTITION") && supports(basic|VK_SUBGROUP_FEATURE_SHUFFLE_BIT|VK_SUBGROUP_FEATURE_PARTITIONED_BIT_NV)
+                   && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
+                       return !std::strcmp(e.extensionName,VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME);
+                   })) {
+                    rayQueryExtensions.push_back(VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME);
+                    sampling.studioPartition=true;
+                }
+                VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+                VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+                f.pNext=&f13;
+                vkGetPhysicalDeviceFeatures2(physical,&f);
+                sampling.studioSync=std::getenv("RT_STUDIO_SYNC") && f13.synchronization2 &&
+                    props.properties.apiVersion>=VK_API_VERSION_1_3 && !(sampling.pathOptions&2u);
+            }
             for (const char* required : rayQueryExtensions) {
                 const bool available = std::any_of(extensions.begin(), extensions.end(), [required](const auto& extension) {
                     return std::strcmp(extension.extensionName, required) == 0;

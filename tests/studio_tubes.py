@@ -71,6 +71,14 @@ f 3 2 4
             del os.environ[key]
         _,exact=draw(api,gray,root/"exact.pfm","wave",4)
         assert np.max(np.abs(lut-exact)) < .001
+        # Mixed hair/background lanes must keep every pixel.
+        switches=("WAVE","SYNC","PARTITION") if api=="vulkan" else ("WAVE","SYNC")
+        for key in switches:
+            os.environ["RT_STUDIO_"+key]="1"
+        _,grouped=draw(api,gray,root/"grouped.pfm","wave",4)
+        np.testing.assert_array_equal(grouped,exact)
+        for key in switches:
+            del os.environ["RT_STUDIO_"+key]
         os.environ.update(RT_STUDIO_RAYS="1", RT_STUDIO_TIMING="1", RT_STUDIO_STAGES="1")
         _,counts=draw(api,gray,root/"counts.pfm","wave",4)
         assert np.all(counts[...,0]==4) and np.all(counts>=0) and np.all(counts==np.floor(counts))
