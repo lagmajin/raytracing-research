@@ -2582,7 +2582,7 @@ int main(int argc,char** argv) {
         }
         const uint64_t mapBytes=(cacheFlags&0x8000u) ? 4*std::min<uint64_t>(mixPixels,65536) : 0;
         auto counter=d.buffer(headerBytes+mapBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto counterRead=d.buffer(28*submitPasses,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto counterRead=d.buffer(28*submitPasses+(lodHD ? ray_lod::Request::resultBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         std::vector<uint32_t> zero(headerBytes/4);
         if(globalPath) {
             for(size_t j=8;j<zero.size();j+=4) zero[j+2]=zero[j+3]=1;
@@ -3290,7 +3290,7 @@ int main(int argc,char** argv) {
                 }
                 d.list->ResourceBarrier(1,&barrier);
                 if(request.metric>1)
-                    d.list->CopyBufferRegion(readback.Get(),0,output.Get(),imageBytes+request.resultOffset,request.resultBytes);
+                    d.list->CopyBufferRegion(counterRead.Get(),28*submitPasses,output.Get(),imageBytes+request.resultOffset,request.resultBytes);
             }
             if(nrdInput && live.save) {
                 const uint64_t offset=2*imageBytes+(iteration&1)*(2*imageBytes+64);
@@ -3408,10 +3408,10 @@ int main(int argc,char** argv) {
             writePfm(argv[2],scene.width,scene.height,pixels);
         }
         if(request.metric>1) {
-            D3D12_RANGE range{0,request.resultBytes};
-            check(readback->Map(0,&range,&ptr),"Map LOD reduction");
-            request.report(ptr);
-            readback->Unmap(0,nullptr);
+            D3D12_RANGE range{28*SIZE_T(submitPasses),28*SIZE_T(submitPasses)+request.resultBytes};
+            check(counterRead->Map(0,&range,&ptr),"Map LOD reduction");
+            request.report(static_cast<const char*>(ptr)+range.Begin);
+            counterRead->Unmap(0,nullptr);
         }
         request.done(lodMs);
         }

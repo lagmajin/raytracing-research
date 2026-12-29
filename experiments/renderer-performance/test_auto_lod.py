@@ -9,6 +9,38 @@ import auto_lod as lod
 
 
 class AutoLodTests(unittest.TestCase):
+    def test_camera_limits(self):
+        pose = [0,0,0,0,0,1,0,1,0,60]
+        anchor = dict(pose=pose,winner="both",when=lod.time.time())
+        with patch.object(lod,"read_profile",return_value=anchor):
+            def choose(x=.01,target=.02,fov=60):
+                return lod.nearby(dict(profile=None,pose=[x,0,0,target,0,1,0,1,0,fov]))
+            self.assertEqual(choose(),"both")
+            self.assertIsNone(choose(0,0))
+            self.assertIsNone(choose(.06,.06))
+            self.assertIsNone(choose(target=.2))
+            self.assertIsNone(choose(fov=61))
+            anchor["when"] -= lod.DAY
+            self.assertIsNone(choose())
+
+    def test_no_replay(self):
+        from unittest.mock import Mock, call
+        s = Mock()
+        err = dict(mse=1,mae8=0,tail8=0)
+        s.measure.side_effect = [8,10]
+        s.prefix.return_value = 10
+        s.extend.return_value = (30,err)
+        s.metric.return_value = (8,err)
+        self.assertEqual(lod.reuse_tune(s,"shader")["winner"],"shader")
+        self.assertEqual(s.measure.call_args_list,[call("shader"),call("default",True)])
+        s.metric.assert_called_once_with("shader",True)
+        s.measure.side_effect = [8,10]
+        s.metric.return_value = (8,dict(err,tail8=.02))
+        self.assertEqual(lod.reuse_tune(s,"shader")["winner"],"default")
+        s.measure.side_effect = [10]
+        self.assertEqual(lod.reuse_tune(s,"default")["ref_passes"],0)
+        s.probe.assert_not_called()
+
     def test_selector(self):
         def choose(times, mse=1, mae8=0, p99=0):
             return lod.select({

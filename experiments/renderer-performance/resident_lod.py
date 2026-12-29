@@ -40,7 +40,9 @@ class Session:
     def extend(self):
         return self.request("ref",7)
 
-    def metric(self, mode):
+    def metric(self, mode, save=False):
+        if save:
+            return self.request(mode,8)
         return self.request(mode,3 if mode=="ref" else 4 if mode=="default" else 5)
 
     def measure(self, mode, save=False):
@@ -60,9 +62,9 @@ class Session:
                 ms = float(line.split("=")[1])
                 if not math.isfinite(ms) or ms<=0:
                     raise ValueError(line)
-                if action in (4,5,7) and error is None:
+                if action in (4,5,7,8) and error is None:
                     raise RuntimeError("missing GPU reduction")
-                if action==1:
+                if action in (1,8):
                     self.frame.replace(self.path(mode))
                 return ms,error
         raise RuntimeError("renderer exited before completing "+mode)

@@ -6,7 +6,7 @@
 
 namespace ray_lod {
 // One process owns a scene. Commands select a two-pass batch or an eight-pass
-// reference. Only the first observation and final beauty need RGB readback.
+// reference. Action 8 returns candidate metrics and RGB in the same batch.
 struct Request {
     unsigned detail=0, ray=0, passes=2;
     static constexpr unsigned resultOffset=(1920*1080*2+32400)*16;
@@ -28,7 +28,7 @@ struct Request {
         unsigned mode, copy;
         if(!(std::cin>>mode>>copy)) return false;
         // 6 captures the first two ordinary passes, 7 immediately extends them.
-        if(mode>6 || copy>7 || (copy==6 && mode!=0) ||
+        if(mode>6 || copy>8 || (copy==8 && (mode==0 || mode==6)) || (copy==6 && mode!=0) ||
            (copy==7 && (mode!=6 || !prefixReady)) ||
            (copy>=3 && copy<=5 && ((mode==6)!=(copy==3))))
             throw std::runtime_error("invalid resident LOD command");
@@ -37,9 +37,9 @@ struct Request {
         detail=mode==5 ? 3 : mode<4 ? mode : 0;
         ray=mode==4 || mode==5;
         passes=(mode==6 ? 8 : 2)-start;
-        save=copy==1;
+        save=copy==1 || copy==8;
         preview=copy==2;
-        metric=prefixReady ? 1u : copy>=3 ? copy-2 : 0;
+        metric=copy==8 ? 3u : prefixReady ? 1u : copy>=3 ? copy-2 : 0;
         return true;
     }
     void done(double ms) const {

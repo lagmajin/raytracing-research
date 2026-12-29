@@ -67,7 +67,7 @@ def confirm(data, baseline, selected):
             data["winner"] = "default"
 
 
-def identity(api, scene):
+def identity(api, scene, view=None):
     # No cross-device reuse on ambiguous multi-adapter hosts.
     try:
         devices = subprocess.check_output(
@@ -101,8 +101,17 @@ def identity(api, scene):
         files += [build/"Release/rt_nri_vk_gbuffer_probe.exe"]
         files += sorted((build/"nri-shaders").glob("nri_hybrid_direct_shadow.comp*.spv"))
         files += [build/"nri-shaders"/("nri_gbuffer."+s+".spv") for s in ("vert","frag")]
-    for f in files:
+    for f in files[1:]:
         h.update(f.read_bytes())
+    raw = scene.read_bytes()
+    cameras = [line for line in raw.splitlines() if line.split()[:1]==[b"camera"]]
+    if view is not None and len(cameras)==1:
+        pose = list(map(float,cameras[0].split()[1:]))
+        if len(pose)==10 and np.isfinite(pose).all():
+            family = h.copy()
+            family.update(b"view:"+b"\n".join(line for line in raw.splitlines() if line!=cameras[0]))
+            view.update(profile=CACHE/("view-"+family.hexdigest()+".json"),pose=pose)
+    h.update(raw)
     return CACHE/(h.hexdigest()+".json")
 
 
@@ -224,8 +233,67 @@ def deferred_tune(session):
     return data
 
 
+def nearby(view):
+    if not view:
+        return None
+    anchor = read_profile(view["profile"])
+    if not anchor or time.time()-anchor["when"]>=DAY:
+        return None
+    try:
+        a,b = (np.asarray(p,dtype=float) for p in (anchor["pose"],view["pose"]))
+        if a.shape!=(10,) or not np.isfinite(a).all() or a[9]!=b[9] or np.array_equal(a,b):
+            return None
+        u,v = a[3:6]-a[:3], b[3:6]-b[:3]
+        norm = np.linalg.norm
+        if norm(a[:3]-b[:3])>.05*min(norm(u),norm(v)):
+            return None
+        for x,y in ((u,v),(a[6:9],b[6:9])):
+            if not np.dot(x,y)>np.cos(np.deg2rad(5))*norm(x)*norm(y):
+                return None
+        return anchor["winner"]
+    except (KeyError,ValueError,TypeError):
+        return None
+
+
+def reuse_tune(session, hint=None):
+    """Retain fallback and finalist images. A moved camera borrows only a mode."""
+    start = time.perf_counter()
+    low,best = screen(session) if hint is None else ({},[] if hint=="default" else [hint])
+    times = {m:[session.measure(m)] for m in best}
+    base = times["default"] = [session.measure("default",True)]
+    viable = sorted((m for m in best if times[m][0]<base[0]),key=lambda m:times[m][0])
+    data = dict(winner="default",full_ms=times,low_ms=low,ref_passes=0,hint=hint)
+    if viable:
+        base.append(session.prefix())
+        ms,error = session.extend()
+        metrics = {"default":dict(ms=base,**error)}
+        data.update(metrics=metrics,ref_ms=ms,ref_passes=6)
+        for m in viable:
+            ms,error = session.metric(m,True)
+            times[m].append(ms)
+            metrics[m] = dict(ms=times[m],**error)
+            if select(metrics)==m:
+                data["winner"]=m
+                if any(t>.90*b for t,b in zip(times[m],base)):
+                    pairs = {m:[],"default":[]}
+                    for mode in (m,"default","default",m):
+                        pairs[mode].append(session.measure(mode))
+                    confirm(data,pairs["default"],pairs[m])
+                if data["winner"]!="default":
+                    break
+                # Exclude failed pilots from subsequent selection.
+                metrics[m]["ms"] = []
+    winner = data["winner"]
+    if hint is None:
+        data["opponent"]="default" if winner!="default" else min(best,key=lambda m:mean(times[m]))
+    data.update(swept=time.time(),output_ms=base[0] if winner=="default" else times[winner][-1],
+                tune_seconds=time.perf_counter()-start)
+    return data
+
+
 def render(api, scene, target, refresh=False):
-    profile = identity(api,scene)
+    view = {}
+    profile = identity(api,scene,view)
     data = None if refresh else read_profile(profile)
     now = time.time()
     event = "hit"
@@ -242,11 +310,14 @@ def render(api, scene, target, refresh=False):
         with tempfile.TemporaryDirectory(dir=out) as tmp, Session(api,scene,tmp) as session:
             check = revisit(session,data,now) if eligible(data,now) else None
             if check is None:
-                event = "tune"
-                data = deferred_tune(session)
+                hint = nearby(view) if not refresh and not data else None
+                event = "tune" if hint is None else "camera"
+                data = reuse_tune(session,hint)
+                if view and hint is None:
+                    save(view["profile"],dict(winner=data["winner"],pose=view["pose"]))
                 elapsed = data["tune_seconds"]
                 mode = data["winner"]
-                ms = session.measure(mode,True)
+                ms = data["output_ms"]
             else:
                 event = "audit"
                 mode,ms = check["mode"],check["ms"]
@@ -255,7 +326,7 @@ def render(api, scene, target, refresh=False):
         save(profile,data)
     Image.fromarray(display(x)).save(target.with_suffix(".png"))
     return dict(mode=mode, cache_hit=event!="tune", event=event, ms=ms,
-                tune_seconds=elapsed,extra_ref_passes=data.get("ref_passes",0) if event=="tune" else 0)
+                tune_seconds=elapsed,extra_ref_passes=data.get("ref_passes",0) if event in ("tune","camera") else 0)
 
 
 if __name__=="__main__":

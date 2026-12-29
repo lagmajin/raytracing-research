@@ -1,0 +1,310 @@
+{
+  "vulkan-bathroom": {
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 12695.832199999131,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 12683.062399970368,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 9806.369899888523,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": true,
+        "wall_ms": 11836.645999923348,
+        "mode": "both",
+        "extra": 6
+      }
+    ],
+    "hint": null,
+    "gpu_ms": {
+      "both": 551.038784,
+      "default": 656.155712
+    },
+    "mse": [
+      2.3953181429657784,
+      2.3954321689454146,
+      2.3954321689454146
+    ],
+    "mae8": 0.23284207818930042
+  },
+  "vulkan-bathroom-move": {
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 11339.00540007744,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 5905.5821999209,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 6138.998299953528,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": true,
+        "wall_ms": 11622.896200045943,
+        "mode": "both",
+        "extra": 6
+      }
+    ],
+    "hint": "both",
+    "gpu_ms": {
+      "both": 571.664288,
+      "default": 703.042304
+    },
+    "mse": [
+      2.399195206405493,
+      2.3992739048120284,
+      2.3992739048120284
+    ],
+    "mae8": 0.2337040252057613
+  },
+  "vulkan-kitchen": {
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 8350.398699985817,
+        "mode": "combo",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 6882.605100050569,
+        "mode": "combo",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 6762.360999942757,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": true,
+        "wall_ms": 8457.595400046557,
+        "mode": "combo",
+        "extra": 6
+      }
+    ],
+    "hint": null,
+    "gpu_ms": {
+      "both": 375.701632,
+      "default": 433.60288
+    },
+    "mse": [
+      1.0714952058057265,
+      1.0721009342463799,
+      1.0700014771405162
+    ],
+    "mae8": 0.06632539223251029
+  },
+  "vulkan-kitchen-move": {
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 8488.808199996129,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 4328.235700028017,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 4380.816100048833,
+        "mode": "both",
+        "extra": 6
+      },
+      {
+        "old": true,
+        "wall_ms": 8291.930300067179,
+        "mode": "combo",
+        "extra": 6
+      }
+    ],
+    "hint": "both",
+    "gpu_ms": {
+      "both": 384.668256,
+      "default": 452.46688
+    },
+    "mse": [
+      0.5786400619724384,
+      0.579656862639309,
+      0.5786554411032186
+    ],
+    "mae8": 0.06703446502057613
+  },
+  "dxr-bathroom": {
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 1146.7953000683337,
+        "mode": "default",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 808.1308000255376,
+        "mode": "default",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 873.3815000159666,
+        "mode": "default",
+        "extra": 6
+      },
+      {
+        "old": true,
+        "wall_ms": 455.66830004099756,
+        "mode": "default",
+        "extra": 0
+      }
+    ],
+    "hint": null,
+    "gpu_ms": {
+      "default": 72.828512
+    },
+    "mse": [
+      1.1465867807977506,
+      1.1465867807977506,
+      1.1465867807977506
+    ],
+    "mae8": 0.0
+  },
+  "dxr-bathroom-move": {
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 888.7125999899581,
+        "mode": "default",
+        "extra": 6
+      },
+      {
+        "old": false,
+        "wall_ms": 102.82969998661429,
+        "mode": "default",
+        "extra": 0
+      },
+      {
+        "old": false,
+        "wall_ms": 101.31790000014007,
+        "mode": "default",
+        "extra": 0
+      },
+      {
+        "old": true,
+        "wall_ms": 449.71409998834133,
+        "mode": "default",
+        "extra": 0
+      }
+    ],
+    "hint": "default",
+    "gpu_ms": {
+      "default": 70.363648
+    },
+    "mse": [
+      1.1394136630864817,
+      1.1394136630864817,
+      1.1394136630864817
+    ],
+    "mae8": 0.0
+  },
+  "dxr-kitchen": {
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 637.611799989827,
+        "mode": "default",
+        "extra": 0
+      },
+      {
+        "old": false,
+        "wall_ms": 376.478899968788,
+        "mode": "default",
+        "extra": 0
+      },
+      {
+        "old": false,
+        "wall_ms": 749.0197999868542,
+        "mode": "default",
+        "extra": 6
+      },
+      {
+        "old": true,
+        "wall_ms": 627.243599970825,
+        "mode": "default",
+        "extra": 0
+      }
+    ],
+    "hint": null,
+    "gpu_ms": {
+      "default": 66.722624
+    },
+    "mse": [
+      0.21193259666564654,
+      0.21193259666564654,
+      0.21193259666564654
+    ],
+    "mae8": 0.0
+  },
+  "dxr-kitchen-move": {
+    "rows": [
+      {
+        "old": true,
+        "wall_ms": 581.2206999398768,
+        "mode": "default",
+        "extra": 0
+      },
+      {
+        "old": false,
+        "wall_ms": 102.36780007835478,
+        "mode": "default",
+        "extra": 0
+      },
+      {
+        "old": false,
+        "wall_ms": 105.85410008206964,
+        "mode": "default",
+        "extra": 0
+      },
+      {
+        "old": true,
+        "wall_ms": 558.5102000040933,
+        "mode": "default",
+        "extra": 0
+      }
+    ],
+    "hint": "default",
+    "gpu_ms": {
+      "default": 66.129792
+    },
+    "mse": [
+      0.17330722977696608,
+      0.17330722977696608,
+      0.17330722977696608
+    ],
+    "mae8": 0.0
+  }
+}
