@@ -116,16 +116,6 @@ float wfShare(V spec,V response) {
     V f=clamp(spec/max(response,V(1e-20,1e-20,1e-20)),V(0,0,0),V(1,1,1));
     return dot(round(f*255.0),V(1,256,65536));
 }
-void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
-    wfAcc(i,value);
-    if(wfSplit()) {
-        uint addr=wfSpec(size,i);
-        F sum=wfLoad(addr);
-        uint p=uint(bounce==0u ? directShare : sum.w);
-        V fraction=V(p&255u,(p>>8u)&255u,p>>16u)/255.0;
-        wfStore(addr,F(sum.xyz+fraction*value,sum.w));
-    }
-}
 F queueMean(uint i) {
     WF_DIM dim=wfDimensions();
     F m=wfLoad(wfBasePlanes()*dim.x*dim.y+i);
@@ -192,6 +182,18 @@ uint studioWord() {
     return uint(params.right.w);
 #endif
 }
+void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
+    wfAcc(i,value);
+    if(bounce>0u && (studioWord()&1048576u)!=0u)
+        wfAcc(wfHistory(size,i),value);
+    if(wfSplit()) {
+        uint addr=wfSpec(size,i);
+        F sum=wfLoad(addr);
+        uint p=uint(bounce==0u ? directShare : sum.w);
+        V fraction=V(p&255u,(p>>8u)&255u,p>>16u)/255.0;
+        wfStore(addr,F(sum.xyz+fraction*value,sum.w));
+    }
+}
 uint studioFrame(){return (studioWord()>>8u)&63u;}
 bool studioPilot(){return (studioWord()&65536u)!=0u;}
 bool studioCold(uint size,uint i,uint channel) {
@@ -237,6 +239,7 @@ bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
     }
     if(sampleNo==0u) {
         uint j=wfHistory(size,i);
+        if((studioWord()&1048576u)!=0u) wfStore(j,F(0,0,0,0));
         if((wfResearch()&16384u)!=0u) wfStore(j,F(0,0,0,0));
         if((wfResearch()&1048576u)!=0u) {
             wfStore(j+11u*size,F(0,0,0,0));
@@ -724,6 +727,11 @@ F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
         float strength=(.32+.54*defocus)*v/(v+.012*y*y+1e-10)
                        *min(1.0,12.0/max(m.w,1.0));
         if(strength<.02) return result;
+        bool gi=(studioWord()&1048576u)!=0u && y<.025;
+        float scale=float(samples/(studioFrame()+1u));
+        V indirect=gi ? wfLoad(wfHistory(size,i)).xyz*(scale/max(m.w,1.0)) : V(0,0,0);
+        if(gi) strength=min(.96,strength*1.35+.12*defocus);
+        V giSum=indirect;
         V sum=result.xyz;
         float weight=1.0;
         for(int dy=-2;dy<=2;++dy) for(int dx=-2;dx<=2;++dx) {
@@ -741,8 +749,23 @@ F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
             float contrast=(y-l)/(y+l+.001);
             float w=1.0/(1.0+.28*float(dx*dx+dy*dy)+25.0*dz+
                          (14.0-10.0*defocus)*contrast*contrast+noise/(l*l+.000001));
+            if(gi) {
+                // Limit leakage of isolated bright samples into darker neighbors.
+                V otherGI=wfLoad(wfHistory(size,j)).xyz*(scale/max(q.w,1.0));
+                float limit=2.0*y+.02;
+                float ratio=1.0-clamp((.025-y)*60.0,0.0,1.0)*(1.0-min(1.0,limit/max(l,.00001)));
+                giSum+=otherGI*(w*ratio);
+                q.xyz*=ratio;
+            }
             sum+=q.xyz*w;
             weight+=w;
+        }
+        if(gi) {
+            // Smooth the secondary component more in shadows, without
+            // applying the extra correction to direct illumination.
+            float extra=.22/(1.0+12.0*y);
+            V delta=giSum/weight-indirect;
+            result.xyz=max(V(0,0,0),result.xyz+extra*delta);
         }
         result.xyz+=strength*(sum/weight-result.xyz);
         return result;
@@ -855,7 +878,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 // circular and even-bladed apertures. Keep odd polygons uniform.
                 float radial=wfRand(lensSeed)+float(sampleNo/2u)*.754877666;
                 float sector=wfRand(lensSeed)+float(sampleNo/2u)*.569840296+.5*float(sampleNo%2u);
-                // Keep R2 sample prefixes shared with the high-spp reference.
+                if((options&524288u)!=0u) {
+                    // Six equal-area annuli, six antipodal axes. Rotate the
+                    // whole pattern per pixel and per twelve-sample block.
+                    uint pairId=(sampleNo/2u)%6u;
+                    uint jitter=wfSeed(i)^0x69e224afu^(sampleNo/12u)*0x85ebca6bu;
+                    radial=wfRand(jitter)+float((pairId*5u)%6u)/6.0;
+                    sector=wfRand(jitter)+float((pairId*2u+pairId/3u)%6u)/12.0+.5*float(sampleNo%2u);
+                }
                 float radius=settings.y*sqrt(radial-floor(radial));
                 sector-=floor(sector);
                 float phi=6.28318530718*sector;
