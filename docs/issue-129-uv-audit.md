@@ -33,3 +33,21 @@ Kitchen の small.rt は320×180、アルベドマップ指定18件。CPU Releas
 [測定値](measurements/kitchen-uv-129.json) の再現には次のコマンドを使う。キャッシュの系列は末尾に --cache を付ける。
 
     python experiments/renderer-performance/kitchen_uv.py out/backlog-release/Release/rt_render.exe out/interiors/kitchen/small.rt
+
+## DXR ゼロ寄与の影レイを残す費用
+
+RTX 4070 Ti、621.47、Release。experiments/renderer-performance/kitchen_shadow.py に rt_dxr.exe と Kitchen small.rt（kshadow、320×180、compact mesh）を渡す。他は scenes/名前.rt と一辺のサイズを渡し static-no-stats を使う。32 spp、深度6、統計無効。seed 101/202/303 で OFF→ON→ON→OFF、次は逆順、最後は元の順。各起動の常駐17回（他は31回）から冒頭2回を除外。GPU dispatch のみで AS 構築、初期化、転送を含まない。[生データ](measurements/shadow-129.json)。
+
+各列は起動別中央値の中央値 / 全フレーム P95 (ms)。差は seed 内の起動中央値の平均差を3組で平均、± は自由度2の t による参考95%区間の半幅。負荷の時間相関、クロック・温度は未補正。0.1 ms の差を安定して判別できない。
+
+|条件|既定|eager|ON − OFF|
+|---|---:|---:|---:|
+|kshadow|10.890 / 13.392|11.629 / 14.151|+0.547 ± 0.273|
+|cornell-256|4.990 / 6.208|5.797 / 7.087|+0.902 ± 0.526|
+|cornell-512|19.279 / 20.381|21.953 / 23.317|+2.693 ± 0.345|
+|many_lights-256|4.507 / 5.618|5.465 / 6.430|+0.903 ± 0.239|
+|many_lights-512|16.618 / 17.589|19.452 / 20.902|+2.878 ± 0.892|
+|specular-256|5.261 / 6.431|5.765 / 7.025|+0.527 ± 0.315|
+|specular-512|20.256 / 21.439|22.213 / 23.722|+2.025 ± 0.147|
+
+全84出力で同一条件・seed 内の PFM SHA256 一致。Kitchen で eager は遅く、既定のゼロ寄与省略を維持。GPU の UV は再利用データ出力や布評価にも使うので一律除去は保留。sub1 の先頭 6f67e24c は立体角の数値安定性で今回の交差列・影レイ切替とは別。未精査の範囲は参照記録を進めていない。
