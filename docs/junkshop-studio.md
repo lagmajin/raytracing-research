@@ -281,3 +281,59 @@ AABBヒットグループではない。端面・関節の隙間、内部始点�
 円筒で暗くなる傾向とGPU時間の悪化が残るので既定化しない。Vulkan総秒の逆転を
 高速化とは判定しない。DXRの通常経路も再コンパイル後は前回とPFMハッシュが違い、
 表示誤差は近いがビット一致はしない。キャッシュ間の一致とは別の比較。
+
+## ネイティブ毛髪AABB・負荷による開始待ち・転送用キャッシュ
+
+RTX 4070 Ti、Release、Junkshop、1920×1080、上限48 spp、seed 42、深度4、
+Wavefront local / Light Tree / adaptive。総時間は新規プロセス、負荷確認と開始待ち、
+PFMとプレビュー保存まで。BlenderとCPU OIDNは別。信頼できるローカル専用。
+
+    python experiments/renderer-performance/studio_tubes.py out/interiors/studio/fiber.rt out/interiors/studio/native.rt --native
+    $env:RT_STUDIO_CACHE="$env:LOCALAPPDATA/RaytracingResearch/studio-v1"
+    $env:RT_STUDIO_SNAPSHOT=$env:RT_STUDIO_CACHE
+    $env:RT_STUDIO_STREAM=$env:RT_STUDIO_CACHE
+    $env:RT_STUDIO_TIMING="1"
+    $env:RT_STUDIO_NATIVE="1"
+    $env:RT_STUDIO_SCHEDULE="1"
+    python experiments/renderer-performance/studio_ab.py dxr out/interiors/studio/native.rt out/transport/test --spp 48 --selectors tree tree
+
+vulkanも同様。RT_STUDIO_NATIVEは専用出力に限定。毛髪を末尾にまとめ、各区間の
+始点、半径方向、軸を直角三角形の形式で格納。通常リボンと旧四角柱では解除する。
+DXRはcompact triangle、Vulkanは位置込みのフラットなメタデータで実行。
+51,328区間を410,624三角形から51,328箱に変更。静的三角形BLASと分離し
+後者だけをシリアライズ。インラインRayQueryのAABB候補で有限円筒側面を解き、
+DXRでCommitProceduralPrimitiveHit、VulkanでrayQueryGenerateIntersectionEXT。
+最近接探索の32回上限は不要。端面・関節、内部始点、テーパーは近似のまま。
+斜視テストで四角柱40px、旧円筒とネイティブは両APIとも28px。
+
+透過エネルギーのうち次の繊維に入る係数を e=0.65 T とし、反射色 c で
+c e / (1-e(1-c)) を幾何級数で加算。繊維間の個別の位置を追うモデルではない。
+影レイは各交点で直径透過率×0.909を乗算。屈折による方向変化と弦長差を無視。
+旧円筒、AABB初版（不透明影）、透過影版の順に右髪の表示MAEは
+DXR 16.597 / 17.277 / 15.440、Vulkan 16.603 / 17.321 / 15.471。
+露出と領域は上記と共通。最終版の全体MAEは両方12.054、顔は13.392 / 13.389。
+暗さは残る。透過影により遮蔽物一つで打ち切れる条件が減った。
+
+studio_auto.draw の開始前に単一NVIDIA GPUで使用率80%以上なら最大約8秒の
+バックオフ。取得失敗・複数GPU時は即実行。動作中のプリエンプションは行わない。
+sub1 169〜170、proof/sampling 93〜94、#22の171計画、本体 #84を確認。
+時変負荷が結果を反転し得るため、旧→新→新→旧の全試行を記す。同期時間だけで
+他負荷分を差し引かない。単体テストでは負荷低下と待ち上限の両方を確認。
+
+| API | 旧円筒→native→native→旧円筒 GPU ms | 同じ順序の総秒 |
+|---|---|---|
+| DXR | 3430 / 1663 / 1620 / 839 | 34.03 / 7.30 / 7.17 / 6.50 |
+| Vulkan | 1074 / 1807 / 1806 / 1087 | 11.39 / 10.79 / 8.98 / 10.52 |
+
+各方式2回のPFMはAPI内で一致。DXR先頭は負荷確認時26%でも長時間化し、
+起動前の観測だけでは防げない。Vulkan新方式の初回は静的BLAS保存あり。
+今回の機能は既定無効。GPU速度の改善は確認できない。
+
+RT_STUDIO_STREAM はGPU形式の面データ（DXR 345605724 B、Vulkan 307205088 B）
+を別ファイル化。Windowsで検査済みマップから4 MiBずつGPUのホスト可視転送領域に
+ワーカースレッドで直接コピーし、他の準備と重ねる。ローカルVRAMへは従来の
+コピーコマンドを使用。DirectStorage、描画中のページ入替、全資産のゼロコピーは
+未実装。キー照合のためCPU側のパックは残る。
+
+転送用キャッシュ無効の追加2試行はDXR 7.81 / 6.84秒、Vulkan 9.24 / 9.04秒。
+両APIで有効時とPFM一致。別時間帯であり小差から高速化を主張しない。

@@ -6,10 +6,11 @@ Buffer studioTransfer_;
 
 void prepareStudioCache(const std::vector<Vertex>& vertices) {
     rt::pso::Options opt{true,std::getenv("RT_STUDIO_CACHE")};
-    if(!opt.active() || sampling_.studio.empty() || meshes_.size()!=1 ||
+    if(!opt.active() || sampling_.studio.empty() || (meshes_.size()!=1 && !(sampling_.pathOptions&2048u)) ||
        sampling_.spatialLeaf || sampling_.roomCompact || sampling_.packedVertices) return;
     const auto& mesh=meshes_.front();
-    if(mesh.range.primitiveCount*3ull!=vertices.size()) return;
+    if(mesh.range.primitiveCount*3ull!=vertices.size() && !(sampling_.pathOptions&2048u)) return;
+    if(sampling_.pathOptions&2048u) studioCache_.word(mesh.range.primitiveCount);
     studioCache_.maxBytes=512u<<20;
     studioCache_.word(mesh.build.flags);
     studioCache_.word(mesh.geometry.flags);

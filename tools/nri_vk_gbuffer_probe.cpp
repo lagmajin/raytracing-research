@@ -631,7 +631,7 @@ public:
         for (auto& mesh : meshes_) {
             mesh.build.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
             const VkAccelerationStructureBuildRangeInfoKHR* range = &mesh.range;
-            if(!restoreStudio(command,mesh.handle)) cmdBuildAS_(command, 1, &mesh.build, &range);
+            if(&mesh!=&meshes_.front() || !restoreStudio(command,mesh.handle)) cmdBuildAS_(command, 1, &mesh.build, &range);
             // The next BLAS or TLAS reuses this scratch allocation.
             vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                                  VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0,
@@ -1896,6 +1896,30 @@ private:
             }
         }
         auto plan = vkpreview::planInstances(vertices, sampling_.instanceTriangles);
+        if(sampling_.pathOptions&2048u) {
+            if(sampling_.spatialLeaf || sampling_.instanceTriangles || compactTrianglePositions_ || sampling_.roomCompact)
+                throw std::runtime_error("native strands require full flat studio metadata");
+            uint32_t split=uint32_t(triangleInfo.size());
+            while(split && materials[triangleInfo[split-1].ids[1]].finish==4u) --split;
+            if(!split || split>=0xffffffu || split==triangleInfo.size())
+                throw std::runtime_error("expected native strand suffix");
+            uint32_t count=uint32_t(triangleInfo.size())-split;
+            plan.meshes.front().count=split;
+            plan.meshes.push_back({split,count});
+            plan.instances.push_back({split,1,{}});
+            fiberBoxes_=makeBuffer(physical_,device_,count*sizeof(VkAabbPositionsKHR),
+                VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true,true);
+            auto boxes=static_cast<VkAabbPositionsKHR*>(fiberBoxes_.mapped);
+            for(uint32_t j=0;j<count;++j) {
+                auto& q=triangleInfo[split+j];
+                float u[3],v[3];
+                for(int k=0;k<3;++k) {u[k]=q.b[k]-q.a[k]; v[k]=q.c[k]-q.a[k];}
+                auto b=rt::fiberBounds(q.a,u,v);
+                boxes[j]={b[0],b[1],b[2],b[3],b[4],b[5]};
+            }
+            std::cerr<<"studio_aabbs="<<count<<"\n";
+        }
         if(sampling_.minimizeOverlap && !sampling_.spatialLeaf)
             throw std::runtime_error("overlap splitting requires spatial BLAS");
         if(sampling_.spatialLeaf) {
@@ -1915,6 +1939,7 @@ private:
             std::cout<<"spatial_ms="<<std::chrono::duration<double,std::milli>(pso::Clock::now()-start).count()<<"\n";
             std::cout<<"overlap_volume="<<vkpreview::overlapVolume(vertices,order,plan)<<"\n";
         }
+        std::future<void> streamJob;
         if (compactTrianglePositions_) {
             std::vector<GpuTriangleInfoCompact> compact;
             compact.reserve(triangleInfo.size());
@@ -1933,7 +1958,9 @@ private:
             triangleMetadataBytes_ = sizeof(GpuTriangleInfo) * triangleInfo.size();
             triangleInfoBuffer_ = makeBuffer(physical_, device_, triangleMetadataBytes_,
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
-            std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), size_t(triangleMetadataBytes_));
+            if(!sampling_.studio.empty() && std::getenv("RT_STUDIO_STREAM"))
+                streamJob=rt::streamRecords("vk-faces-v1",triangleInfoBuffer_.mapped,triangleInfo.data(),size_t(triangleMetadataBytes_));
+            else std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), size_t(triangleMetadataBytes_));
         }
         if(sampling_.localScene) {
             uploads_.promote(physical_,device_,textureBuffer_,textureBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
@@ -1973,6 +2000,15 @@ private:
                 geometry.indexType=VK_INDEX_TYPE_UINT32;
                 geometry.indexData.deviceAddress=bufferAddress(spatialIndices_.buffer)+VkDeviceSize(range.first)*12;
             }
+            if((sampling_.pathOptions&2048u) && i==1) {
+                mesh.geometry.geometryType=VK_GEOMETRY_TYPE_AABBS_KHR;
+                mesh.geometry.flags|=VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
+                auto& aabb=mesh.geometry.geometry.aabbs;
+                aabb={VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR};
+                aabb.data.deviceAddress=bufferAddress(fiberBoxes_.buffer);
+                aabb.stride=sizeof(VkAabbPositionsKHR);
+                builtTriangles-=range.count;
+            }
             mesh.build = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
             mesh.build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
             mesh.build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
@@ -1988,6 +2024,7 @@ private:
         }
         blasBytes_=asStorageBytes_;
         prepareStudioCache(vertices);
+        if(streamJob.valid()) streamJob.get();
         if(sampling_.roomCompact && (meshes_.size()!=1 || plan.instances.size()!=1))
             throw std::runtime_error("compact room requires one BLAS and instance");
         std::vector<VkAccelerationStructureInstanceKHR> instances(plan.instances.size());
@@ -2523,6 +2560,7 @@ private:
     VkAccelerationStructureBuildGeometryInfoKHR tlasBuild_{};
     VkAccelerationStructureBuildRangeInfoKHR tlasRange_{};
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
+    Buffer fiberBoxes_;
     Buffer spatialIndices_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
     Buffer visibility_;
     VkPipeline resolvePipeline_{};
@@ -3695,7 +3733,8 @@ int main(int argc, char** argv) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
         } else if (option=="--path-studio") {
             sampling.pathWave=true; sampling.pathOptions|=512u;
-            if(std::getenv("RT_STUDIO_TUBES")) sampling.pathOptions|=1024u;
+            if(std::getenv("RT_STUDIO_NATIVE")) sampling.pathOptions|=2048u;
+            else if(std::getenv("RT_STUDIO_TUBES")) sampling.pathOptions|=1024u;
             sampling.studio=wave_studio::read(argv[1]);
         } else if (option=="--path-stream") {
             sampling.pathWave=true; sampling.pathOptions|=258u;

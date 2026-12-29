@@ -16,6 +16,26 @@ from auto_lod import display, out, read_pfm
 MODES = ("wave","global","stream")
 
 
+def schedule(max_wait, sample=None, clock=time.monotonic, sleep=time.sleep):
+    """Bounded studio job admission. Unsupported/multi-GPU hosts fail open."""
+    def load():
+        rows=subprocess.check_output(["nvidia-smi","--query-gpu=utilization.gpu",
+            "--format=csv,noheader,nounits"],text=True,timeout=2).strip().splitlines()
+        return int(rows[0]) if len(rows)==1 else None
+    start=clock()
+    delay=.15
+    while True:
+        try:
+            busy=(sample or load)()
+        except (OSError,ValueError,subprocess.SubprocessError):
+            busy=None
+        remaining=max_wait-(clock()-start)
+        if busy is None or busy<80 or remaining<=0:
+            return clock()-start,busy
+        sleep(min(remaining,delay))
+        delay=min(1.,delay*1.6)
+
+
 def draw(api,scene,pfm,mode,spp):
     build = Path("build-hybrid-preview-"+api)
     if api=="dxr":
@@ -26,9 +46,12 @@ def draw(api,scene,pfm,mode,spp):
                s/"nri_gbuffer.frag.spv","--position-mode","ray-plane","--direct-shadow",
                s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--local-scene","--no-visibility","--allow-ambiguous-edges",
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
+    if os.environ.get("RT_STUDIO_SCHEDULE"):
+        waited,busy=schedule(8.)
+        print(f"studio_schedule_s={waited:.4f} gpu_percent={busy}",flush=True)
     proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
     for line in proc.stderr.splitlines():
-        if line.startswith(("studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
+        if line.startswith(("studio_stream=","studio_aabbs=","studio_budget=","studio_samples_ms=","studio_wait_ms=","studio_scene_cache=","studio_mesh_cache=","studio_blas_cache=")):
             print(line,flush=True)
     if proc.returncode:
         raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))
@@ -72,7 +95,8 @@ def profile(api,scene,spp):
                 files.append(scene.parent/line.decode().split()[2])
     linear="RT_STUDIO_LINEAR" in os.environ
     single="RT_STUDIO_SINGLE" in os.environ
-    h=hashlib.sha256(f"{single}/{linear}/{api}/{device[0]}/{spp}".encode())
+    geometry=("RT_STUDIO_NATIVE" in os.environ,"RT_STUDIO_TUBES" in os.environ)
+    h=hashlib.sha256(f"{geometry}/{single}/{linear}/{api}/{device[0]}/{spp}".encode())
     for path in files:
         h.update(str(path.resolve()).encode())
         h.update(str(path.stat().st_size).encode())

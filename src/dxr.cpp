@@ -774,7 +774,7 @@ int main(int argc,char** argv) {
             }
             if(arg=="--interactive") { interactive=pipelineSetup=localScene=true; continue; }
             if(arg=="--local-scene") { localScene=true; continue; }
-            if(arg=="--path-studio") { pathWave=true; pathFlags|=512u; if(std::getenv("RT_STUDIO_TUBES")) pathFlags|=1024u; continue; }
+            if(arg=="--path-studio") { pathWave=true; pathFlags|=512u; if(std::getenv("RT_STUDIO_NATIVE")) pathFlags|=2048u; else if(std::getenv("RT_STUDIO_TUBES")) pathFlags|=1024u; continue; }
             if(arg=="--path-stream") { pathWave=true; pathFlags|=258u; continue; }
             if(arg=="--path-guide") { pathWave=true; pathFlags|=136u; continue; }
             if(arg=="--path-split" || arg=="--path-neural") {
@@ -1522,6 +1522,22 @@ int main(int argc,char** argv) {
                 std::memcpy(&beamData[k*10+1],vertices.data()+9ull*i,36);
             }
         }
+        std::vector<D3D12_RAYTRACING_AABB> hairBounds;
+        UINT hairBase=UINT(quads.size());
+        if(pathFlags&2048u) {
+            if(!compactFaces || !spheres.empty() || scene.hasLinks() || faces.pairs)
+                throw std::runtime_error("native strand export needs compact triangle mesh");
+            while(hairBase && scene.materials[quads[hairBase-1].material].strand) --hairBase;
+            if(!hairBase || hairBase>=0xffffffu || hairBase==quads.size())
+                throw std::runtime_error("expected native hair suffix");
+            for(size_t i=hairBase;i<quads.size();++i) {
+                auto& q=quads[i];
+                auto b=rt::fiberBounds(q.p,q.u,q.v);
+                hairBounds.push_back({b[0],b[1],b[2],b[3],b[4],b[5]});
+            }
+            faces.singles=hairBase;
+            vertices.resize(size_t(hairBase)*9);
+        }
         const bool meshPolicy=(compactMesh || traceMesh) && faces.singles;
         if(meshPolicy || indexVertices) {
             faces.indexVertices(meshPolicy);
@@ -1805,7 +1821,16 @@ int main(int argc,char** argv) {
             if(packedLights.size()!=lights.size()) throw std::runtime_error("beam needs plain lights");
             packedLights.insert(packedLights.end(),beamData.begin(),beamData.end());
         }
-        auto quadBuf=d.upload(quads), sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
+        ComPtr<ID3D12Resource> quadBuf;
+        std::future<void> streamJob;
+        if((pathFlags&512u) && std::getenv("RT_STUDIO_STREAM") && !quads.empty()) {
+            size_t bytes=quads.size()*sizeof(GQuad);
+            quadBuf=d.buffer(bytes,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+            void* dst=nullptr; D3D12_RANGE empty{};
+            check(quadBuf->Map(0,&empty,&dst),"Map streaming face buffer");
+            streamJob=rt::streamRecords("dxr-faces-v1",dst,quads.data(),bytes);
+        } else quadBuf=d.upload(quads);
+        auto sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         ComPtr<ID3D12Resource> linkBuf;
         if(scene.hasLinks()) linkBuf=d.upload(linkRecords);
         // Sharing this buffer keeps the root constants at 40 DWORDs.
@@ -1929,6 +1954,7 @@ int main(int argc,char** argv) {
             }
             previousMatBuf=d.upload(previousMats);
         }
+        if(streamJob.valid()) { streamJob.get(); quadBuf->Unmap(0,nullptr); }
         if(localScene) {
             // Device::buffer retains both resources through the initial fence.
             auto promote=[&](ComPtr<ID3D12Resource>& src) {
@@ -2072,6 +2098,16 @@ int main(int argc,char** argv) {
                 addInstance(as,faces.instanceId);
             }
             }
+        }
+        if(!hairBounds.empty()) {
+            auto hb=d.upload(hairBounds);
+            D3D12_RAYTRACING_GEOMETRY_DESC hg{};
+            hg.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_PROCEDURAL_PRIMITIVE_AABBS;
+            hg.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE | D3D12_RAYTRACING_GEOMETRY_FLAG_NO_DUPLICATE_ANYHIT_INVOCATION;
+            hg.AABBs.AABBCount=hairBounds.size();
+            hg.AABBs.AABBs={hb->GetGPUVirtualAddress(),sizeof(hairBounds[0])};
+            addInstance(blas(hg),hairBase);
+            std::cerr<<"studio_aabbs="<<hairBounds.size()<<"\n";
         }
         if(!spheres.empty()) {
             auto ab=d.upload(boxes);

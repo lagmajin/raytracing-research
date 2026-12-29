@@ -11,6 +11,12 @@ import studio_auto as studio
 
 
 def check(directory):
+    ticks=[0.]
+    def delay(value): ticks[0]+=value
+    data=iter([99,90,35])
+    waited,busy=studio.schedule(3,lambda:next(data),lambda:ticks[0],delay)
+    assert busy==35 and 0<waited<3
+    assert studio.schedule(.5,lambda:100,lambda:ticks[0],delay)[0]==.5
     times = {"wave":[100,100], "global":[80,85], "stream":[70,110]}
     assert studio.choose(times) == "global"
     times["global"][1] = 98

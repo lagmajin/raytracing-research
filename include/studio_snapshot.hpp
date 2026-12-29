@@ -25,8 +25,8 @@ struct StudioSnapshot {
 #ifdef _WIN32
     const void* view=nullptr;
     ~StudioSnapshot() { if(view) UnmapViewOfFile(view); }
-    bool map(const pso::Options& opt) {
-        entry.path=std::filesystem::path(opt.directory)/("studio-scene-v2-"+std::to_string(entry.key)+".bin");
+    bool map(const pso::Options& opt,const char* prefix="studio-scene-v2",bool contentKey=false) {
+        entry.path=std::filesystem::path(opt.directory)/(std::string(prefix)+"-"+std::to_string(entry.key)+".bin");
         HANDLE h=CreateFileW(entry.path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
                              nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(h==INVALID_HANDLE_VALUE) return false;
@@ -45,7 +45,7 @@ struct StudioSnapshot {
         std::memcpy(&meta,view,sizeof(meta));
         auto p=static_cast<const unsigned char*>(view)+sizeof(meta);
         if(meta[0]!=pso::Entry::magic || meta[1]!=entry.key ||
-           meta[2]!=size_t(size.QuadPart)-sizeof(meta) || pso::hash(p,meta[2])!=meta[3]) return false;
+           meta[2]!=size_t(size.QuadPart)-sizeof(meta) || (contentKey && meta[3]!=entry.key) || pso::hash(p,meta[2])!=meta[3]) return false;
         payload=p;
         length=meta[2];
         return true;

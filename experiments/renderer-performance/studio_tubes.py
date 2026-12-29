@@ -5,7 +5,7 @@ import shutil
 import numpy as np
 
 
-def tubes(source, output):
+def tubes(source, output, native=False):
     points = []
     faces = []
     for line in source.read_text().splitlines():
@@ -35,6 +35,13 @@ def tubes(source, output):
     center = .5*(a+b)[keep]
     with output.open("x",encoding="ascii") as f:
         i=1
+        if native:
+            for row in np.stack([center,center+x,center+t],axis=1):
+                for v in row:
+                    print("v",*v,file=f)
+                print("f",i,i+1,i+2,file=f)
+                i+=3
+            return
         for w,n in [(x,y),(y,-x),(-x,-y),(-y,x)]:
             start=center+n-w
             for row in np.stack([start,start+2*w,start+t,start+2*w+t],axis=1):
@@ -46,7 +53,7 @@ def tubes(source, output):
                 i+=4
 
 
-def convert(src,dst):
+def convert(src,dst,native=False):
     if src.parent.resolve()!=dst.parent.resolve() or dst.exists() or dst.with_suffix(".wfl").exists():
         raise ValueError("choose a new .rt name beside the export")
     lines=src.read_text().splitlines()
@@ -54,7 +61,7 @@ def convert(src,dst):
         if line.startswith("obj strand"):
             _,tag,file=line.split()
             target=dst.with_name(dst.stem+"-"+tag+".obj")
-            tubes(src.parent/file,target)
+            tubes(src.parent/file,target,native)
             lines[i]=f"obj {tag} {target.name}"
     shutil.copyfile(src.with_suffix(".wfl"),dst.with_suffix(".wfl"))
     dst.write_text("\n".join(lines)+"\n")
@@ -64,5 +71,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("src",type=Path)
     parser.add_argument("dst",type=Path)
+    parser.add_argument("--native",action="store_true",help="one axis/radius record per procedural AABB")
     args=parser.parse_args()
-    convert(args.src,args.dst)
+    convert(args.src,args.dst,args.native)

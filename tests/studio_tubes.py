@@ -16,6 +16,8 @@ with tempfile.TemporaryDirectory() as folder:
 camera 2 0 2 0 0 0 0 1 0 45
 material strand1 hair .3 .1 .05 transmit .4 .25 .15
 env .8 .8 .8
+material other diffuse .5 .5 .5
+triangle other 50 0 0 1 0 0 0 1 0
 obj strand1 sample.obj
 """)
     src.with_suffix(".wfl").write_text("1 0 3\n0 1 2 1 0 0 0 0 0 0 0 0 .1 .1 .1 0\n")
@@ -28,6 +30,8 @@ f 3 2 4
 """)
     tube=root/"tube.rt"
     convert(src,tube)
+    native=root/"native.rt"
+    convert(src,native,native=True)
     mesh=(root/"tube-strand1.obj").read_text().splitlines()
     assert len(mesh)==24
     points=[]
@@ -51,3 +55,9 @@ f 3 2 4
             return np.count_nonzero(abs(y-y[0])>.05)
         print(api,width(box),width(round_image))
         assert 0 < width(round_image) < width(box)
+        os.environ.pop("RT_STUDIO_TUBES")
+        os.environ["RT_STUDIO_NATIVE"]="1"
+        _,analytic=draw(api,native,root/"native.pfm","wave",4)
+        os.environ.pop("RT_STUDIO_NATIVE")
+        print(api,"native",width(analytic))
+        assert abs(width(analytic)-width(round_image))<=1

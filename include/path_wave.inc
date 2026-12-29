@@ -298,11 +298,103 @@ bool wfTubeTrace(V o,V d,float limit,out F hit,out F attr,out uint bin) {
     }
     return found;
 }
+// Native AABB records encode center, perpendicular radius and segment.
+float wfFiberRoot(V o,V d,V base,V u,V v,float limit) {
+    float len=length(v);
+    if(len<1e-7) return -1.0;
+    V axis=v/len;
+    float nearT=dot(base-o,d)/dot(d,d);
+    V q=(o+nearT*d)-base;
+    V dir=d-axis*dot(axis,d),radial=q-axis*dot(axis,q);
+    float A=dot(dir,dir),B=dot(dir,radial);
+    float disc=B*B-A*(dot(radial,radial)-dot(u,u));
+    if(A<1e-9 || disc<=0.0) return -1.0;
+    float dt=(-B-sqrt(disc))/A;
+    float z=dot(q+dt*d,axis), distanceT=nearT+dt;
+    return z>=0.0 && z<=len && distanceT>1e-6 && distanceT<limit ? distanceT : -1.0;
+}
+bool wfNative(V o,V d,float limit,bool shadow,out F h,out F a,out uint k) {
+    k=0u; h=F(1,1,1,0); a=F(0,0,0,0);
+#ifdef WF_DX
+    RayDesc ray;
+    ray.Origin=o; ray.Direction=d; ray.TMin=1e-6; ray.TMax=limit;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    query.TraceRayInline(world,shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE,255,ray);
+    while(query.Proceed()) {
+        if(query.CandidateType()==CANDIDATE_PROCEDURAL_PRIMITIVE) {
+            Quad f=quads[query.CandidateInstanceID()+query.CandidatePrimitiveIndex()];
+            float depthT=wfFiberRoot(o,d,f.p,f.u,f.v,limit);
+            if(depthT>0.0) {
+                if(shadow) h.xyz*=clamp(materials[f.material].lo.xyz,V(0,0,0),V(1,1,1))*.909;
+                else query.CommitProceduralPrimitiveHit(depthT);
+            }
+        }
+    }
+    if(query.CommittedStatus()==COMMITTED_NOTHING) return false;
+    if(shadow) return true;
+    bool strand=query.CommittedStatus()==COMMITTED_PROCEDURAL_PRIMITIVE_HIT;
+    uint j=query.CommittedPrimitiveIndex(),inst=query.CommittedInstanceID();
+    uint id=strand ? inst+j : faceSlot(inst,j)/2u;
+    Quad f=quads[id];
+    float dist=query.CommittedRayT();
+    V base=f.p,axis=f.v;
+    uint mid=f.material;
+    if(!strand) {
+        float2 uv=query.CommittedTriangleBarycentrics();
+        a.xy=f.uv0+uv.x*f.uvU+uv.y*f.uvV;
+        h.xyz=normalize(f.n0+uv.x*f.nU+uv.y*f.nV);
+        if(dot(h.xyz,cross(f.u,f.v))<0.0) h.xyz=-h.xyz;
+    }
+    Material m=materials[mid];
+    k=m.kind==4u ? ((m.texturePad.x&127u)==2u ? 2u : 1u) : m.kind==0u ? 0u : 3u;
+#else
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT|(shadow?gl_RayFlagsTerminateOnFirstHitEXT:0u),255u,o,1e-6,d,limit);
+    while(rayQueryProceedEXT(query)) {
+        if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionAABBEXT) {
+            TriangleData f=triangles[rayQueryGetIntersectionInstanceCustomIndexEXT(query,false)+rayQueryGetIntersectionPrimitiveIndexEXT(query,false)];
+            float depthT=wfFiberRoot(o,d,f.a.xyz,f.b.xyz-f.a.xyz,f.c.xyz-f.a.xyz,limit);
+            if(depthT>0.0) {
+                if(shadow) h.xyz*=clamp(materials[f.ids.y].coeff[0].xyz,V(0,0,0),V(1,1,1))*.909;
+                else rayQueryGenerateIntersectionEXT(query,depthT);
+            }
+        }
+    }
+    if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) return false;
+    if(shadow) return true;
+    bool strand=rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionGeneratedEXT;
+    uint id=rayQueryGetIntersectionInstanceCustomIndexEXT(query,true)+rayQueryGetIntersectionPrimitiveIndexEXT(query,true);
+    TriangleData f=triangles[id];
+    float dist=rayQueryGetIntersectionTEXT(query,true);
+    V base=f.a.xyz,axis=f.c.xyz-base;
+    uint mid=f.ids.y;
+    if(!strand) {
+        a.xy=rayQueryGetIntersectionBarycentricsEXT(query,true);
+        h.xyz=normalize(f.normal.xyz);
+    }
+    uint kind=materials[mid].kind;
+    k=kind==5u ? (materials[mid].finishData.x==2u ? 2u : 1u) : kind==0u ? 0u : 3u;
+#endif
+    if(strand) {
+        V q=o+dist*d-base;
+        h.xyz=normalize(q-axis*(dot(axis,q)/dot(axis,axis)));
+    }
+    h.w=dist; a.z=floats(mid); a.w=floats(id);
+    return true;
+}
 bool wfIntersect(V o,V d,out F h,out F a,out uint k) {
+    if((wfFlags()&2048u)!=0u) return wfNative(o,d,1e30,false,h,a,k);
     if((wfFlags()&1024u)!=0u) return wfTubeTrace(o,d,1e30,h,a,k);
     return wfProxyHit(o,d,1e-6,1e30,h,a,k);
 }
-bool wfVisible(V o,V d,float limit) {
+bool wfVisible(V o,V d,float limit,out V transmittance) {
+    transmittance=V(1,1,1);
+    if((wfFlags()&2048u)!=0u) {
+        F nh,na; uint nk;
+        bool clear=!wfNative(o,d,limit,true,nh,na,nk);
+        transmittance=nh.xyz;
+        return clear;
+    }
     if((wfFlags()&1024u)==0u) return wfProxyVisible(o,d,limit);
     F h,a; uint k;
     return !wfTubeTrace(o,d,limit,h,a,k);
@@ -347,7 +439,7 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,V fiberTransmission,out
         float delta=tv+tl;
         float longitudinal=exp(-12.0*delta*delta);
         float forward=exp(-3.0*delta*delta);
-        if((wfFlags()&1024u)!=0u) {
+        if((wfFlags()&3072u)!=0u) {
             // Effective keratin IOR. Diameter transmittance to optical depth,
             // Snell chord length and Schlick interface loss. Odd and even
             // passes escape on opposite sides of the idealized cylinder.
@@ -360,9 +452,16 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,V fiberTransmission,out
             // Partition the non-interface energy between a pigment body
             // and clear internal paths. TT + TRT <= 1-f even at tau=1.
             const float clearShare=.30;
-            if(dot(n,l)<0.0) return clearShare*through*(.9+.1*forward);
+            if(dot(n,l)<0.0) return clearShare*through*(.9+.1*forward)*((wfFlags()&2048u)!=0u ? 1.0-.65*tau : V(1,1,1));
             spec=V(f,f,f)*longitudinal;
             V body=(1.0-clearShare)*c*(.96+.04*forward)*(1.0-f);
+            if((wfFlags()&2048u)!=0u) {
+                // Effective bundle model: a fraction of transmitted energy
+                // encounters another fiber, with geometric-series returns.
+                V encounter=.65*tau;
+                V diffuseReturn=c*encounter/(1.0-encounter*(1.0-c));
+                body+=clearShare*through*diffuseReturn;
+            }
             return spec+clearShare*through*loop*(.5+.5*forward)+body;
         }
         // Geometric return series for repeated internal paths. Reserve
@@ -532,8 +631,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(phase==2u) {
             if(live) {
                 F o=wfLoad(4u*size+i);
-                if(wfVisible(o.xyz,wfLoad(5u*size+i).xyz,o.w))
-                    wfAdd(size,i,wfLoad(weightSlot+i).xyz,bounce,wfLoad(weightSlot+i).w);
+                V attenuation;
+                if(wfVisible(o.xyz,wfLoad(5u*size+i).xyz,o.w,attenuation))
+                    wfAdd(size,i,attenuation*wfLoad(weightSlot+i).xyz,bounce,wfLoad(weightSlot+i).w);
             }
             return;
         }
@@ -562,7 +662,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             float skin,metal;
             V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
             if(finish==4u) {
-                if((wfFlags()&1024u)==0u) wfCylinder(bits(attr.w),p,d.xyz,n,axis);
+                if((wfFlags()&3072u)==0u) wfCylinder(bits(attr.w),p,d.xyz,n,axis);
                 else {
 #ifdef WF_DX
                     axis=normalize(quads[bits(attr.w)].v);
