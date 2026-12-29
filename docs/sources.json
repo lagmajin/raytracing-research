@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "d3ca60210daa08c4271173a4b432a93626da9e3d",
+      "commit": "7f1b365a7199bf7d6695224e1a1d862fde079f80",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
