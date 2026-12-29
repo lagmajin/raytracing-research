@@ -114,3 +114,57 @@ python experiments/renderer-performance/studio_variance.py out/interiors/studio/
 毛あり8 sppで1候補→2候補はDXR 73.23→75.15 ms、Vulkan 107.36→93.04 ms。単発なので速度の優劣は保留。DXRはseed 42,305,9001,78で画素別のデノイズ前線形RGBの不偏標本分散を平均し0.0085373→0.0067582（20.8%減）。Vulkanは独立seedで未測定。毛あり48 sppへの線形MSEはDXR 0.009576→0.007909、Vulkan 0.009586→0.007929。共通標本のある比較で、独立参照への誤差とは異なる。
 
 rt_obj_tests、tests/studio_hair.py、tests/studio_auto.py、両APIのtests/path_wave.py通過。sub1 79cab5a の159–160、proof/sampling 83–84、Issue 22を確認。固定履歴での監査解除は共同成功と累積損失が両立せず主判定未達。画素の推定に影響する候補省略には転用しない。作業先の更新順先頭は #84。
+
+## Junkshop strand scattering and persistent acceleration data
+
+Export again with --studio --studio-hair. The 3,208 strand ribbons (16 segments)
+use separate Blender reflection and transmission colors, tangent lobes and
+two-sided transmission in both Wavefront shaders. This is an approximate
+fiber BSDF, without Cycles curve intersections or full internal scattering.
+CPU uses a diffuse fallback. The first shared-tint trial increased face MAE
+from 13.720 to 13.869, so transmission uses its authored color.
+
+Set RT_STUDIO_CACHE to a **trusted private local directory** or pass
+--studio-cache DIR to studio_auto.py. Disabled by default. Never import
+third-party native acceleration blobs. Cache sequential OBJ geometry by source
+bytes and material mapping, leaving shading, strands and lights live. Cache
+compatible driver BLAS separately, rebuilding TLAS. Vulkan uses the single
+uncompacted non-spatial triangle path and also avoids redundant studio edge
+ownership preprocessing. Allow about 750 MiB for mesh and both BLAS together.
+Updating geometry can leave older keys on disk. tests/studio_cache.py covers
+truncation, same-size edits and exact restored output on both GPU APIs.
+
+RTX 4070 Ti, 1920x1080, local Wavefront, Light Tree, adaptive caps, depth 4,
+seed 42. Example after setting RT_STUDIO_CACHE in PowerShell:
+
+    python experiments/renderer-performance/studio_ab.py dxr out/interiors/studio/fiber.rt out/transport/fiber-repeat --spp 48 --selectors tree tree tree
+
+Repeat with vulkan and 8. Median of three warm separate processes. Wall time
+includes startup through PFM and preview, excludes Blender and CPU OIDN.
+GPU columns use DXR gpu_dispatch_ms and Vulkan workload_ms respectively.
+
+| API/cap | 739531b single GPU ms / wall s | warm GPU ms (range) | warm wall s |
+|---|---|---|---|
+| DXR 8 | 75.15 / 5.12 | 74.17 (72.21–83.34) | 4.80 |
+| Vulkan 8 | 93.04 / 11.07 | 90.58 (88.75–120.24) | 6.44 |
+| DXR 48 | 475.65 / 5.54 | 607.03 (487.51–13084.09) | 5.38 |
+| Vulkan 48 | 674.13 / 11.81 | 610.06 (598.17–613.03) | 7.24 |
+
+DXR 48 wall samples 17.969, 5.377, 5.083 s. Stall unexplained.
+Same-build 48 single runs disabled / empty cache / restore (s)
+DXR 5.38 / 10.93 / 5.38, Vulkan 7.45 / 11.79 / 7.57.
+A separate DXR disabled vs warm pair reduced load 2304.84 to 1549.78 ms
+and AS build 46.25 to 20.64 ms. Serialization costs dominate first use.
+PFM hashes identical per backend across cache modes. No reliable standalone
+wall-time or tracing speedup from caching established.
+
+Display RGB MAE (0–255, OIDN Filmic Medium High Contrast EV -1 vs Cycles
+OptiX 8 spp EV 0) 48 spp whole frame 12.066 to 12.054 both APIs.
+Face [1065,1390)x[275,590) DXR 13.720 to 13.462, Vulkan 13.717 to 13.463.
+Hair [1300,1380)x[345,520) 16.571 to 15.806 and 16.579 to 15.817.
+Hair remains darker and less curly. This measures display agreement only.
+
+Sub1 through 3d8d219, rendering 161–163 and proof/sampling 85–87,
+issue 22 (164 planned), local issue 84 checked. Skipped audit costs cannot
+be recovered from survivors alone. Prior count caps did not improve cumulative
+certification, so keep all trials including stalls and defer adaptive skipping.

@@ -27,6 +27,9 @@ def draw(api,scene,pfm,mode,spp):
                s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--local-scene","--no-visibility","--allow-ambiguous-edges",
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
     proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
+    for line in proc.stderr.splitlines():
+        if line.startswith(("studio_mesh_cache=","studio_blas_cache=")):
+            print(line,flush=True)
     if proc.returncode:
         raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))
     ms = (json.loads(pfm.with_suffix(".pfm.json").read_text())["gpu_dispatch_ms"] if api=="dxr"
@@ -124,7 +127,11 @@ if __name__=="__main__":
     parser.add_argument("target",type=Path)
     parser.add_argument("--spp",type=int,default=8)
     parser.add_argument("--refresh",action="store_true")
+    parser.add_argument("--studio-cache",type=Path,help="trusted local directory for mesh and serialized BLAS")
     args=parser.parse_args()
+    directory=vars(args).pop("studio_cache")
+    if directory:
+        os.environ["RT_STUDIO_CACHE"]=str(directory.resolve())
     if args.spp <= 0:
         parser.error("positive spp required")
     if args.target.suffix!=".pfm":

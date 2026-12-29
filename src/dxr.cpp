@@ -332,6 +332,7 @@ struct Device {
 #include "dxr2_cluster.hpp"
 #include "dxr2_ptlas.hpp"
 #endif
+#include "dxr_studio_blas.inl"
 static std::vector<char> loadComputeBinary(const std::string& file) {
     std::ifstream f(file,std::ios::binary|std::ios::ate);
     if(!f) throw std::runtime_error("Cannot open compiled shader");
@@ -1388,7 +1389,7 @@ int main(int argc,char** argv) {
                 g.reduced|=uint32_t(m.clothCrossSigmaUm)<<16;
             // Finish (8 bits), walk budget (9), sigma in micrometres (15).
             // Zero fields preserve the legacy 48 crossings and 2 mm spread.
-            g.pad[0]=uint32_t(m.finish) | (m.surfaceOptics ? 128u : 0u);
+            g.pad[0]=(m.strand && (pathFlags&512u)) ? 132u : uint32_t(m.finish) | (m.surfaceOptics ? 128u : 0u);
             if(m.clothSigmaUm!=2000) g.pad[0]|=uint32_t(m.clothSigmaUm)<<17;
             if(m.detail==18) {
                 // Fabric reduction uses bit 0, cross sigma starts at bit 16.
@@ -1961,6 +1962,8 @@ int main(int argc,char** argv) {
             in.Flags=blasPolicy=="build" ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD :
                      (faceMemory || blasPolicy=="memory") ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_MINIMIZE_MEMORY :
                                             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+            if((pathFlags&512u) && geom.Type==D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES)
+                return studioBlas(d,in,vertices.data(),vertices.size()*sizeof(vertices[0]),faces);
             return d.buildAS(in);
         };
         uint64_t ommArrayBytes=0,triangleBlasBytes=0,sphereBlasBytes=0;

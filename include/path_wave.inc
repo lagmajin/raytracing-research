@@ -203,6 +203,7 @@ V wfGloss(V n,V v,float alpha,float a,float b) {
 }
 float wfPdf(V n,V v,V l,uint finish,float rough) {
     float nl=sfClamp(dot(n,l));
+    if(finish==4u) return abs(dot(n,l))*(dot(n,l)<0.0 ? .3 : .7)/3.14159265;
     if(finish!=3u) return nl/3.14159265;
     if(nl<=0.0) return 0.0;
     float nv=sfClamp(dot(n,v)), a2=rough*rough;
@@ -257,6 +258,19 @@ float wfMixturePdf(V n,V t,V v,V l,V c,uint finish,float rough,float guide) {
 V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,out V spec) {
     spec=V(0,0,0);
     if(finish==0u) return c;
+    if(finish==4u) {
+        // Thin fiber approximation. Two longitudinal lobes about the
+        // strand tangent, with colored transmission on the reverse side.
+        float tv=dot(t,v), tl=dot(t,l);
+        float delta=tv+tl;
+        float longitudinal=exp(-12.0*delta*delta);
+        float forward=exp(-3.0*delta*delta);
+        if(dot(n,l)<0.0) return c*(.29+.16*forward);
+        float grazing=1.0-sfClamp(dot(v,n));
+        float glint=(.11+.23*grazing*grazing)*longitudinal;
+        spec=V(glint,glint,glint);
+        return c*(.59+.09*forward)+spec;
+    }
     float nv=sfClamp(dot(n,v)), nl=sfClamp(dot(n,l));
     if(nv*nl<=0.0) return V(0,0,0);
     if(finish==3u)
@@ -438,9 +452,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             V axis;
             uint finish;
             float rough;
-            V glow;
+            V glow,transmission;
             float skin,metal;
-            V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal);
+            V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
             // Choose one lobe with its mixture weight, preserving partial metallic maps.
             if(metal>=0.0) {
                 uint lobeSeed=seed^0x829e8a45u;
@@ -519,9 +533,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         beta=incoming*nextResponse
                             *(max(0.0,dot(n,nextDir))/(3.14159265*max(pMix,1e-12)));
                     } else {
-                        nextDir=wfCosine(n,a,b);
-                        nextResponse=wfResponse(tint,n,axis,-d.xyz,nextDir,finish,rough,nextSpec);
+                        if(finish==4u)
+                            nextDir=a<.7 ? wfCosine(n,a/.7,b) : wfCosine(-n,(a-.7)/.3,b);
+                        else nextDir=wfCosine(n,a,b);
+                        V albedo=finish==4u && a>=.7 ? transmission : tint;
+                        nextResponse=wfResponse(albedo,n,axis,-d.xyz,nextDir,finish,rough,nextSpec);
                         beta=incoming*nextResponse;
+                        if(finish==4u) beta/=a<.7 ? .7 : .3;
                     }
                     pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
                     uint lightCount=studio ? uint(wfLoad(studioBase).x) : wfLights();
@@ -610,7 +628,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 w=flux.xyz*attenuation*(total/(chosen*float(lightCount)));
                                 // Resample the two unshadowed estimates, not visibility.
                                 // w already contains the reciprocal discrete proposal.
-                                float score=max(dot(w,V(.25,.55,.20))*max(0.0,dot(n,dir)),0.0);
+                                float score=max(dot(w,V(.25,.55,.20))*(finish==4u ? abs(dot(n,dir)) : max(0.0,dot(n,dir))),0.0);
                                 sumScore+=score;
                                 if(candidate==0u || wfRand(seed)*sumScore<score) {
                                     selectedW=w; selectedDir=dir;
@@ -626,12 +644,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         } else w=wfLight(k,org,u,v,dir,dist,projected);
                         float ratio=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough,guide)*float(wfLights())*projected/max(dist*dist,1e-16);
                         if(!last) w/=1.0+ratio*ratio;
-                        w*=max(dot(dir,n),0.0);
+                        if(finish==4u && dot(dir,n)<0.0) org=p-n*1e-5;
+                        w*=finish==4u ? abs(dot(dir,n)) : max(dot(dir,n),0.0);
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {
                             wfStore(4u*size+i,F(org,dist-2e-5));
                             wfStore(5u*size+i,F(dir,0));
                             V directSpec;
                             V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
+                            if(finish==4u && dot(n,dir)<0.0) reflectance=transmission;
                             V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,directSpec);
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
                             wfStore(weightSlot+i,F(incoming*response*w*(float(lightCount)/(3.14159265*float(samples))),share));

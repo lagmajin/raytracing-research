@@ -46,8 +46,8 @@ bool wfIntersect(vec3 o,vec3 d,out vec4 h,out vec4 a,out uint bin) {
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
-vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal) {
-    glow=vec3(0); skin=0.; metal=-1.0;
+vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal,out vec3 transmission) {
+    glow=vec3(0); skin=0.; metal=-1.0; transmission=vec3(0);
     MaterialData m=sceneMaterial(floatBitsToUint(a.z));
     kind=m.kind==1u ? 3u : m.kind==2u ? 4u : m.kind==3u ? 1u : m.kind==4u ? 2u : 0u;
     ior=m.diffuse.w;
@@ -55,10 +55,16 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
     rough=m.emission.w;
     finish=m.finishData.w==0u ? 0u : m.finishData.x;
     if(m.kind==5u && m.finishData.x==0u) { finish=3u; rough=max(rough,.001); }
-    if(finish!=0u && finish!=3u) {
+    if(m.finishData.x==4u) {
+        TriangleData face=triangles[floatBitsToUint(a.w)];
+        vec3 u=face.b.xyz-face.a.xyz, v=face.c.xyz-face.a.xyz;
+        axis=sfAxis(ng,dot(u,u)>dot(v,v) ? u : v);
+        finish=4u;
+    } else if(finish!=0u && finish!=3u) {
         uint primitive=triangles[floatBitsToUint(a.w)].ids.x;
         axis=sfAxis(ng,texels[m.finishData.w-1u+primitive].xyz);
     }
+    if(finish==4u) { transmission=m.coeff[0].xyz; return m.diffuse.rgb; }
     if(kind==3u) return m.emission.rgb;
     vec3 n;
     vec2 uv;

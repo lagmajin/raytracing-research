@@ -3,6 +3,9 @@
 #include "replay.hpp"
 #endif
 #include "rt.hpp"
+#include "pipeline_store.hpp"
+#include <iostream>
+#include <cstdlib>
 #include <memory>
 #include "cloth_walk.hpp"
 #include "cloth_cache.hpp"
@@ -792,6 +795,7 @@ void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps
                     m.visible=m.finish==Finish::Varnish ? .25 : 0;
                     kind="ggx";
                 }
+                if(kind=="hair") { m.strand=true; kind="diffuse"; }
                 if(kind=="diffuse") m.kind=Kind::Diffuse;
                 else if(kind=="materialx") {
                     std::string file,node;
@@ -807,6 +811,19 @@ void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps
                 else if(kind=="light") m.kind=Kind::Light;
                 else throw std::runtime_error("unknown material kind");
                 m.color=readVec(in);
+                if(m.strand) {
+                    Vec transmission=m.color;
+                    std::string tag;
+                    if(in>>tag) {
+                        if(tag!="transmit") throw std::runtime_error("expected hair transmit RGB");
+                        transmission=readVec(in);
+                    }
+                    for(int j=0;j<3;++j) {
+                        double value=j==0?transmission.x:j==1?transmission.y:transmission.z;
+                        if(!(value>=0 && value<=1)) throw std::runtime_error("invalid strand transmission");
+                        m.coeff[j]=value;
+                    }
+                }
                 if(m.kind==Kind::GGX && kind!="ggx1") {
                     if(!(in>>m.alpha) || !(m.alpha>=.125 && m.alpha<=1))
                         throw std::runtime_error("GGX alpha outside [.125,1]");

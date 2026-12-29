@@ -39,6 +39,7 @@ struct Options {
 };
 struct Entry {
     static constexpr size_t limit=64u<<20;
+    size_t maxBytes=limit;
     uint64_t key=14695981039346656037ull;
     fs::path path;
     const char* status="disabled";
@@ -58,7 +59,7 @@ struct Entry {
             status="invalid";
             Header h{};
             if(!in.read(reinterpret_cast<char*>(h.data()),sizeof(h)) ||
-               h[0]!=magic || h[1]!=key || !h[2] || h[2]>limit ||
+               h[0]!=magic || h[1]!=key || !h[2] || h[2]>maxBytes ||
                fs::file_size(path)!=sizeof(h)+h[2]) return {};
             std::vector<unsigned char> blob(size_t(h[2]),0);
             if(!in.read(reinterpret_cast<char*>(blob.data()),blob.size()) ||
@@ -69,7 +70,7 @@ struct Entry {
         } catch(...) { status="unavailable"; return {}; }
     }
     void write(const void* p,size_t n) {
-        if(path.empty() || !n || n>limit) return;
+        if(path.empty() || !n || n>maxBytes) return;
         fs::path temp;
         try {
             fs::create_directories(path.parent_path());

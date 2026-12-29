@@ -631,12 +631,13 @@ public:
         for (auto& mesh : meshes_) {
             mesh.build.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
             const VkAccelerationStructureBuildRangeInfoKHR* range = &mesh.range;
-            cmdBuildAS_(command, 1, &mesh.build, &range);
+            if(!restoreStudio(command,mesh.handle)) cmdBuildAS_(command, 1, &mesh.build, &range);
             // The next BLAS or TLAS reuses this scratch allocation.
             vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                                  VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0,
                                  1, &buildBarrier, 0, nullptr, 0, nullptr);
         }
+        saveStudio(command,flush);
         if(sampling_.roomCompact) {
             auto writeSize=load<PFN_vkCmdWriteAccelerationStructuresPropertiesKHR>("vkCmdWriteAccelerationStructuresPropertiesKHR");
             auto copy=load<PFN_vkCmdCopyAccelerationStructureKHR>("vkCmdCopyAccelerationStructureKHR");
@@ -1598,7 +1599,8 @@ private:
             GpuMaterial gpu{};
             gpu.diffuse[0] = float(m.color.x); gpu.diffuse[1] = float(m.color.y); gpu.diffuse[2] = float(m.color.z);
             gpu.emission[0] = float(m.color.x); gpu.emission[1] = float(m.color.y); gpu.emission[2] = float(m.color.z);
-            gpu.finish = uint32_t(m.finish);
+            gpu.finish = m.strand && !sampling_.studio.empty() ? 4u : uint32_t(m.finish);
+            if(m.strand) std::copy_n(m.coeff.begin(),3,gpu.coeff);
             gpu.reserved[1] = m.surfaceOptics ? axisBase : 0;
             gpu.reserved[0] = m.photometryOffset != UINT32_MAX;
             if (m.finish==Finish::Fabric && (m.detail==14 || m.detail==15 || m.detail==18))
@@ -1864,6 +1866,9 @@ private:
             }
             return key;
         };
+        // Studio Wavefront traces all primaries and never consults raster
+        // adjacency. Preserve manifold checks whenever explicitly requested.
+        if(sampling_.studio.empty() || !sampling_.ambiguousEdges)
         for (size_t triangle = 0; triangle < triangleInfo.size(); ++triangle) {
             for (size_t edge = 0; edge < 3; ++edge) {
                 auto a = vertexKey(vertices[triangle * 3 + edgeCorners[edge][0]]);
@@ -1982,6 +1987,7 @@ private:
                                         mesh.handle, mesh.storage, scratchSize);
         }
         blasBytes_=asStorageBytes_;
+        prepareStudioCache(vertices);
         if(sampling_.roomCompact && (meshes_.size()!=1 || plan.instances.size()!=1))
             throw std::runtime_error("compact room requires one BLAS and instance");
         std::vector<VkAccelerationStructureInstanceKHR> instances(plan.instances.size());
@@ -2482,6 +2488,7 @@ private:
     VkDeviceSize triangleMetadataBytes_ = 0;
     VkDeviceSize vertexBufferBytes_ = 0;
     VkQueryPool compactPool_{};
+#include "vk_studio_blas.inl"
     VkDeviceSize blasBytes_=0;
     VkDeviceSize asStorageBytes_ = 0;
     struct Frame {

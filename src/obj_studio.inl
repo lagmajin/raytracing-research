@@ -11,8 +11,55 @@ static int appendStudioObj(Scene& scene,const std::unordered_map<std::string,int
         char marker[7];
         if(!file.read(marker,7) || std::string_view(marker,7)!="usemtl ") return 0;
         file.seekg(0);
-        std::string data(size_t(bytes),' ');
-        if(!file.read(data.data(),std::streamsize(bytes)) || file.peek()!=EOF) return 0;
+        std::unique_ptr<char[]> text(new char[size_t(bytes)]);
+        if(!file.read(text.get(),std::streamsize(bytes)) || file.peek()!=EOF) return 0;
+        std::string_view data(text.get(),size_t(bytes));
+        // Cache only the interleaved mesh. Keep material definitions, lights
+        // and textures live. Store explicit fields, never a raw Primitive.
+        pso::Options options{true,std::getenv("RT_STUDIO_CACHE")};
+        pso::Entry cache;
+        cache.maxBytes=768u<<20;
+        constexpr size_t stride=15*sizeof(double)+sizeof(int32_t);
+        if(options.active()) {
+            // Stable partitions independent of worker count. Hash the complete
+            // source, including same-length edits with preserved timestamps.
+            std::vector<std::future<uint64_t>> keys;
+            auto part=[data](size_t i) {
+                size_t start=data.size()*i/8, stop=data.size()*(i+1)/8;
+                return pso::hash(data.data()+start,stop-start);
+            };
+            for(size_t i=1;i<8;++i) keys.push_back(std::async(std::launch::async,part,i));
+            cache.word(part(0));
+            for(auto& key:keys) cache.word(key.get());
+            std::vector<std::pair<std::string,int>> sorted(names.begin(),names.end());
+            std::sort(sorted.begin(),sorted.end());
+            for(const auto& pair:sorted) {
+                cache.add(pair.first.data(),pair.first.size());
+                cache.word(pair.second);
+            }
+            auto packed=cache.read(options,"studio-mesh-v1");
+            if(!packed.empty() && packed.size()%stride==0 && packed.size()/stride<=bytes/40) {
+                size_t count=packed.size()/stride;
+                text.reset();
+                scene.primitives.resize(first+count);
+                for(size_t i=0;i<count;++i) {
+                    auto& pr=scene.primitives[first+i];
+                    auto src=packed.data()+stride*i;
+                    double v[15]; int32_t id;
+                    std::memcpy(v,src,sizeof(v));
+                    std::memcpy(&id,src+sizeof(v),sizeof(id));
+                    if(id<0 || size_t(id)>=scene.materials.size())
+                        throw std::runtime_error("invalid mesh cache");
+                    pr.shape=Shape::Triangle; pr.material=id;
+                    pr.p={v[0],v[1],v[2]}; pr.u={v[3],v[4],v[5]}; pr.v={v[6],v[7],v[8]};
+                    pr.uv0={v[9],v[10]}; pr.uvU={v[11],v[12]}; pr.uvV={v[13],v[14]};
+                }
+                for(size_t i=first;i<scene.primitives.size();++i)
+                    if(scene.materials[scene.primitives[i].material].kind==Kind::Light) scene.lights.push_back(int(i));
+                std::cerr<<"studio_mesh_cache=hit bytes="<<packed.size()<<"\n";
+                return int(count);
+            }
+        }
         std::vector<uint32_t> offsets;
         offsets.reserve(size_t(bytes)/256);
         const char* end=data.data()+bytes;
@@ -83,6 +130,20 @@ static int appendStudioObj(Scene& scene,const std::unordered_map<std::string,int
         for(auto& job:jobs) job.get();
         auto& dst=scene.primitives;
         dst.erase(std::remove_if(dst.begin()+first,dst.end(),[](const Primitive& p){return p.material<0;}),dst.end());
+        if(options.active() && dst.size()-first<=cache.maxBytes/stride) {
+            std::vector<unsigned char> packed((dst.size()-first)*stride);
+            for(size_t i=first;i<dst.size();++i) {
+                const auto& p=dst[i];
+                double v[]={p.p.x,p.p.y,p.p.z,p.u.x,p.u.y,p.u.z,p.v.x,p.v.y,p.v.z,
+                            p.uv0[0],p.uv0[1],p.uvU[0],p.uvU[1],p.uvV[0],p.uvV[1]};
+                int32_t id=p.material;
+                auto target=packed.data()+stride*(i-first);
+                std::memcpy(target,v,sizeof(v));
+                std::memcpy(target+sizeof(v),&id,sizeof(id));
+            }
+            cache.write(packed.data(),packed.size());
+            std::cerr<<"studio_mesh_cache=miss bytes="<<cache.bytes<<"\n";
+        }
     } catch(const std::exception&) {
         scene.primitives.resize(first);
         return 0;

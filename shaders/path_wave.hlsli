@@ -36,8 +36,8 @@ bool wfIntersect(float3 o,float3 d,out float4 h,out float4 a,out uint bin) {
     }
     return x.found;
 }
-float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin,out float metal) {
-    glow=0; skin=0; metal=-1.0;
+float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin,out float metal,out float3 transmission) {
+    glow=0; skin=0; metal=-1.0; transmission=0;
     Material m=materials[asuint(a.z)];
     kind=m.kind==5 ? 4 : m.kind==4 ? 0 : m.kind;
     ior=m.ior;
@@ -47,8 +47,9 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
     axis=0;
     if(finish!=0u && finish!=3u && asuint(a.w)!=0xffffffffu) {
         Quad face=quads[asuint(a.w)];
-        axis=sfAxis(n,face.u*face.uvV.y-face.v*face.uvU.y);
+        axis=sfAxis(n,finish==4u ? (dot(face.u,face.u)>dot(face.v,face.v) ? face.u : face.v) : face.u*face.uvV.y-face.v*face.uvU.y);
     }
+    if(finish==4u) { transmission=m.lo.xyz; return m.color; }
     float3 c=m.color;
 #ifdef RT_CHECKER
     if((groups.z&512u)!=0u && kind==0 && all(c==1.0) && intensity.y<0) {
