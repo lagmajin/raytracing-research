@@ -1,0 +1,32 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#ifdef SHARE
+#extension GL_NV_shader_subgroup_partitioned : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#endif
+layout(local_size_x=64) in;
+layout(binding=0,std430) buffer Data { uint data[]; };
+layout(push_constant) uniform Options {uint uniqueIDs, offset, rounds;} pc;
+void main() {
+    uint i=gl_GlobalInvocationID.x, lane=gl_SubgroupInvocationID;
+    uint id=pc.uniqueIDs==4 ? (lane<12?0u:lane<20?1u:lane<25?2u:3u) : lane%pc.uniqueIDs;
+    // 28 words per record, matching the renderer's material footprint.
+    uint base=28*((i/32*32+id)%65536);
+#ifdef SHARE
+    uint source=subgroupBallotFindLSB(subgroupPartitionNV(id));
+#endif
+    uint h=19;
+    for(uint k=0;k<28;++k) {
+#ifdef SHARE
+        uint v=0;
+        if(source==lane) v=data[base+k];
+        v=subgroupShuffle(v,source);
+#else
+        uint v=data[base+k];
+#endif
+        h=(h^v)*16777619u;
+    }
+    for(uint j=0;j<pc.rounds;++j) h=(h^(h>>13))*2246822519u+j;
+    data[pc.offset+i]=h;
+}

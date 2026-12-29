@@ -11,6 +11,8 @@
 #include "cloth_cache.hpp"
 #include "texture_io.hpp"
 #include "bvh_interval.hpp"
+#include "projected_quad.hpp"
+#include "visibility_tile.hpp"
 #include "bvh_compact.hpp"
 #include "camera2d.h"
 #include "scene_solids.hpp"
@@ -1363,7 +1365,7 @@ void Scene::build() {
 }
 void Scene::prepareLights() {
     emitterCdf.clear();
-    lightTree.clear(); leafPosition.clear();
+    lightTree.clear(); leafPosition.clear(); cutLights.clear();
     lightInfo.clear(); lightGeometry.clear(); lightPowers.clear(); lightCdf.clear(); lightIndices.assign(primitives.size(),-1);
     if(cacheLightGeometry) lightGeometry.reserve(lights.size());
     double totalPower=0;
@@ -1558,6 +1560,7 @@ bool Scene::hasAvx2() {
 
 void Scene::buildLightTree() {
     lightTree.clear();
+    cutLights.clear();
     leafPosition.resize(lights.size());
     if(lights.empty()) return;
     if(lightInfo.size()!=lights.size()) throw std::logic_error("Prepare light data before building tree");
@@ -1605,6 +1608,7 @@ void Scene::buildLightTree() {
         return bounds;
     };
     build(build,0,int(perm.size()));
+    if(cutRadiusRatio>0) cutLights=std::move(perm);
 }
 
 // target<0 draws a leaf. Otherwise reconstruct its probability along the same path.
@@ -1628,15 +1632,27 @@ int Scene::walkLightTree(Vec from,int target,double u,double& pdf,Stats* stats) 
             id=left ? node.left : node.right;
         }
     }
+    int first=0,end=int(lights.size());
     while(true) {
         const auto& node=lightTree.at(id);
         if(node.index>=0) return node.index;
+        // Sample a new representative each time. The inverse walk must stop
+        // on precisely the same cut and use the same conditional density.
+        if(!cutLights.empty()) {
+            Vec delta=from-node.center;
+            if(node.radius2<=cutRadiusRatio*cutRadiusRatio*dot(delta,delta)) {
+                int count=end-first;
+                pdf/=count;
+                return target>=0 ? target : cutLights[first+std::min(int(u*count),count-1)];
+            }
+        }
         double a=score(lightTree[node.left]),b=score(lightTree[node.right]);
         double p=a+b>0 && std::isfinite(a+b) ? .05+.90*a/(a+b) : .5;
         if(stats) stats->lightWeightEvaluations+=2;
         bool left=target<0 ? u<p : leafPosition[target]<node.split;
         if(target<0) u=left ? u/p : (u-p)/(1-p);
         pdf*=left ? p : 1-p;
+        if(left) end=node.split; else first=node.split;
         id=left ? node.left : node.right;
     }
 }
@@ -2231,7 +2247,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
     double coneRadius=0,coneSpread=std::tan(s.fov*pi/360)/std::max(1,s.width);
     // Each camera path receives its own budget.
     double remainingBudget=opt.directBudget;
-    double previousPdf=0, etaScale=1; bool previousDelta=true;
+    double previousPdf=0, etaScale=1; bool previousDelta=true,previousProjected=false;
     bool previousEnvironmentNee=false;
     std::optional<Rng> environmentRng;
     if constexpr(environmentEnabled) {
@@ -2275,6 +2291,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             ++stats.shadowSkipped;
             return;
         }
+        double quadDensity=opt.projectedQuad && !phase && !rough ?
+            detail::projectedQuad<true>(light,p,n,areaR1,areaR2,{},opt.projectedQuad==2) : 1.;
         // The shadow segment ends before the emitter, so its alpha cannot be
         // discovered by the intersection test. Apply the same texture and
         // material UV transform to the sampled emitter point explicitly.
@@ -2319,6 +2337,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             double area=reduced ? 1 : cachedGeometry ? cachedGeometry->area : light.area();
             pl=opt.lightSampling==LightSampling::Uniform ? d2/(double(s.lights.size())*area*cl)
                                                         : selectionPdf*d2/(area*cl);
+            pl*=quadDensity;
             double pb=phase ? hgPhase(dot(forward,wi),s.medium.g) :
                 rough ? proposalPdf(rough->alpha,rough->visible,n,forward,wi) : cs/pi;
             // No BSDF competitor when the next vertex could only emit.
@@ -2392,6 +2411,8 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 if(cache->audit && cast()!=visible) ++cache->wrong;
             } else visible=cast();
             entry={shadow,cache->frame,visible};
+        } else if(opt.visibilityTile && contributes && !phase && depth==1 && receiver>=0) {
+            visible=opt.visibilityTile->query(origin,lp,distance,cs,id,receiver,stats,cast);
         } else visible=cast();
         if(contributes && visible) {
             // Offset and endpoint shortening belong to the visibility query only.
@@ -2471,6 +2492,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 Vec p=ray.o+ray.d*event;
                 direct(depth,p,{},{},{},ray.d,true);
                 Vec wi=phaseSample(ray.d,s.medium.g,rng);
+                previousProjected=false;
                 previous=p; previousPdf=hgPhase(dot(ray.d,wi),s.medium.g); previousDelta=false;
                 if(!survive(depth,p)) break;
                 ray={p,wi}; ++stats.bounce;
@@ -2608,8 +2630,14 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
                 Vec emittedRadiance=s.emissionRadiance(h.primitive,-ray.d);
                 if(emission && depth==1) *emission=emittedRadiance;
                 double w=1;
-                if(!previousDelta && opt.nee)
-                    w=powerHeuristic(previousPdf,s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN,spatialAtPrevious));
+                if(!previousDelta && opt.nee) {
+                    double pdf=s.lightPdf(h.primitive,previous,h.p,h.n,opt.lightSampling,&stats,previousN,spatialAtPrevious);
+                    if(previousProjected) {
+                        double x=0,y=0;
+                        pdf*=detail::projectedQuad<false>(s.primitives[h.primitive],previous,previousN,x,y,h.p,opt.projectedQuad==2);
+                    }
+                    w=powerHeuristic(previousPdf,pdf);
+                }
                 addLight(h.primitive,beta*emittedRadiance*w,depth);
                 if(opt.probe && depth==2) opt.probe->direct=result;
                 if(m.detail==10 && depth<opt.maxDepth) {
@@ -2827,6 +2855,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
             if(opt.sampleId>=uint32_t(opt.prefixCount)) break;
             beta=beta*2;
         }
+        previousProjected=opt.projectedQuad && cosine && !rough;
         Vec wi; previous=h.p; previousN=n; previousDelta=!cosine;
         if(cosine) {
             if(opt.probe && depth==1) {

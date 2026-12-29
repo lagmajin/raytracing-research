@@ -1,4 +1,7 @@
 #define WF_DX 1
+#if WF_LANES
+#include "studio_lanes.hlsli"
+#endif
 float4 wfLoad(uint i) { return outputImage[i]; }
 void wfStore(uint i,float4 v) { outputImage[i]=v; }
 void wfAcc(uint i,float3 v) { outputImage[i]+=float4(v,0); }
@@ -37,7 +40,7 @@ bool wfProxyHit(float3 o,float3 d,float low,float high,out float4 h,out float4 a
     return x.found;
 }
 #if defined(WF_NTC) && defined(RT_CHECKER)
-float3 studioTex(uint layer,float2 uv) {
+float3 studioTex(uint layer,float2 uv,bool glassVector) {
     uint width,height,layers;
     checkerTexture.GetDimensions(width,height,layers);
     float2 p=frac(uv)*float2(width,height)-.5;
@@ -47,6 +50,14 @@ float3 studioTex(uint layer,float2 uv) {
         int2 q=int2(floor(p))+int2(j&1u,j>>1);
         q=(q+int2(width,height))%int2(width,height);
         uint z=uint(checkerTexture.Load(int4(q,layer,0)).r*65535.0+.5);
+        if(glassVector) {
+            float x=float(z&63u);
+            float2 qv=float2(float((z>>6u)&31u),float(z>>11u))-16.0;
+            float2 slope=qv*(.0625/13.0)+max(qv-13.,float2(0,0))*(.4375/2.-.0625/13.)
+                       -max(-qv-13.,float2(0,0))*(.4375/3.-.0625/13.);
+            c[j]=float3(x*(.25/47.)+max(0.,x-47.)*(.75/16.-.25/47.),.5+slope);
+            continue;
+        }
         // Inverse quantizer: channel-wise linear skip plus one fitted ReLU.
         float3 v=float3(z&31u,(z>>5u)&63u,z>>11u);
         float3 h=float3(112,116,112)/255.0;
@@ -56,9 +67,12 @@ float3 studioTex(uint layer,float2 uv) {
     return lerp(lerp(c[0],c[1],f.x),lerp(c[2],c[3],f.x),f.y);
 }
 #elif defined(RT_CHECKER)
-float3 studioTex(uint layer,float2 uv) {
+float3 studioTex(uint layer,float2 uv,bool glassVector) {
     return checkerTexture.SampleLevel(checkerSampler,float3(uv,layer),0).rgb;
 }
+#endif
+#ifdef RT_CHECKER
+float3 studioTex(uint layer,float2 uv) { return studioTex(layer,uv,false); }
 #endif
 #ifdef WF_CLEAR_SHADOW
 // OBJ export flips Blender V, so the bitangent follows decreasing OBJ V.
@@ -76,7 +90,11 @@ float3 glassNormal(float3 n,float3 e1,float3 e2,float2 du,float2 dv,float2 xy) {
 #endif
 float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin,out float metal,out float3 transmission) {
     glow=0; skin=0; metal=-1.0; transmission=0;
+#if WF_LANES==2
+    Material m=wfSharedMaterial(asuint(a.z));
+#else
     Material m=materials[asuint(a.z)];
+#endif
     kind=m.kind==5 ? 4 : m.kind==4 ? 0 : m.kind;
     ior=m.ior;
     rough=kind==2u ? 0.0 : m.alpha;
@@ -91,7 +109,7 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
     float3 c=m.color;
 #ifdef RT_CHECKER
     if(kind==2u && m.textureLayer!=0u) {
-        float3 packedMap=studioTex(m.textureLayer,a.xy);
+        float3 packedMap=studioTex(m.textureLayer,a.xy,m.alpha < -1.5);
         rough=packedMap.r;
 #ifdef WF_CLEAR_SHADOW
         if(m.alpha<0 && asuint(a.w)!=0xffffffffu) {

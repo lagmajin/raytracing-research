@@ -10,7 +10,8 @@ except ImportError:
     raise SystemExit(77)
 
 root=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(root))
+# Several standalone probes import their siblings by module name.
+sys.path[:0]=[str(root),str(root/"experiments"/"aesthetic")]
 names=["experiments.aesthetic."+p.stem for p in sorted((root/"experiments"/"aesthetic").glob("test_*.py"))]
 suite=unittest.defaultTestLoader.loadTestsFromNames(names)
 result=unittest.TextTestRunner(verbosity=2).run(suite)

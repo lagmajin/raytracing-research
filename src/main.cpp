@@ -4,6 +4,7 @@
 #endif
 #include <sstream>
 #include "rt.hpp"
+#include "visibility_tile.hpp"
 #include "bvh_occupancy.hpp"
 #include "bvh_auto.hpp"
 #include "cpu_primary.hpp"
@@ -46,12 +47,12 @@ static void writeEmissionRaw(const std::string& path,const std::vector<rt::Vec>&
 int main(int argc,char** argv) {
     using namespace rt;
     if(argc<6) {
-        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--bvh-branch-mask|--bvh-branch-auto] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples|bounded] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
+        std::cerr<<"usage: rt_render scene.rt output.pfm spp seed max_depth [--bvh-local|--bvh-hot] [--bvh-branch-mask|--bvh-branch-auto|--bvh-branch-faces] [--projected-quad | --projected-quad-horizon] [--visibility-bits 2..12 [--visibility-audit]] [--z-sampler] [--primary-quad|--quad-auto] [--bvh-compare] [--task-chunk 0..256] [--task-dynamic] [--task-assist] [--task-history] [--task-compare] [--task-pe|--task-pe-auto] [--task-split] [--region X Y WIDTH HEIGHT] [--region-output full|crop] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--path-sobol | --path-mode full|first|light|select|off] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--antithetic-camera | --camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol | --camera-center | --camera-center-raster | --camera-shared-jitter | --camera-shared-jitter-raster | --camera-shared-jitter-raster-auto] [--density-grid raw33f --grid-flat | --grid-auto | --grid-view] [--brute] [--quantized-bvh] [--sah | --sah-bins 4|8|16|32] [--leaf-size 1..8] [--binary-near] [--sah-sweep N] [--sah-stop C] [--cache-build] [--sah-longest] [--sah-sparse] [--sah-pack C] [--stream-pack] [--mask-children] [--single8] [--interval8] [--motion frames.txt rebuild|full|refit|auto|sweep|reuse|samples|bounded] [--motion-reseed] [--defer-hit] [--fold] [--wide | --simd | --bvh8 | --avx2] [--near-first | --near-auto | --near-min] [--inline-leaves | --compact8] [--sphere4 filter|full|guard|filter-guard 2|3|4] [--sphere-guard-eps X] [--profile-pack] [--cache-faces] [--guard-faces] [--cache-light-geometry] [--cache-camera-frame] [--emitter-cv | --guard-cv | --guard-bvh | --guard-fraction] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--reciprocal] [--workers N] [--tile 16|32] [--edge-pilot 4|8 | --pilot-pattern strata|lattice|long] [--resident-bvh N | --resident N] [--eager-shadows] [--no-nee] [--rr-depth N] [--rr-guide T] [--rr-antithetic] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--light-sampling uniform|power|spatial|tree|grid] [--light-cut R] [--shadow-packet 4|8 --shadow-packet-fallback 4|8 --shadow-coherent]\n";
         std::cerr<<"Optional path sampler: --path-sobol-packet [--sobol-packet-profile]; environment: --env-nee [--env-uniform-share VALUE]; texture: --stochastic-albedo | --stochastic-normal; denoise guides: --denoise-aov prefix\n";
         return 2;
     }
     try {
-        bool branchAuto=false,branchMask=false,occupancy8=false,grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
+        bool branchFaces=false,branchAuto=false,branchMask=false,occupancy8=false,grid8=false,history8=false,prefetch8=false,bvhCompare=false,localBVH=false,leanBVH=false,hotBVH=false,primaryQuad=false,autoQuad=false;
         bool taskPE=false,taskAuto=false,taskSplit=false;
         bool taskDynamic=false,taskAssist=false,taskHistory=false,taskCompare=false;
         int workers=1,edgePilot=0,tile=0,taskChunk=1;
@@ -70,6 +71,8 @@ int main(int argc,char** argv) {
         bool motionReseed=false;
         SpectralInput spectrum;
         int spp=std::stoi(argv[3]); uint64_t seed=std::stoull(argv[4]);
+        double lightCut=0;
+        int visibilityBits=0; bool auditTile=false,zSampler=false;
         Options opt; opt.maxDepth=std::stoi(argv[5]);
         QualityPolicy qualityPolicy=QualityPolicy::Custom;
         if(spp<1 || opt.maxDepth<1 || opt.maxDepth>1024) throw std::runtime_error("invalid spp or depth");
@@ -198,6 +201,12 @@ int main(int argc,char** argv) {
             else if(a=="--camera-mj") camera=4;
             else if(a=="--camera-cmj") camera=5;
             else if(a=="--camera-sobol") camera=6;
+            else if(a=="--visibility-bits" && i+1<argc) {
+                visibilityBits=std::stoi(argv[++i]);
+                if(visibilityBits<2 || visibilityBits>12) throw std::runtime_error("visibility bits outside 2..12");
+            }
+            else if(a=="--visibility-audit") auditTile=true;
+            else if(a=="--z-sampler") { camera=6; opt.pathSobol=true; opt.sobolSlots=28; zSampler=true; }
             else if(a=="--density-grid" && i+1<argc) grid=argv[++i];
             else if(a=="--grid-flat") flat=true;
             else if(a=="--grid-view") viewGrid=true;
@@ -273,6 +282,7 @@ int main(int argc,char** argv) {
             else if(a=="--bvh-history") history8=prefetch8=true;
             else if(a=="--bvh-prefetch") prefetch8=true;
             else if(a=="--bvh-branch-auto") branchAuto=interval8=true;
+            else if(a=="--bvh-branch-faces") branchFaces=branchMask=interval8=true;
             else if(a=="--bvh-branch-mask") branchMask=interval8=true;
             else if(a=="--bvh-occupancy") occupancy8=true;
             else if(a=="--bvh-lean") leanBVH=hotBVH=localBVH=true;
@@ -351,8 +361,14 @@ int main(int argc,char** argv) {
             else if(a=="--simd") wide=simd=true;
             else if(a=="--quantized-bvh") opt.quantized=true;
             else if(a=="--eager-shadows") opt.eagerShadows=true;
+            else if(a=="--projected-quad") opt.projectedQuad=1;
+            else if(a=="--projected-quad-horizon") opt.projectedQuad=2;
             else if(a=="--no-nee") opt.nee=false;
             else if(a=="--quality" && i+1<argc) qualityPolicy=parseQualityPolicy(argv[++i]);
+            else if(a=="--light-cut" && i+1<argc) {
+                lightCut=std::stod(argv[++i]);
+                if(!(lightCut>0 && lightCut<=1)) throw std::runtime_error("expected light cut ratio in (0,1]");
+            }
             else if(a=="--light-sampling" && i+1<argc) {
                 std::string mode=argv[++i];
                 if(mode=="uniform") opt.lightSampling=LightSampling::Uniform;
@@ -592,6 +608,16 @@ int main(int argc,char** argv) {
         }
         if(opt.terminalNee && (!opt.nee || scene.medium.enabled || (scene.lights.empty() && !environmentNee)))
             throw std::runtime_error("terminal NEE requires surface transport with emitters and NEE");
+#ifdef RT_WITH_EMBREE
+        if((zSampler && primaryPacket) || (visibilityBits && (shadowPacket || shadowRow)))
+            throw std::runtime_error("incompatible with deferred packet tracing");
+#endif
+        if((auditTile && !visibilityBits) || (visibilityBits && (!opt.nee || scene.medium.enabled)))
+            throw std::runtime_error("visibility cache requires --visibility-bits and scalar surface NEE");
+        if(zSampler && (camera!=6 || spp>16 || (spp&(spp-1)) || !opt.pathSobol || opt.sobolSlots!=28 ||
+                       opt.pathSobolPacket || opt.digitShift || opt.prefixDepth || opt.rrAntithetic ||
+                       edgePilot || !budgetPath.empty() || opt.strataShadow))
+            throw std::runtime_error("--z-sampler requires fixed power-of-two 1..16 spp and scalar full Sobol");
         if(opt.pathSobol) {
             if(camera!=6 || spp>256 || scene.medium.enabled)
                 throw std::runtime_error("--path-sobol requires --camera-sobol, <=256 spp, surfaces only");
@@ -646,7 +672,8 @@ int main(int argc,char** argv) {
                scene.compactNodes.empty() || !scene.intervalBounds || !scene.avx)
                 throw std::runtime_error("--bvh-branch-mask requires AVX2 static --single8 --bvh-local or --bvh-lean");
             auto begin=clock::now();
-            scene.buildBranchSlabs();
+            if(branchFaces && !leanBVH) throw std::runtime_error("--bvh-branch-faces requires --bvh-lean");
+            scene.buildBranchSlabs(branchFaces);
             trial.build=ms(begin,clock::now());
         }
         if(occupancy8) {
@@ -693,6 +720,9 @@ int main(int argc,char** argv) {
         }
         double embreeMs=ms(embreeStart,clock::now());
 #endif
+        if(lightCut && opt.lightSampling!=LightSampling::Tree)
+            throw std::runtime_error("--light-cut requires --light-sampling tree");
+        scene.cutRadiusRatio=lightCut;
         if(opt.lightSampling==LightSampling::Tree) scene.buildLightTree();
         if(opt.lightSampling==LightSampling::Grid) {
             if(scene.medium.enabled) throw std::runtime_error("emitter grid supports surfaces only");
@@ -856,6 +886,13 @@ int main(int argc,char** argv) {
             WorkerPin pin(taskPE && activeSchedule==&schedule && !placement.masks.empty() ? placement.masks[worker] : 0);
             std::vector<Vec> transportSums(transportCount);
             Stats stats;
+            std::unique_ptr<VisibilityTile> visibility;
+            if(visibilityBits) {
+                visibility=std::make_unique<VisibilityTile>();
+                visibility->bits=visibilityBits;
+                visibility->audit=auditTile;
+                opt.visibilityTile=visibility.get();
+            }
             uint64_t primaryRasterTests=0,primaryRasterFallbacks=0;
             stats.movingPrimitives=motionCache.watch;
             std::array<Vec,64> captured;
@@ -882,6 +919,7 @@ int main(int argc,char** argv) {
             Ray quadRays[4];
             auto& tasks=*activeSchedule;
             for(auto job=tasks.next(worker);job.task<jobCount;job=tasks.next(worker)) {
+              if(visibility) visibility->reset();
               const int task=probeTiles.empty()?job.task:probeTiles[job.task];
               // Keep prediction local to this job, independent of worker order.
               unsigned skipGroups=0;
@@ -950,7 +988,20 @@ int main(int argc,char** argv) {
                         double u=rng.uniform(),v=rng.uniform();
                         uint32_t key=pathKey;
                         opt.sampleId=(camera==12 || camera==13)?0:uint32_t(k); opt.scramble=key;
-                        if(camera==7) { dx=dy=.5; }
+                        if(zSampler) {
+                            // 16 pixels x at most 16 samples exhaust the 8-bit path directions.
+                            // Randomized child permutations preserve each 2x2 quadrant.
+                            key=camera2d::cameraHash(uint32_t(sampleSeed)^camera2d::cameraHash(
+                                uint32_t(y/4)*uint32_t((scene.width+3)/4)+uint32_t(x/4)));
+                            uint32_t parent=((x&2)>>1)|(y&2), child=(x&1)|((y&1)<<1);
+                            uint32_t rank=((parent^(key&3u))<<2)|(child^(camera2d::cameraHash(key+parent)&3u));
+                            key=camera2d::cameraHash(key^0xad48736bu);
+                            opt.sampleId=rank*uint32_t(spp)+uint32_t(k);
+                            opt.scramble=key;
+                            dx=(camera2d::cameraSobol(opt.sampleId,0,key)+.5)/8388608.;
+                            dy=(camera2d::cameraSobol(opt.sampleId,1,key)+.5)/8388608.;
+                        }
+                        else if(camera==7) { dx=dy=.5; }
                         else if(camera==8 || camera==10 || camera==11) { dx=sharedCameraX; dy=sharedCameraY; }
                         else if(camera==12 || camera==13) {
                             const uint32_t sequenceIndex=camera==13
@@ -1513,7 +1564,7 @@ int main(int argc,char** argv) {
             <<", \"cpu_primary_primitive_tests\": "<<primaryRasterTests
             <<", \"cpu_primary_bvh_fallbacks\": "<<primaryRasterFallbacks
             <<", \"edge_pilot\": "<<edgePilot<<", \"variable_spp\": "<<(edgePilot || !budget.empty()?"true":"false")<<", \"spp\": "<<spp<<", \"strata_requested\": "<<(camera==2?"true":"false")
-             <<", \"camera_sampler\": \"" <<(centerTemporalSequence?(camera==13?"shared-sobol-raster-batch":camera==12?"shared-sobol-batch":camera==11?"shared-sobol-raster":"shared-sobol"):
+             <<", \"camera_sampler\": \"" <<(zSampler?"z-sobol":centerTemporalSequence?(camera==13?"shared-sobol-raster-batch":camera==12?"shared-sobol-batch":camera==11?"shared-sobol-raster":"shared-sobol"):
                           centerRasterAuto?"shared-jitter-raster-auto":camera==8?"shared-jitter":camera==7?"center":cameraName(camera==6?16384:camera==5?8192:camera==4?4096:camera==2?256:
                           camera==3 || paired?512:camera?128:0,spp))<<"\""
              <<", \"camera_jitter\": ";
@@ -1571,6 +1622,8 @@ int main(int argc,char** argv) {
             <<", \"stochastic_albedo\": "<<(opt.stochasticAlbedo?"true":"false")
             <<", \"stochastic_normal\": "<<(opt.stochasticNormal?"true":"false")
             <<",\n  \"primary_rays\": "<<stats.primary<<", \"bounce_rays\": "<<stats.bounce
+            <<", \"visibility_bits\": "<<visibilityBits<<", \"visibility_audit\": "<<auditTile
+            <<", \"tile_reuse\": "<<stats.tileReuse<<", \"tile_leak\": "<<stats.tileLeak<<", \"tile_dark\": "<<stats.tileDark
             <<", \"shadow_rays\": "<<stats.shadow<<", \"skipped_shadow_rays\": "<<stats.shadowSkipped
             <<", \"defer_hit\": "<<(opt.hitAttributes==HitAttributes::Path?"true":"false")
             <<", \"deferred_hits\": "<<stats.deferredHits<<", \"resolved_hits\": "<<stats.resolvedHits
@@ -1641,7 +1694,7 @@ int main(int argc,char** argv) {
             <<", \"grid_scale\": "<<gridFactor<<", \"grid_fit\": "<<gridFit<<", \"emitter_grid_bytes\": "<<scene.emitterCdf.size()*sizeof(uint32_t)
             <<", \"light_sampling\": \""<<(opt.lightSampling==LightSampling::Uniform?"uniform":
                                              opt.lightSampling==LightSampling::Power?"power":opt.lightSampling==LightSampling::Tree?"tree":opt.lightSampling==LightSampling::Grid?"grid":"spatial")<<"\""
-            <<", \"light_weight_evaluations\": "<<stats.lightWeightEvaluations
+            <<", \"light_cut\": "<<lightCut<<", \"light_weight_evaluations\": "<<stats.lightWeightEvaluations
             <<", \"direct_bound\": "<<opt.directBound<<", \"direct_budget\": "<<opt.directBudget
             <<", \"bounded_skipped\": "<<stats.boundedSkipped<<", \"budget_skipped\": "<<stats.budgetSkipped
             <<", \"shadow_roulette_tau\": "<<opt.shadowRoulette<<", \"roulette_tests\": "<<stats.rouletteTests

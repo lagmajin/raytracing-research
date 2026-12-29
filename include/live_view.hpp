@@ -25,13 +25,28 @@ inline void saveStudio(const char* path,int width,int height,const float* rgba) 
     if(!f) throw std::runtime_error("studio PFM write failed");
 }
 
-inline bool studioServiceSupported(unsigned flags) {
+inline bool studioServiceSupported(unsigned flags,bool graphSupported=false) {
     constexpr unsigned nativeAdaptive=2048u|512u|16u;
-    if(flags!=nativeAdaptive) return false;
-    for(auto key:{"RT_STUDIO_FRAMES","RT_STUDIO_FLOW","RT_STUDIO_SLICE","RT_STUDIO_GRAPH",
-                  "RT_STUDIO_AREA","RT_STUDIO_EARS","RT_STUDIO_PACE"})
+    if((flags&2u) && (flags&96u)) return false;
+    if(graphSupported && (flags&2u)) {
+        for(auto key:{"RT_STUDIO_GRAPH","RT_STUDIO_INDIRECT","RT_STUDIO_LANES","RT_STUDIO_PAIR"})
+            if(std::getenv(key)) return false;
+        flags&=~258u;
+    }
+    // The local resolve reads the immutable accumulation and optional lobe
+    // planes. Keep stream/graph layouts and reservoir scratch exclusive.
+    if((flags&96u) && (std::getenv("RT_STUDIO_GRAPH") || std::getenv("RT_STUDIO_PAIR") ||
+                       std::getenv("RT_STUDIO_LANES"))) return false;
+    if((flags&~96u)!=nativeAdaptive) return false;
+    if(!graphSupported && std::getenv("RT_STUDIO_GRAPH")) return false;
+    for(auto key:{"RT_STUDIO_FRAMES","RT_STUDIO_FLOW","RT_STUDIO_SLICE",
+                  "RT_STUDIO_PACE"})
         if(std::getenv(key)) return false;
-    return wave_studio::experiments(flags)==0;
+    const auto research=wave_studio::experiments(flags);
+    if(research==32768u || research==131072u || research==(1048576u|131072u))
+        return flags==nativeAdaptive && !std::getenv("RT_STUDIO_GRAPH") &&
+               !std::getenv("RT_STUDIO_INDIRECT") && !std::getenv("RT_STUDIO_LANES");
+    return research==0 || std::getenv("RT_STUDIO_PAIR");
 }
 
 struct StudioEdit {

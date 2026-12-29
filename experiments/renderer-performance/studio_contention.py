@@ -44,6 +44,7 @@ def main():
     parser.add_argument("out",type=Path)
     parser.add_argument("--duty",type=int,default=0,help="host work percentage, 0 disables contention")
     parser.add_argument("--api",choices=("dxr","vulkan"),nargs="+",default=("dxr","vulkan"))
+    parser.add_argument("--reverse",action="store_true",help="run BAAB instead of ABBA in a separate output folder")
     parser.add_argument("--worker",action="store_true",help=argparse.SUPPRESS)
     args=parser.parse_args()
     if not 0<=args.duty<=100:
@@ -64,7 +65,7 @@ def main():
             path=args.out/f"{tag}-{api}.log"
             cmd=[sys.executable,str(Path(__file__).with_name("studio_ab.py")),api,
                  str(args.scene),str(args.out/tag)]
-            cmd+=(["--junkshop-shot"] if i in (1,2) else ["--spp","12","--selectors","tree"])
+            cmd+=(["--junkshop-shot"] if (i in (1,2)) != args.reverse else ["--spp","12","--selectors","tree"])
             load=None
             try:
                 if args.duty:

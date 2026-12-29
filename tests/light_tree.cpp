@@ -66,6 +66,27 @@ int main() {
             s.materials[j%count].color={.2+j,.3,.4};
             s.prepareLights();s.buildLightTree();
         },100)/1000;
+        for(double ratio:{.1,.25,.5,1.}) {
+            s.cutRadiusRatio=ratio;
+            s.buildLightTree();
+            for(Vec point:{Vec{0,0,0},Vec{5,2.99,3},Vec{50,0,20}}) {
+                std::vector<double> probs,tmp;
+                Stats stats{};
+                s.lightProbabilities(point,LightSampling::Tree,probs);
+                verify(std::abs(std::accumulate(probs.begin(),probs.end(),0.)-1.)<1e-12);
+                for(int k=0;k<2048;++k) {
+                    double pdf=0;
+                    int id=s.sampleLight(point,LightSampling::Tree,(k+.5)/2048,pdf,tmp,stats);
+                    verify(pdf>0 && pdf==probs.at(id));
+                    Vec q=s.primitives[id].center(),d=q-point;
+                    double recovered=s.lightPdf(id,point,q,{0,-1,0},LightSampling::Tree)*.16*unit(d).y/dot(d,d);
+                    verify(std::abs(recovered-pdf)<1e-12);
+                }
+            }
+        }
+        s.cutRadiusRatio=0;
+        s.buildLightTree();
+        verify(s.cutLights.empty());
         for(int factor:{1,2,4}) {
             if(factor!=1 && count!=36) continue;
             s.buildEmitterGrid(factor,factor!=1);

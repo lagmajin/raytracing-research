@@ -84,3 +84,34 @@ python experiments/renderer-performance/check_projected_cells.py
 ~~~
 
 [個別実験と専用カーネルの評価](projected-shadow-matrix.md)
+
+## 隣接二隅からの半分割
+
+バックログ8。既存のVulkan四分割で、同一三角形が矩形の隣接二隅だけを覆った場合に
+辺の中点2個を先に調べる。二点とも通れば半矩形の四隅が揃い、判定は全体で9→6回。
+片方だけなら中央と外側の辺を調べて残りの四分の一を検査する。中央が見える場合は
+従来の5回が有利。候補の再検査、通常ray queryへの復帰、分母、FP32の余裕幅は共通。
+整数格子512三角形で隣接二隅の45例すべてが四分割のマスクと一致。半矩形の四隅が
+通った211例は内部の格子点も遮蔽。実数での凸性とFP32の保証は区別する。
+
+RTX 4070 Ti、Vulkan、seed 42、面光源32標本、常駐24フレームのGPU平均msを
+四分割→半分割→半分割→四分割で計測。計数は各方式別走1フレーム。
+
+|シーン|四分割 先/後|半分割 先/後|影query 四→半|差のある画素数|
+|---|---:|---:|---:|---:|
+|shield|.804/.817|.781/.803|2807411→同数|0|
+|Cornell|.678/.683|.690/.660|6430745→同数|0|
+|Bathroom|12.651/9.886|9.402/10.053|25310178→同数|0|
+|Kitchen|17.504/19.352|19.007/17.425|59769421→59769376|0|
+
+Kitchenで部分省略のカウントが122増えたが、追加で省いたqueryは45本。
+異なる候補取得、余弦ゼロ、浮動小数点の寄与は未分離。時間の順序が安定せず採用保留。
+DXRは従来の点判定を維持。sub1 259の先読み予算の状態統合は反復列の最悪費に
+対する結果であり、単一矩形の判定順のGPU費用には適用しない。
+
+rt_projected_vk の proj、bisect、audit1、audit_bisect を使用する。
+今回は対象4シェーダーを同じフラグで glslangValidator から直接生成した。
+[測定値](measurements/studio-backlog.json)のbisectに各回のAS構築時間とデバイス全体のピークも記録。
+
+    python experiments/renderer-performance/check_projected_cells.py
+    python experiments/renderer-performance/projected_shadows.py --bisect

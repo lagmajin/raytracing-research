@@ -38,7 +38,7 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
     while(rayQueryProceedEXT(q)) {}
     bin=0u;
     if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionTriangleEXT) return false;
-    uint index=rayQueryGetIntersectionPrimitiveIndexEXT(q,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
+    uint index=RT_PRIMITIVE(q,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(q,true);
     uint mid=triangles[index].ids.y;
     uint k=materials[mid].kind;
     bin=k==5u ? (materials[mid].finishData.x==2u ? 2u : 1u) : k==0u ? 0u : 3u;
@@ -61,6 +61,14 @@ vec3 studioTex(MaterialData m,vec2 uv) {
 #else
         uint pairBits=floatBitsToUint(texels[m.textureOffset+idx/8u][(idx>>1u)&3u]);
         uint z=(pairBits>>((idx&1u)*16u))&65535u;
+        if(m.emission.w < -1.5 && m.kind==4u) {
+            float x=float(z&63u);
+            vec2 qv=vec2(float((z>>6u)&31u),float(z>>11u))-16.0;
+            vec2 slope=qv*(.0625/13.0)+max(qv-13.,vec2(0,0))*(.4375/2.-.0625/13.)
+                       -max(-qv-13.,vec2(0,0))*(.4375/3.-.0625/13.);
+            c[j]=vec3(x*(.25/47.)+max(0.,x-47.)*(.75/16.-.25/47.),.5+slope);
+            continue;
+        }
         // Inverse quantizer: channel-wise linear skip plus one fitted ReLU.
         vec3 v=vec3(z&31u,(z>>5u)&63u,z>>11u);
         vec3 h=vec3(112,116,112)/255.0;
@@ -165,6 +173,14 @@ layout(constant_id=84) const uint WF_PHASE=0u;
 layout(constant_id=85) const int WF_HAIR=0;
 layout(constant_id=86) const int WF_LINK=0;
 layout(constant_id=87) const int WF_BOUNCE=0;
+#ifdef WF_SM
+// One atomic per active subgroup. The last entry catches unexpected SM IDs.
+void wfRecordSM(uint phase,bool activeLane) {
+    uint count=subgroupBallotBitCount(subgroupBallot(activeLane));
+    if(subgroupElect() && count!=0u)
+        atomicAdd(state[uint(state.length())-257u+min(gl_SMIDNV,256u)][phase],count);
+}
+#endif
 #include "../include/path_wave.inc"
 void main() {
     uvec2 dim=uvec2(imageSize(gPosition));

@@ -1,0 +1,48 @@
+#version 460
+#if FOOTPRINT
+#extension GL_NV_shader_texture_footprint : require
+layout(binding=1) uniform sampler2D probe;
+#endif
+layout(local_size_x=64) in;
+layout(binding=0,std430) buffer Items {
+    vec2 uv[1048576];
+    uvec2 pages[2097152];
+};
+layout(push_constant) uniform Params {uint boundary, unused1, unused2;} pc;
+void main() {
+    uint i=gl_GlobalInvocationID.x;
+    vec2 p=uv[i];
+    if(pc.boundary!=0) {
+        // Center of the last and first texel in each page, plus up to 1/256 texel jitter.
+        vec2 start=128.*vec2(i%8,(i/8)%8);
+        vec2 side=vec2((i>>6)&1,(i>>7)&1)-.5;
+        p=(start+side+(vec2((i>>8)&63,(i>>14)&63)-32.)/8192.)/1024.;
+    }
+#if FOOTPRINT
+#if FOOTPRINT==2
+    // Use the exact manual addressing near either edge of the one-texel
+    // transition band. The width is experimental, not a precision guarantee.
+    vec2 d=abs(fract(p*8.+.5)-.5)*128.;
+    if(all(greaterThan(abs(d-.5),vec2(.01)))) {
+#endif
+    gl_TextureFootprint2DNV fp;
+    textureFootprintLodNV(probe,p,0.,13,false,fp);
+    // Exactly 8x8 pages with repeat addressing, so an anchor shift of
+    // eight pages and the wrap correction both vanish modulo eight.
+    pages[i+1048576]=fp.mask;
+    return;
+#if FOOTPRINT==2
+    }
+#endif
+#endif
+#if FOOTPRINT!=1
+    ivec2 lo=ivec2(floor(fract(p)*1024.-.5));
+    uvec2 mask=uvec2(0);
+    for(int j=0;j<4;++j){
+        uvec2 page=(uvec2(lo+ivec2(j&1,j>>1))&1023u)>>7;
+        uint bit=page.x+8*page.y;
+        mask[bit>>5]|=1u<<(bit&31u);
+    }
+    pages[i+1048576*(FOOTPRINT/2)]=mask;
+#endif
+}

@@ -14,6 +14,7 @@
 namespace wave_studio {
 struct LocalStudy {
     unsigned route=0,rows=8;
+    bool tiledRays() const { return route==14 || route==15; }
     unsigned mask=0;
     bool fused(unsigned bounce) const { return bounce<32 && ((mask>>bounce)&1u); }
     bool inlineShadow(unsigned bounce,bool last) const { return fused(bounce) || route==7 || (route==8 && last); }
@@ -39,6 +40,17 @@ struct LocalStudy {
                 throw std::runtime_error("Expected decimal shadow mask");
             mask=std::stoul(bits);
         } else if(name=="root") route=1;
+        else if(name=="bfs") route=0;
+        else if(name=="top2") route=9;
+        else if(name=="top3") route=10;
+        else if(name=="secondary") route=11;
+        else if(name=="compact") route=12;
+        else if(name=="tile32") route=14;
+        else if(name=="tile64") route=15;
+        else if(name=="late") route=16;
+        else if(name=="raw") route=18;
+        else if(name=="projected") route=17;
+        else if(name=="range") route=13;
         else if(name=="direction") route=2;
         else if(name=="light") route=3;
         else if(name=="endpoint") route=4;
@@ -64,6 +76,16 @@ inline unsigned experiments(unsigned flags) {
     unsigned mode=0;
     for(auto key:{"RT_STUDIO_NRC","RT_STUDIO_PT","RT_STUDIO_GUIDE","RT_STUDIO_DEEP","RT_STUDIO_RAYS"})
         mode=2*mode+unsigned(std::getenv(key)!=nullptr);
+    if(const char* value=std::getenv("RT_STUDIO_PAIR")) {
+        const std::string variant(value);
+        bool stats=variant=="fixed-stats" || variant=="mutual-stats";
+        if(!stats && variant!="fixed" && variant!="mutual")
+            throw std::runtime_error("Unknown RT_STUDIO_PAIR mode");
+        if(mode || std::getenv("RT_STUDIO_HITS") || std::getenv("RT_STUDIO_STOP") ||
+           std::getenv("RT_STUDIO_WIDE") || std::getenv("RT_STUDIO_SPATIAL"))
+            throw std::runtime_error("Pair comparison requires standalone spatial reuse");
+        return 2097152u|65536u|(stats ? 8192u : 0u);
+    }
     if((mode&1) || std::getenv("RT_STUDIO_GLOSS_COUNTS")) return 8192u;
     unsigned f=mode<<13;
     if(std::getenv("RT_STUDIO_ROULETTE")) f|=262144u;
@@ -82,6 +104,34 @@ inline uint16_t latent(float r,float g,float b) {
         return unsigned(.5f+(x<h ? x*k/h : k+(x-h)*(k-1)/(1-h)));
     };
     return uint16_t(code(r,112.f/255,16)|(code(g,116.f/255,32)<<5)|(code(b,112.f/255,16)<<11));
+}
+// Dedicated 6:5:5 representation for roughness and tangent-space XY.
+// Keep a fine central band, a code for exact zero slope and full-range tails.
+inline uint16_t glassLatent(float r,float g,float b) {
+    auto slope=[](float v) {
+        float x=std::clamp(v,0.f,1.f)-.5f;
+        float a=std::abs(x);
+        float q=a<=.0625f ? a*208.f : 13.f+(a-.0625f)*(x<0.f?3.f:2.f)/.4375f;
+        return unsigned(16.5f+std::copysign(q,x));
+    };
+    r=std::clamp(r,0.f,1.f);
+    unsigned rough=unsigned(.5f+(r<=.25f ? r*188.f : 47.f+(r-.25f)*16.f/.75f));
+    return uint16_t(rough|(slope(g)<<6)|(slope(b)<<11));
+}
+inline bool vectorAtlas() {
+    const char* mode=std::getenv("RT_STUDIO_NTC");
+    return mode && std::string(mode)=="vector" && std::getenv("RT_STUDIO_GLASS") &&
+        std::getenv("RT_STUDIO_NORMAL");
+}
+template<class Materials>
+inline bool glassOnly(const Materials& materials,int layer) {
+    if(layer<0 || !vectorAtlas()) return false;
+    bool found=false;
+    for(const auto& material:materials) if(material.albedoMap==layer) {
+        if(material.kind!=decltype(material.kind)::Glass) return false;
+        found=true;
+    }
+    return found;
 }
 // High quality for normalized Studio maps: preserve the source byte grid.
 inline bool qualityAtlas() {
@@ -121,6 +171,9 @@ struct Sequence {
     unsigned count=1, tag=0, planes=0;
     explicit Sequence(unsigned flags) : planes(scratch(flags)) {
         if((flags&2354u)!=2064u) return;
+        if(const char* value=std::getenv("RT_STUDIO_PAIR")) {
+            if((flags&2097152u) && std::string(value).find("mutual")==0) tag|=65536u;
+        }
         if((flags&512u) && std::getenv("RT_STUDIO_BVNDF")) tag|=8388608;
         if((flags&512u) && std::getenv("RT_STUDIO_STRATA")) tag|=524288;
         if((flags&512u) && std::getenv("RT_STUDIO_INDIRECT")) {
@@ -131,13 +184,75 @@ struct Sequence {
         if((flags&512u) && (std::getenv("RT_STUDIO_AREA") || std::getenv("RT_STUDIO_EARS"))) {
             if((scratch(flags) && (flags&(~8191u))!=8192u) || std::getenv("RT_STUDIO_FRAMES") || (flags&32u) || (tag&524288))
                 throw std::runtime_error("Area/EARS require an exclusive single-frame studio run");
-            if(std::getenv("RT_STUDIO_AREA")) { tag|=2097152; planes=3; }
-            if(std::getenv("RT_STUDIO_EARS")) { tag|=4194304; planes+=2; }
+            // Single-frame experiments can use bits 8 and 9 of the frame index.
+            if(const char* area=std::getenv("RT_STUDIO_AREA")) {
+                tag|=2097152;
+                if(std::string(area)=="guard") tag|=256;
+                planes=3;
+            }
+            if(const char* ears=std::getenv("RT_STUDIO_EARS")) {
+                tag|=4194304;
+                if(std::string(ears)=="compact") { tag|=512; ++planes; }
+                else planes+=2;
+            }
+        }
+        if(const char* value=std::getenv("RT_STUDIO_SURFACE")) {
+            const std::string mode(value);
+            if(!(tag&1048576u) || planes!=1 || (flags&32u) || std::getenv("RT_STUDIO_FRAMES"))
+                throw std::runtime_error("Surface cache requires exclusive single-frame indirect filtering");
+            bool gradient=mode=="gradient" || mode=="gradient-stats";
+            bool stats=mode=="stats" || mode=="gradient-stats";
+            if(!gradient && !stats && mode!="1") throw std::runtime_error("Invalid RT_STUDIO_SURFACE");
+            tag|=65536u|(gradient ? 256u : 0u)|(stats ? 512u : 0u);
+            planes=5+unsigned(stats);
+        }
+        if(const char* value=std::getenv("RT_STUDIO_WINDOW")) {
+            const std::string mode(value);
+            if(!(tag&1048576u) || planes!=1 || (flags&32u) || std::getenv("RT_STUDIO_FRAMES") ||
+               (mode!="1" && mode!="stats"))
+                throw std::runtime_error("Weight window requires exclusive single-frame indirect filtering and 1 or stats");
+            tag|=65536u|1024u;
+            if(mode=="stats") { tag|=512u; ++planes; }
+        }
+        if(const char* value=std::getenv("RT_STUDIO_SHIFT")) {
+            const std::string shift(value);
+            if(!(tag&1048576u) || (tag&65536u) || planes!=1 || (flags&32u) ||
+               std::getenv("RT_STUDIO_FRAMES") || (shift!="center" && shift!="x" && shift!="y"))
+                throw std::runtime_error("Expected isolated single-frame film shift center, x or y");
+            tag|=65536u|2048u|(shift=="x" ? 256u : shift=="y" ? 512u : 0u);
+        }
+        if(std::getenv("RT_STUDIO_STOCHASTIC")) {
+            if(!(tag&1048576u) || (tag&(65536u|6291456u)) || planes!=1 ||
+               !std::getenv("RT_STUDIO_LUT") || std::getenv("RT_STUDIO_FRAMES"))
+                throw std::runtime_error("Stochastic fiber shadows require isolated indirect filter and LUT");
+            std::string mode=std::getenv("RT_STUDIO_STOCHASTIC");
+            if(mode!="1" && mode!="first") throw std::runtime_error("Expected stochastic mode 1 or first");
+            tag|=65536u|3072u|(mode=="first" ? 256u : 0u);
         }
         if(std::getenv("RT_STUDIO_FOCUS")) tag|=262144;
         if((flags&8192u) && !(flags&2097152u)) {
             if(std::getenv("RT_STUDIO_GLOSS_COUNTS")) tag|=32768;
-        } else if(std::getenv("RT_STUDIO_WIDE")) tag|=32768;
+        } else if(std::getenv("RT_STUDIO_WIDE")) {
+            if((flags&131072u) && !(flags&65536u))
+                throw std::runtime_error("Wide reconnection requires PT with NRC");
+            tag|=32768;
+        }
+        if(const char* guide=std::getenv("RT_STUDIO_GUIDE")) {
+            if(std::string(guide)=="relu") {
+                if((flags&~8191u)!=32768u)
+                    throw std::runtime_error("Directional regression requires standalone guiding");
+                tag|=32768u;
+            } else if(std::getenv("RT_STUDIO_WIDE") && (flags&~8191u)==32768u)
+                throw std::runtime_error("Wide reconnection requires PT with guiding");
+        }
+        // Bit 15 otherwise controls PT width / ray counters. Exclusive world ablation.
+        if(const char* world=std::getenv("RT_STUDIO_WORLD")) {
+            if(std::string(world)=="mean") {
+                if((flags&~8191u)!=(1048576u|131072u))
+                    throw std::runtime_error("Mean baseline needs standalone world cache");
+                tag|=32768u;
+            }
+        }
         if(std::getenv("RT_STUDIO_INDEPENDENT")) tag|=131072;
         if(std::getenv("RT_STUDIO_STOP") && (flags&1572864u)) {
             tag|=65536;
@@ -261,6 +376,26 @@ struct Batches {
 };
 // Each internal node stores two contiguous children, three float4s each.
 // Positive links address nodes (one-based), negative links address lights.
+inline bool breadthFirst() {
+    const char* mode=std::getenv("RT_STUDIO_LOCAL");
+    if(!mode) return false;
+    const std::string name(mode);
+    return name=="bfs" || name=="top2" || name=="top3";
+}
+// Preserve child order, leaf IDs and scores. Only internal addresses change.
+inline void reorderTree(std::vector<float>& data,size_t base) {
+    constexpr size_t stride=24;
+    std::vector<float> nodes(data.begin()+base,data.end());
+    std::vector<size_t> order{0};
+    for(size_t i=0;i<order.size();++i) {
+        auto* node=data.data()+base+i*stride;
+        std::copy_n(nodes.data()+stride*order[i],stride,node);
+        for(int k : {7,19}) if(node[k]>0) {
+            order.push_back(size_t(node[k])-1);
+            node[k]=float(order.size());
+        }
+    }
+}
 inline void buildTree(std::vector<float>& data, unsigned count) {
     if(count<2 || (data.size()+24*(count-1))*sizeof(float)>bytes ||
        std::getenv("RT_STUDIO_LINEAR")) return;
@@ -322,6 +457,7 @@ inline void buildTree(std::vector<float>& data, unsigned count) {
         return 1+int((node-base)/24);
     };
     build(build,0,count,0);
+    if(breadthFirst()) reorderTree(data,base);
     data[3]=std::getenv("RT_STUDIO_SINGLE") ? 2.f : 1.f;
 }
 inline std::vector<float> read(std::filesystem::path scene) {
@@ -334,6 +470,7 @@ inline std::vector<float> read(std::filesystem::path scene) {
         lights.add(raw.data(),raw.size());
         lights.word(std::getenv("RT_STUDIO_SINGLE")!=nullptr);
         lights.word(std::getenv("RT_STUDIO_LINEAR")!=nullptr);
+        if(breadthFirst()) lights.word(1);
         lights.maxBytes=bytes;
         auto blob=lights.read(opt,"studio-lights-v1");
         if(blob.size()>=20*sizeof(float) && blob.size()%sizeof(float)==0) {

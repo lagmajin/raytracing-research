@@ -1,0 +1,79 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#if MODEL
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#endif
+#if MODEL==1
+#extension GL_NV_cooperative_vector : require
+#elif MODEL==2
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#pragma use_vulkan_memory_model
+shared float16_t a[512], b[256], c[512];
+#endif
+#define V vec3
+#include "../../include/path_model.inc"
+layout(local_size_x=32) in;
+layout(binding=0,std430) buffer InputOutput {
+    uint params[112];
+    vec4 features[4147200];
+    vec4 result[];
+};
+layout(push_constant) uniform Options {uint offset, count, unused;} pc;
+#if MODEL==2
+float16_t weight(uint index) {
+    return float16_t(unpackHalf2x16(params[index/2])[index%2]);
+}
+#endif
+void main() {
+    uint id=gl_GlobalInvocationID.x;
+    vec4 x=vec4(0),y=vec4(0);
+    if(id<pc.count) { x=features[id*2]; y=features[id*2+1]; }
+#if MODEL==1
+    const int fp=gl_ComponentTypeFloat16NV;
+    const int row=gl_CooperativeVectorMatrixLayoutRowMajorNV;
+    coopvecNV<float16_t,8> f;
+    for(int i=0;i<4;++i) { f[i]=float16_t(x[i]); f[i+4]=float16_t(y[i]); }
+    coopvecNV<float16_t,16> h;
+    coopVecMatMulAddNV(h,f,fp,params,0,fp,params,384,fp,16,8,row,false,16);
+    for(int j=0;j<16;++j) h[j]=max(h[j],0.0hf);
+    coopvecNV<float16_t,4> v;
+    coopVecMatMulAddNV(v,h,fp,params,256,fp,params,416,fp,4,16,row,false,32);
+    vec3 z=vec3(v[0],v[1],v[2]);
+#elif MODEL==2
+    uint lane=gl_LocalInvocationIndex;
+    for(uint k=0;k<16;++k) {
+        a[16*lane+k]=float16_t(k<4?x[k]:k<8?y[k-4]:0.);
+    }
+    coopmat<float16_t,gl_ScopeSubgroup,32,16,gl_MatrixUseA> left;
+    coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB> right;
+    coopmat<float16_t,gl_ScopeSubgroup,32,16,gl_MatrixUseAccumulator> accum;
+    for(uint layer=0;layer<2;++layer) {
+        for(uint k=lane;k<256;k+=32) {
+            // Transposed through the column-major load. Both layers are padded.
+            b[k]=layer==0 ? (k%16<8 ? weight(k/16*8+k%16):0.0hf)
+                          : (k<64 ? weight(128+k):0.0hf);
+        }
+        for(uint k=0;k<16;++k)
+            c[16*lane+k]=layer==0 ? weight(192+k) : (k<4 ? weight(208+k):0.0hf);
+        barrier();
+        coopMatLoad(left,a,0,16,gl_CooperativeMatrixLayoutRowMajor);
+        coopMatLoad(right,b,0,16,gl_CooperativeMatrixLayoutColumnMajor);
+        coopMatLoad(accum,c,0,16,gl_CooperativeMatrixLayoutRowMajor);
+        accum=coopMatMulAdd(left,right,accum);
+        if(layer==0)
+            for(int j=0;j<accum.length();++j) accum[j]=max(0.0hf,accum[j]);
+        barrier();
+        coopMatStore(accum,a,0,16,gl_CooperativeMatrixLayoutRowMajor);
+        barrier();
+    }
+    vec3 z=vec3(a[16*lane],a[16*lane+1],a[16*lane+2]);
+#else
+    float f[8]=float[8](x.x,x.y,x.z,x.w,y.x,y.y,y.z,y.w);
+    if(id<pc.count) result[pc.offset+id]=vec4(wfModel(f),1);
+#endif
+#if MODEL
+    z=exp(z-max(z.x,max(z.y,z.z)));
+    if(id<pc.count) result[pc.offset+id]=vec4(z/(z.x+z.y+z.z),1);
+#endif
+}

@@ -107,6 +107,23 @@ def run(api, name, mode, frames, samples=None, seed=42):
     return im,stats
 
 if __name__=='__main__':
+    if '--bisect' in sys.argv:
+        # Reuse one PFM per variant. Keep only timing records and counts.
+        with tempfile.TemporaryDirectory(dir=out) as tmp:
+            out=Path(tmp)
+            for name in ("shield","cornell","bathroom","kitchen"):
+                ref=None
+                for mode in ("proj","bisect","bisect","proj","audit1","audit_bisect"):
+                    audit=mode.startswith("audit")
+                    im,stats=run("vk",name,mode,1 if audit else 24)
+                    if not audit:
+                        if ref is None:
+                            ref=im
+                        diff=np.abs(im-ref)
+                        print(json.dumps(dict(scene=name,mode=mode,changed=int(np.any(diff!=0,axis=2).sum()),
+                                              maximum=float(diff.max()))),flush=True)
+                    (out/f"vk-{name}-{mode}.pfm").unlink()
+        sys.exit(0)
     steady='--steady' in sys.argv
     pilot='--pilot' in sys.argv
     if '--dx-budget' in sys.argv:

@@ -5,6 +5,7 @@
 #ifndef __ID3D12GraphicsCommandList10_INTERFACE_DEFINED__
 struct StudioGraph {
     bool ready=false;
+    UINT64 backingBytes=0;
     void init(Device&,ID3D12RootSignature*,const std::string&) {}
     void dispatch(UINT) {}
 };
@@ -16,6 +17,7 @@ struct StudioGraph {
     D3D12_SET_PROGRAM_DESC program{};
     UINT entry=0;
     bool ready=false;
+    UINT64 backingBytes=0;
 
     void init(Device& d,ID3D12RootSignature* root,const std::string& file) {
         D3D12_FEATURE_DATA_D3D12_OPTIONS21 caps{};
@@ -51,6 +53,7 @@ struct StudioGraph {
         program.Type=D3D12_PROGRAM_TYPE_WORK_GRAPH;
         program.WorkGraph.ProgramIdentifier=ids->GetProgramIdentifier(graph.ProgramName);
         program.WorkGraph.Flags=D3D12_SET_WORK_GRAPH_FLAG_INITIALIZE;
+        backingBytes=req.MaxSizeInBytes;
         if(req.MaxSizeInBytes) {
             scratch=d.buffer(req.MaxSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
             program.WorkGraph.BackingMemory={scratch->GetGPUVirtualAddress(),req.MaxSizeInBytes};

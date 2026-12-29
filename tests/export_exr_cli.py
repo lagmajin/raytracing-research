@@ -81,7 +81,8 @@ def main():
         assert np.array(saved).dtype == np.float32
         pixels = np.array(saved)
         layers = dict(saved.split())
-        assert set(layers) == {"<root>", "normal", "uv", "position", "geometric_normal", "albedo"}
+        assert set(layers) == {"<root>", "normal", "uv", "position", "geometric_normal", "albedo",
+                               "primitive_id", "material_id"}
         root_layer = np.array(layers["<root>"])
         normal_layer = np.array(layers["normal"])
         uv_layer = np.array(layers["uv"])
@@ -90,7 +91,7 @@ def main():
         albedo_layer = np.array(layers["albedo"])
         assert root_layer.shape[2] == 4 and normal_layer.shape[2] == 3 and uv_layer.shape[2] == 2
         assert position_layer.shape[2] == geometric_layer.shape[2] == albedo_layer.shape[2] == 3
-        assert layers["primitive_id"].shape[2] == layers["material_id"].shape[2] == 2
+        assert np.asarray(layers["primitive_id"]).shape[2] == np.asarray(layers["material_id"]).shape[2] == 2
         np.testing.assert_array_equal(root_layer[..., :3], beauty)
         np.testing.assert_array_equal(root_layer[..., 3], depth[..., 0])
         np.testing.assert_array_equal(normal_layer, normal)
@@ -262,7 +263,8 @@ def main():
             expected_layers = {"depth": "<root>", "normal": "normal", "uv": "uv",
                                "position": "position", "geometric_normal": "geometric_normal",
                                "albedo": "albedo"}
-            assert set(real_layers) == {"<root>", "normal", "uv", "position", "geometric_normal", "albedo"}
+            assert set(real_layers) == {"<root>", "normal", "uv", "position", "geometric_normal", "albedo",
+                                        "primitive_id", "material_id"}
             for name, layer_name in expected_layers.items():
                 actual = np.array(real_layers[layer_name])
                 expected = read_pfm(Path(str(real_prefix) + f".{name}.pfm"), dtype=np.float32)

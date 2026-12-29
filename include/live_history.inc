@@ -92,7 +92,11 @@ L3 liveResolve(uint index,uint width,uint height,uint frame,L3 color,L4 guide,
     }
     LIVE_SET(dst+index,result);
     LIVE_SET(dst+area+index,guide);
+#ifdef RT_CACHE_AUDIT
+    return L3(0.0,0.0,0.0);
+#else
     return result.xyz;
+#endif
 }
 #undef L2
 #undef L3

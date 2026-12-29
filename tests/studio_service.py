@@ -34,6 +34,45 @@ f 3 2 4
 """)
     scene=root/"native.rt"
     convert(src,scene,native=True)
+    if "--filter-audit" in sys.argv:
+        for key in list(os.environ):
+            if key.startswith("RT_STUDIO_"):
+                del os.environ[key]
+        target=root/"filtered.pfm"
+        for api in ("dxr","vulkan"):
+            images=set()
+            for mode in ("raw","default","split","neural","combined"):
+                with Studio(api,scene,target,denoise=mode) as worker:
+                    worker.render()
+                    original=target.read_bytes()
+                    images.add(original)
+                    worker.render(light=0,gain=0)
+                    assert original!=target.read_bytes(),(api,mode,"edit")
+                    worker.render()
+                    assert original==target.read_bytes(),(api,mode,"reset")
+            assert len(images)==5,(api,len(images))
+            print(api,"filter replay OK")
+        sys.exit(0)
+    # Optional queue audit with a nonempty final tile smaller than a wave.
+    if "--queue-tail" in sys.argv:
+        scene.write_text(scene.read_text().replace("size 128 96","size 127 97"))
+        for key in list(os.environ):
+            if key.startswith("RT_STUDIO_"):
+                del os.environ[key]
+        for api in ("dxr","vulkan"):
+            reference=None
+            target=root/"tail.pfm"
+            for mode in ("64","32","128","bfs","top2","top3","compact","secondary","range","tile32","tile64","late"):
+                os.environ["RT_STUDIO_LOCAL"]=mode
+                with Studio(api,scene,target) as renderer:
+                    renderer.render()
+                image=target.read_bytes()
+                if reference is None:
+                    reference=image
+                    assert b"127 97" in image[:64] and len(image)>127*97*12
+                assert image==reference,(api,mode)
+                print(api,mode,"partial tile OK",flush=True)
+        sys.exit(0)
     changed=root/"changed.rt"
     changed.write_text(scene.read_text().replace("diffuse .5 .5 .5","diffuse 1 0 0"))
     changed.with_suffix(".wfl").write_text(scene.with_suffix(".wfl").read_text().replace("1 1 1 0\n","0 0 0 0\n"))
@@ -68,6 +107,41 @@ f 3 2 4
             assert studio.render(yaw=.15)["update_bytes"]==0 and out.read_bytes()!=baseline
             assert studio.render()["update_bytes"]==0 and out.read_bytes()==baseline
             print(api,"resident scene and edits OK")
+
+        # Replay and continuation statistics must reset on every independent view.
+        for area, ears in (("1","1"), ("guard","compact")):
+            os.environ.update(RT_STUDIO_AREA=area, RT_STUDIO_EARS=ears)
+            expected=fresh(scene)
+            with Studio(api,scene,out) as studio:
+                studio.render(yaw=.15)
+                studio.trace()
+                studio.render()
+                assert out.read_bytes()==expected
+            del os.environ["RT_STUDIO_AREA"],os.environ["RT_STUDIO_EARS"]
+        print(api,"area and continuation histories OK")
+
+        for mode in ("1","gradient","stats","gradient-stats"):
+            os.environ["RT_STUDIO_SURFACE"]=mode
+            with Studio(api,scene,out) as studio:
+                studio.render()
+                original=out.read_bytes()
+                studio.render(yaw=.15)
+                studio.render()
+                assert out.read_bytes()==original
+            del os.environ["RT_STUDIO_SURFACE"]
+        print(api,"world surface cache reset OK")
+
+        for name, mode in (("WINDOW","1"), ("WINDOW","stats"), ("PAIR","fixed"),
+                           ("PAIR","mutual"), ("PAIR","mutual-stats")):
+            os.environ["RT_STUDIO_"+name]=mode
+            with Studio(api,scene,out) as studio:
+                studio.render()
+                original=out.read_bytes()
+                studio.render(yaw=.15)
+                studio.render()
+                assert out.read_bytes()==original
+            del os.environ["RT_STUDIO_"+name]
+        print(api,"continuation and spatial reset OK")
 
         # A glass sheet between both point lights and the panel. The same
         # shader variant must preserve opaque blockers.
@@ -120,6 +194,10 @@ obj strand1"""))
         os.environ["RT_STUDIO_NORMAL"]="1"
         mapped=fresh(covered)
         assert mapped!=plain
+        os.environ["RT_STUDIO_NTC"]="vector"
+        vector=fresh(covered)
+        assert vector!=plain
+        assert vector==fresh(covered)
         os.environ["RT_STUDIO_NTC"]="quality"
         os.environ["RT_STUDIO_NAS"]="1"
         fresh(covered)

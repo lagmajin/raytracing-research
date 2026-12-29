@@ -122,6 +122,7 @@ struct Stats {
 #endif
     uint64_t branchQueries=0,branchRejected=0;
     uint64_t maskQueries=0,maskRejected=0;
+    uint64_t tileReuse=0, tileLeak=0, tileDark=0;
     uint64_t primary=0, bounce=0, shadow=0, shadowSkipped=0, boxTests=0, primitiveTests=0;
     uint64_t deferredHits=0,resolvedHits=0,resolvedUVs=0;
     uint64_t primaryQuads=0,quadNodes=0,quadBoxes=0,quadSaved=0,quadBypass=0,prefetchIssued=0,prefetchSkipped=0;
@@ -152,6 +153,7 @@ struct Stats {
         bounce+=b.bounce;
         shadow+=b.shadow;
         shadowSkipped+=b.shadowSkipped;
+        tileReuse+=b.tileReuse; tileLeak+=b.tileLeak; tileDark+=b.tileDark;
         boxTests+=b.boxTests;
         branchQueries+=b.branchQueries; branchRejected+=b.branchRejected;
         maskQueries+=b.maskQueries; maskRejected+=b.maskRejected;
@@ -382,6 +384,9 @@ struct Scene {
     std::vector<LightGeometry> lightGeometry;
     std::vector<LightBranch> lightTree;
     std::vector<int> leafPosition;
+    // Experimental stochastic cuts only. Indexed by leaf position.
+    std::vector<int> cutLights;
+    double cutRadiusRatio=0;
     Vec emissionRadiance(int primitive,Vec outgoing) const;
     void prepareLights();
     void buildLightTree();
@@ -429,7 +434,7 @@ struct Scene {
     void packGrid8();
     std::vector<Small8> compactNodes;
     std::vector<BranchSlab> branchSlabs;
-    void buildBranchSlabs();
+    void buildBranchSlabs(bool projectTriangles=false);
     bool tileBvh=false;
     std::vector<Tiled8> tiledNodes;
     void makeTiledNodes();
@@ -535,7 +540,9 @@ struct PendingShadows {
 #endif
 // First visible surface for the exact camera path, used for denoiser guides.
 struct PrimaryDenoiseGuide { Vec albedo{},normal{}; };
+struct VisibilityTile;
 struct Options {
+    VisibilityTile* visibilityTile=nullptr;
     // Optional hit for the exact camera ray at trace depth 1. Providers must
     // preserve the ray used by trace; later bounces always intersect normally.
     const Hit* firstHit=nullptr;
@@ -561,6 +568,7 @@ struct Options {
     bool stochasticAlbedo=false,stochasticNormal=false;
     const EnvironmentDistribution* environmentDistribution=nullptr;
     LightSampling lightSampling=LightSampling::Uniform;
+    unsigned projectedQuad=0; // 1: above horizon, 2: also clip crossing quads
     double directBound=0;
     double directBudget=0;
     double shadowRoulette=0;

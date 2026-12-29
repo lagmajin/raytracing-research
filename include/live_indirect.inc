@@ -51,6 +51,27 @@ bool beginIndirect(uint index,uint width,uint height,uint frame,L3 direct,L4 gui
     uint k=src+uint(q.y)*width+uint(q.x);
     L4 g=LIVE_GET(k+area);
     if(abs(g.w-z)>max(0.0005,0.015*z) || dot(g.xyz,guide.xyz)<0.90) return false;
+#ifdef RT_CACHE_PLANE
+    // Compare actual previous pixel center and reprojected point in the
+    // previous pose. Tangential motion on a sloping plane should not count
+    // as a depth discontinuity. This rejects, but cannot prove visibility.
+    if(moving) {
+        float pixelWidth=2.0*scale/dim.x;
+        L2 prevCenter=floor(q)+0.5;
+        L2 offset=(prevCenter-0.5*dim)*pixelWidth;
+        L3 residual=(g.w-z)*(pf+offset.x*px-offset.y*py)
+                    +(z*pixelWidth)*((prevCenter.x-q.x)*px-(prevCenter.y-q.y)*py);
+        float allowance=.5*z*pixelWidth;
+#if !defined(LIVE_GLSL) && !defined(RT_MATCHED_CENTER)
+        // The DXR poses use independent film jitter. Both hit positions
+        // can move by half a pixel along each camera axis. The previous
+        // depth and the current depth are in their own camera frames.
+        allowance+=.5*pixelWidth*(g.w*(abs(dot(g.xyz,px))+abs(dot(g.xyz,py)))+
+                                guide.w*(abs(dot(g.xyz,axisX))+abs(dot(g.xyz,axisY))));
+#endif
+        if(abs(dot(residual,g.xyz))>max(.0002,allowance)) return false;
+    }
+#endif
     L4 v=LIVE_GET(k);
     if(v.w>=0.0) return false; // non-diffuse history
     directN=floor(-v.w/512.0);
@@ -178,7 +199,11 @@ L3 resolveIndirect(uint index,uint area,uint width,uint dst,L3 color,L4 guide) {
 #endif
         i=sum/mass;
     }
+#ifdef RT_CACHE_AUDIT
+    return L3(1.0,giMotionpriorValid ? 1.0 : 0.0,liveHeld ? 1.0 : 0.0);
+#else
     return d+i;
+#endif
 }
 #undef GI_READ
 #undef GI_PACK

@@ -313,7 +313,9 @@ void Scene::cacheLeafFaces(bool lean) {
 }
 
 // Two levels per cluster. Keep child lane order and leaf IDs unchanged.
-void Scene::buildBranchSlabs() {
+void Scene::buildBranchSlabs(bool projectTriangles) {
+    if(projectTriangles && leanLeaves.empty())
+        throw std::logic_error("triangle projections require lean leaves");
     // clusterCompact numbers parents before children. Only retain the
     // strongest diagonal when it trims a substantial fraction of a lane.
     if(compactNodes.size()>(UINT32_MAX>>3)) throw std::length_error("branch slab index overflow");
@@ -338,9 +340,11 @@ void Scene::buildBranchSlabs() {
                 auto box=detail::projectBox(n,j,k);
                 int child=n.child[j];
                 auto exact=child<0 ? box : ranges[child][k];
+                if(projectTriangles && child<0)
+                    exact=detail::projectTriangle(leanLeaves[leafBegin(~child)],k,box);
                 all.lo=std::min(all.lo,exact.lo);
                 all.hi=std::max(all.hi,exact.hi);
-                if(child>=0 && box.hi>box.lo) {
+                if((child>=0 || projectTriangles) && box.hi>box.lo) {
                     double gain=1-(exact.hi-exact.lo)/(box.hi-box.lo);
                     if(gain>=0.25) {
                         lanes|=1u<<j;
@@ -354,11 +358,12 @@ void Scene::buildBranchSlabs() {
         BranchSlab slab;
         for(int j=0;j<n.count;++j) {
             int child=n.child[j];
-            if(child<0) {
+            if(child<0 && !projectTriangles) {
                 slab.lo[j]=-INFINITY;
                 slab.hi[j]=INFINITY;
             } else {
-                auto range=ranges[child][axis];
+                auto range=child<0 ? detail::projectTriangle(leanLeaves[leafBegin(~child)],axis,detail::projectBox(n,j,axis))
+                                   : ranges[child][axis];
                 slab.lo[j]=std::nextafter(float(range.lo),-INFINITY);
                 slab.hi[j]=std::nextafter(float(range.hi),INFINITY);
             }

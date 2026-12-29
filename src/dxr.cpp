@@ -4,6 +4,7 @@
 #include "../include/ray_lod.hpp"
 #include <windows.h>
 #include <d3d12.h>
+#include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
 #ifdef RT_MATERIAL_SER_SDK
 extern "C" {
@@ -201,7 +202,31 @@ struct Device {
     bool ommSupported=false;
     int raytracingTier=0;
 
+    ComPtr<ID3D12InfoQueue> debugQueue;
+    void reportValidation() {
+        if(!debugQueue) return;
+        UINT64 warnings=0, errors=0;
+        for(UINT64 i=0;i<debugQueue->GetNumStoredMessagesAllowedByRetrievalFilter();++i) {
+            SIZE_T length=0;
+            check(debugQueue->GetMessage(i,nullptr,&length),"debug message length");
+            std::vector<char> bytes(length);
+            auto message=reinterpret_cast<D3D12_MESSAGE*>(bytes.data());
+            check(debugQueue->GetMessage(i,message,&length),"debug message");
+            if(message->Severity>D3D12_MESSAGE_SEVERITY_WARNING) continue;
+            if(message->Severity==D3D12_MESSAGE_SEVERITY_WARNING) ++warnings;
+            else ++errors;
+            std::cerr<<"validation["<<message->ID<<"] "<<message->pDescription<<"\n";
+        }
+        std::cout<<" warnings="<<warnings<<" errors="<<errors;
+        debugQueue->ClearStoredMessages();
+    }
+
     explicit Device(bool requireOmm=false,int requiredTier=0,int adapterIndex=-1) {
+        ComPtr<ID3D12Debug> debug;
+        if(std::getenv("RT_STUDIO_VALIDATE")) {
+            check(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)),"D3D12 debug layer");
+            debug->EnableDebugLayer();
+        }
         ComPtr<IDXGIFactory6> factory;
         check(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"CreateDXGIFactory2");
         for(UINT i=0;;++i) {
@@ -226,6 +251,7 @@ struct Device {
             if(requireOmm) continue;
 #endif
             device=candidate;
+            if(debug) check(device.As(&debugQueue),"D3D12 info queue");
             if(std::getenv("RT_STUDIO_TIMING")) adapter.As(&budgetAdapter);
             LARGE_INTEGER version{};
             if(SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),&version)))
@@ -261,6 +287,12 @@ struct Device {
         desc.Height=1; desc.DepthOrArraySize=1; desc.MipLevels=1; desc.SampleDesc.Count=1;
         desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR; desc.Flags=flags;
         ComPtr<ID3D12Resource> r;
+        // Buffers on default heaps promote from COMMON on first copy/UAV use.
+        // Preserve the required creation states for acceleration structures
+        // and fixed-state upload and readback heaps.
+        if(heap==D3D12_HEAP_TYPE_DEFAULT && (state==D3D12_RESOURCE_STATE_COPY_DEST ||
+                                            state==D3D12_RESOURCE_STATE_UNORDERED_ACCESS))
+            state=D3D12_RESOURCE_STATE_COMMON;
         check(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&desc,state,nullptr,IID_PPV_ARGS(&r)),
               "CreateCommittedResource");
         resources.push_back(r); return r;
@@ -546,6 +578,8 @@ struct CheckerTexture {
         auto upload=d.buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
         void* mapped=nullptr; D3D12_RANGE empty{0,0}; check(upload->Map(0,&empty,&mapped),"Map albedo upload");
         for(UINT layer=0;layer<layerCount;++layer) {
+            const bool vectorMap=ntc && wave_studio::glassOnly(scene.materials,int(layer)-1);
+            if(vectorMap) std::cerr<<"studio_vector_layer=1\n";
             const std::vector<Vec>* source=nullptr; unsigned sw=0,sh=0;
             if(layer==0 && !scene.albedoPixels.empty()) { source=&scene.albedoPixels; sw=unsigned(scene.albedoWidth); sh=unsigned(scene.albedoHeight); }
             else if(layer>0) { const auto& image=scene.materialAlbedoMaps[layer-1]; source=&image.pixels; sw=unsigned(image.width); sh=unsigned(image.height); }
@@ -572,7 +606,8 @@ struct CheckerTexture {
                     else for(unsigned x=0;x<w;++x) {
                         auto& c=sourceRow[x];
                         if(rgb8) reinterpret_cast<uint32_t*>(row)[x]=wave_studio::atlasRGB8(c[0],c[1],c[2]);
-                        else reinterpret_cast<uint16_t*>(row)[x]=wave_studio::latent(c[0],c[1],c[2]);
+                        else reinterpret_cast<uint16_t*>(row)[x]=vectorMap ?
+                            wave_studio::glassLatent(c[0],c[1],c[2]) : wave_studio::latent(c[0],c[1],c[2]);
                     }
                 }
                 if(w==1 && h==1) break;
@@ -678,10 +713,11 @@ int main(int argc,char** argv) {
         const char *giLoad=nullptr,*giSave=nullptr;
         float adaptiveError=0;
         const char* roomShader=nullptr;
+        const char* motionHistory=nullptr;
         room_parallax::Path offsets{-.032f,.032f};
         room_parallax::Cache poses;
         bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false, beam=false, connections=false, terminalBounds=false;
-        bool matchedCenter=false,leanHistory=false,motionHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
+        bool matchedCenter=false,leanHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
         bool studioService=false,localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -769,9 +805,13 @@ int main(int argc,char** argv) {
                 matchedCenter=true;
                 continue;
             }
-            if(arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view" || arg=="--motion-gi-view" || arg=="--lean-gi-view") {
+            if(arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view" || arg=="--motion-gi-view" || arg=="--lean-gi-view" ||
+               arg=="--cache-gi-view" || arg=="--cache-gi-audit" || arg=="--motion-gi-audit") {
                 leanHistory=arg=="--lean-gi-view";
-                motionHistory=arg=="--motion-gi-view";
+                motionHistory=arg=="--motion-gi-view" ? RT_DXR_SHADER_PATH ".live.motion" :
+                              arg=="--motion-gi-audit" ? RT_DXR_SHADER_PATH ".live.motionaudit" :
+                              arg=="--cache-gi-view" ? RT_DXR_SHADER_PATH ".live.cachegi" :
+                              arg=="--cache-gi-audit" ? RT_DXR_SHADER_PATH ".live.cacheaudit" : nullptr;
                 indirectHistory=arg=="--gi-view";
                 haarHistory=arg=="--haar-view";
                 liveHistory=interactive=pipelineSetup=localScene=true;
@@ -1124,7 +1164,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("--frame-pipeline requires a beauty batch of at least two passes without GPU tiles");
         if(copyQueue && gpuSum) throw std::runtime_error("--copy-queue requires CPU readback");
         if(interactive) {
-            if(studioService && (!pathWave || !studioServiceSupported(pathFlags) || liveHistory))
+            if(studioService && (!pathWave || !studioServiceSupported(pathFlags,true) || liveHistory))
                 throw std::runtime_error("studio service needs local native adaptive Wavefront");
             if(measures || batchPasses!=1 || (pathWave && !studioService) || copyQueue || probe ||
                formula || mode || !sequence.empty() || gpuMean || gpuSum || pairedResident)
@@ -1424,7 +1464,8 @@ int main(int argc,char** argv) {
             }
             GMaterial g{}; store3(g.color,lightMix && m.kind==Kind::Light ? Vec{1,1,1} : m.color); g.kind=uint32_t(m.kind); g.ior=float(m.kind==Kind::GGX ? m.visible : m.ior); g.alpha=float(m.alpha);
             if(m.alpha<.25 && g.alpha==.25f) g.alpha=std::nextafter(.25f,0.f);
-            if((pathFlags&2048u) && m.kind==Kind::Glass && std::getenv("RT_STUDIO_NORMAL")) g.alpha=-1.f;
+            if((pathFlags&2048u) && m.kind==Kind::Glass && std::getenv("RT_STUDIO_NORMAL"))
+                g.alpha=wave_studio::glassOnly(scene.materials,m.albedoMap) ? -2.f : -1.f;
             g.invLoss=float(m.invLoss);
             g.reduced=m.photometryOffset==UINT32_MAX ? uint32_t(m.reduced) : m.photometryOffset+1;
             for(int i=0;i<8;++i) g.coeff[i]=float(m.coeff[i]);
@@ -1846,13 +1887,33 @@ int main(int argc,char** argv) {
         }
         ComPtr<ID3D12Resource> quadBuf;
         std::future<void> streamJob;
+        const auto quadStart=Timer::now();
+        bool gpuFaces=false;
+#ifdef __ID3D12Device14_INTERFACE_DEFINED__
+        if(studioService && std::getenv("RT_STUDIO_UPLOAD") && !quads.empty() && !std::getenv("RT_STUDIO_STREAM")) {
+            D3D12_FEATURE_DATA_D3D12_OPTIONS16 feature{};
+            if(SUCCEEDED(d.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS16,&feature,sizeof(feature))) &&
+               feature.GPUUploadHeapSupported) {
+                // One forward write. Never read the write-combined mapping on CPU.
+                size_t bytes=quads.size()*sizeof(GQuad);
+                quadBuf=d.buffer(bytes,D3D12_HEAP_TYPE_GPU_UPLOAD,D3D12_RESOURCE_STATE_COMMON);
+                void* mapping=nullptr;
+                D3D12_RANGE noRead{0,0};
+                check(quadBuf->Map(0,&noRead,&mapping),"GPU upload geometry");
+                std::memcpy(mapping,quads.data(),bytes);
+                quadBuf->Unmap(0,nullptr);
+                gpuFaces=true;
+            }
+        }
+#endif
         if((pathFlags&512u) && std::getenv("RT_STUDIO_STREAM") && !quads.empty()) {
             size_t bytes=quads.size()*sizeof(GQuad);
             quadBuf=d.buffer(bytes,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
             void* dst=nullptr; D3D12_RANGE empty{};
             check(quadBuf->Map(0,&empty,&dst),"Map streaming face buffer");
             streamJob=rt::streamRecords("dxr-faces-v1",dst,quads.data(),bytes);
-        } else quadBuf=d.upload(quads);
+        } else if(!gpuFaces) quadBuf=d.upload(quads);
+        const double faceWriteMs=std::chrono::duration<double,std::milli>(Timer::now()-quadStart).count();
         auto sphereBuf=d.upload(spheres), lightBuf=d.upload(packedLights);
         ComPtr<ID3D12Resource> linkBuf;
         if(scene.hasLinks()) linkBuf=d.upload(linkRecords);
@@ -1981,6 +2042,8 @@ int main(int argc,char** argv) {
             previousMatBuf=d.upload(previousMats);
         }
         if(streamJob.valid()) { streamJob.get(); quadBuf->Unmap(0,nullptr); }
+        ComPtr<ID3D12QueryHeap> faceQuery;
+        ComPtr<ID3D12Resource> faceTicks;
         if(localScene) {
             // Device::buffer retains both resources through the initial fence.
             auto promote=[&](ComPtr<ID3D12Resource>& src) {
@@ -1995,7 +2058,18 @@ int main(int argc,char** argv) {
                 d.list->ResourceBarrier(1,&b);
                 src=std::move(target);
             };
-            promote(quadBuf);
+            if(studioService && std::getenv("RT_STUDIO_TIMING")) {
+                D3D12_QUERY_HEAP_DESC q{};
+                q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP; q.Count=2;
+                check(d.device->CreateQueryHeap(&q,IID_PPV_ARGS(&faceQuery)),"geometry copy timestamps");
+                faceTicks=d.buffer(16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+                d.list->EndQuery(faceQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+            }
+            if(!gpuFaces) promote(quadBuf);
+            if(faceQuery) {
+                d.list->EndQuery(faceQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+                d.list->ResolveQueryData(faceQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,faceTicks.Get(),0);
+            }
             promote(matBuf);
             promote(sphereBuf);
             promote(photometryBuf);
@@ -2384,7 +2458,15 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Material scheduling needs static --compact-gi --compact-active --detail-denoise --no-stats");
         const bool globalPath=(pathFlags&2u)!=0;
         const unsigned pathPlanes=((pathFlags&32u) ? 2 : 0)+((pathFlags&16u) ? 3 : 0)+((pathFlags&4u) ? 7 : 8);
-        if(globalPath && (uint64_t(scene.width)*scene.height>65535ull*64 || measures))
+        unsigned queueMode=0;
+        if(globalPath && studioService) {
+            if(auto mode=std::getenv("RT_STUDIO_DISPATCH")) {
+                if(std::string(mode)=="zero") queueMode=1;
+                else if(std::string(mode)=="full") queueMode=2;
+                else if(std::string(mode)!="count") throw std::runtime_error("Invalid RT_STUDIO_DISPATCH");
+            }
+        }
+        if(globalPath && (uint64_t(scene.width)*scene.height>65535ull*64 || (measures && !studioService)))
             throw std::runtime_error("Global path queues require a single draw of at most 4194240 pixels");
         if(pathWave && (collect || batchPasses!=1 || temporal || probe || scene.medium.enabled ||
             regionEnabled || transport::selection() || emitterCV || environmentNee ||
@@ -2407,7 +2489,7 @@ int main(int argc,char** argv) {
             std::cerr<<"retaining existing traversal for this shader family\n";
             projectedShadows=transportPolicy=false;
         }
-        auto shader=roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? RT_DXR_SHADER_PATH ".live.motion" : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        auto shader=roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? motionHistory : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         if(pathWave && (pathFlags&2048u)) pathFlags|=wave_studio::experiments(pathFlags);
         if((pathFlags&2048u) && std::getenv("RT_STUDIO_NAS")) pathFlags|=1024u;
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+
@@ -2421,7 +2503,41 @@ int main(int argc,char** argv) {
         localStudy.configure(standardStudio && !(pathFlags&2u));
         const std::string depthMode=byDepth ? std::getenv("RT_STUDIO_BOUNCE") : "";
         if(standardStudio) std::cerr<<"studio_variants="<<preFiber<<","<<treeLinks<<","<<byDepth<<"\n";
-        if(pathWave) shader=loadComputeBinary(pathPrefix+(preFiber?"h0":"0"));
+        std::string lanePrefix;
+        unsigned laneMode=0;
+        if(pathWave && std::getenv("RT_STUDIO_LANES")) {
+            std::string mode=std::getenv("RT_STUDIO_LANES");
+            if(mode=="prefix") laneMode=1;
+            else if(mode=="match") laneMode=2;
+            else if(mode=="multi") laneMode=3;
+            else if(mode=="counts") laneMode=4;
+            else if(mode=="half") laneMode=5;
+            else throw std::runtime_error("Unknown RT_STUDIO_LANES variant");
+            if(!standardStudio || pathFlags!=(2048u|512u|16u) || !std::getenv("RT_STUDIO_INDIRECT") ||
+               !(imageAlbedo || normalMapped || environmentMapped || smoothNormals) || preFiber || treeLinks ||
+               byDepth || std::getenv("RT_STUDIO_LOCAL") || std::getenv("RT_STUDIO_FRAMES"))
+                throw std::runtime_error("Lane study requires a local native adaptive textured studio run");
+            D3D12_FEATURE_DATA_D3D12_OPTIONS1 caps{};
+            D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_5};
+            if(SUCCEEDED(d.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1,&caps,sizeof(caps))) &&
+               caps.WaveOps && SUCCEEDED(d.device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL,&model,sizeof(model))) &&
+               model.HighestShaderModel>=D3D_SHADER_MODEL_6_5)
+                lanePrefix="lanes"+std::to_string(laneMode)+".";
+            else if(laneMode==4) throw std::runtime_error("Wave diagnostics unavailable");
+            else laneMode=0;
+            if(laneMode==5) {
+                D3D12_FEATURE_DATA_D3D12_OPTIONS4 native{};
+                if(FAILED(d.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS4,&native,sizeof(native))) ||
+                   !native.Native16BitShaderOpsSupported) {
+                    laneMode=0;
+                    lanePrefix.clear();
+                }
+            }
+            std::cerr<<"studio_lanes="<<laneMode<<"\n";
+        }
+        const bool primaryOnly=localStudy.route==11 || localStudy.route==12 || localStudy.route==18;
+        if(pathWave) shader=loadComputeBinary(pathPrefix+(laneMode==5 ? "" : lanePrefix)+
+            ((primaryOnly || localStudy.tiledRays()) ? "d"+std::to_string(localStudy.route) : std::string(preFiber?"h0":"0")));
         pso::Entry cacheEntry;
         auto psoStart=Timer::now();
         ps.pRootSignature=rootSig.Get(); ps.CS={shader.data(),shader.size()};
@@ -2532,14 +2648,17 @@ int main(int argc,char** argv) {
             if(j!=1 && byDepth && (depthMode=="clone" ||
                (depthMode=="first" && j!=0) || (depthMode=="last" && j!=3) ||
                (depthMode=="middle" && j!=2))) key=treeLinks ? "t0" : "1";
-            if(j==1 && localStudy.route>=6) key="l6";
-            if(j==0 && localStudy.route && localStudy.route!=6) key="r"+std::to_string(localStudy.route);
+            if(j==1 && localStudy.route>=6 && localStudy.route<=8) key="l6";
+            if(j==0 && !primaryOnly && localStudy.route && localStudy.route!=6) key="r"+std::to_string(localStudy.route);
             if(j==1 && localStudy.rows!=8) key="s"+std::to_string(localStudy.rows);
-            auto code=loadComputeBinary(pathPrefix+key);
+            auto code=loadComputeBinary(pathPrefix+(j==0 ? lanePrefix : "")+key);
             D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
             desc.pRootSignature=rootSig.Get();
             desc.CS={code.data(),code.size()};
+            const auto stageStart=rt::pso::Clock::now();
             check(d.device->CreateComputePipelineState(&desc,IID_PPV_ARGS(&pathStages[j])),"Wavefront stage PSO");
+            const double stageMs=rt::pso::elapsed(stageStart);
+            if(std::getenv("RT_STUDIO_STAGES")) std::cerr<<"studio_pso_ms="<<j<<","<<stageMs<<"\n";
         }
         if(spatialRis) {
             auto mergeShader=!risNeighbors.empty() ? loadComputeBinary(std::string(RT_DXR_SHADER_PATH ".spatial.")+risNeighbors) : readShader(false,false,false,false,0,0,1,false,true,false,true,true,true,temporalRis);
@@ -2629,6 +2748,11 @@ int main(int argc,char** argv) {
             std::cerr<<"studio_graph="<<shadowGraph.ready<<"\n";
         }
         wave_studio::Sequence studioSequence(pathFlags);
+        if(laneMode==4) {
+            if(studioSequence.planes!=1 || (studioSequence.tag&65536u) || uint64_t(spp)*depth>255)
+                throw std::runtime_error("Lane counts require exclusive diagnostic storage");
+            ++studioSequence.planes;
+        }
         wave_studio::Slice slice(standardStudio && !(pathFlags&2u) && batchPasses==1);
         ComPtr<ID3D12GraphicsCommandList7> enhanced;
         if(pathWave && (pathFlags&512u)) {
@@ -2736,9 +2860,9 @@ int main(int argc,char** argv) {
         }
         const uint64_t mapBytes=(cacheFlags&0x8000u) ? 4*std::min<uint64_t>(mixPixels,65536) : 0;
         // Native local studio queues leave the global queue headers unused.
-        const uint64_t studioIndex=(pathFlags&1572864u) ? 32ull+8ull*scene.width*scene.height : 0;
+        const uint64_t studioIndex=((pathFlags&1572864u) || (studioSequence.tag&1117184u)==1114112u) ? 32ull+8ull*scene.width*scene.height : 0;
         auto counter=d.buffer(studioIndex+headerBytes+mapBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        auto counterRead=d.buffer(28*submitPasses+(lodHD ? ray_lod::Request::resultBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto counterRead=d.buffer((globalPath && studioService ? headerBytes : 28)*submitPasses+(lodHD ? ray_lod::Request::resultBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         std::vector<uint32_t> zero(headerBytes/4);
         if(globalPath) {
             for(size_t j=8;j<zero.size();j+=4) zero[j+2]=zero[j+3]=1;
@@ -2758,7 +2882,7 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12QueryHeap> sampleQuery;
         ComPtr<ID3D12Resource> sampleTicks;
         const unsigned studioQueries=studioSequence.count>1 ? studioSequence.count : UINT(spp)*strideTiming;
-        if(pathWave && (studioSequence.count>1 || std::getenv("RT_STUDIO_TIMING")) && spp<=4096 && !measures && batchPasses==1) {
+        if(pathWave && (studioSequence.count>1 || std::getenv("RT_STUDIO_TIMING")) && spp<=4096 && (!measures || studioService) && batchPasses==1) {
             auto desc=qh;
             desc.Count=studioQueries+1;
             check(d.device->CreateQueryHeap(&desc,IID_PPV_ARGS(&sampleQuery)),"Studio timing heap");
@@ -3017,7 +3141,7 @@ int main(int argc,char** argv) {
                         }
                         if(shadowGraph.ready && step%3==2)
                             shadowGraph.dispatch(scene.width*scene.height);
-                        else if(globalPath && (step || packedPrimary)) {
+                        else if(globalPath && queueMode!=2 && (step || packedPrimary)) {
                             auto moveState=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) {
                                 auto barrier=counterBarrier;
                                 barrier.Transition.pResource=r;
@@ -3030,7 +3154,7 @@ int main(int argc,char** argv) {
                             moveState(counter.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                             moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
                             // Count is clamped to one command, so empty queues execute no dispatch.
-                            d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),4,activeArgs.Get(),0);
+                            d.list->ExecuteIndirect(activeSignature.Get(),1,activeArgs.Get(),4,queueMode==1 ? nullptr : activeArgs.Get(),0);
                             moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,D3D12_RESOURCE_STATE_COPY_DEST);
                         } else {
                             const unsigned rows=step%3==2 ? localStudy.rows : 8;
@@ -3223,7 +3347,7 @@ int main(int argc,char** argv) {
         if(!gpuMean && !gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
-        d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyBufferRegion(counterRead.Get(),0,counter.Get(),0,28);
+        d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyBufferRegion(counterRead.Get(),0,counter.Get(),0,globalPath && studioService ? headerBytes : 28);
 #ifdef RT_PIX_EVENTS
         PIXEndEvent(d.list.Get());
 #endif
@@ -3276,7 +3400,41 @@ int main(int argc,char** argv) {
         check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
-        if(studioService) std::cout<<"studio_ready as_ms="<<asMs<<" warm_gpu_ms="<<gpuMs<<"\n";
+        if(studioService) {
+            const auto stateDesc=output->GetDesc();
+            const auto stateInfo=d.device->GetResourceAllocationInfo(0,1,&stateDesc);
+            std::cout<<"studio_ready as_ms="<<asMs<<" warm_gpu_ms="<<gpuMs<<" state_bytes="<<stateInfo.SizeInBytes<<" filter_bits="<<(pathFlags&96u)
+                     <<" lanes="<<laneMode<<" graph="<<shadowGraph.ready<<" graph_bytes="<<shadowGraph.backingBytes
+                     <<" enhanced="<<bool(enhanced)<<" wave_ops="<<bool(studioSequence.tag&16384u);
+            if(globalPath) {
+                void* data=nullptr;
+                D3D12_RANGE range{0,headerBytes};
+                check(counterRead->Map(0,&range,&data),"Map warm queue counts");
+                auto words=static_cast<const uint32_t*>(data);
+                unsigned attempts=0, empty=0;
+                uint64_t entries=0;
+                for(int s=0;s<spp;++s) for(int step=0;step<3*depth;++step) {
+                    if(!step && !((pathFlags&256u) && s>=5)) continue;
+                    auto count=words[8+4*(s*3*depth+step-1)];
+                    ++attempts;
+                    empty+=count==0;
+                    entries+=count;
+                }
+                counterRead->Unmap(0,nullptr);
+                std::cout<<" dispatch_mode="<<queueMode<<" attempts="<<attempts<<" empty_queues="<<empty<<" entries="<<entries;
+            }
+            std::cout<<" gpu_upload="<<gpuFaces<<" face_bytes="<<quadBuf->GetDesc().Width<<" write_ms="<<faceWriteMs;
+            if(faceQuery) {
+                void* data=nullptr;
+                D3D12_RANGE range{0,16};
+                check(faceTicks->Map(0,&range,&data),"geometry copy times");
+                auto times=static_cast<const uint64_t*>(data);
+                std::cout<<" face_copy_ms="<<1000.*double(times[1]-times[0])/frequency;
+                faceTicks->Unmap(0,nullptr);
+            }
+            d.reportValidation();
+            std::cout<<"\n";
+        }
         if(sampleQuery) {
             D3D12_RANGE range{0,8ull*(studioQueries+1)};
             check(sampleTicks->Map(0,&range,&ptr),"Studio samples");
@@ -3692,6 +3850,18 @@ int main(int argc,char** argv) {
                     writePfm(argv[2],scene.width,scene.height,frame);
                 }
                 std::cout<<"view_done gpu_ms="<<elapsed<<" wall_ms="<<wall;
+                if(studioService && sampleQuery && studioSequence.count==1 && strideTiming>1) {
+                    D3D12_RANGE range{0,8ull*(studioQueries+1)};
+                    void* mapped=nullptr;
+                    check(sampleTicks->Map(0,&range,&mapped),"Studio resident stages");
+                    auto t=static_cast<const uint64_t*>(mapped);
+                    double ms[3]{};
+                    for(unsigned i=0;i<studioQueries;++i)
+                        ms[i%3]+=double(t[i+1]-t[i])*1000./frequency;
+                    sampleTicks->Unmap(0,nullptr);
+                    std::cout<<" intersect_ms="<<ms[0]<<" material_ms="<<ms[1]<<" shadow_ms="<<ms[2];
+                }
+                if(studioService) d.reportValidation();
                 if(studioService) std::cout<<" copy_ms="<<copyMs<<" fence_ms="<<waitMs<<" update_bytes="<<delta.bytes
                     <<" save_ms="<<std::chrono::duration<double,std::milli>(Timer::now()-saveStart).count();
                 std::cout<<std::endl;
