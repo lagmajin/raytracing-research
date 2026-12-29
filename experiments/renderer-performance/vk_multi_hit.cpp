@@ -1,4 +1,5 @@
-#include "rt.hpp"
+#include "multi_hit.hpp"
+#include "multi_hit_audit.hpp"
 #include "vk_probe.hpp"
 #include <cmath>
 using namespace rt;
@@ -31,7 +32,7 @@ struct Test : VulkanProbe {
         }
         input[escape]=U(input.size());
     }
-    int run(const char* scene,const char* a,const char* b) {
+    int run(const char* scene,const char* a,const char* b,const char* audit) {
         Scene s;
         auto start=Clock::now();
         s.load(scene);
@@ -111,6 +112,7 @@ struct Test : VulkanProbe {
             for(U j=1;j<=2*n;j++) if(x[j*rays]!=x[stride+j*rays]) { ++errors; break; }
         }
         std::cout<<"events "<<total<<" max "<<peak<<" errors "<<errors<<"\n";
+        if(audit && !errors) auditHits(s,words+dest,rays,audit);
         vkDestroyQueryPool(d,pool,nullptr);
         destroy();
         vkDestroyInstance(instance,nullptr);
@@ -118,6 +120,6 @@ struct Test : VulkanProbe {
     }
 };
 int main(int argc,char** argv) {
-    if(argc!=4) return 2;
-    return Test{}.run(argv[1],argv[2],argv[3]);
+    if(argc!=4 && argc!=5) return 2;
+    return Test{}.run(argv[1],argv[2],argv[3],argv[4]);
 }

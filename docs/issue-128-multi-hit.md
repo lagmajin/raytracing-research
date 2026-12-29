@@ -36,3 +36,24 @@ BUILD_TESTING=ON、Vulkan SDK 導入済みで rt_vk_multi_hit を Release ビル
 foreach($k in 1,4,8,16){dxc -spirv -T cs_6_0 -E main "-DK=$k" experiments/renderer-performance/multi_hit.hlsl -Fo out/mh$k.spv;if($LASTEXITCODE){break}}
 foreach($s in 'kitchen','bathroom'){foreach($k in 4,8,16){out/backlog-release/Release/rt_vk_multi_hit.exe out/interiors/$s/small.rt out/mh1.spv out/mh$k.spv >out/$s-gpu$k.txt;Get-Content out/$s-gpu$k.txt -Tail 1;if($LASTEXITCODE){exit 1}}}
 ```
+
+## CPU と Vulkan の交差順を画素別に照合
+
+同条件の K=1 と16で GPU 同士の距離と ID は一致。rt_vk_multi_hit の末尾に第4引数として出力接頭辞（例 out/check）を追加すると、計時後に CPU double と GPU FP32 の ID 列を照合し、差分 CSV と線形 RGB の診断用 PFM を出す。各 57600 画素、画素中心一本。
+
+|シーン|ID列相違|件数相違|同じID多重集合の順序差|最初のID相違|
+|---|---:|---:|---:|---:|
+|Kitchen|41|1|38|7|
+|Bathroom|3947|1|3945|1|
+
+全ての順序差で、最初の入れ替わり二面の CPU 距離差は手前の距離の 8×FP32 epsilon 以内。丸めの発生箇所は未特定。CPU で両列を白背景に手前から合成し、材質定数色を使用。ガラスのみ垂直入射フレネル反射率を不透明度として残りを直進させ、他を不透明にすると両室とも差なし。テクスチャ、照明、屈折は含まない。
+
+全境界を不透明度 0.25 にして奥の差を強調。各列を独立に先頭距離から上記の幅で区切り、群内を ID 順にした場合も比較。各行の基準は同じ規則の CPU 画像。誤差は GPU 由来の画像から CPU 画像を引いた合成時の倍精度値。
+
+|条件|相違画素|MSE|平均差|最大絶対差|
+|---|---:|---:|---:|---:|
+|Kitchen 両方式|1|7.027e-9|-3.493e-7|0.02012|
+|Bathroom 距離順|3600|5.217e-6|-1.153e-4|0.04158|
+|Bathroom 群内ID順|1|7.740e-12|-1.159e-8|0.000668|
+
+群内順序の固定は薄い実在層の前後も変え得る。元の CPU 結果に近づく保証はなく、原因切り分け専用。GPU 実行時間にこの後処理を含めず、既定経路も変更しない。
