@@ -1,0 +1,962 @@
+[
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 101,
+    "deferred": false,
+    "ms": 211.502,
+    "sha256": "94eab8d2ae9548ebbff2536c2947362b7997da8d419d5540a8b4175718a4714f"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 101,
+    "deferred": true,
+    "ms": 184.765,
+    "sha256": "94eab8d2ae9548ebbff2536c2947362b7997da8d419d5540a8b4175718a4714f"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 101,
+    "deferred": true,
+    "ms": 190.964,
+    "sha256": "94eab8d2ae9548ebbff2536c2947362b7997da8d419d5540a8b4175718a4714f"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 101,
+    "deferred": false,
+    "ms": 194.23,
+    "sha256": "94eab8d2ae9548ebbff2536c2947362b7997da8d419d5540a8b4175718a4714f"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 202,
+    "deferred": false,
+    "ms": 195.56,
+    "sha256": "cd153bf91611c71e1cb867b88295511e9bcceeff84bcc61b3eadf4219cf935a0"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 202,
+    "deferred": true,
+    "ms": 189.682,
+    "sha256": "cd153bf91611c71e1cb867b88295511e9bcceeff84bcc61b3eadf4219cf935a0"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 202,
+    "deferred": true,
+    "ms": 190.092,
+    "sha256": "cd153bf91611c71e1cb867b88295511e9bcceeff84bcc61b3eadf4219cf935a0"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 202,
+    "deferred": false,
+    "ms": 199.49,
+    "sha256": "cd153bf91611c71e1cb867b88295511e9bcceeff84bcc61b3eadf4219cf935a0"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 303,
+    "deferred": false,
+    "ms": 201.715,
+    "sha256": "e318c048301ce1817d2538c0d6f6b6ac467fb26b0660d5a6044db56d2d06d834"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 303,
+    "deferred": true,
+    "ms": 188.689,
+    "sha256": "e318c048301ce1817d2538c0d6f6b6ac467fb26b0660d5a6044db56d2d06d834"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 303,
+    "deferred": true,
+    "ms": 198.717,
+    "sha256": "e318c048301ce1817d2538c0d6f6b6ac467fb26b0660d5a6044db56d2d06d834"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 303,
+    "deferred": false,
+    "ms": 195.189,
+    "sha256": "e318c048301ce1817d2538c0d6f6b6ac467fb26b0660d5a6044db56d2d06d834"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 404,
+    "deferred": false,
+    "ms": 199.115,
+    "sha256": "7f5fe7babad7bf45bac78a3f1f1174abeeb6d0d13ab7a3bb6222722a8cded4c6"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 404,
+    "deferred": true,
+    "ms": 183.154,
+    "sha256": "7f5fe7babad7bf45bac78a3f1f1174abeeb6d0d13ab7a3bb6222722a8cded4c6"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 404,
+    "deferred": true,
+    "ms": 184.478,
+    "sha256": "7f5fe7babad7bf45bac78a3f1f1174abeeb6d0d13ab7a3bb6222722a8cded4c6"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 404,
+    "deferred": false,
+    "ms": 208.268,
+    "sha256": "7f5fe7babad7bf45bac78a3f1f1174abeeb6d0d13ab7a3bb6222722a8cded4c6"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 505,
+    "deferred": false,
+    "ms": 198.861,
+    "sha256": "5e413957e2a3125d1eb5458fb1d647a4bf0071e33298ce423bb9f826e9f58669"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 505,
+    "deferred": true,
+    "ms": 185.789,
+    "sha256": "5e413957e2a3125d1eb5458fb1d647a4bf0071e33298ce423bb9f826e9f58669"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 505,
+    "deferred": true,
+    "ms": 185.286,
+    "sha256": "5e413957e2a3125d1eb5458fb1d647a4bf0071e33298ce423bb9f826e9f58669"
+  },
+  {
+    "scene": "cornell",
+    "eager": false,
+    "seed": 505,
+    "deferred": false,
+    "ms": 209.679,
+    "sha256": "5e413957e2a3125d1eb5458fb1d647a4bf0071e33298ce423bb9f826e9f58669"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 101,
+    "deferred": false,
+    "ms": 218.619,
+    "sha256": "94eab8d2ae9548ebbff2536c2947362b7997da8d419d5540a8b4175718a4714f"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 101,
+    "deferred": true,
+    "ms": 200.322,
+    "sha256": "94eab8d2ae9548ebbff2536c2947362b7997da8d419d5540a8b4175718a4714f"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 101,
+    "deferred": true,
+    "ms": 201.113,
+    "sha256": "94eab8d2ae9548ebbff2536c2947362b7997da8d419d5540a8b4175718a4714f"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 101,
+    "deferred": false,
+    "ms": 215.833,
+    "sha256": "94eab8d2ae9548ebbff2536c2947362b7997da8d419d5540a8b4175718a4714f"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 202,
+    "deferred": false,
+    "ms": 208.561,
+    "sha256": "cd153bf91611c71e1cb867b88295511e9bcceeff84bcc61b3eadf4219cf935a0"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 202,
+    "deferred": true,
+    "ms": 200.964,
+    "sha256": "cd153bf91611c71e1cb867b88295511e9bcceeff84bcc61b3eadf4219cf935a0"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 202,
+    "deferred": true,
+    "ms": 210.548,
+    "sha256": "cd153bf91611c71e1cb867b88295511e9bcceeff84bcc61b3eadf4219cf935a0"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 202,
+    "deferred": false,
+    "ms": 209.351,
+    "sha256": "cd153bf91611c71e1cb867b88295511e9bcceeff84bcc61b3eadf4219cf935a0"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 303,
+    "deferred": false,
+    "ms": 212.655,
+    "sha256": "e318c048301ce1817d2538c0d6f6b6ac467fb26b0660d5a6044db56d2d06d834"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 303,
+    "deferred": true,
+    "ms": 204.153,
+    "sha256": "e318c048301ce1817d2538c0d6f6b6ac467fb26b0660d5a6044db56d2d06d834"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 303,
+    "deferred": true,
+    "ms": 196.95,
+    "sha256": "e318c048301ce1817d2538c0d6f6b6ac467fb26b0660d5a6044db56d2d06d834"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 303,
+    "deferred": false,
+    "ms": 212.183,
+    "sha256": "e318c048301ce1817d2538c0d6f6b6ac467fb26b0660d5a6044db56d2d06d834"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 404,
+    "deferred": false,
+    "ms": 214.851,
+    "sha256": "7f5fe7babad7bf45bac78a3f1f1174abeeb6d0d13ab7a3bb6222722a8cded4c6"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 404,
+    "deferred": true,
+    "ms": 198.156,
+    "sha256": "7f5fe7babad7bf45bac78a3f1f1174abeeb6d0d13ab7a3bb6222722a8cded4c6"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 404,
+    "deferred": true,
+    "ms": 204.884,
+    "sha256": "7f5fe7babad7bf45bac78a3f1f1174abeeb6d0d13ab7a3bb6222722a8cded4c6"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 404,
+    "deferred": false,
+    "ms": 210.123,
+    "sha256": "7f5fe7babad7bf45bac78a3f1f1174abeeb6d0d13ab7a3bb6222722a8cded4c6"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 505,
+    "deferred": false,
+    "ms": 210.11,
+    "sha256": "5e413957e2a3125d1eb5458fb1d647a4bf0071e33298ce423bb9f826e9f58669"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 505,
+    "deferred": true,
+    "ms": 202.373,
+    "sha256": "5e413957e2a3125d1eb5458fb1d647a4bf0071e33298ce423bb9f826e9f58669"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 505,
+    "deferred": true,
+    "ms": 198.8,
+    "sha256": "5e413957e2a3125d1eb5458fb1d647a4bf0071e33298ce423bb9f826e9f58669"
+  },
+  {
+    "scene": "cornell",
+    "eager": true,
+    "seed": 505,
+    "deferred": false,
+    "ms": 214.627,
+    "sha256": "5e413957e2a3125d1eb5458fb1d647a4bf0071e33298ce423bb9f826e9f58669"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 101,
+    "deferred": false,
+    "ms": 254.733,
+    "sha256": "b6913f7a6d77df33e039db18a4c6474dbe0f805d7476fafd24e7ccbced75bf76"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 101,
+    "deferred": true,
+    "ms": 253.986,
+    "sha256": "b6913f7a6d77df33e039db18a4c6474dbe0f805d7476fafd24e7ccbced75bf76"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 101,
+    "deferred": true,
+    "ms": 252.42,
+    "sha256": "b6913f7a6d77df33e039db18a4c6474dbe0f805d7476fafd24e7ccbced75bf76"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 101,
+    "deferred": false,
+    "ms": 255.416,
+    "sha256": "b6913f7a6d77df33e039db18a4c6474dbe0f805d7476fafd24e7ccbced75bf76"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 202,
+    "deferred": false,
+    "ms": 257.154,
+    "sha256": "8a55be43ffe19d8781eadfe2ba926172cb845f5f5578e3f1203380f72306578e"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 202,
+    "deferred": true,
+    "ms": 256.495,
+    "sha256": "8a55be43ffe19d8781eadfe2ba926172cb845f5f5578e3f1203380f72306578e"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 202,
+    "deferred": true,
+    "ms": 251.735,
+    "sha256": "8a55be43ffe19d8781eadfe2ba926172cb845f5f5578e3f1203380f72306578e"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 202,
+    "deferred": false,
+    "ms": 255.069,
+    "sha256": "8a55be43ffe19d8781eadfe2ba926172cb845f5f5578e3f1203380f72306578e"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 303,
+    "deferred": false,
+    "ms": 255.741,
+    "sha256": "51fe650bf8cb9f56158f9e0f463961b3d71b66df7e8e3ead06abc01128a97da3"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 303,
+    "deferred": true,
+    "ms": 251.335,
+    "sha256": "51fe650bf8cb9f56158f9e0f463961b3d71b66df7e8e3ead06abc01128a97da3"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 303,
+    "deferred": true,
+    "ms": 251.353,
+    "sha256": "51fe650bf8cb9f56158f9e0f463961b3d71b66df7e8e3ead06abc01128a97da3"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 303,
+    "deferred": false,
+    "ms": 257.165,
+    "sha256": "51fe650bf8cb9f56158f9e0f463961b3d71b66df7e8e3ead06abc01128a97da3"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 404,
+    "deferred": false,
+    "ms": 260.193,
+    "sha256": "c88b1b5effba6537288dc9c8d2bf2b7f79b51551275551fb01c0dd32027e9988"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 404,
+    "deferred": true,
+    "ms": 250.936,
+    "sha256": "c88b1b5effba6537288dc9c8d2bf2b7f79b51551275551fb01c0dd32027e9988"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 404,
+    "deferred": true,
+    "ms": 251.654,
+    "sha256": "c88b1b5effba6537288dc9c8d2bf2b7f79b51551275551fb01c0dd32027e9988"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 404,
+    "deferred": false,
+    "ms": 255.347,
+    "sha256": "c88b1b5effba6537288dc9c8d2bf2b7f79b51551275551fb01c0dd32027e9988"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 505,
+    "deferred": false,
+    "ms": 260.343,
+    "sha256": "576d107ea123a79d8887d5e98641682c05cf42712d9e20157cfd51c044c0d22f"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 505,
+    "deferred": true,
+    "ms": 249.366,
+    "sha256": "576d107ea123a79d8887d5e98641682c05cf42712d9e20157cfd51c044c0d22f"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 505,
+    "deferred": true,
+    "ms": 247.683,
+    "sha256": "576d107ea123a79d8887d5e98641682c05cf42712d9e20157cfd51c044c0d22f"
+  },
+  {
+    "scene": "many_lights",
+    "eager": false,
+    "seed": 505,
+    "deferred": false,
+    "ms": 259.021,
+    "sha256": "576d107ea123a79d8887d5e98641682c05cf42712d9e20157cfd51c044c0d22f"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 101,
+    "deferred": false,
+    "ms": 269.699,
+    "sha256": "b6913f7a6d77df33e039db18a4c6474dbe0f805d7476fafd24e7ccbced75bf76"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 101,
+    "deferred": true,
+    "ms": 264.02,
+    "sha256": "b6913f7a6d77df33e039db18a4c6474dbe0f805d7476fafd24e7ccbced75bf76"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 101,
+    "deferred": true,
+    "ms": 261.151,
+    "sha256": "b6913f7a6d77df33e039db18a4c6474dbe0f805d7476fafd24e7ccbced75bf76"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 101,
+    "deferred": false,
+    "ms": 271.444,
+    "sha256": "b6913f7a6d77df33e039db18a4c6474dbe0f805d7476fafd24e7ccbced75bf76"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 202,
+    "deferred": false,
+    "ms": 267.779,
+    "sha256": "8a55be43ffe19d8781eadfe2ba926172cb845f5f5578e3f1203380f72306578e"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 202,
+    "deferred": true,
+    "ms": 258.521,
+    "sha256": "8a55be43ffe19d8781eadfe2ba926172cb845f5f5578e3f1203380f72306578e"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 202,
+    "deferred": true,
+    "ms": 261.371,
+    "sha256": "8a55be43ffe19d8781eadfe2ba926172cb845f5f5578e3f1203380f72306578e"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 202,
+    "deferred": false,
+    "ms": 273.627,
+    "sha256": "8a55be43ffe19d8781eadfe2ba926172cb845f5f5578e3f1203380f72306578e"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 303,
+    "deferred": false,
+    "ms": 268.713,
+    "sha256": "51fe650bf8cb9f56158f9e0f463961b3d71b66df7e8e3ead06abc01128a97da3"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 303,
+    "deferred": true,
+    "ms": 261.595,
+    "sha256": "51fe650bf8cb9f56158f9e0f463961b3d71b66df7e8e3ead06abc01128a97da3"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 303,
+    "deferred": true,
+    "ms": 263.792,
+    "sha256": "51fe650bf8cb9f56158f9e0f463961b3d71b66df7e8e3ead06abc01128a97da3"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 303,
+    "deferred": false,
+    "ms": 269.762,
+    "sha256": "51fe650bf8cb9f56158f9e0f463961b3d71b66df7e8e3ead06abc01128a97da3"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 404,
+    "deferred": false,
+    "ms": 266.272,
+    "sha256": "c88b1b5effba6537288dc9c8d2bf2b7f79b51551275551fb01c0dd32027e9988"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 404,
+    "deferred": true,
+    "ms": 262.329,
+    "sha256": "c88b1b5effba6537288dc9c8d2bf2b7f79b51551275551fb01c0dd32027e9988"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 404,
+    "deferred": true,
+    "ms": 262.281,
+    "sha256": "c88b1b5effba6537288dc9c8d2bf2b7f79b51551275551fb01c0dd32027e9988"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 404,
+    "deferred": false,
+    "ms": 267.315,
+    "sha256": "c88b1b5effba6537288dc9c8d2bf2b7f79b51551275551fb01c0dd32027e9988"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 505,
+    "deferred": false,
+    "ms": 268.335,
+    "sha256": "576d107ea123a79d8887d5e98641682c05cf42712d9e20157cfd51c044c0d22f"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 505,
+    "deferred": true,
+    "ms": 266.706,
+    "sha256": "576d107ea123a79d8887d5e98641682c05cf42712d9e20157cfd51c044c0d22f"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 505,
+    "deferred": true,
+    "ms": 260.078,
+    "sha256": "576d107ea123a79d8887d5e98641682c05cf42712d9e20157cfd51c044c0d22f"
+  },
+  {
+    "scene": "many_lights",
+    "eager": true,
+    "seed": 505,
+    "deferred": false,
+    "ms": 270.997,
+    "sha256": "576d107ea123a79d8887d5e98641682c05cf42712d9e20157cfd51c044c0d22f"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 101,
+    "deferred": false,
+    "ms": 194.712,
+    "sha256": "fe3892276aaf3ddda0d8a34951c07b51d274dda8b34a87603fe530c4adf75671"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 101,
+    "deferred": true,
+    "ms": 180.985,
+    "sha256": "fe3892276aaf3ddda0d8a34951c07b51d274dda8b34a87603fe530c4adf75671"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 101,
+    "deferred": true,
+    "ms": 182.489,
+    "sha256": "fe3892276aaf3ddda0d8a34951c07b51d274dda8b34a87603fe530c4adf75671"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 101,
+    "deferred": false,
+    "ms": 193.019,
+    "sha256": "fe3892276aaf3ddda0d8a34951c07b51d274dda8b34a87603fe530c4adf75671"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 202,
+    "deferred": false,
+    "ms": 195.324,
+    "sha256": "f243e59aa5a675f7b89458a30005f351d89a4c0a1be73ea55789ac17e9896e92"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 202,
+    "deferred": true,
+    "ms": 182.852,
+    "sha256": "f243e59aa5a675f7b89458a30005f351d89a4c0a1be73ea55789ac17e9896e92"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 202,
+    "deferred": true,
+    "ms": 179.596,
+    "sha256": "f243e59aa5a675f7b89458a30005f351d89a4c0a1be73ea55789ac17e9896e92"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 202,
+    "deferred": false,
+    "ms": 196.981,
+    "sha256": "f243e59aa5a675f7b89458a30005f351d89a4c0a1be73ea55789ac17e9896e92"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 303,
+    "deferred": false,
+    "ms": 193.712,
+    "sha256": "92a4394c5e229589fd2863771bd0e48b4ec6a3f2aae98eb388b041f92c87db7f"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 303,
+    "deferred": true,
+    "ms": 179.921,
+    "sha256": "92a4394c5e229589fd2863771bd0e48b4ec6a3f2aae98eb388b041f92c87db7f"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 303,
+    "deferred": true,
+    "ms": 187.259,
+    "sha256": "92a4394c5e229589fd2863771bd0e48b4ec6a3f2aae98eb388b041f92c87db7f"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 303,
+    "deferred": false,
+    "ms": 227.59,
+    "sha256": "92a4394c5e229589fd2863771bd0e48b4ec6a3f2aae98eb388b041f92c87db7f"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 404,
+    "deferred": false,
+    "ms": 203.04,
+    "sha256": "ddd5f183e9fdaf50fa3c94c6c7d54e9852a2494ee5a925092371997cdb0ddea8"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 404,
+    "deferred": true,
+    "ms": 181.738,
+    "sha256": "ddd5f183e9fdaf50fa3c94c6c7d54e9852a2494ee5a925092371997cdb0ddea8"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 404,
+    "deferred": true,
+    "ms": 181.348,
+    "sha256": "ddd5f183e9fdaf50fa3c94c6c7d54e9852a2494ee5a925092371997cdb0ddea8"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 404,
+    "deferred": false,
+    "ms": 197.005,
+    "sha256": "ddd5f183e9fdaf50fa3c94c6c7d54e9852a2494ee5a925092371997cdb0ddea8"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 505,
+    "deferred": false,
+    "ms": 197.79,
+    "sha256": "52c855918f1d038e295f69afc7e009559e421b61a5e5df2ccd76b7b4f20dfd8c"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 505,
+    "deferred": true,
+    "ms": 178.484,
+    "sha256": "52c855918f1d038e295f69afc7e009559e421b61a5e5df2ccd76b7b4f20dfd8c"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 505,
+    "deferred": true,
+    "ms": 182.811,
+    "sha256": "52c855918f1d038e295f69afc7e009559e421b61a5e5df2ccd76b7b4f20dfd8c"
+  },
+  {
+    "scene": "specular",
+    "eager": false,
+    "seed": 505,
+    "deferred": false,
+    "ms": 193.482,
+    "sha256": "52c855918f1d038e295f69afc7e009559e421b61a5e5df2ccd76b7b4f20dfd8c"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 101,
+    "deferred": false,
+    "ms": 203.087,
+    "sha256": "fe3892276aaf3ddda0d8a34951c07b51d274dda8b34a87603fe530c4adf75671"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 101,
+    "deferred": true,
+    "ms": 191.885,
+    "sha256": "fe3892276aaf3ddda0d8a34951c07b51d274dda8b34a87603fe530c4adf75671"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 101,
+    "deferred": true,
+    "ms": 188.299,
+    "sha256": "fe3892276aaf3ddda0d8a34951c07b51d274dda8b34a87603fe530c4adf75671"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 101,
+    "deferred": false,
+    "ms": 206.003,
+    "sha256": "fe3892276aaf3ddda0d8a34951c07b51d274dda8b34a87603fe530c4adf75671"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 202,
+    "deferred": false,
+    "ms": 204.794,
+    "sha256": "f243e59aa5a675f7b89458a30005f351d89a4c0a1be73ea55789ac17e9896e92"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 202,
+    "deferred": true,
+    "ms": 190.874,
+    "sha256": "f243e59aa5a675f7b89458a30005f351d89a4c0a1be73ea55789ac17e9896e92"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 202,
+    "deferred": true,
+    "ms": 190.307,
+    "sha256": "f243e59aa5a675f7b89458a30005f351d89a4c0a1be73ea55789ac17e9896e92"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 202,
+    "deferred": false,
+    "ms": 201.183,
+    "sha256": "f243e59aa5a675f7b89458a30005f351d89a4c0a1be73ea55789ac17e9896e92"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 303,
+    "deferred": false,
+    "ms": 201.938,
+    "sha256": "92a4394c5e229589fd2863771bd0e48b4ec6a3f2aae98eb388b041f92c87db7f"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 303,
+    "deferred": true,
+    "ms": 188.069,
+    "sha256": "92a4394c5e229589fd2863771bd0e48b4ec6a3f2aae98eb388b041f92c87db7f"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 303,
+    "deferred": true,
+    "ms": 186.975,
+    "sha256": "92a4394c5e229589fd2863771bd0e48b4ec6a3f2aae98eb388b041f92c87db7f"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 303,
+    "deferred": false,
+    "ms": 203.737,
+    "sha256": "92a4394c5e229589fd2863771bd0e48b4ec6a3f2aae98eb388b041f92c87db7f"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 404,
+    "deferred": false,
+    "ms": 203.741,
+    "sha256": "ddd5f183e9fdaf50fa3c94c6c7d54e9852a2494ee5a925092371997cdb0ddea8"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 404,
+    "deferred": true,
+    "ms": 193.657,
+    "sha256": "ddd5f183e9fdaf50fa3c94c6c7d54e9852a2494ee5a925092371997cdb0ddea8"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 404,
+    "deferred": true,
+    "ms": 194.305,
+    "sha256": "ddd5f183e9fdaf50fa3c94c6c7d54e9852a2494ee5a925092371997cdb0ddea8"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 404,
+    "deferred": false,
+    "ms": 209.622,
+    "sha256": "ddd5f183e9fdaf50fa3c94c6c7d54e9852a2494ee5a925092371997cdb0ddea8"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 505,
+    "deferred": false,
+    "ms": 203.457,
+    "sha256": "52c855918f1d038e295f69afc7e009559e421b61a5e5df2ccd76b7b4f20dfd8c"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 505,
+    "deferred": true,
+    "ms": 191.755,
+    "sha256": "52c855918f1d038e295f69afc7e009559e421b61a5e5df2ccd76b7b4f20dfd8c"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 505,
+    "deferred": true,
+    "ms": 191.856,
+    "sha256": "52c855918f1d038e295f69afc7e009559e421b61a5e5df2ccd76b7b4f20dfd8c"
+  },
+  {
+    "scene": "specular",
+    "eager": true,
+    "seed": 505,
+    "deferred": false,
+    "ms": 205.382,
+    "sha256": "52c855918f1d038e295f69afc7e009559e421b61a5e5df2ccd76b7b4f20dfd8c"
+  }
+]
