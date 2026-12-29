@@ -1,6 +1,8 @@
 vec4 wfLoad(uint i){return uintBitsToFloat(state[i]);}
 void wfStore(uint i,vec4 v){state[i]=floatBitsToUint(v);}
 void wfAcc(uint i,vec3 c){wfStore(i,wfLoad(i)+vec4(c,0));}
+vec3 wfForward(){return params.forwardAspect.xyz;}
+vec3 wfLensOffset(float x,float y){return x*params.right.xyz+y*params.up.xyz;}
 vec3 wfEye(){return params.eyeScale.xyz;}
 vec3 wfCamera(uint i,float a,float b) {
     uint w=uint(imageSize(gPosition).x);
@@ -44,7 +46,8 @@ bool wfIntersect(vec3 o,vec3 d,out vec4 h,out vec4 a,out uint bin) {
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
-vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior) {
+vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin) {
+    glow=vec3(0); skin=0.;
     MaterialData m=sceneMaterial(floatBitsToUint(a.z));
     kind=m.kind==1u ? 3u : m.kind==2u ? 4u : m.kind==3u ? 1u : m.kind==4u ? 2u : 0u;
     ior=m.diffuse.w;
@@ -60,6 +63,17 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
     vec3 n;
     vec2 uv;
     triangleAttributes(floatBitsToUint(a.w),vec3(1.-a.x-a.y,a.xy),n,uv);
+    if((uint(params.up.w)&512u)!=0u && kind==0u && m.textureWidth>0u && all(equal(m.diffuse.rgb,vec3(1)))) {
+        uv=clamp(fract(uv),.001,.999)*.5;
+        vec3 props=sampleAlbedo(m,uv+vec2(0,.5),vec2(0));
+        glow=4.*sampleAlbedo(m,uv+vec2(.5,0),vec2(0));
+        vec3 c=sampleAlbedo(m,uv,vec2(0));
+        skin=props.b;
+        if(skin>0.) c=mix(c,sampleAlbedo(m,uv+.5,vec2(0)),skin);
+        rough=max(.06,props.r*props.r);
+        finish=props.g>.5 ? 3u : 0u;
+        return c;
+    }
     return m.diffuse.rgb*sampleAlbedo(m,uv,vec2(0));
 }
 layout(constant_id=84) const uint WF_PHASE=0u;

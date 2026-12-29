@@ -48,7 +48,7 @@ float2 wfUnpack(uint x){return float2(f16tof32(x),f16tof32(x>>16u));}
 uint wfFlags(){return uint(params.up.w);}
 uint wfIndex(uint addr,uint k){return state[addr][k];}
 uint wfDepth(){return (scenePaths()&0x7ffffu)+1u;}
-uint wfHeader(uint size,uint j){return size*(((wfFlags()&32u)!=0u ? 2u : 0u)+((wfFlags()&16u)!=0u ? 3u : 0u)+((wfFlags()&4u)!=0u ? 7u : 8u))+j;}
+uint wfHeader(uint size,uint j){return size*(((wfFlags()&32u)!=0u ? 2u : 0u)+((wfFlags()&16u)!=0u ? 3u : 0u)+((wfFlags()&4u)!=0u ? 7u : 8u))+((wfFlags()&512u)!=0u ? 1024u : 0u)+j;}
 uint wfCount(uint h){return state[h].x;}
 uint wfReserve(uint h,uint count) {
     uint start=atomicAdd(state[h].x,count);
@@ -277,6 +277,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     uint phase=uint(WF_PHASE);
     uint bounce=step/3u;
     bool live=i<size;
+    bool studio=(wfFlags()&512u)!=0u;
+    uint studioBase=size*(wfBasePlanes()+((wfFlags()&16u)!=0u ? 3u : 0u)+(wfSplit() ? 2u : 0u));
     bool worldQueue=(wfFlags()&2u)!=0u;
     bool compressed=(wfFlags()&4u)!=0u;
     uint weightSlot=(compressed ? 3u : 7u)*size;
@@ -337,8 +339,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             float b=wfRand(seed);
             // Primary throughput and density are constants. Use the free
             // space for a full precision camera direction at silhouettes.
-            wfStore(size+i,F(wfEye(),1));
-            wfStore(2u*size+i,F(wfCamera(i,a,b),1));
+            V eyePos=wfEye(), rayDir=wfCamera(i,a,b);
+            if(studio) {
+                F settings=wfLoad(studioBase);
+                float radius=settings.y*sqrt(wfRand(seed));
+                float phi=6.28318530718*wfRand(seed);
+                V offset=wfLensOffset(radius*cos(phi),radius*sin(phi));
+                eyePos+=offset;
+                rayDir=normalize(rayDir*(settings.z/max(.0001,dot(rayDir,wfForward())))-offset);
+            }
+            wfStore(size+i,F(eyePos,1));
+            wfStore(2u*size+i,F(rayDir,1));
         }
         if(live) live=wfLoad(size+i).w>0.0;
         if(live) {
@@ -391,7 +402,25 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             V axis;
             uint finish;
             float rough;
-            V tint=wfSurface(attr,n,axis,finish,rough,kind,ior);
+            V glow;
+            float skin;
+            V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin);
+            if(studio && max(glow.x,max(glow.y,glow.z))>0.0) wfAdd(size,i,beta*glow/float(samples),bounce,0.0);
+            if(skin>0.0 && wfRand(seed)<skin) {
+                // Local diffusion approximation: reconnect to the same material
+                // at a nearby point, rejecting silhouette and back-face crossings.
+                float radius=min(.012,-.003*log(max(1e-6,wfRand(seed))));
+                float phi=6.28318530718*wfRand(seed);
+                V tangent=normalize(cross(n,abs(n.z)<.99 ? V(0,0,1) : V(0,1,0)));
+                V probe=p+n*.015+radius*(tangent*cos(phi)+cross(n,tangent)*sin(phi));
+                F h2,a2;
+                uint b2;
+                if(wfIntersect(probe,-n,h2,a2,b2) && bits(a2.z)==bits(attr.z) &&
+                   abs(h2.w-.015)<.006 && dot(h2.xyz,n)>.8) {
+                    p=probe-n*h2.w;
+                    n=h2.xyz;
+                }
+            }
             bool primarySplit=wfSplit() && bounce==0u;
             bool specular=kind==1u || kind==2u || finish==3u;
             if(primarySplit) {
@@ -438,15 +467,27 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         beta=incoming*nextResponse;
                     }
                     pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
-                    if(wfLights()>0u) {
-                        uint k=min(uint(wfRand(seed)*float(wfLights())),wfLights()-1u);
+                    uint lightCount=studio ? uint(wfLoad(studioBase).x) : wfLights();
+                    if(lightCount>0u) {
+                        uint k=min(uint(wfRand(seed)*float(lightCount)),lightCount-1u);
                         float u=wfRand(seed);
                         float v=wfRand(seed);
                         V org=p+n*1e-5;
                         V dir;
                         float dist;
                         float projected;
-                        V w=wfLight(k,org,u,v,dir,dist,projected);
+                        V w;
+                        if(studio) {
+                            // Analytic sources are not in the BVH. No BSDF competitor.
+                            uint j=studioBase+1u+4u*k;
+                            F center=wfLoad(j);
+                            V Uaxis=wfLoad(j+1u).xyz,Vaxis=wfLoad(j+2u).xyz;
+                            dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;
+                            dist=max(1e-6,length(dir)); dir/=dist;
+                            float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
+                            w=wfLoad(j+3u).xyz*factor/(dist*dist);
+                            projected=0.;
+                        } else w=wfLight(k,org,u,v,dir,dist,projected);
                         float ratio=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough,guide)*float(wfLights())*projected/max(dist*dist,1e-16);
                         if(!last) w/=1.0+ratio*ratio;
                         w*=max(dot(dir,n),0.0);
@@ -456,7 +497,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             V directSpec;
                             V response=wfResponse(tint,n,axis,-d.xyz,dir,finish,rough,directSpec);
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
-                            wfStore(weightSlot+i,F(incoming*response*w*(float(wfLights())/(3.14159265*float(samples))),share));
+                            wfStore(weightSlot+i,F(incoming*response*w*(float(lightCount)/(3.14159265*float(samples))),share));
                             live=true;
                         }
                     }

@@ -11,6 +11,7 @@ from mathutils import Vector, Matrix, Euler
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
+parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--base-color-fallback',action='store_true',
                     help='retain directly supported Principled albedo when other inputs are unsupported')
 parser.add_argument('--cycles-nodes',action='store_true',help='gradient noise, LUTs and anisotropic GGX')
@@ -25,6 +26,9 @@ parser.add_argument('--classroom',action='store_true',help='Classroom UV maps an
 parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.studio:
+    from blender_studio import studio_lights, studio_map
+    args.nodes=True
 if args.base_color_fallback:
     args.nodes=True
 if args.cycles_nodes:
@@ -211,7 +215,10 @@ with ExitStack() as stack:
         print('material glow materialx',shade.name,'shade',file=out)
         print('material daylight light 6.5 6.5 7.2',file=out)
         print('material chalklight light 4.5 4.2 3.6',file=out)
-    if args.nodes and not args.classroom:
+    if args.studio:
+        print('env 0.002 0.003 0.006',file=out)
+        studio_lights(s,cam,bpy.context.evaluated_depsgraph_get(),args.output.with_suffix('.wfl'))
+    elif args.nodes and not args.classroom:
         # Non-node rectangular area emitters. Blender local -Z is the front.
         for i,inst in enumerate(bpy.context.evaluated_depsgraph_get().object_instances):
             obj=inst.object
@@ -286,6 +293,15 @@ with ExitStack() as stack:
                     any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes)):
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 if key not in converted:
+                    if args.studio and key[1]:
+                        tag='mapStudio'+str(len(converted))
+                        path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
+                        if studio_map(m,path):
+                            converted[key]=tag
+                            print('material',tag,'diffuse 1 1 1',file=out)
+                            print('albedo-map',tag,path.name,file=out)
+                            slots.append(tag)
+                            continue
                     entry=surface(m)
                     if not entry and args.base_color_fallback:
                         output=next((n for n in m.node_tree.nodes if n.type=='OUTPUT_MATERIAL'

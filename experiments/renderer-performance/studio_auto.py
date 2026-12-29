@@ -1,0 +1,129 @@
+"""Select a Wavefront queue by measured GPU time and retain the winning image."""
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import time
+from pathlib import Path
+from statistics import median
+
+import numpy as np
+from PIL import Image
+from auto_lod import display, out, read_pfm
+
+MODES = ("wave","global","stream")
+
+
+def draw(api,scene,pfm,mode,spp):
+    build = Path("build-hybrid-preview-"+api)
+    if api=="dxr":
+        cmd = [build/"Release/rt_dxr.exe",scene,pfm,str(spp),"42","4","--compact-mesh","--no-stats"]
+    else:
+        s = build/"nri-shaders"
+        cmd = [build/"Release/rt_nri_vk_gbuffer_probe.exe",scene,s/"nri_gbuffer.vert.spv",
+               s/"nri_gbuffer.frag.spv","--position-mode","ray-plane","--direct-shadow",
+               s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--no-visibility","--allow-ambiguous-edges",
+               "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
+    proc = subprocess.run(cmd+["--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
+    if proc.returncode:
+        raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))
+    ms = (json.loads(pfm.with_suffix(".pfm.json").read_text())["gpu_dispatch_ms"] if api=="dxr"
+          else float(re.search(r"\bworkload_ms=([0-9.]+)",proc.stdout)[1]))
+    x=read_pfm(pfm)
+    if not np.isfinite(x).all() or x.max()<=0 or not 0<ms<1e7:
+        raise RuntimeError("invalid studio render")
+    Image.fromarray(display(x)).save(pfm.with_suffix(".png"))
+    print(api,mode,ms,flush=True)
+    return ms,x
+
+
+
+def choose(times):
+    # Require wins on both sides of the crossover. Do not switch on a tie.
+    if any(len(times[m]) != 2 for m in MODES):
+        return 'wave'
+    eligible = [m for m in MODES[1:] if all(
+        0<t<.97*w for t,w in zip(times[m],times["wave"],strict=True))]
+    return min(eligible,key=lambda m:median(times[m]),default="wave")
+
+
+def profile(api,scene,spp):
+    device=subprocess.check_output(
+        ["nvidia-smi","--query-gpu=uuid,driver_version","--format=csv,noheader"],
+        text=True,timeout=5).strip().splitlines()
+    if len(device)!=1:
+        return None
+    build=Path("build-hybrid-preview-"+api)
+    files=[Path(__file__),scene,scene.with_suffix(".wfl")]
+    if api=="dxr":
+        files += [build/"Release/rt_dxr.exe",*sorted(build.glob("pathtrace.dxil.wave*.[012]"))]
+    else:
+        files += [build/"Release/rt_nri_vk_gbuffer_probe.exe",
+                  build/"nri-shaders/nri_hybrid_direct_shadow.comp.spv.wave"]
+    # The studio exporter writes material declarations before its triangle list.
+    with scene.open("rb") as src:
+        for line in src:
+            if line.startswith((b"albedo-map ",b"obj ")):
+                files.append(scene.parent/line.decode().split()[2])
+    h=hashlib.sha256(f"{api}/{device[0]}/{spp}".encode())
+    for path in files:
+        h.update(str(path.resolve()).encode())
+        h.update(str(path.stat().st_size).encode())
+        with path.open("rb") as src:
+            for block in iter(lambda:src.read(2**20),b""):
+                h.update(block)
+    return out/("studio-"+h.hexdigest()+".json")
+
+
+def render(api,scene,target,spp=8,refresh=False):
+    import tempfile
+    import shutil
+    started=time.perf_counter()
+    try:
+        cache=profile(api,scene,spp)
+    except (OSError,subprocess.SubprocessError):
+        cache=None
+    out.mkdir(exist_ok=True,parents=True)
+    target.parent.mkdir(exist_ok=True,parents=True)
+    if cache and cache.exists() and not refresh and 0<=time.time()-cache.stat().st_mtime<86400:
+        try:
+            mode=json.loads(cache.read_text())["winner"]
+        except (KeyError,TypeError,ValueError):
+            mode=None
+        if mode in MODES:
+            ms,_=draw(api,scene,target,mode,spp)
+            return dict(hit=True,winner=mode,ms=ms,seconds=time.perf_counter()-started)
+    with tempfile.TemporaryDirectory(dir=out) as temp:
+        times={m:[] for m in MODES}
+        for mode in MODES+MODES[::-1]:
+            ms,image=draw(api,scene,Path(temp)/(mode+".pfm"),mode,spp)
+            times[mode].append(ms)
+            if mode=="wave":
+                base=image
+            elif np.mean((image-base)**2)>1e-10 or abs(display(image).astype(int)-display(base)).max()>1:
+                times[mode][-1]=0
+        winner=choose(times)
+        for suffix in (".pfm",".png"):
+            shutil.copyfile(Path(temp)/(winner+suffix),target.with_suffix(suffix))
+    result=dict(hit=False,winner=winner,times=times,seconds=time.perf_counter()-started)
+    if cache:
+        with tempfile.NamedTemporaryFile(dir=out,mode="w",delete=False) as f:
+            json.dump(result,f)
+        Path(f.name).replace(cache)
+    return result
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("api",choices=("dxr","vulkan"))
+    parser.add_argument("scene",type=Path)
+    parser.add_argument("target",type=Path)
+    parser.add_argument("--spp",type=int,default=8)
+    parser.add_argument("--refresh",action="store_true")
+    args=parser.parse_args()
+    if args.spp <= 0:
+        parser.error("positive spp required")
+    if args.target.suffix!=".pfm":
+        parser.error("target must end in .pfm")
+    print(json.dumps(render(**vars(args))))

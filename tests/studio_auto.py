@@ -1,0 +1,41 @@
+"""Queue selection and quality guard, no GPU required."""
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"experiments/renderer-performance"))
+import studio_auto as studio
+
+
+def check(directory):
+    times = {"wave":[100,100], "global":[80,85], "stream":[70,110]}
+    assert studio.choose(times) == "global"
+    times["global"][1] = 98
+    assert studio.choose(times) == "wave"
+    times["stream"][1] = 75
+    assert studio.choose(times) == "stream"
+    calls = []
+
+    def draw(api, scene, target, mode, spp):
+        calls.append(mode)
+        target.write_text(mode)
+        target.with_suffix(".png").write_text(mode)
+        return {"wave":100,"global":80,"stream":60}[mode], np.full(
+            (2,2,3), 2. if mode=="stream" else 1., dtype=np.float32)
+
+    with patch.object(studio,"out",directory), patch.object(studio,"draw",draw), patch.object(
+            studio,"profile",return_value=directory/"profile.json"):
+        target = directory/"test.pfm"
+        args = ("dxr",directory/"test.rt",target)
+        assert studio.render(*args)["winner"] == "global"
+        assert target.read_text() == "global" and len(calls)==6
+        assert studio.render(*args)["hit"] and calls[6:]==["global"]
+
+
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        check(Path(tmp))
+    print("queue crossover, image rejection and cache hit OK")

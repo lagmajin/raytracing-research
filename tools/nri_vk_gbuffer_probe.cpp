@@ -1,6 +1,7 @@
 #include "../include/transport_aov.h"
 #include "../include/ray_lod.hpp"
 #include "rt.hpp"
+#include "wave_studio.hpp"
 #include <random>
 #include "../include/room_beams.hpp"
 #include "../include/room_connections.hpp"
@@ -509,6 +510,7 @@ struct SamplingOptions {
     const nri::DeviceCreationVKDesc* wrapper=nullptr;
     bool localScene=false,interactive=false,history=false,nrdInput=false;
     bool specializeScene=true,materialWave=false,materialSer=false,pathWave=false,forceBins=false;
+    std::vector<float> studio;
     uint32_t pathOptions=0;
     uint32_t pathPlanes() const { return (pathOptions&32u ? 2 : 0)+(pathOptions&16u ? 3 : 0)+(pathOptions&4u ? 7 : 8); }
     pso::Options pipelineStore;
@@ -948,7 +950,15 @@ public:
             stage.srcAccessMask=stage.dstAccessMask=VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;
             push.up[3]=float(sampling_.pathOptions|uint32_t(sampling_.forceBins));
             const bool global=(sampling_.pathOptions&2u)!=0u;
-            const VkDeviceSize headers=VkDeviceSize(pixelCount_)*16*sampling_.pathPlanes();
+            const VkDeviceSize planeEnd=VkDeviceSize(pixelCount_)*16*sampling_.pathPlanes();
+            const VkDeviceSize headers=planeEnd+(sampling_.studio.empty()?0:wave_studio::bytes);
+            if(!sampling_.studio.empty()) {
+                vkCmdUpdateBuffer(command,visibility_.buffer,planeEnd,sampling_.studio.size()*sizeof(float),sampling_.studio.data());
+                VkMemoryBarrier lights{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                lights.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+                lights.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+                vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,traceStages(),0,1,&lights,0,nullptr,0,nullptr);
+            }
             const uint32_t steps=3*(1+sampling_.bounces);
             if(global) {
                 std::vector<uint32_t> init(4*steps*sampling_.samples);
@@ -2103,7 +2113,7 @@ private:
             visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
             std::cout<<"primary_cache_bytes="<<bytes<<'\n';
         } else if(sampling_.pathWave) {
-            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16*sampling_.pathPlanes();
+            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16*sampling_.pathPlanes()+(sampling_.studio.empty()?0:wave_studio::bytes);
             if(sampling_.pathOptions&2u) {
                 if((pixelCount_+63ull)/64>deviceProperties.limits.maxComputeWorkGroupCount[0])
                     throw std::runtime_error("Global path queues exceed dispatch limit");
@@ -3676,6 +3686,9 @@ int main(int argc, char** argv) {
             sampling.resample = sampling.varianceGuard = true;
         } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
+        } else if (option=="--path-studio") {
+            sampling.pathWave=true; sampling.pathOptions|=512u;
+            sampling.studio=wave_studio::read(argv[1]);
         } else if (option=="--path-stream") {
             sampling.pathWave=true; sampling.pathOptions|=258u;
         } else if (option=="--path-guide") {

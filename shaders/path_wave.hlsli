@@ -2,6 +2,8 @@
 float4 wfLoad(uint i) { return outputImage[i]; }
 void wfStore(uint i,float4 v) { outputImage[i]=v; }
 void wfAcc(uint i,float3 v) { outputImage[i]+=float4(v,0); }
+float3 wfForward(){return forward.xyz;}
+float3 wfLensOffset(float x,float y){return x*right.xyz+y*up.xyz;}
 float3 wfEye(){return eye.xyz;}
 float3 wfCamera(uint i,float a,float b) {
     float x=(2*(float(i%dimensions.x)+a)/float(dimensions.x)-1)*lens.x;
@@ -34,7 +36,8 @@ bool wfIntersect(float3 o,float3 d,out float4 h,out float4 a,out uint bin) {
     }
     return x.found;
 }
-float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior) {
+float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin) {
+    glow=0; skin=0;
     Material m=materials[asuint(a.z)];
     kind=m.kind==5 ? 4 : m.kind==4 ? 0 : m.kind;
     ior=m.ior;
@@ -48,6 +51,17 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
     }
     float3 c=m.color;
 #ifdef RT_CHECKER
+    if((groups.z&512u)!=0u && kind==0 && all(c==1.0) && intensity.y<0) {
+        float2 uv=clamp(frac(a.xy),.001,.999)*.5;
+        float3 props=checkerTexture.SampleLevel(checkerSampler,float3(uv+float2(0,.5),m.textureLayer),0).rgb;
+        glow=4*checkerTexture.SampleLevel(checkerSampler,float3(uv+float2(.5,0),m.textureLayer),0).rgb;
+        c=checkerTexture.SampleLevel(checkerSampler,float3(uv,m.textureLayer),0).rgb;
+        skin=props.b;
+        if(skin>0) c=lerp(c,checkerTexture.SampleLevel(checkerSampler,float3(uv+.5,m.textureLayer),0).rgb,skin);
+        rough=max(.06,props.r*props.r);
+        finish=props.g>.5 ? 3u : 0u;
+        return c;
+    }
     if(intensity.y<0 && (kind==0 || kind==4))
         c*=checkerTexture.SampleLevel(checkerSampler,float3(a.xy*m.uvScale+m.uvOffset,m.textureLayer),0).rgb;
 #endif

@@ -16,6 +16,7 @@ __declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
 #include <pix3.h>
 #endif
 #include "rt.hpp"
+#include "wave_studio.hpp"
 #include "gi_file.hpp"
 #include "scene_features.hpp"
 #include "pipeline_store.hpp"
@@ -746,6 +747,7 @@ int main(int argc,char** argv) {
             }
             if(arg=="--interactive") { interactive=pipelineSetup=localScene=true; continue; }
             if(arg=="--local-scene") { localScene=true; continue; }
+            if(arg=="--path-studio") { pathWave=true; pathFlags|=512u; continue; }
             if(arg=="--path-stream") { pathWave=true; pathFlags|=258u; continue; }
             if(arg=="--path-guide") { pathWave=true; pathFlags|=136u; continue; }
             if(arg=="--path-split" || arg=="--path-neural") {
@@ -2506,8 +2508,20 @@ int main(int argc,char** argv) {
             throw std::runtime_error("stereo requires resident pinhole triangle rooms");
         const bool lodHD=lodSession && scene.width==1920 && scene.height==1080;
         const uint64_t lodScratch=lodHD ? ray_lod::Request::scratchBytes : 0;
-        auto output=d.buffer(lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        auto output=d.buffer(((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        ComPtr<ID3D12Resource> studioUpload;
+        if(pathFlags&512u) {
+            auto data=wave_studio::read(argv[1]);
+            studioUpload=d.upload(data.data(),data.size()*sizeof(float));
+            D3D12_RESOURCE_BARRIER b{};
+            b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition={output.Get(),0,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_DEST};
+            d.list->ResourceBarrier(1,&b);
+            d.list->CopyBufferRegion(output.Get(),pathPlanes*bytes,studioUpload.Get(),0,data.size()*sizeof(float));
+            std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
+            d.list->ResourceBarrier(1,&b);
+        }
         ComPtr<ID3D12Resource> giUpload,giRead;
         gi_file::Header giIdentity{};
         const auto giBytes=gi_file::bytes(mixPixels);
