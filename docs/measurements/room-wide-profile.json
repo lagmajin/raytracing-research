@@ -1,0 +1,114 @@
+{
+  "kitchen-openingsfast": {
+    "label": "kitchen-openingsfast",
+    "ngfx_exit": 0,
+    "compact": false,
+    "code": [
+      {
+        "bytes": 105600,
+        "sha256": "0f43b023deca4bf3aa2cb384d81f4c019c4caf2671f47144df83621c3ef3c79d"
+      }
+    ],
+    "counters_unavailable": false,
+    "sha256": "38da3baca7acce06ffc16287aebae03fc10b4f9ea497981a053f53c2a51badd7",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "80"
+    ],
+    "sections": [
+      "main_4"
+    ],
+    "static_instructions": 6520,
+    "local_loads": 0,
+    "local_stores": 0,
+    "metrics": {
+      "GPUTrace.sm__throughput.avg.pct_of_peak_sustained_elapsed": 33.5017,
+      "rtcore__cycles_executed.avg.pct_of_peak_sustained_elapsed": 74.7567,
+      "LTS.TriageSCG.lts__throughput.avg.pct_of_peak_sustained_elapsed": 48.7638,
+      "FBSP.TriageSCG.dramc__throughput.avg.pct_of_peak_sustained_elapsed": 8.43536,
+      "SM_C.TriageSCG.smsp__inst_executed_pipe_fma.avg.pct_of_peak_sustained_elapsed": 9.36079,
+      "SM_C.TriageSCG.smsp__inst_executed_pipe_fmaheavy.avg.pct_of_peak_sustained_elapsed": 8.14949,
+      "tpc__warps_active_shader_cs_realtime.avg.pct_of_peak_sustained_elapsed": 43.8636,
+      "tpc__warp_launch_cycles_stalled_shader_cs_reason_register_allocation.avg.pct_of_peak_sustained_elapsed": 25.9621,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_drain.avg.pct_of_peak_sustained_elapsed": 0.00106551,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_imc_miss.avg.pct_of_peak_sustained_elapsed": 0.00385119,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_barrier.avg.pct_of_peak_sustained_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_membar.avg.pct_of_peak_sustained_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_sleeping.avg.pct_of_peak_sustained_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_branch_resolving.avg.pct_of_peak_sustained_elapsed": 1.20051,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_wait.avg.pct_of_peak_sustained_elapsed": 4.74462,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_rtcore.avg.pct_of_peak_sustained_elapsed": 16.3158,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_l1tex.avg.pct_of_peak_sustained_elapsed": 3.41427,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_short_scoreboard.avg.pct_of_peak_sustained_elapsed": 0.96798,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_no_instruction.avg.pct_of_peak_sustained_elapsed": 1.25126,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_math_pipe_throttle.avg.pct_of_peak_sustained_elapsed": 0.663836,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_tex_throttle.avg.pct_of_peak_sustained_elapsed": 0.00111706,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_rtcore.avg.pct_of_peak_sustained_elapsed": 10.5351,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_lg_throttle.avg.pct_of_peak_sustained_elapsed": 0.0069882,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_mio.avg.pct_of_peak_sustained_elapsed": 0.456655,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_dispatch_stall.avg.pct_of_peak_sustained_elapsed": 0.113748,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_selected.avg.pct_of_peak_sustained_elapsed": 2.83753,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_not_selected.avg.pct_of_peak_sustained_elapsed": 1.23815,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_misc.avg.pct_of_peak_sustained_elapsed": 0.0985907
+    }
+  },
+  "kitchen-roomwide": {
+    "label": "kitchen-roomwide",
+    "ngfx_exit": 0,
+    "compact": true,
+    "code": [
+      {
+        "bytes": 107520,
+        "sha256": "be525d1ebff99a2a4587bad0e4fdea9145477987457c125bdc9d66d55408bcc0"
+      }
+    ],
+    "counters_unavailable": false,
+    "sha256": "3dca04adb430782d64aab5dced494a2d3a937daf693835958e203cdc3b60bc88",
+    "warnings": [
+      "nvdisasm warning : Disassembling Std Elf to Old format or Old Elf to Std format not supported yet, switching to Old format",
+      "nvdisasm warning : Dataflow analysis disabled due to previous warnings"
+    ],
+    "registers": [
+      "64"
+    ],
+    "sections": [
+      "main_2"
+    ],
+    "static_instructions": 6640,
+    "local_loads": 113,
+    "local_stores": 88,
+    "metrics": {
+      "GPUTrace.sm__throughput.avg.pct_of_peak_sustained_elapsed": 35.0308,
+      "rtcore__cycles_executed.avg.pct_of_peak_sustained_elapsed": 71.3795,
+      "LTS.TriageSCG.lts__throughput.avg.pct_of_peak_sustained_elapsed": 64.3411,
+      "FBSP.TriageSCG.dramc__throughput.avg.pct_of_peak_sustained_elapsed": 9.79421,
+      "SM_C.TriageSCG.smsp__inst_executed_pipe_fma.avg.pct_of_peak_sustained_elapsed": 9.58486,
+      "SM_C.TriageSCG.smsp__inst_executed_pipe_fmaheavy.avg.pct_of_peak_sustained_elapsed": 8.26883,
+      "tpc__warps_active_shader_cs_realtime.avg.pct_of_peak_sustained_elapsed": 51.6007,
+      "tpc__warp_launch_cycles_stalled_shader_cs_reason_register_allocation.avg.pct_of_peak_sustained_elapsed": 23.0101,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_drain.avg.pct_of_peak_sustained_elapsed": 0.00268085,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_imc_miss.avg.pct_of_peak_sustained_elapsed": 0.00428566,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_barrier.avg.pct_of_peak_sustained_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_membar.avg.pct_of_peak_sustained_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_sleeping.avg.pct_of_peak_sustained_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_branch_resolving.avg.pct_of_peak_sustained_elapsed": 1.31476,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_wait.avg.pct_of_peak_sustained_elapsed": 5.16011,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_rtcore.avg.pct_of_peak_sustained_elapsed": 15.0439,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_l1tex.avg.pct_of_peak_sustained_elapsed": 8.74749,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_short_scoreboard.avg.pct_of_peak_sustained_elapsed": 0.876373,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_no_instruction.avg.pct_of_peak_sustained_elapsed": 1.03036,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_math_pipe_throttle.avg.pct_of_peak_sustained_elapsed": 1.08166,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_tex_throttle.avg.pct_of_peak_sustained_elapsed": 0.00673101,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_rtcore.avg.pct_of_peak_sustained_elapsed": 11.6071,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_lg_throttle.avg.pct_of_peak_sustained_elapsed": 0.228363,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_mio.avg.pct_of_peak_sustained_elapsed": 0.872038,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_dispatch_stall.avg.pct_of_peak_sustained_elapsed": 0.160758,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_selected.avg.pct_of_peak_sustained_elapsed": 2.91063,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_not_selected.avg.pct_of_peak_sustained_elapsed": 2.20083,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_misc.avg.pct_of_peak_sustained_elapsed": 0.285354
+    }
+  }
+}

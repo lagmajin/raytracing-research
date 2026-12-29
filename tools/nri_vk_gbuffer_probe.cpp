@@ -359,8 +359,10 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false,bool spatial=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false,bool spatial=false,bool globalRoom=false,bool wideRoom=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(wideRoom!=hasSpecId(code,110)) throw std::runtime_error("wide room shader mismatch");
+    if(globalRoom!=hasSpecId(code,109)) throw std::runtime_error("global room shader mismatch");
     if(spatial!=hasSpecId(code,108)) throw std::runtime_error("spatial BLAS requires matching primitive remap");
     if(connections!=hasSpecId(code,106)) throw std::runtime_error("connection masks and shader must match");
     if(beam!=hasSpecId(code,105)) throw std::runtime_error("beam and shader must match");
@@ -487,6 +489,7 @@ struct SamplingOptions {
     VkDeviceSize vertexStride() const { return packedVertices ? sizeof(RayVertex) : sizeof(Vertex); }
     bool minimizeOverlap=false,liveTune=false;
     uint32_t spatialLeaf=0;
+    bool globalRoom=false, wideRoom=false;
     bool roomBound=false, roomOpaque=false;
     bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
     const char* nodeFile=nullptr;
@@ -860,7 +863,26 @@ public:
                 traceStages() | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&ready,0,nullptr,0,nullptr);
         }
         vkCmdPushConstants(command, pipelineLayout_, traceShaders(), 0, sizeof(push), &push);
-        if(sampling_.pathWave) {
+        if(sampling_.globalRoom && !referenceActive_) {
+            VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            auto sync=[&](VkPipelineStageFlags from,VkAccessFlags src,VkPipelineStageFlags to,VkAccessFlags dst) {
+                barrier.srcAccessMask=src; barrier.dstAccessMask=dst;
+                vkCmdPipelineBarrier(command,from,to,0,1,&barrier,0,nullptr,0,nullptr);
+            };
+            constexpr auto cs=VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+            constexpr auto rw=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
+            sync(cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT|cs,VK_ACCESS_TRANSFER_WRITE_BIT|rw);
+            const uint32_t init[]={0,256,0,1};
+            vkCmdUpdateBuffer(command,visibility_.buffer,0,sizeof(init),init);
+            sync(VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+                rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+            vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+            sync(cs,rw,cs|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,rw|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+            vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,pathStages_[0]);
+            vkCmdDispatchIndirect(command,visibility_.buffer,4);
+            sync(cs,rw,cs,rw);
+        } else if(sampling_.pathWave) {
             VkMemoryBarrier stage{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             stage.srcAccessMask=stage.dstAccessMask=VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;
             push.up[3]=float(sampling_.pathOptions|uint32_t(sampling_.forceBins));
@@ -909,6 +931,7 @@ public:
             traceRays_(command,&raygen_,&empty,&empty,&empty,width_,height_,1);
         } else if (indirect)
             vkCmdDispatchIndirect(command,visibility_.buffer,queueOffset+4);
+        else if(sampling_.wideRoom && !referenceActive_) vkCmdDispatch(command,width_/128,(height_+7)/8,1);
         else vkCmdDispatch(command, (width_ + 7) / 8, (height_ + 7) / 8, 1);
         if (copyOutputs && sampling_.resample) {
             // The list is dead after the last indirect dispatch. Reuse it as
@@ -1872,7 +1895,22 @@ private:
         const VkDeviceSize visibilityBytes = (emitVisibility_ || mixDir_ || transportCount_)
             ? VkDeviceSize(pixelCount_) * bytesPerPixel
             : VkDeviceSize(sizeof(uint32_t) * 4);
-        if(sampling_.beam) {
+        if(sampling_.wideRoom && (!sampling_.stereo || !sampling_.roomOpenings || sampling_.fixedPrimary ||
+           sampling_.globalRoom || sampling_.beam || sampling_.connections || sampling_.spatialLeaf ||
+           sampling_.liveTune || width_%128 || deviceProperties.limits.maxComputeWorkGroupInvocations<1024 ||
+           deviceProperties.limits.maxComputeWorkGroupSize[2]<16))
+            throw std::runtime_error("wide room needs 1024 invocations and width divisible by 128");
+        if(sampling_.globalRoom) {
+            if(!sampling_.stereo || !sampling_.roomOpenings || sampling_.fixedPrimary ||
+               sampling_.samples!=1 || sampling_.beam || sampling_.connections || sampling_.spatialLeaf ||
+               sampling_.roomBound || sampling_.liveTune || sampling_.pathWave || sampling_.resolve)
+                throw std::runtime_error("global queue requires one uncached room path");
+            VkDeviceSize bytes=16+VkDeviceSize(pixelCount_)*48;
+            if(bytes>deviceStorageRange) throw std::runtime_error("room queue exceeds storage range");
+            visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+            std::cout<<"global_room_bytes="<<bytes<<"\n";
+        } else if(sampling_.beam) {
             auto ids=room_beams::build(scene,sampling_.offsets,vertices.size()/3,[&](size_t k) {
                 const float* p=vertices[k].position;
                 return Vec{p[0],p[1],p[2]};
@@ -2066,7 +2104,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+".wave").c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2117,6 +2155,20 @@ private:
                 return vkCreateComputePipelines(device_,cache,1,&pipelineInfo,nullptr,&pipeline_);
             });
         if(sampling_.executableStats) reportExecutable(device_,pipeline_);
+        if(sampling_.globalRoom) {
+            if(!fixedBeauty) throw std::runtime_error("global queue needs beauty");
+            VkSpecializationMapEntry fields[9];
+            std::copy_n(entries,8,fields);
+            fields[8]={109,32,4};
+            uint32_t values[9]={};
+            std::copy_n(data,8,values);
+            values[8]=1;
+            VkSpecializationInfo options{9,fields,sizeof(values),values};
+            auto secondary=pipelineInfo;
+            secondary.stage.pSpecializationInfo=&options;
+            vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&secondary,nullptr,&pathStages_[0]),"room secondary");
+            if(sampling_.executableStats) reportExecutable(device_,pathStages_[0]);
+        }
         if(sampling_.fixedPrimary) {
             if(!fixedBeauty) throw std::runtime_error("primary cache requires fixed beauty");
             VkSpecializationMapEntry fields[9];
@@ -3475,6 +3527,10 @@ int main(int argc, char** argv) {
             }
         } else if (option == "--fixed-primary") {
             sampling.fixedPrimary=sampling.roomOpenings=sampling.roomPanels=true;
+        } else if (option == "--room-wide") {
+            sampling.wideRoom=true;
+        } else if (option == "--room-global") {
+            sampling.globalRoom=true;
         } else if (option == "--room-overlap") {
             sampling.minimizeOverlap=true;
         } else if (option == "--room-live-tune") {

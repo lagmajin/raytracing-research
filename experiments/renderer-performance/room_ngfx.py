@@ -20,7 +20,8 @@ def frame_metrics(directory):
     if table.exists():
         for line in table.read_text(encoding="utf-8-sig").splitlines():
             name, sep, value = line.partition("\t")
-            if sep and any(key in name for key in ("sm__throughput.", "lts__throughput.",
+            if sep and any(key in name for key in ("rtcore__", "warps_issue_stalled", "warp_launch_cycles_stalled_shader_cs",
+                    "sm__throughput.", "lts__throughput.",
                     "dramc__throughput.", "l1tex__throughput.", "sector_hit_rate",
                     "warps_active_shader_cs", "smsp__inst_executed_pipe_")):
                 try:
@@ -48,7 +49,7 @@ def text_info(elf):
     return sections
 
 
-def capture(cmd, ngfx, label, compact=False):
+def capture(cmd, ngfx, label, compact=False, metric_set=None):
     directory = Path(tempfile.mkdtemp(prefix=label+'-', dir=dest.resolve()))
     if compact:
         remap = directory/'remap.spv'
@@ -61,6 +62,8 @@ def capture(cmd, ngfx, label, compact=False):
             '--output-dir', directory, '--start-after-submits', '8', '--limit-to-submits', '5',
             '--max-duration-ms', '500', '--real-time-shader-profiler', '--auto-export',
             '--trace-timeout', '45']
+    if metric_set is not None:
+        args.extend(["--architecture","Ada","--metric-set-id",str(metric_set)])
     print(directory, flush=True)
     log = directory/'ngfx.log'
     with log.open('w') as output:
@@ -92,9 +95,10 @@ def capture(cmd, ngfx, label, compact=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('room', choices=['kitchen', 'bathroom'])
-    parser.add_argument('shader', choices=['roomprofile','roompanels','roomopenings','roomwave','openingsfast','dxr'])
+    parser.add_argument('shader', choices=['roomprofile','roompanels','roomopenings','roomwave','roomglobal','roomwide','openingsfast','dxr'])
     parser.add_argument('--ngfx', type=Path)
     parser.add_argument('--compact-ids', action='store_true', help='renumber Vulkan SPIR-V IDs for a repeat compile')
+    parser.add_argument("--ada-set", type=int, choices=[0,1,2])
     args = parser.parse_args()
     if args.compact_ids and args.shader == 'dxr':
         parser.error('ID remapping only applies to Vulkan')
@@ -103,9 +107,9 @@ if __name__ == '__main__':
     dxr = args.shader == 'dxr'
     options = {} if dxr else dict(ray_only=True, variant='roomprofile', batches=40,
                                   panels=args.shader!='roomprofile', openings=args.shader=='roomopenings')
-    if args.shader in ("roomwave", "openingsfast"):
+    if args.shader in ("roomwave", "openingsfast", "roomglobal", "roomwide"):
         from room_beams import path
-        options.update(openings=True, fast_openings=True, stereo=False, offsets=path, wave=args.shader=="roomwave")
+        options.update(openings=True, fast_openings=True, stereo=False, offsets=path, wave=args.shader=="roomwave", global_room=args.shader=="roomglobal", wide=args.shader=="roomwide")
     native(args.room, 'dxr' if dxr else 'vulkan', 'roomhq', 128 if dxr else 6,
            still=args.shader!='roomprofile', **options,
-           trace=lambda cmd: capture(cmd, ngfx.resolve(), args.room+'-'+args.shader, args.compact_ids))
+           trace=lambda cmd: capture(cmd, ngfx.resolve(), args.room+'-'+args.shader, args.compact_ids, args.ada_set))

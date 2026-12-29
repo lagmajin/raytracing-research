@@ -1,4 +1,7 @@
 #version 460
+#ifdef RT_GLOBAL_ROOM
+#extension GL_KHR_shader_subgroup_ballot : require
+#endif
 #ifdef RT_ROOM_WAVE
 #extension GL_KHR_shader_subgroup_ballot : require
 #extension GL_KHR_shader_subgroup_shuffle : require
@@ -25,11 +28,19 @@
 #ifdef RT_ROOM_STRIP
 // Traverse short rows of workgroups to keep nearby primary rays close in L2.
 // The last strip can be narrower than the regular strips.
+#ifdef RT_ROOM_WIDE
+layout(constant_id=110) const uint tileCount=16u;
+#endif
 uvec3 stripPixel() {
-    uint id = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+    uint columns=gl_NumWorkGroups.x;
+    uint id = gl_WorkGroupID.y * columns + gl_WorkGroupID.x;
+#ifdef RT_ROOM_WIDE
+    columns*=tileCount;
+    id=tileCount*id+gl_LocalInvocationID.z;
+#endif
     uint span = RT_ROOM_STRIP * gl_NumWorkGroups.y;
     uint left = (id / span) * RT_ROOM_STRIP;
-    uint width = min(uint(RT_ROOM_STRIP), gl_NumWorkGroups.x - left);
+    uint width = min(uint(RT_ROOM_STRIP), columns - left);
     uint offset = id % span;
     return uvec3(uvec2(left + offset % width, offset / width) * 8u + gl_LocalInvocationID.xy, 0u);
 }
@@ -37,7 +48,12 @@ uvec3 stripPixel() {
 #else
 #define RT_PIXEL_ID gl_GlobalInvocationID
 #endif
+#ifdef RT_ROOM_WIDE
+// Sixteen virtual 8x8 tiles per workgroup, same strip order.
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 16) in;
+#else
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+#endif
 #endif
 const uint kMissId = 0xffffffffu;
 
@@ -1508,6 +1524,10 @@ vec3 transportLayer(uint endpoint, vec3 value) {
 
 #define RR_HASH scramble
 #include "../include/paired_rr.inc"
+#ifdef RT_GLOBAL_ROOM
+layout(constant_id=109) const uint secondaryPass=0u;
+uint workSlot;
+#endif
 vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident) {
     vec3 result = vec3(0);
@@ -1520,14 +1540,38 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     uint bounces=scenePaths() & 0x0007ffffu;
     bool paired=(scenePaths() & 0x80000000u)!=0u;
     for (uint depth = 0u; depth < bounces; ++depth) {
+#ifdef RT_GLOBAL_ROOM
+        float side=0.;
+        vec3 origin,direction;
+        bool delta;
+        float previousPdf;
+        if(secondaryPass!=0u) {
+            uvec4 a=state[workSlot], b=state[workSlot+1u], c=state[workSlot+2u];
+            origin=uintBitsToFloat(a.xyz);
+            delta=(a.w&0x80000000u)!=0u;
+            direction=uintBitsToFloat(b.xyz);
+            travel=uintBitsToFloat(b.w);
+            throughput=uintBitsToFloat(c.xyz);
+            previousPdf=uintBitsToFloat(c.w);
+            primaryBudget=delta ? 0u : 1u;
+        } else {
+#endif
         if (!any(greaterThan(throughput, vec3(0)))) break;
         uint sampleKey = depth == 0u ? key : key ^ scramble(4u * path + depth);
-        bool delta = (sceneFeatures&3u)!=0u && (surface.kind == 3u || surface.kind == 4u);
+#ifndef RT_GLOBAL_ROOM
+        bool
+#endif
+        delta = (sceneFeatures&3u)!=0u && (surface.kind == 3u || surface.kind == 4u);
+#ifndef RT_GLOBAL_ROOM
         vec3 direction;
+#endif
 #ifdef RT_TRANSPORT_POLICY
         uint strategy=delta ? 0u : directStrategy(surface,position,shadingNormal,incident);
 #endif
-        float previousPdf = 0.0;
+#ifndef RT_GLOBAL_ROOM
+        float
+#endif
+        previousPdf = 0.0;
         if (delta) {
             bool entering = dot(incident, geometricNormal) < 0.0;
             vec3 n = entering ? shadingNormal : -shadingNormal;
@@ -1650,8 +1694,30 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             }
         }
         direction = normalize(direction);
-        float side = dot(direction, geometricNormal) >= 0.0 ? 1.0 : -1.0;
-        vec3 origin = position + geometricNormal * (side * 1.0e-6);
+#ifndef RT_GLOBAL_ROOM
+        float
+#endif
+        side = dot(direction, geometricNormal) >= 0.0 ? 1.0 : -1.0;
+#ifndef RT_GLOBAL_ROOM
+        vec3
+#endif
+        origin = position + geometricNormal * (side * 1.0e-6);
+#ifdef RT_GLOBAL_ROOM
+        // One reservation per active subgroup. The indirect grid uses
+        // 256 workgroups per row to stay inside Vulkan dispatch limits.
+        uvec4 lanes=subgroupBallot(true);
+        uint base=0u, n=subgroupBallotBitCount(lanes);
+        if(subgroupElect()) {
+            base=atomicAdd(state[0].x,n);
+            atomicMax(state[0].z,(base+n+16383u)/16384u);
+        }
+        uint q=1u+3u*(subgroupBroadcastFirst(base)+subgroupBallotExclusiveBitCount(lanes));
+        state[q]=uvec4(floatBitsToUint(origin),pixel|(delta ? 0x80000000u : 0u));
+        state[q+1u]=floatBitsToUint(vec4(direction,travel));
+        state[q+2u]=floatBitsToUint(vec4(throughput,previousPdf));
+        return vec3(0);
+        }
+#endif
         rayQueryEXT query;
         float limitT=1.0e30;
 #ifdef RT_SINGLE_OPENING
@@ -1895,6 +1961,20 @@ uint materialBin(uint i,uint size) {
 #include "room_stream.glsl"
 #endif
 void main() {
+#ifdef RT_GLOBAL_ROOM
+    if(secondaryPass!=0u) {
+        uint slot=(gl_WorkGroupID.y*256u+gl_WorkGroupID.x)*64u+gl_LocalInvocationIndex;
+        if(slot>=state[0].x) return;
+        workSlot=1u+3u*slot;
+        uint id=state[workSlot].w&0x7fffffffu;
+        uint width=uint(imageSize(outputImage).x);
+        ivec2 outPixel=ivec2(id%width,id/width);
+        vec4 direct=imageLoad(outputImage,outPixel);
+        vec3 bounce=traceWalk(id,0u,vec3(0),vec3(0),vec3(0),vec3(0),sceneMaterial(0u),vec3(0));
+        imageStore(outputImage,outPixel,vec4(direct.xyz+bounce,direct.w));
+        return;
+    }
+#endif
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
     ivec2 dimensions = imageSize(outputImage);
     bool compact = (roomFlags() & compactBit) != 0u;

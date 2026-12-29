@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "c7ad297b780de0643d1d1e89f9e4b1a5da61ad66",
+      "commit": "ab33c8992283cfa57066e5e01fdac0c5a70170c6",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -171,6 +171,8 @@
         "experiments/rendering/115-partial-mixture/note.md",
         "experiments/proof/41-partial-order/note.md",
         "experiments/optimization/38-online-mixture/note.md",
+        "experiments/rendering/121-frozen-reference/note.md",
+        "experiments/proof/46-drift-identification/note.md",
         "experiments/rendering/120-periodic-cusum/note.md",
         "experiments/optimization/46-inspection-cycle/note.md",
         "experiments/rendering/119-adaptive-width/note.md",

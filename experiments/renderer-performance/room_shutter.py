@@ -41,7 +41,11 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, spatial=0, bins=False, overlap=False, wave=False, live=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, spatial=0, bins=False, overlap=False, wave=False, live=False, global_room=False, wide=False):
+    if wide and (global_room or fast_openings is not True or spatial or wave or bins or live):
+        raise ValueError("wide room needs single opening samples")
+    if global_room and (fast_openings is not True or spatial or wave or bins or room_bound or live):
+        raise ValueError("global room needs single opening samples")
     if overlap and not spatial or wave and (spatial or bins or fast_openings is not True) or live and not (wave and paired):
         raise ValueError("invalid room wave or overlap options")
     if (spatial or bins) and fast_openings is not True:
@@ -139,7 +143,7 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     ref='filmtrace'
                 if stereo or beam or connections or fast_openings:
                     ref='openingsfast' if fast_openings=='side' or room_bound else 'roomopenings'
-                if spatial or bins or wave:
+                if spatial or bins or wave or global_room or wide:
                     ref='spatialroom' if spatial else 'openingsfast'
                 cmd+=['--timing-reference',Path('build-hybrid-preview-vulkan/cuts')/(ref+'.spv')]
             if stats:
@@ -173,6 +177,12 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                 shader='roomconnections'
             if fast_openings:
                 shader=profiles[fast_openings]
+                if wide:
+                    cmd.append("--room-wide")
+                    shader="roomwide"
+                if global_room:
+                    cmd.append("--room-global")
+                    shader="roomglobal"
                 if overlap:
                     cmd.append("--room-overlap")
                 if wave:
@@ -244,6 +254,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
         if stereo_pair:
             row['baseline']=json.loads(Path(str(f)+'.json').read_text())['baseline_ms']
         if api=='vulkan':
+            if global_room:
+                row["queue_bytes"]=int(re.search(r'global_room_bytes=(\d+)',p.stdout)[1])
             if spatial or bins or fast_openings is True:
                 volume=re.search(r'overlap_volume=([-0-9.eE+]+)',p.stdout)
                 if volume:
