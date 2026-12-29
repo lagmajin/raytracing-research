@@ -2041,7 +2041,7 @@ void main() {
 #endif
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
     if((params.meta.y>>16u)==0xad0au) {
-        lodReduce(params.meta.y&3u,uint(pixel.x+1920*pixel.y));
+        lodReduce(params.meta.y&7u,uint(pixel.x+1920*pixel.y));
         return;
     }
     // One primary G-buffer sample at the center of each 3x3 cell.

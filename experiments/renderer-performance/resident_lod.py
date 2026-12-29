@@ -34,6 +34,12 @@ class Session:
     def probe(self, mode):
         return self.request(mode,2)[0]
 
+    def prefix(self):
+        return self.request("default",6)[0]
+
+    def extend(self):
+        return self.request("ref",7)
+
     def metric(self, mode):
         return self.request(mode,3 if mode=="ref" else 4 if mode=="default" else 5)
 
@@ -54,7 +60,7 @@ class Session:
                 ms = float(line.split("=")[1])
                 if not math.isfinite(ms) or ms<=0:
                     raise ValueError(line)
-                if action>=4 and error is None:
+                if action in (4,5,7) and error is None:
                     raise RuntimeError("missing GPU reduction")
                 if action==1:
                     self.frame.replace(self.path(mode))

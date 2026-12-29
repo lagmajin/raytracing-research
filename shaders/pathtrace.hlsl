@@ -2308,7 +2308,7 @@ void main(uint3 id : SV_DispatchThreadID) {
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
     if(schedule==0xad0au) {
-        lodReduce(temporal.z&3u,id.x+id.y*1920u);
+        lodReduce(temporal.z&7u,id.x+id.y*1920u);
         return;
     }
 #ifndef RT_SER

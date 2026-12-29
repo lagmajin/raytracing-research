@@ -3166,7 +3166,7 @@ int main(int argc,char** argv) {
                 dispatch.group[2]=realtimeNrd ? (flatNrd?2u:3u) : uint32_t(nrdInput);
                 dispatch.control[0]+=uint32_t(iteration);
             }
-            const unsigned sampleOffset=unsigned(iteration)+(lodSession ? 0u : 1u);
+            const unsigned sampleOffset=unsigned(iteration)+(lodSession ? request.start : 1u);
             if(extra) dispatch.control[0]+=sampleOffset;
             if(gpuMean) dispatch.temporal[2]+=sampleOffset;
             if(lodSession) {

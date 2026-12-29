@@ -1,6 +1,7 @@
 """Profile and render a converted 1080p interior on DXR or Vulkan."""
 import argparse
 import hashlib
+import shutil
 import json
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ from PIL import Image
 from room_ray_lod import draw, out, read_pfm
 
 from resident_lod import MODES, Session
+from lod_revisit import DAY, eligible, passive_visit, revisit, survives
 
 CACHE = out / "lod-profiles"
 
@@ -87,9 +89,11 @@ def identity(api, scene):
         elif w[0] not in ("size","camera","material","quad"):
             return None
     for f in sorted(assets):
-        stat = f.stat()
-        h.update(str((f.resolve(),stat.st_size,stat.st_mtime_ns)).encode())
-    files = [scene, Path(__file__), Path(__file__).with_name("resident_lod.py"), Path(__file__).with_name("room_ray_lod.py")]
+        h.update(str(f.resolve()).encode())
+        with f.open("rb") as src:
+            for block in iter(lambda:src.read(1024*1024),b""):
+                h.update(block)
+    files = [scene, Path(__file__), Path(__file__).with_name("lod_revisit.py"), Path(__file__).with_name("resident_lod.py"), Path(__file__).with_name("room_ray_lod.py")]
     if api=="dxr":
         files += [build/"Release/rt_dxr.exe"]
         files += [build/("pathtrace.dxil"+s) for s in ("",".checker",".checker.local")]
@@ -107,18 +111,27 @@ def save(profile, data):
         return
     CACHE.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=CACHE, mode="w", delete=False) as f:
-        json.dump(dict(when=time.time(), **data), f, allow_nan=False)
+        json.dump({"when":time.time(), **data}, f, allow_nan=False)
     Path(f.name).replace(profile)
 
 
-def cached(profile):
+def read_profile(profile):
     if profile and profile.exists():
         try:
             data = json.loads(profile.read_text())
-            if 0 <= time.time()-data["when"] < 86400 and data["winner"] in MODES:
-                return data["winner"]
-        except (ValueError, KeyError, TypeError):
+            now = time.time()
+            if (data["winner"] in MODES and 0<=now-data["when"] and
+                    0<=now-data.get("swept",data["when"])<7*DAY):
+                return data
+        except (ValueError, KeyError, TypeError, OSError):
             pass
+    return None
+
+
+def cached(profile):
+    data = read_profile(profile)
+    if data and time.time()-data["when"]<DAY:
+        return data["winner"]
     return None
 
 
@@ -179,24 +192,70 @@ def fast_tune(session):
     return data
 
 
+def deferred_tune(session):
+    """Do not build a quality reference until a mode wins the timing gate."""
+    start = time.perf_counter()
+    low,best = screen(session)
+    times = {mode:[session.measure(mode)] for mode in ["default",*best]}
+    viable = [m for m in best if times[m][0]<times["default"][0]]
+    if viable:
+        for m in reversed(viable):
+            times[m].append(session.measure(m))
+        # Keep this last mean alive until the decision to extend it.
+        times["default"].append(session.prefix())
+    finalists = [m for m in viable if survives(times["default"],times[m])]
+    data = dict(winner="default",low_ms=low,full_ms=times,ref_passes=0)
+    if finalists:
+        ms,base = session.extend()
+        metrics = {"default":dict(ms=times["default"],**base)}
+        data.update(metrics=metrics,ref_ms=ms,ref_passes=6)
+        for m in sorted(finalists,key=lambda name:mean(times[name])):
+            # The metric dispatch already supplies a fresh GPU timestamp.
+            # Credit it as the first B of B-A-A-B, leaving three extra draws.
+            first,err = session.metric(m)
+            metrics[m] = dict(ms=times[m],**err)
+            if select(metrics)==m:
+                data["winner"]=m
+                baseline = [session.measure("default") for _ in range(2)]
+                confirm(data,baseline,[first,session.measure(m)])
+                break
+    other = "default" if data["winner"]!="default" else min(best,key=lambda m:mean(times[m]))
+    data.update(opponent=other,swept=time.time(),tune_seconds=time.perf_counter()-start)
+    return data
+
+
 def render(api, scene, target, refresh=False):
     profile = identity(api,scene)
-    mode = None if refresh else cached(profile)
-    hit = mode is not None
-    if mode is None:
+    data = None if refresh else read_profile(profile)
+    now = time.time()
+    event = "hit"
+    elapsed = 0.
+    passive = passive_visit(data,now)
+    if data and (now-data["when"]<DAY or passive):
+        mode = data["winner"]
+        x, ms = draw(api,None,mode,True,scene=scene,target=target)
+        if passive:
+            event = "deferred"
+            data["audit"]["visit"]+=1
+            save(profile,data)
+    else:
         with tempfile.TemporaryDirectory(dir=out) as tmp, Session(api,scene,tmp) as session:
-            data = fast_tune(session)
-            mode = data["winner"]
-            ms = session.measure(mode,True)
-            import shutil
+            check = revisit(session,data,now) if eligible(data,now) else None
+            if check is None:
+                event = "tune"
+                data = deferred_tune(session)
+                elapsed = data["tune_seconds"]
+                mode = data["winner"]
+                ms = session.measure(mode,True)
+            else:
+                event = "audit"
+                mode,ms = check["mode"],check["ms"]
             shutil.copyfile(session.path(mode),target)
             x = read_pfm(target)
         save(profile,data)
-    else:
-        x, ms = draw(api,None,mode,True,scene=scene,target=target)
     Image.fromarray(display(x)).save(target.with_suffix(".png"))
-    return dict(mode=mode, cache_hit=hit, ms=ms,
-                tune_seconds=0 if hit else data["tune_seconds"])
+    return dict(mode=mode, cache_hit=event!="tune", event=event, ms=ms,
+                tune_seconds=elapsed,extra_ref_passes=data.get("ref_passes",0) if event=="tune" else 0)
 
 
 if __name__=="__main__":

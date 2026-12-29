@@ -58,6 +58,62 @@ class AutoLodTests(unittest.TestCase):
             self.assertEqual(data["pilot"],"shader")
             self.assertEqual(data["winner"],expected)
 
+    def test_no_reference_without_a_speed_win(self):
+        session = unittest.mock.Mock()
+        session.probe.return_value = session.measure.return_value = 50
+        result = lod.deferred_tune(session)
+        self.assertEqual((result["winner"],result["ref_passes"]),("default",0))
+        session.extend.assert_not_called()
+        session.metric.assert_not_called()
+
+    def test_resume_and_reject_on_error(self):
+        session = unittest.mock.Mock()
+        timing = dict(zip(lod.MODES,(100,90,95,95,80,85)))
+        session.probe.side_effect = session.measure.side_effect = timing.get
+        session.prefix.return_value = 100
+        session.extend.return_value = 300,dict(mse=1,mae8=0,tail8=0)
+        session.metric.side_effect = lambda m:(timing[m],dict(mse=2 if m=="quality" else 1,mae8=0,tail8=0))
+        result = lod.deferred_tune(session)
+        self.assertEqual((result["winner"],result["ref_passes"]),("shader",6))
+        session.extend.assert_called_once()
+
+    def test_revisit_window(self):
+        for reverse in (False,True):
+            session = unittest.mock.Mock()
+            data = dict(when=10,swept=10,winner="shader",opponent="default")
+            for i in range(4):
+                session.measure.side_effect = lambda m,*args: 100 if m=="default" else (
+                    110 if reverse and i==3 else 85)
+                result = lod.revisit(session,data,lod.DAY+10+i)
+            self.assertEqual(session.measure.call_count,6)
+            self.assertEqual(result is None,reverse)
+            self.assertEqual(data["when"],10 if reverse else lod.DAY+13)
+            self.assertFalse(lod.eligible(data,7*lod.DAY+10))
+
+    def test_expired_profile_round_trip(self):
+        # Exercise the actual file updates, without waiting a day or needing a GPU.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            entry = root/"fixture.json"
+            target = root/"image.pfm"
+            old = lod.time.time()-lod.DAY-60
+            with patch.object(lod,"CACHE",root), patch.object(lod,"identity",return_value=entry), \
+                 patch.object(lod,"Session") as factory, patch.object(lod,"draw") as draw, \
+                 patch.object(lod,"read_pfm",return_value=lod.np.zeros((1,1,3))) as read:
+                source = root/"frame.pfm"
+                source.touch()
+                session = factory.return_value.__enter__.return_value
+                session.path.return_value = source
+                session.measure.side_effect = lambda m,*args: 100 if m=="default" else 85
+                draw.return_value = read.return_value,85
+                lod.save(entry,dict(winner="shader",opponent="default",when=old,swept=old))
+                events = [lod.render("dxr",root,target)["event"] for _ in range(5)]
+                self.assertEqual(events,["audit","deferred","deferred","audit","hit"])
+                self.assertEqual(factory.call_count,2)
+                self.assertEqual(session.measure.call_count,4)
+                self.assertEqual(lod.read_profile(entry)["swept"],old)
+                session.probe.assert_not_called()
+
     def test_cache(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -65,6 +121,9 @@ class AutoLodTests(unittest.TestCase):
             with patch.object(lod,"CACHE",root):
                 lod.save(path,dict(winner="texture"))
                 self.assertEqual(lod.cached(path),"texture")
+                profile = lod.read_profile(path)
+                lod.save(path,profile)
+                self.assertEqual(lod.read_profile(path)["when"],profile["when"])
                 path.write_text(json.dumps(dict(when=0,winner="shader")))
                 self.assertIsNone(lod.cached(path))
                 path.write_text("{")

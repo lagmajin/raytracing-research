@@ -1149,7 +1149,7 @@ public:
         lodRequest_=r;
         sampling_.detailLod=r.detail;
         sampling_.rayLod=r.ray;
-        sampling_.frames=r.passes;
+        sampling_.frames=r.start+r.passes;
     }
     void reportLod() const { lodRequest_.report(tileReport_.mapped); }
     void selectFrame(unsigned frame) {
@@ -3340,7 +3340,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             rayQueryPass->resetFrame(command);
             rayQueryPass->startWorkloadTimestamp(command,2);
             for(unsigned frame=0;frame<request.passes;++frame) {
-                rayQueryPass->selectFrame(frame);
+                rayQueryPass->selectFrame(request.start+frame);
                 if(!fullPrimaryRay) recordRaster(command);
                 const bool last=frame+1==request.passes;
                 rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,last && request.save,last ? 3 : UINT32_MAX);
