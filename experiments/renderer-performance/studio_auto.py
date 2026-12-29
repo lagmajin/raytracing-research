@@ -16,13 +16,14 @@ from auto_lod import display, out, read_pfm
 MODES = ("wave","global","stream")
 
 
-def schedule(max_wait, sample=None, clock=time.monotonic, sleep=time.sleep):
+def schedule(max_wait, sample=None, clock=time.monotonic, sleep=time.sleep, *, limit=80, consecutive=1):
     """Bounded studio job admission. Unsupported/multi-GPU hosts fail open."""
     def load():
         rows=subprocess.check_output(["nvidia-smi","--query-gpu=utilization.gpu",
             "--format=csv,noheader,nounits"],text=True,timeout=2).strip().splitlines()
         return int(rows[0]) if len(rows)==1 else None
     start=clock()
+    quiet=0
     delay=.15
     while True:
         try:
@@ -30,7 +31,8 @@ def schedule(max_wait, sample=None, clock=time.monotonic, sleep=time.sleep):
         except (OSError,ValueError,subprocess.SubprocessError):
             busy=None
         remaining=max_wait-(clock()-start)
-        if busy is None or busy<80 or remaining<=0:
+        quiet=quiet+1 if busy is not None and busy<limit else 0
+        if busy is None or quiet>=consecutive or remaining<=0:
             return clock()-start,busy
         sleep(min(remaining,delay))
         delay=min(1.,delay*1.6)
@@ -47,7 +49,7 @@ def draw(api,scene,pfm,mode,spp):
                s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--local-scene","--no-visibility","--allow-ambiguous-edges",
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
     if os.environ.get("RT_STUDIO_SCHEDULE"):
-        waited,busy=schedule(8.)
+        waited,busy=schedule(8.,limit=35,consecutive=3) if os.environ.get("RT_STUDIO_QUIET") else schedule(8.)
         print(f"studio_schedule_s={waited:.4f} gpu_percent={busy}",flush=True)
     proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
     for line in proc.stderr.splitlines():

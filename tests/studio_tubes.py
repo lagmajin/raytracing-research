@@ -76,7 +76,7 @@ f 3 2 4
         assert np.all(counts[...,0]==4) and np.all(counts>=0) and np.all(counts==np.floor(counts))
         for key in ("RT_STUDIO_RAYS","RT_STUDIO_TIMING","RT_STUDIO_STAGES"):
             del os.environ[key]
-        for experiment in ("DEEP","GUIDE","PT","NRC"):
+        for experiment in ("DEEP","GUIDE","PT","NRC","ROULETTE","LIGHT_MAP","WORLD","SPATIAL"):
             os.environ["RT_STUDIO_"+experiment]="1"
             _,trial=draw(api,gray,root/(experiment+".pfm"),"wave",8)
             assert np.isfinite(trial).all()

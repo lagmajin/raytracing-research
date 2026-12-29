@@ -2664,7 +2664,9 @@ int main(int argc,char** argv) {
             check(d.device->CreateCommandSignature(&sig,nullptr,IID_PPV_ARGS(&activeSignature)),"Active dispatch signature");
         }
         const uint64_t mapBytes=(cacheFlags&0x8000u) ? 4*std::min<uint64_t>(mixPixels,65536) : 0;
-        auto counter=d.buffer(headerBytes+mapBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        // Native local studio queues leave the global queue headers unused.
+        const uint64_t studioIndex=(pathFlags&1572864u) ? 32ull+8ull*scene.width*scene.height : 0;
+        auto counter=d.buffer(studioIndex+headerBytes+mapBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto counterRead=d.buffer(28*submitPasses+(lodHD ? ray_lod::Request::resultBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         std::vector<uint32_t> zero(headerBytes/4);
         if(globalPath) {

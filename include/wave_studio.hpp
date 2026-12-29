@@ -17,9 +17,19 @@ inline unsigned experiments(unsigned flags) {
     unsigned mode=0;
     for(auto key:{"RT_STUDIO_NRC","RT_STUDIO_PT","RT_STUDIO_GUIDE","RT_STUDIO_DEEP","RT_STUDIO_RAYS"})
         mode=2*mode+unsigned(std::getenv(key)!=nullptr);
-    return (mode&1 ? 1 : mode)<<13;
+    if(mode&1) return 8192u;
+    unsigned f=mode<<13;
+    if(std::getenv("RT_STUDIO_ROULETTE")) f|=262144u;
+    if(std::getenv("RT_STUDIO_LIGHT_MAP")) f|=524288u|16384u;
+    if(std::getenv("RT_STUDIO_WORLD")) f|=1048576u|131072u;
+    if(std::getenv("RT_STUDIO_SPATIAL")) f|=2097152u|65536u;
+    return f;
 }
 inline unsigned scratch(unsigned f) {
+    if(f&2097152u) return 18u;
+    if(f&1048576u) return 13u;
+    if(f&524288u) return 11u;
+    if(f&262144u && !(f&245760u)) return 1u;
     return (f&8192u)?1u:(f&65536u)?10u:(f&16384u)?8u:(f&131072u)?7u:(f&98304u)?5u:0u;
 }
 inline void stages(const uint64_t* ticks,unsigned count,double scale,uint64_t mask=~uint64_t(0)) {

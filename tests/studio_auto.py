@@ -17,6 +17,9 @@ def check(directory):
     waited,busy=studio.schedule(3,lambda:next(data),lambda:ticks[0],delay)
     assert busy==35 and 0<waited<3
     assert studio.schedule(.5,lambda:100,lambda:ticks[0],delay)[0]==.5
+    readings=iter([12,38,20,14,10])
+    _,busy=studio.schedule(6,lambda:next(readings),lambda:ticks[0],delay,limit=35,consecutive=3)
+    assert busy==10
     times = {"wave":[100,100], "global":[80,85], "stream":[70,110]}
     assert studio.choose(times) == "global"
     times["global"][1] = 98
