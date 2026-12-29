@@ -45,3 +45,7 @@ RTX 4070 Ti、driver 621.47、Kitchen 320×180、Vulkan full-ray、MIS、2バウ
 RT_LEARNED_CUT_AUDITも指定した診断シェーダーで各画素の抽選・カット・逆PDF差を出力。423603抽選、カット0、逆PDF絶対差1e-6超0。1画面の検査であり他の光源配置や確率の極端な場合を保証しない。通常の画像には診断処理を入れていない。
 
 `glslangValidator -V --target-env vulkan1.2 -S comp -DRT_TRANSPORT_POLICY=1 -DRT_LEARNED_LIGHT_TREE=1 shaders/nri_hybrid_direct_shadow.comp -o learned.spv` で作成し、rt_nri_vk_gbuffer_probeの --direct-shadow に渡す。Kitchenでは --position-mode ray-plane --allow-ambiguous-edges --no-visibility --direct-mode full-ray --mis を使用。光源更新、独立seed、等時間・追加画質測定は未検証。
+
+## 高輝度画素の影響
+
+同じPFMを `python experiments/renderer-performance/light_error_regions.py out/vk-ref126.pfm out/vk-policy126-b.pfm out/vk-learned126-b.pfm` で画素ごとに再集計。最大誤差はいずれも画像左上原点の(10,107)。参照RGBは約(16391,15694,15398)、既存policyは(16532,15828,15530)、学習版は(23920,22902,22470)。この1画素を除いた線形RGB MSEは既存0.06765、学習版0.03417。最大画素の除外は原因調査用で、画像全体の品質評価を置き換えない。参照側も有限サンプルであり、単一の巨大な値が正しい放射輝度かは未確定。
