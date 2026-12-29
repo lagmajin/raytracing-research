@@ -538,67 +538,90 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             // Analytic sources are not in the BVH. No BSDF competitor.
                             // Streaming discrete importance sampling at every bounce.
                             // Give every emitter positive support even at grazing angles.
-                            float total=0.0, chosen=0.0;
-                            if(wfLoad(studioBase).w>0.0) {
-                                uint root=studioBase+1u+4u*lightCount;
-                                // One shifted radical inverse sequence, remapped within each
-                                // chosen interval. Keep the full probability for normalization.
-                                uint pickSeed=wfSeed(i)^((bounce+1u)*0xd1b54a35u);
+                            float treeMode=wfLoad(studioBase).w;
+                            bool tree=treeMode>0.0;
+                            uint trials=treeMode==1.0 && samples<=8u ? 2u : 1u;
+                            V selectedW=V(0,0,0), selectedDir=V(0,0,0);
+                            float selectedDist=0.0, selectedScore=0.0, sumScore=0.0;
+                            for(uint candidate=0u;candidate<trials;++candidate) {
+                                if(candidate!=0u) { u=wfRand(seed); v=wfRand(seed); }
+                                float total=0.0, chosen=0.0;
+                                if(tree) {
+                                    uint root=studioBase+1u+4u*lightCount;
+                                    // One shifted radical inverse sequence, remapped within each
+                                    // chosen interval. Keep the full probability for normalization.
+                                    uint pickSeed=wfSeed(i)^((bounce+1u)*0xd1b54a35u);
 #ifdef WF_DX
-                                uint reversed=reversebits(sampleNo);
+                                    uint reversed=reversebits(sampleNo);
 #else
-                                uint reversed=bitfieldReverse(sampleNo);
+                                    uint reversed=bitfieldReverse(sampleNo);
 #endif
-                                float pick=wfRand(pickSeed)+float(reversed>>8u)/16777216.0;
-                                pick-=floor(pick);
-                                int link=1;
-                                total=1.0; chosen=1.0;
-                                while(link>0) {
-                                    uint node=root+6u*uint(link-1);
-                                    float left=wfTreeScore(node,org,n);
-                                    float right=wfTreeScore(node+3u,org,n);
-                                    float prob=clamp(left/max(1e-30,left+right),.025,.975);
-                                    bool first=pick<prob;
-                                    float mass=first ? prob : 1.0-prob;
-                                    pick=min(.99999994,(first ? pick : pick-prob)/mass);
-                                    chosen*=mass;
-                                    link=int(wfLoad(node+(first ? 1u : 4u)).w);
+                                    float pick=wfRand(pickSeed)+float(reversed>>8u)/16777216.0;
+                                    // Interleave the second lattice between the first eight strata.
+                                    if(candidate!=0u) pick+=.5625;
+                                    pick-=floor(pick);
+                                    int link=1;
+                                    total=1.0; chosen=1.0;
+                                    while(link>0) {
+                                        uint node=root+6u*uint(link-1);
+                                        float left=wfTreeScore(node,org,n);
+                                        float right=wfTreeScore(node+3u,org,n);
+                                        float prob=clamp(left/max(1e-30,left+right),.025,.975);
+                                        bool first=pick<prob;
+                                        float mass=first ? prob : 1.0-prob;
+                                        pick=min(.99999994,(first ? pick : pick-prob)/mass);
+                                        chosen*=mass;
+                                        link=int(wfLoad(node+(first ? 1u : 4u)).w);
+                                    }
+                                    k=uint(-link-1);
+                                } else for(uint l=0u;l<lightCount;++l) {
+                                    uint q=studioBase+1u+4u*l;
+                                    F pos=wfLoad(q);
+                                    V delta=pos.xyz-org;
+                                    float d2=max(dot(delta,delta),1e-8);
+                                    V wi=delta/sqrt(d2);
+                                    V areaN=cross(wfLoad(q+1u).xyz,wfLoad(q+2u).xyz);
+                                    float area=length(areaN);
+                                    float geom=pos.w>0.0 ? 1.0 : max(.04*area,dot(areaN,-wi));
+                                    F emission=wfLoad(q+3u);
+                                    float energy=dot(emission.xyz,V(.25,.55,.20));
+                                    float score=max(1e-8,energy*geom*max(.05,dot(n,wi))/(d2+.25*area+emission.w*emission.w));
+                                    total+=score;
+                                    if(l==0u || wfRand(seed)*total<score) { k=l; chosen=score; }
                                 }
-                                k=uint(-link-1);
-                            } else for(uint l=0u;l<lightCount;++l) {
-                                uint q=studioBase+1u+4u*l;
-                                F pos=wfLoad(q);
-                                V delta=pos.xyz-org;
-                                float d2=max(dot(delta,delta),1e-8);
-                                V wi=delta/sqrt(d2);
-                                V areaN=cross(wfLoad(q+1u).xyz,wfLoad(q+2u).xyz);
-                                float area=length(areaN);
-                                float geom=pos.w>0.0 ? 1.0 : max(.04*area,dot(areaN,-wi));
-                                F emission=wfLoad(q+3u);
-                                float energy=dot(emission.xyz,V(.25,.55,.20));
-                                float score=max(1e-8,energy*geom*max(.05,dot(n,wi))/(d2+.25*area+emission.w*emission.w));
-                                total+=score;
-                                if(l==0u || wfRand(seed)*total<score) { k=l; chosen=score; }
+                                uint j=studioBase+1u+4u*k;
+                                F center=wfLoad(j);
+                                V Uaxis=wfLoad(j+1u).xyz,Vaxis=wfLoad(j+2u).xyz;
+                                dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;
+                                dist=max(1e-6,length(dir)); dir/=dist;
+                                float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
+                                F flux=wfLoad(j+3u);
+                                float attenuation=factor/(dist*dist);
+                                if(center.w>0.0 && flux.w>0.0) {
+                                    // Receiver-facing disk, sampled in projected solid angle.
+                                    // p(direction)=cos(theta)/(pi*sin(thetaMax)^2).
+                                    float range2=dist*dist+flux.w*flux.w;
+                                    float sin2=u*flux.w*flux.w/range2;
+                                    float cs=sqrt(max(1e-12,1.0-sin2));
+                                    dir=wfCosine(dir,sin2,v);
+                                    dist/=cs;
+                                    attenuation=1.0/(range2*cs);
+                                }
+                                w=flux.xyz*attenuation*(total/(chosen*float(lightCount)));
+                                // Resample the two unshadowed estimates, not visibility.
+                                // w already contains the reciprocal discrete proposal.
+                                float score=max(dot(w,V(.25,.55,.20))*max(0.0,dot(n,dir)),0.0);
+                                sumScore+=score;
+                                if(candidate==0u || wfRand(seed)*sumScore<score) {
+                                    selectedW=w; selectedDir=dir;
+                                    selectedDist=dist; selectedScore=score;
+                                }
                             }
-                            uint j=studioBase+1u+4u*k;
-                            F center=wfLoad(j);
-                            V Uaxis=wfLoad(j+1u).xyz,Vaxis=wfLoad(j+2u).xyz;
-                            dir=center.xyz+(u-.5)*Uaxis+(v-.5)*Vaxis-org;
-                            dist=max(1e-6,length(dir)); dir/=dist;
-                            float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
-                            F flux=wfLoad(j+3u);
-                            float attenuation=factor/(dist*dist);
-                            if(center.w>0.0 && flux.w>0.0) {
-                                // Receiver-facing disk, sampled in projected solid angle.
-                                // p(direction)=cos(theta)/(pi*sin(thetaMax)^2).
-                                float range2=dist*dist+flux.w*flux.w;
-                                float sin2=u*flux.w*flux.w/range2;
-                                float cs=sqrt(max(1e-12,1.0-sin2));
-                                dir=wfCosine(dir,sin2,v);
-                                dist/=cs;
-                                attenuation=1.0/(range2*cs);
-                            }
-                            w=flux.xyz*attenuation*(total/(chosen*float(lightCount)));
+                            dir=selectedDir;
+                            dist=selectedDist;
+                            w=selectedW;
+                            if(trials>1u && selectedScore>0.0)
+                                w*=sumScore/(float(trials)*selectedScore);
                             projected=0.;
                         } else w=wfLight(k,org,u,v,dir,dist,projected);
                         float ratio=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough,guide)*float(wfLights())*projected/max(dist*dist,1e-16);

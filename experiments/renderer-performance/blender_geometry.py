@@ -11,6 +11,7 @@ from mathutils import Vector, Matrix, Euler
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
+parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
 parser.add_argument('--base-color-fallback',action='store_true',
                     help='retain directly supported Principled albedo when other inputs are unsupported')
@@ -26,6 +27,8 @@ parser.add_argument('--classroom',action='store_true',help='Classroom UV maps an
 parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.studio_hair and not args.studio:
+    parser.error('--studio-hair requires --studio')
 if args.studio:
     from blender_studio import studio_lights, studio_map
     args.nodes=True
@@ -437,4 +440,7 @@ with ExitStack() as stack:
         geometry.close()
         print('obj fallback',objpath.name,file=out)
         print('mapped triangles',offset//3,maps)
+    if args.studio_hair:
+        from studio_hair import export_hair
+        export_hair(bpy.context.evaluated_depsgraph_get(),eye,args.output,out)
 print('triangles',count,'colors',len(colors))

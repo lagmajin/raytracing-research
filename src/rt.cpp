@@ -420,11 +420,13 @@ static bool objTriangle(Primitive& pr,int currentMaterial,const ObjCorner& c0,co
 }
 
 #include "obj_parallel.inl"
+#include "obj_studio.inl"
 
 static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_map<std::string,int>& materialNames,
                          const std::string& objPath,const std::string& baseDir) {
     fs::path full(objPath);
     if(full.is_relative()) full=fs::path(baseDir)/full;
+    if(auto added=appendStudioObj(scene,materialNames,full)) return added;
     if(auto added=appendParallelObj(scene,defaultMaterial,full)) return added;
     ObjLines in(full);
     std::vector<Vec> verts;

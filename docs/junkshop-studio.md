@@ -82,3 +82,35 @@ draw_seconds はプロセス起動、入力、描画、読み戻し、PFMと簡�
 同一バイナリ・同一配置・48 spp のTree→全走査の順でDXR 12.33→10.69秒、Vulkan 20.27→18.95秒（draw_seconds）。GPUだけならTreeの短縮はDXR 1.2%、Vulkan 8.7%。特にDXRは別試行との差より小さく、安定した勝利とは言えない。初期化を含む単発処理での優位は確認できなかった。旧版との大きな差の主因は静的入力のGPU配置。前回との時間比をLight Treeの効果として扱わない。
 
 48 sppの全体/左壁/顔/前景MAEは、旧DXR 12.22/12.35/18.60/10.72、新全走査 11.85/10.07/18.74/10.65、新Tree 12.13/11.68/18.25/11.55。VulkanのTreeでは顔18.26、前景11.56。8 sppの全体は12.90→13.73と悪化。前景の金属とぼけの誤差を分離できていない。静止画の全体誤差優先なら全走査も残す。Treeはstudio実験経路に限定。通常のシーンの既定選択は変更しない。
+
+## 交互配置OBJ、毛束、低sppの二候補抽選（基準 cdadd77）
+
+同じWindows Release、RTX 4070 Ti、1920×1080、深さ4、局所Wavefront、適応あり、−1 EV。次のコマンドはプロジェクト直下から実行。変換にはbpy 4.3が必要。
+
+```powershell
+python experiments/renderer-performance/blender_geometry.py main.blend out/interiors/studio/hair.rt --studio --studio-hair
+foreach ($api in 'dxr','vulkan') {
+  foreach ($n in 8,48) {
+    python experiments/renderer-performance/studio_ab.py $api out/interiors/studio/hair.rt out/transport/hair-final --selectors tree --spp $n
+  }
+}
+python experiments/renderer-performance/studio_variance.py out/interiors/studio/hair.rt out/transport
+```
+
+- 既存OBJ並列経路は192 MiBまでの属性先行・単一材質向け。新経路は1 MiB〜2 GiBの usemtl + 3組のv/vt + 連番面に限定。先に8行ごとの位置を索引化し、最大12スレッドが互いに異なる三角形に直接書く。全頂点と全UVの別配列は作らないが、入力全体と索引を一時保持する。対象外の並びや解析エラーは逐次経路に戻す。両APIで --pipeline-setup を有効にし、画像デコードと初期化を重ねる。VulkanはGPU描画で不要なCPU BVHを省く。
+- 髪なし48 sppで旧→新の起動から簡易PNG保存まで DXR 12.33→4.51秒、Vulkan 20.27→8.83秒。前回とのPFM SHA-256一致。髪なし8 sppでも並列OBJ単独で前回のPFMと一致。CPU時間の内訳やキャッシュの温冷は分離していない。
+- 実測は前回の変換済み静的形状に同じblendから毛を追加。Faceの親8本と子3200本を各16区間の先細りリボンにした。Blenderの表示用評価済みパスと反射ノードの色を使った拡散近似。透過や異方性、カメラ移動時のリボン回転は未対応。Junkshopには独立の眉毛・産毛を確認できず、別途Curvesの太さと先細り、CLI書き出しを合成シーンで試験。実際の髪は画像で確認した。
+- Light Treeは上限8 spp以下で2候補。抽選区間を9/16ずらし、提案確率補正済みの入射光と受光余弦で再抽選。選択確率の逆数と1/2を掛けるので、理想乱数で候補を固定した条件付き平均は二候補の平均。影は最大1本。適応停止や浮動小数点まで不偏とは言えない。環境変数 RT_STUDIO_SINGLE=1 で従来の1候補。
+
+|API|上限spp|毛ありGPU ms|起動〜保存秒|Cycles表示MAE|
+|---|---:|---:|---:|---:|
+|DXR|8|75.15|5.12|12.663|
+|Vulkan|8|93.04|11.07|12.664|
+|DXR|48|475.65|5.54|12.066|
+|Vulkan|48|674.13|11.81|12.066|
+
+最終版の各条件1回。起動〜保存はBlender変換・OIDN・Filmicを除く。毛ありでのGPU負荷は増加。48 spp顔周辺（x=1065..1389, y=275..589）の表示MAEは旧14.733→DXR13.720、Vulkan13.717。参照自体は8 spp Cycles OptiXであり物理的正解ではない。
+
+毛あり8 sppで1候補→2候補はDXR 73.23→75.15 ms、Vulkan 107.36→93.04 ms。単発なので速度の優劣は保留。DXRはseed 42,305,9001,78で画素別のデノイズ前線形RGBの不偏標本分散を平均し0.0085373→0.0067582（20.8%減）。Vulkanは独立seedで未測定。毛あり48 sppへの線形MSEはDXR 0.009576→0.007909、Vulkan 0.009586→0.007929。共通標本のある比較で、独立参照への誤差とは異なる。
+
+rt_obj_tests、tests/studio_hair.py、tests/studio_auto.py、両APIのtests/path_wave.py通過。sub1 79cab5a の159–160、proof/sampling 83–84、Issue 22を確認。固定履歴での監査解除は共同成功と累積損失が両立せず主判定未達。画素の推定に影響する候補省略には転用しない。作業先の更新順先頭は #84。

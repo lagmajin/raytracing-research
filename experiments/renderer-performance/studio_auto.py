@@ -26,7 +26,7 @@ def draw(api,scene,pfm,mode,spp):
                s/"nri_gbuffer.frag.spv","--position-mode","ray-plane","--direct-shadow",
                s/"nri_hybrid_direct_shadow.comp.spv",pfm,"--local-scene","--no-visibility","--allow-ambiguous-edges",
                "--indirect-bounces","3","--indirect-samples",str(spp),"--area-samples","1"]
-    proc = subprocess.run(cmd+["--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
+    proc = subprocess.run(cmd+["--pipeline-setup","--path-"+mode,"--path-adaptive","--path-studio"],capture_output=True,text=True)
     if proc.returncode:
         raise RuntimeError((proc.returncode,proc.stderr[-500:],proc.stdout[-250:]))
     ms = (json.loads(pfm.with_suffix(".pfm.json").read_text())["gpu_dispatch_ms"] if api=="dxr"
@@ -68,7 +68,8 @@ def profile(api,scene,spp):
             if line.startswith((b"albedo-map ",b"obj ")):
                 files.append(scene.parent/line.decode().split()[2])
     linear="RT_STUDIO_LINEAR" in os.environ
-    h=hashlib.sha256(f"{linear}/{api}/{device[0]}/{spp}".encode())
+    single="RT_STUDIO_SINGLE" in os.environ
+    h=hashlib.sha256(f"{single}/{linear}/{api}/{device[0]}/{spp}".encode())
     for path in files:
         h.update(str(path.resolve()).encode())
         h.update(str(path.stat().st_size).encode())

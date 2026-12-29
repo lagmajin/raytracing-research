@@ -134,7 +134,7 @@
     {
       "name": "lagmajin/rendering-research-sub1",
       "branch": "main",
-      "commit": "beb74709e535881efe0f90698955ddca858c9f8b",
+      "commit": "79cab5a72190fe7178becc3c659a5cbbc9e95702",
       "topics": [
         "experiments/rendering/77-local-certificates/note.md",
         "experiments/rendering/78-moving-shadow-sos/note.md",
@@ -183,6 +183,12 @@
         "experiments/proof/79-deadline-oracle/note.md",
         "experiments/rendering/153-freeze/note.md",
         "experiments/rendering/154-resume/note.md",
+        "experiments/proof/83-slope-breaks/note.md",
+        "experiments/proof/84-release-path/note.md",
+        "experiments/rendering/159-slope/note.md",
+        "experiments/rendering/160-release/note.md",
+        "experiments/sampling/83-slope-tail/note.md",
+        "experiments/sampling/84-release-phase/note.md",
         "experiments/proof/82-local-prefix/note.md",
         "experiments/rendering/158-local/note.md",
         "experiments/sampling/82-window-credit/note.md",

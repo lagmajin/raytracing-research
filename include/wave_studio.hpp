@@ -73,7 +73,7 @@ inline void buildTree(std::vector<float>& data, unsigned count) {
         return 1+int((node-base)/24);
     };
     build(build,0,count,0);
-    data[3]=1;
+    data[3]=std::getenv("RT_STUDIO_SINGLE") ? 2.f : 1.f;
 }
 inline std::vector<float> read(std::filesystem::path scene) {
     std::ifstream file(scene.replace_extension(".wfl"));

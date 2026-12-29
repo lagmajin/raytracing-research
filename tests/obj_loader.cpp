@@ -409,6 +409,34 @@ int main() {
                 check(std::string(e.what()).find(errObj+":20008:")!=std::string::npos,"OBJ fallback lost source row");
             }
         }
+        // Studio layout: material changes, interleaved positions and UVs,
+        // CRLF on Windows, ordered emission and late failure rollback.
+        {
+            std::string mesh;
+            for(int i=0;i<13000;++i) {
+                mesh+=i%2 ? "usemtl lamp\n" : "usemtl matte\n";
+                mesh+="v 0 0 0\nvt 0 0\nv 1 0 0\nvt 1 0\nv 0 1 0\nvt 0 1\nf";
+                for(int j=1;j<=3;++j) {
+                    auto n=std::to_string(3*i+j);
+                    mesh+=" "+n+"/"+n;
+                }
+                mesh+="\n";
+            }
+            const std::string text="size 8 8\ncamera 0 0 1 0 0 0 0 1 0 40\n"
+                "material matte diffuse .5 .5 .5\nmaterial lamp light 1 1 1\nobj matte "+errObj+"\n";
+            writeText(errObj,mesh);
+            writeText("rt_obj_err_badref.rt",text);
+            Scene loaded;
+            loaded.load("rt_obj_err_badref.rt");
+            check(loaded.primitives.size()==13000 && loaded.lights.size()==6500,"studio OBJ counts");
+            for(size_t i=0;i<6500;++i) {
+                const auto& p=loaded.primitives[i*2];
+                check(loaded.lights[i]==int(i*2+1) && p.uvU[0]==1 && p.uvV[1]==1,"studio order and UV");
+            }
+            mesh.replace(mesh.rfind("39000"),5,"99999");
+            writeText(errObj,mesh);
+            check(loadThrows("rt_obj_err_badref.rt",text),"studio late UV reference");
+        }
         std::cout<<"obj_loader tests passed\n";
     } catch(const std::exception& e) {
         std::cerr<<"obj_loader test failure: "<<e.what()<<"\n";
