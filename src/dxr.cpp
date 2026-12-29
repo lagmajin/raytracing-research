@@ -746,6 +746,7 @@ int main(int argc,char** argv) {
             }
             if(arg=="--interactive") { interactive=pipelineSetup=localScene=true; continue; }
             if(arg=="--local-scene") { localScene=true; continue; }
+            if(arg=="--path-stream") { pathWave=true; pathFlags|=258u; continue; }
             if(arg=="--path-guide") { pathWave=true; pathFlags|=136u; continue; }
             if(arg=="--path-split" || arg=="--path-neural") {
                 pathWave=true;
@@ -2799,7 +2800,15 @@ int main(int argc,char** argv) {
                     d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
                     const unsigned phase[]={step,s,pathFlags|unsigned(forceBins)};
                     d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
-                    if(globalPath && step) {
+                    const bool packedPrimary=(pathFlags&272u)==272u && s>=5 && step==0;
+                    if(packedPrimary) {
+                        const unsigned select[]={3u*unsigned(depth),s,pathFlags|unsigned(forceBins)};
+                        d.list->SetComputeRoot32BitConstants(7,3,select,offsetof(Params,group)/4);
+                        d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
+                        d.uavBarrier();
+                        d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
+                    }
+                    if(globalPath && (step || packedPrimary)) {
                         auto moveState=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) {
                             auto barrier=counterBarrier;
                             barrier.Transition.pResource=r;

@@ -52,6 +52,15 @@ def main():
         assert full != optics, "adaptive resolve inactive"
         packed = render(4, "--path-global", "--path-half", "--path-optics", "--path-adaptive")
         assert packed != full, "compression inactive"
+        def check_stream(*options):
+            ref = render(4, "--path-global", *options)
+            candidate = render(4, "--path-stream", *options)
+            a,b = (struct.unpack("<%df" % (97*65*3),data) for data in (ref,candidate))
+            assert all(math.isclose(x,y,abs_tol=2e-5,rel_tol=1e-5) for x,y in zip(a,b)), options
+        check_stream()
+        check_stream("--path-adaptive")
+        check_stream("--path-half","--path-optics","--path-split")
+
         common = ["--path-global", "--path-half", "--path-optics"]
         neural = render(4, *common, "--path-neural")
         split = render(4, *common, "--path-split")
@@ -78,6 +87,7 @@ def main():
         scene.write_text(original.replace("4.3  0 1 0", "4.3  0 1 9"))
         render(4, "--path-global", "--path-half", "--path-adaptive", empty=True)
         render(4, *common, "--path-neural", "--path-split", empty=True)
+        render(4, "--path-stream", "--path-adaptive", empty=True)
         print("neural/split, odd path queues, continuation, optics, compression, adaptive and empty draws OK")
 
 

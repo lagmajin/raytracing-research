@@ -964,9 +964,16 @@ public:
                 push.right[3]=float(s);
                 for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
                     vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,j%3 ? pathStages_[j%3-1] : pipeline_);
+                    const bool packedPrimary=(sampling_.pathOptions&272u)==272u && s>=5 && j==0;
+                    if(packedPrimary) {
+                        push.meta[2]=steps;
+                        vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
+                        vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
+                        vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
+                    }
                     push.meta[2]=j;
                     vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
-                    if(global && j) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
+                    if(global && (j || packedPrimary)) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
                     else vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
                     vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
                 }
@@ -3669,6 +3676,8 @@ int main(int argc, char** argv) {
             sampling.resample = sampling.varianceGuard = true;
         } else if ((option=="--gi-load" || option=="--gi-save") && i<argc) {
             (option=="--gi-load"?sampling.giLoad:sampling.giSave)=argv[i++];
+        } else if (option=="--path-stream") {
+            sampling.pathWave=true; sampling.pathOptions|=258u;
         } else if (option=="--path-guide") {
             sampling.pathWave=true;
             sampling.pathOptions|=136u;

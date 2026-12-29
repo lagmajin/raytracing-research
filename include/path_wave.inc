@@ -281,7 +281,27 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     bool compressed=(wfFlags()&4u)!=0u;
     uint weightSlot=(compressed ? 3u : 7u)*size;
     bool adaptive=(wfFlags()&16u)!=0u;
-    if(adaptive && phase==0u && step==0u) {
+    // The final bounce never emits a continuation. Its unused header and
+    // index plane 6.w can hold the following sample's primary queue.
+    bool stream=(wfFlags()&256u)!=0u;
+    bool packedPrimary=stream && adaptive && sampleNo>=5u && sampleNo<samples;
+    if(packedPrimary && phase==0u && step==3u*wfDepth()) {
+        if(live) live=wfUpdate(i,size,sampleNo,samples);
+        if(lane==0u) wfNext=0u;
+        WF_SYNC;
+        uint pos=0u;
+        if(live) { WF_ADD(wfNext,1u,pos); }
+        WF_SYNC;
+        if(lane==0u && wfNext>0u)
+            wfStart=wfReserve(wfHeader(size,sampleNo*3u*wfDepth()-1u),wfNext);
+        WF_SYNC;
+        if(live) wfEnqueue(size,wfStart+pos,3u,i);
+        return;
+    }
+    if(packedPrimary && step==0u) {
+        live=i<wfCount(wfHeader(size,sampleNo*3u*wfDepth()-1u));
+        if(live) i=wfIndex(6u*size+i,3u);
+    } else if(adaptive && phase==0u && step==0u) {
         if(sampleNo>samples) {
             WF_DIM dim=wfDimensions();
             // Literal arguments let both shader compilers specialize the
@@ -350,12 +370,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
             return;
         }
-        // All queue consumers finish before any lane replaces the queue.
+        // Local queues overwrite their input. Global streams use disjoint words.
+        if(!stream) {
 #ifdef WF_DX
         AllMemoryBarrierWithGroupSync();
 #else
         memoryBarrierBuffer(); barrier();
 #endif
+        }
         if(live) {
             F o=wfLoad(size+i),d=(bounce==0u ? wfLoad(2u*size+i) : wfDirection(size,i));
             F hit=wfLoad(4u*size+i),attr=wfLoad(5u*size+i);
@@ -463,6 +485,23 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
         }
+    }
+    if(stream && phase==1u) {
+        // One packed reservation for shadow and continuation. Each byte
+        // counts at most 64 lanes, so the low byte cannot carry.
+        if(lane==0u) wfCounts=0u;
+        WF_SYNC;
+        uint addend=(live ? 1u : 0u)+(continuing ? 256u : 0u), pos=0u;
+        if(addend!=0u) { WF_ADD(wfCounts,addend,pos); }
+        WF_SYNC;
+        if(lane==0u && (wfCounts&255u)!=0u)
+            wfStart=wfReserve(wfHeader(size,record),wfCounts&255u);
+        if(lane==1u && (wfCounts>>8u)!=0u)
+            wfNext=wfReserve(wfHeader(size,record+1u),wfCounts>>8u);
+        WF_SYNC;
+        if(live) wfEnqueue(size,wfStart+(pos&255u),1u,i);
+        if(continuing) wfEnqueue(size,wfNext+(pos>>8u),2u,i);
+        return;
     }
     if(worldQueue && phase==1u && !last) {
         if(lane==0u) wfNext=0u;

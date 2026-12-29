@@ -3,7 +3,7 @@ from contextlib import ExitStack
 import argparse
 from pathlib import Path
 import math
-from blender_surface import surface, coating
+from blender_surface import surface, coating, source, albedo
 import numpy as np
 import bpy
 from mathutils import Vector, Matrix, Euler
@@ -11,6 +11,8 @@ from mathutils import Vector, Matrix, Euler
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
+parser.add_argument('--base-color-fallback',action='store_true',
+                    help='retain directly supported Principled albedo when other inputs are unsupported')
 parser.add_argument('--cycles-nodes',action='store_true',help='gradient noise, LUTs and anisotropic GGX')
 parser.add_argument('--point-fixtures',action='store_true',help='export Classroom point lights and shade metadata')
 parser.add_argument('--fixture-mesh',action='store_true',help='Classroom render-level luminous shades and camera-hidden light proxies')
@@ -23,6 +25,8 @@ parser.add_argument('--classroom',action='store_true',help='Classroom UV maps an
 parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.base_color_fallback:
+    args.nodes=True
 if args.cycles_nodes:
     args.gpu_nodes=True
 if args.point_fixtures:
@@ -89,7 +93,7 @@ def write_map(image,path,grain):
     w,h=image.size
     data=np.empty(w*h*4,dtype=np.float32)
     image.pixels.foreach_get(data)
-    stride=max(1,math.ceil(max(w,h)/2048))
+    stride=max(1,math.ceil(max(w,h)/(512 if args.base_color_fallback else 2048)))
     rgb=data.reshape(h,w,4)[::stride,::stride,:3].clip(0,1)
     if grain:
         # Increase variation in linear reflectance without tinting neutral grain.
@@ -283,6 +287,16 @@ with ExitStack() as stack:
                 key=(m.as_pointer(),bool(mesh.uv_layers.active))
                 if key not in converted:
                     entry=surface(m)
+                    if not entry and args.base_color_fallback:
+                        output=next((n for n in m.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
+                                     and n.is_active_output and n.target in ('ALL','CYCLES')),None)
+                        shader=source(output.inputs['Surface']) if output else None
+                        if shader and shader.type=='BSDF_PRINCIPLED':
+                            try:
+                                tint,image=albedo(shader.inputs['Base Color'])
+                                entry=(coating('diffuse',tint),image)
+                            except (ValueError,KeyError,TypeError):
+                                pass
                     rough_uv=args.cycles_nodes and rough_image(m) is not None
                     if args.gpu_nodes and not entry and (detail(m) or rough_uv):
                         output=next(n for n in m.node_tree.nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output)

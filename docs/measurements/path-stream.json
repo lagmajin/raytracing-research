@@ -1,0 +1,392 @@
+{
+  "dxr-bathroom": {
+    "checks": [
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 4,
+        "max8": 1,
+        "max_delta": 1.33514404296875e-05,
+        "mode": "stream",
+        "mse": 3.0500173181534126e-14
+      },
+      {
+        "changed": 4,
+        "max8": 1,
+        "max_delta": 1.33514404296875e-05,
+        "mode": "stream",
+        "mse": 3.0500173181534126e-14
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      }
+    ],
+    "median": {
+      "global": 174.060032,
+      "stream": 164.141568,
+      "wave": 180.096
+    },
+    "ms": {
+      "global": [
+        162.758656,
+        185.361408
+      ],
+      "stream": [
+        159.71328,
+        168.569856
+      ],
+      "wave": [
+        147.10784,
+        213.08416
+      ]
+    }
+  },
+  "dxr-junkshop": {
+    "checks": [
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 5,
+        "max8": 1,
+        "max_delta": 3.814697265625e-06,
+        "mode": "stream",
+        "mse": 1.8317725179616368e-16
+      },
+      {
+        "changed": 5,
+        "max8": 1,
+        "max_delta": 3.814697265625e-06,
+        "mode": "stream",
+        "mse": 1.8317725179616368e-16
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      }
+    ],
+    "median": {
+      "global": 402.340352,
+      "stream": 240.76953600000002,
+      "wave": 210.145792
+    },
+    "ms": {
+      "global": [
+        496.994304,
+        307.6864
+      ],
+      "stream": [
+        236.242944,
+        245.296128
+      ],
+      "wave": [
+        197.766144,
+        222.52544
+      ]
+    }
+  },
+  "dxr-kitchen": {
+    "checks": [
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 3,
+        "max8": 1,
+        "max_delta": 4.76837158203125e-06,
+        "mode": "stream",
+        "mse": 1.0836491835396034e-15
+      },
+      {
+        "changed": 3,
+        "max8": 1,
+        "max_delta": 4.76837158203125e-06,
+        "mode": "stream",
+        "mse": 1.0836491835396034e-15
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      }
+    ],
+    "median": {
+      "global": 137.397248,
+      "stream": 162.475008,
+      "wave": 144.508416
+    },
+    "ms": {
+      "global": [
+        123.403264,
+        151.391232
+      ],
+      "stream": [
+        172.376064,
+        152.573952
+      ],
+      "wave": [
+        140.859392,
+        148.15744
+      ]
+    }
+  },
+  "vulkan-bathroom": {
+    "checks": [
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "stream",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "stream",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      }
+    ],
+    "median": {
+      "global": 660.023296,
+      "stream": 732.01776,
+      "wave": 789.574048
+    },
+    "ms": {
+      "global": [
+        660.220928,
+        659.825664
+      ],
+      "stream": [
+        843.717888,
+        620.317632
+      ],
+      "wave": [
+        764.486656,
+        814.66144
+      ]
+    }
+  },
+  "vulkan-junkshop": {
+    "checks": [
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "stream",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "stream",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      }
+    ],
+    "median": {
+      "global": 462.01174399999996,
+      "stream": 403.731008,
+      "wave": 408.17984
+    },
+    "ms": {
+      "global": [
+        577.287616,
+        346.735872
+      ],
+      "stream": [
+        429.33248,
+        378.129536
+      ],
+      "wave": [
+        479.926528,
+        336.433152
+      ]
+    }
+  },
+  "vulkan-kitchen": {
+    "checks": [
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "stream",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "stream",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "global",
+        "mse": 0.0
+      },
+      {
+        "changed": 0,
+        "max8": 0,
+        "max_delta": 0.0,
+        "mode": "wave",
+        "mse": 0.0
+      }
+    ],
+    "median": {
+      "global": 506.66371200000003,
+      "stream": 482.11912,
+      "wave": 412.025616
+    },
+    "ms": {
+      "global": [
+        421.051392,
+        592.276032
+      ],
+      "stream": [
+        474.319008,
+        489.919232
+      ],
+      "wave": [
+        326.995968,
+        497.055264
+      ]
+    }
+  }
+}
