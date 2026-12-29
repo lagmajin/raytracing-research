@@ -1,5 +1,8 @@
 #pragma once
 #include <array>
+#include <future>
+#include <mutex>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -68,6 +71,22 @@ struct Entry {
             bytes=blob.size();
             return blob;
         } catch(...) { status="unavailable"; return {}; }
+    }
+    // Own a snapshot before the caller unmaps GPU staging memory. Limit the
+    // outstanding work to one blob; process shutdown joins the last writer.
+    void writeAsync(const void* p,size_t n) {
+        if(path.empty() || !n || n>maxBytes) return;
+        static std::mutex lock;
+        static std::future<void> last;
+        try {
+            std::lock_guard<std::mutex> guard(lock);
+            if(last.valid()) last.get();
+            auto data=static_cast<const unsigned char*>(p);
+            last=std::async(std::launch::async,[entry=*this,buf=std::vector<unsigned char>(data,data+n)]() mutable {
+                entry.write(buf.data(),buf.size());
+            });
+            bytes=n;
+        } catch(...) { write(p,n); }
     }
     void write(const void* p,size_t n) {
         if(path.empty() || !n || n>maxBytes) return;

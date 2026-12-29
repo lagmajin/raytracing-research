@@ -71,7 +71,7 @@ template<class Faces> static ComPtr<ID3D12Resource> studioBlas(Device& d,
             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_SERIALIZE);
         auto rb=readback(serialized.Get(),n);
         check(rb->Map(0,nullptr,&ptr),"studio serialization");
-        cache.write(ptr,n);
+        cache.writeAsync(ptr,n);
         rb->Unmap(0,nullptr);
     }
     std::cerr<<"studio_blas_cache=miss bytes="<<cache.bytes<<"\n";

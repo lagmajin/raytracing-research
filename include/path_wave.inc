@@ -253,6 +253,33 @@ float wfMixturePdf(V n,V t,V v,V l,V c,uint finish,float rough,float guide) {
     float p=nh/(4.0*3.14159265*ax*ay*q*q*max(1e-8,dot(v,h)));
     return (1.0-guide)*nl/3.14159265+guide*p;
 }
+// Refine a ribbon candidate against the lateral wall in its local frame.
+// Keep visibility and ray offsets on the proxy (no second exit surface).
+void wfCylinder(uint id,V p,V d,inout V n,inout V axis) {
+    if(id==0xffffffffu) return;
+#ifdef WF_DX
+    Quad face=quads[id];
+    V base=face.p, u=face.u, v=face.v;
+#else
+    TriangleData face=triangles[id];
+    V base=face.a.xyz, u=face.b.xyz-base, v=face.c.xyz-base;
+#endif
+    V width=dot(u,u)<dot(v,v) ? u : v;
+    float r2=.25*dot(width,width);
+    if(r2<1e-16) return;
+    V w=width*(.5/sqrt(r2));
+    V t=normalize(cross(n,w));
+    V q=p-(base+.5*width);
+    V a=d-t*dot(t,d), b=q-t*dot(t,q);
+    float aa=dot(a,a), ab=dot(a,b);
+    float disc=ab*ab-aa*(dot(b,b)-r2);
+    if(aa<1e-6 || disc<=0.0 || dot(b,b)>r2) return;
+    float dt=(-ab-sqrt(disc))/aa;
+    if(abs(dt)>4.0*sqrt(r2)) return;
+    // Filter the proxy normal across the unresolved cylinder footprint.
+    n=normalize(n+normalize(b+dt*a));
+    axis=t;
+}
 // GraphicsLab layered_bsdf coatAzimuth, with a bounded heuristic phase
 // coefficient instead of the reference random-walk tables. Reciprocal in v,l.
 V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,out V spec) {
@@ -265,11 +292,17 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,out V spec) {
         float delta=tv+tl;
         float longitudinal=exp(-12.0*delta*delta);
         float forward=exp(-3.0*delta*delta);
-        if(dot(n,l)<0.0) return c*(.29+.16*forward);
+        // Geometric return series for repeated internal paths. Reserve
+        // part of the single-scatter term for their wider angular spread.
+        V pass=clamp(c,V(0,0,0),V(1,1,1));
+        float f=.046+.32*sfSquare(1.0-sfClamp(dot(n,v)));
+        V loop=f*pass;
+        V multi=(1.0-f)*pass*loop/(1.0-loop);
+        if(dot(n,l)<0.0) return (1.0-f)*pass*(.29+.16*forward)+multi*.36;
         float grazing=1.0-sfClamp(dot(v,n));
         float glint=(.11+.23*grazing*grazing)*longitudinal;
         spec=V(glint,glint,glint);
-        return c*(.59+.09*forward)+spec;
+        return c*(.59+.09*forward)+multi*.22+spec;
     }
     float nv=sfClamp(dot(n,v)), nl=sfClamp(dot(n,l));
     if(nv*nl<=0.0) return V(0,0,0);
@@ -455,6 +488,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             V glow,transmission;
             float skin,metal;
             V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
+            if(finish==4u) wfCylinder(bits(attr.w),p,d.xyz,n,axis);
             // Choose one lobe with its mixture weight, preserving partial metallic maps.
             if(metal>=0.0) {
                 uint lobeSeed=seed^0x829e8a45u;
@@ -536,7 +570,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(finish==4u)
                             nextDir=a<.7 ? wfCosine(n,a/.7,b) : wfCosine(-n,(a-.7)/.3,b);
                         else nextDir=wfCosine(n,a,b);
-                        V albedo=finish==4u && a>=.7 ? transmission : tint;
+                        V albedo=finish==4u ? (a>=.7 ? transmission : tint+.075*transmission*(1.0-tint)) : tint;
                         nextResponse=wfResponse(albedo,n,axis,-d.xyz,nextDir,finish,rough,nextSpec);
                         beta=incoming*nextResponse;
                         if(finish==4u) beta/=a<.7 ? .7 : .3;
@@ -651,7 +685,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             wfStore(5u*size+i,F(dir,0));
                             V directSpec;
                             V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
-                            if(finish==4u && dot(n,dir)<0.0) reflectance=transmission;
+                            if(finish==4u) reflectance=dot(n,dir)<0.0 ? transmission : reflectance+.075*transmission*(1.0-reflectance);
                             V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,directSpec);
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
                             wfStore(weightSlot+i,F(incoming*response*w*(float(lightCount)/(3.14159265*float(samples))),share));

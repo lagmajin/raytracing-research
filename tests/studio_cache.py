@@ -51,6 +51,27 @@ obj a test.obj
         file.write(b"2")
     assert not np.array_equal(first,render("miss"))
     print(api,"mesh/BLAS restore, corruption fallback and same-size edit OK")
+    texture=root/"sample.pfm"
+    texture.write_bytes(b"PF\n1 1\n-1.0\n"+np.array([.5,.25,.75],dtype="<f4").tobytes())
+    scene.write_text(scene.read_text()+"material painted diffuse 1 1 1\nalbedo-map painted sample.pfm\n")
+    os.environ["RT_STUDIO_SNAPSHOT"]=str(cache)
+    try:
+        def snapshot(expected):
+            log=io.StringIO()
+            with redirect_stdout(log):
+                _,image=draw(api,scene,root/"snap.pfm","wave",2)
+            assert "studio_scene_cache="+expected in log.getvalue(),log.getvalue()
+            return image
+        ref=snapshot("miss")
+        assert np.array_equal(ref,snapshot("hit"))
+        texture.write_bytes(texture.read_bytes()[:-4]+np.array([.25],dtype="<f4").tobytes())
+        snapshot("miss")
+        for p in cache.glob("studio-scene-*.bin"):
+            with p.open("r+b") as f: f.truncate(20)
+        snapshot("miss")
+        print(api,"scene restore, texture edit and truncation OK")
+    finally:
+        del os.environ["RT_STUDIO_SNAPSHOT"]
 
 
 if __name__=="__main__":

@@ -82,7 +82,7 @@ template<class Flush> void saveStudio(VkCommandBuffer cmd,Flush flush) {
         barrier.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
         vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&barrier,0,nullptr,0,nullptr);
         flush();
-        studioCache_.write(mapped,size_t(bytes));
+        studioCache_.writeAsync(mapped,size_t(bytes));
     }
     std::cerr<<"studio_blas_cache=miss bytes="<<studioCache_.bytes<<"\n";
 }

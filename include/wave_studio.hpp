@@ -1,4 +1,5 @@
 #pragma once
+#include "pipeline_store.hpp"
 #include <cmath>
 #include <algorithm>
 #include <cstdlib>
@@ -77,6 +78,22 @@ inline void buildTree(std::vector<float>& data, unsigned count) {
 }
 inline std::vector<float> read(std::filesystem::path scene) {
     std::ifstream file(scene.replace_extension(".wfl"));
+    rt::pso::Options opt{true,std::getenv("RT_STUDIO_SNAPSHOT")};
+    rt::pso::Entry lights;
+    if(opt.active() && file && std::filesystem::file_size(scene)<=65536) {
+        std::string raw((std::istreambuf_iterator<char>(file)),{});
+        file.clear(); file.seekg(0);
+        lights.add(raw.data(),raw.size());
+        lights.word(std::getenv("RT_STUDIO_SINGLE")!=nullptr);
+        lights.word(std::getenv("RT_STUDIO_LINEAR")!=nullptr);
+        lights.maxBytes=bytes;
+        auto blob=lights.read(opt,"studio-lights-v1");
+        if(blob.size()>=20*sizeof(float) && blob.size()%sizeof(float)==0) {
+            std::vector<float> cached(blob.size()/sizeof(float));
+            std::memcpy(cached.data(),blob.data(),blob.size());
+            return cached;
+        }
+    }
     unsigned count;
     std::vector<float> data(4);
     if(!(file>>count>>data[1]>>data[2]) || count==0 || count>255 ||
@@ -88,6 +105,7 @@ inline std::vector<float> read(std::filesystem::path scene) {
         if(!(file>>data[i]) || !std::isfinite(data[i]))
             throw std::runtime_error("invalid Wavefront studio light record");
     buildTree(data,count);
+    lights.write(data.data(),data.size()*sizeof(float));
     return data;
 }
 }

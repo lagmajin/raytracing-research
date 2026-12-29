@@ -318,10 +318,20 @@ struct Device {
             check(transfer->Signal(fence.Get(),++fenceValue),"Copy queue signal");
         }
         check(fence->SetEventOnCompletion(fenceValue,event),"SetEventOnCompletion");
+        const bool profile=std::getenv("RT_STUDIO_TIMING")!=nullptr;
+        auto cpu=[] {
+            FILETIME start,end,k,u;
+            if(!GetThreadTimes(GetCurrentThread(),&start,&end,&k,&u)) return 0ull;
+            auto value=[](FILETIME t){return (uint64_t(t.dwHighDateTime)<<32)|t.dwLowDateTime;};
+            return value(k)+value(u);
+        };
+        auto before=profile ? cpu() : 0;
         auto waitStart=std::chrono::steady_clock::now();
         DWORD wait=WaitForSingleObject(event,120000);
         if(waitMs) *waitMs=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-waitStart).count();
+        if(profile) std::cerr<<"studio_wait_ms="<<rt::pso::elapsed(waitStart)
+            <<" thread_ms="<<double(cpu()-before)*.0001<<" fence="<<fenceValue<<"\n";
         if(wait!=WAIT_OBJECT_0) {
             check(device->GetDeviceRemovedReason(),"Device removed");
             throw std::runtime_error("GPU wait timed out");
@@ -2616,6 +2626,14 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12QueryHeap> query;
         check(d.device->CreateQueryHeap(&qh,IID_PPV_ARGS(&query)),"CreateQueryHeap");
         auto ticks=d.buffer(24*submitPasses,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        ComPtr<ID3D12QueryHeap> sampleQuery;
+        ComPtr<ID3D12Resource> sampleTicks;
+        if(pathWave && std::getenv("RT_STUDIO_TIMING") && spp<=4096 && !measures && batchPasses==1) {
+            auto desc=qh;
+            desc.Count=UINT(spp)+1;
+            check(d.device->CreateQueryHeap(&desc,IID_PPV_ARGS(&sampleQuery)),"Studio timing heap");
+            sampleTicks=d.buffer(8ull*desc.Count,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        }
         const UINT wfStageCount=wavefrontTransportTwoBounce ? 4u : (wavefrontCompact || wavefrontBounce || wavefrontTransport) ? 3u : wavefrontPrimary ? 2u : 0u;
         ComPtr<ID3D12QueryHeap> wfQuery;
         ComPtr<ID3D12Resource> wfTicks;
@@ -2814,6 +2832,7 @@ int main(int argc,char** argv) {
             d.list->SetComputeRoot32BitConstants(7,sizeof(Params)/4,&cmd,0);
             if(pathWave) {
                 for(unsigned s=0;s<unsigned(spp);++s) for(unsigned step=0;step<3u*unsigned(depth);++step) {
+                    if(sampleQuery && !step) d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,s);
                     d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
                     const unsigned phase[]={step,s,pathFlags|unsigned(forceBins)};
                     d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
@@ -2842,6 +2861,10 @@ int main(int argc,char** argv) {
                         moveState(activeArgs.Get(),D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,D3D12_RESOURCE_STATE_COPY_DEST);
                     } else d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
                     d.uavBarrier();
+                }
+                if(sampleQuery) {
+                    d.list->EndQuery(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,UINT(spp));
+                    d.list->ResolveQueryData(sampleQuery.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,UINT(spp)+1,sampleTicks.Get(),0);
                 }
                 if(pathFlags&16u) {
                     d.list->SetPipelineState(pipeline.Get());
@@ -3063,6 +3086,15 @@ int main(int argc,char** argv) {
         check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
+        if(sampleQuery) {
+            D3D12_RANGE range{0,8ull*(spp+1)};
+            check(sampleTicks->Map(0,&range,&ptr),"Studio samples");
+            auto t=static_cast<const uint64_t*>(ptr);
+            std::cerr<<"studio_samples_ms=";
+            for(int i=0;i<spp;++i) std::cerr<<(i?",":"")<<1000.*double(t[i+1]-t[i])/frequency;
+            std::cerr<<"\n";
+            sampleTicks->Unmap(0,nullptr);
+        }
         // Repeat after the initial complete submission. AS and pipeline remain resident.
         std::ofstream features;
         if(capture) {

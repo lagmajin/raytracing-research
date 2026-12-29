@@ -168,3 +168,56 @@ Sub1 through 3d8d219, rendering 161–163 and proof/sampling 85–87,
 issue 22 (164 planned), local issue 84 checked. Skipped audit costs cannot
 be recovered from survivors alone. Prior count caps did not improve cumulative
 certification, so keep all trials including stalls and defer adaptive skipping.
+
+## 円筒候補・シーン復元・長時間停止の切り分け
+
+上記と同じ RTX 4070 Ti、1920×1080、seed 42、深度4、ローカル Wavefront、
+適応サンプリング、Light Tree。PowerShell で上の studio_ab.py を実行する前に
+
+    $env:RT_STUDIO_CACHE="$env:LOCALAPPDATA/RaytracingResearch/studio-v1"
+    $env:RT_STUDIO_SNAPSHOT=$env:RT_STUDIO_CACHE
+    $env:RT_STUDIO_TIMING="1"
+
+最後の変数は DXR の単発描画で使用。標準出力を保存し、
+python experiments/renderer-performance/studio_stalls.py ログ名 で 100 ms 以上の連続区間を集計。
+各サンプルのタイムスタンプには GPU の割込みや実行待ちも入り得る。末尾の適応処理は
+総 GPU 時間にのみ含む。計測版の中間試行で 8506.08 ms を再現し、サンプル9〜30の
+合計は8199.08 ms、残り18サンプルは各約8 ms。フェンス待ち8544.93 ms、
+GetThreadTimes 差分15.625 ms、AS 22.85 ms。同一出力の別試行では同区間169.08 ms。
+前回の13084.09 msそのものにはサンプル別記録がなく、同じ原因かは不明。
+CPUの待機中の計算量では説明できない。常駐ページの退避、外部負荷、ドライバの
+どれが原因かを特定できる同時トレースはない。サブ研究164〜166、proof/sampling 88〜90、
+sub1 #22 と本体 #84 を確認。CPU時計は粗く、差分0を無処理の証拠にしない。
+
+BLAS は GPU のサイズ照会と読み戻し後に専用バッファへ複製し、検査値計算と
+ディスク書き込みを非同期化。一度に1件、終了時に完了を待つ。GPU 側の同期は残る。
+シーン復元は別指定。対応する Blender 出力のカメラ、環境、材質、形状、毛髪、
+画像とミップを保存し、レンズと Light Tree は別のバイナリで保持。原画像は第0段から
+復元。未対応命令や容量超過時は従来経路。信頼済みローカル専用、ABI依存。
+新規スナップショットは1,808,917,152バイト（ヘッダ除外）。原本を照合するため
+元ファイルは必要。破損・同サイズ編集・両APIの復元は tests/studio_cache.py で確認。
+
+毛髪は三角形リボンにヒットした位置から短辺を直径とする局所円筒の側面を
+二次方程式で解く。退化や端の不確実な場合は従来法。可視性、影、交差順、光線の
+再出発位置はリボンのまま。独立した曲線プリミティブではない。内部反射は色ごとの
+減衰と反射率の積を公比とする幾何級数で近似。初版でDXR右髪MAEが15.806から
+15.880に悪化したため、円筒法線をフィルタし透過色の一部を反射側にも戻した。
+
+最終版の独立プロセス3回の中央値。総時間の範囲は上と同じ。BLASは全行復元。
+各APIで48 sppのシーン復元有無はPFM SHA256一致。別々の時間帯のため負荷差あり。
+
+| API | 上限 | シーン復元 | GPU ms | 総秒 |
+|---|---:|---|---:|---:|
+| DXR | 8 | 有 | 92.25 | 6.56 |
+| Vulkan | 8 | 有 | 113.77 | 7.71 |
+| DXR | 48 | 無 | 503.96 | 5.36 |
+| DXR | 48 | 有 | 553.85 | 6.91 |
+| Vulkan | 48 | 無 | 454.40 | 6.39 |
+| Vulkan | 48 | 有 | 479.19 | 8.20 |
+
+DXRの48 sppシーン読み込み中央値2014→3685 ms。大きな展開済み配列の読み込みと
+原本・ペイロードの照合が加わり、従来の並列画像デコードと準備の重なりも失う。
+全シーン復元は既定無効。BLAS書き込みの単独短縮量は未測定。
+48 sppの表示MAEは全体12.054→12.052、顔DXR 13.462→13.413、
+Vulkan 13.463→13.413、右髪DXR 15.806→15.670、Vulkan 15.817→15.691。
+同じ参照を調整に使用しており、独立検証ではない。髪の暗さとシルエット差は残る。

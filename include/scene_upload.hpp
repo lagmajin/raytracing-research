@@ -1,5 +1,6 @@
 #pragma once
 #include "rt.hpp"
+#include "studio_snapshot.hpp"
 #include <future>
 #include <atomic>
 
@@ -10,6 +11,7 @@ class SceneUpload {
     std::future<std::vector<TextureImage>> pending;
 public:
     void load(Scene& scene,const std::string& file,bool pipeline) {
+        if(pipeline && StudioSnapshot{}.load(scene,file)) return;
         std::vector<std::string> paths;
         scene.load(file,pipeline ? &paths : nullptr);
         if(!paths.empty()) pending=std::async(std::launch::async,[files=std::move(paths)] {
