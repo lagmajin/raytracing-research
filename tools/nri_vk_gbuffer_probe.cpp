@@ -493,7 +493,7 @@ struct SamplingOptions {
     bool globalRoom=false, wideRoom=false, tiles=false, workerSweep=false;
     uint32_t ticketPhase=0;
     uint32_t tileWorkers=1024;
-    bool roomBound=false, roomOpaque=false, roomLean=false;
+    bool roomBound=false, roomOpaque=false, roomLean=false, roomCompact=false;
     bool rayOnly=false, roomPanels=false, roomOpenings=false, fixedPrimary=false;
     const char* nodeFile=nullptr;
     const char* resolve=nullptr;
@@ -597,6 +597,7 @@ public:
         if (referencePipeline_) vkDestroyPipeline(device_, referencePipeline_, nullptr);
         if(primaryBuild_) vkDestroyPipeline(device_,primaryBuild_,nullptr);
         if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
+        if(compactPool_) vkDestroyQueryPool(device_,compactPool_,nullptr);
         if (timestampPool_) vkDestroyQueryPool(device_, timestampPool_, nullptr);
         if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
         if (descriptorPool_) vkDestroyDescriptorPool(device_, descriptorPool_, nullptr);
@@ -610,7 +611,8 @@ public:
         if(timestampPool_) vkCmdResetQueryPool(command,timestampPool_,2,3);
         uploads_.pending.clear();
     }
-    void recordBuild(VkCommandBuffer command) {
+    template<class Flush>
+    void recordBuild(VkCommandBuffer command, Flush flush) {
         uploads_.record(command);
         if (timestampPool_) {
             vkCmdResetQueryPool(command, timestampPool_, 0, timestampQueryCount_);
@@ -628,6 +630,45 @@ public:
             vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                                  VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0,
                                  1, &buildBarrier, 0, nullptr, 0, nullptr);
+        }
+        if(sampling_.roomCompact) {
+            auto writeSize=load<PFN_vkCmdWriteAccelerationStructuresPropertiesKHR>("vkCmdWriteAccelerationStructuresPropertiesKHR");
+            auto copy=load<PFN_vkCmdCopyAccelerationStructureKHR>("vkCmdCopyAccelerationStructureKHR");
+            VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            info.queryType=VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
+            info.queryCount=1;
+            vkCheck(vkCreateQueryPool(device_,&info,nullptr,&compactPool_),"compact query");
+            vkCmdResetQueryPool(command,compactPool_,0,1);
+            auto& mesh=meshes_.front();
+            writeSize(command,1,&mesh.handle,info.queryType,compactPool_,0);
+            flush();
+            VkDeviceSize bytes=0;
+            vkCheck(vkGetQueryPoolResults(device_,compactPool_,0,1,sizeof(bytes),&bytes,sizeof(bytes),
+                                          VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT),"compact size");
+            if(!bytes || bytes>blasBytes_) throw std::runtime_error("invalid compact size");
+            auto storage=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
+                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,true);
+            VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+            ci.buffer=storage.buffer;
+            ci.size=bytes;
+            ci.type=VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+            VkCopyAccelerationStructureInfoKHR op{VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR};
+            op.src=mesh.handle;
+            op.mode=VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
+            vkCheck(createAS_(device_,&ci,nullptr,&op.dst),"compact destination");
+            copy(command,&op);
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,0,1,&buildBarrier,0,nullptr,0,nullptr);
+            try { flush(); } catch(...) { destroyAS_(device_,op.dst,nullptr); throw; }
+            destroyAS_(device_,mesh.handle,nullptr);
+            mesh.handle=op.dst;
+            mesh.storage=std::move(storage);
+            mesh.build.dstAccelerationStructure=mesh.handle;
+            asStorageBytes_=asStorageBytes_-blasBytes_+bytes;
+            VkAccelerationStructureDeviceAddressInfoKHR address{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+            address.accelerationStructure=mesh.handle;
+            static_cast<VkAccelerationStructureInstanceKHR*>(instanceBuffer_.mapped)->accelerationStructureReference=
+                getASAddress_(device_,&address);
         }
         tlasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
         const VkAccelerationStructureBuildRangeInfoKHR* tlasRange = &tlasRange_;
@@ -1859,6 +1900,7 @@ private:
             mesh.build.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
             mesh.build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
                 | (positionFetch_ ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR : 0);
+            if(sampling_.roomCompact) mesh.build.flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
             if(sampling_.roomLean) mesh.build.flags |= VK_BUILD_ACCELERATION_STRUCTURE_LOW_MEMORY_BIT_KHR;
             mesh.build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
             mesh.build.geometryCount = 1;
@@ -1867,6 +1909,9 @@ private:
             createAccelerationStructure(mesh.build.type, mesh.build, range.count,
                                         mesh.handle, mesh.storage, scratchSize);
         }
+        blasBytes_=asStorageBytes_;
+        if(sampling_.roomCompact && (meshes_.size()!=1 || plan.instances.size()!=1))
+            throw std::runtime_error("compact room requires one BLAS and instance");
         std::vector<VkAccelerationStructureInstanceKHR> instances(plan.instances.size());
         for (size_t i = 0; i < instances.size(); ++i) {
             auto& instance = instances[i];
@@ -2354,6 +2399,8 @@ private:
     bool compactTrianglePositions_ = false;
     VkDeviceSize triangleMetadataBytes_ = 0;
     VkDeviceSize vertexBufferBytes_ = 0;
+    VkQueryPool compactPool_{};
+    VkDeviceSize blasBytes_=0;
     VkDeviceSize asStorageBytes_ = 0;
     struct Frame {
         Image image;
@@ -2514,6 +2561,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         throw std::runtime_error("stereo needs full-ray room openings and two frames");
     if(sampling.timingBatches>100 && (!sampling.timingStream || !sampling.fixedPrimary || sampling.frames!=1))
         throw std::runtime_error("extended timing stream requires single-frame fixed primary");
+    if(sampling.roomCompact && (sampling.ticketPhase!=4 || sampling.roomLean))
+        throw std::runtime_error("compact room needs normal warp tickets");
     if(sampling.roomLean && sampling.ticketPhase!=4)
         throw std::runtime_error("--room-lean requires warp tickets");
     if((sampling.workerSweep && (!sampling.timingStream || !sampling.tiles || sampling.tileWorkers!=1024)) ||
@@ -2944,7 +2993,13 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                              0,0,nullptr,0,nullptr,2,barriers);
     }
-    if (rayQueryPass) rayQueryPass->recordBuild(command);
+    if(sampling.roomCompact && transfer) throw std::runtime_error("compact room requires single queue");
+    if (rayQueryPass) rayQueryPass->recordBuild(command,[&] {
+        submitAndWait(command);
+        vkCheck(vkResetFences(device,1,&gpu.fence),"reset compact fence");
+        vkCheck(vkResetCommandBuffer(command,0),"reset compact commands");
+        vkCheck(vkBeginCommandBuffer(command,&begin),"begin compact commands");
+    });
     if (positionFetchBenchmark) {
         rayQueryPass->setPositionFetchActive(false);
         for (uint32_t warmupPair = 0; warmupPair < 2; ++warmupPair) {
@@ -3660,6 +3715,8 @@ int main(int argc, char** argv) {
             if(sampling.spatialLeaf<1024) return 2;
         } else if (option == "--room-bound") {
             sampling.roomBound=true;
+        } else if (option == "--room-compact") {
+            sampling.roomCompact=true;
         } else if (option == "--room-lean") {
             sampling.roomLean=true;
         } else if (option == "--room-opaque") {

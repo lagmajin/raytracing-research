@@ -1,0 +1,26 @@
+{
+  "kitchen": {
+    "lean": {
+      "primary": 1356,
+      "secondary_same_primary": 1129,
+      "visibility_same_ids": 0
+    },
+    "compact": {
+      "primary": 0,
+      "secondary_same_primary": 0,
+      "visibility_same_ids": 0
+    }
+  },
+  "bathroom": {
+    "lean": {
+      "primary": 51,
+      "secondary_same_primary": 1048,
+      "visibility_same_ids": 0
+    },
+    "compact": {
+      "primary": 0,
+      "secondary_same_primary": 0,
+      "visibility_same_ids": 0
+    }
+  }
+}

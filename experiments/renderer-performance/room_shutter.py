@@ -41,7 +41,7 @@ def material_scene(folder, native_hd=False):
     return '\n'.join(lines)+'\n'
 
 
-def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, room_lean=False, spatial=0, bins=False, overlap=False, wave=False, live=False, global_room=False, wide=False, tiles=None, workers=1024, worker_sweep=False):
+def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='roomhq', paired=False, capture=None, probe_deep=False, native_hd=False, film_pair=False, stream=False, stats=False, dxr_profile=False, still=False, panels=False, shared_query=False, openings=False, trace=None, fixed_primary=False, fixed_mask=False, fixed_bounce=False, film_step=None, stereo=None, stereo_mask=False, stereo_pair=False, offsets=None, beam=False, beam_audit=False, connections=False, fast_openings=False, room_bound=False, room_opaque=False, room_lean=False, room_compact=False, hit_audit=False, spatial=0, bins=False, overlap=False, wave=False, live=False, global_room=False, wide=False, tiles=None, workers=1024, worker_sweep=False):
     if (workers!=1024 or worker_sweep) and not tiles:
         raise ValueError("workers require a tile shader")
     if tiles is not None and (native_hd or tiles not in ("auto","persist","chunk","direct","warp","cluster","duo") or fast_openings is not True or
@@ -55,6 +55,8 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
         raise ValueError("invalid room wave or overlap options")
     if (spatial or bins) and fast_openings is not True:
         raise ValueError("spatial profiles require single openings")
+    if room_compact and (room_lean or tiles!="warp"):
+        raise ValueError("compact BLAS requires normal warp")
     if room_lean and tiles!="warp":
         raise ValueError("lean BLAS requires warp tickets")
     if (room_bound or room_opaque) and fast_openings is not True:
@@ -214,10 +216,16 @@ def native(room, api, mode, repeats=7, *, ray_only=False, batches=1, variant='ro
                     shader="directionbins"
                 if room_bound:
                     cmd.append('--room-bound')
+                if room_compact:
+                    cmd.append("--room-compact")
                 if room_lean:
                     cmd.append("--room-lean")
                 if room_opaque:
                     cmd.append('--room-opaque')
+            if hit_audit:
+                if tiles!="warp" or paired:
+                    raise ValueError("hit audit requires unpaired warp")
+                shader="roomhits"
             cmd[7]=Path('build-hybrid-preview-vulkan/cuts')/(shader+'.spv')
             cmd[cmd.index('--area-samples')+1]='2'
             cmd[cmd.index('--indirect-bounces')+1]='4' if quality else '1'

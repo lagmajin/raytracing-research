@@ -624,6 +624,9 @@ uint projectedCells(uint id,uint receiver,uint emitter,vec3 pos,vec3 ng,vec3 a,v
     return bits;
 }
 #endif
+#ifdef RT_HIT_AUDIT
+uvec3 auditHits;
+#endif
 uint primaryBlocker=0xffffffffu, backupBlocker=0xffffffffu;
 bool cachedShadow(uint index,uint source,uint emitter,vec3 origin,vec3 dir,float dist) {
     TriangleData blocker=triangles[index];
@@ -789,6 +792,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     }
     }
     bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+#ifdef RT_HIT_AUDIT
+    auditHits.z=2u*auditHits.z+uint(visible);
+#endif
     uint blockerPrimitive = kMissId;
     float blockerT = 0.0;
     if (!visible && (reuse || mapped || writeVisibility)) {
@@ -1419,6 +1425,10 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
     imageStore(outputImage,pixel,vec4(cutStats,1));
     return;
 #endif
+#ifdef RT_HIT_AUDIT
+    imageStore(outputImage,pixel,vec4(vec3(auditHits),1));
+    return;
+#endif
     if(roomAccumulation()==-2.0 || roomAccumulation()==-3.0 || roomAccumulation()==-4.0 || roomAccumulation()==-5.0) {
         ivec2 dim=imageSize(outputImage);
         vec3 p=imageLoad(gPosition,pixel).xyz;
@@ -1827,6 +1837,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         uint index = sourceTriangle(rayQueryGetIntersectionPrimitiveIndexEXT(query, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
         if(depth==0u && (scenePaths()&0x04080000u)!=0u && materials[triangles[index].ids.y].kind==0u)
             giNext=vec4(origin+direction*rayQueryGetIntersectionTEXT(query,true),uintBitsToFloat(index+1u));
+#ifdef RT_HIT_AUDIT
+        auditHits.y=index+1u;
+#endif
         float hitDistance=rayQueryGetIntersectionTEXT(query,true);
         vec2 bary=rayQueryGetIntersectionBarycentricsEXT(query,true);
 #endif
@@ -1974,6 +1987,9 @@ uint materialBin(uint i,uint size) {
 #endif
 #ifdef RT_GPU_TILES
 void shadePixel(ivec2 pixel) {
+#ifdef RT_HIT_AUDIT
+    auditHits=uvec3(0,0,1);
+#endif
     // Persistent workers own multiple paths over their lifetime.
     primaryBlocker=backupBlocker=kMissId;
     coatShare=vec3(0);
@@ -2288,6 +2304,9 @@ void main() {
         }
 #endif
         TriangleData triangle = triangles[selectedTriangle];
+#ifdef RT_HIT_AUDIT
+        auditHits.x=selectedTriangle+1u;
+#endif
         grainTriangle=selectedTriangle;
         sourcePrimitiveId = triangle.ids.x;
         materialId = triangle.ids.y;
