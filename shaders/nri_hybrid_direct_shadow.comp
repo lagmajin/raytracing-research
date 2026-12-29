@@ -1559,7 +1559,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
     key=scramble(key ^ uint(RT_WALK_TEST_SEED));
 #endif
     float travel = length(position - params.eyeScale.xyz);
-    uint bounces=scenePaths() & 0x0007ffffu;
+    uint bounces=scenePaths() & 0x0001ffffu;
     bool paired=(scenePaths() & 0x80000000u)!=0u;
     for (uint depth = 0u; depth < bounces; ++depth) {
 #ifdef RT_GLOBAL_ROOM
@@ -2481,6 +2481,9 @@ void main() {
                 float len=sqrt(len2), shift=1.0;
                 if(!giDelta) {
                     vec3 sourceN=normalize(triangles[state[oldSlot+size].w-1u].normal.xyz);
+                    if((scenePaths()&0x00040000u)!=0u && !giGloss &&
+                       !giFootprint(endpoint.xyz-old.xyz,segment,n,sourceN,dv,
+                                    2.0*params.eyeScale.w/float(dimensions.x),float(sceneSamples()))) continue;
                     shift=giShift(endpoint.xyz-old.xyz,segment,n,sourceN);
                     if(shift==0.0) continue;
                 }
@@ -2509,7 +2512,8 @@ void main() {
             }
         }
     }
-    bool worldReplay=worldGI && ((giGloss || giDelta) ? giDirectionalReady(avg,stats,passId) : giReady(avg,stats,passId,giCompactMode()));
+    bool linked=worldGI && (scenePaths()&0x00020000u)!=0u && !giGloss && !giDelta && giLinkedReady(avg,stats,passId);
+    bool worldReplay=linked || worldGI && ((giGloss || giDelta) ? giDirectionalReady(avg,stats,passId) : giReady(avg,stats,passId,giCompactMode()));
 #ifdef RT_LIVE_INDIRECT
     if(roomAccumulation()==-2.0 && material.kind==0u && material.finishData.w==0u &&
        beginIndirect(linearIndex,uint(imageSize(outputImage).x),uint(imageSize(outputImage).y),uint(params.right.w),color,

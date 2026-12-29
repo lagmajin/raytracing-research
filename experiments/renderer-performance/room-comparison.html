@@ -1,0 +1,23 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>間接光の再接続 | #84</title>
+<style>
+body{background:#15181c;color:#f2f3f4;margin:2vw auto;width:94vw;font:16px system-ui}
+h1{font-size:1.4em}select,button,input{padding:.5em;font:inherit;background:#292f35;color:white;border:1px solid #67717b;border-radius:5px}input{width:40vw;vertical-align:middle}
+figure{margin:1em 0;position:relative;aspect-ratio:16/9}img{width:100%;position:absolute;inset:0}#line{background:white;width:1px;position:absolute;top:0;bottom:0}p{color:#c7d0d7}header{display:flex;gap:8px;flex-wrap:wrap}
+</style><h1>間接光の再接続　1920 × 1080</h1><header>
+<select id="room"><option>Kitchen</option><option>Bathroom</option></select>
+<select id="api"><option>DXR</option><option>Vulkan</option></select>
+左<select id="a"></select>右<select id="b"></select>
+<button id="swap">左右を交換</button></header>
+<figure><img id="right" alt="右"><img id="left" alt="左"><div id="line"></div></figure>
+<label>境界位置 <input type="range" id="slider" min="0" max="100" value="50"></label>
+<p>参照は48パス平均。比較対象は最大12パス、適応サンプリングとデノイズあり。表示は共通トーンマッピング。誤差は変換前の線形RGBで評価。</p>
+<script>
+const el=id=>document.getElementById(id);
+for(const id of ["a","b"]) for(const [key,label] of Object.entries({ref:"参照",base:"再利用なし",reuse:"既存再利用",foot:"Footprint",early:"Footprint ＋ 早期再利用"})) el(id).add(new Option(label,key));
+el("a").value="reuse";el("b").value="foot";
+function update(){let prefix="reconnect-"+el("api").value.toLowerCase()+"-"+el("room").value.toLowerCase()+"-";
+el("left").src=prefix+el("a").value+".png";el("right").src=prefix+el("b").value+".png"}
+for(const s of document.querySelectorAll("select"))s.onchange=update;
+el("swap").onclick=()=>{let a=el("a"),b=el("b");[a.value,b.value]=[b.value,a.value];update()};
+el("slider").oninput=()=>{let p=el("slider").value;el("left").style.clipPath="inset(0 "+(100-p)+"% 0 0)";el("line").style.left=p+"%"};
+el("slider").oninput();update()</script></html>

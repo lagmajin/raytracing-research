@@ -2011,7 +2011,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             float len=sqrt(len2), shift=1;
                             if(!giDelta) {
                                 Quad sourceFace=quads[asuint(endpoint.w)-1u];
-                                shift=giShift(endpoint.xyz-old.xyz,link,n,normalize(cross(sourceFace.u,sourceFace.v)));
+                                float3 sourceN=normalize(cross(sourceFace.u,sourceFace.v));
+                                if((up.w==-0.5 || up.w==-0.25) && !giGloss && !giFootprint(endpoint.xyz-old.xyz,link,n,sourceN,
+                                    dv,2*lens.x/dimensions.x,float(pixelSpp))) continue;
+                                shift=giShift(endpoint.xyz-old.xyz,link,n,sourceN);
                                 if(shift==0) continue;
                             }
                             float4 prior=outputImage[slot+2u*area], surfaceRecord=0;
@@ -2045,6 +2048,8 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 // A rejected replay must write its fresh moments back.
                 if(giCompactMode() && (giDelta || giGloss))
                     reuseGI=giDirectionalReady(giMean,giStats,temporal.z&65535u);
+                if(up.w==-0.5 && giCompactMode() && !giDelta && !giGloss)
+                    reuseGI=reuseGI || giLinkedReady(giMean,giStats,temporal.z&65535u);
                 if(reuseGI) {
                     result+=giReplay(giMean,giStats,giPool);
                     bouncedPath=true;

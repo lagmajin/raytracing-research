@@ -141,6 +141,26 @@ bool giSameRay(MOM_RGB offset,MOM_RGB view,MOM_RGB incident) {
 // Reconnect a locally Lambertian segment. Convert the solid angle
 // at the old receiver to the new one, then update the receiver cosine.
 // The local albedo and incident radiance are assumed constant.
+// #84: compare the area of a pixel projected onto the receiver with
+// the area covered by one cosine-weighted sample at the next diffuse vertex.
+// Distance squared / (PDF * projected cosine) is in world area units.
+// This is a local eligibility heuristic, not a visibility certificate.
+bool giFootprint(MOM_RGB oldLink, MOM_RGB link, MOM_RGB n, MOM_RGB source,
+                 MOM_RGB eyeRay, float pixelAngle, float samples) {
+    float d2=dot(eyeRay,eyeRay);
+    float a2=dot(oldLink,oldLink), b2=dot(link,link);
+    if(min(d2,min(a2,b2))<1e-6) return false;
+    float incidence=abs(dot(n,eyeRay))/sqrt(d2);
+    if(incidence<0.1) return false;
+    float pixelArea=d2*pixelAngle*pixelAngle/incidence;
+    MOM_RGB u=oldLink/sqrt(a2), v=link/sqrt(b2);
+    float oldProj=dot(n,u)*abs(dot(source,u));
+    float newProj=dot(n,v)*abs(dot(source,v));
+    if(min(oldProj,newProj)<0.02) return false;
+    float proposalArea=3.14159265*min(a2/oldProj,b2/newProj)/max(1.0,samples);
+    MOM_RGB displacement=oldLink-link;
+    return pixelArea<=proposalArea && dot(displacement,displacement)<=pixelArea;
+}
 float giShift(MOM_RGB oldSegment,MOM_RGB segment,MOM_RGB receiver,MOM_RGB source) {
     float a=length(oldSegment), b=length(segment);
     if(min(a,b)<0.001) return 0.0;
@@ -166,6 +186,13 @@ void giFresh(inout MOM_RGBA avg,inout MOM_RGBA stats,MOM_RGB value) {
     avg.w+=1.0;
     avg.xyz+=delta/avg.w;
     stats.x+=dot(delta,value-avg.xyz);
+}
+// Only count real observations toward the variance guard. A prior link
+// permits one earlier replay; odd passes still refresh the local estimate.
+bool giLinkedReady(MOM_RGBA avg,MOM_RGBA stats,uint passId) {
+    return stats.z>0.0 && passId>0u && (passId&1u)==0u && avg.w>=4.0 &&
+        signalY(avg.xyz)<0.12 &&
+        stats.x<0.03*avg.w*(avg.w-1.0)*max(0.0009,dot(avg.xyz,avg.xyz));
 }
 bool giReady(MOM_RGBA avg,MOM_RGBA stats,uint passId,bool adaptiveGI) {
     if(passId<5u || avg.w<6.0 || signalY(avg.xyz)>0.15) return false;

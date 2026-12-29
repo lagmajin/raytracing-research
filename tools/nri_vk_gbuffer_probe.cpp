@@ -514,6 +514,7 @@ struct SamplingOptions {
     bool average = false, overlap = false, gpuMean = false;
     float adaptiveError = 0;
     bool varianceGuard = false, compactActive = false;
+    bool footprintGI=false, earlyGI=false;
     uint32_t cacheFlags = 0;
     bool resample = false, adaptiveDenoise = false, splitDenoise = false, feedbackDenoise = false, iterativeDenoise = false, detailDenoise = false, pairedRR = false, shadowCV = false, sharedShadow = false, screenReuse = false, bandShadow = false, previousCamera = false;
     Vec oldEye{}, oldTarget{};
@@ -689,7 +690,7 @@ public:
     }
 
     uint32_t pathFlags() const {
-        return sampling_.bounces | sampling_.cacheFlags | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u);
+        return sampling_.bounces | (sampling_.footprintGI ? 0x00040000u : 0u) | (sampling_.earlyGI ? 0x00020000u : 0u) | sampling_.cacheFlags | (sampling_.screenReuse ? 0x02000000u : 0u) | (sampling_.previousCamera ? 0x08000000u : 0u) | (sampling_.bandShadow ? 0x10000000u : 0u) | (sampling_.sharedShadow ? 0x20000000u : 0u) | (sampling_.shadowCV ? 0x40000000u : 0u) | (sampling_.pairedRR ? 0x80000000u : 0u);
     }
     uint32_t shadingFlags(bool fullPrimaryRay) const {
         return (fullPrimaryRay ? 1u : 0u) | (offsetOriginSegment_ ? 2u : 0u)
@@ -3715,6 +3716,9 @@ int main(int argc, char** argv) {
             if(sampling.spatialLeaf<1024) return 2;
         } else if (option == "--room-bound") {
             sampling.roomBound=true;
+        } else if (option == "--footprint-gi" || option == "--early-footprint-gi") {
+            sampling.earlyGI=option=="--early-footprint-gi";
+            sampling.footprintGI=true;
         } else if (option == "--room-compact") {
             sampling.roomCompact=true;
         } else if (option == "--room-lean") {
@@ -3960,6 +3964,8 @@ int main(int argc, char** argv) {
         if((sampling.giLoad || sampling.giSave) && (sampling.cacheFlags!=0x00300000u || (sampling.giLoad && sampling.previousCamera)))
             throw std::runtime_error("GI files require compact GI. Do not combine load with prior poses");
         if(sampling.giLoad) sampling.previousCamera=true;
+        if(sampling.footprintGI && (sampling.cacheFlags!=0x00300000u || sampling.giViews.empty() || sampling.giLoad))
+            throw std::runtime_error("--footprint-gi requires --compact-gi with --previous-camera");
         if(sampling.giViews.size()>1 && sampling.cacheFlags!=0x00300000u)
             throw std::runtime_error("Multiple prior poses require --compact-gi");
         if (sampling.screenReuse && ((sampling.previousCamera && !(sampling.cacheFlags&0x00200000u)) || fullPrimaryRay || !sampling.gpuMean || benchmarkPairs))

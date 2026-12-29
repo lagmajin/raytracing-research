@@ -1,0 +1,366 @@
+{
+  "bathroom-dxr": {
+    "reference": {
+      "mode": "ref",
+      "readback_bytes": 33177600,
+      "gpu_ms": 1070.65158,
+      "process_ms": 12007.647699909285,
+      "sha256": "5c32a1b131fbe803d0817d03e17a1f1638b4a01ac311c272bd6d0315aba9cb3d"
+    },
+    "rows": [
+      {
+        "mode": "base",
+        "readback_bytes": 33177600,
+        "gpu_ms": 229.887744,
+        "process_ms": 1643.5044999234378,
+        "sha256": "0c39bdcc2a1134842f223420f9b04a947f073a18279eaa36e7da051c3de8c5ec",
+        "mse": 0.5229895758382701,
+        "signed": -0.06383649116154318,
+        "smape": 0.41008272657845124
+      },
+      {
+        "mode": "reuse",
+        "readback_bytes": 33177600,
+        "gpu_ms": 253.86688,
+        "process_ms": 1674.5488999877125,
+        "sha256": "702b9886c2388f4e83b7a9c1afef7d7a24b880b01471dde090f12dd6b4d54b62",
+        "mse": 0.5245732179729663,
+        "signed": -0.06888215089004696,
+        "smape": 0.4409964670128432
+      },
+      {
+        "mode": "foot",
+        "readback_bytes": 33177600,
+        "gpu_ms": 252.731968,
+        "process_ms": 1761.8707000510767,
+        "sha256": "a39de39e03d4b33e8cc68ebaf0f2470b6652647a970d75a9f3d900e97e25030d",
+        "mse": 0.5245751105942367,
+        "signed": -0.068889049769507,
+        "smape": 0.441143225363894
+      },
+      {
+        "mode": "early",
+        "readback_bytes": 33177600,
+        "gpu_ms": 250.687648,
+        "process_ms": 1700.6215999135748,
+        "sha256": "509ed87e586a32d88dd6a7af4875acc223684988066b42c6375390c850c01422",
+        "mse": 0.5256107238874199,
+        "signed": -0.07260604658494638,
+        "smape": 0.451535990123693
+      },
+      {
+        "mode": "early",
+        "readback_bytes": 33177600,
+        "gpu_ms": 248.272544,
+        "process_ms": 1697.2565000178292,
+        "sha256": "509ed87e586a32d88dd6a7af4875acc223684988066b42c6375390c850c01422",
+        "mse": 0.5256107238874199,
+        "signed": -0.07260604658494638,
+        "smape": 0.451535990123693
+      },
+      {
+        "mode": "foot",
+        "readback_bytes": 33177600,
+        "gpu_ms": 263.115776,
+        "process_ms": 1728.9682999253273,
+        "sha256": "a39de39e03d4b33e8cc68ebaf0f2470b6652647a970d75a9f3d900e97e25030d",
+        "mse": 0.5245751105942367,
+        "signed": -0.068889049769507,
+        "smape": 0.441143225363894
+      },
+      {
+        "mode": "reuse",
+        "readback_bytes": 33177600,
+        "gpu_ms": 244.558112,
+        "process_ms": 1759.5072000985965,
+        "sha256": "702b9886c2388f4e83b7a9c1afef7d7a24b880b01471dde090f12dd6b4d54b62",
+        "mse": 0.5245732179729663,
+        "signed": -0.06888215089004696,
+        "smape": 0.4409964670128432
+      },
+      {
+        "mode": "base",
+        "readback_bytes": 33177600,
+        "gpu_ms": 217.1864,
+        "process_ms": 1613.3059000130743,
+        "sha256": "0c39bdcc2a1134842f223420f9b04a947f073a18279eaa36e7da051c3de8c5ec",
+        "mse": 0.5229895758382701,
+        "signed": -0.06383649116154318,
+        "smape": 0.41008272657845124
+      }
+    ]
+  },
+  "bathroom-vulkan": {
+    "reference": {
+      "mode": "ref",
+      "readback_bytes": 33177600,
+      "gpu_ms": 7377.183104,
+      "process_ms": 11674.480100045912,
+      "sha256": "389e766e88500b500bca5b0f0df0a4f8e117fbe8f1c8ccd33698e9e7e24e0d31"
+    },
+    "rows": [
+      {
+        "mode": "base",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1505.055296,
+        "process_ms": 4808.102599927224,
+        "sha256": "c319a97190787613458855694d63639caf8bba050fdc4ef570f681d0afcca5ac",
+        "mse": 0.400048311538003,
+        "signed": -0.11367963150704279,
+        "smape": 0.37419881879028094
+      },
+      {
+        "mode": "reuse",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1177.209856,
+        "process_ms": 5005.815500044264,
+        "sha256": "4f6a4f98c7f287d13b7a51342fd70f374689ec5e97465c007ba7e160e2686bdd",
+        "mse": 0.4303105698929723,
+        "signed": -0.13818041237564363,
+        "smape": 0.4303172421445963
+      },
+      {
+        "mode": "foot",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1207.92768,
+        "process_ms": 3335.109499981627,
+        "sha256": "96a7c4de1e691f55d075df6408fa2d2f52cf497e30fc422ab7a029db58c20935",
+        "mse": 0.43031814338560254,
+        "signed": -0.13820683560963404,
+        "smape": 0.43074048397092296
+      },
+      {
+        "mode": "early",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1219.17664,
+        "process_ms": 3330.3417999995872,
+        "sha256": "c5b14312eb1cb926b0fbf36d2fa4ad4d9b3d9196a5d2459ec2152c1fabdba3b6",
+        "mse": 0.442190848218691,
+        "signed": -0.1477933765649978,
+        "smape": 0.4459443662267969
+      },
+      {
+        "mode": "early",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1088.77296,
+        "process_ms": 3139.7884999169037,
+        "sha256": "c5b14312eb1cb926b0fbf36d2fa4ad4d9b3d9196a5d2459ec2152c1fabdba3b6",
+        "mse": 0.442190848218691,
+        "signed": -0.1477933765649978,
+        "smape": 0.4459443662267969
+      },
+      {
+        "mode": "foot",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1140.427776,
+        "process_ms": 3214.380200020969,
+        "sha256": "96a7c4de1e691f55d075df6408fa2d2f52cf497e30fc422ab7a029db58c20935",
+        "mse": 0.43031814338560254,
+        "signed": -0.13820683560963404,
+        "smape": 0.43074048397092296
+      },
+      {
+        "mode": "reuse",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1153.724416,
+        "process_ms": 3234.4291999470443,
+        "sha256": "4f6a4f98c7f287d13b7a51342fd70f374689ec5e97465c007ba7e160e2686bdd",
+        "mse": 0.4303105698929723,
+        "signed": -0.13818041237564363,
+        "smape": 0.4303172421445963
+      },
+      {
+        "mode": "base",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1363.086336,
+        "process_ms": 3391.857299953699,
+        "sha256": "c319a97190787613458855694d63639caf8bba050fdc4ef570f681d0afcca5ac",
+        "mse": 0.400048311538003,
+        "signed": -0.11367963150704279,
+        "smape": 0.37419881879028094
+      }
+    ]
+  },
+  "kitchen-dxr": {
+    "reference": {
+      "mode": "ref",
+      "readback_bytes": 33177600,
+      "gpu_ms": 703.046528,
+      "process_ms": 2633.97610001266,
+      "sha256": "328b825f353200606bda534de6da2841d017ba3399d420ab615617ad63d6d3ee"
+    },
+    "rows": [
+      {
+        "mode": "base",
+        "readback_bytes": 33177600,
+        "gpu_ms": 238.836,
+        "process_ms": 2709.9938000319526,
+        "sha256": "2ceff5c0c45c4fbee63619406a2838c538bb8455dcfdd483ee62c6f1bac8db6f",
+        "mse": 0.03876209438264703,
+        "signed": -0.0286666418172136,
+        "smape": 0.401830257095237
+      },
+      {
+        "mode": "reuse",
+        "readback_bytes": 33177600,
+        "gpu_ms": 234.064992,
+        "process_ms": 2775.631800061092,
+        "sha256": "5fd2a04068c1173fe4fbf7be56d82ee302d64fe9e1eaab66eabc0dd1e169d54a",
+        "mse": 0.039513262383180994,
+        "signed": -0.03385169447558975,
+        "smape": 0.4409832507412112
+      },
+      {
+        "mode": "foot",
+        "readback_bytes": 33177600,
+        "gpu_ms": 255.424064,
+        "process_ms": 2714.429499930702,
+        "sha256": "9e5a56dc758115901fb2a9696b8a97c41641f12eaa3b2c805da2e7ae035434fd",
+        "mse": 0.03951688573309025,
+        "signed": -0.03387058322218863,
+        "smape": 0.4413449522407058
+      },
+      {
+        "mode": "early",
+        "readback_bytes": 33177600,
+        "gpu_ms": 247.813344,
+        "process_ms": 2753.2996999798343,
+        "sha256": "3861bb513b46fc94d91bbe9698357f28ca131e7bbb6b28be6eb9d5f7c6941161",
+        "mse": 0.04065463475121016,
+        "signed": -0.041477083492908774,
+        "smape": 0.48623411037085756
+      },
+      {
+        "mode": "early",
+        "readback_bytes": 33177600,
+        "gpu_ms": 242.712992,
+        "process_ms": 2767.6433000015095,
+        "sha256": "3861bb513b46fc94d91bbe9698357f28ca131e7bbb6b28be6eb9d5f7c6941161",
+        "mse": 0.04065463475121016,
+        "signed": -0.041477083492908774,
+        "smape": 0.48623411037085756
+      },
+      {
+        "mode": "foot",
+        "readback_bytes": 33177600,
+        "gpu_ms": 254.159136,
+        "process_ms": 2767.665999941528,
+        "sha256": "9e5a56dc758115901fb2a9696b8a97c41641f12eaa3b2c805da2e7ae035434fd",
+        "mse": 0.03951688573309025,
+        "signed": -0.03387058322218863,
+        "smape": 0.4413449522407058
+      },
+      {
+        "mode": "reuse",
+        "readback_bytes": 33177600,
+        "gpu_ms": 266.832832,
+        "process_ms": 2790.2125000255182,
+        "sha256": "5fd2a04068c1173fe4fbf7be56d82ee302d64fe9e1eaab66eabc0dd1e169d54a",
+        "mse": 0.039513262383180994,
+        "signed": -0.03385169447558975,
+        "smape": 0.4409832507412112
+      },
+      {
+        "mode": "base",
+        "readback_bytes": 33177600,
+        "gpu_ms": 233.28112,
+        "process_ms": 2789.385600015521,
+        "sha256": "2ceff5c0c45c4fbee63619406a2838c538bb8455dcfdd483ee62c6f1bac8db6f",
+        "mse": 0.03876209438264703,
+        "signed": -0.0286666418172136,
+        "smape": 0.401830257095237
+      }
+    ]
+  },
+  "kitchen-vulkan": {
+    "reference": {
+      "mode": "ref",
+      "readback_bytes": 33177600,
+      "gpu_ms": 6516.184064,
+      "process_ms": 13231.269099982455,
+      "sha256": "d4ece5f1c891cc8ae7b6c8ea11178f38b7ce9383ad390c21bc7eecb65321b69d"
+    },
+    "rows": [
+      {
+        "mode": "base",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1518.762464,
+        "process_ms": 8367.17260000296,
+        "sha256": "fdaec1f753107156e434fd66fe1790a0b527e3168dfd61015faf0188c99545de",
+        "mse": 0.11519207197606399,
+        "signed": -0.01550651502497635,
+        "smape": 0.14149925372993072
+      },
+      {
+        "mode": "reuse",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1144.317952,
+        "process_ms": 8744.2687000148,
+        "sha256": "bcf3523982cce8bd56ddb6901960ba04382439784d9de7a9b872d968c099fd07",
+        "mse": 0.1156020668410515,
+        "signed": -0.0198916175484542,
+        "smape": 0.15000652371704146
+      },
+      {
+        "mode": "foot",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1041.6384,
+        "process_ms": 5717.874999972992,
+        "sha256": "35ba5fcb2f942cc2750a49d4d60be02f91da2f0464a912b1f6130c0502c6e115",
+        "mse": 0.11560390156019404,
+        "signed": -0.01990595932004995,
+        "smape": 0.15004892869507755
+      },
+      {
+        "mode": "early",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1502.647296,
+        "process_ms": 6719.745600013994,
+        "sha256": "aa9df6aceff36a662687c5d7200e9913fa29c9152dfd92236faf5f951de7cbd7",
+        "mse": 0.11571506661812551,
+        "signed": -0.020941179093394442,
+        "smape": 0.15626704448317902
+      },
+      {
+        "mode": "early",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1254.23744,
+        "process_ms": 5976.768199936487,
+        "sha256": "aa9df6aceff36a662687c5d7200e9913fa29c9152dfd92236faf5f951de7cbd7",
+        "mse": 0.11571506661812551,
+        "signed": -0.020941179093394442,
+        "smape": 0.15626704448317902
+      },
+      {
+        "mode": "foot",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1183.949824,
+        "process_ms": 6261.437100009061,
+        "sha256": "35ba5fcb2f942cc2750a49d4d60be02f91da2f0464a912b1f6130c0502c6e115",
+        "mse": 0.11560390156019404,
+        "signed": -0.01990595932004995,
+        "smape": 0.15004892869507755
+      },
+      {
+        "mode": "reuse",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1370.604256,
+        "process_ms": 6323.8116999855265,
+        "sha256": "bcf3523982cce8bd56ddb6901960ba04382439784d9de7a9b872d968c099fd07",
+        "mse": 0.1156020668410515,
+        "signed": -0.0198916175484542,
+        "smape": 0.15000652371704146
+      },
+      {
+        "mode": "base",
+        "readback_bytes": 33177600,
+        "gpu_ms": 1613.189792,
+        "process_ms": 6468.538799905218,
+        "sha256": "fdaec1f753107156e434fd66fe1790a0b527e3168dfd61015faf0188c99545de",
+        "mse": 0.11519207197606399,
+        "signed": -0.01550651502497635,
+        "smape": 0.14149925372993072
+      }
+    ]
+  }
+}
