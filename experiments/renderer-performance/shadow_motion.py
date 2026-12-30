@@ -58,7 +58,7 @@ def choose(rows):
             eligible.append(m)
     return min(eligible,key=lambda m:stats(groups[m])[0])
 
-def bench(api,scene):
+def bench(api,scene,output=None):
     ref,_=run(api,scene,'ref')
     rows=[]
     for order in (modes(scene),modes(scene)[::-1]):
@@ -70,7 +70,7 @@ def bench(api,scene):
     selected=choose(rows)
     _,test=run(api,scene,selected)
     assert test['sha']==rows[0]['sha']
-    (root/f'{api}-{scene}.json').write_text(json.dumps(dict(rows=rows,selected=selected,verify=test),indent=2)+'\n')
+    (output or root/f'{api}-{scene}.json').write_text(json.dumps(dict(rows=rows,selected=selected,verify=test),indent=2)+'\n')
 
 def motion_error(api,variants=('native','history','reject')):
     previous,_=g.f.g.run(api,'dynamic','previous',32)

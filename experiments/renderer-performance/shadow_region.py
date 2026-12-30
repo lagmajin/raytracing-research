@@ -3,24 +3,48 @@ import shadow_motion as m
 from pathlib import Path
 import sys, json, os
 import numpy as np
-m.root=m.g.root=m.g.f.g.root=Path('out/shadow-region')
+queued='--queue' in sys.argv
+m.root=m.g.root=m.g.f.g.root=Path('out/shadow-queue' if queued else 'out/shadow-region')
 m.root.mkdir(exist_ok=True)
 original=m.flags
 
 def flags(scene,mode):
+    if mode=='queue': return flags(scene,'region')+['S8_QUEUE']
+    if mode=='support': return flags(scene,'flow')+['FLAG_SUPPORT']
+    if mode=='confidence': return flags(scene,'flow')+['FLAG_CONFIDENCE']
     if mode=='region': return original(scene,'short')+['S8_REGION']
     if mode=='flow': return original(scene,'history')+['FLAG_FLOW']
     return original(scene,mode)
 
 def modes(scene):
+    if queued: return ['native','short','region','queue']+(['flow','confidence'] if scene=='dynamic' else [])
     return ['native','short','region']+(['history','reject','flow'] if scene=='dynamic' else [])
 
 m.flags,m.modes=flags,modes
 if __name__=='__main__':
     op=sys.argv[1]
-    if op=='build-audit':
+    if op=='build-support' and queued:
+        m.g.f.g.build('dynamic-support',['-DWF_'+k+'=1' for k in flags('dynamic','support')])
+    elif op=='support' and queued:
+        for api in ('dx','vk'):
+            m.modes=lambda scene:['native','flow','support']
+            # Keep the original queue measurements alongside this second run.
+            m.bench(api,'dynamic',m.root/f'{api}-support.json')
+            m.motion_error(api,['native','flow','confidence','support'])
+    elif op=='quality' and queued:
+        api,objective=sys.argv[2:4]
+        if api not in ('dx','vk') or objective not in ('lag','mse'):
+            raise ValueError('quality dx|vk lag|mse --queue')
+        change=json.loads((m.root/f'{api}-change.json').read_text())
+        mode=min(('flow','confidence','support'),key=lambda k:change[k][objective])
+        table='support' if mode=='support' else 'dynamic'
+        rows=json.loads((m.root/f'{api}-{table}.json').read_text())['rows']
+        _,test=m.run(api,'dynamic',mode)
+        assert [r['sha'] for r in rows if r['mode']==mode]==[test['sha']]*2
+        print(api,objective,mode,test['ms'])
+    elif op=='build-audit':
         for scene in ('dynamic','kitchen'):
-            keys=flags(scene,'region')+['SHADOW_AUDIT']
+            keys=flags(scene,'queue' if queued else 'region')+['SHADOW_AUDIT']
             m.g.f.g.build(scene+'-audit',['-DWF_'+k+('' if '=' in k else '=1') for k in keys])
     elif op=='audit':
         os.environ['RT_SHADOW8']='f'
@@ -52,7 +76,7 @@ if __name__=='__main__':
         rows=[]
         for scene in ('dynamic','kitchen'):
             for api in ('dx','vk'):
-                for mode in ('native','short','region'):
+                for mode in modes(scene):
                     log=(m.root/f'{api}-{scene}-{scene}-{mode}-20.log').read_text()
                     times=list(map(float,re.search(r'studio_samples_ms=([0-9.,e+-]+)',log)[1].split(',')))
                     assert len(times)==20 and min(times)>0
@@ -63,5 +87,5 @@ if __name__=='__main__':
         for scene in ('dynamic','kitchen'):
             for api in ('dx','vk'): m.bench(api,scene)
     elif op=='region':
-        for api in ('dx','vk'): m.motion_error(api,['native','history','reject','flow'])
+        for api in ('dx','vk'): m.motion_error(api,['native','flow','confidence'] if queued else ['native','history','reject','flow'])
     else: raise ValueError(op)

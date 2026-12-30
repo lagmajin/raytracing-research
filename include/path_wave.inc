@@ -1430,12 +1430,25 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
 #endif
     uint record=sampleNo*3u*wfDepth()+step;
+#ifdef WF_S8_QUEUE
+    // Only the first bounce after the pilot uses the split queue.
+    bool splitShadow=worldQueue && bounce==0u && sampleNo>0u && samples<=128u;
+    bool auxRay=false;
+    if(splitShadow && phase==0u && i<2u) WF_AUX(2u*sampleNo+i)=0u;
+#endif
     if(worldQueue && step>0u) {
         live=i<wfCount(wfHeader(size,record-1u));
 #ifdef WF_RADIX
         if(live && phase==2u) {
             uint front=WF_AUX(2u*(record/3u));
             if(i>=front) i=size-1u-(i-front);
+        }
+#endif
+#ifdef WF_S8_QUEUE
+        if(splitShadow && live && phase==2u) {
+            uint frontCount=WF_AUX(2u*sampleNo);
+            auxRay=i<frontCount;
+            if(!auxRay) i=size-1u-(i-frontCount);
         }
 #endif
         if(live) i=wfIndex(6u*size+i,(phase+2u)%3u);
@@ -1783,7 +1796,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     F knots;
 #ifdef WF_SHADOW_AUDIT
                     if(bounce==0u) {
-#ifdef WF_S8_REGION
+#ifdef WF_S8_QUEUE
+                        if(splitShadow) {
+                            bool hit=false;
+                            if(auxRay) hit=wfBlocker8(size,samples,o.xyz,direction,o.w);
+                            wfAcc(i,V(1.0,auxRay?1.0:0.0,hit?1.0:0.0));
+                        } else {
+                            bool hit=wfRegionalBlocker(size,samples,sampleNo,i,o.xyz,direction,o.w);
+                            wfAcc(i,V(1.0,0.0,hit?1.0:0.0));
+                        }
+#elif defined(WF_S8_REGION)
                         bool blocked=wfRegionalBlocker(size,samples,sampleNo,i,o.xyz,direction,o.w);
                         wfAcc(i,V(1.0,0.0,blocked?1.0:0.0));
 #else
@@ -1794,7 +1816,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
                     return;
 #elif defined(WF_SHADOW8)
-#ifdef WF_S8_REGION
+#ifdef WF_S8_QUEUE
+                    bool auxBlocked=false;
+                    if(bounce==0u) {
+                        if(!splitShadow) auxBlocked=wfRegionalBlocker(size,samples,sampleNo,i,o.xyz,direction,o.w);
+                        else if(auxRay) auxBlocked=wfBlocker8(size,samples,o.xyz,direction,o.w);
+                    }
+                    if(auxBlocked) {
+#elif defined(WF_S8_REGION)
                     if(bounce==0u && wfRegionalBlocker(size,samples,sampleNo,i,o.xyz,direction,o.w)) {
 #else
                     if(bounce==0u && wfBlocker8(size,samples,o.xyz,direction,o.w)) {
@@ -1837,6 +1866,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
 #endif
 #ifdef WF_FLAG_FLOW
+#ifdef WF_FLAG_CONFIDENCE
+                    // Do not leak prior light through a current opaque flag hit.
+                    if(flagNow) return;
+#endif
                     float previousX=0.0;
                     if(flagNow || wfFlagHit(o.xyz,direction,o.w,flagFrame-1.0)) {
                         // Project blocker displacement away from the sampled light
@@ -2469,17 +2502,27 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     }
     if(lane==0u) wfCounts=0u;
     WF_SYNC;
-#ifdef WF_RADIX
+#if defined(WF_RADIX) || defined(WF_S8_QUEUE)
     // One binary digit, unordered within a bin. Independent cursors grow
     // inward so neither a histogram dispatch nor a spinning look-back is needed.
+#ifdef WF_S8_QUEUE
+    if(splitShadow && phase==1u) {
+        bool back=false;
+        if(live) back=!wfSelectedRegion(size,samples,i);
+#else
     if(worldQueue && phase==1u) {
         bool back=false;
         if(live) back=wfLoad(5u*size+i).x<0.0;
+#endif
         uint prior=0u;
         WF_RESERVE(wfCounts,live ? (back ? 256u : 1u) : 0u,prior)
         WF_SYNC;
         if(lane==0u) {
+#ifdef WF_S8_QUEUE
+            uint addr=2u*sampleNo;
+#else
             uint addr=2u*(record/3u);
+#endif
             uint a=wfCounts&255u,b=wfCounts>>8u;
             uint left=0u,right=0u;
             if(a>0u) { WF_ADD(WF_AUX(addr),a,left); }

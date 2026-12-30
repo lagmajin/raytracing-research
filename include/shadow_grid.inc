@@ -61,10 +61,18 @@ bool wfBlocker8(uint size,uint samples,V o,V d,float t) {
 #ifdef WF_S8_REGION
 // One pilot sample, no read/write overlap between classification and use.
 // Reserved words 1280..1855 after the FP32 tree, before the light grid.
-bool wfRegionalBlocker(uint size,uint samples,uint sampleNo,uint pixel,V o,V d,float t) {
+uint wfRegionSlot(uint pixel) {
     WF_DIM dim=wfDimensions();
-    uint slot=1280u+32u*((pixel/dim.x)*18u/dim.y)+(pixel%dim.x)*32u/dim.x;
+    return 1280u+32u*((pixel/dim.x)*18u/dim.y)+(pixel%dim.x)*32u/dim.x;
+}
+bool wfSelectedRegion(uint size,uint samples,uint pixel) {
+    uint packedCounts=WF_AUX(wfRegionSlot(pixel));
+    uint count=packedCounts&65535u;
+    return count>=16u && (packedCounts>>16u)*4u>=count;
+}
+bool wfRegionalBlocker(uint size,uint samples,uint sampleNo,uint pixel,V o,V d,float t) {
     if(sampleNo==0u) {
+        uint slot=wfRegionSlot(pixel);
 #ifdef WF_SHADOW_AUDIT
         wfAcc(pixel,V(0,1,0));
 #endif
@@ -73,9 +81,7 @@ bool wfRegionalBlocker(uint size,uint samples,uint sampleNo,uint pixel,V o,V d,f
         WF_ADD(WF_AUX(slot),hit?65537u:1u,unused);
         return hit;
     }
-    uint packedCounts=WF_AUX(slot);
-    uint count=packedCounts&65535u;
-    if(count<16u || (packedCounts>>16u)*4u<count) return false;
+    if(!wfSelectedRegion(size,samples,pixel)) return false;
 #ifdef WF_SHADOW_AUDIT
     wfAcc(pixel,V(0,1,0));
 #endif
@@ -166,7 +172,14 @@ float wfShadowHistory(uint size,uint samples,uint sampleNo,uint pixel,V p,uint t
         WF_HIST((frame&1u)*size+pixel)=(wfPack(z,0.0)&65535u)|(tag<<16u)|(uint(value*31.0+0.5)<<24u)|(age<<29u);
 #else
     float variance=mean*(1.0-mean);
+#ifdef WF_FLAG_SUPPORT
+    // More reuse for multiple consistent spatial taps. Limit trust in
+    // ambiguous reprojected samples from a different position on the light.
+    float blend=previousX==0.0 ? min(0.74,mass*0.24) : min(0.40,mass*0.20);
+    float value=raw+(mean-raw)*blend*(0.55+1.8*variance);
+#else
     float value=raw+(mean-raw)*min(0.65,mass*0.18)*(0.35+2.6*variance);
+#endif
     if((sampleNo&1u)!=0u && tag<256u)
         WF_HIST((frame&1u)*size+pixel)=(wfPack(z,0.0)&65535u)|(tag<<16u)|(uint(value*255.0+0.5)<<24u);
 #endif
