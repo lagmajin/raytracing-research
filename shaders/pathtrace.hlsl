@@ -2,6 +2,9 @@
 #define RT_FORMULA 0
 #endif
 // DXR 1.1 inline ray tracing, Shader Model 6.5.
+#ifdef RT_LANE_ORDER
+#include "../include/lane_order_130.inc"
+#endif
 struct Material { float3 color; uint kind; float ior, alpha, invLoss; uint reduced; float4 lo, hi; float2 uvScale,uvOffset; uint textureLayer; uint spectralColumn; uint2 texturePad; };
 // pad0 bit 31 tags exact-black emitters; light-tree/index readers mask it.
 struct Quad { float3 p; uint material; float3 u; uint pad0; float3 v; uint pad1; float2 uv0,uvU,uvV; float3 n0,nU,nV; };
@@ -2308,6 +2311,11 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
+#ifdef RT_LANE_ORDER
+    uint2 local130=uint2(id.xy) & 7u;
+    uint lane130=laneOrder130(local130.x,local130.y);
+    id.xy=id.xy-uint2(local130)+uint2(lane130 & 7u,lane130 >> 3u);
+#endif
     if(schedule==0xad0cu) {
         uint tile=uint(outputImage[2073600u+4179729u+id.x/8u].x);
         id.xy=uint2(tile%240u,tile/240u)*8u+(id.xy&7u);

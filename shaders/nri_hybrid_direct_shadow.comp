@@ -2195,6 +2195,9 @@ uint materialBin(uint i,uint size) {
 #ifdef RT_ROOM_STREAM
 #include "room_stream.glsl"
 #endif
+#ifdef RT_LANE_ORDER
+#include "../include/lane_order_130.inc"
+#endif
 #ifdef RT_GPU_TILES
 void shadePixel(ivec2 pixel) {
 #ifdef RT_HIT_AUDIT
@@ -2220,6 +2223,11 @@ void main() {
     }
 #endif
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
+#ifdef RT_LANE_ORDER
+    uvec2 local130=uvec2(pixel) & 7u;
+    uint lane130=laneOrder130(local130.x,local130.y);
+    pixel=pixel-ivec2(local130)+ivec2(lane130 & 7u,lane130 >> 3u);
+#endif
     if((params.meta.y>>16u)==0xad0au) {
         lodReduce(params.meta.y&7u,uint(pixel.x+1920*pixel.y));
         return;
