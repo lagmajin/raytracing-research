@@ -1,0 +1,66 @@
+[
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "mode": "one",
+    "pixels": 262144,
+    "selected": 0,
+    "extra": 0
+  },
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "mode": "two",
+    "pixels": 262144,
+    "selected": 0,
+    "extra": 0
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "mode": "one",
+    "pixels": 262144,
+    "selected": 0,
+    "extra": 0
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "mode": "two",
+    "pixels": 262144,
+    "selected": 0,
+    "extra": 0
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "mode": "one",
+    "pixels": 2073600,
+    "selected": 939,
+    "extra": 939
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "mode": "two",
+    "pixels": 2073600,
+    "selected": 939,
+    "extra": 1878
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "mode": "one",
+    "pixels": 2073600,
+    "selected": 932,
+    "extra": 932
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "mode": "two",
+    "pixels": 2073600,
+    "selected": 932,
+    "extra": 1864
+  }
+]

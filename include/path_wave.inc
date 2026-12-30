@@ -245,7 +245,15 @@ void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
     if(bounce>0u) {
         float lum=dot(value,V(0.2126,0.7152,0.0722));
         if(lum>8.0) {
+#ifdef WF_DI_RETRY
+            F pilot=wfLoad(i);
+            float limit=max(8.0,4.0*abs(pilot.w));
+            // Negative W marks a clipped pixel. Preserve the same limit
+            // for the second pilot and all remaining pilot contributions.
+            if(lum>limit) wfStore(i,F(pilot.xyz,-max(2.0,abs(pilot.w))));
+#else
             float limit=max(8.0,4.0*wfLoad(i).w);
+#endif
             value*=min(1.0,limit/lum);
         }
     }
@@ -1493,13 +1501,42 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     // Continue every random dimension through the frame boundary. Keep
     // the local sample count for normalization and the retirement passes.
     sampleNo+=studioFrame()*samples;
+#ifdef WF_DI_RETRY
+    // Keep physical dispatch headers separate from logical frame time.
+    uint passDI=sampleNo;
+    uint subDI=passDI%(2u+WF_DI_RETRY);
+    uint frameDI=passDI/(2u+WF_DI_RETRY);
+    bool extraDI=subDI>=2u;
+    sampleNo=frameDI*2u+min(subDI,1u);
+    uint randomDI=extraDI ? 1024u+passDI : sampleNo;
+    if(step==0u && extraDI && live) {
+        F pilot=wfLoad(i);
+        live=pilot.w<0.0;
+#ifdef WF_DI_RETRY_AUDIT
+        // Capture the actual last-frame retry predicate before any retrace.
+        if(frameDI+1u==samples/(2u+WF_DI_RETRY)) {
+            if(subDI==2u) wfStore(i,F(live?1.0:0.0,live?float(WF_DI_RETRY):0.0,1.0,0.0));
+            live=false;
+        }
+#endif
+        if(live && subDI==2u) {
+            // Both pilots were normalized by two. Extra draws use the
+            // final denominator and a separate, wider highlight limit.
+            wfStore(i,F(pilot.xyz*(2.0/float(2u+WF_DI_RETRY)),-1e20));
+        }
+    }
+#endif
 #ifdef WF_FREQUENCY
 #ifndef WF_REFRESH
     if(worldQueue && step==0u && (sampleNo&1u)==0u && i<1024u)
         WF_AUX(3072u+i+1024u*((sampleNo/2u)&1u))=0u;
 #endif
 #endif
+#ifdef WF_DI_RETRY
+    uint record=passDI*3u*wfDepth()+step;
+#else
     uint record=sampleNo*3u*wfDepth()+step;
+#endif
 #ifdef WF_S8_QUEUE
     // Only the first bounce after the pilot uses the split queue.
     bool splitShadow=worldQueue && bounce==0u && sampleNo>0u && samples<=128u;
@@ -1544,7 +1581,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     uint sortTag=0u;
 #endif
 #ifdef WF_FRAME_PAIR
+#ifdef WF_DI_RETRY
+    float wfNorm=extraDI ? float(2u+WF_DI_RETRY) : 2.0;
+#else
     float wfNorm=2.0;
+#endif
 #else
     float wfNorm=float(samples);
 #endif
@@ -1579,6 +1620,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if((sampleNo&1u)==0u && i<576u) WF_AUX(256u+576u*((sampleNo/2u)&1u)+i)=0u;
 #endif
             uint cameraPixel=i, cameraSample=sampleNo;
+#ifdef WF_DI_RETRY
+            cameraSample=randomDI;
+#endif
             if((options&2097152u)!=0u && areaReplay(sampleNo)) {
                 uint neighbor=i^1u;
                 float correction=1.0;
@@ -1605,6 +1649,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
                 wfStore(wfHistory(size,i)+2u*size,F(correction,0,0,0));
             }
+#ifdef WF_DI_HOLDOUT
+            cameraSample+=4096u;
+#endif
             uint seed=wfSeed(cameraPixel)+cameraSample*0x9e3779b9u;
             float a=wfRand(seed);
             float b=wfRand(seed);
@@ -2014,7 +2061,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 beta=(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).xyz;
             }
             V n=dot(hit.xyz,d.xyz)<0.0 ? hit.xyz : -hit.xyz;
+#ifdef WF_DI_RETRY
+            uint seed=wfSeed(i)+randomDI*0x9e3779b9u+bounce*0x85ebca6bu+0x31415926u;
+#else
             uint seed=wfSeed(i)+sampleNo*0x9e3779b9u+bounce*0x85ebca6bu+0x31415926u;
+#ifdef WF_DI_HOLDOUT
+            seed+=4096u*0x9e3779b9u;
+#endif
+#endif
             uint kind;
             float ior;
             V axis;

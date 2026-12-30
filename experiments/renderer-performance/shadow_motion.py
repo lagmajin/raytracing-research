@@ -32,12 +32,13 @@ def run(api,scene,mode):
     if 'SHADOW8' in keys: os.environ['RT_SHADOW8']='f'
     if 'SHADOW_FILTER' in keys: os.environ['RT_SHADOW_FILTER']='1'
     name=scene+'-'+mode
-    x,r=g.f.g.run(api,scene,name,32 if mode=='ref' else 20)
+    passes=2+sum(int(k.split('=')[1]) for k in keys if k.startswith('DI_RETRY='))
+    x,r=g.f.g.run(api,scene,name,32 if mode=='ref' else passes*10)
     if 'SHADOW8' in keys:
         assert 'shadow8_bytes=4036' in (root/f'{api}-{scene}-{name}-20.log').read_text()
     r['mode']=mode
     if mode!='ref':
-        frames=np.array(r.pop('times')).reshape(-1,2).sum(axis=1)[2:]
+        frames=np.array(r.pop('times')).reshape(-1,passes).sum(axis=1)[2:]
         assert len(frames)==8 and np.all(frames>0)
         r.update(ms=float(np.median(frames)),frames=frames.tolist())
     return x,r

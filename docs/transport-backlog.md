@@ -6,7 +6,7 @@
 
 |順|参照する実装・資料|現在地と次の比較|優先する理由と検証条件|
 |---|---|---|---|
-|1|[shocker / GfxExp](https://github.com/shocker-0x15/GfxExp)|[ReGIRと画面上の光源候補の部分再利用](direct-reservoir-budget.md)を実測。[Tungstenの立体角との併用](direct-solid-angle.md)も実測。次は寄与制限で暗くなった画素を追加標本で補正し、独立seedで比較|光源抽選・影の両方に効く可能性。全バウンスの評価回数、複数seedでの外れ値、履歴破棄時も測る|
+|1|[shocker / GfxExp](https://github.com/shocker-0x15/GfxExp)|[ReGIRと画面上の光源候補の部分再利用](direct-reservoir-budget.md)を実測。[Tungstenの立体角との併用](direct-solid-angle.md)も実測。[制限画素の追加標本と別seed検証](direct-retry.md)はVulkan Kitchenに限定採用|光源抽選・影の両方に効く可能性。全バウンスの評価回数、複数seedでの外れ値、履歴破棄時も測る|
 |2|[tunabrain / Tungsten](https://github.com/tunabrain/tungsten/blob/88ea02044dbaf20472a8173b6752460b50c096d8/src/core/integrators/TraceBase.cpp#L417-L458)|[面光源の立体角と候補IDの再評価](direct-solid-angle.md)を両APIで試験。全灯の重みをセルで償却する案は未実装|小数灯では全灯の推定費が高い。2灯・多数灯で一様抽選と比較し、MISの競合PDFも合わせる|
 |3|[diharaw / hybrid-rendering](https://github.com/diharaw/hybrid-rendering)|[移動影の再投影](shadow-local.md)を部分実験。次はインスタンスIDと動体の前変換を照合|低sppの品質に直結。物体移動とカメラ回転を分け、残像とMSEを併記|
 |4|[Ingo Wald](https://github.com/ingowald)・下記S7|OptiX例の概要まで。細長い毛髪を方向付き境界でまとめる案は未検証|Kitchenで対象が乏しいためJunkshopで候補交差数とAS構築・VRAMを測る|
