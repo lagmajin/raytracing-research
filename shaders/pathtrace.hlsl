@@ -203,7 +203,7 @@ float random(inout uint state) {
     state = hash(state + 0x9e3779b9u);
     return (float(state >> 8) + 0.5) * (1.0 / 16777216.0);
 }
-#ifdef RT_STOCHASTIC_ALBEDO
+#if defined(RT_STOCHASTIC_ALBEDO) || defined(RT_CLAS_STF)
 #include "stochastic_albedo.hlsli"
 #endif
 #ifdef RT_STOCHASTIC_NORMAL
@@ -1152,7 +1152,37 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         [branch] if(!certified)
 #endif
+#ifdef RT_CLAS_ORDER
+        {
+            // One compare-exchange across wave halves, only for live partners.
+            // Reverse the same permutation after traversal to keep RNG and BSDF local.
+            uint lane=WaveGetLaneIndex(), halfWidth=WaveGetLaneCount()/2;
+            uint partner=lane^halfWidth;
+            uint4 active=WaveActiveBallot(true);
+            bool both=(active[partner/32] & (1u<<(partner%32)))!=0;
+            uint other=both ? partner : lane;
+            bool negative=d.x<0;
+            bool opposite=WaveReadLaneAt(uint(negative),other)!=0;
+            uint peerDepth=WaveReadLaneAt(depth,other);
+            bool swapPair=depth>1 && peerDepth>1 && negative!=opposite && (negative==(lane<halfWidth));
+            uint src=swapPair ? other : lane;
+            float3 ro=WaveReadLaneAt(o,src),rd=WaveReadLaneAt(d,src);
+            Hit sorted=intersect(ro,rd,1e-6,WaveReadLaneAt(limitT,src),false);
+            h.t=WaveReadLaneAt(sorted.t,src);
+            h.n=WaveReadLaneAt(sorted.n,src);
+            h.uv=WaveReadLaneAt(sorted.uv,src);
+            h.material=WaveReadLaneAt(sorted.material,src);
+            h.quadIndex=WaveReadLaneAt(sorted.quadIndex,src);
+            h.primitive=WaveReadLaneAt(sorted.primitive,src);
+            h.instance=WaveReadLaneAt(sorted.instance,src);
+            h.found=WaveReadLaneAt(uint(sorted.found),src)!=0;
+#ifdef RT_CHECKER
+            h.curvature=WaveReadLaneAt(sorted.curvature,src);
+#endif
+        }
+#else
         h=intersect(o,d,1e-6,limitT,false);
+#endif
 #ifdef RT_STEREO
         if(depth==1 && right.w<0) {
             outputImage[addr]=float4(h.t,h.n);
@@ -1435,6 +1465,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             m.color*=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,rng);
 #endif
 #else
+#ifdef RT_CLAS_STF
+            // Keep the path random stream unchanged. Sample mapped diffuse hits only.
+            if(m.textureLayer!=0 && m.kind==0 && intensity.y<0) {
+                uint texRng=rng^(0x9e3779b9u*(depth+1u))^0xb5297a4du;
+                localTex=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,texRng);
+            } else
+#endif
             localTex=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
             m.color*=localTex;
 #endif
@@ -2443,6 +2480,15 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #endif
 #if RT_LANES <= 1
+#ifdef RT_CLAS_ORDER
+    // Traverse groups in vertical strips, including a short last strip.
+    uint2 grid=(dimensions.xy+7)/8;
+    uint rayTile=(id.y/8)*grid.x+id.x/8;
+    uint strip=rayTile/(8*grid.y);
+    uint rest=rayTile%(8*grid.y);
+    uint width=min(8u,grid.x-strip*8);
+    id.xy=8*uint2(strip*8+rest%width,rest/width)+(id.xy&7);
+#endif
     uint schedule=temporal.z>>16u;
 #ifdef RT_LANE_ORDER
     uint2 local130=uint2(id.xy) & 7u;

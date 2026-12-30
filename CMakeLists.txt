@@ -1364,7 +1364,38 @@ if(WIN32)
           add_custom_command(OUTPUT "${CLUSTER_SHADER}.device"
             COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_DEVICE_CLAS=1 -Fo "${CLUSTER_SHADER}.device" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cluster_quantize.hlsl"
             DEPENDS shaders/cluster_quantize.hlsl VERBATIM)
-          add_custom_target(dxr_cluster_shader DEPENDS "${CLUSTER_SHADER}.tri" "${CLUSTER_SHADER}.tri.checker" "${CLUSTER_SHADER}.device" "${CLUSTER_SHADER}.quant" "${CLUSTER_SHADER}.positions" "${CLUSTER_SHADER}.positions.checker" "${CLUSTER_SHADER}" "${CLUSTER_SHADER}.instances" "${CLUSTER_SHADER}.checker")
+          set(clas_variants "")
+          foreach(suffix IN ITEMS ".order" ".order.checker" ".tri.order" ".tri.order.checker" ".tri.stf.checker" ".tri.order.stf.checker")
+            set(defs "")
+            foreach(feature IN ITEMS tri order checker stf)
+              if(suffix MATCHES "${feature}")
+                if(feature STREQUAL "tri")
+                  list(APPEND defs -D RT_CLAS_TRIANGLES=1)
+                elseif(feature STREQUAL "checker")
+                  list(APPEND defs -D RT_CHECKER=1)
+                elseif(feature STREQUAL "order")
+                  list(APPEND defs -D RT_CLAS_ORDER=1)
+                else()
+                  list(APPEND defs -D RT_CLAS_STF=1)
+                endif()
+              endif()
+            endforeach()
+            add_custom_command(OUTPUT "${CLUSTER_SHADER}${suffix}"
+              COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T cs_6_10 -HV 2021 -E main -O3 -D RT_CLUSTERED=1 ${defs} -Fo "${CLUSTER_SHADER}${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+              DEPENDS "${CLUSTER_SHADER}" shaders/stochastic_albedo.hlsli VERBATIM)
+            list(APPEND clas_variants "${CLUSTER_SHADER}${suffix}")
+          endforeach()
+          foreach(suffix IN ITEMS ".atrous" ".atrous.tile")
+            set(defs "")
+            if(suffix MATCHES "tile")
+              set(defs -D RT_TILE=1)
+            endif()
+            add_custom_command(OUTPUT "${CLUSTER_SHADER}${suffix}"
+              COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T cs_6_5 -E main -O3 ${defs} -Fo "${CLUSTER_SHADER}${suffix}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/clas_atrous.hlsl"
+              DEPENDS shaders/clas_atrous.hlsl VERBATIM)
+            list(APPEND clas_variants "${CLUSTER_SHADER}${suffix}")
+          endforeach()
+          add_custom_target(dxr_cluster_shader DEPENDS ${clas_variants} "${CLUSTER_SHADER}.tri" "${CLUSTER_SHADER}.tri.checker" "${CLUSTER_SHADER}.device" "${CLUSTER_SHADER}.quant" "${CLUSTER_SHADER}.positions" "${CLUSTER_SHADER}.positions.checker" "${CLUSTER_SHADER}" "${CLUSTER_SHADER}.instances" "${CLUSTER_SHADER}.checker")
           set(SER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/raygen.dxil")
           add_custom_command(OUTPUT "${SER_SHADER}"
             COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T lib_6_9 -HV 2021 -O3 -D RT_SER=1 -Fo "${SER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

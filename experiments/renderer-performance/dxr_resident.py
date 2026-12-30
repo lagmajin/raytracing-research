@@ -64,6 +64,7 @@ def tune(label, replay=False):
     modes = {'base':[], 'pos':pos, 'args':gpu, 'move':relocate,
              'args-move':gpu+relocate, 'move-pos':relocate+pos,
              'args-move-pos':gpu+relocate+pos}
+    modes['coherent'] = ['--clas-order'] if dynamic else ['--clas-triangles','--clas-order','--wave-stats']
     if not dynamic:
         modes.update({'tri':['--clas-triangles'], 'tri-wave':['--clas-triangles','--wave-stats']})
     if dynamic:

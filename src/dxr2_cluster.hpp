@@ -1,3 +1,4 @@
+static bool clasOrder=false,clasStf=false;
 static bool clasTriangles=false;
 // Experimental DXR 2.0 CLAS path. Included after Device in dxr.cpp.
 static bool useClusterTemplates=false, gpuClusterArgs=false;

@@ -426,6 +426,8 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #ifdef RT_AGILITY_PREVIEW
     if(clustered && objectPositions) file+=".positions";
     if(clustered && clasTriangles) file+=".tri";
+    if(clustered && clasOrder) file+=".order";
+    if(clustered && clasStf) file+=".stf";
 #endif
     if(spatial) file+=temporalEntry ? ".spatial.temporal" : merge ? ".spatial.merge" : ".spatial.nostats";
     else {
@@ -713,6 +715,9 @@ int main(int argc,char** argv) {
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
         std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
+#ifdef RT_AGILITY_PREVIEW
+        std::cerr<<"Resident CLAS: --clas-frames 2..32 [--clas-order] [--clas-stf] [--clas-denoise | --clas-atrous (direct reference)]\n";
+#endif
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
         std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 [--ris-neighbors pair|match] | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--shader-lod] [--texture-lod] [--rr-depth N | --ray-lod off|quality|balanced|fast] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi [--footprint-gi|--early-footprint-gi] | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --gpu-cluster-args | --cluster-templates | --clas-combo-auto | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
@@ -787,7 +792,7 @@ int main(int argc,char** argv) {
         UINT side=1,rows=1; bool spread=false,sphereProjection=false,pupilInterval=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false,wavefrontTransportGrouped=false,wavefrontTransportTwoBounce=false,wavefrontIndirect=false;
-        int clasFrames=0;
+        int clasFrames=0,clasAtrous=0;
         bool comboAuto=false,autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
         bool asyncReadback=false;
         int requiredTier=0;
@@ -798,6 +803,10 @@ int main(int argc,char** argv) {
 #ifdef RT_AGILITY_PREVIEW
             if(arg=="--translate-partitions") { ptlas=translatePartitions=true; continue; }
             if(arg=="--vertex-cache" && i+1<argc) { vertexCacheDir=argv[++i]; continue; }
+            if(arg=="--clas-order") { requireClusters=clasOrder=true; continue; }
+            if(arg=="--clas-stf") { requireClusters=clasTriangles=clasStf=true; continue; }
+            if(arg=="--clas-atrous") { clasAtrous=1; continue; }
+            if(arg=="--clas-denoise" || arg=="--clas-atrous-tile") { clasAtrous=2; continue; }
             if(arg=="--clas-triangles") { requireClusters=clasTriangles=true; continue; }
             if(arg=="--clas-frames" && i+1<argc) {
                 clasFrames=std::stoi(argv[++i]);
@@ -1202,6 +1211,8 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown option: "+arg);
         }
 #ifdef RT_AGILITY_PREVIEW
+        if((clasAtrous || clasOrder || clasStf) && (!clasFrames || comboAuto || objectPositions))
+            throw std::runtime_error("CLAS experiments require --clas-frames without position fetch or automatic mode");
         if(clasFrames && (measures || batchPasses!=1 || copyQueue || risCandidates || raygen || mode ||
            !trajectory.empty() || !sequence.empty() || pathWave || wavefrontPrimary || gpuSum || gpuMean ||
            !collect || probe || formula || studioService || side>128))
@@ -2483,6 +2494,9 @@ int main(int argc,char** argv) {
         std::unique_ptr<CheckerTexture> checker;
         const bool imageAlbedo=!scene.albedoPixels.empty() || !scene.materialAlbedoMaps.empty();
         const bool normalMapped=!scene.normalPixels.empty();
+#ifdef RT_AGILITY_PREVIEW
+        if(clasStf && !imageAlbedo) throw std::runtime_error("CLAS STF requires mapped albedo");
+#endif
         // The fallback layers are a neutral normal and a white albedo.
         if((detailLod&4u) && !normalMapped) detailLod|=16u;
         if((detailLod&8u) && !checkerMode && scene.albedoPixels.empty()) detailLod|=32u;
@@ -2932,7 +2946,7 @@ int main(int argc,char** argv) {
                 std::cerr<<"studio_enhanced="<<bool(enhanced)<<"\n";
             }
         }
-        auto output=d.buffer(studioSequence.planes*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        auto output=d.buffer((studioSequence.planes+unsigned(clasAtrous!=0))*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> studioUpload;
         if(pathFlags&512u) {
@@ -3625,7 +3639,7 @@ int main(int argc,char** argv) {
         std::ostringstream samples,baseline,stages,spatialTimes,wfStageSeries;
 #ifdef RT_AGILITY_PREVIEW
         double clasWallMs=0;
-        std::ostringstream clasUpdates;
+        std::ostringstream clasUpdates,clasFilters;
         if(clasFrames) {
 #include "dxr2_frames.inl"
         }
@@ -4490,6 +4504,8 @@ int main(int argc,char** argv) {
              <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
+             <<", \"clas_filter_ms\": ["<<clasFilters.str()<<"], \"clas_order\": "<<clasOrder
+             <<", \"clas_stf\": "<<clasStf<<", \"clas_atrous\": "<<clasAtrous
              <<", \"clas_wall_ms\": "<<clasWallMs
              <<", \"clas_triangles\": "<<clasTriangles
              <<", \"clas_update_ms\": ["<<clasUpdates.str()<<"]"

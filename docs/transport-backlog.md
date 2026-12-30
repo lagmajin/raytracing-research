@@ -196,3 +196,20 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 |未指定|[Efficient Metropolis Path Sampling for Material Editing and Re-rendering](https://diglib.eg.org/items/e6c5d981-18bf-4c9c-915f-7357cecf49c3)|材質編集|
 |未指定|[Dynamic Scheduling for Data-Parallel Path Tracing of Large-Scale Instanced Scenes](https://pubmed.ncbi.nlm.nih.gov/41628046/)|分散負荷配分|
 |未指定|[EventTracer](https://lagrangeli.github.io/EventTracer-simulator/)|camera-research向けイベントカメラ|
+
+## GPU実行・フィルタリングの追加候補（6件）
+
+優先度は提案値。以下は比較計画であり、今回の追加時点での高速化実績ではない。
+
+|優先度|年・資料|既存経路との差分と次の比較|
+|---|---|---|
+|S|2024 [Filtering After Shading With Stochastic Texture Filtering](https://research.nvidia.com/publication/2024-05_filtering-after-shading-stochastic-texture-filtering)|#58 の[GPU試験](game/stochastic-texture-gpu.md)と[法線試験](game/stochastic-normal-render.md)を継続。色・粗さ・法線を同一標本で取得し、独立抽選と陰影後の多点参照に対する同時間MSEを比較。ボリュームは別試験。|
+|S|2024 [A Fast GPU Schedule For À-Trous Wavelet-Based Denoisers](https://reinerdolp.com/paper/fast-svgf/)|既存の2026年SVGF候補と共通の入力で比較。段数、ガイド、境界処理を固定し、中間画像の転送量、共有メモリ、同期込みGPU時間、段別誤差を測る。|
+|S|2026 [Exploring Execution Coherency in Hardware Ray Tracing Systems](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2026/EECS-2026-204.html)|[Kitchenの三角形専用経路](dxr-scratch.md)を基準に、通常のインライン追跡、明示キュー、SER対応経路を区別。二次レイの方向と材質の混在、バウンス別時間、再編成の費用を記録。|
+|A|2025 [Stochastic Ray Tracing of 3D Transparent Gaussians](https://arxiv.org/abs/2504.06598)|透過Gaussianの専用シーンで重なり数を変え、整列合成参照との透過率誤差と分散×時間を比較。通常のガラス屈折とは別枠。|
+|A|2025 [Real-time Discrete Visibility Fields for Ray-traced Dynamic Scenes](https://user.ceng.metu.edu.tr/~akyuz/files/realtime_dvf_cag.pdf)|移動球とタイル壁で可視性場の構築・更新費、古い遮蔽の残留、光漏れを測る。直接追跡への復帰条件も評価。|
+|B|2020 [On Ray Reordering Techniques for Faster GPU Ray Tracing](https://doi.org/10.1145/3384382.3384534)|上記の実行コヒーレンス試験と共通化。未整列、方向別、空間別でキー生成・整列・書き戻し込みの時間とレイ数別の損益分岐を測る。|
+
+動的試験は最終フレームだけでなく移動直前・直後も照合する。DXR と Vulkan は個別に採否を決め、適用対象外を区別する。
+
+[実測への追記](dxr-coherence.md)　Sの3件とBのレイ並べ替えを常駐DXRで部分実装。共有メモリ版のフィルタをデノイズ指定時に採用。
