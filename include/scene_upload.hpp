@@ -77,6 +77,37 @@ inline std::future<void> streamRecords(const char* tag,void* dst,const void* sou
         std::cerr<<"studio_stream="<<(hit?"mapped":"source")<<" bytes="<<bytes<<"\n";
     });
 }
+// Cache only the deterministic first packing pass, before adjacency and sorting.
+struct PackedRecords {
+    StudioSnapshot file;
+    bool hit=false;
+    template<class T> void read(const Scene& scene,const char* tag,uint64_t flags,
+                                std::vector<T>& records,size_t count) {
+#ifdef _WIN32
+        pso::Options opt{true,std::getenv("RT_PACKED_CACHE")};
+        if(!opt.active() || !count || count>(1ull<<30)/sizeof(T)) return;
+        auto& e=file.entry;
+        e.maxBytes=count*sizeof(T);
+        e.word(flags);
+        e.word(sizeof(T));
+        // Do not hash trailing padding after hasNormals (unstable across loads).
+        static_assert(sizeof(Vec)==24 && offsetof(Primitive,hasNormals)==208);
+        for(const auto& p:scene.primitives)
+            e.add(&p,offsetof(Primitive,hasNormals)+sizeof(bool));
+        for(auto& m:scene.materials) { e.word(uint64_t(m.kind)); e.word(m.detail); }
+        if(file.map(opt,tag) && file.length==e.maxBytes) {
+            records.resize(count);
+            std::memcpy(records.data(),file.payload,file.length);
+            hit=true;
+        }
+        std::cerr<<"packed_hit="<<hit<<" bytes="<<e.maxBytes<<"\n";
+#endif
+    }
+    template<class T> void save(const std::vector<T>& records) {
+        if(!hit && !file.entry.path.empty() && records.size()*sizeof(T)==file.entry.maxBytes)
+            file.entry.write(records.data(),file.entry.maxBytes);
+    }
+};
 class SceneUpload {
     std::future<std::vector<TextureImage>> pending;
 public:

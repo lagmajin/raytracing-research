@@ -26,6 +26,9 @@ def trial(api,label,mode,run,exe,root):
     env=dict(os.environ,RT_STUDIO_TIMING='1',RT_STUDIO_STAGES='1',RT_STARTUP_PROFILE='1')
     for key in ('RT_FAST_LOAD','RT_OBJ_BALANCE','RT_OBJ_ARENA','RT_GPU_BINARY','RT_STUDIO_STREAM','RT_STUDIO_SNAPSHOT'):
         env.pop(key,None)
+    if mode=='overlap':
+        env['RT_OVERLAP_INIT']='1'
+        mode='arena'
     if mode=='batch':
         env['RT_FAST_LOAD']='1'
     if mode in ('parallel','arena','cold','cache','stream'):
@@ -81,7 +84,8 @@ def trial(api,label,mode,run,exe,root):
     if api=='dxr':
         meta=json.loads(Path(str(image)+'.json').read_text())
         times=meta['resident_ms']
-        ready=None
+        startup=re.search(r"startup_until_frames_ms=([\d.]+)",info)
+        ready=float(startup[1]) if startup else None
     def field(pattern):
         m=re.search(pattern,info)
         return m[1] if m else None
@@ -143,7 +147,7 @@ def main():
             order=['crt','mi','je','sn'] if group=='lib' else ['crt','batch','parallel','arena','cache','stream']
             if group=='selected':
                 record=json.loads(Path('docs/measurements/startup-alloc.json').read_text())[api]
-                order=[record['selected'][label]]
+                order=['overlap' if api=='dxr' and label=='kitchen' else record['selected'][label]]
             if group=='verify':
                 order=['crt','arena','batch'] if label=='kitchen' else ['crt','cache']
             if i:

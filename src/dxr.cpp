@@ -716,6 +716,7 @@ struct CheckerTexture {
 #include "dxr_stream.hpp"
 #include "dxr_preview.hpp"
 int main(int argc,char** argv) {
+    rt::StartupStage untilFrames{"until_frames"};
     if(argc<6) {
         std::cerr<<"Region output: --region X Y WIDTH HEIGHT [--region-output full|crop] (crop writes beauty only).\n";
         std::cerr<<"Experimental texture: --stochastic-albedo | --stochastic-normal (requires --no-stats --static-no-stats); --light-mix writes a new output directory\n";
@@ -1291,13 +1292,21 @@ int main(int argc,char** argv) {
                 throw std::runtime_error("--interactive requires a single plain beauty dispatch");
             measures=1;
         }
+        bool previewRuntime=false,previewFeaturesEnabled=false,clustersPtlasSupported=false;
+#ifdef RT_AGILITY_PREVIEW
+        previewRuntime=true;
+        const UUID previewFeatures[] = {D3D12ExperimentalShaderModels, D3D12RaytracingPreview};
+        HRESULT enable = D3D12EnableExperimentalFeatures(2, previewFeatures, nullptr, nullptr);
+        previewFeaturesEnabled=SUCCEEDED(enable);
+        if (FAILED(enable) && (requireClusters || ommDemo || ommAlpha)) check(enable, "Enable DXR preview");
+#else
+        if (requireClusters || ptlas) throw std::runtime_error("Use rt_dxr_agility for DXR 2.0");
+#endif
         std::future<std::unique_ptr<Device>> initializing;
-#ifndef RT_AGILITY_PREVIEW
         // The preview runtime must enable experimental features before device creation.
-        if(pipelineSetup) initializing=std::async(std::launch::async,[=] {
+        if(pipelineSetup || std::getenv("RT_OVERLAP_INIT")) initializing=std::async(std::launch::async,[=] {
             return std::make_unique<Device>(ommDemo || ommAlpha,requiredTier,adapterIndex);
         });
-#endif
         SceneUpload upload;
         const auto loadStart=std::chrono::steady_clock::now();
         upload.load(scene,argv[1],pipelineSetup);
@@ -1490,16 +1499,6 @@ int main(int argc,char** argv) {
         }
         if(collect && double(scene.width)*scene.height*spp*depth>double(UINT32_MAX))
             throw std::runtime_error("GPU counters may overflow; reduce image size or samples, or use --no-stats");
-        bool previewRuntime=false,previewFeaturesEnabled=false,clustersPtlasSupported=false;
-#ifdef RT_AGILITY_PREVIEW
-        previewRuntime=true;
-        const UUID previewFeatures[] = {D3D12ExperimentalShaderModels, D3D12RaytracingPreview};
-        HRESULT enable = D3D12EnableExperimentalFeatures(2, previewFeatures, nullptr, nullptr);
-        previewFeaturesEnabled=SUCCEEDED(enable);
-        if (FAILED(enable) && (requireClusters || ommDemo || ommAlpha)) check(enable, "Enable DXR preview");
-#else
-        if (requireClusters || ptlas) throw std::runtime_error("Use rt_dxr_agility for DXR 2.0");
-#endif
         if(int(ommDemo)+int(alphaCutout)+int(ommAlpha)>1)
             throw std::runtime_error("Choose only one OMM or alpha-cutout mode");
         if(sphereProjection && raygen)
@@ -1642,9 +1641,13 @@ int main(int argc,char** argv) {
             record.light[0]=group==UINT32_MAX ? 0 : group+1;
             record.light[1]=uint32_t(linkPrimitives);
         };
+        PackedRecords packed;
+        packed.read(scene,"faces-dx-1",compactFaces,quads,quads.size());
         size_t originalPrimitive=0;
         for(const auto& p:scene.primitives) {
             if(p.shape!=Shape::Sphere) {
+                auto id=faces.append(p);
+                if(!packed.hit) {
                 GQuad g{}; store3(g.p,p.p); store3(g.u,p.u); store3(g.v,p.v);
                 g.material=uint32_t(p.material);
                 if(scene.materials[p.material].detail==18 && p.shape==Shape::Triangle) g.pad1=0x80000000u;
@@ -1653,13 +1656,13 @@ int main(int argc,char** argv) {
                 Vec gn=unit(cross(p.u,p.v));
                 store3(g.n0,p.hasNormals?p.normal0:gn);
                 store3(g.nU,p.hasNormals?p.normalU:Vec{}); store3(g.nV,p.hasNormals?p.normalV:Vec{});
-                auto id=faces.append(p);
+                quads[id]=g;
+                }
                 if(mapFaces) quadSourcePrimitives.at(id)=static_cast<uint32_t>(originalPrimitive);
                 if(!scene.clothEdges.empty() && scene.materials[p.material].detail==18)
                     clothSlots.set(originalPrimitive,uint32_t(id));
                 fillLink(id,originalPrimitive);
                 if(scene.materials[p.material].kind==Kind::Light) lights.push_back(id);
-                quads[id]=g;
             } else {
                 GSphere g{}; store3(g.p,p.p); g.radius=float(p.radius); g.material=uint32_t(p.material);
                 if(scene.hasLinks()) { g.pad[0]=uint32_t(quads.size()+spheres.size()); fillLink(g.pad[0],originalPrimitive); }
@@ -1670,6 +1673,7 @@ int main(int argc,char** argv) {
             }
             ++originalPrimitive;
         }
+        packed.save(quads);
         std::vector<float> connectionRecords;
         if(terminalBounds) {
             auto start=std::chrono::steady_clock::now();
@@ -2091,6 +2095,16 @@ int main(int argc,char** argv) {
                 quadBuf->Unmap(0,nullptr);
                 gpuFaces=true;
             }
+        }
+#endif
+#if __has_include(<dstorage.h>)
+        if(!gpuFaces && packed.hit && std::getenv("RT_DIRECT_VRAM") &&
+           packed.file.length==quads.size()*sizeof(GQuad) &&
+           !std::memcmp(quads.data(),packed.file.payload,packed.file.length)) {
+            auto target=d.buffer(packed.file.length,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON);
+            gpuFaces=rt::studioStorage(packed.file.entry.path,nullptr,packed.file.length,d.device.Get(),target.Get());
+            if(gpuFaces) quadBuf=target;
+            std::cerr<<"direct_vram="<<gpuFaces<<"\n";
         }
 #endif
         if(!gpuFaces && ((pathFlags&512u) || std::getenv("RT_GPU_BINARY")) && std::getenv("RT_STUDIO_STREAM") && !quads.empty()) {
@@ -3676,6 +3690,7 @@ int main(int argc,char** argv) {
 #ifdef RT_AGILITY_PREVIEW
         double clasWallMs=0;
         std::ostringstream clasUpdates,clasFilters;
+        untilFrames.finish();
         if(clasFrames) {
 #include "dxr2_frames.inl"
         }

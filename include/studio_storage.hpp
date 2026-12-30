@@ -6,7 +6,7 @@
 namespace rt {
 // Use the same CPU-visible staging target for Vulkan and D3D12. No driver
 // blob enters this path. Runtime DLLs must be installed beside the executable.
-inline bool studioStorage(const std::filesystem::path& path, void* dst,size_t bytes) {
+inline bool studioStorage(const std::filesystem::path& path, void* dst,size_t bytes,ID3D12Device* device=nullptr,ID3D12Resource* gpu=nullptr) {
     using Microsoft::WRL::ComPtr;
     static auto dll=LoadLibraryExW(L"dstorage.dll",nullptr,LOAD_LIBRARY_SEARCH_APPLICATION_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
     if(!dll) return false;
@@ -16,6 +16,7 @@ inline bool studioStorage(const std::filesystem::path& path, void* dst,size_t by
     ComPtr<IDStorageFile> file;
     ComPtr<IDStorageStatusArray> status;
     DSTORAGE_QUEUE_DESC desc{};
+    desc.Device=device;
     desc.SourceType=DSTORAGE_REQUEST_SOURCE_FILE;
     desc.Capacity=DSTORAGE_MIN_QUEUE_CAPACITY;
     desc.Priority=DSTORAGE_PRIORITY_NORMAL;
@@ -29,7 +30,10 @@ inline bool studioStorage(const std::filesystem::path& path, void* dst,size_t by
         req.Options.SourceType=DSTORAGE_REQUEST_SOURCE_FILE;
         req.Options.DestinationType=DSTORAGE_REQUEST_DESTINATION_MEMORY;
         req.Source.File={file.Get(),sizeof(pso::Entry::Header)+offset,n};
-        req.Destination.Memory={static_cast<unsigned char*>(dst)+offset,n};
+        if(gpu) {
+            req.Options.DestinationType=DSTORAGE_REQUEST_DESTINATION_BUFFER;
+            req.Destination.Buffer={gpu,offset,n};
+        } else req.Destination.Memory={static_cast<unsigned char*>(dst)+offset,n};
         req.UncompressedSize=n;
         queue->EnqueueRequest(&req);
         offset+=n;

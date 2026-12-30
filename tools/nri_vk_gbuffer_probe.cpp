@@ -2008,6 +2008,10 @@ private:
         std::memcpy(materialBuffer_.mapped, materials.data(), sizeof(GpuMaterial) * materials.size());
 
         std::vector<GpuTriangleInfo> triangleInfo;
+        rt::PackedRecords packedInfo;
+        if(!sampling_.packedVertices && !sampling_.lodSession && !(sampling_.detailLod&1u))
+            packedInfo.read(scene,"faces-vk-1",sampling_.mipmaps,triangleInfo,vertices.size()/3);
+        if(!packedInfo.hit) {
         triangleInfo.reserve(vertices.size() / 3);
         for (size_t primitiveId = 0; primitiveId < scene.primitives.size(); ++primitiveId) {
             const Primitive& p = scene.primitives[primitiveId];
@@ -2048,6 +2052,8 @@ private:
                               vertices[vertexBase + vertex].position + 3, points[vertex]);
                 triangleInfo.push_back(info);
             }
+        }
+        packedInfo.save(triangleInfo);
         }
         if (triangleInfo.size() != vertices.size() / 3)
             throw std::runtime_error("triangle metadata does not match G-buffer geometry");
@@ -4590,7 +4596,8 @@ int main(int argc, char** argv) {
             sampling.events || sampling.guides || mixDir || transport::selection()))
             throw std::runtime_error("frame averaging requires --resident-frames >=2, --no-visibility and plain beauty");
         rt::SceneUpload upload;
-        auto loading = std::async(sampling.pipeline ? std::launch::async : std::launch::deferred, [&] {
+        const bool overlapLoad=sampling.pipeline || std::getenv("RT_OVERLAP_INIT");
+        auto loading = std::async(overlapLoad ? std::launch::async : std::launch::deferred, [&] {
             upload.load(scene,argv[1],sampling.pipeline && directShaderPath);
             if (sampling.ssaa != 1) {
                 if (!directShaderPath || !noVisibility || benchmarkPairs || positionFetchBenchmarkPairs)
@@ -4604,7 +4611,7 @@ int main(int argc, char** argv) {
             if (sampling.pipeline && directShaderPath) scene.prepareLights();
             else scene.build();
         });
-        if (!sampling.pipeline) loading.get();
+        if (!overlapLoad) loading.get();
         rt::StartupStage deviceStage{"device"};
         VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         application.pApplicationName = "rt_nri_vk_gbuffer_probe";
@@ -4625,6 +4632,7 @@ int main(int argc, char** argv) {
         vkGetPhysicalDeviceProperties(physical, &properties);
         std::vector<const char*> rayQueryExtensions = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
             VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME};
+        if(sampling.pathWave && loading.valid()) loading.get();
         if(sampling.pathWave && (!directShaderPath || !noVisibility || !sampling.bounces ||
             sampling.frames!=1 || sampling.events || sampling.guides || sampling.adaptive || transport::selection() ||
             !sampling.specializeScene || sampling.gpuMean || sampling.adaptiveError || sampling.materialSer ||
