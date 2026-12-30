@@ -148,3 +148,6 @@ of ground truth. No claim of temporal stability or equal-time convergence.
 Sub1 main 654c8c0 and issues sub1 #22 and project #97 showed no new relevant
 update during this experiment. Other pending source changes were not
 advanced in the manifest.
+
+[Early diffuse termination](skip-gi.md) tests skipping the fourth
+continuation with compact per-pixel history, including query counts.

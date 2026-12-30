@@ -192,6 +192,9 @@ uint wfHistory(uint size,uint i) {
 #ifdef WF_PATH_RESERVOIR
 #include "path_reservoir.inc"
 #endif
+#if defined(WF_SKIP_GI) || defined(WF_REUSE_COUNTS)
+#include "path_skip.inc"
+#endif
 // Publish indices, not payloads. Primary shade/shadow dispatches finish
 // before any consumers run. Highest film index wins ties deterministically.
 uint studioCell(V p,float scale,uint salt,uint size) {
@@ -410,6 +413,9 @@ F studioPacked(F a,F b) {
 F studioBias(F x){return F(wfUnpack(bits(x.x)),wfUnpack(bits(x.y)));}
 F studioSlope(F x){return F(wfUnpack(bits(x.z)),wfUnpack(bits(x.w)));}
 void wfCountRay(uint size,uint i,V count) {
+#ifdef WF_REUSE_COUNTS
+    wfAcc(reuseCounter(size,i),count);
+#endif
     if((wfResearch()&8192u)!=0u && !studioStats() && (studioWord()&32768u)==0u) {
         uint j=wfHistory(size,i);
         wfStore(j,wfLoad(j)+F(count,0));
@@ -1509,6 +1515,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live) i=wfIndex(6u*size+i,3u);
     } else if(adaptive && phase==0u && step==0u) {
         if(sampleNo>samples) {
+#ifdef WF_REUSE_COUNTS
+            if(live) wfStore(i,wfLoad(reuseCounter(size,i)));
+            return;
+#endif
 #if WF_LANES==4
             if(live) {
                 float4 counts=wfLoad(wfHistory(size,i)+size);
@@ -1561,6 +1571,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
             return;
         }
+#ifdef WF_REUSE_COUNTS
+        if(live && sampleNo==0u) wfStore(reuseCounter(size,i),F(0,0,0,0));
+#endif
+#ifdef WF_SKIP_GI
+        if(live) retireReuse(size,i,sampleNo,samples);
+#endif
 #ifdef WF_PATH_RESERVOIR
         if(live) pathRetire(size,i,sampleNo);
 #endif
@@ -1931,6 +1947,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     wfStore(a+size,obs);
                 }
             }
+#ifdef WF_SKIP_GI
+            if(bounce==1u) {
+#ifdef WF_THIN_GI
+                capturePrefix(i,samples);
+#else
+                uint a=reuseBase(size,i)+2u*size;
+                if(wfLoad(a).w==-float(sampleNo+1u))
+                    wfStore(a,F(wfLoad(i).xyz,float(sampleNo+1u)));
+#endif
+            }
+#endif
             wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
 #ifdef WF_SPATIAL_GI
@@ -2824,6 +2851,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     uint rr=wfSeed(i)^sampleNo*0xab7c31du^0x23d119adu;
                     beta=wfRand(rr)<survival ? beta/survival : V(0,0,0);
                 }
+#ifdef WF_SKIP_GI
+                if(!last && bounce==0u && kind==0u && finish==0u && skin<=0.0 && metal<=0.0 &&
+                   max(beta.x,max(beta.y,beta.z))>0.0) {
+                    V estimate;
+                    if(reuseDiffuse(size,i,sampleNo,bits(attr.w),p,n,hit.w,estimate)) {
+                        wfAdd(size,i,estimate/wfNorm,1u,0.0);
+                        beta=V(0,0,0);
+                    }
+                }
+#endif
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {
                     if(primarySplit) {
                         uint addr=wfSpec(size,i);

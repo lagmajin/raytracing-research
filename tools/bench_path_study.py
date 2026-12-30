@@ -15,13 +15,19 @@ def compile_variants():
     jobs = []
     dx = ROOT/'build-hybrid-preview-dxr/pathtrace.dxil.wave'
     vk = ROOT/'build-hybrid-preview-vulkan/nri-shaders/nri_hybrid_direct_shadow.comp.spv.wave'
-    for variant in ('study', 'delta', 'gi', 'combined', 'reservoir', 'hybrid'):
+    for variant in ('study', 'delta', 'gi', 'combined', 'reservoir', 'hybrid', 'reuse', 'counts', 'reusecount', 'thin', 'thincount'):
         flags = []
         if variant in ('delta', 'combined', 'hybrid'):
             flags.append('-DWF_DELTA_PATH=1')
         if variant in ('gi', 'combined'):
             flags.append('-DWF_SPATIAL_GI=1')
-        if variant in ('reservoir', 'hybrid'):
+        if variant in ('thin','thincount'):
+            flags.append('-DWF_THIN_GI=1')
+        if variant in ('reuse','reusecount','thin','thincount'):
+            flags.append('-DWF_SKIP_GI=1')
+        if variant in ('counts','reusecount','thincount'):
+            flags.append('-DWF_REUSE_COUNTS=1')
+        if variant in ('reservoir','hybrid'):
             flags.append('-DWF_PATH_RESERVOIR=1')
         jobs.append(['glslangValidator', '-V', '--target-env', 'vulkan1.2', '-S', 'comp',
                      '-DRT_PATH_WAVE=1', *flags, 'shaders/nri_hybrid_direct_shadow.comp',

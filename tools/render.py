@@ -81,7 +81,7 @@ def main():
     p.add_argument('scene',type=Path)
     p.add_argument('output',type=Path,help='linear .pfm or display .png')
     p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
-    p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid'],
+    p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid','reuse','thin'],
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
     p.add_argument('--pipeline',choices=['auto','standard','studio'],default='auto')
     p.add_argument('--build',type=Path)
