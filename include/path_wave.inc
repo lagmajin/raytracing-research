@@ -1271,7 +1271,13 @@ uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN) {
     WF_ADD(WF_AUX(address),0u,old);
     // Absolute birth date, not last access: frequent reads cannot keep
     // an obsolete light alive. Only proposals persist, never visibility.
+#ifdef WF_WEIGHTED
+    // One indivisible word: light:7, birth:6, pair count:5, log mass:14.
+    uint age=frame+1u-((old>>7u)&63u);
+    if(old!=0u && age<period) return old&127u;
+#else
     if(old!=0u && frame+1u-(old>>7u)<period) return old&127u;
+#endif
     uint tag=(frame+1u)<<7u;
     V center=c+0.5;
     uint rng=((key*0x7feb352du)^((frame+1u)*1664525u))|1u;
@@ -1302,6 +1308,21 @@ uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN) {
         sum+=weight;
         if(t==0u || wfRand(rng)*sum<weight) chosen=k;
     }
+#ifdef WF_WEIGHTED
+    // Equal proposal densities at an unchanged center cancel. Limit the
+    // previous stream to 20 fresh pairs and scale its mass accordingly.
+    uint pairs=1u;
+    if(old!=0u && age<=8u) {
+        uint previous=(old>>13u)&31u;
+        uint kept=min(previous,20u);
+        float mass=exp2(float(old>>18u)/128.0-64.0)*float(kept)/float(max(previous,1u));
+        sum+=mass;
+        if(wfRand(rng)*sum<mass) chosen=old&127u;
+        pairs+=kept;
+    }
+    uint encoded=uint(clamp((log2(max(sum,1e-18))+64.0)*128.0+0.5,0.0,16383.0));
+    tag|=(pairs<<13u)|(encoded<<18u);
+#endif
 #ifndef WF_GRID_REBUILD
 #ifdef WF_DX
     InterlockedExchange(WF_AUX(address),tag|chosen,old);
@@ -1419,7 +1440,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     if(worldQueue && phase==2u) {
         uint item=live ? i : ~0u;
         item=wfDigit(lane,item,22u);
+#ifndef WF_OCTANT
         item=wfDigit(lane,item,24u);
+#endif
         i=item&0x3fffffu;
         live=item!=~0u;
     }
@@ -1991,6 +2014,31 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         uint k=min(uint(lightDraw*float(lightCount)),lightCount-1u);
                         float u=wfRand(seed);
                         float v=wfRand(seed);
+#ifdef WF_AREA_RANK
+                        // Six index bits cover a 64-sample batch. Derive the
+                        // two dimension scrambles procedurally, without a LUT.
+                        uint scramble=wfSeed(i)^((bounce+1u)*0xd1b54a35u);
+                        uint rankIndex=sampleNo^uint(wfRand(scramble)*64.0);
+                        uint su=uint(wfRand(scramble)*16777216.0);
+                        uint sv=uint(wfRand(scramble)*16777216.0);
+                        uint dy=1u<<23u;
+                        for(uint bit=0u;bit<6u;++bit) {
+                            if((rankIndex&(1u<<bit))!=0u) {
+                                su^=1u<<(23u-bit);
+                                sv^=dy;
+                            }
+                            dy^=dy>>1u;
+                        }
+                        u=float(su)/16777216.0;
+                        v=float(sv)/16777216.0;
+#elif defined(WF_AREA_PAIR)
+                        // Two-point toroidal Poisson pattern on the emitter.
+                        // A common digital shift preserves uniform marginals.
+                        uint areaState=wfSeed(i)^((sampleNo>>1u)*0x9e3779b9u)^((bounce+1u)*0x85ebca6bu);
+                        uint flip=((sampleNo^areaState)&1u)<<23u;
+                        u=float(uint(wfRand(areaState)*16777216.0)^flip)/16777216.0;
+                        v=float(uint(wfRand(areaState)*16777216.0)^flip)/16777216.0;
+#endif
                         V org=p+n*1e-5;
 #ifdef WF_GRID
                         float gridCorrection=1.0;
@@ -2134,7 +2182,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             projected=0.;
                         } else w=wfLight(k,org,u,v,dir,dist,projected);
 #ifdef WF_DIGITS
+#ifdef WF_OCTANT
+                        // X selects the global end. Y/Z order the local children.
+                        sortTag=((dir.y<0.0 ? 2u : 0u)|(dir.z<0.0 ? 1u : 0u))<<22u;
+#else
                         sortTag=((k&3u)<<22u)|((bits(attr.z)&3u)<<24u);
+#endif
 #endif
 #ifdef WF_GRID
                         w*=gridCorrection;

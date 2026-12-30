@@ -18,7 +18,7 @@ def build():
             if m in ('history','combo'): flags.append('-DWF_FREQUENCY=1')
             g.build(('pan-' if moving else '')+m,flags)
 
-def bench(api):
+def bench(api,suffix=''):
     rows=[]
     for scene in ('kitchen','moved'):
         ref,_=g.run(api,scene,'base',32)
@@ -30,7 +30,7 @@ def bench(api):
                          mse=float(np.mean((x-ref)**2,dtype=np.float64)))
                 rows.append(r)
                 print(scene,mode,r['ms'],r['mib'],r['mse'],r['sha'][:8],flush=True)
-                (root/(api+'.json')).write_text(json.dumps(rows,indent=2)+'\n')
+                (root/(api+suffix+'.json')).write_text(json.dumps(rows,indent=2)+'\n')
 def controls():
     # Keep the same world cells and per-frame RNG for forced refresh.
     for prefix in ('','pan-'):

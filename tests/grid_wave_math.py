@@ -64,3 +64,20 @@ for hits,period in [(1,8),(15,8),(16,2),(255,2),(256,1)]:
     assert refresh_dates([hits]*10)==list(range(0,10,period))
 assert refresh_dates([1]+[0]*8+[1])==[0,9]
 print('stable digit ranks and cell age thresholds OK')
+
+# Packed temporal proposal. Exercise the cap beyond the ten rendered frames.
+import math
+for birth in range(1,33):
+    for count in range(1,22):
+        for k in (0,1,127):
+            for mass in (2e-8, 0.5, 1., 1e4, 1e12):
+                code=round((math.log2(mass)+64)*128)
+                word=(code<<18)|(count<<13)|(birth<<7)|k
+                assert word<2**32
+                assert (word&127,(word>>7)&63,(word>>13)&31)==(k,birth,count)
+                recovered=2**((word>>18)/128-64)
+                assert abs(recovered/mass-1)<=2**(1/256)-1+1e-14
+                n=min(count,20)
+                history=mass*n/count
+                assert 1+n<=21 and math.isclose(history/n,mass/count)
+print('packed temporal reservoir OK')
