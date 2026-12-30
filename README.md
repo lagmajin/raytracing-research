@@ -24,11 +24,13 @@ Each cell shows **median seconds from launch to exit / linear RGB RMSE** on an R
 
 | Scene | This renderer | Cycles | Mitsuba |
 |---|---:|---:|---:|
-| [Junkshop](docs/gallery/junkshop-authored.jpg) | Vulkan 5.975 / 0.108 | 5.303 / 0.050 ★ | 1.536 / 0.234 |
-| [Classroom](docs/gallery/classroom-authored.jpg) | Vulkan 7.045 / 0.229 | 2.183 / 0.101 ★ | 1.356 / 1.048 |
-| [Kitchen](docs/gallery/kitchen-authored.jpg) | DXR 2.594 / 0.778 | 2.545 / 0.726 | 1.018 / 0.226 ★ |
+| [Junkshop](docs/gallery/junkshop-authored.jpg) | Vulkan 4.102 / 0.108 | 4.958 / 0.050 ★ | 1.508 / 0.234 |
+| [Classroom](docs/gallery/classroom-authored.jpg) | Vulkan 2.924 / 0.229 | 2.019 / 0.101 ★ | 1.086 / 1.048 |
+| [Kitchen](docs/gallery/kitchen-authored.jpg) | DXR 1.718 / 0.778 | 2.480 / 0.726 | 0.877 / 0.226 ★ |
 
-Three fresh processes per path, 1920 × 1080, 16 spp or the closest renderer preset. Times include loading and output. Materials, light models and sample budgets differ. The native path has the lowest error in every scene. The Classroom conversion to Mitsuba has severe bright outliers. [Methods, limitations and reproduction](docs/authored.md) · [Raw data](docs/authored-results.json)
+Three fresh processes per path, 1920 × 1080, 16 spp or the closest renderer preset. Times include loading and output. Materials, light models and sample budgets differ. The native path has the lowest error in every scene. The Classroom conversion to Mitsuba has severe bright outliers. [Scene conversions and limitations](docs/authored.md) · [Raw measurements](docs/startup-results.json)
+
+The optional `RT_FAST_LOAD=1` preset reduced median launch-to-exit time by **22.9% on Junkshop, 52.8% on Classroom and 28.5% on Kitchen** against the same executable with the preset off. Every full-resolution PFM matched byte for byte within each scene. [Stage timings and reproduction](docs/startup.md)
 
 ## What the experiments show
 

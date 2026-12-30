@@ -1,5 +1,7 @@
 # Full HD material and lighting comparisons
 
+The table below records the original experiment. See the [latest startup comparison](startup.md) for the new preset and fresh Cycles and Mitsuba measurements. The custom PFM files matched this original run byte for byte.
+
 This measures conversion fidelity. See also the [controlled direct-light test](parity.md), [raw measurements](authored-results.json) and [artwork credits and terms](gallery/README.md).
 
 Each grid contains four 1920 × 1080 renders. **Top left** is this project. **Top right** is the native renderer at 16 spp. **Bottom left** is the other renderer using a conversion. **Bottom right** is the native 128 spp reference. The previews multiply linear RGB by 0.25 for Kitchen and 1 elsewhere, then apply sRGB and JPEG compression. Scores use the original linear buffers.

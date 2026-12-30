@@ -3,9 +3,25 @@
 #include "studio_snapshot.hpp"
 #include <future>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include "studio_storage.hpp"
 
 namespace rt {
+// Wall times can overlap (device creation and scene loading in particular).
+struct StartupStage {
+    using Clock=std::chrono::steady_clock;
+    const char* name;
+    Clock::time_point start=Clock::now();
+    void finish() {
+        if(name && std::getenv("RT_STARTUP_PROFILE"))
+            std::fprintf(stderr,"startup_%s_ms=%.3f\n",name,
+                std::chrono::duration<double,std::milli>(Clock::now()-start).count());
+        name=nullptr;
+    }
+    ~StartupStage() { finish(); }
+};
 inline std::array<float,6> fiberBounds(const float* p,const float* u,const float* v) {
     double r=std::hypot(double(u[0]),double(u[1]),double(u[2]));
     double len2=double(v[0])*v[0]+double(v[1])*v[1]+double(v[2])*v[2];
@@ -65,10 +81,12 @@ class SceneUpload {
     std::future<std::vector<TextureImage>> pending;
 public:
     void load(Scene& scene,const std::string& file,bool pipeline) {
+        StartupStage stage{"scene"};
         if(pipeline && StudioSnapshot{}.load(scene,file)) return;
         std::vector<std::string> paths;
         scene.load(file,pipeline ? &paths : nullptr);
         if(!paths.empty()) pending=std::async(std::launch::async,[files=std::move(paths)] {
+            StartupStage stage{"textures"};
             std::vector<TextureImage> images(files.size());
             std::atomic<size_t> next{0};
             auto decode=[&] {
@@ -84,6 +102,7 @@ public:
         });
     }
     void finish(Scene& scene) {
+        StartupStage stage{"texture_wait"};
         if(pending.valid()) scene.materialAlbedoMaps=pending.get();
     }
 };

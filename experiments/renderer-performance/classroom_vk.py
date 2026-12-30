@@ -102,6 +102,9 @@ args.output.parent.mkdir(parents=True,exist_ok=True)
 pfm=args.output.with_suffix('.pfm')
 cmd=command('vulkan',build,args.scene.parent,pfm,'--local-scene')
 cmd[1]=args.scene
+import os
+if os.getenv('RT_FAST_LOAD'):
+    cmd.append('--pipeline-setup')
 if args.bounces>4 and not args.resolve:
     parser.error('deep walks require --resolve')
 cmd[cmd.index('--indirect-bounces')+1]=str(args.bounces)
@@ -149,7 +152,12 @@ if args.paired_grain:
     print(f'paired_ratio={center:.5f} paired_mad={median(abs(x-center) for x in ratios):.5f}')
 else:
     subprocess.run(cmd,check=True)
-Image.fromarray(encode(read_pfm(pfm))).save(args.output)
+if os.getenv('RT_STARTUP_PROFILE'):
+    import time
+    png_start=time.perf_counter()
+Image.fromarray(encode(read_pfm(pfm))).save(args.output,compress_level=1 if os.getenv('RT_FAST_LOAD') else 6)
+if os.getenv('RT_STARTUP_PROFILE'):
+    print(f'startup_png_ms={(time.perf_counter()-png_start)*1000:.3f}')
 if args.oidn:
     clean=pfm.with_name(pfm.stem+'-clean.pfm')
     subprocess.run([args.oidn,'--hdr',pfm,'-o',clean,'-d',args.device],check=True)

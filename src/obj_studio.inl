@@ -72,6 +72,11 @@ static int appendStudioObj(Scene& scene,const std::unordered_map<std::string,int
                 p=nl+1;
             }
         }
+        // Studio writes strand OBJ files after the main interleaved mesh.
+        // Leave bounded headroom so the first strand need not move millions
+        // of already decoded primitives. This is capacity, never a count cap.
+        if(std::getenv("RT_FAST_LOAD") && offsets.size()>=262144)
+            scene.primitives.reserve(first+offsets.size()+std::min<size_t>(65536,offsets.size()/16));
         scene.primitives.resize(first+offsets.size());
         auto parse=[&](size_t start,size_t stop){
             for(size_t i=start;i<stop;++i) {

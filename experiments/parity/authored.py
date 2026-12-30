@@ -55,7 +55,7 @@ def job(name, kind):
     target = root/f'{name}-custom.pfm'
     if name == 'kitchen':
         return ['build-hybrid-preview-dxr/Release/rt_dxr.exe','out/interiors/kitchen/kitchen.rt',
-                target,'16','42','5','--compact-mesh','--no-stats']
+                target,'16','42','5','--compact-mesh','--no-stats'] + (['--pipeline-setup'] if os.getenv('RT_FAST_LOAD') else [])
     if name == 'classroom':
         return [sys.executable,perf/'classroom_vk.py','out/classroom/fixture.rt',target.with_suffix('.png'),
                 '--standard','--timing-batches','1','--frames','16','--bounces','4','--resolve','box']

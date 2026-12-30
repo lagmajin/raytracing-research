@@ -222,6 +222,7 @@ struct Device {
     }
 
     explicit Device(bool requireOmm=false,int requiredTier=0,int adapterIndex=-1) {
+        rt::StartupStage stage{"device"};
         ComPtr<ID3D12Debug> debug;
         if(std::getenv("RT_STUDIO_VALIDATE")) {
             check(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)),"D3D12 debug layer");
@@ -4078,6 +4079,7 @@ int main(int argc,char** argv) {
             } else if(!passSum.empty()) {
                 for(size_t i=0;i<pixels.size();++i) pixels[i]=passSum[i]/batchPasses;
             } else for(size_t i=0;i<pixels.size();++i) pixels[i]={values[4*i],values[4*i+1],values[4*i+2]};
+            rt::StartupStage outputStage{"output"};
             const std::string outputPath=temporal ? std::string(argv[2])+std::to_string(frame)+".pfm" : std::string(argv[2]);
             if(regionOutputMode=="crop") {
                 auto cropped=cropImageRegion(pixels,size_t(scene.width),size_t(scene.height),

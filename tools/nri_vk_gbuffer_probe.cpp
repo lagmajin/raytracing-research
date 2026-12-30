@@ -1479,6 +1479,7 @@ public:
     }
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
+        rt::StartupStage stage{"output"};
         if(sampling_.tiles) {
             auto counts=static_cast<const uint32_t*>(tileReport_.mapped);
             std::cout<<"wide_tiles="<<counts[0]<<" persistent_tiles="<<counts[4]<<" tickets="<<counts[5]<<"\n";
@@ -1497,7 +1498,9 @@ public:
             return;
         }
         if(sampling_.resolve) {
-            resolveFilm(pfmPath,[&](size_t i){ return Vec{rgba[4*i],rgba[4*i+1],rgba[4*i+2]}; });
+            if(std::getenv("RT_FAST_LOAD"))
+                rt::saveStudio(pfmPath,filmWidth(),filmHeight(),rgba);
+            else resolveFilm(pfmPath,[&](size_t i){ return Vec{rgba[4*i],rgba[4*i+1],rgba[4*i+2]}; });
             if(roomDiagnostic_) {
                 for(size_t k=0;k+1<resolvePlanes();++k) {
                     auto path=std::filesystem::path(pfmPath);
@@ -1518,7 +1521,9 @@ public:
             std::cout << "gpu_mean=1 evaluated_pixel_passes=" << evaluated
                       << " readback_bytes=" << uint64_t(pixelCount_)*16 << "\n";
         }
-        resolveFilm(pfmPath, [&](size_t p) { return Vec{rgba[4*p], rgba[4*p+1], rgba[4*p+2]}; });
+        if(sampling_.ssaa==1 && std::getenv("RT_FAST_LOAD"))
+            rt::saveStudio(pfmPath,width_,height_,rgba);
+        else resolveFilm(pfmPath, [&](size_t p) { return Vec{rgba[4*p], rgba[4*p+1], rgba[4*p+2]}; });
         if (sampling_.events) {
             resolveFilm(sampling_.events, [&](size_t p) {
                 const uint32_t bits = uint32_t(rgba[p*4+3]);
@@ -2885,6 +2890,13 @@ std::vector<Vertex> buildVertices(const Scene& scene) {
     if (scene.medium.enabled)
         throw std::runtime_error("G-buffer probe requires a surface scene");
     std::vector<Vertex> vertices;
+    if (std::getenv("RT_FAST_LOAD")) {
+        // Avoid moving the entire 160-byte vertex stream at each growth step.
+        size_t triangles = scene.primitives.size();
+        for (const auto& p : scene.primitives) triangles += p.shape == Shape::Quad;
+        if (triangles > vertices.max_size()/3) throw std::length_error("vertex count");
+        vertices.reserve(3*triangles);
+    }
     for (size_t primitiveId = 0; primitiveId < scene.primitives.size(); ++primitiveId) {
         const Primitive& primitive = scene.primitives[primitiveId];
         if (primitive.shape != Shape::Triangle && primitive.shape != Shape::Quad)
@@ -3156,7 +3168,10 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     if(scene.aperture!=0 && (!sampling.rayOnly || !sampling.gpuMean || sampling.adaptiveError ||
        sampling.previousCamera || sampling.history || sampling.interactive || scene.pupilShift!=0 || scene.spherical!=0))
         throw std::runtime_error("thin lens requires fixed --ray-only --gpu-mean without pupil shift or aberration");
+    rt::StartupStage vertexStage{"vertices"};
     const std::vector<Vertex> vertices = buildVertices(scene);
+    vertexStage.finish();
+    rt::StartupStage stagingStage{"vertex_staging"};
     if (directShadow && vertices.size() > limits.maxStorageBufferRange / sampling.vertexStride())
         throw std::runtime_error("vertex data exceeds Vulkan storage buffer range");
     StaticUploads geometry;
@@ -3190,7 +3205,9 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     std::unique_ptr<RayQueryPass> rayQueryPass;
     double cpuPrepareMs = 0.0;
     if (directShadow) {
+        stagingStage.finish();
         upload.finish(scene);
+        rt::StartupStage prepareStage{"ray_resources"};
         rayQueryPass = std::make_unique<RayQueryPass>(physical, device, scene, vertices, gpu.vertices,
             gpu, directShaderPath, timestampValidBits, benchmarkPairs, offsetOriginSegment,
             emitVisibility, positionFetch, compactTrianglePositions, mixDir, sampling);
@@ -4547,10 +4564,12 @@ int main(int argc, char** argv) {
                 scene.width *= sampling.ssaa;
                 scene.height *= sampling.ssaa;
             }
+            rt::StartupStage stage{"cpu_accel"};
             if (sampling.pipeline && directShaderPath) scene.prepareLights();
             else scene.build();
         });
         if (!sampling.pipeline) loading.get();
+        rt::StartupStage deviceStage{"device"};
         VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         application.pApplicationName = "rt_nri_vk_gbuffer_probe";
         application.applicationVersion = 1;
@@ -4831,6 +4850,7 @@ int main(int argc, char** argv) {
         VkQueue queue = VK_NULL_HANDLE;
         vkGetDeviceQueue(device, queueFamily, 0, &queue);
         if (sampling.transfer) vkGetDeviceQueue(device, sampling.families[1], 0, &sampling.copyQueue);
+        deviceStage.finish();
         if (loading.valid()) loading.get();
         if((sampling.pathOptions&2048u) && std::getenv("RT_STUDIO_NAS")) sampling.pathOptions|=1024u;
         if(sampling.pathOptions&2048u) sampling.pathOptions|=wave_studio::experiments(sampling.pathOptions)|wave_studio::fiberTable(scene,sampling.studio);

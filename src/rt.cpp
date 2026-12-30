@@ -18,6 +18,7 @@
 #include "scene_solids.hpp"
 #include <fstream>
 #include <future>
+#include <atomic>
 #include <thread>
 #include <charconv>
 #include <string_view>
@@ -701,9 +702,48 @@ void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps
     std::unordered_map<std::string,std::unordered_set<std::string>> objectSets;
     std::unordered_map<std::string,std::string> objectSetPrefixes;
     std::string currentObject,line; bool camera=false, size=false;
+    const bool fastLoad=std::getenv("RT_FAST_LOAD")!=nullptr;
+    // Batch only consecutive, unnamed, identity-transformed OBJ instances.
+    // Resolve indices locally, then publish in file order for stable hit IDs.
+    struct MeshJob { std::string path,base,location; int material; };
+    std::vector<MeshJob> meshes;
+    auto flushMeshes=[&] {
+        if(meshes.empty()) return;
+        std::vector<std::unique_ptr<Scene>> parts(meshes.size());
+        std::atomic<size_t> next{0};
+        auto worker=[&] {
+            for(size_t i;(i=next.fetch_add(1))<meshes.size();) {
+                const auto& job=meshes[i];
+                auto& part=parts[i];
+                part=std::make_unique<Scene>();
+                part->materials=materials;
+                try {
+                    appendObjMesh(*part,job.material,names,job.path,job.base);
+                    // Identity still renormalizes authored normals.
+                    transformObjRange(*part,0,part->primitives.size(),{1,0,0,0,0,1,0,0,0,0,1,0});
+                } catch(const std::exception& e) {
+                    throw std::runtime_error(job.location+e.what());
+                }
+            }
+        };
+        std::vector<std::future<void>> jobs;
+        for(size_t i=1;i<std::min<size_t>(6,meshes.size());++i)
+            jobs.push_back(std::async(std::launch::async,worker));
+        worker();
+        for(auto& job:jobs) job.get();
+        size_t count=primitives.size();
+        for(auto& p:parts) count+=p->primitives.size();
+        if(count>primitives.capacity()) primitives.reserve(std::max(count,2*primitives.capacity()));
+        for(auto& p:parts) {
+            for(auto id:p->lights) lights.push_back(int(primitives.size())+id);
+            primitives.insert(primitives.end(),p->primitives.begin(),p->primitives.end());
+        }
+        meshes.clear();
+    };
     while(!sources.empty()) {
         auto& source=*sources.back();
         if(!std::getline(source.input,line)) {
+            flushMeshes();
             if(!source.input.eof()) throw std::runtime_error("error reading scene: "+source.file.string());
             sources.pop_back();
             continue;
@@ -711,6 +751,45 @@ void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps
         int lineNo=++source.line;
         const std::string& currentPath=source.pathString;
         auto comment=line.find('#'); if(comment!=std::string::npos) line.resize(comment);
+        if(fastLoad && currentObject.empty() && primitiveObjects.empty()) {
+            if(line.compare(0,4,"obj ")==0) {
+                std::string_view fields(line);
+                objToken(fields);
+                auto material=names.find(std::string(objToken(fields)));
+                std::string path(objToken(fields));
+                if(material!=names.end() && !path.empty() &&
+                   fields==" 1 0 0 0 0 1 0 0 0 0 1 0") {
+                    auto base=fs::path(currentPath).parent_path();
+                    std::error_code ec;
+                    if(fs::file_size(base/path,ec)<4*1024*1024 && !ec) {
+                        meshes.push_back({path,base.string(),currentPath+":"+std::to_string(lineNo)+": ",material->second});
+                        if(meshes.size()==32) flushMeshes();
+                        continue;
+                    }
+                }
+            }
+            flushMeshes();
+            if(line.compare(0,9,"triangle ")==0) {
+                std::string_view fields(line);
+                objToken(fields);
+                auto material=names.find(std::string(objToken(fields)));
+                Primitive p;
+                auto vector=[&](Vec& v) {
+                    return objNumber(objToken(fields),v.x) && objNumber(objToken(fields),v.y) &&
+                           objNumber(objToken(fields),v.z) && std::isfinite(v.x) &&
+                           std::isfinite(v.y) && std::isfinite(v.z);
+                };
+                if(material!=names.end() && vector(p.p) && vector(p.u) && vector(p.v) &&
+                   objToken(fields).empty() && length(cross(p.u,p.v))>1e-12) {
+                    p.material=material->second;
+                    p.shape=Shape::Triangle;
+                    if(materials[p.material].kind==Kind::Light) lights.push_back(int(primitives.size()));
+                    primitives.push_back(p);
+                    continue;
+                }
+                // Use the original parser for diagnostics on unsupported input.
+            }
+        }
         std::istringstream in(line); std::string op; if(!(in>>op)) continue;
         try {
             if(op=="object") {
