@@ -719,6 +719,7 @@ int main(int argc,char** argv) {
         bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false, beam=false, connections=false, terminalBounds=false;
         bool matchedCenter=false,leanHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
+        bool pendingMis=false;
         std::vector<std::string> misShaders;
         bool studioService=false,localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
@@ -831,6 +832,7 @@ int main(int argc,char** argv) {
                 continue;
             }
             if(arg=="--studio-service") { studioService=interactive=pipelineSetup=localScene=true; continue; }
+            if(arg=="--mis-pending") { pendingMis=true; continue; }
             if(arg=="--mis-shader" && i+1<argc) {
                 if(misShaders.size()>=4) throw std::runtime_error("at most four MIS shaders");
                 misShaders.emplace_back(argv[++i]);
@@ -2542,6 +2544,7 @@ int main(int argc,char** argv) {
             if(!interactive || !transportPolicy || !localCloth || pathWave || studioService ||
                liveHistory || wavefrontPrimary || raygen || clustered || projectedShadows)
                 throw std::runtime_error("MIS shaders require interactive local transport policy");
+            if(pendingMis) rt::waitForMisShaders();
             shader=loadComputeBinary(misShaders.front());
         }
         if(pathWave && (pathFlags&2048u)) pathFlags|=wave_studio::experiments(pathFlags);

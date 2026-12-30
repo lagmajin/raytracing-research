@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import threading
 
 import numpy as np
 from live_temporal import command,update
@@ -25,7 +26,7 @@ def compile_one(api,path,flags):
 
 
 @contextmanager
-def session(api,args,files,label,small=False):
+def session(api,args,files,label,small=False,pending=None,recording=None):
     build=Path('build-hybrid-preview-'+api)
     image=args.out/f'{api}-{label}.pfm'
     cmd=command(api,build,args.room,image,'--interactive')
@@ -41,15 +42,33 @@ def session(api,args,files,label,small=False):
         cmd[cmd.index('--area-samples')+1]='4'
         cmd[cmd.index('--indirect-samples')+1]='2'
         cmd+=['--direct-mode','full-ray','--mis']
+    if pending is not None:
+        cmd.append('--mis-pending')
     for f in files:
         cmd+=['--mis-shader',f]
     with image.with_suffix('.log').open('w') as log, subprocess.Popen(
             cmd,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log) as proc:
         try:
+            if pending is not None:
+                pending()
+                print('mis_ready',file=proc.stdin,flush=True)
+            if recording is not None:
+                for line in proc.stdout:
+                    if line.startswith('mis_build_recording'):
+                        recording.set()
+                        break
+                    if line.startswith('view_ready'):
+                        raise RuntimeError('rebuild Vulkan renderer for staged startup')
+                else:
+                    raise RuntimeError('Vulkan pilot stopped before AS build')
             update(proc)
-            def frame(slot,save=False):
+            def frame(slot,save=False,pose=None):
                 op='view' if save else 'trace'
-                t=update(proc,f'variant {slot} {op} 0 0 0')[0]
+                if pose is not None:
+                    op=('rotate' if save else 'rotate-trace')+' '+' '.join(map(str,pose))
+                else:
+                    op+=' 0 0 0'
+                t=update(proc,f'variant {slot} {op}')[0]
                 if not 0<t<60000:
                     raise RuntimeError('invalid timestamp')
                 return read_pfm(image) if save else t
@@ -159,6 +178,61 @@ def monitor(frame,p,count):
     return current,log
 
 
+@contextmanager
+def prepared(api,args,folder,p,start):
+    files=[folder/(n+'.bin') for n in names]
+    if p or not args.motion or args.serial or (api=='vulkan' and not args.overlap_vk):
+        k=p['coeff'] if p else fit(api,args,folder)
+        ready=time.perf_counter()-start
+        with session(api,args,files,'live') as frame:
+            yield frame,k,ready
+        return
+    # Vulkan reads the base SPIR-V before scene setup. Only delay siblings.
+    # DXR can start loading before even the first DXIL is available.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        extra=[] if api=='dxr' else ['-DRT_AREA_TEST_SEED=307']
+        pilots=[folder/f'pilot{i}.bin' for i in range(2)]
+        jobs=[pool.submit(compile_one,api,files[i],modes(0)[names[i]]) for i in range(2)]
+        pilot_jobs=[pool.submit(compile_one,api,f,extra+[f'-DRT_MIS_BALANCE_256={i*256}']
+                                 if i else extra) for i,f in enumerate(pilots)]
+        if api=='vulkan':
+            jobs[0].result()
+        timeline={}
+        recording=threading.Event() if api=="vulkan" else None
+        def finish():
+            nonlocal k
+            timeline['pilot_begin']=time.perf_counter()-start
+            ref=read_pfm(args.pilot_reference/f'{api}-0.pfm')
+            def wait_pilot():
+                for job in pilot_jobs:
+                    job.result()
+            if api=='vulkan':
+                pilot_jobs[0].result()
+            with session(api,args,pilots,'pilot',True,pending=wait_pilot,recording=recording) as pilot:
+                timeline['pilot_ready']=time.perf_counter()-start
+                power=pilot(0,True)
+                delta=pilot(1,True)-power
+                k=int(round(256*np.clip(np.sum((ref-power)*delta)/max(1e-30,np.sum(delta*delta)),0,1)))
+                jobs.extend(pool.submit(compile_one,api,files[i],modes(k)[names[i]]) for i in (2,3))
+            for job in jobs:
+                job.result()
+            timeline['binary_ready']=time.perf_counter()-start
+        k=None
+        pending=finish
+        if recording is not None:
+            task=pool.submit(finish)
+            while not recording.wait(.05):
+                if task.done():
+                    task.result()
+                    raise RuntimeError('missing pilot build notification')
+            pending=task.result
+        timeline['main_started']=time.perf_counter()-start
+        with session(api,args,files,'live',pending=pending) as frame:
+            timeline['main_ready']=time.perf_counter()-start
+            (args.out/f'{api}-timeline.json').write_text(json.dumps(timeline))
+            yield frame,k,timeline['binary_ready']
+
+
 def run(api,args,gpu):
     start=time.perf_counter()
     key=key_for(api,args.room,gpu+digest(Path(__file__)))
@@ -166,11 +240,7 @@ def run(api,args,gpu):
     folder.mkdir(parents=True,exist_ok=True)
     p=profile(folder)
     hit=p is not None
-    if not hit:
-        k=fit(api,args,folder)
-    ready=time.perf_counter()-start
-    files=[folder/(n+'.bin') for n in names]
-    with session(api,args,files,'live') as frame:
+    with prepared(api,args,folder,p,start) as (frame,k,ready):
         if not hit:
             ref=read_pfm(args.reference/f'{api}-0.pfm')
             quality=[]
@@ -192,7 +262,7 @@ def run(api,args,gpu):
             selected=select(blocks,eligible,0)
             p=dict(key=key,coeff=k,selected=selected,eligible=eligible,quality=quality,
                    median=float(np.median(blocks[selected])),blocks=blocks,
-                   hashes={n:digest(f) for n,f in zip(names,files)})
+                   hashes={n:digest(folder/(n+'.bin')) for n in names})
             tmp=folder/'pending.json'
             tmp.write_text(json.dumps(p))
             tmp.replace(folder/'live.json')
@@ -203,6 +273,11 @@ def run(api,args,gpu):
         if hit:
             for _ in range(12):
                 frame(p['selected'])
+        if args.motion:
+            from moving_policy130 import drive
+            result['motion']=drive(frame,args,api,p)
+            (args.out/f'{api}.json').write_text(json.dumps(result))
+            return
         current,history=monitor(frame,p,args.windows)
         result.update(history=history,final=current)
         if args.verify:
@@ -226,6 +301,9 @@ if __name__=='__main__':
     parser.add_argument('--reference',type=Path,default=Path('out/grad130-full'))
     parser.add_argument('--pilot-reference',type=Path,default=Path('out/grad130'))
     parser.add_argument('--windows',type=int,default=16)
+    parser.add_argument('--motion',action='store_true')
+    parser.add_argument('--overlap-vk',action='store_true',help='Experimental overlapping Vulkan startup (higher Kitchen latency)')
+    parser.add_argument('--serial',action='store_true')
     parser.add_argument('--verify',action='store_true')
     parser.add_argument('--api',choices=['dxr','vulkan','both'],default='both')
     args=parser.parse_args()

@@ -490,6 +490,7 @@ struct StaticUploads {
 #endif
 #include "vk_executable_stats.inc"
 struct SamplingOptions {
+    bool pendingMis=false;
     std::vector<std::string> misShaders;
     wave_studio::LocalStudy localStudy;
     bool preFiber=false,treeLinks=false,byDepth=false;
@@ -2703,6 +2704,7 @@ private:
             vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&build,nullptr,&primaryBuild_),
                     "fixed primary build pipeline");
         }
+        if(sampling_.pendingMis && !sampling_.misShaders.empty()) rt::waitForMisShaders();
         for(const auto& file:sampling_.misShaders) {
             auto module=makeShader(device_,file.c_str(),nullptr,false,false,compactTrianglePositions_);
             auto info=pipelineInfo;
@@ -3423,6 +3425,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
                              0,0,nullptr,0,nullptr,2,barriers);
     }
     if(sampling.roomCompact && transfer) throw std::runtime_error("compact room requires single queue");
+    if(sampling.pendingMis && sampling.interactive)
+        std::cout<<"mis_build_recording"<<std::endl;
     if (rayQueryPass) rayQueryPass->recordBuild(command,[&] {
         submitAndWait(command);
         vkCheck(vkResetFences(device,1,&gpu.fence),"reset compact fence");
@@ -4196,6 +4200,8 @@ int main(int argc, char** argv) {
             sampling.nrdInput=option=="--nrd-input";
         } else if (option == "--studio-service") {
             sampling.studioService=sampling.interactive=sampling.pipeline=sampling.localScene=true;
+        } else if (option == "--mis-pending") {
+            sampling.pendingMis=true;
         } else if (option == "--mis-shader" && i<argc) {
             if(sampling.misShaders.size()>=3) throw std::runtime_error("at most three additional MIS shaders");
             sampling.misShaders.emplace_back(argv[i++]);

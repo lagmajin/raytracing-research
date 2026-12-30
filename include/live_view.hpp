@@ -7,6 +7,11 @@
 #include <sstream>
 
 namespace rt {
+inline void waitForMisShaders() {
+    std::string command;
+    if(!std::getline(std::cin,command) || command!="mis_ready")
+        throw std::runtime_error("MIS compilation cancelled");
+}
 // Commands use absolute offsets from the loaded pose, avoiding drift.
 // Read mapped RGBA once, in forward order, including on write-combined heaps.
 inline void saveStudio(const char* path,int width,int height,const float* rgba) {
@@ -115,7 +120,7 @@ struct LiveView {
             unsigned slot=0;
             if(op=="variant") {
                 if(variantCount<2 || !(input>>slot>>op) || slot>=variantCount ||
-                   (op!="trace" && op!="view")) {
+                   (op!="trace" && op!="view" && op!="rotate-trace" && op!="rotate")) {
                     std::cout<<"view_error invalid variant"<<std::endl;
                     continue;
                 }
