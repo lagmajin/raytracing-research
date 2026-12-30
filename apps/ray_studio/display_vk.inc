@@ -28,7 +28,7 @@
         VkExternalMemoryBufferCreateInfo ex{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO};
         ex.handleTypes=VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
         VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,&ex};
-        bc.size=filmSize();
+        bc.size=3*(filmSize()/2);
         bc.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         TRY(vkCreateBuffer(device,&bc,nullptr,&film));
         VkMemoryRequirements req{};
@@ -90,7 +90,9 @@
     }
     void accessFilm(bool take) {
         VkBufferMemoryBarrier b{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
-        b.buffer=film; b.size=VK_WHOLE_SIZE;
+        // Only this producer slot changes ownership. The third plane is
+        // private to the display device and holds the progressive mean.
+        b.buffer=film; b.size=filmSize()/2; b.offset=pc.slot*b.size;
         b.srcQueueFamilyIndex=take?VK_QUEUE_FAMILY_EXTERNAL:family;
         b.dstQueueFamilyIndex=take?family:VK_QUEUE_FAMILY_EXTERNAL;
         if(take) b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_TRANSFER_READ_BIT;
@@ -107,9 +109,9 @@
             vkCmdDispatch(cmd,x,y,1);
             VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             b.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
-            b.dstAccessMask=pc.stage==1?VK_ACCESS_SHADER_READ_BIT:VK_ACCESS_TRANSFER_READ_BIT;
+            b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_TRANSFER_READ_BIT;
             vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                pc.stage==1?VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT:VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&b,0,nullptr,0,nullptr);
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&b,0,nullptr,0,nullptr);
         });
         accessFilm(false);
     }
@@ -133,7 +135,7 @@
         TRY(vkBindBufferMemory(device,staging.buf,staging.mem,0));
         begin();
         if(!packed) accessFilm(true);
-        VkBufferCopy copy{(packed || pc.batch==UINT_MAX)?0:bc.size,0,bc.size};
+        VkBufferCopy copy{packed?0:(pc.batch==UINT_MAX?pc.slot:2)*bc.size,0,bc.size};
         vkCmdCopyBuffer(cmd,packed?buffer:film,staging.buf,1,&copy);
         if(!packed) accessFilm(false);
         submit(nullptr);

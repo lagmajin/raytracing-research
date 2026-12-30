@@ -8,6 +8,9 @@
     "https://github.com/tunabrain/tungsten"
   ],
   "repositories": [
+    {"name": "KhronosGroup/Vulkan-Samples", "branch": "main", "commit": "6a38c1d909a233a2a5ac26f57e6235d1733aa42c", "topics": ["samples/api/hello_triangle_1_3/hello_triangle_1_3.cpp per-frame fences"]},
+    {"name": "NVIDIA-RTX/RTXPT", "branch": "main", "commit": "303b408ab81790a5051abd7573830b7a4112eb8e", "topics": ["Docs/Design.md overview only"]},
+    {"name": "NVIDIA-RTX/RTXDI", "branch": "main", "commit": "fdbd9b36dc55827b67a03f926e78cfad9b1c1c57", "topics": ["README overview only"]},
     {"name": "jbikker/tinybvh", "branch": "main", "commit": "58439efd892f6738f7ffc4e7fcf3cd50ecb9a3b2", "topics": ["tiny_bvh.h", "tiny_bvh_base.h:BVH8_CWBVH", "kernels/traverse_cwbvh.slang"]},
     {"name": "diharaw/hybrid-rendering", "branch": "master", "commit": "090360e0b231e6df38f0c0ce0b7465c8f8485b0e", "topics": ["src/shaders/shadows/shadows_ray_trace.comp", "src/shaders/bnd_sampler.glsl", "src/shaders/shadows/shadows_denoise_reprojection.comp", "src/shaders/shadows/shadows_denoise_atrous.comp"]},
     {"name": "diharaw/area-light-shadows", "branch": "master", "commit": "30cf212d375d4a54305b6d47632b9b64d12c577d", "topics": ["src/shader/mesh_fs.glsl"]},

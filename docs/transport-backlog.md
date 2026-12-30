@@ -265,3 +265,10 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 |高12|[RTX Beyond Ray Tracing](https://diglib.eg.org/items/71027ff2-ee5e-416c-b157-077a8391645d)|未検証。四面体媒質が必要|
 |高13|[Once-More Scattered NEE](https://doi.org/10.1111/cgf.14583)|未検証。前方散乱の強い媒質|
 |高14|[Projected Spherical Caps](https://www.iliyan.com/publications/ProjectedSphericalCaps/)|既存の単体試験あり。球発光シーンでの統合は未検証|
+
+### 論文とGitHub実装を対にした次の検証
+
+[常駐表示の実測](ray-studio-live.md#two-slot-native-display)では、Junkshop は先行描画だけで短縮できなかった。次の優先順は以下。どちらも仮説で、外部コードの移植や性能の追認はまだ行っていない。RTXPT と RTXDI は NVIDIA RTX SDKs License のため、ここでは公開設計資料のみ参照した。
+
+1. [Execution Coherency](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2026/EECS-2026-204.html) と [RTXPT のパス分割](https://github.com/NVIDIA-RTX/RTXPT/blob/main/Docs/Design.md)。既存の全画面並べ替えと区別し、デルタ反射の継続を分けた場合だけを比較する。一次交差の再利用率、保存する状態のバイト数、再開時の追加コスト、総時間を測る。被写界深度で一次レイが異なる場合は再利用しない。
+2. [ReSTIR GI](https://research.nvidia.com/publication/2021-06_restir-gi-path-resampling-real-time-path-tracing) と [RTXDI](https://github.com/NVIDIA-RTX/RTXDI)。既存の相互近傍再接続の失敗を踏まえ、拡散面だけの候補選別を先に比較する。再接続成功率、可視性レイ数、動体の残像、参照画像に対する線形誤差と総時間で判断する。

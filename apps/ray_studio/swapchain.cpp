@@ -22,11 +22,11 @@ void check(long result,const char* what) {
 #define TRY(call) check((call),#call)
 
 struct View {
-    HANDLE input{};
+    HANDLE input{},meanHandle{};
     struct Params {
         UINT sw,sh,width,height,vw,vh,pitch,batch;
         float exposure;
-        UINT stage;
+        UINT stage,slot;
     } pc{};
     UINT64 filmSize() const { return UINT64(pc.sw)*pc.sh*32; }
     virtual void download(bool,void*)=0;
@@ -381,22 +381,22 @@ extern "C" __declspec(dllexport) int present_view(View* view,int verify) {
 extern "C" __declspec(dllexport) void close_view(View* v) { delete v; }
 extern "C" __declspec(dllexport) const char* view_error() { return error.c_str(); }
 
-extern "C" __declspec(dllexport) View* open_compute(HWND hwnd,int vk,UINT64 id,UINT w,UINT h,
-                                                   HANDLE input,UINT sw,UINT sh) {
+extern "C" __declspec(dllexport) View* open_compute_pair(HWND hwnd,int vk,UINT64 id,UINT w,UINT h,
+                                                   HANDLE input,UINT sw,UINT sh,HANDLE meanHandle) {
     try {
         std::unique_ptr<View> v;
         if(vk) v=std::make_unique<VkView>(); else v=std::make_unique<Dx>();
         LUID luid;
         memcpy(&luid,&id,sizeof(id));
         v->w=w; v->h=h; v->pitch=(w*4+255)&~255u;
-        v->input=input;
+        v->input=input; v->meanHandle=meanHandle;
         v->pc={sw,sh,w,h,0,0,v->pitch/4};
         v->init(hwnd,luid);
         return v.release();
     } catch(const std::exception& e) { error=e.what(); return nullptr; }
 }
-extern "C" __declspec(dllexport) int show_compute(View* v,UINT batch,float exposure,UINT vw,UINT vh,int verify) {
-    v->pc.batch=batch;
+extern "C" __declspec(dllexport) int show_compute_pair(View* v,UINT slot,UINT batch,float exposure,UINT vw,UINT vh,int verify) {
+    v->pc.batch=batch; v->pc.slot=slot;
     v->pc.exposure=exposure;
     v->pc.vw=vw; v->pc.vh=vh;
     return present_view(v,verify);

@@ -143,16 +143,35 @@ class Resident:
         # submissions before invoking any cancellable client callback.
         pair = count>1 and self.film is not None and bool(self.film.sync)
         start = 'accumulate '+' '.join(map(str,pose))
-        if pair:
+        # Renderer-accumulated frames showed no gain from overlap on
+        # either backend. Keep both schedules available for remeasurement.
+        serial = os.environ.get('RAY_STUDIO_SERIAL_DISPLAY','1' if self.studio else '0')
+        ahead = count>1 and self.compute is not None and serial=='0'
+        if pair or ahead:
             start += '\ncontinue'
         for i in range(count):
-            self.request('continue' if i else start,queued=pair and i==1)
+            self.request('continue' if i else start,queued=(pair and i==1) or (ahead and i>0))
             if self.compute is not None:
-                # view_ready follows the producer fence. Hold the input until
-                # the native transfer completes, including when cancelling.
-                self.compute.show(*display,batch=1 if self.studio else i+1)
-                result = self.compute
-                emit(i+1,result)
+                # view_ready covers this slot. The other slot is already
+                # queued, so the producer need not wait for an IPC round trip.
+                self.compute.slot = self.serial & 1
+                self.serial += 1
+                try:
+                    self.compute.show(*display,batch=1 if self.studio else i+1)
+                    result = self.compute
+                    emit(i+1,result)
+                except BaseException:
+                    if ahead and i+1<count:
+                        # Drain the reply so cancellation cannot shift the next
+                        # camera sequence by one batch.
+                        self.request('continue',queued=True)
+                        self.serial += 1
+                    raise
+                if ahead and i+2<count:
+                    # Present completed its fence. Refill this slot before
+                    # waiting for the reply from the other one.
+                    self.proc.stdin.write('continue\n')
+                    self.proc.stdin.flush()
                 continue
             # Older interactive backends may still write a PFM. A new process
             # always owns a fresh folder, so the file cannot be a stale frame.

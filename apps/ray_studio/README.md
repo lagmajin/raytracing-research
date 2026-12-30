@@ -134,3 +134,15 @@ Select DXR or Vulkan and check **Native compute + display** for Preview or
 regular Beauty. This selects resident rendering and the native swapchain,
 bypassing CUDA, OpenGL and the CUDA ring. CPU, Light Mix and AOV output
 retain their existing paths. See [measurements](../../docs/ray-studio-live.md#native-compute-display).
+
+### Two-slot native presentation
+
+Rebuild both renderers and the DLL together. Native compute now alternates
+between two RGBA32F input slots and keeps a separate running mean. The
+worker queues up to two batches, then refills a slot only after its display
+fence. To measure the same buffers with serialized scheduling, launch with
+RAY_STUDIO_SERIAL_DISPLAY=1. Use 0 to force overlap. By default only
+viewport-averaged batches overlap, while renderer-averaged Studio frames
+remain serial. This setting has no effect on CUDA or CPU paths.
+At 1920x1080 the additional plane requires about 31.64 MiB before allocation
+alignment. See [the scheduling experiment](../../docs/ray-studio-live.md#two-slot-native-display).

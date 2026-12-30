@@ -2,7 +2,7 @@ struct Params {
     uint sw, sh, width, height;
     uint vw, vh, pitch, batch;
     float exposure;
-    uint stage;
+    uint stage, slot;
 };
 #ifdef __spirv__
 [[vk::push_constant]]
@@ -12,14 +12,24 @@ ConstantBuffer<Params> pc : register(b0);
 RWStructuredBuffer<float4> film : register(u0);
 RWStructuredBuffer<uint> pixels : register(u1);
 
+#ifdef __spirv__
+#define INPUT(i) film[pc.slot*pc.sw*pc.sh+(i)]
+#define MEAN(i) film[2*pc.sw*pc.sh+(i)]
+#else
+StructuredBuffer<float4> source : register(t0);
+#define INPUT(i) source[i]
+#define MEAN(i) film[i]
+#endif
+
 float3 encode(float3 rgb) {
     float3 x = max(rgb,0)*pc.exposure;
     x = x/(1+x);
     return 255*select(x<=.0031308,12.92*x,1.055*pow(x,1.0/2.4)-.055);
 }
 float3 at(uint2 p) {
-    uint base = pc.batch==0xffffffff ? 0 : pc.sw*pc.sh;
-    return encode(film[base+p.y*pc.sw+p.x].rgb);
+    uint i=p.y*pc.sw+p.x;
+    if(pc.batch==0xffffffff) return encode(INPUT(i).rgb);
+    return encode(MEAN(i).rgb);
 }
 uint pack(float3 rgb) {
     uint3 v = uint3(round(rgb));
@@ -49,13 +59,13 @@ void main(uint3 id:SV_DispatchThreadID) {
     // Downscaling needs a complete mean before interpolating four texels.
     if(pc.stage!=2 && pc.batch!=0xffffffff && pc.batch>0 && p.x<pc.sw && p.y<pc.sh) {
         uint i=p.y*pc.sw+p.x;
-        precise float3 sampleRGB=film[i].rgb;
+        precise float3 sampleRGB=INPUT(i).rgb;
         if(pc.batch>1) {
-            precise float3 prev=film[i+pc.sw*pc.sh].rgb;
+            precise float3 prev=MEAN(i).rgb;
             precise float3 diff=sampleRGB-prev;
             sampleRGB=prev+float3(divideBatch(diff.x,pc.batch),divideBatch(diff.y,pc.batch),divideBatch(diff.z,pc.batch));
         }
-        film[i+pc.sw*pc.sh]=float4(sampleRGB,1);
+        MEAN(i)=float4(sampleRGB,1);
         if(pc.stage==0) pixels[(p.y+origin.y)*pc.pitch+p.x+origin.x]=pack(encode(sampleRGB));
     }
     if(pc.stage==1 || p.x>=pc.width || p.y>=pc.height) return;

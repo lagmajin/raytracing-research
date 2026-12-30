@@ -373,3 +373,69 @@ No new sub1 method used (654c8c0, issue 22, project issue 97 unchanged).
 Background on memory scheduling and compute queues, independently implemented
 without importing external code: [JCGT](https://jcgt.org/published/0015/01/02/paper.pdf)
 and [Microsoft sample](https://github.com/microsoft/DirectX-Graphics-Samples/blob/master/Samples/Desktop/D3D12nBodyGravity/src/D3D12nBodyGravity.cpp).
+
+## Two-slot native display
+
+The native compute path now queues two progressive batches together.
+After the first renderer completion, the display device can consume slot
+0 while the producer renders slot 1. A slot is refilled after its display
+fence and before waiting for the next renderer reply. One batch has no
+overlap opportunity. Cancellation drains the outstanding reply, preserving
+slot parity across odd sample counts and camera resets. The application
+still waits for the final display and has at most one speculative batch
+after cancellation. Overlap is scheduled, not guaranteed by the hardware.
+No skipped presents, changes to sample counts or presentation mode.
+
+D3D12 reads one of two disjoint buffer ranges as an SRV and writes a
+separate shared UAV for the mean. Vulkan transfers queue-family ownership
+only for the active range and keeps the mean in the third plane. Both
+keep the mean across swapchain recreation. Full HD logical linear film
+storage rises from 63.28 to 94.92 MiB. This is a size calculation, not a
+measurement of total VRAM. Rebuild both executables and the DLL together.
+
+Background: [Khronos frame fences](https://github.com/KhronosGroup/Vulkan-Samples/blob/main/samples/api/hello_triangle_1_3/hello_triangle_1_3.cpp)
+(Apache-2.0) and [HPG 2020 on late input sampling](https://research.nvidia.com/publication/2020-07_post-render-warp-late-input-sampling-improves-aiming-under-high-latency).
+Keep the queue bounded to limit stale work. No external code imported,
+no image warping, no input-to-photon claim.
+
+Use the same scene files, fixed reference set and machine as above.
+The first two runs call the unchanged check_compute.measure routine
+in both orders. The third alternates ABBA and BAAB across the same five
+warm poses in one resident process per API and scene. It checks linear
+RGB after each timed render and leaves swapchain pixel checks to the
+first two runs.
+
+    python apps/ray_studio/check_overlap.py out/refs-7aa out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt
+    python apps/ray_studio/check_overlap.py out/refs-7aa out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt --serial-first
+    python apps/ray_studio/check_overlap.py out/refs-7aa out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt --interleave
+
+The initial prototype sent the next request on receipt of each renderer
+reply. In ten warm trials per mode it changed elapsed time by +1.38%
+(DXR Kitchen), +0.09% (DXR Junkshop), -2.10% (Vulkan Kitchen) and +0.87%
+(Vulkan Junkshop). This mixed result motivated queuing the first two
+requests together and refilling promptly after present.
+
+Final schedule on RTX 4070 Ti, 621.47, 1920x1080 depth 4, 4 x 1 spp.
+Medians in ms, serial / overlap. Each column has ten warm observations
+per mode. Block runs pool the two orders. Interleaved request time sums
+worker calls waiting for renderer replies, including pipe overhead and
+render progress. It is neither CPU busy time nor a GPU timestamp.
+
+| API / scene | Blocks wall | Interleaved wall | Interleaved request |
+|---|---:|---:|---:|
+| DXR Kitchen | 29.105 / 28.145 | 27.917 / 27.135 | 23.525 / 22.120 |
+| DXR Junkshop | 147.195 / 148.095 | 141.844 / 144.975 | 138.210 / 139.732 |
+| Vulkan Kitchen | 38.815 / 38.670 | 55.168 / 48.657 | 49.228 / 41.091 |
+| Vulkan Junkshop | 130.575 / 132.430 | 135.536 / 136.277 | 131.326 / 131.236 |
+
+Vulkan Kitchen block medians changed sign by order (38.52 / 40.26 and
+38.89 / 37.65). The slower interleaved session cannot establish a stable
+11.8% gain. These comparisons isolate scheduling within this build, not
+the old DLL or CUDA. All 96 block and 96 interleaved linear results matched
+the fixed references exactly. All 96 block display checks peaked at one
+RGB8 step. Both backends also passed cancellation at each of five batches
+followed by 3, 1, 2, 5 and 7 batch renders against serial results, plus the
+16 spp GUI smoke checks. Enable overlap for viewport averaging within the
+opt-in compute path. Keep preaveraged frames serial by default. Use
+RAY_STUDIO_SERIAL_DISPLAY=0 or 1 for overlap or serial irrespective of scene.
+Project issue 97 and sub1 issue 22 / 654c8c0 unchanged.

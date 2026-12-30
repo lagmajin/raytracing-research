@@ -1352,6 +1352,7 @@ public:
 
     VkSemaphore selectFilm(uint64_t serial) {
         if(filmReady_[0]) filmSlot_=unsigned(serial&1);
+        else if(nativePair_) filmSlot_=nativeSerial_++&1u;
         return filmReady_[filmSlot_];
     }
     void reportFilm() const {
@@ -1365,7 +1366,7 @@ public:
             if(!id.deviceLUIDValid) throw std::runtime_error("Studio device has no LUID");
             uint64_t luid=0;
             std::memcpy(&luid,id.deviceLUID,sizeof(luid));
-            std::cout<<" cuda_luid="<<luid;
+            std::cout<<" cuda_luid="<<luid<<" cuda_pair="<<nativePair_;
         }
         if(cudaSync_[0]) std::cout<<" cuda_sync0="<<uintptr_t(cudaSync_[0])<<" cuda_sync1="<<uintptr_t(cudaSync_[1]);
 #endif
@@ -1373,7 +1374,7 @@ public:
     void recordCopy(VkCommandBuffer command, unsigned slot = 0) const {
         VkBufferMemoryBarrier b{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
         b.buffer=frames_[slot].staging.buffer;
-        b.size=cudaBytes_ && filmReady_[0] ? pixelCount_*16ull : VK_WHOLE_SIZE;
+        b.size=cudaBytes_ && (filmReady_[0] || nativePair_) ? pixelCount_*16ull : VK_WHOLE_SIZE;
         b.offset=filmSlot_*pixelCount_*16ull;
         if(cudaReleased_[filmSlot_]) {
             b.srcQueueFamilyIndex=VK_QUEUE_FAMILY_EXTERNAL;
@@ -1678,7 +1679,8 @@ private:
     VkDeviceSize cudaBytes_=0;
     mutable bool cudaReleased_[2]{};
     VkSemaphore filmReady_[2]{};
-    unsigned filmSlot_=0;
+    unsigned filmSlot_=0, nativeSerial_=0;
+    bool nativePair_=false;
 #ifdef _WIN32
     HANDLE cudaFilm_=nullptr,cudaSync_[2]{};
 #endif
@@ -2448,7 +2450,8 @@ private:
                         vkCheck(exportHandle(device_,&handle,&cudaSync_[j]),"export film semaphore");
                     }
                 }
-                frames_[i].staging=makeBuffer(physical_,device_,pixelCount_*(filmReady_[0] || std::getenv("RT_STUDIO_COMPUTE") ? 32ull : 16ull),
+                nativePair_=std::getenv("RT_STUDIO_COMPUTE")!=nullptr;
+                frames_[i].staging=makeBuffer(physical_,device_,pixelCount_*(nativePair_ ? 48ull : filmReady_[0] ? 32ull : 16ull),
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT | (std::getenv("RT_STUDIO_COMPUTE") ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT : 0),
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,false,&cudaBytes_);
                 auto get=reinterpret_cast<PFN_vkGetMemoryWin32HandleKHR>(vkGetDeviceProcAddr(device_,"vkGetMemoryWin32HandleKHR"));

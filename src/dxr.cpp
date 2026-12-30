@@ -3063,7 +3063,9 @@ int main(int argc,char** argv) {
         struct FilmHandle {
             HANDLE value=nullptr;
             ~FilmHandle(){ if(value) CloseHandle(value); }
-        } cudaHandle,cudaReady;
+        } cudaHandle,cudaReady,meanHandle;
+        ComPtr<ID3D12Resource> sharedMean;
+        UINT nativeSlot=0;
         ComPtr<ID3D12Fence> filmFence;
         UINT64 filmSerial=0;
         ComPtr<ID3D12CommandAllocator> spareFilmAllocator;
@@ -3077,6 +3079,12 @@ int main(int argc,char** argv) {
             const bool computeFilm=std::getenv("RT_STUDIO_COMPUTE")!=nullptr;
             cudaFilm=d.buffer(imageBytes*(filmFence || computeFilm ? 2 : 1),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
                               computeFilm ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE,D3D12_HEAP_FLAG_SHARED);
+            if(computeFilm) {
+                sharedMean=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
+                                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,D3D12_HEAP_FLAG_SHARED);
+                check(d.device->CreateSharedHandle(sharedMean.Get(),nullptr,GENERIC_ALL,nullptr,&meanHandle.value),
+                      "export progressive mean");
+            }
             auto desc=cudaFilm->GetDesc();
             cudaBytes=d.device->GetResourceAllocationInfo(0,1,&desc).SizeInBytes;
             check(d.device->CreateSharedHandle(cudaFilm.Get(),nullptr,GENERIC_ALL,nullptr,&cudaHandle.value),
@@ -3675,6 +3683,7 @@ int main(int argc,char** argv) {
             if(cudaFilm) std::cout<<" cuda_handle="<<uintptr_t(cudaHandle.value)<<" cuda_bytes="<<cudaBytes
                                   <<" cuda_width="<<scene.width<<" cuda_height="<<scene.height;
             if(cudaFilm && std::getenv("RT_STUDIO_COMPUTE")) {
+                std::cout<<" cuda_mean="<<uintptr_t(meanHandle.value);
                 const LUID id=d.device->GetAdapterLuid();
                 std::cout<<" cuda_luid="<<((uint64_t(uint32_t(id.HighPart))<<32)|id.LowPart);
             }
@@ -4057,7 +4066,7 @@ int main(int argc,char** argv) {
             }
             if(preview) preview->draw(d.list.Get(),output.Get());
             if((!stereo || (!compare && iteration+1==iterations)) && (!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra) && (!lodSession || request.save))
-                d.list->CopyBufferRegion(cudaFilm ? cudaFilm.Get() : readback.Get(),filmFence ? (filmSerial&1)*imageBytes : 0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
+                d.list->CopyBufferRegion(cudaFilm ? cudaFilm.Get() : readback.Get(),filmFence ? (filmSerial&1)*imageBytes : (sharedMean ? (nativeSlot++&1)*imageBytes : 0),output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
                 sumBarrier.Transition.pResource=sumBuffer.Get();
