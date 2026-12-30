@@ -719,6 +719,7 @@ int main(int argc,char** argv) {
         bool roomProfile=false, roomStill=false, stereo=false, stereoCache=false, stereoPair=false, beam=false, connections=false, terminalBounds=false;
         bool matchedCenter=false,leanHistory=false,indirectHistory=false,haarHistory=false,liveHistory=false,nrdInput=false,realtimeNrd=false,flatNrd=false;
         int presentFrames=-1,adapterIndex=-1;
+        std::vector<std::string> misShaders;
         bool studioService=false,localScene=false,interactive=false,pipelineSetup=false,copyQueue=false,framePipeline=false;
 
         std::string grid; bool flat=false,autoGrid=false,viewGrid=false;
@@ -830,6 +831,11 @@ int main(int argc,char** argv) {
                 continue;
             }
             if(arg=="--studio-service") { studioService=interactive=pipelineSetup=localScene=true; continue; }
+            if(arg=="--mis-shader" && i+1<argc) {
+                if(misShaders.size()>=4) throw std::runtime_error("at most four MIS shaders");
+                misShaders.emplace_back(argv[++i]);
+                continue;
+            }
             if(arg=="--interactive") { interactive=pipelineSetup=localScene=true; continue; }
             if(arg=="--local-scene") { localScene=true; continue; }
             if(arg=="--path-studio") { pathWave=true; pathFlags|=512u; if(std::getenv("RT_STUDIO_NATIVE")) pathFlags|=2048u; else if(std::getenv("RT_STUDIO_TUBES")) pathFlags|=1024u; continue; }
@@ -2532,6 +2538,12 @@ int main(int argc,char** argv) {
         }
         auto shader=probe>=11 ? loadComputeBinary(std::string(RT_DXR_SHADER_PATH)+".probe"+std::to_string(probe)) :
                     roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? motionHistory : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
+        if(!misShaders.empty()) {
+            if(!interactive || !transportPolicy || !localCloth || pathWave || studioService ||
+               liveHistory || wavefrontPrimary || raygen || clustered || projectedShadows)
+                throw std::runtime_error("MIS shaders require interactive local transport policy");
+            shader=loadComputeBinary(misShaders.front());
+        }
         if(pathWave && (pathFlags&2048u)) pathFlags|=wave_studio::experiments(pathFlags);
         if((pathFlags&2048u) && std::getenv("RT_STUDIO_NAS")) pathFlags|=1024u;
         const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+
@@ -3572,6 +3584,20 @@ int main(int argc,char** argv) {
         }
 
         LiveView live;
+        std::vector<ComPtr<ID3D12PipelineState>> misPipelines;
+        if(!misShaders.empty()) {
+            live.variantCount=unsigned(misShaders.size());
+            misPipelines.push_back(pipeline);
+            for(size_t i=1;i<misShaders.size();++i) {
+                auto binary=loadComputeBinary(misShaders[i]);
+                D3D12_COMPUTE_PIPELINE_STATE_DESC variant{};
+                variant.pRootSignature=ps.pRootSignature;
+                variant.CS={binary.data(),binary.size()};
+                ComPtr<ID3D12PipelineState> state;
+                check(d.device->CreateComputePipelineState(&variant,IID_PPV_ARGS(&state)),"MIS variant");
+                misPipelines.push_back(state);
+            }
+        }
         if(interactive && (commands.size()!=1 || imageBytes!=bytes || frames!=1 || baselineMask))
             throw std::runtime_error("interactive mode requires one full image");
         std::unique_ptr<PreviewWindow> preview;
@@ -3597,6 +3623,7 @@ int main(int argc,char** argv) {
         for(int iteration=interactive || extra ? 0 : -3;
             preview ? ((!presentFrames || displayed<presentFrames) && preview->poll(live,f,r,u)) :
             interactive ? live.next(studioService ? &scene : nullptr,studioService ? int(originalLights[0]) : 0) : (iterations && iteration<iterations); ++iteration) {
+          if(!misPipelines.empty()) pipeline=misPipelines.at(live.variant);
           const bool paired=pairedResident || baselineMask || formula || probeBase || stereoPair;
           const int refPart=stereoPair ? int(stereoOrder()&1u) : ((iteration+4)%2);
           for(int part=0;part<(paired?2:1);++part) {

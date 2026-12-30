@@ -96,6 +96,7 @@ struct StudioDelta {
 };
 
 struct LiveView {
+    unsigned variant=0,variantCount=1;
     StudioEdit edit;
     Vec offset{};
     double yaw=0,pitch=0;
@@ -111,6 +112,14 @@ struct LiveView {
             std::string op,extra;
             input>>op;
             if(op=="quit") return false;
+            unsigned slot=0;
+            if(op=="variant") {
+                if(variantCount<2 || !(input>>slot>>op) || slot>=variantCount ||
+                   (op!="trace" && op!="view")) {
+                    std::cout<<"view_error invalid variant"<<std::endl;
+                    continue;
+                }
+            }
             StudioEdit nextEdit;
             if(op=="studio" && studio) {
                 if(!nextEdit.parse(input,*studio,lights)) {
@@ -132,6 +141,7 @@ struct LiveView {
             if((op=="view" || op=="step" || op=="trace") && input>>v.x>>v.y>>v.z &&
                !(input>>extra) && std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})<1e12 &&
                std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)) {
+                variant=slot;
                 edit=nextEdit;
                 offset=v; yaw=y; pitch=p;
                 save=op=="view";

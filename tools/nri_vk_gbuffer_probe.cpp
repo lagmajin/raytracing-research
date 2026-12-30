@@ -490,6 +490,7 @@ struct StaticUploads {
 #endif
 #include "vk_executable_stats.inc"
 struct SamplingOptions {
+    std::vector<std::string> misShaders;
     wave_studio::LocalStudy localStudy;
     bool preFiber=false,treeLinks=false,byDepth=false;
     bool studioBudget=false;
@@ -630,6 +631,7 @@ public:
         if(serShader_) vkDestroyShaderModule(device_,serShader_,nullptr);
         if(ticketStage_) vkDestroyPipeline(device_,ticketStage_,nullptr);
         for(auto p:pathStages_) if(p) vkDestroyPipeline(device_,p,nullptr);
+        for(auto state:misPipelines_) vkDestroyPipeline(device_,state,nullptr);
         if (referencePipeline_) vkDestroyPipeline(device_, referencePipeline_, nullptr);
         if(primaryBuild_) vkDestroyPipeline(device_,primaryBuild_,nullptr);
         if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
@@ -1281,6 +1283,12 @@ public:
 #endif
     }
 
+    void selectMis(unsigned slot) {
+        if(slot==activeMis_) return;
+        if(activeMis_) std::swap(pipeline_,misPipelines_.at(activeMis_-1));
+        if(slot) std::swap(pipeline_,misPipelines_.at(slot-1));
+        activeMis_=slot;
+    }
     void swapTimingPipeline() {
         referenceActive_=!referenceActive_;
         std::swap(pipeline_,referencePipeline_);
@@ -2695,6 +2703,16 @@ private:
             vkCheck(vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&build,nullptr,&primaryBuild_),
                     "fixed primary build pipeline");
         }
+        for(const auto& file:sampling_.misShaders) {
+            auto module=makeShader(device_,file.c_str(),nullptr,false,false,compactTrianglePositions_);
+            auto info=pipelineInfo;
+            info.stage.module=module;
+            VkPipeline state=VK_NULL_HANDLE;
+            auto result=vkCreateComputePipelines(device_,VK_NULL_HANDLE,1,&info,nullptr,&state);
+            vkDestroyShaderModule(device_,module,nullptr);
+            vkCheck(result,"MIS variant");
+            misPipelines_.push_back(state);
+        }
         if(sampling_.timingReference) {
             auto reference=makeShader(device_,sampling_.timingReference,nullptr,true,sampling_.packedVertices,compactTrianglePositions_,referenceRoomQueue_,false,false,sampling_.filmShift,false,false,false,sampling_.spatialLeaf!=0,false,false,sampling_.ticketPhase!=0);
             if(radius) spec.mapEntryCount=8; // reference has unrestricted traversal
@@ -2848,6 +2866,8 @@ private:
     VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
+    std::vector<VkPipeline> misPipelines_;
+    unsigned activeMis_=0;
     VkPipeline referencePipeline_ = VK_NULL_HANDLE;
     VkPipeline primaryBuild_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
@@ -3755,6 +3775,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     if(sampling.interactive) {
         geometry.pending.clear();
         rt::LiveView view;
+        view.variantCount=1u+unsigned(sampling.misShaders.size());
         const Vec eye=scene.eye,target=scene.target,originalUp=scene.up;
         const Vec front=unit(target-eye),right=unit(cross(front,scene.up)),up=cross(right,front);
         unsigned frame=0;
@@ -3768,6 +3789,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             auto start=std::chrono::steady_clock::now();
             scene.eye=eye+view.offset;
             scene.target=scene.eye+view.direction(front,right,up)*length(target-eye);
+            rayQueryPass->selectMis(view.variant);
             scene.up=up;
             if(sampling.studioService && !view.yaw && !view.pitch) {
                 scene.target=target+view.offset;
@@ -4174,6 +4196,9 @@ int main(int argc, char** argv) {
             sampling.nrdInput=option=="--nrd-input";
         } else if (option == "--studio-service") {
             sampling.studioService=sampling.interactive=sampling.pipeline=sampling.localScene=true;
+        } else if (option == "--mis-shader" && i<argc) {
+            if(sampling.misShaders.size()>=3) throw std::runtime_error("at most three additional MIS shaders");
+            sampling.misShaders.emplace_back(argv[i++]);
         } else if (option == "--interactive") {
             sampling.interactive=sampling.pipeline=sampling.localScene=true;
         } else if (option == "--probe-deep-beauty") {
@@ -4475,6 +4500,9 @@ int main(int argc, char** argv) {
         if(sampling.studioService && (!sampling.pathWave || !rt::studioServiceSupported(sampling.pathOptions) ||
             sampling.history))
             throw std::runtime_error("studio service needs local native adaptive Wavefront");
+        if(!sampling.misShaders.empty() && (!sampling.interactive || sampling.rayOnly || sampling.pathWave ||
+           sampling.studioService || sampling.timingReference || !fullPrimaryRay || sampling.tiles || sampling.resolve))
+            throw std::runtime_error("MIS variants require plain interactive full-ray");
         if(sampling.interactive && (!noVisibility || sampling.frames!=1 || sampling.transfer ||
             sampling.guides || sampling.gpuMean || sampling.average || benchmarkPairs || mixDir ||
             (sampling.pathWave && !sampling.studioService) || sampling.cacheFlags || sampling.ssaa!=1))
