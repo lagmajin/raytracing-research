@@ -945,6 +945,11 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
     // Use the stochastic area path with a single point, including reverse MIS.
     return 1u;
 #endif
+#ifdef RT_MARS109
+    // Keep roomAreaSamples > 1 to use stochastic points even for one draw.
+    // primaryBudget feeds both the loop and the reverse emitter-hit PDF.
+    return uint(RT_MARS109);
+#endif
     uint budget = roomAreaSamples();
     if ((roomFlags() & 256u) == 0u) return budget;
     bool noisy = false;

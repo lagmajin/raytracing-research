@@ -1,3 +1,11 @@
+// Kitchen #109 uses actual integer sample counts. A second density
+// multiplier would double-count the allocation in both MIS directions.
+#ifdef RT_MARS109
+#if (RT_MARS109 != 1 && RT_MARS109 != 2 && RT_MARS109 != 4) || defined(RT_NEE_FACTOR) || !defined(RT_MIS_BALANCE_256) || RT_MIS_BALANCE_256 != 256
+#error Expected one, two or four primary draws with balance MIS
+#endif
+#endif
+
 // Fixed before the evaluation dispatch. Swapping technique PDFs gives
 // complementary weights for positive total density, including unequal counts.
 #ifdef RT_MIS_BALANCE_256

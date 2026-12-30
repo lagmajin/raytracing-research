@@ -27,6 +27,7 @@ def compile_one(api,path,flags):
 
 @contextmanager
 def session(api,args,files,label,small=False,pending=None,recording=None):
+    single_shader=len(files)==1 and pending is None
     build=Path('build-hybrid-preview-'+api)
     image=args.out/f'{api}-{label}.pfm'
     cmd=command(api,build,args.room,image,'--interactive')
@@ -71,7 +72,7 @@ def session(api,args,files,label,small=False,pending=None,recording=None):
                 else:
                     op+=' 0 0 0'
                 before=time.perf_counter()
-                stats=update(proc,f'variant {slot} {op}')
+                stats=update(proc,op if single_shader and slot==0 else f'variant {slot} {op}')
                 t=stats[0]
                 observe=getattr(args,'observe',None)
                 if observe is not None and not save:

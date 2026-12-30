@@ -1460,7 +1460,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_DENOISE_AOV
                 if(depth==1) bins[3]+=emitterRadiance(quads[h.quadIndex],-d);
 #endif
-                float w=delta ? 1 : areaMis130(previousPdf,MIS_LIGHT_DENSITY(lightPdf(h.quadIndex,previous,p,h.n,previousN)));
+                float lightCount=1.0;
+#ifdef RT_MARS109
+                if(depth==2u) lightCount=float(RT_MARS109);
+#endif
+                float w=delta ? 1 : areaMis130(previousPdf,lightCount*MIS_LIGHT_DENSITY(lightPdf(h.quadIndex,previous,p,h.n,previousN)));
 #ifdef RT_CAST
                 if(depth>1) w*=movingExposure(o,p);
 #endif
@@ -1783,12 +1787,26 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #else
         if(m.kind==0 && control.w>0) {
 #endif
+#ifdef RT_MARS109
+            uint marsCount=depth==1u ? RT_MARS109 : 1u;
+            uint marsRng=hash(rng^0x67165badu), resumeRng=rng;
+            [loop] for(uint marsIndex=0; marsIndex<marsCount; ++marsIndex) {
+#else
+            const uint marsCount=1u;
+#endif
             float probability;
             float lightU=drawPath(rng,depth,0,sampleId,pixelKey);
+#ifdef RT_MARS109
+            if(marsIndex!=0u) lightU=random(marsRng);
+#endif
             uint li=min(uint(lightU*control.w),control.w-1); // uniform temporal path
             uint qi=selectEmitter(p,n,0xffffffffu,lightU,probability);
             Quad q=quads[qi];
             float a=drawPath(rng,depth,1,sampleId,pixelKey), b=drawPath(rng,depth,2,sampleId,pixelKey);
+#ifdef RT_MARS109
+            if(marsIndex!=0u) { a=random(marsRng); b=random(marsRng); }
+            else resumeRng=rng;
+#endif
             float3 lp=sampleEmitter(q,a,b), v=lp-p;
 #ifdef RT_ALPHA_CUTOUT
             // Emission sampling must use the same cutout as an intersected
@@ -1847,7 +1865,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             float3 tint=rough ? layeredTint(depth,m,n,d,dir,warp,weft,coverage) : m.color;
                             if(geometric) tint=tint*horizonMask(h.n,n,dir);
                             float3 contribution=beta*tint*emitterRadiance(light,-dir)*
-                                DIRECT_TERM(pl,pdf,areaMis130(MIS_LIGHT_DENSITY(pl),pdf));
+                                DIRECT_TERM(pl,pdf,areaMis130(MIS_LIGHT_DENSITY(pl)*marsCount,pdf));
                             weight=dot(contribution,float3(.2126,.7152,.0722));
                             if(!isfinite(weight) || weight<0) weight=0;
                         }
@@ -1907,11 +1925,14 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
                 float3 tint=rough ? layeredTint(depth,m,n,d,wi,warp,weft,coverage) : m.color;
                 if(geometric) tint=tint*horizonMask(h.n,n,wi);
+#ifdef RT_MARS109
+                tint/=float(marsCount);
+#endif
                 bool contributes=cs>0 && projected>0;
                 bool skip=false;
                 if(contributes && lens.z>0) {
                     float pl=probability*d2/projected;
-                    float w=areaMis130(MIS_LIGHT_DENSITY(pl),pdf);
+                    float w=areaMis130(MIS_LIGHT_DENSITY(pl)*marsCount,pdf);
                     float3 boundColor=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w);
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
                     if(bound<=remaining) {
@@ -1923,7 +1944,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(!skip && (contributes || (control.z & 1u)!=0)) {
                     if(contributes) {
                     float pl=probability*d2/projected;
-                    float pb=pdf, w=areaMis130(MIS_LIGHT_DENSITY(pl),pb);
+                    float pb=pdf, w=areaMis130(MIS_LIGHT_DENSITY(pl)*marsCount,pb);
                     float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
                     float dist=length(sd);
                     if(dist>2e-5) {
@@ -2064,6 +2085,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                     }
                 }
             }
+#ifdef RT_MARS109
+            }
+            rng=resumeRng;
+#endif
         }
         if(depth==1) firstLighting=result;
 #ifdef RT_LIVE_INDIRECT
