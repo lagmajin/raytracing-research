@@ -45,11 +45,13 @@ def render(a,film,studio):
         if not studio:
             cmd+=['--path-global']
     else:
-        cmd=[exe,a.scene,film,str(a.spp),'42',str(a.depth)]
+        cmd=[exe,a.scene,film,str(a.spp),str(a.seed),str(a.depth)]
         if a.backend=='dxr':
             cmd+=['--no-stats']
             if not studio:
                 cmd+=['--path-global']
+    if a.guides:
+        cmd+=['--denoise-aov',a.guides]
     if studio:
         env.update(RT_STUDIO_NATIVE='1',RT_STUDIO_INDIRECT='1',RT_STUDIO_LUT='1',
                    RT_STUDIO_GLASS='1',RT_STUDIO_NORMAL='1',RT_STUDIO_NTC='quality')
@@ -76,7 +78,13 @@ def main():
     p.add_argument('--elevation',type=float,default=15)
     p.add_argument('--fov',type=float,default=42)
     p.add_argument('--key',type=float,default=16)
+    p.add_argument('--seed',type=int,default=42)
+    p.add_argument('--guides',type=Path,help='CPU albedo and normal PFM prefix')
     a=p.parse_args()
+    if a.guides:
+        if a.backend!='cpu': p.error('guides require CPU')
+        a.guides=a.guides.resolve()
+    if a.backend=='vulkan' and a.seed!=42: p.error('Vulkan uses an internal sequence')
     a.scene=a.scene.resolve(strict=True)
     a.output=a.output.resolve()
     if a.build: a.build=a.build.resolve()
