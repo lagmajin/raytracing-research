@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from studio_service import Studio
+from studio_parallel_png import write_png
 
 
 # Blender Filmic, Medium High Contrast, exposure -1. The inverse default
@@ -58,8 +59,22 @@ extern "C" __global__ void filmic(const float* rgb, const float* cube,
 """
 
 
+DISPLAY = r"""
+extern "C" __global__ void display(const float* rgb, unsigned char* bgr, int pixels, float exposure) {
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=pixels) return;
+    for(int c=0;c<3;++c) {
+        float x=fmaxf(0.f,rgb[3*i+c])*exposure;
+        x=x/(1.f+x);
+        float y=x<=0.0031308f ? 12.92f*x : 1.055f*powf(x,1.f/2.4f)-0.055f;
+        bgr[3*i+2-c]=__float2uint_rn(255.f*__saturatef(y));
+    }
+}
+"""
+
+
 class Denoiser:
-    def __init__(self, dll, stream, src, dst):
+    def __init__(self, dll, stream, src, dst, albedo=None):
         self.search = os.add_dll_directory(str(dll.resolve().parent))
         self.lib = ct.CDLL(str(dll.resolve()))
         ptr, num, string, size = ct.c_void_p, ct.c_int, ct.c_char_p, ct.c_size_t
@@ -83,7 +98,10 @@ class Denoiser:
         self.check()
         self.filter = self.NewFilter(self.device,b'RT')
         self.check()
-        for name, data in [(b'color',src),(b'output',dst)]:
+        images=[(b'color',src),(b'output',dst)]
+        if albedo is not None:
+            images.append((b'albedo',albedo))
+        for name, data in images:
             self.SetSharedFilterImage(self.filter,name,data.data.ptr,3,data.shape[1],data.shape[0],0,12,data.strides[0])
         self.SetFilterBool(self.filter,b'hdr',True)
         self.CommitFilter(self.filter)
@@ -106,28 +124,48 @@ def pinned(shape, dtype):
 
 class StudioPNG:
     """Two in-flight frames. submit returns a future completed after PNG close."""
-    def __init__(self, api, scene, spp, width, height, dll, lut):
-        self.tag = 'Local\\studio-'+uuid.uuid4().hex
-        self.mapping = mmap.mmap(-1,16+width*height*16,tagname=self.tag)
-        struct.pack_into('4I',self.mapping,0,0x52544731,width,height,4)
+    def __init__(self, api, scene, spp, width, height, dll, lut, *, direct=False, parallel=False, albedo=False, ev=0):
         self.shape = (height,width,3)
-        self.rgba = cp.empty((height,width,4),cp.float32)
+        self.mapping = self.film = self.release = None
+        self.tag = None
+        if not direct:
+            self.tag = 'Local\\studio-'+uuid.uuid4().hex
+            self.mapping = mmap.mmap(-1,16+width*height*16,tagname=self.tag)
+            struct.pack_into('4I',self.mapping,0,0x52544731,width,height,4)
+            self.rgba = cp.empty((height,width,4),cp.float32)
         self.src = cp.empty(self.shape,cp.float32)
         self.dst = cp.empty_like(self.src)
         self.bgr = cp.empty(self.shape,cp.uint8)
-        self.cube = cp.asarray(np.loadtxt(lut/'filmic_desat_33.cube',skiprows=3,dtype=np.float32).reshape(33**3,3))
-        self.curve = cp.asarray(np.loadtxt(lut/'filmic_to_0-85_1-011.spi1d',skiprows=5,max_rows=4096,dtype=np.float32).reshape(4096))
-        self.kernel = cp.RawKernel(FILMIC,'filmic')
+        self.exposure = np.float32(2.**ev)
+        self.filmic = lut is not None
+        if self.filmic:
+            if ev: raise ValueError('Junkshop Filmic preset fixes EV at -1')
+            self.cube = cp.asarray(np.loadtxt(lut/'filmic_desat_33.cube',skiprows=3,dtype=np.float32).reshape(33**3,3))
+            self.curve = cp.asarray(np.loadtxt(lut/'filmic_to_0-85_1-011.spi1d',skiprows=5,max_rows=4096,dtype=np.float32).reshape(4096))
+            self.kernel = cp.RawKernel(FILMIC,'filmic')
+        else:
+            self.kernel = cp.RawKernel(DISPLAY,'display')
         cp.cuda.get_current_stream().synchronize()
         self.stream = cp.cuda.Stream(non_blocking=True)
-        self.oidn = Denoiser(dll,self.stream,self.src,self.dst)
-        self.slots = [(pinned(self.rgba.shape,np.float32),pinned(self.shape,np.uint8)) for _ in range(2)]
+        self.guide = cp.empty_like(self.src) if albedo else None
+        self.oidn = Denoiser(dll,self.stream,self.src,self.dst,self.guide)
+        self.slots = [(None if direct else pinned(self.rgba.shape,np.float32),pinned(self.shape,np.uint8)) for _ in range(2)]
         self.pending = [None,None]
         self.next = 0
+        self.last_denoise = None
         self.render = ThreadPoolExecutor(1)
         self.completion = ThreadPoolExecutor(1)
         self.writer = ThreadPoolExecutor(1)
-        self.studio = Studio(api,scene,Path(os.devnull),spp,rgba_map=self.tag)
+        self.compress = ThreadPoolExecutor(min(16,os.cpu_count() or 1)) if parallel else None
+        self.studio = Studio(api,scene,Path(os.devnull),spp,rgba_map=self.tag,cuda_film=direct,albedo=albedo)
+        if direct:
+            try:
+                from studio_cuda_film import Film
+                self.film = Film(self.studio,api,width,height)
+                self.rgba = self.film.array
+            except Exception:
+                self.__exit__(None,None,None)
+                raise
 
     def submit(self, path, **controls):
         # Serialize Studio requests, but let the caller and PNG worker proceed.
@@ -141,20 +179,35 @@ class StudioPNG:
             self.pending[slot].result()
         upload,download = self.slots[slot]
         start = time.perf_counter()
+        # Graphics has completed its fence on view_done. Wait only for the
+        # previous CUDA RGBA->RGB copy before graphics can reuse the film.
+        if self.release is not None:
+            self.release.synchronize()
+        in_flight = self.last_denoise is not None and not self.last_denoise.done
         stats = self.studio.render(**controls)
-        upload[:] = np.ndarray(self.rgba.shape,np.float32,buffer=self.mapping,offset=16)
+        stats['prior_oidn_pending_at_request'] = in_flight
+        if upload is not None:
+            upload[:] = np.ndarray(self.rgba.shape,np.float32,buffer=self.mapping,offset=16)
         events = [cp.cuda.Event() for _ in range(5)]
         with self.stream:
             events[0].record()
-            self.rgba.set(upload,stream=self.stream)
+            if upload is not None:
+                self.rgba.set(upload,stream=self.stream)
             # oidnDenoise decodes PFM into top-down rows before inference.
             self.src[:] = self.rgba[:,:,:3]
+            if self.guide is not None:
+                self.guide[:] = self.rgba[:,:,3:4]
             events[1].record()
+            if self.film is not None:
+                self.release = events[1]
             self.oidn.ExecuteFilterAsync(self.oidn.filter)
             self.oidn.check()
             events[2].record()
+            self.last_denoise = events[2]
             n = self.shape[0]*self.shape[1]
-            self.kernel(((n+255)//256,),(256,),(self.dst,self.cube,self.curve,self.bgr,np.int32(n)))
+            inputs = ((self.dst,self.cube,self.curve,self.bgr,np.int32(n)) if self.filmic else
+                      (self.dst,self.bgr,np.int32(n),self.exposure))
+            self.kernel(((n+255)//256,),(256,),inputs)
             events[3].record()
             self.bgr.get(out=download,stream=self.stream,blocking=False)
             events[4].record()
@@ -166,7 +219,9 @@ class StudioPNG:
         for key,a,b in zip(('upload','oidn','filmic','download'),events,events[1:]):
             stats[key+'_ms'] = cp.cuda.get_elapsed_time(a,b)
         now = time.perf_counter()
-        if not cv2.imwrite(str(path),data,[cv2.IMWRITE_PNG_COMPRESSION,1]):
+        if self.compress:
+            write_png(path,data,self.compress)
+        elif not cv2.imwrite(str(path),data,[cv2.IMWRITE_PNG_COMPRESSION,1]):
             raise IOError(path)
         stats['png_ms'] = (time.perf_counter()-now)*1000
         stats['end_ms'] = (time.perf_counter()-start)*1000
@@ -180,8 +235,14 @@ class StudioPNG:
         self.completion.shutdown()
         self.writer.shutdown()
         self.stream.synchronize()
+        if self.compress:
+            self.compress.shutdown()
+        if self.film:
+            self.rgba = None
+            self.film.close()
         self.studio.close()
         self.oidn.close()
-        self.mapping.close()
+        if self.mapping is not None:
+            self.mapping.close()
         for f in self.pending:
             if f: f.result()

@@ -15,7 +15,8 @@ def run(args, api, spp):
     name=f'{api}-{spp}'
     out=args.output/(name+'.png')
     t=time.perf_counter()
-    with StudioPNG(api,args.scene,spp,1920,1080,args.dll,args.lut) as session:
+    with StudioPNG(api,args.scene,spp,1920,1080,args.dll,args.lut,
+                   direct=args.direct,parallel=args.parallel,albedo=args.albedo) as session:
         startup=(time.perf_counter()-t)*1000
         cold=session.submit(out).result()
         runs=[session.submit(out).result() for _ in range(3)]
@@ -42,6 +43,9 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     for arg in ('scene','dll','lut','reference','output'):
         parser.add_argument(arg,type=Path)
+    parser.add_argument('--direct',action='store_true')
+    parser.add_argument('--parallel',action='store_true')
+    parser.add_argument('--albedo',action='store_true')
     args=parser.parse_args()
     args.output.mkdir(exist_ok=True,parents=True)
     for k in list(os.environ):

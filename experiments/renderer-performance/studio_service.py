@@ -16,7 +16,7 @@ def fields(line):
 
 class Studio:
     """One local scene, one synchronous caller, one output PFM overwritten per request."""
-    def __init__(self,api,scene,output,spp=12,queue="wave",*,variants=(),log=None,seed=42,denoise="default",radiance="off",rgba_map=None):
+    def __init__(self,api,scene,output,spp=12,queue="wave",*,variants=(),log=None,seed=42,denoise="default",radiance="off",rgba_map=None,cuda_film=False,albedo=False):
         self.output=Path(output)
         self.output.parent.mkdir(parents=True,exist_ok=True)
         cmd=studio_command(api,Path(scene),self.output,queue,spp)+["--studio-service"]
@@ -37,6 +37,15 @@ class Studio:
                    "RT_STUDIO_AREA","RT_STUDIO_EARS","RT_STUDIO_SURFACE","RT_STUDIO_WINDOW","RT_STUDIO_PAIR","RT_STUDIO_SHIFT","RT_STUDIO_STOCHASTIC",
                    "RT_STUDIO_SM","RT_STUDIO_CLAS","RT_STUDIO_PARTITION","RT_STUDIO_DISPATCH","RT_STUDIO_GRAPH","RT_STUDIO_LANES","RT_STUDIO_UPLOAD","RT_STUDIO_SYNC","RT_STUDIO_WAVE","RT_STUDIO_VALIDATE",
                    "RT_STUDIO_TIMING","RT_STUDIO_STAGES")}
+        if albedo:
+            if (env.get('RT_STUDIO_NTC')!='quality' or not env.get('RT_STUDIO_GLASS') or
+                    env.get('RT_STUDIO_JUNKSHOP') or denoise!='default' or radiance!='off' or queue!='wave'):
+                raise ValueError('Albedo guide requires quality glass, indirect and no dial override')
+            env['RT_STUDIO_ALBEDO']='1'
+        if cuda_film:
+            if rgba_map is not None:
+                raise ValueError('Select one Studio output transport')
+            env['RT_STUDIO_CUDA_FILM']='1'
         if rgba_map is not None:
             env["RT_STUDIO_RGBA_MAP"]=rgba_map
         env.update(RT_STUDIO_NATIVE="1",RT_STUDIO_INDIRECT="1",RT_STUDIO_LUT="1")

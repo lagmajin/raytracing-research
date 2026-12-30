@@ -581,6 +581,16 @@ bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
         }
     }
     F m=wfLoad((wfBasePlanes()+1u)*size+i);
+#ifdef WF_ALBEDO_GUIDE
+    // One value per retired sample, including misses. The indirect plane
+    // accumulates RGB separately and its fourth component is otherwise free.
+    if((studioWord()&1048576u)!=0u) {
+        uint address=wfHistory(size,i);
+        F sum=wfLoad(address);
+        sum.w+=max(0.0,wfLoad(i).w-1.0);
+        wfStore(address,sum);
+    }
+#endif
     V value=wfLoad(i).xyz*float(samples);
     float tolerance=.18;
     // Both native + tube bits select NAS. Native traversal takes precedence.
@@ -1508,7 +1518,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 i=wfFillTile(base,lane,size,dim,samples);
                 wfStore(i,wfFilter(i,size,dim,samples,true));
             } else if(live && (wfFlags()&96u)!=0u) wfStore(i,wfFilter(i,size,dim,samples,false));
-            else if(live) wfStore(i,studioResolve(i,size,dim,studioBase,samples*(studioFrame()+1u)));
+            else if(live) {
+                F resolved=studioResolve(i,size,dim,studioBase,samples*(studioFrame()+1u));
+#ifdef WF_ALBEDO_GUIDE
+                if((studioWord()&1048576u)!=0u)
+                    resolved.w=wfLoad(wfHistory(size,i)).w/max(1.0,queueMean(i).w);
+#endif
+                wfStore(i,resolved);
+            }
             return;
         }
         if(live) live=wfUpdate(i,size,sampleNo,samples);
@@ -2106,6 +2123,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             matVisits=float2(1,WaveGetLaneIndex()==wfLeader(WaveMatch(bits(attr.z))) ? 1 : 0);
 #endif
             V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
+#ifdef WF_ALBEDO_GUIDE
+            // Follow mirror and glass segments to the first textured surface.
+            // Keep the flag outside RGB so transport and the random stream
+            // remain unchanged, even on black albedo.
+            if(kind==0u && (studioWord()&1048576u)!=0u) {
+                F sampleValue=wfLoad(i);
+                if(sampleValue.w==0.0) {
+                    sampleValue.w=1.0+clamp(dot(tint,V(.2126,.7152,.0722)),0.0,1.0);
+                    wfStore(i,sampleValue);
+                }
+            }
+#endif
             if(WF_ROUTE==16) {
                 // Neither the hit position nor throughput is needed by wfSurface.
                 p=wfLoad(wfRaySlot(size,i,0u)).xyz+hit.w*d.xyz;

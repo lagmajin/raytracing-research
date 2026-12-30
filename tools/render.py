@@ -1,0 +1,141 @@
+"""Single-frame front end for scenes and models. All paths are relative to the caller."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+from pfm import read_pfm
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'experiments/renderer-performance'))
+from studio_parallel_png import write_png
+
+
+def executable(api,build):
+    name={'cpu':'rt_render','dxr':'rt_dxr','vulkan':'rt_nri_vk_gbuffer_probe'}[api]
+    if os.name=='nt':
+        name+='.exe'
+    for folder in (build/'Release',build):
+        if (folder/name).is_file():
+            return folder/name
+    raise FileNotFoundError(f'{name} missing in {build}. Specify --build.')
+
+
+def render(a,film,studio):
+    build=a.build
+    if build is None:
+        build=ROOT/('build-hybrid-preview-'+('vulkan' if a.backend=='vulkan' else 'dxr'))
+        if a.backend=='cpu' and not (build/'Release').exists():
+            build=ROOT/'build'
+    exe=executable(a.backend,build)
+    env={k:v for k,v in os.environ.items() if not k.startswith('RT_')}
+    if a.backend=='vulkan':
+        spv=build/'nri-shaders'
+        cmd=[exe,a.scene,spv/'nri_gbuffer.vert.spv',spv/'nri_gbuffer.frag.spv',
+             '--position-mode','ray-plane','--direct-shadow',spv/'nri_hybrid_direct_shadow.comp.spv',
+             film,'--no-visibility','--allow-ambiguous-edges','--indirect-bounces',str(a.depth-1),
+             '--indirect-samples',str(a.spp),'--area-samples','1']
+        if not studio:
+            cmd+=['--path-global']
+    else:
+        cmd=[exe,a.scene,film,str(a.spp),'42',str(a.depth)]
+        if a.backend=='dxr':
+            cmd+=['--no-stats']
+            if not studio:
+                cmd+=['--path-global']
+    if studio:
+        env.update(RT_STUDIO_NATIVE='1',RT_STUDIO_INDIRECT='1',RT_STUDIO_LUT='1',
+                   RT_STUDIO_GLASS='1',RT_STUDIO_NORMAL='1',RT_STUDIO_NTC='quality')
+        if a.backend=='dxr':
+            cmd+=['--compact-mesh']
+        cmd+=['--local-scene','--pipeline-setup','--path-wave','--path-adaptive','--path-studio']
+    subprocess.run(cmd,env=env,check=True,cwd=ROOT)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('scene',type=Path)
+    p.add_argument('output',type=Path,help='linear .pfm or display .png')
+    p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
+    p.add_argument('--pipeline',choices=['auto','standard','studio'],default='auto')
+    p.add_argument('--build',type=Path)
+    p.add_argument('--spp',type=int,default=12)
+    p.add_argument('--depth',type=int,default=4)
+    p.add_argument('--ev',type=float,default=0)
+    p.add_argument('--cuda-oidn',type=Path,help='OpenImageDenoise.dll for Studio CUDA output')
+    p.add_argument('--albedo-guide',action='store_true',help='guide CUDA OIDN through glass')
+    p.add_argument('--size',type=int,nargs=2,default=(960,540))
+    p.add_argument('--azimuth',type=float,default=20)
+    p.add_argument('--elevation',type=float,default=15)
+    p.add_argument('--fov',type=float,default=42)
+    p.add_argument('--key',type=float,default=16)
+    a=p.parse_args()
+    a.scene=a.scene.resolve(strict=True)
+    a.output=a.output.resolve()
+    if a.build: a.build=a.build.resolve()
+    suffix=a.output.suffix.lower()
+    if suffix not in ('.pfm','.png'):
+        p.error('expected .pfm or .png output')
+    if a.spp<1 or a.depth<1 or not -32<=a.ev<=32 or (suffix=='.pfm' and a.ev):
+        p.error('positive spp and depth required. EV in [-32,32] applies only to PNG.')
+    has_lights=a.scene.suffix.lower()==".rt" and a.scene.with_suffix('.wfl').is_file()
+    studio=a.pipeline=='studio' or (a.pipeline=='auto' and has_lights)
+    if studio and (a.backend=='cpu' or not has_lights):
+        p.error('Studio requires a .wfl companion and DXR or Vulkan. Select --pipeline standard to ignore .wfl.')
+    if a.albedo_guide and not a.cuda_oidn:
+        p.error('guide requires --cuda-oidn')
+    if a.cuda_oidn and (not studio or suffix!='.png' or a.depth!=4 or a.build):
+        p.error('CUDA output requires Studio PNG, depth 4 and the default build')
+    pipeline='studio' if studio else 'standard'
+    print(f'{a.backend} / {pipeline} / {a.spp} spp / depth {a.depth}',flush=True)
+    a.output.parent.mkdir(parents=True,exist_ok=True)
+    start=time.perf_counter()
+    with tempfile.TemporaryDirectory(dir=a.output.parent) as folder:
+        from render_import import prepare
+        a.scene=prepare(a,Path(folder))
+        film=Path(folder)/'frame.pfm'
+        if a.cuda_oidn:
+            with a.scene.open(encoding='utf-8-sig') as f:
+                size=next((line.split() for line in f if line.split()[:1]==['size']),None)
+            if not size or len(size)<3 or min(map(int,size[1:3]))<=0:
+                p.error('CUDA output requires an explicit size in the root scene')
+            width,height=map(int,size[1:3])
+            for key in list(os.environ):
+                if key.startswith('RT_'): del os.environ[key]
+            os.environ.update(RT_STUDIO_GLASS='1',RT_STUDIO_NORMAL='1',RT_STUDIO_NTC='quality')
+            dll=a.cuda_oidn.resolve(strict=True)
+            lut=None
+            from studio_png import StudioPNG
+            os.chdir(ROOT)
+            image=Path(folder)/'frame.png'
+            with StudioPNG(a.backend,a.scene,a.spp,width,height,dll,lut,direct=True,
+                           parallel=True,albedo=a.albedo_guide,ev=a.ev) as session:
+                result=session.submit(image).result()
+            image.replace(a.output)
+            print(json.dumps(dict(output=str(a.output),elapsed_ms=(time.perf_counter()-start)*1000,**result)))
+            return
+        render(a,film,studio)
+        rgb=read_pfm(film,dtype=np.float32)
+        if suffix=='.png':
+            x=np.maximum(rgb,0)*2.**a.ev
+            x=x/(1+x)
+            srgb=np.where(x<=.0031308,12.92*x,1.055*x**(1/2.4)-.055)
+            image=Path(folder)/'frame.png'
+            with ThreadPoolExecutor(16) as pool:
+                write_png(image,np.rint(srgb[:,:,::-1]*255).astype(np.uint8),pool)
+            image.replace(a.output)
+        else:
+            film.replace(a.output)
+    print(json.dumps(dict(output=str(a.output),backend=a.backend,pipeline=pipeline,
+        width=rgb.shape[1],height=rgb.shape[0],elapsed_ms=(time.perf_counter()-start)*1000)))
+
+
+if __name__=='__main__':
+    main()

@@ -1,5 +1,7 @@
 # Raytracing Research
 
+[Ray Studio desktop app and CLI](apps/ray_studio/README.md) | [GPU output benchmarks](docs/studio-direct.md)
+
 [![CPU smoke](https://github.com/lagmajin/raytracing-research/actions/workflows/cpu.yml/badge.svg)](https://github.com/lagmajin/raytracing-research/actions/workflows/cpu.yml)
 [![Code license MIT-0](https://img.shields.io/badge/code-MIT--0-16775b)](LICENSE)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-295182)](CMakeLists.txt)

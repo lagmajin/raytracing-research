@@ -148,6 +148,8 @@ inline bool compressedAtlas(unsigned f) {
 inline const char* suffix(unsigned f) {
     if(compressedAtlas(f)) {
         if(f&~8191u) throw std::runtime_error("NTC requires standard native Wavefront");
+        if(qualityAtlas() && std::getenv("RT_STUDIO_GLASS") && std::getenv("RT_STUDIO_ALBEDO"))
+            return ".wave.albedoguide";
         if(qualityAtlas() && std::getenv("RT_STUDIO_GLASS") && std::getenv("RT_STUDIO_JUNKSHOP"))
             return ".wave.junkshop";
         if(qualityAtlas()) return std::getenv("RT_STUDIO_GLASS") ? ".wave.qualityglass" : ".wave.quality";

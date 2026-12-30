@@ -282,7 +282,8 @@ struct Device {
         check(base.As(&list),"Query ID3D12GraphicsCommandList4");
     }
     ComPtr<ID3D12Resource> buffer(uint64_t bytes,D3D12_HEAP_TYPE heap,
-                                  D3D12_RESOURCE_STATES state,D3D12_RESOURCE_FLAGS flags=D3D12_RESOURCE_FLAG_NONE) {
+                                  D3D12_RESOURCE_STATES state,D3D12_RESOURCE_FLAGS flags=D3D12_RESOURCE_FLAG_NONE,
+                                  D3D12_HEAP_FLAGS heapFlags=D3D12_HEAP_FLAG_NONE) {
         D3D12_HEAP_PROPERTIES hp{}; hp.Type=heap; hp.CreationNodeMask=hp.VisibleNodeMask=1;
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER; desc.Width=std::max<uint64_t>(bytes,4);
@@ -295,7 +296,7 @@ struct Device {
         if(heap==D3D12_HEAP_TYPE_DEFAULT && (state==D3D12_RESOURCE_STATE_COPY_DEST ||
                                             state==D3D12_RESOURCE_STATE_UNORDERED_ACCESS))
             state=D3D12_RESOURCE_STATE_COMMON;
-        check(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&desc,state,nullptr,IID_PPV_ARGS(&r)),
+        check(device->CreateCommittedResource(&hp,heapFlags,&desc,state,nullptr,IID_PPV_ARGS(&r)),
               "CreateCommittedResource");
         resources.push_back(r); return r;
     }
@@ -3055,6 +3056,20 @@ int main(int argc,char** argv) {
         ComPtr<ID3D12Resource> sumBuffer;
         if(gpuSum) sumBuffer=d.buffer(readBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                      D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        ComPtr<ID3D12Resource> cudaFilm;
+        struct FilmHandle {
+            HANDLE value=nullptr;
+            ~FilmHandle(){ if(value) CloseHandle(value); }
+        } cudaHandle;
+        uint64_t cudaBytes=0;
+        if(studioService && std::getenv("RT_STUDIO_CUDA_FILM")) {
+            cudaFilm=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
+                              D3D12_RESOURCE_FLAG_NONE,D3D12_HEAP_FLAG_SHARED);
+            auto desc=cudaFilm->GetDesc();
+            cudaBytes=d.device->GetResourceAllocationInfo(0,1,&desc).SizeInBytes;
+            check(d.device->CreateSharedHandle(cudaFilm.Get(),nullptr,GENERIC_ALL,nullptr,&cudaHandle.value),
+                  "export CUDA film");
+        }
         auto readback=d.buffer(readBytes+(nrdInput ? imageBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         ComPtr<ID3D12Resource> spare;
         if(asyncReadback) spare=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
@@ -3643,6 +3658,8 @@ int main(int argc,char** argv) {
             std::cout<<"studio_ready as_ms="<<asMs<<" warm_gpu_ms="<<gpuMs<<" state_bytes="<<stateInfo.SizeInBytes<<" filter_bits="<<(pathFlags&96u)
                      <<" lanes="<<laneMode<<" graph="<<shadowGraph.ready<<" graph_bytes="<<shadowGraph.backingBytes
                      <<" enhanced="<<bool(enhanced)<<" wave_ops="<<bool(studioSequence.tag&16384u);
+            if(cudaFilm) std::cout<<" cuda_handle="<<uintptr_t(cudaHandle.value)<<" cuda_bytes="<<cudaBytes
+                                  <<" cuda_width="<<scene.width<<" cuda_height="<<scene.height;
             if(globalPath) {
                 void* data=nullptr;
                 D3D12_RANGE range{0,headerBytes};
@@ -4012,7 +4029,7 @@ int main(int argc,char** argv) {
             }
             if(preview) preview->draw(d.list.Get(),output.Get());
             if((!stereo || (!compare && iteration+1==iterations)) && (!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra) && (!lodSession || request.save))
-                d.list->CopyBufferRegion(readback.Get(),0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
+                d.list->CopyBufferRegion(cudaFilm ? cudaFilm.Get() : readback.Get(),0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
                 sumBarrier.Transition.pResource=sumBuffer.Get();
@@ -4087,13 +4104,13 @@ int main(int argc,char** argv) {
             }
             if(interactive) {
                 const auto saveStart=Timer::now();
-                if(live.save && studioService) {
+                if(live.save && studioService && !cudaFilm) {
                     void* raw=nullptr;
                     D3D12_RANGE range{0,SIZE_T(imageBytes)};
                     check(readback->Map(0,&range,&raw),"Map studio frame");
                     saveStudio(argv[2],scene.width,scene.height,static_cast<const float*>(raw));
                     readback->Unmap(0,nullptr);
-                } else if(live.save) {
+                } else if(live.save && !cudaFilm) {
                     std::vector<Vec> frame(size_t(scene.width)*scene.height);
                     D3D12_RANGE readRange{0,SIZE_T(imageBytes*(nrdInput?2:1))};
                     void* raw=nullptr;

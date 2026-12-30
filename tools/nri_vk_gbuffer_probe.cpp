@@ -21,6 +21,9 @@
 #endif
 #include <future>
 #include <thread>
+#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
+#define VK_USE_PLATFORM_WIN32_KHR
+#endif
 #include <NRI.h>
 #include <Extensions/NRIDeviceCreation.h>
 #include <Extensions/NRIWrapperVK.h>
@@ -632,6 +635,9 @@ public:
     RayQueryPass(const RayQueryPass&) = delete;
     RayQueryPass& operator=(const RayQueryPass&) = delete;
     ~RayQueryPass() {
+#ifdef _WIN32
+        if(cudaFilm_) CloseHandle(cudaFilm_);
+#endif
         if(resolvePipeline_) vkDestroyPipeline(device_,resolvePipeline_,nullptr);
         if(serPipeline_) vkDestroyPipeline(device_,serPipeline_,nullptr);
         if(serShader_) vkDestroyShaderModule(device_,serShader_,nullptr);
@@ -1341,12 +1347,35 @@ public:
 #endif
     }
 
+    void reportFilm() const {
+#ifdef _WIN32
+        if(cudaFilm_) std::cout<<" cuda_handle="<<uintptr_t(cudaFilm_)<<" cuda_bytes="<<cudaBytes_
+                              <<" cuda_width="<<width_<<" cuda_height="<<height_;
+#endif
+    }
     void recordCopy(VkCommandBuffer command, unsigned slot = 0) const {
+        VkBufferMemoryBarrier b{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        b.buffer=frames_[slot].staging.buffer;
+        b.size=VK_WHOLE_SIZE;
+        if(cudaReleased_) {
+            b.srcQueueFamilyIndex=VK_QUEUE_FAMILY_EXTERNAL;
+            b.dstQueueFamilyIndex=sampling_.families[0];
+            b.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,1,&b,0,nullptr);
+        }
         VkBufferImageCopy copy{};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         copy.imageExtent = {width_, height_, 1};
         vkCmdCopyImageToBuffer(command, frames_[slot].image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                frames_[slot].staging.buffer, 1, &copy);
+        if(cudaBytes_) {
+            b.srcQueueFamilyIndex=sampling_.families[0];
+            b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_EXTERNAL;
+            b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            b.dstAccessMask=0;
+            vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,1,&b,0,nullptr);
+            cudaReleased_=true;
+        }
     }
 
     uint32_t studioFrames() const { return sampling_.pathWave ? sequence_.count : 1u; }
@@ -1518,7 +1547,7 @@ public:
             static_cast<char*>(visibility_.mapped)+16*(6ull*pixelCount_+1)+gi_file::bytes(pixelCount_));
         const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
         if(sampling_.studioService) {
-            rt::saveStudio(pfmPath,width_,height_,rgba);
+            if(!cudaBytes_) rt::saveStudio(pfmPath,width_,height_,rgba);
             return;
         }
         if(sampling_.resolve) {
@@ -1625,6 +1654,11 @@ public:
     }
 
 private:
+    VkDeviceSize cudaBytes_=0;
+    mutable bool cudaReleased_=false;
+#ifdef _WIN32
+    HANDLE cudaFilm_=nullptr;
+#endif
     template<class T> T load(const char* name) {
         T function = reinterpret_cast<T>(vkGetDeviceProcAddr(device_, name));
         if (!function) throw std::runtime_error(std::string("missing Vulkan ray-query function: ") + name);
@@ -2374,6 +2408,20 @@ private:
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
                 sampling_.copyQueue ? sampling_.families : nullptr);
             const VkDeviceSize readPixels=sampling_.resolve ? VkDeviceSize(filmWidth())*filmHeight() : pixelCount_;
+#ifdef _WIN32
+            if(sampling_.studioService && std::getenv("RT_STUDIO_CUDA_FILM")) {
+                if(slots!=1 || sampling_.copyQueue) throw std::runtime_error("CUDA film requires single Studio queue");
+                frames_[i].staging=makeBuffer(physical_,device_,pixelCount_*16ull,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,false,&cudaBytes_);
+                auto get=reinterpret_cast<PFN_vkGetMemoryWin32HandleKHR>(vkGetDeviceProcAddr(device_,"vkGetMemoryWin32HandleKHR"));
+                if(!get) throw std::runtime_error("Win32 memory export unavailable");
+                VkMemoryGetWin32HandleInfoKHR info{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR};
+                info.memory=frames_[i].staging.memory;
+                info.handleType=VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+                vkCheck(get(device_,&info,&cudaFilm_),"export Studio film");
+                continue;
+            }
+#endif
             frames_[i].staging = makeBuffer(physical_, device_, readPixels * 16 * resolvePlanes(),
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
                 (sampling_.studioService ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0), true);
@@ -3861,6 +3909,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         if(sampling.studioService && timestampValidBits) {
             std::cout<<"studio_ready as_ms="<<rayQueryPass->elapsedMs(0,1)<<" warm_gpu_ms="<<rayQueryPass->elapsedMs(2,3);
             rayQueryPass->reportStudioModes();
+            rayQueryPass->reportFilm();
             std::cout<<"\n";
         }
         while(view.next(sampling.studioService ? &scene : nullptr,sampling.studioService ? int(sampling.studio[0]) : 0)) {
@@ -4698,6 +4747,10 @@ int main(int argc, char** argv) {
             vkGetPhysicalDeviceFeatures2(physical,&available);
             if(!inspect.pipelineExecutableInfo) throw std::runtime_error("pipelineExecutableInfo unsupported");
         }
+#ifdef _WIN32
+        if(sampling.studioService && std::getenv("RT_STUDIO_CUDA_FILM") && !sampling.cudaFilter)
+            rayQueryExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+#endif
         if(sampling.cudaFilter) {
 #ifdef RT_ROOM_OIDN
             HMODULE library=LoadLibraryW(L"OpenImageDenoise.dll");
