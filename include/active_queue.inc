@@ -26,6 +26,22 @@ bool needsPass(uint i, Q2 dim, float tolerance) {
     uint size = dim.x*dim.y;
     if (queueMoments(i,size).w < 8.0) return true;
     uint x = i%dim.x;
+#ifdef RT_GRADIENT_BUDGET
+    // The queue pass only reads the previous image. Never relax a center
+    // whose own variance still fails the original neighbor threshold.
+    float y = signalY(queueMean(i).xyz);
+    float g = abs(y-signalY(queueMean(i-(i>=dim.x ? dim.x : 0u)).xyz))
+            + abs(y-signalY(queueMean(i+(i<size-dim.x ? dim.x : 0u)).xyz))
+            + abs(y-signalY(queueMean(i-(x>0u ? 1u : 0u)).xyz))
+            + abs(y-signalY(queueMean(i+(x+1u<dim.x ? 1u : 0u)).xyz));
+    float contrast = g / (4.0 * max(abs(y),0.02));
+#if RT_GRADIENT_BUDGET == 2
+    if (contrast < 0.20) return noisyNeighbor(i,size,tolerance);
+#else
+    if (contrast < 0.20 && !noisyNeighbor(i,size,tolerance))
+        tolerance *= 1.0 + 0.35 * (1.0 - 5.0 * contrast);
+#endif
+#endif
     // Four-connected stencil, bounded at row and image edges.
     return noisyNeighbor(i-(i>=dim.x ? dim.x : 0u),size,tolerance)
         || noisyNeighbor(i+(i<size-dim.x ? dim.x : 0u),size,tolerance)
