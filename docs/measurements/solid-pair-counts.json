@@ -1,0 +1,66 @@
+[
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "mode": "native",
+    "light": 11621319,
+    "shadow": 8644148,
+    "cell": 566930
+  },
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "mode": "pair",
+    "light": 11541144,
+    "shadow": 8584708,
+    "cell": 628478
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "mode": "native",
+    "light": 11621315,
+    "shadow": 8644146,
+    "cell": 73846
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "mode": "pair",
+    "light": 11541140,
+    "shadow": 8584706,
+    "cell": 104338
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "mode": "native",
+    "light": 114875977,
+    "shadow": 52457386,
+    "cell": 474158
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "mode": "pair",
+    "light": 114365812,
+    "shadow": 52173817,
+    "cell": 470328
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "mode": "native",
+    "light": 114879560,
+    "shadow": 52468036,
+    "cell": 429520
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "mode": "pair",
+    "light": 114368406,
+    "shadow": 52184590,
+    "cell": 421818
+  }
+]

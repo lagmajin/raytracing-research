@@ -239,6 +239,17 @@ void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
 #endif
     if((studioWord()&2097152u)!=0u && areaReplay(studioWord()&255u))
         value*=wfLoad(wfHistory(size,i)+2u*size).x;
+#ifdef WF_DI_TAIL
+    // Biased option: untouched camera hits and all primary direct lighting.
+    // Only consult history for large indirect contributions.
+    if(bounce>0u) {
+        float lum=dot(value,V(0.2126,0.7152,0.0722));
+        if(lum>8.0) {
+            float limit=max(8.0,4.0*wfLoad(i).w);
+            value*=min(1.0,limit/lum);
+        }
+    }
+#endif
     wfAcc(i,value);
     if(bounce>0u && (studioWord()&1048576u)!=0u)
         wfAcc(wfHistory(size,i),value);
@@ -1254,6 +1265,59 @@ uint wfDigit(uint lane,uint item,uint shift) {
 #if defined(WF_DI_RES) && (!defined(WF_FREQUENCY) || defined(WF_SHADOW8))
 #error Tile reservoirs require the frequency grid and exclusive use of the auxiliary tree space
 #endif
+#ifdef WF_DI_PAIR
+// Solid angle of a triangle from the receiver, via the scalar triple product.
+float wfSolidTriangle(V a,V b,V c) {
+    float x=length(a),y=length(b),z=length(c);
+    float num=abs(dot(a,cross(b,c)));
+    float den=x*y*z+dot(a,b)*z+dot(b,c)*x+dot(c,a)*y;
+    if(num==0.0) return 0.0;
+#ifdef WF_DX
+    return 2.0*atan2(num,den);
+#else
+    return 2.0*atan(num,den);
+#endif
+}
+float wfSolidScore(uint k,V p,V n) {
+#ifdef WF_DX
+    Quad lamp=quads[lights[k]];
+    V a=lamp.p-p,b=a+lamp.u,c=a+lamp.v;
+    V rgb=materials[lamp.material].color;
+    bool tri=triangleEmitter(lamp);
+#else
+    LightData lamp=lights[k];
+    V a,b,c;
+    trianglePositions(lamp.meta.y,triangles[lamp.meta.y],a,b,c);
+    a-=p; b-=p; c-=p;
+    V rgb=lamp.emission.xyz;
+    bool tri=lamp.meta.z!=0u;
+#endif
+    if(dot(a,cross(b-a,c-a))>=0.0) return 0.0;
+    V r=tri ? (a+b+c)/3.0 : (b+c)*0.5;
+    float omega=wfSolidTriangle(a,b,c);
+    if(!tri) omega+=wfSolidTriangle(b,b+c-a,c);
+    return omega*max(rgb.x,max(rgb.y,rgb.z))*max(0.0,dot(r,n))/max(length(r),1e-8);
+}
+#endif
+#ifdef WF_DI_FLUX
+// Tungsten-inspired solid-angle proxy. Only guides work, never replaces radiance.
+float wfIncidentProxy(uint k,V p,V n) {
+#ifdef WF_DX
+    Quad lamp=quads[lights[k]];
+    V r=lamp.p+emitterOffset(lamp)-p;
+    V areaN=emitterAreaVector(lamp);
+    V rgb=materials[lamp.material].color;
+#else
+    LightData lamp=lights[k];
+    V r=lamp.positionArea.xyz-p;
+    V areaN=lamp.normal.xyz*lamp.positionArea.w;
+    V rgb=lamp.emission.xyz;
+#endif
+    float d2=max(dot(r,r),1e-12);
+    float omega=min(6.2831853,max(0.0,-dot(areaN,r))/(d2*sqrt(d2)));
+    return max(rgb.x,max(rgb.y,rgb.z))*omega*max(0.0,dot(n,r))/sqrt(d2);
+}
+#endif
 #ifdef WF_GRID
 // A two-candidate light reservoir shared by a half-unit world cell.
 // Build lazily on first access, use a fresh proposal each sample. Racing
@@ -1493,7 +1557,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     if(phase==0u) {
         if(live && bounce==0u) {
 #if defined(WF_FRAME_PAIR) && !defined(WF_SHADOW_AUDIT) && !defined(WF_DI_COUNT)
+#ifdef WF_DI_TAIL
+            if((sampleNo&1u)==0u) {
+                float past=sampleNo==0u ? 1e20 : dot(wfLoad(i).xyz,V(0.2126,0.7152,0.0722));
+                wfStore(i,F(0,0,0,past));
+            }
+#else
             if((sampleNo&1u)==0u) wfStore(i,F(0,0,0,0));
+#endif
 #else
             if(adaptive || sampleNo==0u) wfStore(i,F(0,0,0,0));
 #endif
@@ -2187,6 +2258,20 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #else
                         bool lowDI=finish==0u;
 #endif
+#if defined(WF_DI_FLUX) && !defined(WF_DI_PAIR)
+                        bool priorDI=false;
+                        if(last && lowDI && !studio) {
+                            float scaleDI=max(diffuseDI.x,max(diffuseDI.y,diffuseDI.z))*float(lightCount);
+                            float riskDI=scaleDI*wfIncidentProxy(k,org,n);
+                            lowDI=riskDI<0.03;
+#ifdef WF_DI_RES
+                            if(historyDI!=0u && ((i^sampleNo)&1u)!=0u) {
+                                float signalDI=scaleDI*wfIncidentProxy(historyDI&127u,org,n);
+                                priorDI=signalDI>0.0 && signalDI<0.03;
+                            }
+#endif
+                        }
+#endif
                         if(last && lowDI && !studio) {
                             float throughputDI=max(incoming.x,max(incoming.y,incoming.z));
                             keepDI=clamp(0.55+throughputDI*1.5,0.55,1.0);
@@ -2208,6 +2293,27 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #else
                            max(abs(p.x),max(abs(p.y),abs(p.z)))<16.0) {
 #endif
+#ifdef WF_DI_PAIR
+                            uint candidate=wfCellLight(size,samples,sampleNo,p,lightCount,i);
+                            uint priorID=historyDI&127u;
+                            float priorProb=0.0;
+                            if(historyDI!=0u && priorID!=candidate && finish==0u &&
+                               max(diffuseDI.x,max(diffuseDI.y,diffuseDI.z))<0.08) {
+                                float a=wfSolidScore(candidate,org,n);
+                                float b=wfSolidScore(priorID,org,n);
+                                if(a+b>0.0) priorProb=b/(a+b);
+                            }
+                            // Resample the two IDs and marginalize the choice in the PDF.
+                            // The uniform component protects lights absent from both streams.
+                            float keyDI=lightDraw*float(lightCount)-float(k);
+                            if(keyDI<0.0625) k=keyDI<0.0625*priorProb ? priorID : candidate;
+                            float pDI=(k==candidate ? 1.0-priorProb : 0.0)+(k==priorID ? priorProb : 0.0);
+                            gridCorrection=1.0/(0.9375+0.0625*pDI*float(lightCount));
+#else
+#if defined(WF_DI_FLUX) && defined(WF_DI_RES)
+                            uint candidate=historyDI&127u;
+                            if(!priorDI) candidate=wfCellLight(size,samples,sampleNo,p,lightCount,i);
+#else
                             uint candidate=wfCellLight(size,samples,sampleNo,p,lightCount,i);
 #ifdef WF_DI_RES
                             // Reuse only the emitter ID. Conditional on this proposal the
@@ -2218,10 +2324,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             if(historyDI!=0u && ((i^sampleNo)&1u)!=0u) candidate=historyDI&127u;
 #endif
 #endif
+#endif
                             // Split each uniform light interval separately so the
                             // baseline sample survives on 15/16 of the interval.
                             if(lightDraw*float(lightCount)-float(k)<0.0625) k=candidate;
                             gridCorrection=1.0/(0.9375+(k==candidate ? 0.0625*float(lightCount) : 0.0));
+#endif
                         }
 #endif
                         V dir;
