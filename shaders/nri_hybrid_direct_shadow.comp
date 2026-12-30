@@ -1061,6 +1061,12 @@ uint primaryBudget;
 uint pathEvents;
 uvec3 eventCounts = uvec3(0);
 
+#if defined(RT_NILE_ALL) || defined(RT_INDIRECT_TAIL)
+#include "../include/nile_bounce.inc"
+#endif
+#ifdef RT_NILE_ALL
+uint nilePathId=0u,nileVertex=0u;
+#endif
 #ifdef RT_NILE_GRID
 // NILE section 4.2: split a reversed scalar index into two grid axes.
 // A shared random translation per pixel/emitter preserves the grid.
@@ -1545,7 +1551,16 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #else
                 vec2 uv = fract(shift + vec2(float(j) / float(count), float(bitfieldReverse(j)) * 2.3283064365386963e-10));
 #endif
-#ifdef RT_NILE_GRID
+#ifdef RT_NILE_ALL
+                uint vertex=vertexKey==0u ? 0u : nileVertex;
+                uint sequence=uint(params.right.w)*(vertexKey==0u ? 1u : sceneSamples());
+                if(vertexKey!=0u) sequence+=nilePathId;
+                uint lightSeed=linearIndex^scramble(i+0x75923e15u);
+#ifdef RT_AREA_TEST_SEED
+                lightSeed=scramble(lightSeed^uint(RT_AREA_TEST_SEED));
+#endif
+                uv=nileBounce(sequence*count+j,2u*vertex,lightSeed);
+#elif defined(RT_NILE_GRID)
                 if(vertexKey==0u && light.meta.z==0u) {
                     uint sequence=uint(params.right.w)*count+j;
                     uv=nileGrid(sequence,linearIndex^scramble(i+0x75923e15u));
@@ -1705,12 +1720,17 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 }
 
 vec3 sampleBsdf(MaterialData m, vec3 incident, vec3 n, uint key, uint path, uint depth
-#ifdef RT_NILE_PATH
+#if defined(RT_NILE_PATH) || defined(RT_NILE_ALL)
                 , uint pixelId
 #endif
                 ) {
     vec2 u = (vec2(scramble(key) >> 9u, scramble(key ^ 0x9e3779b9u) >> 9u) + 0.5) / 8388608.0;
-#ifdef RT_NILE_PATH
+#ifdef RT_NILE_ALL
+#ifdef RT_WALK_TEST_SEED
+    pixelId=scramble(pixelId^uint(RT_WALK_TEST_SEED));
+#endif
+    u=nileBounce(uint(params.right.w)*sceneSamples()+path,2u*depth+1u,pixelId);
+#elif defined(RT_NILE_PATH)
     if(depth==0u) {
         uint index=uint(params.right.w)*sceneSamples()+path;
         u=nileElement(nileSecond(index),pixelId^0xe4d12babu);
@@ -2160,7 +2180,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 if(depth==0u) sampleKey=scramble(pixel^0x518ce13du);
 #endif
                 direction = sampleBsdf(surface, incident, shadingNormal, sampleKey, path, depth
-#ifdef RT_NILE_PATH
+#if defined(RT_NILE_PATH) || defined(RT_NILE_ALL)
                                        ,pixel
 #endif
                                        );
@@ -2563,6 +2583,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             shadingNormal=geometricNormal;
 #endif
         if ((surface.kind == 0u || surface.kind == 5u)) {
+#ifdef RT_NILE_ALL
+            nilePathId=path;
+            nileVertex=depth+1u;
+#endif
             vec3 indirectDirect=directLighting(pixel, triangle.ids.x, position, geometricNormal, shadingNormal, throughput, 1u + path * 4u + depth, surface, incident, uint(depth + 1u < bounces));
 #ifdef RT_DEPTH_ENERGY_AUDIT
             indirectClasses.y+=indirectDirect.r;
@@ -3246,6 +3270,9 @@ void main() {
             giNext=vec4(0);
             vec3 bounce = traceWalk(linearIndex, path, position, geometricNormal, shadingNormal,
                                albedo / float(paths), material, cameraDirection,materialId);
+#ifdef RT_INDIRECT_TAIL
+            if(material.kind==0u) bounce=softTail(bounce*float(paths))/float(paths);
+#endif
             if(worldGI) {
                 vec3 value=bounce*float(paths);
                 giFresh(avg,stats,value);

@@ -585,6 +585,9 @@ float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
 #endif
 }
 #include "../include/camera2d.h"
+#if defined(RT_NILE_ALL) || defined(RT_INDIRECT_TAIL)
+#include "../include/nile_bounce.inc"
+#endif
 float drawPath(inout uint rng,uint depth,uint slot,uint sampleId,uint key) {
     float u=random(rng);
     uint flags=control.z;
@@ -1112,6 +1115,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     bool collectTail=false, freshGI=false;
     float3 giStart=0; float4 giCandidate=0;
     float4 nextVertex=0;
+#ifdef RT_INDIRECT_TAIL
+    float3 directPart=0;
+    bool tailDiffuse=false;
+#endif
     float3 result=0, beta=1, previous=0, previousN=0;
     float previousPdf=0, etaScale=1;
 #ifdef RT_CHECKER
@@ -1143,6 +1150,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     uint rayClass=0;
 #endif
     for(uint depth=1;depth<=(dimensions.w & 0xffffffu);++depth) {
+#ifdef RT_INDIRECT_TAIL
+        if(depth==2) directPart=result;
+#endif
         if(depth==2) bouncedPath=true;
 #ifdef RT_ROOM_CONNECTIONS
         if(depth==3 && !reachesEmitter(o,d)) break;
@@ -1859,6 +1869,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             else if(m.kind==4 && (m.texturePad.x==0 || m.texturePad.x==5u)) primaryLobe=1;
             else if(any(p!=localPoint)) primaryLobe=4;
         }
+#ifdef RT_INDIRECT_TAIL
+        if(depth==1) tailDiffuse=m.kind==0;
+#endif
         bool rough=m.kind==4;
 #ifdef RT_RIS_SPATIAL
         if(depth==1 && m.kind==0) {
@@ -1931,6 +1944,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             uint qi=selectEmitter(p,n,0xffffffffu,lightU,probability);
             Quad q=quads[qi];
             float a=drawPath(rng,depth,1,sampleId,pixelKey), b=drawPath(rng,depth,2,sampleId,pixelKey);
+#ifdef RT_NILE_ALL
+            float2 emitterUV=nileBounce(sampleId,2u*(depth-1u),pixelKey^hash(qi));
+            a=emitterUV.x; b=emitterUV.y;
+#endif
 #ifdef RT_MARS109
             if(marsIndex!=0u) { a=random(marsRng); b=random(marsRng); }
             else resumeRng=rng;
@@ -2391,6 +2408,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             bool visible=mixWeight==1;
             if(mixWeight>0 && mixWeight<1) visible=drawPath(rng,depth,3,sampleId,pixelKey)<mixWeight;
             float su=drawPath(rng,depth,4,sampleId,pixelKey),sv=drawPath(rng,depth,5,sampleId,pixelKey);
+#ifdef RT_NILE_ALL
+            float2 scatterUV=nileBounce(sampleId,2u*depth-1u,pixelKey);
+            su=scatterUV.x; sv=scatterUV.y;
+#endif
             if(depth==1 && (control.y&0x00400000u)!=0 && pixelSpp==4u) {
                 uint cell=sampleId^(hash(pixelKey^0xf47b8135u)&3u);
                 su=(su+float(cell&1u))*0.5;
@@ -2531,6 +2552,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     if(glossyPath) frameGlossY+=signalY(result);
     if(bouncedPath) frameBounceY+=signalY(max(result-firstLighting,0));
     frameIndirect+=max(result-firstLighting,0);
+#ifdef RT_INDIRECT_TAIL
+    if(tailDiffuse && bouncedPath) result=directPart+softTail(result-directPart);
+#endif
     return result;
 }
 #include "mirror_history.hlsli"

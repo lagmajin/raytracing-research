@@ -234,7 +234,7 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 |S5|[Practical Product Sampling](https://research.nvidia.com/publication/2020-07_practical-product-sampling-fitting-and-composing-warps)|CPUで1次元近似。遮蔽で分散が増える反例あり|
 |S6|[Hierarchical Penumbra Casting](https://users.aalto.fi/~ailat1/publications/laine2005eurographics_paper.pdf)|[光源区画を階層判定](packet-filter.md)。Vulkanで[2枚の遮蔽物の区画和](whole-wave.md)も測定|
 |S7|[Hardware Ray Transforms](https://diglib.eg.org/items/33d31012-9fd9-46fe-be25-bff4fbef087c)|既存枠。毛髪向けにインスタンス増加費用を含めて検証予定|
-|S8|[NILE](https://research.nvidia.com/labs/rtr/publication/ahmed2026nile/)|[Vulkanで格子要素を実測](packet-filter.md)。[光源と最初のBSDFの4次元化](whole-wave.md)を試験|
+|S8|[NILE](https://research.nvidia.com/labs/rtr/publication/ahmed2026nile/)|[Vulkanで格子要素を実測](packet-filter.md)。[光源と最初のBSDFの4次元化](whole-wave.md)から[両APIの全バウンス](nile-transport.md)へ拡張。DXR tiledで選択|
 |高01|[ART-Owen](https://arxiv.org/abs/2311.11664)|未検証。Sobolスクランブル費用|
 |高02|[Hilbert Curve](https://arxiv.org/abs/2207.05415)|未検証。Z順との低周波誤差比較|
 |高03|[Improved STF](https://arxiv.org/abs/2504.05562)|未検証。共有できないテクセルの補完|
