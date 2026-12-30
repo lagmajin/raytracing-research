@@ -14,14 +14,27 @@ p=argparse.ArgumentParser()
 p.add_argument("--ev",type=float,default=0.0,help="additional exposure in stops")
 p.add_argument("blend")
 p.add_argument("oidn")
-p.add_argument("files",nargs="+",type=Path)
+p.add_argument("--serve",action="store_true")
+p.add_argument("files",nargs="*",type=Path)
 args=p.parse_args()
+if args.serve == bool(args.files):
+    p.error('pass files or --serve')
 bpy.ops.wm.open_mainfile(filepath=str(Path(args.blend).resolve()),load_ui=False,use_scripts=False)
 scene=bpy.context.scene
 scene.view_settings.exposure+=args.ev
 scene.render.image_settings.file_format="PNG"
 scene.render.image_settings.color_mode="RGB"
-for path in args.files:
+def requests():
+    if not args.serve:
+        yield from args.files
+        return
+    print('finish_ready',flush=True)
+    for line in sys.stdin:
+        yield Path(line.strip())
+        print('finish_done',flush=True)
+
+
+for path in requests():
     clean=path.with_name(path.stem+"-oidn.pfm")
     subprocess.run([args.oidn,"--hdr",path,"-o",clean,"-d","cpu"],check=True)
     x=read_pfm(clean,dtype=np.float32)

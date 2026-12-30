@@ -20,3 +20,5 @@ Compare the input SHA-256 first. [Recorded JSON](studio-baseline.json) contains 
 - Both saved PFM hashes matched across restarts within each backend. They differed between backends. This checks repeatability on this machine, not physical correctness or equal quality. These are maintainer measurements, not an independent replication.
 
 For a useful replication report, include the renderer commit, driver, GPU, scene digest, raw JSON, and any changes to the build or sampling settings. Avoid uploading scene assets.
+
+[Resident CUDA OIDN and GPU Filmic through PNG completion](studio-png.md)

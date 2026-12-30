@@ -5,6 +5,12 @@
 #include <cstring>
 #include <iostream>
 #include <sstream>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace rt {
 inline void waitForMisShaders() {
@@ -15,6 +21,24 @@ inline void waitForMisShaders() {
 // Commands use absolute offsets from the loaded pose, avoiding drift.
 // Read mapped RGBA once, in forward order, including on write-combined heaps.
 inline void saveStudio(const char* path,int width,int height,const float* rgba) {
+#ifdef _WIN32
+    // The Studio client owns this mapping until view_done. Require a matching
+    // shape before copying, even when the requested byte size rounds to a page.
+    if(const char* name=std::getenv("RT_STUDIO_RGBA_MAP")) {
+        const size_t bytes=size_t(width)*height*4*sizeof(float);
+        HANDLE h=OpenFileMappingA(FILE_MAP_WRITE,FALSE,name);
+        if(!h) throw std::runtime_error("Studio RGBA mapping unavailable");
+        void* ptr=MapViewOfFile(h,FILE_MAP_WRITE,0,0,bytes+16);
+        CloseHandle(h);
+        if(!ptr) throw std::runtime_error("Studio RGBA mapping too small");
+        const unsigned shape[]={0x52544731u,unsigned(width),unsigned(height),4u};
+        const bool valid=std::memcmp(ptr,shape,16)==0;
+        if(valid) std::memcpy(static_cast<char*>(ptr)+16,rgba,bytes);
+        UnmapViewOfFile(ptr);
+        if(!valid) throw std::runtime_error("Studio RGBA dimensions mismatch");
+        return;
+    }
+#endif
     std::vector<float> rgb(size_t(width)*height*3);
     std::vector<float> row(size_t(width)*4);
     for(int y=0;y<height;++y) {
