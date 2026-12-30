@@ -109,6 +109,11 @@ def check(directory):
         return {"wave":100,"global":80,"stream":60}[mode], np.full(
             (2,2,3), 2. if mode=="stream" else 1., dtype=np.float32)
 
+    with patch.dict(studio.os.environ,{"RT_STUDIO_LOCAL":"64"}), patch.object(
+            studio,"out",directory), patch.object(studio,"draw",draw), patch.object(
+            studio,"profile",side_effect=AssertionError("fixed mode must not hash inputs")):
+        assert studio.render("dxr",directory/"test.rt",directory/"fixed.pfm")["winner"]=="wave"
+        calls.clear()
     with patch.object(studio,"out",directory), patch.object(studio,"draw",draw), patch.object(
             studio,"profile",return_value=directory/"profile.json"):
         target = directory/"test.pfm"

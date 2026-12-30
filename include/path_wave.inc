@@ -1668,6 +1668,20 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 p=wfLoad(wfRaySlot(size,i,0u)).xyz+hit.w*d.xyz;
                 beta=(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).xyz;
             }
+#ifdef WF_JUNKSHOP
+            // Painted markings on the scale are diffuse. Use a soft fill
+            // on the recessed dial to retain the original printed texture.
+            if(kind==0u && abs(p.y+1.0552)<.0005 && abs(p.x+.13)<.55 && abs(p.z-1.43)<.42) {
+                metal=0.0;
+                tint=clamp((tint-V(.36,.36,.36))*3.6+V(.30,.30,.30),V(0,0,0),V(1,1,1));
+                glow+=tint*V(.40,.35,.31);
+            }
+            // Polish the meter cover only, retaining the authored Fresnel IOR.
+            if(kind==2u && abs(p.y+1.132)<.02 && abs(p.x+.13)<.65 && abs(p.z-1.43)<.5) {
+                rough=min(rough,.045);
+                axis=n;
+            }
+#endif
             if(bounce==1u && (wfResearch()&2097152u)!=0u && kind==0u && finish==0u && metal<=0.0 && skin==0.0)
                 wfStore(wfHistory(size,i)+14u*size,F(p,floats(wfOct(n))));
             if(finish==4u) {

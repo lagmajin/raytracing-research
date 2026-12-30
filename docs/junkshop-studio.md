@@ -1543,3 +1543,17 @@ sub1 255〜258の先読み停止・方策混合は反復需要とキャッシュ
 
     python experiments/renderer-performance/studio_gradient.py out/interiors/studio/normal.rt out/gradient/film.pfm --cuda
     python experiments/renderer-performance/studio_gradient.py out/interiors/studio/normal.rt out/gradient/film.pfm --cuda --shift-spp 3
+
+## Junkshopの文字盤と固定キューのCPU費用
+
+Blender 5.0.1でベンチマーク版main.blendの中央を調べた。Cristalの前後に続いてWeigthに当たる。BaseLowPoly_Pesa_BaseColor.pngは2048角でTOLEDOの印字を含む。煙のボリュームは見つからず追加していない。
+
+RT_STUDIO_JUNKSHOP=1 は同じ配置のJunkshop限定。RGB8とガラスを有効にして使う。ワールド座標で文字盤とカバーを限定し、印刷面を拡散寄りにし、元のテクスチャのコントラストと発光項を使った補助光を加え、カバーの粗さを制限する。物理的なCycles再現ではなく見やすさ優先の演出。針による遮蔽は残る。別シーンや座標変更には使わない。
+
+    python experiments/renderer-performance/studio_dial.py out/interiors/studio/normal.rt out/dialpair --api vulkan --oidn out/oidn251/oidn-2.5.1.x64.windows/bin/oidnDenoise.exe
+
+RTX 4070 Ti、Release、1920×1080、適応上限12 spp、既存512角、常駐trace各3回。Vulkan基準271.84/272.98/273.55 ms、補正272.25/275.57/272.40 ms。別走DXR中央値367.96→372.53 ms。高速化とは判定しない。OIDN 2.5.1 CUDAはVulkan補正画像で各5回、High/Balanced/Fastの内部時間中央値26.58/22.01/22.22 ms。Highに対する線形RGB RMSEは0.000990/0.007180。真値比較ではない。外部プロセス起動、転送や保存を含む時間とは区別する。
+
+blender_geometry.py の --studio-detail Weigth で該当材質だけ2048角にできる。原寸化だけでは文字は不鮮明。DXRは最大寸法に全層を合わせるため圧縮時でも4096角アトラスで2240 MiB、標準では140 MiB。原寸化は既定にしない。
+
+固定キュー指定時は未使用の候補照合を省いた。normal.rtのprofile単体3回の中央値はDXR 1.149秒、Vulkan 1.155秒で、プロセス起動とハッシュを含む。常駐フレームには影響しない。DXR圧縮Studioはlevel 0しか参照しないため下位ミップ作成を省き、同寸法RGB8は直接量子化。標準配列195887104→146800640バイト。補正なしDXRの保存PFMは変更前とバイト一致。常駐中央値367.96→364.54 msは参考値。初期化と常駐の双方を独立して測る。sub1の596286f2は端点求積の研究で、この比較への直接の移植はしていない。

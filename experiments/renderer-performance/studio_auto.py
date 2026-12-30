@@ -167,16 +167,16 @@ def render(api,scene,target,spp=8,refresh=False):
     import tempfile
     import shutil
     started=time.perf_counter()
+    out.mkdir(exist_ok=True,parents=True)
+    target.parent.mkdir(exist_ok=True,parents=True)
+    if "RT_STUDIO_LOCAL" in os.environ or "RT_STUDIO_JUNKSHOP" in os.environ:
+        # The local queue layout excludes the global and stream candidates.
+        ms,_=draw(api,scene,target,"wave",spp)
+        return dict(hit=False,winner="wave",ms=ms,seconds=time.perf_counter()-started)
     try:
         cache=profile(api,scene,spp)
     except (OSError,subprocess.SubprocessError):
         cache=None
-    out.mkdir(exist_ok=True,parents=True)
-    target.parent.mkdir(exist_ok=True,parents=True)
-    if "RT_STUDIO_LOCAL" in os.environ:
-        # The local queue layout excludes the global and stream candidates.
-        ms,_=draw(api,scene,target,"wave",spp)
-        return dict(hit=False,winner="wave",ms=ms,seconds=time.perf_counter()-started)
     if cache and cache.exists() and not refresh and 0<=time.time()-cache.stat().st_mtime<86400:
         try:
             mode=json.loads(cache.read_text())["winner"]
@@ -192,7 +192,8 @@ def render(api,scene,target,spp=8,refresh=False):
             times[mode].append(ms)
             if mode=="wave":
                 base=image
-            elif np.mean((image-base)**2)>1e-10 or abs(display(image).astype(int)-display(base)).max()>1:
+                base_display=display(base).astype(np.int16)
+            elif np.mean((image-base)**2)>1e-10 or abs(display(image).astype(np.int16)-base_display).max()>1:
                 times[mode][-1]=0
         winner=choose(times)
         for suffix in (".pfm",".png"):

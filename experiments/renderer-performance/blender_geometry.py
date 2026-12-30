@@ -11,6 +11,8 @@ from mathutils import Vector, Matrix, Euler
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('scene',type=Path)
 parser.add_argument('output',type=Path)
+parser.add_argument('--studio-detail',action='append',default=[],metavar='MATERIAL',
+                    help='preserve 2048 square texture detail for a named Studio material')
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
 parser.add_argument('--studio-glass-normal',action='store_true',help='pack tangent normal XY with roughness for RT_STUDIO_NORMAL')
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
@@ -30,6 +32,8 @@ parser.add_argument('--classroom',action='store_true',help='Classroom UV maps an
 parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
 args=parser.parse_args()
+if args.studio_detail and not args.studio:
+    parser.error('--studio-detail requires --studio')
 if args.studio_hair and not args.studio:
     parser.error('--studio-hair requires --studio')
 if args.studio_glass_normal:
@@ -318,7 +322,7 @@ with ExitStack() as stack:
                     if args.studio and key[1] and not glass:
                         tag='mapStudio'+str(len(converted))
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
-                        if studio_map(m,path):
+                        if studio_map(m,path,2048 if m.name in args.studio_detail else 512):
                             converted[key]=tag
                             print('material',tag,'diffuse 1 1 1',file=out)
                             print('albedo-map',tag,path.name,file=out)

@@ -564,6 +564,8 @@ struct CheckerTexture {
         if(scene.materialAlbedoMaps.size()>=256) throw std::runtime_error("DXR supports at most 255 material albedo maps per scene");
         UINT layerCount=UINT(scene.materialAlbedoMaps.size()+1);
         UINT mipCount=1; for(unsigned w=width,h=height;w>1 || h>1;w=std::max(1u,w/2),h=std::max(1u,h/2)) ++mipCount;
+        // Compressed Studio kernels fetch level zero exclusively.
+        if(ntc) mipCount=1;
         D3D12_HEAP_PROPERTIES hp{}; hp.Type=D3D12_HEAP_TYPE_DEFAULT; hp.CreationNodeMask=hp.VisibleNodeMask=1;
         D3D12_RESOURCE_DESC td{}; td.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         td.Width=width; td.Height=height; td.DepthOrArraySize=UINT16(layerCount); td.MipLevels=UINT16(mipCount);
@@ -583,6 +585,17 @@ struct CheckerTexture {
             const std::vector<Vec>* source=nullptr; unsigned sw=0,sh=0;
             if(layer==0 && !scene.albedoPixels.empty()) { source=&scene.albedoPixels; sw=unsigned(scene.albedoWidth); sh=unsigned(scene.albedoHeight); }
             else if(layer>0) { const auto& image=scene.materialAlbedoMaps[layer-1]; source=&image.pixels; sw=unsigned(image.width); sh=unsigned(image.height); }
+            if(rgb8 && source && sw==width && sh==height) {
+                // No resampling or float4 staging for a matching RGB8 layer.
+                for(unsigned y=0;y<height;++y) {
+                    auto row=reinterpret_cast<uint32_t*>(static_cast<char*>(mapped)+footprints[layer].Offset+y*footprints[layer].Footprint.RowPitch);
+                    for(unsigned x=0;x<width;++x) {
+                        const auto& c=(*source)[size_t(y)*width+x];
+                        row[x]=wave_studio::atlasRGB8(float(c.x),float(c.y),float(c.z));
+                    }
+                }
+                continue;
+            }
             std::vector<std::array<float,4>> pixels(size_t(width)*height);
             if(!source) {
                 for(unsigned y=0;y<height;++y) for(unsigned x=0;x<width;++x) {
@@ -610,7 +623,7 @@ struct CheckerTexture {
                             wave_studio::glassLatent(c[0],c[1],c[2]) : wave_studio::latent(c[0],c[1],c[2]);
                     }
                 }
-                if(w==1 && h==1) break;
+                if(mip+1==mipCount) break;
                 unsigned nw=std::max(1u,w/2),nh=std::max(1u,h/2); std::vector<std::array<float,4>> next(size_t(nw)*nh);
                 for(unsigned y=0;y<nh;++y) for(unsigned x=0;x<nw;++x) {
                     std::array<float,4> c{}; unsigned samples=0;
