@@ -2702,6 +2702,10 @@ void main() {
         if(grainTriangle!=kMissId) blockedLights=triangles[grainTriangle].neighbors.w>>connectionShift;
 #endif
         primaryBudget = chooseBudget(linearIndex, sourcePrimitiveId, position, geometricNormal, shadingNormal, material, cameraDirection);
+#ifdef RT_FOCUS120
+        vec2 focusDelta=(vec2(pixel)+.5)/vec2(dimensions)-vec2(RT_FOCUS120/100.0,.5);
+        if(primaryBudget>1u && dot(focusDelta,focusDelta)>.09) primaryBudget/=2u;
+#endif
 #ifdef RT_ROOM_GRAIN
         // Keep the area sampler and its MIS count, not the centroid path.
         if(primaryBudget==2u) primaryBudget=1u;

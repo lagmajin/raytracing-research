@@ -2510,6 +2510,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     // to the pixel; the clipped area uses the same half-planes.
     uint cvIndex=0, covered=0;
     uint pixelSpp=dimensions.z;
+#ifdef RT_FOCUS120
+    float2 focusDelta=(float2(id.xy)+.5)/float2(dimensions.xy)-float2(RT_FOCUS120/100.0,.5);
+    if(dot(focusDelta,focusDelta)>.09) pixelSpp=max(1u,pixelSpp/2u);
+#endif
 #if RT_PROBE == 5 || RT_PROBE == 6 || RT_PROBE == 8 || RT_PROBE == 9 || RT_PROBE == 10
     pixelSpp=1;
 #endif

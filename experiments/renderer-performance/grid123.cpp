@@ -10,8 +10,13 @@
 #include <stdexcept>
 #include <vector>
 using namespace std;
+#ifdef __CUDACC__
+#define GRID_FN __host__ __device__
+#else
+#define GRID_FN
+#endif
 using V = array<double, 3>;
-V operator-(V a, V b) {
+GRID_FN V operator-(V a, V b) {
   for (int i = 0; i < 3; i++)
     a[i] -= b[i];
   return a;
@@ -21,8 +26,8 @@ V operator+(V a, V b) {
     a[i] += b[i];
   return a;
 }
-double dot(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-V cross(V a, V b) {
+GRID_FN double dot(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+GRID_FN V cross(V a, V b) {
   return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
           a[0] * b[1] - a[1] * b[0]};
 }
@@ -99,8 +104,8 @@ void load(filesystem::path path) {
     boxes.push_back(b);
   }
 }
-double hit(const Tri &t, V d) {
-  auto u = t.b - t.a, v = t.c - t.a, p = cross(d, v), s = eye - t.a,
+GRID_FN double intersectGridTriangle(const Tri &t, V d, V origin) {
+  auto u = t.b - t.a, v = t.c - t.a, p = cross(d, v), s = origin - t.a,
        q = cross(s, u);
   double det = dot(u, p);
   if (abs(det) < 1e-14)
@@ -108,6 +113,7 @@ double hit(const Tri &t, V d) {
   double x = dot(s, p) / det, y = dot(d, q) / det, z = dot(v, q) / det;
   return x >= 0 && y >= 0 && x + y <= 1 && z > 1e-6 ? z : 1e30;
 }
+double hit(const Tri &t,V d){return intersectGridTriangle(t,d,eye);}
 struct Grid {
   Box bounds;
   int n;
@@ -200,6 +206,7 @@ struct Grid {
     return best;
   }
 };
+#ifndef GRID123_LIBRARY
 int main(int argc, char **argv) {
   if (argc != 2)
     return 2;
@@ -248,3 +255,5 @@ int main(int argc, char **argv) {
          << chrono::duration<double, milli>(stop - ready).count() / 5 << endl;
   }
 }
+
+#endif
