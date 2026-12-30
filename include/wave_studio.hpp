@@ -150,6 +150,11 @@ inline const char* suffix(unsigned f) {
         if((f&~(16u|512u|2048u|4096u)) || compressedAtlas(f) || std::getenv("RT_STUDIO_GLASS"))
             throw std::runtime_error("Path study requires plain local Wavefront, optionally adaptive/native");
         std::string mode(study);
+        if(mode=="tiles" || mode=="residual" || mode=="autogi" || mode=="autogi-counts") {
+            if(!(f&16u)) throw std::runtime_error("Tile GI requires --path-adaptive");
+            return mode=="tiles" ? ".wave.tiles" : mode=="residual" ? ".wave.residual" :
+                   mode=="autogi" ? ".wave.autogi" : ".wave.autogicount";
+        }
         if(mode=="thin" || mode=="thin-counts") {
             if(!(f&16u)) throw std::runtime_error("Compact reuse requires --path-adaptive");
             return mode=="thin" ? ".wave.thin" : ".wave.thincount";
@@ -166,7 +171,7 @@ inline const char* suffix(unsigned f) {
         if(mode=="split") return ".wave.delta";
         if(mode=="gi") return ".wave.gi";
         if(mode=="both") return ".wave.combined";
-        throw std::runtime_error("RT_PATH_STUDY expects base, split, gi, both, reservoir, hybrid, reuse, thin, counts, thin-counts or reuse-counts");
+        throw std::runtime_error("RT_PATH_STUDY expects base, split, gi, both, reservoir, hybrid, reuse, thin, tiles, residual, autogi, autogi-counts, counts, thin-counts or reuse-counts");
     }
     if(compressedAtlas(f)) {
         if(f&~8191u) throw std::runtime_error("NTC requires standard native Wavefront");
@@ -196,9 +201,15 @@ inline unsigned scratch(unsigned f) {
 // represented exactly by the Vulkan float push constant (at most 24 bits).
 struct Sequence {
     unsigned count=1, tag=0, planes=0;
+    bool sparseGI=false;
+    uint64_t sparseBytes(uint64_t pixels) const {
+        return sparseGI ? ((pixels+63)/64)*17*16 : 0;
+    }
     explicit Sequence(unsigned flags) : planes(scratch(flags)) {
         if(const char* study=std::getenv("RT_PATH_STUDY")) {
             std::string mode(study);
+            sparseGI=mode=="tiles" || mode=="residual" || mode=="autogi" || mode=="autogi-counts";
+            if(sparseGI) planes=unsigned(mode=="autogi-counts");
             if(mode=="reservoir" || mode=="hybrid") planes=7;
             if(mode=="thin" || mode=="thin-counts") planes=mode=="thin" ? 1u : 2u;
             if(mode=="reuse" || mode=="reuse-counts") planes=3;

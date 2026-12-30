@@ -5,7 +5,9 @@ uint reuseBase(uint size,uint i) {
 }
 #ifdef WF_REUSE_COUNTS
 uint reuseCounter(uint size,uint i) {
-#ifdef WF_THIN_GI
+#ifdef WF_TILE_GI
+    return reuseBase(size,i);
+#elif defined(WF_THIN_GI)
     return reuseBase(size,i)+size;
 #elif defined(WF_SKIP_GI)
     return reuseBase(size,i)+3u*size;
@@ -29,15 +31,88 @@ void capturePrefix(uint i,uint samples) {
     F f=wfLoad(i);
     if(f.w!=-1.0) return;
     V c=f.xyz*float(samples);
-    if(min(c.x,min(c.y,c.z))<0.0 || max(c.x,max(c.y,c.z))>1.0) return;
+    if(min(c.x,min(c.y,c.z))<0.0 || max(c.x,max(c.y,c.z))>1.0) {
+#ifdef WF_TILE_GI
+        // Do not retry an invalid prefix at a deeper bounce.
+        wfStore(i,F(f.xyz,0));
+#endif
+        return;
+    }
     V q=round(sqrt(c)*1023.0);
     f.w=floats(0x00800000u+(uint(q.x)|(uint(q.y)<<10u)|(uint(q.z)<<20u)));
     wfStore(i,f);
 }
 #endif
 
+#ifdef WF_TILE_GI
+// One 64-lane workgroup owns a header and 16 records. Header fields are
+// immutable during shading, including when a queue reorders pixel IDs.
+WF_SHARED float tileScore[64];
+uint tileHeader(uint size,uint i) {
+    return reuseBase(size,0u)+17u*(i>>6u)
+#ifdef WF_REUSE_COUNTS
+        +size
+#endif
+        ;
+}
+void classifyGI(uint size,uint i,uint lane,uint samples) {
+    float score=0.0;
+    if(i<size) {
+        F g=resolveGuide(i,size);
+        if(g.w>0.0 && dot(g.xyz,g.xyz)>.9)
+            score=1.0/(1.0+.25*float(samples)*abs(dot(wfLoad(i).xyz,V(.2126,.7152,.0722))));
+    }
+    tileScore[lane]=score;
+    WF_SYNC;
+    uint h=tileHeader(size,i);
+    if(lane<16u) wfStore(h+1u+lane,F(0,0,0,0));
+    if(lane==0u) {
+        uint owners=0u, mask=0u, hits=0u;
+        float low=1.0, high=0.0;
+        for(uint k=0u;k<16u;k++) {
+            float best=0.0;
+            uint winner=0u;
+            for(uint j=0u;j<4u;j++) {
+                float s=tileScore[4u*k+j];
+                if(s>0.0) {
+                    hits++;
+                    low=min(low,s);
+                    high=max(high,s);
+                }
+                if(s>best) { best=s; winner=j; }
+            }
+            if(best>0.0) { mask|=1u<<k; owners|=winner<<(2u*k); }
+        }
+        uint depth=0u;
+#ifdef WF_AUTO_GI
+        // Delay reuse in mixed tiles. A second diffuse hit must match
+        // across pilots too, so this deliberately falls back more often.
+        bool mixedTile=hits<56u;
+#ifndef WF_COVERAGE_ONLY
+        mixedTile=mixedTile || high-low>.04;
+#endif
+        if(mixedTile && wfDepth()>2u) depth=1u;
+#endif
+        wfStore(h,F(floats(owners),float(hits>=16u ? mask : 0u),float(depth),0));
+    }
+}
+uint tileRecord(uint size,uint i,out uint depth) {
+    uint h=tileHeader(size,i), k=(i>>2u)&15u;
+    F a=wfLoad(h);
+    depth=uint(a.z);
+    if((uint(a.y)&(1u<<k))==0u || ((bits(a.x)>>(k*2u))&3u)!=(i&3u)) return 0u;
+    return h+1u+k;
+}
+#endif
+
 void retireReuse(uint size,uint i,uint sampleNo,uint samples) {
+#ifdef WF_TILE_GI
+    uint depth;
+    uint j=tileRecord(size,i,depth);
+    if(j==0u) return;
+#else
     uint j=reuseBase(size,i);
+#endif
     if((sampleNo&3u)==0u) {
 #ifdef WF_THIN_GI
         wfStore(j,F(0,0,0,0));
@@ -80,19 +155,40 @@ void retireReuse(uint size,uint i,uint sampleNo,uint samples) {
         floats(wfPack(selected.z,mass)),r.z,r.w+1.0));
 }
 
-bool reuseDiffuse(uint size,uint i,uint sampleNo,uint primitive,V p,V n,float depth,out V estimate) {
+bool reuseDiffuse(uint size,uint i,uint sampleNo,uint primitive,V p,V n,float depth,out V estimate
+#ifdef WF_TILE_GI
+    ,uint bounce
+#endif
+) {
+#ifdef WF_TILE_GI
+    estimate=V(0,0,0);
+    if((sampleNo&3u)==0u) return false;
+    uint target;
+    uint j=tileRecord(size,i,target);
+    if(j==0u || target!=bounce) return false;
+    sampleNo--;
+#else
     uint j=reuseBase(size,i);
+#endif
 #ifdef WF_THIN_GI
     estimate=V(0,0,0);
     F r=wfLoad(j);
     if(r.w!=float(sampleNo&3u) || primitive==0xffffffffu) return false;
-    F g=resolveGuide(i,size);
-    if(abs(g.w-depth)>.003 || abs(dot(g.xyz,n))<.999 ||
-       (r.w>0.0 && bits(r.z)!=primitive)) return false;
-    if(r.w==3.0) {
+#ifdef WF_TILE_GI
+    const float pilots=2.0;
+    if(bounce==0u) {
+#else
+    const float pilots=3.0;
+    {
+#endif
+        F g=resolveGuide(i,size);
+        if(abs(g.w-depth)>.003 || abs(dot(g.xyz,n))<.999) return false;
+    }
+    if(r.w>0.0 && bits(r.z)!=primitive) return false;
+    if(r.w==pilots) {
         V c=reuseRGB(r);
         if(max(c.x,max(c.y,c.z))<=.002) return false;
-        estimate=c*(wfUnpack(bits(r.y)).y/(3.0*reuseTarget(c)));
+        estimate=c*(wfUnpack(bits(r.y)).y/(pilots*reuseTarget(c)));
         return true;
     }
     if(r.w==0.0) wfStore(j,F(0,0,floats(primitive),0));

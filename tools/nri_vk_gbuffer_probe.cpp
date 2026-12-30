@@ -2541,7 +2541,7 @@ private:
             visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
             std::cout<<"primary_cache_bytes="<<bytes<<'\n';
         } else if(sampling_.pathWave) {
-            VkDeviceSize bytes=VkDeviceSize(pixelCount_)*16*(sampling_.pathPlanes()+sequence_.planes)+(sampling_.studio.empty()?0:wave_studio::bytes);
+            VkDeviceSize bytes=sequence_.sparseBytes(pixelCount_)+VkDeviceSize(pixelCount_)*16*(sampling_.pathPlanes()+sequence_.planes)+(sampling_.studio.empty()?0:wave_studio::bytes);
             if(sampling_.pathOptions&2u) {
                 if((pixelCount_+63ull)/64>deviceProperties.limits.maxComputeWorkGroupCount[0])
                     throw std::runtime_error("Global path queues exceed dispatch limit");

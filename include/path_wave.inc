@@ -1575,7 +1575,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         if(live && sampleNo==0u) wfStore(reuseCounter(size,i),F(0,0,0,0));
 #endif
 #ifdef WF_SKIP_GI
+#ifdef WF_TILE_GI
+        if(sampleNo<samples && (sampleNo&3u)==1u) classifyGI(size,i,lane,samples);
+        if(live && sampleNo<samples && (sampleNo&3u)>=2u) retireReuse(size,i,sampleNo,samples);
+#else
         if(live) retireReuse(size,i,sampleNo,samples);
+#endif
 #endif
 #ifdef WF_PATH_RESERVOIR
         if(live) pathRetire(size,i,sampleNo);
@@ -1948,7 +1953,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
 #ifdef WF_SKIP_GI
+#ifdef WF_TILE_GI
+            if(bounce==1u || bounce==2u) {
+#else
             if(bounce==1u) {
+#endif
 #ifdef WF_THIN_GI
                 capturePrefix(i,samples);
 #else
@@ -2852,12 +2861,29 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     beta=wfRand(rr)<survival ? beta/survival : V(0,0,0);
                 }
 #ifdef WF_SKIP_GI
-                if(!last && bounce==0u && kind==0u && finish==0u && skin<=0.0 && metal<=0.0 &&
+                if(!last &&
+#ifdef WF_AUTO_GI
+                   bounce<=1u &&
+#else
+                   bounce==0u &&
+#endif
+                   kind==0u && finish==0u && skin<=0.0 && metal<=0.0 &&
                    max(beta.x,max(beta.y,beta.z))>0.0) {
                     V estimate;
-                    if(reuseDiffuse(size,i,sampleNo,bits(attr.w),p,n,hit.w,estimate)) {
-                        wfAdd(size,i,estimate/wfNorm,1u,0.0);
-                        beta=V(0,0,0);
+                    if(reuseDiffuse(size,i,sampleNo,bits(attr.w),p,n,hit.w,estimate
+#ifdef WF_TILE_GI
+                        ,bounce
+#endif
+                    )) {
+                        float scale=0.0;
+#ifdef WF_RESIDUAL_GI
+                        // C + B/q (X-C). Only scale future transport, never pending NEE.
+                        uint coin=wfSeed(i)^sampleNo*0xb5297a4du^0x81db1243u;
+                        float q=bounce==0u ? .625 : .875;
+                        if(wfRand(coin)<q) scale=1.0/q;
+#endif
+                        wfAdd(size,i,estimate*((1.0-scale)/wfNorm),bounce+1u,0.0);
+                        beta*=scale;
                     }
                 }
 #endif

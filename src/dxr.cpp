@@ -3003,7 +3003,7 @@ int main(int argc,char** argv) {
         }
         const uint64_t studioLayerBytes=studioSequence.layerBytes(pathFlags,uint64_t(scene.width)*scene.height,
             std::getenv("RT_STUDIO_LIGHT_LAYERS") ? unsigned(wave_studio::read(argv[1])[0]) : 0u,interactive);
-        auto output=d.buffer(studioLayerBytes+(studioSequence.planes+unsigned(clasAtrous!=0))*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        auto output=d.buffer(studioSequence.sparseBytes(bytes/16)+studioLayerBytes+(studioSequence.planes+unsigned(clasAtrous!=0))*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> studioUpload;
         if(pathFlags&512u) {

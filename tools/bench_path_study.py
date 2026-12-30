@@ -11,12 +11,22 @@ import numpy as np
 from render import ROOT, command, read_pfm
 
 
-def compile_variants():
+def compile_variants(coverage_only=False):
     jobs = []
     dx = ROOT/'build-hybrid-preview-dxr/pathtrace.dxil.wave'
     vk = ROOT/'build-hybrid-preview-vulkan/nri-shaders/nri_hybrid_direct_shadow.comp.spv.wave'
-    for variant in ('study', 'delta', 'gi', 'combined', 'reservoir', 'hybrid', 'reuse', 'counts', 'reusecount', 'thin', 'thincount'):
+    for variant in ('study', 'delta', 'gi', 'combined', 'reservoir', 'hybrid', 'reuse', 'counts', 'reusecount', 'thin', 'thincount', 'tiles', 'residual', 'autogi', 'autogicount'):
         flags = []
+        if variant in ('tiles','residual','autogi','autogicount'):
+            flags.extend(['-DWF_TILE_GI=1','-DWF_SKIP_GI=1','-DWF_THIN_GI=1'])
+            if variant != 'tiles':
+                flags.append('-DWF_RESIDUAL_GI=1')
+            if variant.startswith('autogi'):
+                flags.append('-DWF_AUTO_GI=1')
+                if coverage_only:
+                    flags.append('-DWF_COVERAGE_ONLY=1')
+            if variant.endswith('count'):
+                flags.append('-DWF_REUSE_COUNTS=1')
         if variant in ('delta', 'combined', 'hybrid'):
             flags.append('-DWF_DELTA_PATH=1')
         if variant in ('gi', 'combined'):
@@ -78,6 +88,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--retire', action='store_true', help='resample completed indirect paths in adaptive mode')
     p.add_argument('--build-only', action='store_true')
+    p.add_argument('--coverage-only', action='store_true', help='Build autogi without the contrast test')
     p.add_argument('--resident', action='store_true', help='Studio only, median of seven trace-only GPU frames')
     p.add_argument('--build', action='store_true')
     p.add_argument('--out', type=Path, default=ROOT/'out/path-study')
@@ -87,7 +98,7 @@ if __name__ == '__main__':
     p.add_argument('--rounds', type=int, default=2)
     args = p.parse_args()
     if args.build or args.build_only:
-        compile_variants()
+        compile_variants(args.coverage_only)
     if args.build_only:
         raise SystemExit(0)
     if args.rounds<1:
