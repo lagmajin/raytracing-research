@@ -213,3 +213,7 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 動的試験は最終フレームだけでなく移動直前・直後も照合する。DXR と Vulkan は個別に採否を決め、適用対象外を区別する。
 
 [実測への追記](dxr-coherence.md)　Sの3件とBのレイ並べ替えを常駐DXRで部分実装。共有メモリ版のフィルタをデノイズ指定時に採用。
+
+## Local secondary ray ordering
+
+[Resident comparisons](material-order.md) · [Ray papers](minor-ray-papers.md) · [Material papers](minor-material-papers.md)

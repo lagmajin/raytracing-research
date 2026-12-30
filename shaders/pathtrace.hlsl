@@ -1088,6 +1088,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     bool previousEnvironmentNee=false;
     uint environmentRng=hash(rng^pixelIndex^sampleId^0x9e3779b9u);
 #endif
+#ifdef RT_MATERIAL_ORDER
+    uint rayClass=0;
+#endif
     for(uint depth=1;depth<=(dimensions.w & 0xffffffu);++depth) {
         if(depth==2) bouncedPath=true;
 #ifdef RT_ROOM_CONNECTIONS
@@ -1161,10 +1164,17 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             uint4 active=WaveActiveBallot(true);
             bool both=(active[partner/32] & (1u<<(partner%32)))!=0;
             uint other=both ? partner : lane;
+#ifdef RT_MATERIAL_ORDER
+            // Sort live pairs by event, GGX alpha bucket and material, then direction.
+            uint sortKey=(rayClass<<1)|uint(d.x<0);
+            uint peerKey=WaveReadLaneAt(sortKey,other);
+            bool swapPair=lane<halfWidth ? sortKey>peerKey : sortKey<peerKey;
+#else
             bool negative=d.x<0;
             bool opposite=WaveReadLaneAt(uint(negative),other)!=0;
             uint peerDepth=WaveReadLaneAt(depth,other);
             bool swapPair=depth>1 && peerDepth>1 && negative!=opposite && (negative==(lane<halfWidth));
+#endif
             uint src=swapPair ? other : lane;
             float3 ro=WaveReadLaneAt(o,src),rd=WaveReadLaneAt(d,src);
             Hit sorted=intersect(ro,rd,1e-6,WaveReadLaneAt(limitT,src),false);
@@ -2402,6 +2412,12 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             giCandidate=float4(m.color,dot(n,wi));
             if(giGloss) giCandidate=float4(m.color*(ggxWeight(m,n,d,wi)*giCandidate.w/PI),-previousPdf);
         }
+#ifdef RT_MATERIAL_ORDER
+        uint eventId=m.kind==0 ? 0u : m.kind==4 ? 1u :
+            (m.kind==2 && dot(n,wi)<0 ? 3u : 2u);
+        uint bucket=m.kind==4 ? min(7u,uint(saturate(m.alpha)*8)) : 0u;
+        rayClass=(eventId<<27)|(bucket<<24)|(h.material&0xffffffu);
+#endif
         o=offsetPoint(p,h.n,wi); d=wi; ++counts.w;
     }
 #ifdef RT_SPECTRAL_PAIR

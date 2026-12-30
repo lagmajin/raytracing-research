@@ -1,0 +1,154 @@
+"""Resident comparison for paired material ordering on DXR and Vulkan."""
+import json, os, re, subprocess
+from pathlib import Path
+import numpy as np
+import dxr_resident as bench
+
+root=Path('out/material-order')
+root.mkdir(exist_ok=True)
+def dxr():
+    bench.root=root
+    rows=[]
+    for label in ['dynamic','tiled','kitchen']:
+        kitchen=label=='kitchen'
+        scene=Path('out/interiors/kitchen/kitchen.rt' if kitchen else f'out/dxr-combo/{label}.rt')
+        common=['--wave-stats']+(['--clas-triangles'] if kitchen else
+                 ['--sphere-grid','128','64','--move-spheres','0.00390625'])
+        ref=bench.read_pfm(Path(f'out/dxr-combo/{label}-clas.pfm'))
+        modes={'base':[], 'direction':['--clas-order'], 'material':['--clas-material']}
+        for i in range(3):
+            for name in (reversed(modes) if i%2 else modes):
+                row=bench.measure(scene,common,name,modes[name],i,ref)
+                row.update(api='dxr',scene=label)
+                rows.append(row)
+                (root/'dxr.json').write_text(json.dumps(rows,indent=2)+'\n')
+
+def fixture(label):
+    if label=='kitchen':
+        return Path('out/interiors/kitchen/kitchen.rt')
+    scene=root/(label+'.rt')
+    # Vulkan's surface probe only accepts triangle/quad records. Each grid
+    # cell is a small square. Keep the fixed rows and two moving poses.
+    with scene.open('w') as f:
+        for line in Path(f'out/dxr-combo/{label}.rt').read_text().splitlines():
+            if not line.startswith('sphere '):
+                print(line,file=f)
+        for first,dx in [(64,0),(0,0),(0,1/256)]:
+            for y in range(first,first+64):
+                for x in range(128):
+                    u=((x+.5)/128-.5)*1.75+dx-5/1024
+                    v=((y+.5)/128-.5)*1.75+1-5/1024
+                    print(f'quad blue {u} {v} 0 0.009765625 0 0 0 0.009765625 0',file=f)
+    return scene
+
+
+def vulkan():
+    from live_temporal import command,update
+    build=Path('build-hybrid-preview-vulkan')
+    rows=[]
+    for label in ('dynamic','tiled','kitchen'):
+        moving=label!='kitchen'
+        scene=fixture(label)
+        modes={'base':[], 'direction':['-DRT_ROOM_WAVE=1'], 'material':['-DRT_MATERIAL_ORDER=1']}
+        refs=[]
+        for name,flags in modes.items():
+            defines=['-DRT_TRIANGLE_QUERY=1']+flags+(['-DRT_TWO_POSES=1'] if moving else [])
+            subprocess.run(['glslangValidator','-V','--target-env','vulkan1.2','-S','comp',*defines,
+                'shaders/nri_hybrid_direct_shadow.comp','-o',root/(name+'.spv')],check=True)
+        for i in range(3):
+            for name in (reversed(modes) if i%2 else modes):
+                image=root/f'vk-{label}-{name}.pfm'
+                cmd=command('vulkan',build,scene.parent,image,'--interactive')
+                cmd[1]=scene
+                cmd[7]=root/(name+'.spv')
+                for flag in ('--area-samples','--indirect-samples'):
+                    cmd[cmd.index(flag)+1]='2'
+                cmd+=['--triangle-queries','--direct-mode','full-ray','--mis','--ray-only']
+                if moving:
+                    cmd+=['--pose-triangles','16384']
+                log=image.with_suffix('.log')
+                with log.open('w') as err, subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                        stderr=err,text=True,env=dict(os.environ,RT_STUDIO_STAGES='1')) as p:
+                    try:
+                        update(p)
+                        times=[update(p,'trace 0 0 0')[:2] for _ in range(18)]
+                        pixels=[]
+                        for _ in range(2 if moving else 1):
+                            update(p,'view 0 0 0')
+                            pixels.append(bench.read_pfm(image))
+                    finally:
+                        p.stdin.close()
+                        p.wait(timeout=30)
+                if not refs:
+                    refs=pixels
+                    if moving:
+                        assert np.any(refs[0]!=refs[1])
+                assert all(np.isfinite(x).all() and x.max()>0 for x in pixels)
+                peak=max(map(int,re.findall(r'studio_budget=complete local=(\d+)',log.read_text())))
+                draw,wall=np.array(times[2:]).T
+                row=dict(api='vk',scene=label,mode=name,phase=i,draw=draw.tolist(),
+                         median=float(np.median(draw)),p95=float(np.percentile(draw,95)),
+                         wall_per_frame=float(np.mean(wall)),mib=peak/2**20,
+                         changed=sum(int(np.any(x!=y,axis=2).sum()) for x,y in zip(pixels,refs)),
+                         rmse=max(float(np.sqrt(np.mean((x-y)**2))) for x,y in zip(pixels,refs)))
+                print(label,i,name,row['median'],row['changed'],row['mib'],flush=True)
+                rows.append(row)
+                (root/'vk.json').write_text(json.dumps(rows,indent=2)+'\n')
+
+
+def paired():
+    """Alternate Kitchen variants on the same device and resident acceleration structure."""
+    from live_temporal import command,update
+    image=root/'paired.pfm'
+    cmd=command('vulkan',Path('build-hybrid-preview-vulkan'),Path('out/interiors/kitchen'),image,'--interactive')
+    cmd[7]=root/'base.spv'
+    for flag in ('--area-samples','--indirect-samples'):
+        cmd[cmd.index(flag)+1]='2'
+    cmd+=['--triangle-queries','--direct-mode','full-ray','--mis','--ray-only',
+          '--mis-shader',root/'direction.spv','--mis-shader',root/'material.spv']
+    with (root/'paired.log').open('w') as log, subprocess.Popen(cmd,stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,stderr=log,text=True,env=dict(os.environ,RT_STUDIO_STAGES='1')) as p:
+        try:
+            update(p)
+            samples=[[],[],[]]
+            for slot in range(3):
+                update(p,f'variant {slot} view 0 0 0')
+                x=bench.read_pfm(image)
+                if slot==0:
+                    ref=x
+                assert np.array_equal(ref,x)
+            for i in range(24):
+                for slot in ([0,1,2] if i%2==0 else [2,1,0]):
+                    samples[slot].append(update(p,f'variant {slot} trace 0 0 0')[:2])
+            # Only adopt a variant in the live session where it earned the win.
+            def score(slot):
+                gpu,wall=np.array(samples[slot]).T
+                return np.array([np.median(gpu),np.percentile(gpu,95),np.median(wall)])
+            scores=np.array([score(slot) for slot in range(3)])
+            candidates=[slot for slot in (1,2) if
+                        np.all(scores[slot]<scores[0]*[.97,1.10,1.03])]
+            chosen=min(candidates,key=lambda k:scores[k,0],default=0)
+            validation=[]
+            for i in range(12):
+                validation.append([update(p,f'variant {slot} trace 0 0 0')[:2]
+                                   for slot in [0,chosen]])
+            a,b=np.median(validation,axis=0)
+            if b[0]>=.97*a[0] or b[1]>1.03*a[1]:
+                chosen=0
+            update(p,f'variant {chosen} view 0 0 0')
+            assert np.array_equal(ref,bench.read_pfm(image))
+            print('Kitchen selected',chosen,'validation',a,b,flush=True)
+        finally:
+            p.stdin.close()
+            p.wait(timeout=30)
+    (root/'paired.json').write_text(json.dumps(dict(samples=samples,validation=validation,selected=['base','direction','material'][chosen]),indent=2)+'\n')
+    print(np.median(samples,axis=1))
+
+
+if __name__=='__main__':
+    import sys
+    if '--vk' not in sys.argv:
+        dxr()
+    if '--dxr' not in sys.argv:
+        vulkan()
+        paired()

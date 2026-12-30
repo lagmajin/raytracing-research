@@ -365,8 +365,9 @@ bool hasSpecId(const std::vector<uint32_t>& code,uint32_t id) {
     return false;
 }
 
-VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false,bool spatial=false,bool globalRoom=false,bool wideRoom=false,bool tiles=false) {
+VkShaderModule makeShader(VkDevice device, const char* path, pso::Entry* entry, bool rayOnly=false,bool packed=false,bool compact=false,bool roomQueue=false,bool roomDiagnostic=false,bool fixedPrimary=false,bool filmShift=false,bool stereoCache=false,bool beam=false,bool connections=false,bool spatial=false,bool globalRoom=false,bool wideRoom=false,bool tiles=false,bool poses=false) {
     const std::vector<uint32_t> code = readSpirv(path);
+    if(poses!=hasSpecId(code,112)) throw std::runtime_error("RT_TWO_POSES and --pose-triangles must match");
     if(tiles!=hasSpecId(code,111)) throw std::runtime_error("room tile shader mismatch");
     if(wideRoom!=hasSpecId(code,110)) throw std::runtime_error("wide room shader mismatch");
     if(globalRoom!=hasSpecId(code,109)) throw std::runtime_error("global room shader mismatch");
@@ -545,7 +546,7 @@ struct SamplingOptions {
     uint32_t samples = 0;
     uint32_t areaSamples = 0, areaFloor = 0;
     uint32_t ssaa = 1;
-    uint32_t instanceTriangles = 0;
+    uint32_t instanceTriangles = 0, poseTriangles = 0;
     bool mipmaps = false;
     bool adaptive = false;
     const char* events = nullptr;
@@ -1361,7 +1362,7 @@ public:
                  <<" sync2="<<sampling_.studioSync<<" wide="<<sampling_.studioWide;
     }
     double elapsedMs(uint32_t beginIndex, uint32_t endIndex) const {
-        if(stagePending_ && sampling_.studioBudget) {
+        if((stagePending_ || beginIndex==3) && sampling_.studioBudget) {
             VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
             VkPhysicalDeviceMemoryProperties2 mem{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
             mem.pNext=&budget;
@@ -2143,6 +2144,14 @@ private:
             }
         }
         auto plan = vkpreview::planInstances(vertices, sampling_.instanceTriangles);
+        // Two immutable triangle suffixes, one per pose, with a shared static prefix.
+        if(uint32_t n=sampling_.poseTriangles) {
+            if(plan.meshes.size()!=1 || triangleInfo.size()>=0x1000000u || 2ull*n>=triangleInfo.size())
+                throw std::runtime_error("Invalid two-pose triangle ranges");
+            uint32_t base=uint32_t(triangleInfo.size())-2*n;
+            plan.meshes={{0,base},{base,n},{base+n,n}};
+            plan.instances={{0,0,{}},{base,1,{}},{base+n,2,{}}};
+        }
         if(sampling_.pathOptions&2048u) {
             if(sampling_.spatialLeaf || sampling_.instanceTriangles || compactTrianglePositions_ || sampling_.roomCompact)
                 throw std::runtime_error("native strands require full flat studio metadata");
@@ -2290,7 +2299,7 @@ private:
                 instance.transform.matrix[axis][3] = source.offset[axis];
             }
             instance.instanceCustomIndex = source.base;
-            instance.mask = 0xff;
+            instance.mask = sampling_.poseTriangles && i ? uint32_t(i) : 0xff;
             instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
             VkAccelerationStructureDeviceAddressInfoKHR address{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
             address.accelerationStructure = meshes_[source.mesh].handle;
@@ -2595,7 +2604,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -2713,7 +2722,7 @@ private:
         }
         if(sampling_.pendingMis && !sampling_.misShaders.empty()) rt::waitForMisShaders();
         for(const auto& file:sampling_.misShaders) {
-            auto module=makeShader(device_,file.c_str(),nullptr,false,false,compactTrianglePositions_);
+            auto module=makeShader(device_,file.c_str(),nullptr,sampling_.rayOnly,false,compactTrianglePositions_);
             auto info=pipelineInfo;
             info.stage.module=module;
             VkPipeline state=VK_NULL_HANDLE;
@@ -3814,7 +3823,8 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             std::cout<<"\n";
         }
         while(view.next(sampling.studioService ? &scene : nullptr,sampling.studioService ? int(sampling.studio[0]) : 0)) {
-            if(sampling.history) rayQueryPass->selectFrame(frame++ % 16777216u);
+            if(sampling.poseTriangles) rayQueryPass->selectFrame(frame++ & 1u);
+            else if(sampling.history) rayQueryPass->selectFrame(frame++ % 16777216u);
             auto start=std::chrono::steady_clock::now();
             scene.eye=eye+view.offset;
             scene.target=scene.eye+view.direction(front,right,up)*length(target-eye);
@@ -4255,6 +4265,10 @@ int main(int argc, char** argv) {
             if(option.find('=')!=std::string::npos)
                 sampling.offsets=room_parallax::parse(option.substr(option.find('=')+1));
             sampling.stereo=true;
+        } else if (option == "--pose-triangles" && i<argc) {
+            auto count=std::stoull(argv[i++]);
+            if(!count || count>=0x800000u) return 2;
+            sampling.poseTriangles=uint32_t(count);
         } else if (option == "--film-step" && i+1<argc) {
             sampling.filmShift=true;
             for(float& step:sampling.filmStep) {
@@ -4538,9 +4552,13 @@ int main(int argc, char** argv) {
         if(sampling.studioService && (!sampling.pathWave || !rt::studioServiceSupported(sampling.pathOptions) ||
             sampling.history))
             throw std::runtime_error("studio service needs local native adaptive Wavefront");
-        if(!sampling.misShaders.empty() && (!sampling.interactive || sampling.rayOnly || sampling.pathWave ||
+        if(!sampling.misShaders.empty() && (!sampling.interactive || sampling.poseTriangles || sampling.packedVertices || sampling.pathWave ||
            sampling.studioService || sampling.timingReference || !fullPrimaryRay || sampling.tiles || sampling.resolve))
             throw std::runtime_error("MIS variants require plain interactive full-ray");
+        if(sampling.poseTriangles && (!fullPrimaryRay || !sampling.rayOnly || !sampling.interactive || sampling.history || sampling.instanceTriangles ||
+           sampling.spatialLeaf || sampling.roomCompact || sampling.studioService || sampling.pathOptions ||
+           sampling.filmShift || sampling.studioClusters))
+            throw std::runtime_error("--pose-triangles needs plain interactive full-ray and RT_TWO_POSES");
         if(sampling.interactive && (!noVisibility || sampling.frames!=1 || sampling.transfer ||
             sampling.guides || sampling.gpuMean || sampling.average || benchmarkPairs || mixDir ||
             (sampling.pathWave && !sampling.studioService) || sampling.cacheFlags || sampling.ssaa!=1))
@@ -4657,6 +4675,12 @@ int main(int argc, char** argv) {
             std::vector<VkExtensionProperties> extensions(extensionCount);
             vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, extensions.data()),
                     "vkEnumerateDeviceExtensionProperties");
+            if((sampling.interactive || (sampling.pathOptions&512u)) && std::getenv("RT_STUDIO_STAGES") && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
+                return !std::strcmp(e.extensionName,VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+            })) {
+                rayQueryExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+                sampling.studioBudget=true;
+            }
             if(sampling.pathOptions&512u) {
 #ifdef VK_NV_cluster_acceleration_structure
                 if(std::getenv("RT_STUDIO_CLAS") && sampling.studioService && (sampling.pathOptions&2048u)
@@ -4674,12 +4698,6 @@ int main(int argc, char** argv) {
                     }
                 }
 #endif
-                if(std::getenv("RT_STUDIO_STAGES") && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
-                    return !std::strcmp(e.extensionName,VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
-                })) {
-                    rayQueryExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
-                    sampling.studioBudget=true;
-                }
                 VkPhysicalDeviceSubgroupProperties sg{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
                 VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
                 props.pNext=&sg;

@@ -1,4 +1,10 @@
 #version 460
+#ifdef RT_MATERIAL_ORDER
+#if defined(RT_ROOM_NODES) || defined(RT_GLOBAL_ROOM) || defined(RT_SER)
+#error Material reordering requires ordinary room tracing
+#endif
+#define RT_ROOM_WAVE
+#endif
 #ifdef WF_SM
 #extension GL_NV_shader_sm_builtins : require
 #extension GL_KHR_shader_subgroup_basic : require
@@ -174,6 +180,12 @@ layout(push_constant) uniform Parameters {
     uvec4 meta; // light count, indirect bounces, paths per pixel, flags
     uvec4 environment; // texel offset, width, height, area samples
 } params;
+#ifdef RT_TWO_POSES
+layout(constant_id=112) const uint poseBit=1u;
+#define RT_INSTANCE_MASK (poseBit << (uint(params.right.w)&1u))
+#else
+#define RT_INSTANCE_MASK 0xffu
+#endif
 
 // IDs match RayQueryPass. Default values keep the unspecialized shader.
 // Host checks this contract before substituting 1x1 G-buffer descriptors.
@@ -861,7 +873,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     if (endT > 1.0e-5) {
         rayQueryInitializeEXT(shadowQuery, sceneAS,
             RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT) | gl_RayFlagsTerminateOnFirstHitEXT,
-            0xffu, origin, 1.0e-5, shadowDirection, endT);
+            RT_INSTANCE_MASK, origin, 1.0e-5, shadowDirection, endT);
         while (rayQueryProceedEXT(shadowQuery)) {}
     } else
 #endif
@@ -873,12 +885,12 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     bool farSegment = endT > 1.0e-5;
     uint opacity = farSegment ? RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT) : RT_QUERY_FLAGS(gl_RayFlagsNoOpaqueEXT);
     rayQueryInitializeEXT(shadowQuery, sceneAS, opacity | gl_RayFlagsTerminateOnFirstHitEXT,
-                          0xffu, origin, farSegment ? 1.0e-5 : 1.0e-7, shadowDirection,
+                          RT_INSTANCE_MASK, origin, farSegment ? 1.0e-5 : 1.0e-7, shadowDirection,
                           farSegment ? endT : shadowDistance - 2.0e-7);
 #else
     rayQueryInitializeEXT(shadowQuery, sceneAS,
                           RT_QUERY_FLAGS(gl_RayFlagsNoOpaqueEXT) | gl_RayFlagsTerminateOnFirstHitEXT,
-                          0xffu, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
+                          RT_INSTANCE_MASK, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
 #endif
     while (rayQueryProceedEXT(shadowQuery)) {
         if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
@@ -1854,7 +1866,7 @@ layout(constant_id=109) const uint secondaryPass=0u;
 uint workSlot;
 #endif
 vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
-               vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident) {
+               vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident, uint sourceMaterial) {
 #ifdef RT_OPSR_256
     float roughProduct=1.;
     float originalAlpha=surface.kind==5u ? clamp(surface.emission.w,0.,1.) : (surface.kind==0u ? 1. : 0.);
@@ -2098,6 +2110,19 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         // A register queue on 32-lane subgroups. Compact the negative Y
         // rays into the first active slots. Inactive lanes are never read.
         uint slot=gl_SubgroupInvocationID, restore=slot;
+#ifdef RT_MATERIAL_ORDER
+        uint halfSize=gl_SubgroupSize/2u;
+        uint peer=slot^halfSize;
+        uvec4 live=subgroupBallot(true);
+        if(!subgroupBallotBitExtract(live,peer)) peer=slot;
+        uint eventId=surface.kind==0u ? 0u : surface.kind==5u ? 1u :
+            (surface.kind==4u && dot(direction,geometricNormal)*dot(incident,geometricNormal)>0. ? 3u : 2u);
+        uint alphaBin=surface.kind==5u ? min(7u,uint(clamp(surface.emission.w,0.,1.)*8.)) : 0u;
+        uint orderKey=(eventId<<28u)|(alphaBin<<25u)|((sourceMaterial&0xffffffu)<<1u)|uint(direction.x<0.);
+        uint peerKey=subgroupShuffle(orderKey,peer);
+        if(slot<halfSize ? orderKey>peerKey : orderKey<peerKey) slot=peer;
+        restore=slot;
+#else
         if(gl_SubgroupSize==32u) {
             uint mask=subgroupBallot(true).x;
             uint neg=subgroupBallot(direction.y<0.).x;
@@ -2111,9 +2136,18 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             slot=uint(findLSB(source));
             restore=uint(findLSB(mask));
         }
+#endif
         vec3 qo=subgroupShuffle(origin,slot), qd=subgroupShuffle(direction,slot);
-        rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),0xffu,qo,1.e-7,qd,subgroupShuffle(limitT,slot));
+        float orderedLimit=subgroupShuffle(limitT,slot);
+        rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),RT_INSTANCE_MASK,qo,1.e-7,qd,orderedLimit);
         while(rayQueryProceedEXT(query)) {}
+#ifdef RT_MATERIAL_ORDER
+        if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT &&
+           orderedLimit<1.e30) {
+            rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),RT_INSTANCE_MASK,qo,1.e-7,qd,1.e30);
+            while(rayQueryProceedEXT(query)) {}
+        }
+#endif
         uint hit=kMissId;
         float t=0.;
         vec2 bc=vec2(0);
@@ -2129,8 +2163,13 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             result+=transportLayer(depth+2u,environmentLight(pixel,direction,throughput,depth+2u,position));
             break;
         }
+#ifdef RT_MATERIAL_ORDER
+        index=sourceTriangle(index);
+        if(depth==0u && (scenePaths()&0x04080000u)!=0u && materials[triangles[index].ids.y].kind==0u)
+            giNext=vec4(origin+direction*hitDistance,uintBitsToFloat(index+1u));
+#endif
 #else
-        rayQueryInitializeEXT(query, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), 0xffu, origin, 1.0e-7, direction, limitT);
+        rayQueryInitializeEXT(query, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), RT_INSTANCE_MASK, origin, 1.0e-7, direction, limitT);
 #ifdef RT_DIRECTION_BINS
         // Within a workgroup schedule upward and downward traversals separately.
         // Retain the query and all path state in the originating lane.
@@ -2143,7 +2182,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if(roomRadius==0u)
 #endif
         if(limitT<1.0e30 && rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
-            rayQueryInitializeEXT(query, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), 0xffu, origin, 1.0e-7, direction, 1.0e30);
+            rayQueryInitializeEXT(query, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), RT_INSTANCE_MASK, origin, 1.0e-7, direction, 1.0e30);
             while (rayQueryProceedEXT(query)) {}
         }
 #ifdef RT_ROOM_NODES
@@ -2155,7 +2194,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #ifdef RT_ROOM_POINT
             if(proxy(materials[mat])) {
                 float after=uintBitsToFloat(floatBitsToUint(rayQueryGetIntersectionTEXT(query,true))+1u);
-                rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),0xffu,origin,after,direction,1.e30);
+                rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),RT_INSTANCE_MASK,origin,after,direction,1.e30);
                 while(rayQueryProceedEXT(query)) {}
             } else
 #endif
@@ -2164,7 +2203,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 float u=(float(scramble(sampleKey ^ 0x5cf94a13u)>>9u)+.5)/8388608.;
                 if(u>=R) {
                     float after=uintBitsToFloat(floatBitsToUint(rayQueryGetIntersectionTEXT(query,true))+1u);
-                    rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),0xffu,origin,after,direction,1.e30);
+                    rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),RT_INSTANCE_MASK,origin,after,direction,1.e30);
                     while(rayQueryProceedEXT(query)) {}
                 }
             }
@@ -2211,6 +2250,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             if(kind==3u || kind==4u) break;
         }
 #endif
+        sourceMaterial=triangle.ids.y;
         surface = sceneMaterial(triangle.ids.y);
 #ifdef RT_OPSR_256
         roughProduct*=1.-(RT_OPSR_256/256.)*originalAlpha;
@@ -2398,7 +2438,7 @@ void main() {
         uint width=uint(imageSize(outputImage).x);
         ivec2 outPixel=ivec2(id%width,id/width);
         vec4 direct=imageLoad(outputImage,outPixel);
-        vec3 bounce=traceWalk(id,0u,vec3(0),vec3(0),vec3(0),vec3(0),sceneMaterial(0u),vec3(0));
+        vec3 bounce=traceWalk(id,0u,vec3(0),vec3(0),vec3(0),vec3(0),sceneMaterial(0u),vec3(0),0u);
         imageStore(outputImage,outPixel,vec4(direct.xyz+bounce,direct.w));
         return;
     }
@@ -2587,7 +2627,7 @@ void main() {
 #endif
         // Static rooms have no hidden lighting proxies. Leave tie handling to
         // traversal, then apply the same shared-edge correction below.
-        rayQueryInitializeEXT(primaryQuery, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), 0xffu,
+        rayQueryInitializeEXT(primaryQuery, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), RT_INSTANCE_MASK,
                               params.eyeScale.xyz, 1.0e-6, ray,
 #ifdef RT_SINGLE_OPENING
                               roomRadius!=0u ? length(params.eyeScale.xyz)*1.001+float(roomRadius) :
@@ -2612,7 +2652,7 @@ void main() {
         }
 #endif
 #else
-        rayQueryInitializeEXT(primaryQuery, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsNoOpaqueEXT), 0xffu,
+        rayQueryInitializeEXT(primaryQuery, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsNoOpaqueEXT), RT_INSTANCE_MASK,
                               params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
         uint selectedTriangle = kMissId;
         float selectedT = 1.0e30;
@@ -2805,7 +2845,7 @@ void main() {
         vec3 t = normalize(cross(axis,geometricNormal));
         vec3 shifted = position + radius*(t*cos(phi)+cross(geometricNormal,t)*sin(phi));
         rayQueryEXT probe;
-        rayQueryInitializeEXT(probe, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), 0xffu,
+        rayQueryInitializeEXT(probe, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), RT_INSTANCE_MASK,
                               shifted+sigma*geometricNormal, 1e-7, -geometricNormal, 2.0*sigma);
         while (rayQueryProceedEXT(probe)) {}
         if (rayQueryGetIntersectionTypeEXT(probe,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
@@ -2924,7 +2964,7 @@ void main() {
                 if(mass==0.0 || prior.w<=0.0) continue;
                 rayQueryEXT checkRay;
                 rayQueryInitializeEXT(checkRay,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT)|gl_RayFlagsTerminateOnFirstHitEXT,
-                    0xffu,position+n*(dot(n,segment)>0.0 ? 1e-6 : -1e-6),1e-6,segment/len,len*0.9999);
+                    RT_INSTANCE_MASK,position+n*(dot(n,segment)>0.0 ? 1e-6 : -1e-6),1e-6,segment/len,len*0.9999);
                 while(rayQueryProceedEXT(checkRay)) {}
                 if(rayQueryGetIntersectionTypeEXT(checkRay,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
                     if(giOffer(giPool,shifted,u)) giVertex=endpoint;
@@ -2968,7 +3008,7 @@ void main() {
             pathEvents = 0u;
             giNext=vec4(0);
             vec3 bounce = traceWalk(linearIndex, path, position, geometricNormal, shadingNormal,
-                               albedo / float(paths), material, cameraDirection);
+                               albedo / float(paths), material, cameraDirection,materialId);
             if(worldGI) {
                 vec3 value=bounce*float(paths);
                 giFresh(avg,stats,value);
