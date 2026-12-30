@@ -189,6 +189,9 @@ float wfRand(inout uint s);
 uint wfHistory(uint size,uint i) {
     return (wfBasePlanes()+3u+(wfSplit()?2u:0u))*size+1024u+i;
 }
+#ifdef WF_PATH_RESERVOIR
+#include "path_reservoir.inc"
+#endif
 // Publish indices, not payloads. Primary shade/shadow dispatches finish
 // before any consumers run. Highest film index wins ties deterministically.
 uint studioCell(V p,float scale,uint salt,uint size) {
@@ -281,6 +284,9 @@ void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
     }
 #endif
     wfAcc(i,value);
+#ifdef WF_PATH_RESERVOIR
+    if(bounce>0u) wfAcc(pathRecord(size,i)+3u*size,value);
+#endif
     if(bounce>0u && (studioWord()&1048576u)!=0u)
         wfAcc(wfHistory(size,i),value);
     if(wfSplit()) {
@@ -1461,6 +1467,9 @@ uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN,uint pixe
     return chosen;
 }
 #endif
+#if defined(WF_DELTA_PATH) || defined(WF_SPATIAL_GI)
+#include "path_studies.inc"
+#endif
 void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bool forceSort,bool last) {
     uint options=sampleNo;
     sampleNo&=255u;
@@ -1552,6 +1561,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
             return;
         }
+#ifdef WF_PATH_RESERVOIR
+        if(live) pathRetire(size,i,sampleNo);
+#endif
         if(live) live=wfUpdate(i,size,sampleNo,samples);
         if(sampleNo==samples) {
 #ifdef WF_PRECOMPUTE_LOG
@@ -1901,9 +1913,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #ifdef WF_SM
         wfRecordSM(0u,live);
 #endif
+        F o=F(0,0,0,0), d=F(0,0,0,0), hit=F(0,0,0,0), attr=F(0,0,0,0);
         if(live) {
-            F o=wfLoad(wfRaySlot(size,i,0u)), d=(bounce==0u ? wfLoad(wfRaySlot(size,i,1u)) : wfDirection(size,i));
-            F hit,attr;
+            o=wfLoad(wfRaySlot(size,i,0u));
+            d=(bounce==0u ? wfLoad(wfRaySlot(size,i,1u)) : wfDirection(size,i));
             if(bounce>=2u && (options&4194304u)!=0u) {
                 uint a=earBase(size,i);
                 if(compactEar()) {
@@ -1920,11 +1933,23 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             }
             wfCountRay(size,i,bounce==0u ? V(1,0,0) : V(0,1,0));
             live=wfIntersect(o.xyz,d.xyz,hit,attr,bin);
+#ifdef WF_SPATIAL_GI
+        }
+        if(bounce==1u)
+            giResample(size,lane,i,sampleNo,studioBase,live && bin==0u,o,d,hit,attr);
+        if(o.w>0.0) {
+#endif
             if(live) {
                 if(adaptive && step==0u && sampleNo==0u) wfStore((wfBasePlanes()+2u)*size+i,hit);
-                if(compressed && bounce!=0u) hit.xyz=V(floats(wfOct(hit.xyz)),0,0);
-                wfStore(4u*size+i,hit);
-                wfStore(5u*size+i,attr);
+#ifdef WF_DELTA_PATH
+                if(bin==3u && wfDeltaPath(size,i,bounce,sampleNo,last,o,d,hit,attr)) live=false;
+                else
+#endif
+                {
+                    if(compressed && bounce!=0u) hit.xyz=V(floats(wfOct(hit.xyz)),0,0);
+                    wfStore(4u*size+i,hit);
+                    wfStore(5u*size+i,attr);
+                }
             } else {
                 wfAdd(size,i,(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).xyz*wfSky(i,d.xyz)/wfNorm,bounce,0.0);
                 wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
@@ -2188,6 +2213,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if(kind==2u && abs(p.y+1.132)<.02 && abs(p.x+.13)<.65 && abs(p.z-1.43)<.5) {
                 rough=min(rough,.045);
                 axis=n;
+            }
+#endif
+#ifdef WF_PATH_RESERVOIR
+            if(bounce==1u && kind==0u && finish==0u && metal<=0.0 && skin<=0.0) {
+                uint j=pathRecord(size,i);
+                F stored=wfLoad(j+size);
+                if(stored.w==-float(sampleNo+1u)) {
+                    wfStore(j+size,F(stored.xyz,-stored.w));
+                    wfStore(j+2u*size,F(p,floats(wfOct(n))));
+                }
             }
 #endif
             if(bounce==1u && (wfResearch()&2097152u)!=0u && kind==0u && finish==0u && metal<=0.0 && skin==0.0)
@@ -2797,6 +2832,24 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
                     wfSaveRay(size,i,p+n*(dot(n,nextDir)<0.0 ? -1e-5 : 1e-5),
                         normalize(nextDir),beta,pdf,kind!=0u);
+#ifdef WF_PATH_RESERVOIR
+                    if(bounce==0u && kind==0u && finish==0u && metal<=0.0 && skin<=0.0 &&
+                       min(beta.x,min(beta.y,beta.z))>.02) {
+                        uint j=pathRecord(size,i);
+                        wfStore(j,F(p,floats(wfOct(n))));
+                        wfStore(j+size,F(beta,-float(sampleNo+1u)));
+                        wfStore(j+3u*size,F(0,0,0,0));
+                    }
+#endif
+#ifdef WF_SPATIAL_GI
+                    if(bounce==0u && kind==0u && finish==0u && metal<=0.0 && skin<=0.0) {
+                        uint octN=wfOct(n);
+                        uint tag=((octN>>4u)&4095u)|((octN>>20u)<<12u);
+                        F originTag=wfLoad(wfRaySlot(size,i,0u));
+                        originTag.w=float(min(tag,16777214u)+2u);
+                        wfStore(wfRaySlot(size,i,0u),originTag);
+                    }
+#endif
                     continuing=true;
                 }
             }

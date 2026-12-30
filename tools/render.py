@@ -58,6 +58,16 @@ def command(a,film,studio,*,inline=False):
         if a.backend=='dxr':
             cmd+=['--compact-mesh']
         cmd+=['--local-scene','--pipeline-setup','--path-wave','--path-adaptive','--path-studio']
+    study=getattr(a,'path_study',None)
+    if study:
+        if a.backend=='cpu' or inline or a.guides:
+            raise ValueError('Path studies require offline GPU beauty output')
+        if not studio:
+            cmd.remove('--path-global')
+            cmd.append('--path-adaptive')
+        for key in ('RT_STUDIO_NTC','RT_STUDIO_GLASS','RT_STUDIO_INDIRECT','RT_STUDIO_LUT'):
+            env.pop(key,None)
+        env['RT_PATH_STUDY']=study
     return cmd,env
 
 
@@ -71,6 +81,8 @@ def main():
     p.add_argument('scene',type=Path)
     p.add_argument('output',type=Path,help='linear .pfm or display .png')
     p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
+    p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid'],
+                   help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
     p.add_argument('--pipeline',choices=['auto','standard','studio'],default='auto')
     p.add_argument('--build',type=Path)
     p.add_argument('--spp',type=int,default=12)
@@ -102,6 +114,8 @@ def main():
     studio=a.pipeline=='studio' or (a.pipeline=='auto' and has_lights)
     if studio and (a.backend=='cpu' or not has_lights):
         p.error('Studio requires a .wfl companion and DXR or Vulkan. Select --pipeline standard to ignore .wfl.')
+    if a.path_study and (a.backend=='cpu' or a.guides or a.cuda_oidn or a.spp>64 or a.depth>16):
+        p.error('Path studies need DXR/Vulkan, beauty only, <=64 spp and <=16 vertices')
     if a.albedo_guide and not a.cuda_oidn:
         p.error('guide requires --cuda-oidn')
     if a.cuda_oidn and (not studio or suffix!='.png' or a.depth!=4 or a.build):

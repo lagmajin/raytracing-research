@@ -272,3 +272,5 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 
 1. [Execution Coherency](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2026/EECS-2026-204.html) と [RTXPT のパス分割](https://github.com/NVIDIA-RTX/RTXPT/blob/main/Docs/Design.md)。既存の全画面並べ替えと区別し、デルタ反射の継続を分けた場合だけを比較する。一次交差の再利用率、保存する状態のバイト数、再開時の追加コスト、総時間を測る。被写界深度で一次レイが異なる場合は再利用しない。
 2. [ReSTIR GI](https://research.nvidia.com/publication/2021-06_restir-gi-path-resampling-real-time-path-tracing) と [RTXDI](https://github.com/NVIDIA-RTX/RTXDI)。既存の相互近傍再接続の失敗を踏まえ、拡散面だけの候補選別を先に比較する。再接続成功率、可視性レイ数、動体の残像、参照画像に対する線形誤差と総時間で判断する。
+
+[実装と実測結果](path-study.md)　デルタ経路分離と、拡散経路の空間候補選択、追跡後の間接光リザーバーを両APIで比較。Junkshopの小幅な改善は選択式で残した。Kitchenでの誤差増加と履歴の追加メモリにより、既定での有効化は見送り。

@@ -146,6 +146,20 @@ inline bool compressedAtlas(unsigned f) {
     return (f&2048u) && std::getenv("RT_STUDIO_NTC");
 }
 inline const char* suffix(unsigned f) {
+    if(const char* study=std::getenv("RT_PATH_STUDY")) {
+        if((f&~(16u|512u|2048u|4096u)) || compressedAtlas(f) || std::getenv("RT_STUDIO_GLASS"))
+            throw std::runtime_error("Path study requires plain local Wavefront, optionally adaptive/native");
+        std::string mode(study);
+        if(mode=="reservoir" || mode=="hybrid") {
+            if(!(f&16u)) throw std::runtime_error("GI retirement requires --path-adaptive");
+            return mode=="reservoir" ? ".wave.reservoir" : ".wave.hybrid";
+        }
+        if(mode=="base") return ".wave.study";
+        if(mode=="split") return ".wave.delta";
+        if(mode=="gi") return ".wave.gi";
+        if(mode=="both") return ".wave.combined";
+        throw std::runtime_error("RT_PATH_STUDY expects base, split, gi, both, reservoir or hybrid");
+    }
     if(compressedAtlas(f)) {
         if(f&~8191u) throw std::runtime_error("NTC requires standard native Wavefront");
         if(std::getenv("RT_STUDIO_LIGHT_LAYERS")) return ".wave.lightlayers";
@@ -175,6 +189,11 @@ inline unsigned scratch(unsigned f) {
 struct Sequence {
     unsigned count=1, tag=0, planes=0;
     explicit Sequence(unsigned flags) : planes(scratch(flags)) {
+        if(const char* study=std::getenv("RT_PATH_STUDY")) {
+            std::string mode(study);
+            if(mode=="reservoir" || mode=="hybrid") planes=7;
+            return;
+        }
         if((flags&2354u)!=2064u) return;
         if(const char* value=std::getenv("RT_STUDIO_PAIR")) {
             if((flags&2097152u) && std::string(value).find("mutual")==0) tag|=65536u;
