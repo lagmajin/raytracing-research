@@ -176,6 +176,12 @@ float wfShadowHistory(uint size,uint samples,uint sampleNo,uint pixel,V p,uint t
     // More reuse for multiple consistent spatial taps. Limit trust in
     // ambiguous reprojected samples from a different position on the light.
     float blend=previousX==0.0 ? min(0.74,mass*0.24) : min(0.40,mass*0.20);
+#ifdef WF_FLAG_BALANCE
+    // Restrict stale visibility when the projected footprint moves;
+    // retain spatial support on stationary surfaces.
+    if(previousX!=0.0) blend*=0.35;
+    else blend=min(0.8,mass*0.30);
+#endif
     float value=raw+(mean-raw)*blend*(0.55+1.8*variance);
 #else
     float value=raw+(mean-raw)*min(0.65,mass*0.18)*(0.35+2.6*variance);

@@ -3,12 +3,19 @@ import shadow_motion as m
 from pathlib import Path
 import sys, json, os
 import numpy as np
-queued='--queue' in sys.argv
-m.root=m.g.root=m.g.f.g.root=Path('out/shadow-queue' if queued else 'out/shadow-region')
+local='--local' in sys.argv
+queued=local or '--queue' in sys.argv
+study='local' if local else 'queue' if queued else 'region'
+m.root=m.g.root=m.g.f.g.root=Path('out')/('shadow-'+study)
+filters=['confidence','support','balance'] if local else ['flow','confidence','support']
 m.root.mkdir(exist_ok=True)
 original=m.flags
 
 def flags(scene,mode):
+    if mode=='combined':
+        return list(dict.fromkeys(flags(scene,'local')+flags(scene,'balance')))
+    if mode=='local': return flags(scene,'queue')+['S8_LOCAL']
+    if mode=='balance': return flags(scene,'support')+['FLAG_BALANCE']
     if mode=='queue': return flags(scene,'region')+['S8_QUEUE']
     if mode=='support': return flags(scene,'flow')+['FLAG_SUPPORT']
     if mode=='confidence': return flags(scene,'flow')+['FLAG_CONFIDENCE']
@@ -17,15 +24,26 @@ def flags(scene,mode):
     return original(scene,mode)
 
 def modes(scene):
+    if local: return ['native','short','queue','local']+(['confidence','support','balance'] if scene=='dynamic' else [])
     if queued: return ['native','short','region','queue']+(['flow','confidence'] if scene=='dynamic' else [])
     return ['native','short','region']+(['history','reject','flow'] if scene=='dynamic' else [])
 
 m.flags,m.modes=flags,modes
 if __name__=='__main__':
     op=sys.argv[1]
-    if op=='build-support' and queued:
+    if op=='build-combined' and local:
+        keys=flags('dynamic','combined')
+        m.g.f.g.build('dynamic-combined',['-DWF_'+k+('' if '=' in k else '=1') for k in keys])
+    elif op=='combined' and local:
+        for api in ('dx','vk'):
+            m.modes=lambda scene:['native','balance','combined']
+            path=m.root/f'{api}-combined.json'
+            m.bench(api,'dynamic',path)
+            rows=json.loads(path.read_text())['rows']
+            assert len({r['sha'] for r in rows if r['mode']!='native'})==1
+    elif op=='build-support' and queued and not local:
         m.g.f.g.build('dynamic-support',['-DWF_'+k+'=1' for k in flags('dynamic','support')])
-    elif op=='support' and queued:
+    elif op=='support' and queued and not local:
         for api in ('dx','vk'):
             m.modes=lambda scene:['native','flow','support']
             # Keep the original queue measurements alongside this second run.
@@ -36,15 +54,15 @@ if __name__=='__main__':
         if api not in ('dx','vk') or objective not in ('lag','mse'):
             raise ValueError('quality dx|vk lag|mse --queue')
         change=json.loads((m.root/f'{api}-change.json').read_text())
-        mode=min(('flow','confidence','support'),key=lambda k:change[k][objective])
-        table='support' if mode=='support' else 'dynamic'
+        mode=min(filters,key=lambda k:change[k][objective])
+        table='support' if mode=='support' and not local else 'dynamic'
         rows=json.loads((m.root/f'{api}-{table}.json').read_text())['rows']
         _,test=m.run(api,'dynamic',mode)
         assert [r['sha'] for r in rows if r['mode']==mode]==[test['sha']]*2
         print(api,objective,mode,test['ms'])
     elif op=='build-audit':
         for scene in ('dynamic','kitchen'):
-            keys=flags(scene,'queue' if queued else 'region')+['SHADOW_AUDIT']
+            keys=flags(scene,study)+['SHADOW_AUDIT']
             m.g.f.g.build(scene+'-audit',['-DWF_'+k+('' if '=' in k else '=1') for k in keys])
     elif op=='audit':
         os.environ['RT_SHADOW8']='f'
@@ -87,5 +105,5 @@ if __name__=='__main__':
         for scene in ('dynamic','kitchen'):
             for api in ('dx','vk'): m.bench(api,scene)
     elif op=='region':
-        for api in ('dx','vk'): m.motion_error(api,['native','flow','confidence'] if queued else ['native','history','reject','flow'])
+        for api in ('dx','vk'): m.motion_error(api,['native']+filters if local else ['native','flow','confidence'] if queued else ['native','history','reject','flow'])
     else: raise ValueError(op)

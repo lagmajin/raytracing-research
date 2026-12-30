@@ -1434,7 +1434,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     // Only the first bounce after the pilot uses the split queue.
     bool splitShadow=worldQueue && bounce==0u && sampleNo>0u && samples<=128u;
     bool auxRay=false;
+#ifndef WF_S8_LOCAL
     if(splitShadow && phase==0u && i<2u) WF_AUX(2u*sampleNo+i)=0u;
+#endif
 #endif
     if(worldQueue && step>0u) {
         live=i<wfCount(wfHeader(size,record-1u));
@@ -1444,7 +1446,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if(i>=front) i=size-1u-(i-front);
         }
 #endif
-#ifdef WF_S8_QUEUE
+#if defined(WF_S8_QUEUE) && !defined(WF_S8_LOCAL)
         if(splitShadow && live && phase==2u) {
             uint frontCount=WF_AUX(2u*sampleNo);
             auxRay=i<frontCount;
@@ -1452,6 +1454,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         }
 #endif
         if(live) i=wfIndex(6u*size+i,(phase+2u)%3u);
+#ifdef WF_S8_LOCAL
+        if(splitShadow && live && phase==2u) {
+            auxRay=(i&0x80000000u)!=0u;
+            i&=0x7fffffffu;
+        }
+#endif
     }
 #ifdef WF_DIGITS
     if(worldQueue && phase==2u) {
@@ -2517,6 +2525,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         uint prior=0u;
         WF_RESERVE(wfCounts,live ? (back ? 256u : 1u) : 0u,prior)
         WF_SYNC;
+#ifdef WF_S8_LOCAL
+        // One global reservation for two adjacent group-local ranges.
+        uint front=wfCounts&255u;
+        uint lengthBoth=front+(wfCounts>>8u);
+        if(lane==0u && lengthBoth!=0u) wfStart=wfReserve(wfHeader(size,record),lengthBoth);
+        WF_SYNC;
+        if(live) {
+            uint offset=back ? front+(prior>>8u) : (prior&255u);
+            wfEnqueue(size,wfStart+offset,1u,back ? i : (i|0x80000000u));
+        }
+#else
         if(lane==0u) {
 #ifdef WF_S8_QUEUE
             uint addr=2u*sampleNo;
@@ -2535,6 +2554,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
         i|=sortTag;
 #endif
         if(live) wfEnqueue(size,back ? size-1u-wfNext-(prior>>8u) : wfStart+(prior&255u),1u,i);
+#endif
         return;
     }
 #endif

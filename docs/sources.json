@@ -17,7 +17,7 @@
       "name": "shocker-0x15/GfxExp",
       "branch": "master",
       "commit": "b3303826086fe2ef3a606aabc5ebbec74443accd",
-      "topics": ["regir/gpu_kernels/build_cell_reservoirs.cu", "regir/regir_shared.h", "svgf/gpu_kernels/svgf.cu", "svgf/gpu_kernels/optix_pathtracing_kernels.cu", "restir_di/gpu_kernels/optix_restir_di_rearch_kernels.cu"]
+      "topics": ["regir/gpu_kernels/build_cell_reservoirs.cu", "regir/regir_shared.h", "svgf/gpu_kernels/svgf.cu", "svgf/gpu_kernels/optix_pathtracing_kernels.cu", "restir_di/gpu_kernels/optix_restir_di_rearch_kernels.cu", "restir_di/gpu_kernels/optix_restir_di_kernels.cu"]
     },
     {
       "name": "lagmajin/GraphicsLab",

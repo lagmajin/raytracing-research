@@ -1,0 +1,30 @@
+[
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "total": 3714415,
+    "tested": 185690,
+    "blocked": 0
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "total": 3714415,
+    "tested": 185690,
+    "blocked": 0
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "total": 13427055,
+    "tested": 2472396,
+    "blocked": 1359890
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "total": 13436557,
+    "tested": 2473015,
+    "blocked": 1360060
+  }
+]
