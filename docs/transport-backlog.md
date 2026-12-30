@@ -217,3 +217,5 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 ## Local secondary ray ordering
 
 [Resident comparisons](material-order.md) · [Ray papers](minor-ray-papers.md) · [Material papers](minor-material-papers.md)
+
+[Cross-wave packets and five paper pilots](cross-order.md)

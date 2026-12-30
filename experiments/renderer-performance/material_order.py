@@ -1,10 +1,11 @@
 """Resident comparison for paired material ordering on DXR and Vulkan."""
-import json, os, re, subprocess
+import json, os, re, subprocess, sys
 from pathlib import Path
 import numpy as np
 import dxr_resident as bench
 
-root=Path('out/material-order')
+cross='--cross' in sys.argv
+root=Path('out/cross-order' if cross else 'out/material-order')
 root.mkdir(exist_ok=True)
 def dxr():
     bench.root=root
@@ -16,6 +17,8 @@ def dxr():
                  ['--sphere-grid','128','64','--move-spheres','0.00390625'])
         ref=bench.read_pfm(Path(f'out/dxr-combo/{label}-clas.pfm'))
         modes={'base':[], 'direction':['--clas-order'], 'material':['--clas-material']}
+        if cross:
+            modes={'base':[], 'cross':['--clas-cross'], 'predict':['--clas-predict']}
         for i in range(3):
             for name in (reversed(modes) if i%2 else modes):
                 row=bench.measure(scene,common,name,modes[name],i,ref)
@@ -50,6 +53,8 @@ def vulkan():
         moving=label!='kitchen'
         scene=fixture(label)
         modes={'base':[], 'direction':['-DRT_ROOM_WAVE=1'], 'material':['-DRT_MATERIAL_ORDER=1']}
+        if cross:
+            modes={'base':[], 'cross':['-DRT_CROSS_TILE=1'], 'predict':['-DRT_CROSS_TILE=2']}
         refs=[]
         for name,flags in modes.items():
             defines=['-DRT_TRIANGLE_QUERY=1']+flags+(['-DRT_TWO_POSES=1'] if moving else [])
@@ -101,11 +106,12 @@ def paired():
     from live_temporal import command,update
     image=root/'paired.pfm'
     cmd=command('vulkan',Path('build-hybrid-preview-vulkan'),Path('out/interiors/kitchen'),image,'--interactive')
+    names=['base','cross','predict'] if cross else ['base','direction','material']
     cmd[7]=root/'base.spv'
     for flag in ('--area-samples','--indirect-samples'):
         cmd[cmd.index(flag)+1]='2'
     cmd+=['--triangle-queries','--direct-mode','full-ray','--mis','--ray-only',
-          '--mis-shader',root/'direction.spv','--mis-shader',root/'material.spv']
+          '--mis-shader',root/(names[1]+'.spv'),'--mis-shader',root/(names[2]+'.spv')]
     with (root/'paired.log').open('w') as log, subprocess.Popen(cmd,stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,stderr=log,text=True,env=dict(os.environ,RT_STUDIO_STAGES='1')) as p:
         try:
@@ -128,6 +134,7 @@ def paired():
             candidates=[slot for slot in (1,2) if
                         np.all(scores[slot]<scores[0]*[.97,1.10,1.03])]
             chosen=min(candidates,key=lambda k:scores[k,0],default=0)
+            finalist=names[chosen]
             validation=[]
             for i in range(12):
                 validation.append([update(p,f'variant {slot} trace 0 0 0')[:2]
@@ -141,12 +148,11 @@ def paired():
         finally:
             p.stdin.close()
             p.wait(timeout=30)
-    (root/'paired.json').write_text(json.dumps(dict(samples=samples,validation=validation,selected=['base','direction','material'][chosen]),indent=2)+'\n')
+    (root/'paired.json').write_text(json.dumps(dict(samples=samples,validation=validation,finalist=finalist,selected=names[chosen]),indent=2)+'\n')
     print(np.median(samples,axis=1))
 
 
 if __name__=='__main__':
-    import sys
     if '--vk' not in sys.argv:
         dxr()
     if '--dxr' not in sys.argv:

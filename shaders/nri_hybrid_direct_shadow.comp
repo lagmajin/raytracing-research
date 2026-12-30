@@ -2427,6 +2427,12 @@ void shadePixel(ivec2 pixel) {
 #if defined(RT_ISRR) || defined(RT_VGF)
 void render119(ivec2 pixel) {
 #else
+#ifdef RT_CROSS_TILE
+#if !defined(RT_TRIANGLE_QUERY) || defined(RT_SER) || defined(RT_GLOBAL_ROOM) || defined(RT_ISRR) || defined(RT_VGF)
+#error Cross-wave packet ordering requires ordinary triangle compute tracing
+#endif
+#include "../include/cross_tile.inc"
+#endif
 void main() {
 #endif
 #ifdef RT_GLOBAL_ROOM
@@ -2445,6 +2451,33 @@ void main() {
 #endif
 #if !defined(RT_ISRR) && !defined(RT_VGF)
     ivec2 pixel = ivec2(RT_PIXEL_ID.xy);
+#ifdef RT_CROSS_TILE
+    uint tileLane=gl_LocalInvocationIndex;
+    ivec2 tileOrigin=pixel & ~7;
+    uint packetKey=0xffffffffu;
+    if(tileLane<16u) {
+        vec2 center=vec2(tileOrigin+2*ivec2(tileLane%4u,tileLane/4u))+1.;
+        vec3 guide=cameraRay(center,imageSize(outputImage));
+        rayQueryEXT probe;
+        rayQueryInitializeEXT(probe,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),
+                              RT_INSTANCE_MASK,params.eyeScale.xyz,1.e-7,guide,1.e30);
+        while(rayQueryProceedEXT(probe)) {}
+        if(rayQueryGetIntersectionTypeEXT(probe,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
+            uint tri=RT_PRIMITIVE(probe,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(probe,true);
+            uint mat=triangles[tri].ids.y;
+            packetKey=(materials[mat].kind<<27u)|
+                      (uint(clamp(materials[mat].emission.w,0.,1.)*7.)<<24u)|(mat&0xffffffu);
+#if RT_CROSS_TILE == 2
+            vec3 dest=params.eyeScale.xyz+guide*rayQueryGetIntersectionTEXT(probe,true)
+                     +reflect(guide,triangles[tri].normal.xyz);
+            uvec3 cell=uvec3(clamp(floor(dest*4.)+128.,0.,255.));
+            packetKey=(packetKey&0xff000000u)|(cell.x<<16u)|(cell.y<<8u)|cell.z;
+#endif
+        }
+    }
+    uint sourceLane=packetSource(tileLane,packetKey);
+    pixel=tileOrigin+ivec2(sourceLane%8u,sourceLane/8u);
+#endif
 #endif
 #ifdef RT_LANE_ORDER
     uvec2 local130=uvec2(pixel) & 7u;

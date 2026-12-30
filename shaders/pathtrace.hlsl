@@ -2487,6 +2487,10 @@ float4 resolvedBand(uint i,uint size) { return outputImage[4*size+i]; }
 #include "../include/adaptive_resolve.inc"
 #include "../include/active_queue.inc"
 #endif
+#ifdef RT_CROSS_TILE
+#define CROSS_HLSL
+#include "../include/cross_tile.inc"
+#endif
 #if defined(RT_ISRR) || defined(RT_VGF)
 static float3 rrColor;
 void render119(uint3 id) {
@@ -2496,6 +2500,28 @@ void main(uint3 id : SV_DispatchThreadID) {
 #endif
 #endif
 #if RT_LANES <= 1
+#ifdef RT_CROSS_TILE
+    uint tileLane=(id.y&7u)*8u+(id.x&7u);
+    uint2 tileOrigin=id.xy&~7u;
+    uint packetKey=0xffffffffu;
+    if(tileLane<16u) {
+        float2 center=float2(tileOrigin+2u*uint2(tileLane%4u,tileLane/4u))+1;
+        float2 film=(2*center/float2(dimensions.xy)-1)*float2(lens.x,-lens.x/lens.y);
+        float3 guide=normalize(forward.xyz+right.xyz*film.x+up.xyz*film.y);
+        Hit probe=intersect(eye.xyz,guide,1e-6,1e30,false);
+        if(probe.found) {
+            Material pm=materials[probe.material];
+            packetKey=(pm.kind<<27)|(uint(saturate(pm.alpha)*7)<<24)|(probe.material&0xffffffu);
+#if RT_CROSS_TILE == 2
+            float3 dest=eye.xyz+guide*probe.t+reflect(guide,probe.n);
+            uint3 cell=uint3(clamp(floor(dest*4)+128,0,255));
+            packetKey=(packetKey&0xff000000u)|(cell.x<<16)|(cell.y<<8)|cell.z;
+#endif
+        }
+    }
+    uint sourceLane=packetSource(tileLane,packetKey);
+    id.xy=tileOrigin+uint2(sourceLane%8u,sourceLane/8u);
+#endif
 #ifdef RT_CLAS_ORDER
     // Traverse groups in vertical strips, including a short last strip.
     uint2 grid=(dimensions.xy+7)/8;
