@@ -11,6 +11,8 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('out',type=Path)
 parser.add_argument('--reference',type=Path,default=Path('out/variance124'))
 modes=parser.add_mutually_exclusive_group()
+parser.add_argument('--repeat99',action='store_true')
+modes.add_argument('--shader99',action='store_true')
 modes.add_argument('--filter',action='store_true')
 parser.add_argument('--visibility',type=Path)
 modes.add_argument('--rosen',action='store_true')
@@ -20,7 +22,9 @@ modes.add_argument('--pilot',action='store_true')
 modes.add_argument('--gradient',action='store_true')
 parser.add_argument('--api',choices=['dxr','vulkan','both'],default='both')
 args=parser.parse_args()
-if args.visibility and (args.mars or args.filter or args.pilot or args.gradient):
+if args.repeat99 and not args.shader99:
+    parser.error('--repeat99 requires --shader99')
+if args.visibility and (args.shader99 or args.mars or args.filter or args.pilot or args.gradient):
     parser.error('--visibility requires the Rosenblatt sweep')
 args.room=Path('out/interiors/kitchen')
 args.triangles=True
@@ -40,7 +44,7 @@ for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
         masks=[mask(.25),mask(.5)]
         print(api,'mask_ms',1000*(time.perf_counter()-start),flush=True)
     seeds=(19,71,42,113,151) if args.mars else (42,113,151)
-    for seed in ((233,349,457) if args.rosen_check else seeds):
+    for seed in ((233,349,457) if args.rosen_check or args.repeat99 else seeds):
         args.seed=seed
         files=[]
         variants=[[],['-DRT_ISRR=2'],['-DRT_ISRR=2','-DRT_PAIR_SEED'],['-DRT_ISRR=3','-DRT_PAIR_SEED']]
@@ -58,6 +62,11 @@ for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
             vis='-DRT_VIS106='+','.join(f'{v}u' for v in table[:,0])
             conditional=base+['-DRT_ROSEN106=2']
             variants=[base,conditional,conditional+[vis],conditional+[vis,'-DRT_VIS_ONLY106']]
+        if args.shader99:
+            base=['-DRT_MIS_BALANCE_256=256','-DRT_MARS109='+('2' if api=='dxr' else '4')]
+            from mars109 import kitchen_flags
+            lean,fast=kitchen_flags(api)[:1],kitchen_flags(api)[1:]
+            variants=[base,base+fast,base+lean,base+fast+lean]
         if args.gradient:
             paired=['-DRT_ISRR=2','-DRT_PAIR_SEED']
             variants=[[],paired,paired+['-DRT_RR_GRADIENT=5'],paired+['-DRT_RR_GRADIENT=25']]
@@ -84,6 +93,9 @@ for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
                 row=dict(mse=np.mean(err**2),bias=err.mean(),peak=abs(err).max(),
                          delta=float(abs(im-images[1]).max()),negative=int((im<0).any(axis=2).sum()),
                          gpu_ms=np.percentile(times[i],[50,95,99]).tolist())
+                if args.shader99:
+                    row['max_delta_base']=float(abs(im-images[0]).max())
+                    row['different_pixels']=int(np.count_nonzero((im!=images[0]).any(axis=2)))
                 rows.append(row)
                 if seed==42:
                     display(im,args.out/f'{api}-{i}.png')

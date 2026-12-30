@@ -270,6 +270,9 @@ float screenDepth(uint i,uint w) {
 #define RT_OPAQUE_WITNESS
 static uint primaryBlocker=0xffffffffu, backupBlocker=0xffffffffu;
 bool useOpaqueWitness() {
+#ifdef RT_NO_WITNESS99
+    return false;
+#endif
 #if defined(RT_PROJECTED_CUTS) || defined(RT_DISTANCE_WITNESS) || defined(RT_FORCE_WITNESS)
     return true;
 #else
@@ -357,6 +360,10 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
 #endif
 #endif
     q.TraceRayInline(world, shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE, 0xff, ray);
+#if defined(RT_OPAQUE_ONCE99) && defined(RT_TRIANGLE_QUERY) && defined(RT_OPAQUE_WITNESS)
+    // Forced opaque triangles, no procedural candidates or any-hit callbacks.
+    q.Proceed();
+#else
     while(q.Proceed()) {
 #if defined(RT_LIGHT_LINK) || defined(RT_ALPHA_CUTOUT)
         if(q.CandidateType()==CANDIDATE_NON_OPAQUE_TRIANGLE) {
@@ -400,6 +407,7 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
             }
         }
     }
+#endif
     Hit h=(Hit)0;
     h.found=q.CommittedStatus()!=COMMITTED_NOTHING;
 #ifdef RT_OPAQUE_WITNESS

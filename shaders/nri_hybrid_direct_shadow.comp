@@ -783,6 +783,9 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #if defined(RT_PROJECTED_CUTS) || defined(RT_DISTANCE_WITNESS) || defined(RT_FORCE_WITNESS)
     reuse=!writeVisibility && counts.x>1.0;
 #endif
+#ifdef RT_NO_WITNESS99
+    reuse=false;
+#endif
     if(reuse && primaryBlocker!=0xffffffffu) {
         if(cachedShadow(primaryBlocker,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
 #ifndef RT_ONE_WITNESS
@@ -860,7 +863,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
             continue;
         }
 #endif
-#if defined(RT_LEAN_MOTION) || defined(RT_ROOM_PRUNE)
+#if defined(RT_LEAN_MOTION) || defined(RT_ROOM_PRUNE) || defined(RT_ENDPOINT99)
         // Neither endpoint exception can apply in the open interior.
         float tHit = rayQueryGetIntersectionTEXT(shadowQuery, false);
         if (tHit >= 1.0e-5 && shadowDistance-tHit > max(1.0e-5,shadowDistance*1.0e-6)) {

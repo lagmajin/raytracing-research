@@ -7,6 +7,12 @@ import numpy as np
 from mis_live130 import compile_one, session, measure
 
 
+def kitchen_flags(api):
+    # Only valid for the triangle-only Kitchen transport experiment with
+    # shadow history disabled. Leave general-purpose shaders untouched.
+    return ['-DRT_NO_WITNESS99', '-DRT_OPAQUE_ONCE99' if api=='dxr' else '-DRT_ENDPOINT99']
+
+
 def choose(rows):
     # Fit the primary NEE term only. Continuation count stays fixed.
     n = np.array([1., 2., 4.])
@@ -40,6 +46,7 @@ if __name__=='__main__':
     p.add_argument('out',type=Path)
     p.add_argument('api',choices=['dxr','vulkan'])
     p.add_argument('--seed',type=int,default=233)
+    p.add_argument('--original-kernel', action='store_true')
     args=p.parse_args()
     api=args.api
     args.room=Path('out/interiors/kitchen')
@@ -51,6 +58,9 @@ if __name__=='__main__':
     flags=['-DRT_TRIANGLE_QUERY=1',f'-DRT_TICKET119={args.seed}']
     if api=='vulkan':
         flags.extend([f'-DRT_AREA_TEST_SEED={args.seed}',f'-DRT_WALK_TEST_SEED={args.seed}'])
+    if not args.original_kernel:
+        flags.extend(kitchen_flags(api))
+    decision['optimized_kernel']=not args.original_kernel
     if slot:
         flags.extend(['-DRT_MIS_BALANCE_256=256',f'-DRT_MARS109={2**(slot-1)}'])
     path=args.out/f'{api}-chosen.bin'
