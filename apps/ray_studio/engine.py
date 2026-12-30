@@ -137,8 +137,46 @@ def run(cmd):
         raise RuntimeError(result.stdout[-2400:] or f'Process exited {result.returncode}')
 
 
+class Cancelled(Exception):
+    """The client no longer needs this pose. Keep the resident process alive."""
+
+
 def render(source, opts, emit, preview=False, session=None):
-    original = source
+    api = opts['backend']
+    spp = 1 if preview else int(opts['spp'])
+    if spp<1 or spp>65536 or not -32<=float(opts['ev'])<=32:
+        raise ValueError('Samples 1–65536, exposure -32 to 32')
+    guides = opts['guides'] and not preview
+    live = (session is not None and api!='cpu' and opts.get('resident') and
+            (preview or not (opts.get('single') or guides or opts['mix'])))
+    if live:
+        count = resident.batches(spp,opts['progressive'])
+        batch = spp//count
+        sky = Path(opts['sky']) if opts['sky'] else None
+        side = source.with_suffix('.wfl')
+        stat = source.stat()
+        key = (source,stat.st_mtime_ns,stat.st_size,api,batch,preview,opts['depth'],
+               tuple(sorted(opts['materials'].items())),tuple(sorted(opts['lights'].items())),
+               sky,sky.stat().st_mtime_ns if sky else None,opts['sky_scale'],
+               tuple(opts['size']),tuple(opts[k] for k in ('azimuth','elevation','key','fov')),
+               side.stat().st_mtime_ns if source.suffix.lower()=='.rt' and side.exists() else None,
+               opts.get('shared',True),opts.get('direct',False))
+
+        def draw_live():
+            rgb = session.draw(resident.pose(session.camera,opts['orbit']),count,
+                               lambda i,image:emit('frame',(batch*i,image)))
+            emit('done',{'Beauty':rgb})
+
+        # No importer, asset copy, scene parse or proxy rebuild on pose changes.
+        if session.key==key and session.camera and session.proc.poll() is None:
+            try:
+                draw_live()
+            except Cancelled:
+                raise
+            except Exception:
+                session.close()
+                raise
+            return
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         if source.suffix.lower()=='.blend':
@@ -171,11 +209,6 @@ def render(source, opts, emit, preview=False, session=None):
             lights = {f'@{i}':' '.join(line.split()[12:15])
                       for i,line in enumerate(side.read_text().splitlines()[1:],1)}
         emit('catalog',(mats,lights))
-        api = opts['backend']
-        spp = 1 if preview else int(opts['spp'])
-        if spp<1 or spp>65536 or not -32<=float(opts['ev'])<=32:
-            raise ValueError('Samples 1–65536, exposure -32 to 32')
-        guides = opts['guides'] and not preview
         if not preview and (opts.get('single') or (guides and api!='cpu')):
             if guides and opts.get('single') and not side.exists():
                 raise ValueError('Standard RT guide and Light Mix captures use separate layouts. Choose one.')
@@ -185,26 +218,18 @@ def render(source, opts, emit, preview=False, session=None):
             with edited(scene,opts) as path:
                 emit('done',resident.transport(path,folder,opts,spp,guides=guides))
             return
-        if session and api!='cpu' and opts.get('resident') and (preview or not opts['mix']):
-            count = resident.batches(spp,opts['progressive'])
-            batch = spp//count
+        if live:
             rows = scene.read_text(encoding='utf-8-sig').splitlines()
             camera_row = next((r.split() for r in rows if r.split()[:1]==['camera']),None)
             if not camera_row:
                 raise ValueError('Resident rendering requires a root camera')
-            sky = Path(opts['sky']) if opts['sky'] else None
-            key = (original,original.stat().st_mtime_ns,api,batch,preview,opts['depth'],
-                   tuple(sorted(opts['materials'].items())),tuple(sorted(opts['lights'].items())),
-                   sky,sky.stat().st_mtime_ns if sky else None,opts['sky_scale'],
-                   tuple(opts[k] for k in ('width','height','azimuth','elevation','key','fov')),
-                   side.stat().st_mtime_ns if original.suffix.lower()=='.rt' and side.exists() else None)
             try:
-                if session.key!=key or session.proc.poll() is not None:
-                    with edited(scene,dict(opts,orbit=[0,0,1,0,0]),preview) as path:
-                        session.begin(path,opts,key,batch)
-                rgb = session.draw(resident.pose(camera_row,opts['orbit']),count,
-                    lambda i,image:emit('frame',(batch*i,image)))
-                emit('done',{'Beauty':rgb})
+                with edited(scene,dict(opts,orbit=[0,0,1,0,0]),preview) as path:
+                    session.begin(path,opts,key,batch)
+                session.camera = camera_row
+                draw_live()
+            except Cancelled:
+                raise
             except Exception:
                 session.close()
                 raise

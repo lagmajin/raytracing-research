@@ -67,3 +67,73 @@ surface guides and reconstruction. Blender import was also exercised on a
 192x108 Blender 4.3 scene with a packed color texture, two Curves groups and
 one point light, exported as 32 triangles including panel faces. Tested on
 CPU, DXR and Vulkan. This is separate from the two converted benchmark scenes.
+
+## Camera update cost
+
+RTX 4070 Ti on Windows, Release, 2 samples requested, depth 4, no guides,
+progressive display off. Engine wall time from render request to linear RGB,
+including conversion, synchronization, readback and IPC, excluding Tk and PNG.
+Fixed yaw sequence 0, 1, -1, 2, -2, 0 degrees. Median of the five updates
+after startup. Same harness before (2ad2529) and after. All six frames in
+each row had identical concatenated float32 RGB SHA-256 before and after.
+Returning to zero reproduced the first frame exactly.
+
+| Backend | Source | Previous ms | Shared buffer + session reuse ms |
+|---|---|---:|---:|
+| DXR | Kitchen | 90.12 | 32.85 |
+| DXR | Junkshop | 125.46 | 85.26 |
+| Vulkan | Kitchen | 560.31 | 163.57 |
+| Vulkan | Junkshop | 157.23 | 79.82 |
+| DXR | Blender fixture | 574.07 | 0.93 |
+| Vulkan | Blender fixture | 652.78 | 1.64 |
+
+Interiors were 1920x1080. The packed-texture hair fixture was only 192x108.
+Its savings mainly reflect avoiding repeated Blender startup. One run per
+configuration, baseline first. Vulkan Junkshop had one baseline outlier
+of 2197 ms. These are not isolated shader timings or stable FPS estimates.
+The mapped path still reads back GPU memory. Set shared=False in the engine
+options to test PFM transport with reuse retained.
+
+## Direct display from VRAM
+
+The Windows resident Beauty session exports a D3D12 resource or Vulkan
+opaque Win32 buffer. CUDA snapshots RGB before the next render can overwrite
+the film. Exposure, Reinhard and sRGB encoding run in CUDA into a mapped
+OpenGL pixel unpack buffer. GL uploads the texture from that buffer.
+This removes the full-frame device-to-host download (31.64 MiB of RGBA32F at
+1080p) but retains GPU copies, a frame-ready handshake, synchronization and
+a device snapshot per queued update. Saving and validation still read pixels.
+A display failure can fall back to CPU display with a status message.
+
+Run from the root after Release builds on Windows with NVIDIA CUDA and OpenGL.
+
+    python -m apps.ray_studio.check_present out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt
+
+RTX 4070 Ti driver 621.47, 1920x1080, seed 42, depth 4, 2 spp per view,
+one warm-up then median of five camera updates per mode, host first.
+Render includes IPC and delivery to the client. Total includes display
+(Tk PhotoImage or GL swap and finish), measured independently by wall clock
+in a nearly transparent test window. No loading, file export, display scanout
+or full UI event polling. One series, sensitive to system load.
+
+| Backend | Scene | Host render ms | GPU delivery ms | Host total ms | Direct total ms |
+|---|---|---:|---:|---:|---:|
+| DXR | Kitchen | 56.48 | 12.67 | 242.50 | 13.71 |
+| DXR | Junkshop | 88.90 | 71.59 | 216.83 | 72.64 |
+| Vulkan | Kitchen | 261.61 | 13.35 | 426.11 | 16.65 |
+| Vulkan | Junkshop | 80.06 | 57.62 | 212.90 | 58.71 |
+
+Vulkan Kitchen host delivery was unusually slow. Do not extrapolate this
+ratio to shader execution. Outside timing, all 24 paired linear frames matched
+exactly. Full-size GL framebuffer vs CPU display transform differed by at most
+one RGB8 level. Resized previews use GL filtering instead of Pillow Lanczos.
+GUI smoke checks covered progressive updates, cancellation, camera reset and
+PNG/EXR export on both APIs at 960x570.
+
+Related reading included NVIDIA [simpleGL](https://github.com/NVIDIA/cuda-samples/blob/master/cpp/5_Domain_Specific/simpleGL/simpleGL.cu)
+and Pikulsky's [SVGF memory layout study](https://jcgt.org/published/0015/01/02/paper.pdf).
+No external code was imported. A separate layout experiment compared four
+byte stores against a single uchar4 output in the display kernel, not SVGF
+itself. CUDA events, 1080p random RGB in [0,10), 20 alternating batches of
+40 launches after two warmups, 0.038144 vs 0.037796 ms median with identical
+bytes. No change adopted given the small difference.

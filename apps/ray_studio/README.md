@@ -22,7 +22,11 @@ The RT directory must be writable for temporary scene copies and backend caches.
    Reopen after changing external textures or meshes on disk. Progressive
    accumulation uses equal batches (up to 64). Studio keeps adaptive moments
    on the GPU. Standard inline DXR/Vulkan vary seed/frame and average linear
-   batches on the host. Each displayed batch passes through a temporary PFM.
+   batches on the host. On Windows, displayed batches use shared host RGBA memory with a temporary
+   PFM fallback. Repeated poses skip scene conversion while the session is valid.
+   Drag during progressive rendering to replace the active camera request.
+   Stop takes effect at the next batch boundary. External asset edits require
+   reopening the scene. See [viewport measurements](../../docs/ray-studio-live.md#camera-update-cost).
    With residency off, the earlier GPU refinement mode rerenders prefixes.
    AOV capture is a separate final render. Drag feedback remains a point cloud.
 3. Surface lists top-level materials after Preview. Edit the RT definition, Apply
@@ -73,3 +77,13 @@ light isolation, additive reconstruction and float EXR round trip.
 The CLI accepts --pipeline standard to ignore a .wfl companion. Optional
 --cuda-oidn PATH_TO_DLL --albedo-guide requires Windows GPU Studio at depth 4,
 CuPy, cuda.bindings, OpenCV and CUDA-capable OIDN. See [measurements](../../docs/studio-direct.md).
+
+### Direct viewport on Windows
+
+Select DXR or Vulkan, enable **Keep GPU session** and **GPU viewport (NVIDIA CUDA)**,
+then Preview or Render Beauty. Install CuPy for your CUDA version and
+`cuda-bindings` in the UI Python environment. The renderer, CUDA and OpenGL
+must use the same NVIDIA GPU. Disable GPU viewport for the host path if sharing
+is unavailable. Direct display is opt-in. PNG and EXR export explicitly download
+the image. Guide and Light Mix captures still use the host path.
+See [measurement and limitations](../../docs/ray-studio-live.md).

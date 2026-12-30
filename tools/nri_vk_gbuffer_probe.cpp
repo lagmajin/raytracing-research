@@ -1548,7 +1548,7 @@ public:
         if(sampling_.giSave) gi_file::write(sampling_.giSave,giIdentity_,
             static_cast<char*>(visibility_.mapped)+16*(6ull*pixelCount_+1)+gi_file::bytes(pixelCount_));
         const auto* rgba = static_cast<const float*>(frames_[active_].staging.mapped);
-        if(sampling_.studioService) {
+        if(cudaBytes_ || sampling_.studioService || (sampling_.interactive && !sampling_.history && !sampling_.resolve && std::getenv("RT_STUDIO_RGBA_MAP"))) {
             if(!cudaBytes_) rt::saveStudio(pfmPath,width_,height_,rgba);
             return;
         }
@@ -2412,7 +2412,7 @@ private:
                 sampling_.copyQueue ? sampling_.families : nullptr);
             const VkDeviceSize readPixels=sampling_.resolve ? VkDeviceSize(filmWidth())*filmHeight() : pixelCount_;
 #ifdef _WIN32
-            if(sampling_.studioService && std::getenv("RT_STUDIO_CUDA_FILM")) {
+            if(sampling_.interactive && !sampling_.history && !sampling_.resolve && std::getenv("RT_STUDIO_CUDA_FILM")) {
                 if(slots!=1 || sampling_.copyQueue) throw std::runtime_error("CUDA film requires single Studio queue");
                 frames_[i].staging=makeBuffer(physical_,device_,pixelCount_*16ull,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,false,&cudaBytes_);
@@ -3922,6 +3922,11 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             rayQueryPass->reportFilm();
             std::cout<<"\n";
         }
+        if(!sampling.studioService || !timestampValidBits) {
+            std::cout<<"viewport_ready";
+            rayQueryPass->reportFilm();
+            std::cout<<"\n";
+        }
         while(view.next(sampling.studioService ? &scene : nullptr,sampling.studioService ? int(sampling.studio[0]) : 0)) {
             if(view.accumulating || sampling.studioService) rayQueryPass->selectFrame(view.sampleFrame);
             else if(sampling.poseTriangles) rayQueryPass->selectFrame(frame++ & 1u);
@@ -4767,7 +4772,7 @@ int main(int argc, char** argv) {
             if(!inspect.pipelineExecutableInfo) throw std::runtime_error("pipelineExecutableInfo unsupported");
         }
 #ifdef _WIN32
-        if(sampling.studioService && std::getenv("RT_STUDIO_CUDA_FILM") && !sampling.cudaFilter)
+        if(sampling.interactive && std::getenv("RT_STUDIO_CUDA_FILM") && !sampling.cudaFilter)
             rayQueryExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
 #endif
         if(sampling.cudaFilter) {

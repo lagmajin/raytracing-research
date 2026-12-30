@@ -3065,7 +3065,7 @@ int main(int argc,char** argv) {
             ~FilmHandle(){ if(value) CloseHandle(value); }
         } cudaHandle;
         uint64_t cudaBytes=0;
-        if(studioService && std::getenv("RT_STUDIO_CUDA_FILM")) {
+        if(interactive && !liveHistory && presentFrames<0 && std::getenv("RT_STUDIO_CUDA_FILM")) {
             cudaFilm=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
                               D3D12_RESOURCE_FLAG_NONE,D3D12_HEAP_FLAG_SHARED);
             auto desc=cudaFilm->GetDesc();
@@ -3599,7 +3599,7 @@ int main(int argc,char** argv) {
         PIXBeginEvent(d.list.Get(),PIX_COLOR_DEFAULT,"Output readback copies");
 #endif
         if(giSave) d.list->CopyBufferRegion(giRead.Get(),0,output.Get(),112*mixPixels+giBytes,giBytes);
-        if(!gpuMean && !gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+        if(!cudaFilm && !gpuMean && !gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
         if(studioLayerBytes) d.list->CopyBufferRegion(readback.Get(),readBytes,output.Get(),
             (pathPlanes+1)*imageBytes+wave_studio::bytes,studioLayerBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -3657,7 +3657,7 @@ int main(int argc,char** argv) {
         check(ticks->Map(0,&tickRange,&ptr),"Map timestamps");
         auto ts=static_cast<const uint64_t*>(ptr); double gpuMs=1000.0*double(ts[1]-ts[0])/double(frequency);
         ticks->Unmap(0,nullptr);
-        if(studioService) {
+        if(studioService || cudaFilm) {
             const auto stateDesc=output->GetDesc();
             const auto stateInfo=d.device->GetResourceAllocationInfo(0,1,&stateDesc);
             std::cout<<"studio_ready as_ms="<<asMs<<" warm_gpu_ms="<<gpuMs<<" state_bytes="<<stateInfo.SizeInBytes<<" filter_bits="<<(pathFlags&96u)
@@ -4111,7 +4111,7 @@ int main(int argc,char** argv) {
             }
             if(interactive) {
                 const auto saveStart=Timer::now();
-                if(live.save && studioService && !cudaFilm) {
+                if(live.save && !cudaFilm && (studioService || (!liveHistory && std::getenv("RT_STUDIO_RGBA_MAP")))) {
                     void* raw=nullptr;
                     D3D12_RANGE range{0,SIZE_T(imageBytes)};
                     check(readback->Map(0,&range,&raw),"Map studio frame");

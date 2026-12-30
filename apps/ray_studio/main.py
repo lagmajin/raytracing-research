@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 from queue import Queue, Empty
 import sys
-from threading import Thread
+from threading import Event, Thread
 import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -24,6 +24,9 @@ class Studio:
         self.passes = {}
         self.values = {}
         self.events = Queue(maxsize=3)
+        self.cancel = Event()
+        self.pending = None
+        self.live_render = False
         self.session = engine.resident.Resident()
         self.mats, self.lights = {}, {}
         self.reset()
@@ -67,10 +70,12 @@ class Studio:
         entry(f,'Depth','depth','4')
         entry(f,'Exposure EV','ev','0')
         check(f,'Keep GPU session','resident',True)
+        if sys.platform=='win32':
+            check(f,'GPU viewport (NVIDIA CUDA)','direct')
         check(f,'Progressive accumulation','progressive')
         check(f,'Albedo + normal AOVs','guides')
         note(f,'Drag to orbit · Right drag to pan · Wheel to dolly. Release to trace a small preview.')
-        buttons(f,('Reset view',self.home))
+        buttons(f,('Reset view',self.home),('Stop',self.stop))
         note(f,'OBJ / glTF / GLB setup')
         for k,v in [('width',960),('height',540),('azimuth',20),('elevation',15),('fov',42),('key',16)]:
             entry(f,k.title(),k,str(v))
@@ -107,12 +112,15 @@ class Studio:
         self.view = tk.Canvas(root,bg='#101419',highlightthickness=0)
         self.view.pack(fill='both',expand=True)
         self.view.bind('<Configure>',self.redraw)
-        self.view.bind('<MouseWheel>',self.wheel)
-        self.timer = None
-        for b in (1,3):
-            self.view.bind(f'<ButtonPress-{b}>',self.start)
-            self.view.bind(f'<B{b}-Motion>',lambda e,pan=b==3:self.move(e,pan))
-            self.view.bind(f'<ButtonRelease-{b}>',lambda e:self.schedule())
+        self.timer = self.presenter = None
+        self.surface = tk.Frame(self.view,borderwidth=0,highlightthickness=0)
+        self.surface.bind('<Expose>',self.redraw)
+        for widget in (self.view,self.surface):
+            widget.bind('<MouseWheel>',self.wheel)
+            for b in (1,3):
+                widget.bind(f'<ButtonPress-{b}>',self.start)
+                widget.bind(f'<B{b}-Motion>',lambda e,pan=b==3:self.move(e,pan))
+                widget.bind(f'<ButtonRelease-{b}>',lambda e:self.schedule())
         root.protocol('WM_DELETE_WINDOW',self.close)
         self.defaults = self.settings()
 
@@ -125,6 +133,8 @@ class Studio:
     def close(self):
         if not self.job:
             self.session.close()
+            if self.presenter:
+                self.presenter.close()
             self.root.destroy()
         else:
             self.status.set('Wait for the current render to finish.')
@@ -148,6 +158,7 @@ class Studio:
             if data['version']!=1: raise ValueError('Unsupported project')
             path = path.parent / data['source']
         self.session.close()
+        self.live_render = False
         self.source = path.resolve(strict=True)
         self.reset()
         for k,v in self.defaults.items():
@@ -202,6 +213,15 @@ class Studio:
             edits[key] = ' '.join(value)
         self.catalog((self.mats,self.lights))
 
+    def stop(self):
+        if self.timer:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+        self.pending = None
+        if self.job:
+            self.cancel.set()
+            self.status.set('Stopping after this batch…')
+
     def home(self):
         self.orbit = [0,0,1,0,0]
         self.schedule()
@@ -210,7 +230,7 @@ class Studio:
         self.anchor = (e.x,e.y)
 
     def move(self,e,pan):
-        if self.job: return
+        if self.job: self.cancel.set()
         dx,dy = e.x-self.anchor[0],e.y-self.anchor[1]
         self.start(e)
         o = self.orbit
@@ -225,26 +245,37 @@ class Studio:
 
     def show_proxy(self):
         if self.proxy:
+            self.surface.place_forget()
             w,h = self.view.winfo_width(),self.view.winfo_height()
             self.bitmap = ImageTk.PhotoImage(viewport.project(self.proxy,self.orbit,w,h))
             self.view.delete('all')
             self.view.create_image(w//2,h//2,image=self.bitmap)
 
     def wheel(self,e):
-        if self.job: return
         self.orbit[2] = min(100,max(.01,self.orbit[2]*(.88 if e.delta>0 else 1/.88)))
         self.show_proxy()
         self.schedule()
 
     def schedule(self):
         if self.timer: self.root.after_cancel(self.timer)
-        self.timer = self.root.after(280,lambda:self.render(True))
+        if self.job:
+            self.cancel.set()
+            self.pending = None
+        # Preserve a full-resolution progressive session during camera moves.
+        self.timer = self.root.after(150,lambda:self.render(not self.live_render))
 
     def render(self,preview=False):
         if self.timer: self.root.after_cancel(self.timer)
         self.timer = None
-        if self.job or not self.source: return
+        if not self.source: return
+        if self.job:
+            self.cancel.set()
+            self.pending = preview
+            return
+        self.cancel.clear()
         opts = self.settings()
+        self.live_render = (not preview and opts['backend']!='cpu' and opts['resident']
+                            and opts['progressive'] and not (opts['mix'] or opts['single'] or opts['guides']))
         opts.update(has_proxy=self.proxy is not None and self.source.suffix.lower()=='.rt',size=[opts['width'],opts['height']],orbit=self.orbit.copy(),
                     materials=self.materials.copy(),lights=self.overrides.copy())
         self.passes = {}
@@ -255,24 +286,37 @@ class Studio:
         self.redraw()
         self.status.set('Rendering…')
         self.begin = time.perf_counter()
+        def publish(tag,data):
+            if self.cancel.is_set() and tag in ('frame','done'):
+                raise engine.Cancelled()
+            self.events.put((tag,data))
+
         def work():
             try:
-                engine.render(self.source,opts,lambda *event:self.events.put(event),preview,self.session)
+                engine.render(self.source,opts,publish,preview,self.session)
+            except engine.Cancelled:
+                self.events.put(('cancelled',None))
             except Exception as exc:
                 self.events.put(('error',str(exc)))
         self.job = Thread(target=work,daemon=True)
         self.job.start()
-        self.root.after(80,self.poll)
+        self.root.after(12,self.poll)
 
     def poll(self):
         try:
             tag,data = self.events.get_nowait()
         except Empty:
-            self.root.after(80,self.poll)
+            self.root.after(12,self.poll)
             return
         if tag=='proxy': self.proxy = data
         if tag=='catalog': self.catalog(data)
-        if tag=='frame':
+        if self.cancel.is_set() and tag in ('done','cancelled','error'):
+            self.job = None
+            self.status.set('Stopped')
+            pending,self.pending = self.pending,None
+            if pending is not None: self.render(pending)
+            return
+        if tag=='frame' and not self.cancel.is_set():
             count,rgb = data
             self.passes = {'Beauty':rgb}
             self.channel.config(values=['Beauty'])
@@ -294,10 +338,11 @@ class Studio:
                     self.status.set('Beauty + surface guides')
                 if names:
                     self.status.set(f"Single-pass · {len(names)} groups")
-                self.refresh()
+                if self.frame is None or self.frame is not data.get('Beauty'):
+                    self.refresh()
                 self.status.set(f'{self.status.get()}   /   {time.perf_counter()-self.begin:.2f} s')
             return
-        self.root.after(80,self.poll)
+        self.root.after(12,self.poll)
 
     def show_gain(self):
         self.values['layer_gain'].set(self.gains.get(self.layer.get(),'1 1 1'))
@@ -329,13 +374,34 @@ class Studio:
         key = self.channel.get()
         if key not in self.passes: return
         rgb = self.mixed() if key=='Beauty' else self.passes[key]
-        self.frame = engine.display(rgb*.5+.5 if key=='normal' else rgb,self.values['ev'].get())
+        if hasattr(rgb,'__cuda_array_interface__'):
+            self.frame = rgb
+        else:
+            self.frame = engine.display(rgb*.5+.5 if key=='normal' else rgb,self.values['ev'].get())
         self.redraw()
 
     def redraw(self,event=None):
         self.view.delete('all')
         w,h = self.view.winfo_width(),self.view.winfo_height()
-        if self.frame and min(w,h)>1:
+        if hasattr(self.frame,'__cuda_array_interface__') and min(w,h)>1:
+            try:
+                if not self.surface.winfo_manager():
+                    self.surface.place(x=0,y=0,relwidth=1,relheight=1)
+                    self.surface.update_idletasks()
+                if self.presenter is None:
+                    if __package__:
+                        from .presenter import Presenter
+                    else:
+                        from presenter import Presenter
+                    self.presenter = Presenter(self.surface.winfo_id())
+                self.presenter.show(self.frame,self.values['ev'].get(),w,h)
+                return
+            except Exception as exc:
+                self.values['direct'].set(False)
+                self.status.set(f'CPU display fallback · {exc}')
+                self.frame = engine.display(self.frame.get(),self.values['ev'].get())
+        self.surface.place_forget()
+        if self.frame is not None and min(w,h)>1:
             display = self.frame.copy()
             display.thumbnail((w,h),Image.Resampling.LANCZOS)
             self.bitmap = ImageTk.PhotoImage(display)
@@ -348,13 +414,18 @@ class Studio:
         path = filedialog.asksaveasfilename(defaultextension='.png',filetypes=[('PNG','*.png')])
         if path and Path(path).suffix.lower()=='.png':
             self.refresh()
-            self.frame.save(path)
+            if hasattr(self.frame,'__cuda_array_interface__'):
+                engine.display(self.frame.get(),self.values['ev'].get()).save(path)
+            else:
+                self.frame.save(path)
 
     def exr(self):
         if not self.passes: return
         path = filedialog.asksaveasfilename(defaultextension='.exr',filetypes=[('EXR','*.exr')])
         if path and Path(path).suffix.lower()=='.exr':
-            engine.exr(path,dict(self.passes,Beauty=self.mixed()))
+            layers = dict(self.passes,Beauty=self.mixed())
+            engine.exr(path,{k:v.get() if hasattr(v,'__cuda_array_interface__') else v
+                             for k,v in layers.items()})
 
 
 if __name__=='__main__':

@@ -1,5 +1,9 @@
 """One GPU process per active scene/configuration, shared by successive views."""
 from pathlib import Path
+import mmap
+import os
+import struct
+import uuid
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -11,9 +15,13 @@ from pfm import read_pfm
 
 class Resident:
     def __init__(self):
-        self.proc = self.tmp = self.key = None
+        self.film = self.proc = self.tmp = self.key = self.mapping = None
+        self.camera = None
 
     def close(self):
+        if self.film is not None:
+            self.film.close()
+            self.film = None
         if self.proc:
             self.proc.stdin.close()
             try:
@@ -23,6 +31,10 @@ class Resident:
                 self.proc.wait()
             self.proc.stdout.close()
             self.proc = None
+        if self.mapping is not None:
+            self.mapping.close()
+            self.mapping = None
+        self.camera = None
         if self.tmp:
             self.tmp.cleanup()
             self.tmp = None
@@ -33,6 +45,9 @@ class Resident:
             print(message,file=self.proc.stdin,flush=True)
         logs = []
         for line in self.proc.stdout:
+            if ' cuda_handle=' in line:
+                self.ready = dict((k,int(v)) for k,v in
+                                  (t.split('=',1) for t in line.split() if t.startswith('cuda_')))
             if line.startswith('view_error'):
                 raise RuntimeError(line)
             if line.strip()=='view_ready':
@@ -53,20 +68,61 @@ class Resident:
         cmd.append('--studio-service' if self.studio else '--interactive')
         if not self.studio and a.backend=='dxr':
             cmd.append('--compact-mesh')
+        direct = os.name=='nt' and opts.get('direct',False)
+        self.ready = {}
+        env.pop('RT_STUDIO_CUDA_FILM',None)
+        if direct:
+            env['RT_STUDIO_CUDA_FILM'] = '1'
+        elif os.name=='nt' and opts.get('shared',True):
+            with scene.open(encoding='utf-8-sig') as file:
+                size = next((r.split() for r in file if r.split()[:1]==['size']),None)
+            if size:
+                w,h = map(int,size[1:3])
+                if w>0 and h>0 and w*h<=2**26:
+                    name = 'RayStudio_'+uuid.uuid4().hex
+                    try:
+                        self.mapping = mmap.mmap(-1,16+w*h*16,tagname=name)
+                    except OSError:
+                        pass  # Let the renderer use its ordinary PFM transport.
+                    else:
+                        self.shape = (h,w,4)
+                        struct.pack_into('<4I',self.mapping,0,0x52544731,w,h,4)
+                        env['RT_STUDIO_RGBA_MAP'] = name
         self.proc = subprocess.Popen(cmd,cwd=ROOT,env=env,stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace')
         self.request()
+        if direct:
+            try:
+                from studio_cuda_film import Film
+                self.film = Film(self,a.backend,self.ready['cuda_width'],self.ready['cuda_height'])
+            except Exception as exc:
+                self.close()
+                raise RuntimeError('GPU sharing unavailable. Disable GPU viewport. '+str(exc)) from exc
         self.key = key
 
     def draw(self,pose,count,emit):
         result = None
         for i in range(count):
             self.request('continue' if i else 'accumulate '+' '.join(map(str,pose)))
-            sample = read_pfm(self.output,dtype=np.float32)
+            # Older interactive backends may still write a PFM. A new process
+            # always owns a fresh folder, so the file cannot be a stale frame.
+            if self.film is not None:
+                sample = self.film.array[:,:,:3].copy()
+            elif self.mapping is None or self.output.exists():
+                sample = read_pfm(self.output,dtype=np.float32)
+            else:
+                # Detach from the shared buffer before issuing the next request.
+                sample = np.ndarray(self.shape,'<f4',self.mapping,16)[:,:,:3].copy()
+                if not np.isfinite(sample).all():
+                    raise ValueError('Non-finite GPU preview')
             if self.studio or i==0:
                 result = sample
             else:
                 result = result+(sample-result)/(i+1)
+            if self.film is not None:
+                # Finish the snapshot before the producer can overwrite the film.
+                import cupy as cp
+                cp.cuda.get_current_stream().synchronize()
             emit(i+1,result)
         return result
 
