@@ -505,9 +505,36 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,float coatTerm,o
     coat=vec3(sfWoodCoat(n,t,-incident,wi,m.emission.w));
     return m.diffuse.rgb*sfWoodBase(n,-incident,wi)+coat;
 }
+#ifdef RT_GUIDE119
+#ifdef RT_GUIDE_MASK
+uint guideCell119;
+#endif
+// Mixture of cosine and cosine folded into the half facing a pilot axis.
+// A half turn around n preserves solid angle and the cosine term.
+float guideSide119(vec3 n,vec3 wi) {
+#ifdef RT_GUIDE_MASK
+    if(((RT_GUIDE_MASK>>guideCell119)&1u)==0u) return 0.;
+#endif
+#if RT_GUIDE119 == 1
+    vec3 axis=vec3(0.,0.,-1.);
+#elif RT_GUIDE119 == 2
+    vec3 axis=vec3(0.,1.,0.);
+#else
+    vec3 axis=vec3(0.,0.,1.);
+#endif
+    vec3 t=axis-n*dot(axis,n);
+    return dot(t,t)<1.e-6 ? 0. : sign(dot(t,wi));
+}
+vec3 guide119(vec3 n,vec3 wi,float u) {
+    return u<.25 && guideSide119(n,wi)<0. ? 2.*dot(n,wi)*n-wi : wi;
+}
+#endif
 vec2 scattering(MaterialData m, vec3 n, vec3 incident, vec3 wi,out float coatTerm) {
     coatTerm=0.;
     float l = max(0.0, dot(n, wi));
+#ifdef RT_GUIDE119
+    if(m.kind==0u) return vec2(1.,(l/3.14159265359)*(1.+.25*guideSide119(n,wi)));
+#endif
 #ifdef RT_ROOM_VISIBLE
     if(lacquer(m)) {
 #ifdef RT_ROOM_TUNED
@@ -1837,6 +1864,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 if(depth==0u) sampleKey=scramble(pixel^0x518ce13du);
 #endif
                 direction = sampleBsdf(surface, incident, shadingNormal, sampleKey, path, depth);
+#ifdef RT_GUIDE119
+                if(surface.kind==0u) direction=guide119(shadingNormal,direction,uniform01(skyKey^0x319bc2fdu));
+#endif
             }
             float l = dot(shadingNormal, direction);
             if (dot(direction, geometricNormal) <= 0.0 || l <= 0.0) break;
@@ -1853,6 +1883,9 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             if (
 #ifdef RT_ROOM_VISIBLE
                 lacquer(surface) ||
+#endif
+#ifdef RT_GUIDE119
+                surface.kind==0u ||
 #endif
                 share>0. || surface.kind == 5u || (roomFlags() & 128u) != 0u) {
                 throughput *= f.x * l / (3.14159265359 * previousPdf);
@@ -2336,6 +2369,10 @@ void main() {
     }
     for (uint k=0u; k<7u; ++k) transportBins[k] = vec3(0);
     uint linearIndex = uint(pixel.y * dimensions.x + pixel.x);
+#ifdef RT_GUIDE_MASK
+    uvec2 cell119=uvec2(pixel)*uvec2(8u,4u)/uvec2(dimensions.xy);
+    guideCell119=cell119.y*8u+cell119.x;
+#endif
 #ifdef RT_FIXED_PRIMARY
     uint hitIndex=linearIndex;
 #ifdef RT_STEREO

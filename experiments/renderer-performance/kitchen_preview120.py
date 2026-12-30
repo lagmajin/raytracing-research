@@ -10,6 +10,8 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('out',type=Path)
 parser.add_argument('--api',choices=['dxr','vulkan','both'],default='both')
 parser.add_argument('--focus',type=int,choices=range(10,91),default=50,metavar='10..90')
+parser.add_argument('--guided',action='store_true',
+                    help='Use the frozen Kitchen -Z mixture for full and focus rendering')
 args=parser.parse_args()
 args.room=Path('out/interiors/kitchen')
 args.triangles=True
@@ -19,6 +21,8 @@ for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
     common=['-DRT_TRIANGLE_QUERY=1']
     if api=='vulkan':
         common+=['-DRT_AREA_TEST_SEED=151','-DRT_WALK_TEST_SEED=151']
+    if args.guided:
+        common.append('-DRT_GUIDE119=1')
     focus=[f'-DRT_FOCUS120={args.focus}']
     extra=['-DRT_OPSR_256=0'] if api=='dxr' else ['-DRT_ROOM_STRIP=32u']
     files=[]
@@ -47,7 +51,7 @@ for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
             if not np.array_equal(image,images[i]):
                 raise ValueError('unstable selected image')
             display(image,args.out/f'{api}-{label}.png')
-        result=dict(focus=args.focus,selected=selected,
+        result=dict(focus=args.focus,guided=args.guided,selected=selected,
                     equal=[np.array_equal(images[i],images[3-i]) for i in (0,1)],
                     gpu_ms=[np.percentile(blocks[i],[50,95,99]).tolist() for i in range(4)])
         print(api,result,flush=True)

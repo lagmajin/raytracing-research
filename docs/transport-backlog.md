@@ -1,6 +1,6 @@
 # 光輸送の高速化バックログ
 
-順位・期待度・年は提案者の指定。年は書誌未照合。[ニューラル系15件](#ニューラル系の候補15件)を含む既存63件と追加のDXR 2.0候補9件。1〜63は[測定値](measurements/studio-backlog.json)を参照。部分実験を含み、各方式の完全実装を意味しない。
+順位・期待度・年は提案者の指定。年は書誌未照合。[ニューラル系15件](#ニューラル系の候補15件)を含む既存63件と追加のDXR 2.0候補9件。[追加論文35枠](#追加論文の比較枠)は再検証を含む。1〜63は[測定値](measurements/studio-backlog.json)を参照。部分実験を含み、各方式の完全実装を意味しない。
 [9〜13](transport-cache-tests.md)・[14〜18](transport-visibility-tests.md)・[19〜27](transport-dxr-tests.md)・[28〜38](transport-vk-tests.md)・[39〜48](transport-studio-tests.md)・[49〜63](transport-neural-tests.md)の実験条件と採否。既存の部分実装を先に確認し、既存方式との差だけを測る。期待度は実測倍率を表さない。
 [Junkshopの実験](junkshop-studio.md)に合わせ、DXRとVulkanで同一時間と同一画質の両方を比較する。
 
@@ -138,10 +138,61 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 |---|---|---|---|---|
 |64|CLAS|実測済み|高|クラスタ粒度と探索時間|
 |65|Cluster BLAS|実測済み|高|通常BLASとの更新込み比較|
-|66|Cluster Templates|未実装|非常に高い|反復形状での生成費と再利用回数|
+|66|Cluster Templates|[Kitchen実測、描画悪化](kitchen-119.md)|非常に高い|反復形状での生成費と再利用回数|
 |67|PTLAS|実験段階|高|更新率ごとの損益分岐|
 |68|PTLASのパーティション単位移動|採用未確認|高|個別インスタンス更新と一括移動|
 |69|COMPRESSED1頂点圧縮|採用未確認|高|容量、交差誤差と継ぎ目|
 |70|Clusterの移動・コンパクション|採用未確認|中|退避費、断片化と参照更新|
-|71|GPU主導の加速構造生成|部分実装|非常に高い|CPU往復とGPU生成・同期の総時間|
+|71|GPU主導の加速構造生成|[CLAS引数生成を実測](kitchen-119.md)|非常に高い|CPU往復とGPU生成・同期の総時間|
 |72|SM 6.10 TriangleObjectPositions|採用未確認|高|頂点取得の帯域とシェーダー負荷|
+
+## 追加論文の比較枠
+
+提案の35枠を掲載。うち多角形光源は既存候補の再検証。FG+ は FG と同じ枠とする。優先度は提案値で、書誌・実装状況・報告倍率は着手時に確認する。S+ の Image-Space Russian Roulette はカメラレイ前の省略率、選別費、残差補正込みの分散×時間を別々に測る。SVGF は同じフィルタ半径とガイドで読み書き量、Residual Path Integrals は編集領域と遮蔽変化別に全再描画との差を測る。
+
+|優先度|描画・再利用|検証対象|
+|---|---|---|
+|S+|[Image-Space Russian Roulette](https://cglab.gist.ac.kr/siga26isrr/)|画像空間の相関と不偏な省略|
+|S+|[Optimizing SVGF for Modern GPU Architectures](https://jcgt.org/published/0015/01/02/)|メモリアクセス|
+|S|[Selective Caching in Procedural Texture Graphs](https://diglib.eg.org/items/959136a7-5496-4392-9514-c54532cf7239)|部分キャッシュ|
+|S|[Fast Procedural Noise by Monte Carlo Sampling](https://research.nvidia.com/labs/rtr/publication/fajardo2023noise/)|確率的ノイズ評価|
+|S|[HyShare](https://pubmed.ncbi.nlm.nih.gov/41313714/)|標本とシェーディング共有|
+|S+|[Residual Path Integrals for Re-rendering](https://arxiv.org/abs/2406.16302)|編集後の差分|
+|S|[BRDF Importance Sampling for Polygonal Lights](https://momentsingraphics.de/Siggraph2021.html)|既存16分割との比較|
+|S|[Revisiting Controlled Mixture Sampling](https://gfx.cs.uni-sb.de/publications/hua-2023-sig-cms.html)|制御変量と混合抽選|
+
+|優先度|BVH・ジオメトリ|検証対象|
+|---|---|---|
+|S|[Memory-Efficient BVHs with Merged Nodes](https://graphics.cs.utah.edu/research/projects/bvh-merged-nodes/)|内部ノードと葉の統合|
+|S|[Common Subtree Merging Compressed Opacity Micromaps](https://diglib.eg.org/items/1650488e-62ac-481c-9a27-bb2cdb7a48ce)|OMM可逆圧縮|
+|S+|[Ray Tracing Massive Amounts of Animated Geometry](https://gpuopen.com/learn/ray-tracing-massive-amounts-animated-geometry/)|四面体ケージと変形|
+|S|[Using Hardware Ray Transforms to Accelerate Ray/Primitive Intersections](https://diglib.cgv.tugraz.at/items/33d31012-9fd9-46fe-be25-bff4fbef087c)|方向付き境界箱|
+|A|[RMIP](https://research.adobe.com/publication/rmip/)|変位面の逆写像|
+|S|[Projective Displacement Mapping](https://arxiv.org/abs/2502.02011)|編集可能な凹凸|
+|A|[Ray Tracing Animated Displaced Micro-Meshes](https://onlinelibrary.wiley.com/doi/10.1111/cgf.15225)|動的な微細形状|
+|S|[Parameter-Preserving Real-Time BIM Rendering](https://tony7078.github.io/Parameter-preserving-Real-time-BIM-Rendering-via-Direct-GPU-Ray-Tracing/)|パラメトリック形状|
+
+|優先度|光輸送・分散削減|検証対象|
+|---|---|---|
+|S|[ReSTIR FG](https://diglib.eg.org/items/df98f89d-a0ca-4800-9bc4-74528feaf872)・[Guided ReSTIR FG+](https://diglib.eg.org/items/f4bbd38a-fda9-4c43-afc9-dd31e3c5eec1)|フォトンの最終収集と既存PTとの差|
+|S|[Spatial MIS for Real-Time Irradiance Probes](https://pubmed.ncbi.nlm.nih.gov/41774582/)|交差共有|
+|A|[Proxy Tracing](https://arxiv.org/abs/2503.23412)|鏡面経路の置換|
+|S|[ハッシュグリッドを用いた光源側経路リザーバ](https://www.ite.or.jp/ken/paper/20260302gAPG/)|部分経路の空間再利用|
+|A|[Neural Resampling with Optimized Candidate Allocation](https://diglib.eg.org/server/api/core/bitstreams/453bbb95-6f11-4e2b-aeb2-7b3335e0fb2a/content)|候補予算|
+|A|[Neural Product Importance Sampling via Warp Composition](https://doi.org/10.1145/3680528.3687566)|材質と光源の積|
+|S|[Optimized and Aligned Anisotropic Monte Carlo Sampling Patterns](https://diglib.eg.org/items/3ba69a74-5071-4f8d-b98a-bdd53a6c42cc)|不連続境界への整列|
+|A|[Cascaded Sobol’ Sampling](https://cascaded.projet.liris.cnrs.fr/paper.pdf)|既存Sobolとの高次元投影比較|
+
+|優先度|デノイズ・媒質・CPU・特殊用途|検証対象|
+|---|---|---|
+|S|[Optimizing Vulkan Dispatch Schedules for Real-Time U-Net Denoising](https://publikationen.bibliothek.kit.edu/en/1000195383)|GPUスケジューリング|
+|S|[Forget Superresolution, Sample Adaptively](https://balint.io/fssa/)|デノイズ込みの配分|
+|S|[Denoising-Aware Adaptive Sampling](https://graphics.ucsd.edu/~henrik/papers/daas.pdf)|残差配分|
+|S+|[Rendering Participating Media Using Path Graphs](https://arxiv.org/abs/2404.11894)|媒質の多重散乱再利用|
+|S|[Efficient Monte Carlo Rendering of Implicit-Shaped Volumetric Emitters](https://www.sciopen.com/article/10.26599/CVM.2026.9450552)|SDF発光体|
+|A|[A Control Variates Technique for Null-Collision Monte Carlo Algorithms](https://www.sciencedirect.com/science/article/abs/pii/S0022407326001949)|ヌル衝突制御変量|
+|A|[Don't Splat Your Gaussians](https://arxiv.org/abs/2405.15425)|Gaussian散乱媒質|
+|S|[Local Shading Coherence Extraction for SIMD-Efficient Path Tracing on CPUs](https://diglib.eg.org/items/c6718bf7-6857-4428-bd1f-024fc7e2edd8)|局所SIMD処理|
+|未指定|[Efficient Metropolis Path Sampling for Material Editing and Re-rendering](https://diglib.eg.org/items/e6c5d981-18bf-4c9c-915f-7357cecf49c3)|材質編集|
+|未指定|[Dynamic Scheduling for Data-Parallel Path Tracing of Large-Scale Instanced Scenes](https://pubmed.ncbi.nlm.nih.gov/41628046/)|分散負荷配分|
+|未指定|[EventTracer](https://lagrangeli.github.io/EventTracer-simulator/)|camera-research向けイベントカメラ|

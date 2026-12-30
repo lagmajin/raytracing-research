@@ -614,9 +614,37 @@ float lightingMix(float3 p,float3 d,float3 n,float a) {
     float score=.54-a+.15*(1-v)+.16*aligned/max(sum,1e-10);
     return clamp(2.5*score,0.,.95);
 }
+#ifdef RT_GUIDE119
+#ifdef RT_GUIDE_MASK
+static uint guideCell119;
+#endif
+// Mixture of cosine and cosine folded into the half facing a pilot axis.
+// A half turn around n preserves solid angle and the cosine term.
+float guideSide119(float3 n,float3 wi) {
+#ifdef RT_GUIDE_MASK
+    if(((RT_GUIDE_MASK>>guideCell119)&1u)==0u) return 0.;
+#endif
+#if RT_GUIDE119 == 1
+    float3 axis=float3(0.,0.,-1.);
+#elif RT_GUIDE119 == 2
+    float3 axis=float3(0.,1.,0.);
+#else
+    float3 axis=float3(0.,0.,1.);
+#endif
+    float3 t=axis-n*dot(axis,n);
+    return dot(t,t)<1.e-6 ? 0. : sign(dot(t,wi));
+}
+float3 guide119(float3 n,float3 wi,float u) {
+    return u<.25 && guideSide119(n,wi)<0. ? 2.*dot(n,wi)*n-wi : wi;
+}
+#endif
 float proposalPdf(float a,float mixWeight,float3 n,float3 d,float3 wi) {
     float l=saturate(dot(n,wi));
+#ifdef RT_GUIDE119
+    if(mixWeight==0) return (l/PI)*(1.+.25*guideSide119(n,wi));
+#else
     if(mixWeight==0) return l/PI;
+#endif
     float v=saturate(-dot(n,d));
     float3 h=wi-d;
     float z=saturate((v+l)*(v+l)/max(1e-30,dot(h,h)));
@@ -2182,6 +2210,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
             }
             if(visible) wi=visibleReflection(n,d,m.alpha,su,sv);
             else wi=cosineSample(n,su,sv);
+#ifdef RT_GUIDE119
+            if(mixWeight==0) wi=guide119(n,wi,float(hash(rng^0x319bc2fdu)>>8u)/16777216.);
+#endif
             float l=dot(n,wi);
             if(!(l>0) || (geometric && dot(h.n,wi)<=0)) break;
             if(geometric) beta=beta*horizonMask(h.n,n,wi);
@@ -2190,6 +2221,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 beta*=layeredTint(depth,m,n,d,wi,warp,weft,coverage)*(l/(PI*previousPdf));
             } else {
                 beta*=m.color;
+#ifdef RT_GUIDE119
+                if(!rough) beta*=l/(PI*previousPdf);
+#endif
                 if(rough) {
 #if RT_FORMULA & 4
                     if(mixWeight==1 && m.invLoss==0) {
@@ -2412,6 +2446,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
 #endif
     uint pixel=id.y*dimensions.x+id.x;
+#ifdef RT_GUIDE_MASK
+    uint2 cell119=id.xy*uint2(8u,4u)/uint2(dimensions.xy);
+    guideCell119=cell119.y*8u+cell119.x;
+#endif
 #if RT_LANES <= 1
     // Non-temporal beauty batches reserve this tag for in-place accumulation.
     bool frameMean = guarded || schedule == 0xacc0u;
