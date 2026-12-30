@@ -1,3 +1,4 @@
+static std::string packetVariant;
 static bool glassFit=false;
 static unsigned crossTile=0, blockerPolicy=0;
 static bool materialOrder=false;

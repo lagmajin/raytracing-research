@@ -14,6 +14,8 @@ image=root/'view.pfm'
 def trial(mode,count,reference=None):
     shader=root/f'{mode}.spv'
     flags=[] if mode==0 else [f'-DRT_Z_TIME={mode}']
+    if mode==3:
+        flags=['-DRT_NILE_GRID=1']
     if count==1:
         # Keep area sampling enabled and set the forward and MIS reverse
         # budgets to one instead of switching to the light centroid.
@@ -60,12 +62,14 @@ def trial(mode,count,reference=None):
 
 
 if __name__=='__main__':
+    import sys
+    nile='--nile' in sys.argv
     ref=trial(0,4)
     np.save(root/"reference.npy",ref)
     rows=[]
     for count in (1,2,4):
-        for mode in (0,1,2):
+        for mode in ((0,3) if nile else (0,1,2)):
             row=trial(mode,count,ref)
             rows.append(row)
             print(count,mode,row['median'],row['errors'][16],flush=True)
-            (root/'results.json').write_text(json.dumps(rows,indent=2)+'\n')
+            (root/('nile.json' if nile else 'results.json')).write_text(json.dumps(rows,indent=2)+'\n')

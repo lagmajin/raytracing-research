@@ -56,6 +56,26 @@ bool projectedInside(SV3 o, SV3 d, SV3 a, SV3 u, SV3 v) {
         U>0.002*D && V>0.002*D && U+V<0.998*D && T>0.001*D && T<0.999*D;
 }
 #endif
+#ifdef RT_PENUMBRA
+// Project a single opaque witness over a rectangle, then descend only
+// into the child containing the requested sample. A failed leaf is unknown.
+// Each oriented edge and the two endpoint constraints are affine in d.
+bool coversLightCell(SV3 o,SV3 d,SV3 x,SV3 y,SV3 p,SV3 u,SV3 v) {
+    return projectedInside(o,d,p,u,v) && projectedInside(o,d+x,p,u,v)
+        && projectedInside(o,d+y,p,u,v) && projectedInside(o,d+x+y,p,u,v);
+}
+bool coversLightSample(SV3 o,SV3 d,SV3 x,SV3 y,float a,float b,SV3 p,SV3 u,SV3 v) {
+    if(coversLightCell(o,d,x,y,p,u,v)) return true;
+    for(uint level=0u;level<2u;level++) {
+        x*=0.5; y*=0.5;
+        a*=2.0; b*=2.0;
+        if(a>=1.0) { d+=x; a-=1.0; }
+        if(b>=1.0) { d+=y; b-=1.0; }
+        if(coversLightCell(o,d,x,y,p,u,v)) return true;
+    }
+    return false;
+}
+#endif
 bool blocksSegment(SV3 origin, SV3 dir, float lengthToLight, SV3 a, SV3 u, SV3 v) {
 #ifdef RT_DISTANCE_WITNESS
     // Triangle AABB lower bound against the segment enclosing sphere.

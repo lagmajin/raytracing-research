@@ -1,5 +1,5 @@
-"""Resident DXR/Vulkan comparisons. Pick one of --cross, --srdh, --glass
-or omit all three for material ordering. Optionally restrict to --dxr or --vk.
+"""Resident DXR/Vulkan comparisons. Pick one of --cross, --srdh, --packets, --glass
+or omit all switches for material ordering. --packets --vk --hot-cuts tests 16 area draws. Optionally restrict to --dxr or --vk.
 """
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -9,9 +9,20 @@ import dxr_resident as bench
 cross='--cross' in sys.argv
 srdh='--srdh' in sys.argv
 glass='--glass' in sys.argv
-if sum((cross,srdh,glass))>1 or ('--dxr' in sys.argv and '--vk' in sys.argv):
+packets='--packets' in sys.argv
+cuts='--hot-cuts' in sys.argv
+if cuts and ('--vk' not in sys.argv or not packets):
+    raise SystemExit('--hot-cuts requires --packets --vk')
+variants={'base':[], 'collab':['-DRT_COLLAB=1'], 'recent':['-DRT_SRDH=1'],
+          'penumbra':['-DRT_SRDH=1','-DRT_PENUMBRA=1'], 'srdh':['-DRT_SRDH=2'],
+          'ranked':['-DRT_SRDH=2','-DRT_PENUMBRA=1'],
+          'combined':['-DRT_SRDH=2','-DRT_PENUMBRA=1','-DRT_COLLAB=1']}
+if cuts:
+    variants={key:variants[key] for key in ('base','srdh')}
+    variants['hot']=['-DRT_SRDH=2','-DRT_HOT_CUTS=1']
+if sum((cross,srdh,glass,packets))>1 or ('--dxr' in sys.argv and '--vk' in sys.argv):
     raise SystemExit(__doc__)
-root=Path('out')/('glass-fit' if glass else 'srdh' if srdh else
+root=Path('out')/('hot-cuts' if cuts else 'packets' if packets else 'glass-fit' if glass else 'srdh' if srdh else
                   'cross-order' if cross else 'material-order')
 root.mkdir(exist_ok=True)
 def dxr():
@@ -30,10 +41,12 @@ def dxr():
             modes={'base':[], 'recent':['--clas-recent'], 'srdh':['--clas-srdh']}
         if glass:
             modes={'base':[], 'glass':['--clas-glass-fit']}
+        if packets:
+            modes={name:[] if name=='base' else ['--clas-'+name] for name in variants}
         for i in range(3):
             for name in (reversed(modes) if i%2 else modes):
                 row=bench.measure(scene,common,name,modes[name],i,ref)
-                if srdh:
+                if srdh or packets:
                     row['shadow_rays']=json.loads((root/(scene.stem+'.pfm.json')).read_text())['shadow_rays']
                 row.update(api='dxr',scene=label)
                 rows.append(row)
@@ -72,6 +85,8 @@ def vulkan():
             modes={'base':[], 'recent':['-DRT_SRDH=1'], 'srdh':['-DRT_SRDH=2']}
         if glass:
             modes={'base':[], 'glass':['-DRT_FRESNEL150=1']}
+        if packets:
+            modes=variants
         refs=[]
         for name,flags in modes.items():
             defines=['-DRT_TRIANGLE_QUERY=1']+flags+(['-DRT_TWO_POSES=1'] if moving else [])
@@ -84,7 +99,7 @@ def vulkan():
                 cmd[1]=scene
                 cmd[7]=root/(name+'.spv')
                 for flag in ('--area-samples','--indirect-samples'):
-                    cmd[cmd.index(flag)+1]='2'
+                    cmd[cmd.index(flag)+1]='16' if cuts and flag=='--area-samples' else '2'
                 cmd+=['--triangle-queries','--direct-mode','full-ray','--mis','--ray-only']
                 if moving:
                     cmd+=['--pose-triangles','16384']
@@ -123,10 +138,17 @@ def paired():
     from live_temporal import command,update
     image=root/'paired.pfm'
     cmd=command('vulkan',Path('build-hybrid-preview-vulkan'),Path('out/interiors/kitchen'),image,'--interactive')
-    names=['base','recent','srdh'] if srdh else ['base','cross','predict'] if cross else ['base','direction','material']
+    if cuts:
+        names=['base','srdh','hot']
+    elif packets or srdh:
+        names=['base','recent','srdh']
+    elif cross:
+        names=['base','cross','predict']
+    else:
+        names=['base','direction','material']
     cmd[7]=root/'base.spv'
     for flag in ('--area-samples','--indirect-samples'):
-        cmd[cmd.index(flag)+1]='2'
+        cmd[cmd.index(flag)+1]='16' if cuts and flag=='--area-samples' else '2'
     cmd+=['--triangle-queries','--direct-mode','full-ray','--mis','--ray-only',
           '--mis-shader',root/(names[1]+'.spv'),'--mis-shader',root/(names[2]+'.spv')]
     with (root/'paired.log').open('w') as log, subprocess.Popen(cmd,stdin=subprocess.PIPE,
@@ -169,9 +191,58 @@ def paired():
     print(np.median(samples,axis=1))
 
 
+def confirm_recent():
+    # The previous-hit baseline was faster than both new DXR shadow
+    # variants on the two grids. Repeat it in balanced process order.
+    bench.root=root
+    repeats=[]
+    for label in ('dynamic','tiled'):
+        scene=Path(f'out/dxr-combo/{label}.rt')
+        ref=bench.read_pfm(Path(f'out/dxr-combo/{label}-clas.pfm'))
+        common=['--wave-stats','--sphere-grid','128','64','--move-spheres','0.00390625']
+        for phase in range(4):
+            for name in (('base','recent') if phase%2==0 else ('recent','base')):
+                row=bench.measure(scene,common,name,[] if name=='base' else ['--clas-recent'],phase,ref)
+                row.update(scene=label)
+                repeats.append(row)
+    (root/'confirm.json').write_text(json.dumps(repeats,indent=2)+'\n')
+
+
+def select_grids():
+    """Apply only a locally confirmed win to the matching benchmark fixture."""
+    bench.root=root
+    trials=[json.loads((root/name).read_text()) for name in ('dxr.json','confirm.json')]
+    def wins(rows,label):
+        def score(mode):
+            a=[r for r in rows if r['scene']==label and r['mode']==mode]
+            if len(a)<3 or any(r['changed'] or r['rmse']!=0 for r in a):
+                return None
+            return np.median([[r[k] for k in ('median','p95','wall_per_frame','mib')] for r in a],axis=0)
+        base,candidate=score('base'),score('recent')
+        return (base is not None and candidate is not None and
+                np.all(candidate<=base*[.97,1.10,1.03,1]+[0,0,0,5]))
+    selected=[]
+    for label in ('dynamic','tiled'):
+        use=all(wins(rows,label) for rows in trials)
+        scene=Path(f'out/dxr-combo/{label}.rt')
+        ref=bench.read_pfm(Path(f'out/dxr-combo/{label}-clas.pfm'))
+        common=['--wave-stats','--sphere-grid','128','64','--move-spheres','0.00390625']
+        row=bench.measure(scene,common,'recent' if use else 'base',['--clas-recent'] if use else [],0,ref)
+        if row['changed'] and use:
+            row=bench.measure(scene,common,'base',[],0,ref)
+        if row['changed']:
+            raise ValueError('grid reference mismatch')
+        row.update(scene=label)
+        selected.append(row)
+    (root/'selected.json').write_text(json.dumps(selected,indent=2)+'\n')
+
+
 if __name__=='__main__':
     if '--vk' not in sys.argv:
         dxr()
+        if packets:
+            confirm_recent()
+            select_grids()
     if '--dxr' not in sys.argv:
         vulkan()
         if not glass:

@@ -1054,6 +1054,33 @@ float3 transportValue(uint endpoint, float3 value, inout float3 bins[4], uint so
     return passIndex == 0 || passIndex == layer ? value : 0;
 }
 
+#if defined(RT_COLLAB) && defined(RT_CHECKER)
+// A pair of active lanes in the same mip-zero footprint fetches one
+// row each. Preserve the hardware path at discontinuities and other LODs.
+float3 pairedFilter(float2 uv,uint layer,float lod) {
+    uint w,h,l,m;
+    checkerTexture.GetDimensions(0,w,h,l,m);
+    float2 p=frac(uv)*float2(w,h)-0.5;
+    int2 cell=int2(floor(p));
+    uint lane=WaveGetLaneIndex(), other=lane^1u;
+    uint4 live=WaveActiveBallot(true);
+    if((live[other/32]&(1u<<(other%32)))==0) other=lane;
+    int2 peerCell=WaveReadLaneAt(cell,other);
+    uint peerLayer=WaveReadLaneAt(layer,other);
+    float peerLod=WaveReadLaneAt(lod,other);
+    if(other!=lane && layer==peerLayer && all(cell==peerCell) && lod==0 && peerLod==0) {
+        int2 size=int2(w,h);
+        int2 xy=(cell+int2(0,lane&1u)+size)%size;
+        float3 left=checkerTexture.Load(int4(xy,layer,0)).rgb;
+        float3 rightTap=checkerTexture.Load(int4((xy+int2(1,0))%size,layer,0)).rgb;
+        float3 pl=WaveReadLaneAt(left,other),pr=WaveReadLaneAt(rightTap,other);
+        float2 f=frac(p);
+        float3 own=lerp(left,rightTap,f.x),peer=lerp(pl,pr,f.x);
+        return (lane&1u)==0 ? lerp(own,peer,f.y) : lerp(peer,own,f.y);
+    }
+    return checkerTexture.SampleLevel(checkerSampler,float3(uv,layer),lod).rgb;
+}
+#endif
 float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omitted, inout float3 bins[4], inout uint shadowRng,uint sampleId,uint pixelKey,uint pixelSpp,uint pixelIndex
 #if RT_PROBE == 7
              ,out PathGuide guide, Hit centerHit, bool reuseCenterHit
@@ -1492,7 +1519,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 localTex=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,texRng);
             } else
 #endif
+#ifdef RT_COLLAB
+            localTex=pairedFilter(texcoord,m.textureLayer,lod);
+#else
             localTex=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
+#endif
             m.color*=localTex;
 #endif
         }
@@ -2124,6 +2155,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     bool blocked=false;
                                     [branch] if(hotFace!=0xffffffffu && hotFace!=qi && hotFace!=h.quadIndex) {
                                         Quad candidate=quads[hotFace];
+#ifdef RT_PENUMBRA
+                                        if(!triangleEmitter(q))
+                                            blocked=coversLightSample(so,q.p-so,q.u,q.v,a,b,candidate.p,candidate.u,candidate.v);
+                                        if(!blocked)
+#endif
                                         blocked=projectedInside(so,sd,candidate.p,candidate.u,candidate.v);
                                     }
                                     if(blocked) {

@@ -1,4 +1,14 @@
 #version 460
+#ifdef RT_HOT_CUTS
+#if !defined(RT_SRDH) || defined(RT_PENUMBRA)
+#error Hot cuts need a blocker policy and replace the per-sample hierarchy
+#endif
+#define RT_PROJECTED_CUTS
+#endif
+#ifdef RT_COLLAB
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#endif
 #ifdef RT_MATERIAL_ORDER
 #if defined(RT_ROOM_NODES) || defined(RT_GLOBAL_ROOM) || defined(RT_SER)
 #error Material reordering requires ordinary room tracing
@@ -341,6 +351,21 @@ vec3 bilinear(uint offset, ivec2 dimensions, vec2 uv) {
     ivec2 p10 = wrapTexel(lower + ivec2(1, 0), dimensions);
     ivec2 p01 = wrapTexel(lower + ivec2(0, 1), dimensions);
     ivec2 p11 = wrapTexel(lower + ivec2(1, 1), dimensions);
+#ifdef RT_COLLAB
+    // Adjacent active peers sharing a full footprint need two loads each.
+    uint lane=gl_SubgroupInvocationID,peer=lane^1u;
+    if(!subgroupBallotBitExtract(subgroupBallot(true),peer)) peer=lane;
+    uvec4 ids=offset+uvec4(p00.y*dimensions.x+p00.x,p10.y*dimensions.x+p10.x,
+                           p01.y*dimensions.x+p01.x,p11.y*dimensions.x+p11.x);
+    uvec4 other=subgroupShuffle(ids,peer);
+    if(peer!=lane && all(equal(ids,other))) {
+        uint row=(lane&1u)*2u;
+        vec3 l=texels[ids[row]].rgb,r=texels[ids[row+1u]].rgb;
+        vec3 pl=subgroupShuffle(l,peer),pr=subgroupShuffle(r,peer);
+        vec3 own=mix(l,r,f.x),adjacent=mix(pl,pr,f.x);
+        return row==0u ? mix(own,adjacent,f.y) : mix(adjacent,own,f.y);
+    }
+#endif
     vec3 a = mix(texels[offset + uint(p00.y * dimensions.x + p00.x)].rgb,
                  texels[offset + uint(p10.y * dimensions.x + p10.x)].rgb, f.x);
     vec3 b = mix(texels[offset + uint(p01.y * dimensions.x + p01.x)].rgb,
@@ -735,6 +760,10 @@ uint projectedCells(uint id,uint receiver,uint emitter,vec3 pos,vec3 ng,vec3 a,v
     trianglePositions(id,tri,t,u,v);
     u-=t; v-=t;
     vec3 d=a-o;
+#ifdef RT_HOT_CUTS
+    // Match areaWeight when its ray uses the pre-offset direction.
+    if((roomFlags()&2u)==0u) d=a-pos;
+#endif
     uint bits=0u;
     for(uint k=0u;k<4u;k++)
         if(projectedInside(o,d+x*float(k&1u)+y*float(k>>1u),t,u,v)) bits|=1u<<k;
@@ -832,7 +861,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     if (!(shadowDistance > 3.0e-7)) return 0.0;
     vec3 shadowDirection = offsetOriginSegment ? shadowDelta / shadowDistance : wi;
     bool reuse=(scenePaths()&0x40000000u)!=0u && !writeVisibility && counts.x>1.0;
-#if defined(RT_PROJECTED_CUTS) || defined(RT_DISTANCE_WITNESS) || defined(RT_FORCE_WITNESS)
+#if (defined(RT_PROJECTED_CUTS) && !defined(RT_HOT_CUTS)) || defined(RT_DISTANCE_WITNESS) || defined(RT_FORCE_WITNESS)
     reuse=!writeVisibility && counts.x>1.0;
 #endif
 #ifdef RT_NO_WITNESS99
@@ -1004,6 +1033,26 @@ uint primaryBudget;
 uint pathEvents;
 uvec3 eventCounts = uvec3(0);
 
+#ifdef RT_NILE_GRID
+// NILE section 4.2: split a reversed scalar index into two grid axes.
+// A shared random translation per pixel/emitter preserves the grid.
+// Bayer's diagonal also separates consecutive pairs on both axes.
+uint compactAxis(uint v) {
+    v&=0x55555555u;
+    v=(v|(v>>1u))&0x33333333u;
+    v=(v|(v>>2u))&0x0f0f0f0fu;
+    v=(v|(v>>4u))&0x00ff00ffu;
+    return (v|(v>>8u))&0xffffu;
+}
+vec2 nileGrid(uint index,uint seed) {
+    uint z=bitfieldReverse(index);
+    uint x=compactAxis(z),y=compactAxis(z>>1u);
+    x^=y;
+    uvec2 shift=uvec2(scramble(seed),scramble(seed^0xa0761d65u))>>9u;
+    uvec2 bits=(shift+(uvec2(x,y)<<7u))&0x7fffffu;
+    return (vec2(bits)+.5)/8388608.;
+}
+#endif
 vec3 samplePoint(LightData light, vec3 a, vec3 b, vec3 c, vec2 uv) {
     if ((sceneFeatures&64u)!=0u && light.meta.z != 0u) uv = sqrt(uv.x) * vec2(1.0 - uv.y, uv.y);
     return a + (b - a) * uv.x + (c - a) * uv.y;
@@ -1398,7 +1447,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             vec2 shift = (vec2((key ^ halfPeriod) >> 9u, scramble(key ^ 0xa0761d65u) >> 9u) + 0.5) / 8388608.0;
 #ifdef RT_PROJECTED_CUTS
             uint blocked=0u, tested=0xffffffffu;
-#ifdef RT_POINT_ONLY
+#ifdef RT_HOT_CUTS
+            bool project=count>=16u && (roomFlags()&4u)==0u && light.meta.z==0u;
+#elif defined(RT_POINT_ONLY)
             bool project=false;
 #else
             bool project=count>=16u && (roomFlags()&6u)==2u && light.meta.z==0u;
@@ -1409,8 +1460,13 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #endif
             for (uint j = 0u; j < count; ++j) {
 #ifdef RT_PROJECTED_CUTS
-                if(project && tested!=primaryBlocker && primaryBlocker!=0xffffffffu && j+8u<count) {
-                    tested=primaryBlocker;
+#ifdef RT_HOT_CUTS
+                uint projectionCandidate=hotFace;
+#else
+                uint projectionCandidate=primaryBlocker;
+#endif
+                if(project && tested!=projectionCandidate && projectionCandidate!=0xffffffffu && j+8u<count) {
+                    tested=projectionCandidate;
                     blocked|=projectedCells(tested,sourcePrimitiveId,light.meta.x,position,geometricNormal,a,b,c);
                     if(blocked==15u) {
 #ifdef RT_CUT_AUDIT
@@ -1430,6 +1486,12 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 if (j!=0u) uv=fract(shift+vec2(float(j)/float(count),float(bitfieldReverse(j))*2.3283064365386963e-10));
 #else
                 vec2 uv = fract(shift + vec2(float(j) / float(count), float(bitfieldReverse(j)) * 2.3283064365386963e-10));
+#endif
+#ifdef RT_NILE_GRID
+                if(vertexKey==0u && light.meta.z==0u) {
+                    uint sequence=uint(params.right.w)*count+j;
+                    uv=nileGrid(sequence,linearIndex^scramble(i+0x75923e15u));
+                }
 #endif
 #ifdef RT_PROJECTED_CUTS
                 if((blocked&(1u<<((uv.x>=0.5?1u:0u)+(uv.y>=0.5?2u:0u))))!=0u) {
@@ -1519,6 +1581,22 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #endif
 #ifdef RT_ROOM_DAY
                 if(radial(light)) point=light.positionArea.xyz;
+#endif
+#ifdef RT_PENUMBRA
+                if(hotFace!=kMissId && light.meta.z==0u && (roomFlags()&4u)==0u) {
+                    TriangleData blocker=triangles[hotFace];
+                    if(blocker.ids.x!=sourcePrimitiveId && blocker.ids.x!=light.meta.x) {
+                        vec3 t0,t1,t2;
+                        trianglePositions(hotFace,blocker,t0,t1,t2);
+                        float side=dot(geometricNormal,point-position)>=0. ? 1. : -1.;
+                        vec3 o=position+geometricNormal*(side*1.e-7);
+                        vec3 start=(roomFlags()&2u)!=0u ? o : position;
+                        if(coversLightSample(o,a-start,b-a,c-a,uv.x,uv.y,t0,t1-t0,t2-t0)) {
+                            observeFace(hotFace);
+                            continue;
+                        }
+                    }
+                }
 #endif
                 float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
                                      shadingNormal, i, light, point, m, incident, vec2(float(count), (roomFlags() & 64u) != 0u ? continuations : 0u),density,lightSample)/density;
