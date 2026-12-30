@@ -71,3 +71,5 @@ python experiments/renderer-performance/dxr_resident.py --replay
 - tiled の pos は独立2対で約5.5%と4.8%短縮し採用。dynamic は再試験で3%を割り、Kitchen も通常版を維持した。Kitchen の args-move は約3%弱の改善と引き換えに約142 MiB増える。単発の差を恒常的な性能差とは見なさない。
 - tiled で pos に tr を追加した時の使用量を追加測定。2/8/16/32回一括で 96.56/122.44/156.94/225.94 MiB。通常 TLAS はすべて90.69 MiB。最終 PFM は全て一致。明示スクラッチを再利用しても一括回数とともに約4.31 MiB/回増加。内部割当の帰属や解放後の挙動は未特定。連続時の自動採用を見送った。
 - sub1 の先頭は 340dba61。MG-CG の研究は今回の処理に適用していない。
+
+[後続検証と修正。PTLASのメモリ増加と三角形専用カーネル](dxr-scratch.md)

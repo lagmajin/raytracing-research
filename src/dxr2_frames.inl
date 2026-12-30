@@ -1,5 +1,8 @@
-// The initial render is the warm-up. Queue all following frames together.
+// The initial render is the warm-up. Limit outstanding PTLAS commands to two.
+// Resolve all timestamps together, with one final image transfer.
 // Alternate original/moved poses, ending on the same pose as the warm-up.
+auto replayStart=Timer::now();
+D3D12_RTAS_PARTITIONED_TLAS_OPERATION_DATA recorded[2]{};
 const UINT count=UINT(clasFrames);
 D3D12_QUERY_HEAP_DESC fq{};
 fq.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
@@ -27,7 +30,10 @@ for(UINT f=0;f<count;++f) {
     if(move) {
         d.uavBarrier();
         if(ptlas) {
-            partitioned(d,moved ? instances : original,tlas,changes,moved ? shift : 0.f,&work);
+            // WRL operator& releases the existing scratch reference before the call.
+            auto prior=work.Get();
+            partitioned(d,moved ? instances : original,tlas,changes,moved ? shift : 0.f,std::addressof(work),&recorded[moved]);
+            if(prior && prior!=work.Get()) throw std::runtime_error("PTLAS scratch changed during replay");
         } else {
             D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC build{};
             build.Inputs=ti;
@@ -58,11 +64,17 @@ for(UINT f=0;f<count;++f) {
     counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
     d.list->ResourceBarrier(1,&counterBarrier);
     stamp(f*3+2);
+    if(move && ptlas && (f%2)==1 && f+1<count) {
+        d.submit();
+        check(d.allocator->Reset(),"PTLAS allocator");
+        check(d.list->Reset(d.allocator.Get(),pipeline.Get()),"PTLAS list");
+    }
 }
 d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
 d.list->CopyBufferRegion(counterRead.Get(),0,counter.Get(),0,28);
 d.list->ResolveQueryData(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,fq.Count,results.Get(),0);
 d.submit();
+clasWallMs=std::chrono::duration<double,std::milli>(Timer::now()-replayStart).count();
 D3D12_RANGE range{0,count*24u};
 void* mapped=nullptr;
 check(results->Map(0,&range,&mapped),"CLAS frame timings");

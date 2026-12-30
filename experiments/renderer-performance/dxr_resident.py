@@ -33,18 +33,22 @@ def measure(scene, common, mode, flags, phase, reference):
     draw = data['resident_ms']
     update = data['clas_update_ms']
     assert len(draw) == len(update) == frames
-    costs = [a+b for a,b in zip(draw, update)][2:]
+    costs = [a+b for a,b in zip(draw, update)][2 if frames > 2 else 0:]
     peak = max(map(int, re.findall(rb'studio_budget=\w+ local=(\d+)', run.stderr)))
     row = dict(mode=mode, phase=phase, args=args, seconds=elapsed, draw=draw, update=update,
                median=statistics.median(costs), p95=float(np.percentile(costs,95)),
                mib=peak/2**20, build=data['gpu_as_build_ms'],
                changed=int(np.any(reference!=pixels,axis=2).sum()),
                rmse=float(np.sqrt(np.mean((reference-pixels)**2))))
+    if 'clas_wall_ms' in data:
+        row['wall_per_frame']=data['clas_wall_ms']/frames
     print(scene.stem, phase, mode, round(row['median'],4), row['changed'],flush=True)
     return row
 
 
 def eligible(r, base):
+    if 'wall_per_frame' in r and r['wall_per_frame'] > base['wall_per_frame']*1.03:
+        return False
     return (not r['changed'] and r['median'] < .97*base['median']
             and r['p95'] <= 1.10*base['p95'] and r['mib'] <= base['mib']+5)
 
@@ -60,6 +64,8 @@ def tune(label, replay=False):
     modes = {'base':[], 'pos':pos, 'args':gpu, 'move':relocate,
              'args-move':gpu+relocate, 'move-pos':relocate+pos,
              'args-move-pos':gpu+relocate+pos}
+    if not dynamic:
+        modes.update({'tri':['--clas-triangles'], 'tri-wave':['--clas-triangles','--wave-stats']})
     if dynamic:
         tr = ['--translate-partitions']
         modes.update({'tr':tr,'tr-pos':tr+pos,'tr-args-pos':tr+gpu+pos,

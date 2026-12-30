@@ -351,7 +351,11 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
     RayQuery<RAY_FLAG_NONE> q;
 #elif defined(RT_CLUSTERED)
     // Preview DXC does not yet declare the HLSL constant from the specification.
+#ifdef RT_CLAS_TRIANGLES
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0x2> q;
+#else
     RayQuery<RAY_FLAG_FORCE_OPAQUE, 0x2> q;
+#endif
 #else
 #ifdef RT_TRIANGLE_QUERY
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
@@ -360,7 +364,7 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
 #endif
 #endif
     q.TraceRayInline(world, shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE, 0xff, ray);
-#if defined(RT_OPAQUE_ONCE99) && defined(RT_TRIANGLE_QUERY) && defined(RT_OPAQUE_WITNESS)
+#if defined(RT_CLAS_TRIANGLES) || (defined(RT_OPAQUE_ONCE99) && defined(RT_TRIANGLE_QUERY) && defined(RT_OPAQUE_WITNESS))
     // Forced opaque triangles, no procedural candidates or any-hit callbacks.
     q.Proceed();
 #else

@@ -425,6 +425,7 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
     std::string file=filter?RT_FILTER_PATH:path;
 #ifdef RT_AGILITY_PREVIEW
     if(clustered && objectPositions) file+=".positions";
+    if(clustered && clasTriangles) file+=".tri";
 #endif
     if(spatial) file+=temporalEntry ? ".spatial.temporal" : merge ? ".spatial.merge" : ".spatial.nostats";
     else {
@@ -797,6 +798,7 @@ int main(int argc,char** argv) {
 #ifdef RT_AGILITY_PREVIEW
             if(arg=="--translate-partitions") { ptlas=translatePartitions=true; continue; }
             if(arg=="--vertex-cache" && i+1<argc) { vertexCacheDir=argv[++i]; continue; }
+            if(arg=="--clas-triangles") { requireClusters=clasTriangles=true; continue; }
             if(arg=="--clas-frames" && i+1<argc) {
                 clasFrames=std::stoi(argv[++i]);
                 if(clasFrames<2 || clasFrames>32) throw std::runtime_error("Expected 2..32 CLAS frames");
@@ -1682,6 +1684,8 @@ int main(int argc,char** argv) {
             std::chrono::steady_clock::now()-faceStart).count();
         if((ommDemo || ommAlpha) && quads.empty()) throw std::runtime_error("OMM modes need at least one quad or triangle");
 #ifdef RT_AGILITY_PREVIEW
+        if(clasTriangles && (!spheres.empty() || move || ptlas || objectPositions || comboAuto))
+            throw std::runtime_error("--clas-triangles requires triangle-only CLAS without position fetch");
         if(comboAuto && clustered) {
             // Limit the alternative normal reconstruction to the small moving-grid workload.
             const bool smallGrid=move && side>=128 && !spheres.empty() && quads.size()<=42u*145u;
@@ -3620,6 +3624,7 @@ int main(int argc,char** argv) {
         }
         std::ostringstream samples,baseline,stages,spatialTimes,wfStageSeries;
 #ifdef RT_AGILITY_PREVIEW
+        double clasWallMs=0;
         std::ostringstream clasUpdates;
         if(clasFrames) {
 #include "dxr2_frames.inl"
@@ -4485,6 +4490,8 @@ int main(int argc,char** argv) {
              <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
+             <<", \"clas_wall_ms\": "<<clasWallMs
+             <<", \"clas_triangles\": "<<clasTriangles
              <<", \"clas_update_ms\": ["<<clasUpdates.str()<<"]"
              <<", \"clas_combo_auto\": "<<comboAuto<<", \"object_positions\": "<<objectPositions
              <<", \"cluster_templates\": "<<(useClusterTemplates?"true":"false")
