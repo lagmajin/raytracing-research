@@ -25,7 +25,9 @@ static ComPtr<ID3D12Resource> packPositions(Device& d,const std::vector<float>& 
     packedBytes=packed.size()*2;
     return d.upload(packed);
 }
+#include "dxr2_mixed.hpp"
 struct ClusterBuildStats {
+    MixedInput mixed;
     ComPtr<ID3D12RootSignature> templateRoot;
     ComPtr<ID3D12PipelineState> templatePSO;
     UINT count = 0;
@@ -76,6 +78,10 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
         if(compressedVertices) {
             a.VertexBufferStride=0;
             a.VertexBuffer=vertices->GetGPUVirtualAddress()+UINT64(i)*(12+42*18*2);
+        }
+        if(mixedClas) {
+            a.VertexBuffer=vertices->GetGPUVirtualAddress()+stats.mixed.offsets.at(i);
+            if(stats.mixed.quantized[i]) a.VertexBufferStride=0;
         }
         a.IndexBuffer = indexBuffer->GetGPUVirtualAddress();
         a.GeometryIndexAndFlagsArray = geometryBuffer->GetGPUVirtualAddress() + uint64_t(first) * 2 * sizeof(UINT);
@@ -186,10 +192,56 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
         d.list->SetComputeRootUnorderedAccessView(2,argBuffer->GetGPUVirtualAddress());
         d.list->Dispatch((clusterCount+63)/64,1,1);
         readable(argBuffer.Get());
-    } else argBuffer=d.upload(args);
+    } else {
+        if(mixedClas) std::stable_partition(args.begin(),args.end(),[](const auto& a){return a.VertexBufferStride!=0;});
+        argBuffer=d.upload(args);
+    }
+    struct Chunk { UINT first; UINT64 offset; D3D12_RTAS_CLUSTER_TRIANGLES_INPUTS_DESC desc; };
+    std::vector<Chunk> chunks;
     D3D12_RTAS_OPERATION_PREBUILD_INFO sizes{};
-    device->GetRTASOperationPrebuildInfo(&input, &sizes);
+    if(mixedClas) {
+        const UINT split=clusterCount-stats.mixed.compactCount;
+        for(UINT first=0;first<clusterCount;) {
+            bool packed=first>=split;
+            UINT n=packed ? std::min(1024u,clusterCount-first) : split-first;
+            auto part=desc;
+            part.ClusterLimits.MaxArgCount=n;
+            part.ClusterLimits.MaxTotalTriangleCount=0;
+            part.ClusterLimits.MaxSumOfUniqueVertexIndexCounts=0;
+            for(UINT j=first;j<first+n;++j) {
+                part.ClusterLimits.MaxTotalTriangleCount+=args[j].TriangleCount;
+                part.ClusterLimits.MaxSumOfUniqueVertexIndexCounts+=args[j].UniqueVertexIndexCount;
+            }
+            if(packed) {
+                part.VertexFormat=D3D12_VERTEX_FORMAT_COMPRESSED1;
+                part.MaxCompressedClusterPositionsSize=12+42*18*2;
+            }
+            D3D12_RTAS_OPERATION_PREBUILD_INFO cap{};
+            input.pClusterTrianglesDesc=&part;
+            device->GetRTASOperationPrebuildInfo(&input,&cap);
+            if(!cap.ResultDataMaxSizeInBytes) throw std::runtime_error("invalid mixed CLAS size");
+            chunks.push_back({first,sizes.ResultDataMaxSizeInBytes,part});
+            sizes.ResultDataMaxSizeInBytes+=(cap.ResultDataMaxSizeInBytes+255)&~UINT64(255);
+            sizes.ScratchDataSizeInBytes=std::max(sizes.ScratchDataSizeInBytes,cap.ScratchDataSizeInBytes);
+            first+=n;
+        }
+        input.pClusterTrianglesDesc=&desc;
+    } else device->GetRTASOperationPrebuildInfo(&input, &sizes);
     if (!sizes.ResultDataMaxSizeInBytes) throw std::runtime_error("Invalid CLAS prebuild size");
+    D3D12_RTAS_CLAS_INPUTS_DESC blasDesc{};
+    blasDesc.Flags = D3D12_RTAS_OPERATION_FLAG_FAST_TRACE;
+    blasDesc.MaxArgCount = 1;
+    blasDesc.Mode = D3D12_RTAS_OPERATION_MODE_EXPLICIT_DESTINATIONS;
+    blasDesc.MaxTotalClasCount = clusterCount;
+    blasDesc.MaxClasCountPerArg = clusterCount;
+    D3D12_RTAS_OPERATION_INPUTS blasInput{};
+    blasInput.Type = D3D12_RTAS_OPERATION_TYPE_BUILD_BLAS_FROM_CLAS;
+    blasInput.pClasDesc = &blasDesc;
+    D3D12_RTAS_OPERATION_PREBUILD_INFO blasSizes{};
+    device->GetRTASOperationPrebuildInfo(&blasInput, &blasSizes);
+    if (!blasSizes.ResultDataMaxSizeInBytes) throw std::runtime_error("Invalid cluster BLAS prebuild size");
+    // CLAS and Cluster BLAS builds are ordered. Share the larger scratch allocation.
+    if(mixedClas) sizes.ScratchDataSizeInBytes=std::max(sizes.ScratchDataSizeInBytes,blasSizes.ScratchDataSizeInBytes);
     auto clas = d.buffer(sizes.ResultDataMaxSizeInBytes, D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     auto scratch = d.buffer(std::max<uint64_t>(sizes.ScratchDataSizeInBytes, 256), D3D12_HEAP_TYPE_DEFAULT,
@@ -204,7 +256,15 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
     D3D12_RTAS_OPERATION_DESC op{};
     op.Inputs = input;
     op.pBatchedOperationData = &batch;
-    commands->ExecuteIndirectRTASOperations(1, &op, D3D12_EXECUTE_INDIRECT_RTAS_OPERATIONS_FLAG_NONE);
+    for(auto& chunk:chunks) {
+        if(chunk.first) d.uavBarrier(scratch.Get());
+        op.Inputs.pClusterTrianglesDesc=&chunk.desc;
+        batch.BatchResultData=clas->GetGPUVirtualAddress()+chunk.offset;
+        batch.ResultAddressArray.StartAddress=addresses->GetGPUVirtualAddress()+UINT64(chunk.first)*8;
+        batch.IndirectArgumentArray.StartAddress=argBuffer->GetGPUVirtualAddress()+UINT64(chunk.first)*sizeof(args[0]);
+        commands->ExecuteIndirectRTASOperations(1,&op,D3D12_EXECUTE_INDIRECT_RTAS_OPERATIONS_FLAG_NONE);
+    }
+    if(chunks.empty()) commands->ExecuteIndirectRTASOperations(1, &op, D3D12_EXECUTE_INDIRECT_RTAS_OPERATIONS_FLAG_NONE);
     d.uavBarrier(clas.Get());
     d.uavBarrier(addresses.Get());
     D3D12_RESOURCE_BARRIER read{};
@@ -249,21 +309,10 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
         d.list->ResourceBarrier(1,&read);
         addresses=remap;
     }
-    D3D12_RTAS_CLAS_INPUTS_DESC blasDesc{};
-    blasDesc.Flags = D3D12_RTAS_OPERATION_FLAG_FAST_TRACE;
-    blasDesc.MaxArgCount = 1;
-    blasDesc.Mode = D3D12_RTAS_OPERATION_MODE_EXPLICIT_DESTINATIONS;
-    blasDesc.MaxTotalClasCount = clusterCount;
-    blasDesc.MaxClasCountPerArg = clusterCount;
-    D3D12_RTAS_OPERATION_INPUTS blasInput{};
-    blasInput.Type = D3D12_RTAS_OPERATION_TYPE_BUILD_BLAS_FROM_CLAS;
-    blasInput.pClasDesc = &blasDesc;
-    D3D12_RTAS_OPERATION_PREBUILD_INFO blasSizes{};
-    device->GetRTASOperationPrebuildInfo(&blasInput, &blasSizes);
-    if (!blasSizes.ResultDataMaxSizeInBytes) throw std::runtime_error("Invalid cluster BLAS prebuild size");
     auto blas = d.buffer(blasSizes.ResultDataMaxSizeInBytes, D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-    auto blasScratch = d.buffer(std::max<uint64_t>(blasSizes.ScratchDataSizeInBytes, 256), D3D12_HEAP_TYPE_DEFAULT,
+    if(mixedClas) d.uavBarrier(scratch.Get());
+    auto blasScratch = mixedClas ? scratch : d.buffer(std::max<uint64_t>(blasSizes.ScratchDataSizeInBytes, 256), D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     D3D12_GPU_VIRTUAL_ADDRESS dest = blas->GetGPUVirtualAddress();
     auto destBuffer = d.upload(&dest, sizeof(dest));
@@ -285,6 +334,6 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
     stats.clasBytes = sizes.ResultDataMaxSizeInBytes;
     stats.blasBytes = blasSizes.ResultDataMaxSizeInBytes;
     stats.scratchBytes = std::max<uint64_t>(sizes.ScratchDataSizeInBytes, 256) +
-                         std::max<uint64_t>(blasSizes.ScratchDataSizeInBytes, 256);
+                         (mixedClas ? 0 : std::max<uint64_t>(blasSizes.ScratchDataSizeInBytes, 256));
     return blas;
 }

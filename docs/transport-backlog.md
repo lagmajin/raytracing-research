@@ -141,7 +141,7 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 |66|Cluster Templates|[Kitchen実測、描画悪化](kitchen-119.md)|非常に高い|反復形状での生成費と再利用回数|
 |67|PTLAS|実験段階|高|更新率ごとの損益分岐|
 |68|PTLASのパーティション単位移動|[全区画移動を選択採用](dxr-four.md)|高|個別インスタンス更新と一括移動|
-|69|COMPRESSED1頂点圧縮|[圧縮入力で画像差、実験限定](dxr-four.md)|高|容量、交差誤差と継ぎ目|
+|69|COMPRESSED1頂点圧縮|[混合精度を選択実装、画像差あり](dxr-mixed.md)|高|容量、交差誤差と継ぎ目|
 |70|Clusterの移動・コンパクション|[密詰め移動を実測、既定見送り](dxr-four.md)|中|退避費、断片化と参照更新|
 |71|GPU主導の加速構造生成|[CLAS引数生成を実測](kitchen-119.md)|非常に高い|CPU往復とGPU生成・同期の総時間|
 |72|SM 6.10 TriangleObjectPositions|[頂点取得を実測、既定見送り](dxr-four.md)|高|頂点取得の帯域とシェーダー負荷|

@@ -795,6 +795,8 @@ int main(int argc,char** argv) {
             if(arg=="--morton") { morton=true; continue; }
 #ifdef RT_AGILITY_PREVIEW
             if(arg=="--translate-partitions") { ptlas=translatePartitions=true; continue; }
+            if(arg=="--mixed-clas-fine") { requireClusters=mixedClas=fineGrid=true; continue; }
+            if(arg=="--mixed-clas") { requireClusters=mixedClas=true; continue; }
             if(arg=="--compressed1") { requireClusters=compressedVertices=true; continue; }
             if(arg=="--move-clas") { requireClusters=relocateClas=true; continue; }
             if(arg=="--object-positions") { requireClusters=objectPositions=true; continue; }
@@ -1187,6 +1189,8 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown option: "+arg);
         }
 #ifdef RT_AGILITY_PREVIEW
+        if(mixedClas && (compressedVertices || useClusterTemplates || gpuClusterArgs || relocateClas || objectPositions))
+            throw std::runtime_error("--mixed-clas requires direct, unmodified CLAS");
         if(translatePartitions && (!move || !trajectory.empty())) throw std::runtime_error("use --move-spheres with translation");
         if((objectPositions || compressedVertices) && (gpuClusterArgs || useClusterTemplates))
             throw std::runtime_error("use CPU-generated direct CLAS records");
@@ -2254,12 +2258,14 @@ int main(int argc,char** argv) {
         if(!quads.empty()) {
             auto uploadStart=Timer::now();
 #ifdef RT_AGILITY_PREVIEW
-            auto vb=compressedVertices ? packPositions(d,vertices) : d.upload(vertices);
+            if(mixedClas && vertices.size()!=quads.size()*18) throw std::runtime_error("mixed face count");
+            auto vb=mixedClas ? clusterStats.mixed.upload(d,vertices,lights) : compressedVertices ? packPositions(d,vertices) : d.upload(vertices);
 #else
             auto vb=d.upload(vertices);
 #endif
 #ifdef RT_AGILITY_PREVIEW
             if (clustered) {
+                triangleUploadMs=std::chrono::duration<double,std::milli>(Timer::now()-uploadStart).count();
                 addInstance(buildClustered(d,vb.Get(),UINT(quads.size()),clusterStats),0);
             } else
 #endif
@@ -4439,6 +4445,7 @@ int main(int argc,char** argv) {
              <<", \"cluster_templates\": "<<(useClusterTemplates?"true":"false")
              <<", \"gpu_cluster_args\": "<<(gpuClusterArgs || useClusterTemplates?"true":"false")
              <<", \"partition_bytes\": "<<partitionBytes<<", \"update_bytes\": "<<updateBytes
+             <<", \"mixed_clusters\": "<<clusterStats.mixed.compactCount
              <<", \"packed_bytes\": "<<packedBytes<<", \"relocation_bytes\": "<<relocationBytes
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
              <<", \"cluster_blas_alloc_bytes\": "<<clusterStats.blasBytes<<", \"cluster_scratch_alloc_bytes\": "<<clusterStats.scratchBytes
