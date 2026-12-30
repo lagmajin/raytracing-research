@@ -87,6 +87,7 @@ template <int N, bool transform = false> double walk(V d, int &overflow) {
   }
   return best;
 }
+#ifndef BVH114_LIBRARY
 int main(int argc, char **argv) {
   if (argc != 2)
     return 1;
@@ -136,3 +137,4 @@ int main(int argc, char **argv) {
         return 3;
     }
 }
+#endif

@@ -1,6 +1,7 @@
 """Full HD single-frame comparison. Fresh renderer per seed, resident timing."""
 import argparse
 import json
+import time
 from pathlib import Path
 import numpy as np
 from mis_live130 import compile_one, session, measure, read_pfm
@@ -9,7 +10,10 @@ from moving_policy130 import display
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('out',type=Path)
 parser.add_argument('--reference',type=Path,default=Path('out/variance124'))
-parser.add_argument('--filter',action='store_true')
+modes=parser.add_mutually_exclusive_group()
+modes.add_argument('--filter',action='store_true')
+modes.add_argument('--pilot',action='store_true')
+modes.add_argument('--gradient',action='store_true')
 parser.add_argument('--api',choices=['dxr','vulkan','both'],default='both')
 args=parser.parse_args()
 args.room=Path('out/interiors/kitchen')
@@ -18,10 +22,26 @@ args.out.mkdir(exist_ok=False)
 for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
     ref=read_pfm(args.reference/f'{api}-307.pfm')
     results={}
+    if args.pilot:
+        start=time.perf_counter()
+        pilot=read_pfm(args.reference/f'{api}-19.pfm') @ np.array([.2126,.7152,.0722])
+        delta=abs(np.diff(pilot,axis=1,append=pilot[:,-1:]))
+        risk=np.pad(delta,((0,8),(0,0))).reshape(17,64,30,64).max(axis=(1,3))
+        def mask(q):
+            safe=risk<np.quantile(risk,q)
+            rows=safe.astype(np.int64) @ (1 << np.arange(30))
+            return '-DRT_RR_ROWS='+','.join(f'{v}u' for v in rows)
+        masks=[mask(.25),mask(.5)]
+        print(api,'mask_ms',1000*(time.perf_counter()-start),flush=True)
     for seed in (42,113,151):
         args.seed=seed
         files=[]
         variants=[[],['-DRT_ISRR=2'],['-DRT_ISRR=2','-DRT_PAIR_SEED'],['-DRT_ISRR=3','-DRT_PAIR_SEED']]
+        if args.pilot:
+            variants=[[],['-DRT_ISRR=2']]+[['-DRT_ISRR=2',m] for m in masks]
+        if args.gradient:
+            paired=['-DRT_ISRR=2','-DRT_PAIR_SEED']
+            variants=[[],paired,paired+['-DRT_RR_GRADIENT=5'],paired+['-DRT_RR_GRADIENT=25']]
         if args.filter:
             variants=[[],['-DRT_VGF=1'],['-DRT_VGF=2'],['-DRT_VGF=3']]
         for i,extra in enumerate(variants):
