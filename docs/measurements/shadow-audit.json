@@ -1,0 +1,30 @@
+[
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "total": 13427055,
+    "blocked": 3450487,
+    "wrong": 0
+  },
+  {
+    "api": "dx",
+    "scene": "moved",
+    "total": 3708167,
+    "blocked": 175,
+    "wrong": 0
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "total": 13436557,
+    "blocked": 3451594,
+    "wrong": 0
+  },
+  {
+    "api": "vk",
+    "scene": "moved",
+    "total": 3708167,
+    "blocked": 175,
+    "wrong": 0
+  }
+]

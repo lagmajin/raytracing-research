@@ -22,6 +22,7 @@ __declspec(dllexport) extern const char* D3D12SDKPath=".\\D3D12\\";
 #include "scene_features.hpp"
 #include "pipeline_store.hpp"
 #include "scene_upload.hpp"
+#include "shadow_eight.hpp"
 #include "live_view.hpp"
 #include "cloth_slots.hpp"
 #include "image_region.hpp"
@@ -3090,12 +3091,18 @@ int main(int argc,char** argv) {
         const uint64_t mapBytes=(cacheFlags&0x8000u) ? 4*std::min<uint64_t>(mixPixels,65536) : 0;
         // Native local studio queues leave the global queue headers unused.
         const uint64_t studioIndex=((pathFlags&1572864u) || (studioSequence.tag&1117184u)==1114112u) ? 32ull+8ull*scene.width*scene.height : 0;
-        auto counter=d.buffer(studioIndex+headerBytes+mapBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        const uint64_t shadowHistoryBytes=shadowHistoryEnabled(study) ? 8ull*scene.width*scene.height : 0;
+        auto counter=d.buffer(shadowHistoryBytes+studioIndex+headerBytes+mapBytes+(varianceGuard ? 4*mixPixels : 0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto counterRead=d.buffer((globalPath && studioService ? headerBytes : 28)*submitPasses+(lodHD ? ray_lod::Request::resultBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         std::vector<uint32_t> zero(headerBytes/4);
         if(globalPath) {
             for(size_t j=8;j<8+12*spp*depth;j+=4) zero[j+2]=zero[j+3]=1;
         } else if(varianceGuard) { zero[8]=128; zero[10]=1; }
+        if(study && std::getenv("RT_SHADOW8")) {
+            if(spp*depth>128) throw std::runtime_error("shadow8 cursor overlap");
+            auto words=shadowEight(scene);
+            std::copy(words.begin(),words.end(),zero.begin()+8+12*spp*depth+256);
+        }
         auto counterInit=d.upload(zero.data(),headerBytes);
         d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,headerBytes);
         D3D12_RESOURCE_BARRIER counterBarrier{}; counterBarrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;

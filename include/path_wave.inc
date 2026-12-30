@@ -234,6 +234,9 @@ uint earBase(uint size,uint i) {
 }
 bool areaReplay(uint s){return s>=6u && (s%8u==6u || s%8u==7u);}
 void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
+#ifdef WF_SHADOW_AUDIT
+    return;
+#endif
     if((studioWord()&2097152u)!=0u && areaReplay(studioWord()&255u))
         value*=wfLoad(wfHistory(size,i)+2u*size).x;
     wfAcc(i,value);
@@ -1238,7 +1241,7 @@ uint wfDigit(uint lane,uint item,uint shift) {
     return result;
 }
 #endif
-#if defined(WF_GRID) || defined(WF_RADIX)
+#if defined(WF_GRID) || defined(WF_RADIX) || defined(WF_SHADOW8)
 // Reserved after all indirect headers by RT_GRID_WAVE. First 2048 words
 // are two direction cursors per sample vertex. The rest are grid slots.
 #ifdef WF_DX
@@ -1247,6 +1250,7 @@ uint wfDigit(uint lane,uint item,uint shift) {
 #define WF_AUX(j) state[wfHeader(size,3u*samples*wfDepth())+(j)].x
 #endif
 #endif
+#include "shadow_grid.inc"
 #ifdef WF_GRID
 // A two-candidate light reservoir shared by a half-unit world cell.
 // Build lazily on first access, use a fresh proposal each sample. Racing
@@ -1461,12 +1465,15 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     uint bin=0u;
     if(phase==0u) {
         if(live && bounce==0u) {
-#ifdef WF_FRAME_PAIR
+#if defined(WF_FRAME_PAIR) && !defined(WF_SHADOW_AUDIT)
             if((sampleNo&1u)==0u) wfStore(i,F(0,0,0,0));
 #else
             if(adaptive || sampleNo==0u) wfStore(i,F(0,0,0,0));
 #endif
             if((wfResearch()&229376u)!=0u) wfStore(wfHistory(size,i)+2u*size,F(0,0,0,0));
+#ifdef WF_SHADOW_FILTER
+            if((sampleNo&1u)==0u) WF_HIST(((sampleNo/2u)&1u)*size+i)=0u;
+#endif
             uint cameraPixel=i, cameraSample=sampleNo;
             if((options&2097152u)!=0u && areaReplay(sampleNo)) {
                 uint neighbor=i^1u;
@@ -1771,6 +1778,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 if(!visible) {
                     wfCountRay(size,i,V(0,0,1));
                     F knots;
+#ifdef WF_SHADOW_AUDIT
+                    if(bounce==0u) {
+                        bool blocked=wfBlocker8(size,samples,o.xyz,direction,o.w);
+                        bool wrong=blocked && wfProxyVisible(o.xyz,direction,o.w);
+                        wfAcc(i,V(1.0,blocked?1.0:0.0,wrong?1.0:0.0));
+                    }
+                    return;
+#elif defined(WF_SHADOW8)
+                    if(bounce==0u && wfBlocker8(size,samples,o.xyz,direction,o.w)) {
+                        visible=false; attenuation=V(0,0,0); knots=F(0,0,0,0);
+                    } else
+#endif
                     visible=wfVisible(o.xyz,direction,o.w,studioBase,wfFiberThreshold(i,sampleNo,bounce),attenuation,knots);
                     if(deep && visible && attenuation.x<1.0 && attenuation.x==attenuation.y && attenuation.x==attenuation.z) {
                         if(lightMap) {
@@ -1782,6 +1801,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         wfStore(j+7u*size,knots);
                     }
                 }
+#ifdef WF_SHADOW_FILTER
+                if(bounce==0u) {
+                    float visibility=wfShadowHistory(size,samples,sampleNo,i,o.xyz,uint(wfLoad(5u*size+i).w),visible ? 1.0 : 0.0);
+                    wfAdd(size,i,visibility*wfLoad(weightSlot+i).xyz,bounce,0.0);
+                    return;
+                }
+#endif
                 if(visible)
                     wfAdd(size,i,attenuation*wfLoad(weightSlot+i).xyz,bounce,wfLoad(weightSlot+i).w);
             }
@@ -2199,7 +2225,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(dist>3e-5 && max(w.x,max(w.y,w.z))>0.0) {
                             if(!fusedShadow) {
                                 wfStore(4u*size+i,F(org,dist-2e-5));
+#ifdef WF_SHADOW_FILTER
+                                V an=abs(n);
+                                uint axisN=an.x>max(an.y,an.z)?0u:an.y>an.z?1u:2u;
+                                wfStore(5u*size+i,F(dir,float(k*8u+axisN*2u+(n[axisN]<0.0?1u:0u))));
+#else
                                 wfStore(5u*size+i,F(dir,0));
+#endif
                             }
                             // Approximate spatial key for the known unoccluded shadow endpoint.
                             // Only reorder work, never alter the sampled ray or its weight.

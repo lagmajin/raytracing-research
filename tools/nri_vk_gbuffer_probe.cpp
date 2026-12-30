@@ -11,6 +11,7 @@
 #include "room_panels.hpp"
 #include "pipeline_store.hpp"
 #include "scene_upload.hpp"
+#include "shadow_eight.hpp"
 #include "live_view.hpp"
 #include "nri_vk_instances.hpp"
 
@@ -1027,7 +1028,16 @@ public:
                 for(size_t j=0;j<init.size();j+=4) init[j+2]=init[j+3]=1;
                 vkCmdUpdateBuffer(command,visibility_.buffer,headers,init.size()*4,init.data());
                 if(std::getenv("RT_GRID_WAVE"))
-                    vkCmdFillBuffer(command,visibility_.buffer,headers+init.size()*4,81920,0);
+                {
+                    auto offset=headers+init.size()*4;
+                    if(shadowEightWords_.empty()) vkCmdFillBuffer(command,visibility_.buffer,offset,81920,0);
+                    else {
+                        vkCmdFillBuffer(command,visibility_.buffer,offset,4096,0);
+                        auto n=shadowEightWords_.size()*4;
+                        vkCmdUpdateBuffer(command,visibility_.buffer,offset+4096,n,shadowEightWords_.data());
+                        vkCmdFillBuffer(command,visibility_.buffer,offset+4096+n,81920-4096-n,0);
+                    }
+                }
                 VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
                 ready.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
                 ready.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
@@ -2450,6 +2460,13 @@ private:
                     if(sampling_.pathOptions!=2u || sampling_.samples*(sampling_.bounces+1)>1024)
                         throw std::runtime_error("RT_GRID_WAVE requires plain --path-global and <=1024 sample vertices");
                     bytes+=81920;
+                    if(shadowHistoryEnabled(std::getenv("RT_GRID_WAVE"))) bytes+=8ull*pixelCount_;
+                    if(std::getenv("RT_SHADOW8")) {
+                        if(sampling_.samples*(sampling_.bounces+1)>128) throw std::runtime_error("shadow8 cursor overlap");
+                        auto words=shadowEight(scene);
+                        shadowEightWords_.resize(4*words.size());
+                        for(size_t k=0;k<words.size();++k) shadowEightWords_[4*k]=words[k];
+                    }
                 }
             }
             if(sampling_.studioSM) {
@@ -2830,6 +2847,7 @@ private:
     uint32_t timestampValidBits_ = 0;
     uint32_t timestampQueryCount_ = 0;
     wave_studio::Sequence sequence_{0};
+    std::vector<uint32_t> shadowEightWords_;
     VkQueryPool studioPool_=VK_NULL_HANDLE;
     unsigned stageCount_=0;
     mutable bool stagePending_=false;

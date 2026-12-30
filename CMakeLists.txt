@@ -506,7 +506,7 @@ if(RT_ENABLE_NRI_PROBE)
       COMMAND ${CMAKE_COMMAND} -E make_directory "${RT_NRI_SHADER_OUTPUT_DIR}"
       COMMAND "${RT_NRI_GLSLANG_VALIDATOR}" -V --target-env vulkan1.2 -S comp -DRT_PATH_WAVE=1 ${research_args}
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/nri_hybrid_direct_shadow.comp" -o "${wave_spv}"
-      DEPENDS include/live_history.inc shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc include/path_filter.inc include/path_model.inc
+      DEPENDS include/live_history.inc shaders/nri_hybrid_direct_shadow.comp shaders/path_wave.glsl include/path_wave.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc
         include/surface_optics.inc include/frame_moments.inc include/adaptive_resolve.inc include/active_queue.inc
         include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc VERBATIM)
     endforeach()
@@ -1265,7 +1265,7 @@ if(WIN32)
           list(APPEND path_outputs "${wave_dxil}.${phase}")
           add_custom_command(OUTPUT "${wave_dxil}.${phase}"
           COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${wave_args} -D WF_PHASE=${phase} -Fo "${wave_dxil}.${phase}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-          DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
+          DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
             include/frame_moments.inc include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc include/felt_fit.inc
             shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         endforeach()
@@ -1286,7 +1286,7 @@ if(WIN32)
             COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_PATH_WAVE=1 -D RT_NO_STATS=1
               ${lane_args} -D RT_CHECKER=1 -D WF_LANES=${lanes} -D WF_PHASE=${phase}
               -Fo "${lane_file}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/studio_lanes.hlsli shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc
+            DEPENDS shaders/studio_lanes.hlsli shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/shadow_grid.inc
               include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
               include/frame_moments.inc include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc
               include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc
@@ -1327,7 +1327,7 @@ if(WIN32)
           list(APPEND path_outputs "${prefix}.${key}")
           add_custom_command(OUTPUT "${prefix}.${key}"
             COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 ${opts} -Fo "${prefix}.${key}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc include/frame_moments.inc include/paired_rr.inc include/active_queue.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
+            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc include/frame_moments.inc include/paired_rr.inc include/active_queue.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)
         endforeach()
       endforeach()
       # Keep the compute path buildable with older DXC releases.
@@ -1343,7 +1343,7 @@ if(WIN32)
           list(APPEND path_outputs "${graph_path}.graph")
           add_custom_command(OUTPUT "${graph_path}.graph"
             COMMAND "${DXC_EXECUTABLE}" -T lib_6_8 -O3 -D RT_PATH_WAVE=1 -D RT_NO_STATS=1 -D WF_GRAPH=1 -D WF_PHASE=2 ${graph_args} -Fo "${graph_path}.graph" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
-            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
+            DEPENDS shaders/pathtrace.hlsl shaders/path_wave.hlsli include/path_wave.inc include/shadow_grid.inc include/path_filter.inc include/path_model.inc include/adaptive_resolve.inc include/surface_optics.inc
             VERBATIM)
         endforeach()
       endif()
