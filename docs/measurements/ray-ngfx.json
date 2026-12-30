@@ -1,0 +1,91 @@
+{
+  "raystage": [
+    {
+      "rtcore__cycles_executed.avg.pct_of_peak_sustained_elapsed": 51.6234,
+      "tpc__warps_active_shader_cs_realtime.avg.per_cycle_elapsed": 9.03622,
+      "tpc__warps_active_shader_cs_realtime.avg.pct_of_peak_sustained_elapsed": 18.8255,
+      "tpc__warp_launch_cycles_stalled_shader_cs_reason_register_allocation.avg.pct_of_peak_sustained_elapsed": 20.5845,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_drain.avg.per_cycle_elapsed": 2.68907e-05,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_imc_miss.avg.per_cycle_elapsed": 0.001759,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_barrier.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_membar.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_sleeping.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_branch_resolving.avg.per_cycle_elapsed": 0.118653,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_wait.avg.per_cycle_elapsed": 0.500292,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_rtcore.avg.per_cycle_elapsed": 5.21804,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_l1tex.avg.per_cycle_elapsed": 1.44102,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_short_scoreboard.avg.per_cycle_elapsed": 0.0576358,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_no_instruction.avg.per_cycle_elapsed": 1.04253,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_math_pipe_throttle.avg.per_cycle_elapsed": 0.0161194,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_tex_throttle.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_rtcore.avg.per_cycle_elapsed": 0.213699,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_lg_throttle.avg.per_cycle_elapsed": 0.00891509,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_mio.avg.per_cycle_elapsed": 0.0345754,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_dispatch_stall.avg.per_cycle_elapsed": 0.00995083,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_selected.avg.per_cycle_elapsed": 0.304992,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_not_selected.avg.per_cycle_elapsed": 0.0266696,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_misc.avg.per_cycle_elapsed": 0.0259467
+    }
+  ],
+  "raypack": [
+    {
+      "rtcore__cycles_executed.avg.pct_of_peak_sustained_elapsed": 52.8036,
+      "tpc__warps_active_shader_cs_realtime.avg.per_cycle_elapsed": 9.1383,
+      "tpc__warps_active_shader_cs_realtime.avg.pct_of_peak_sustained_elapsed": 19.0381,
+      "tpc__warp_launch_cycles_stalled_shader_cs_reason_register_allocation.avg.pct_of_peak_sustained_elapsed": 20.9211,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_drain.avg.per_cycle_elapsed": 3.94315e-05,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_imc_miss.avg.per_cycle_elapsed": 0.0018613,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_barrier.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_membar.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_sleeping.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_branch_resolving.avg.per_cycle_elapsed": 0.133452,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_wait.avg.per_cycle_elapsed": 0.522183,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_rtcore.avg.per_cycle_elapsed": 5.52867,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_l1tex.avg.per_cycle_elapsed": 1.54905,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_short_scoreboard.avg.per_cycle_elapsed": 0.0771002,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_no_instruction.avg.per_cycle_elapsed": 0.65451,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_math_pipe_throttle.avg.per_cycle_elapsed": 0.0151959,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_tex_throttle.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_rtcore.avg.per_cycle_elapsed": 0.231234,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_lg_throttle.avg.per_cycle_elapsed": 0.00738624,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_mio.avg.per_cycle_elapsed": 0.0317454,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_dispatch_stall.avg.per_cycle_elapsed": 0.00907146,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_selected.avg.per_cycle_elapsed": 0.309848,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_not_selected.avg.per_cycle_elapsed": 0.0267389,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_misc.avg.per_cycle_elapsed": 0.027971
+    }
+  ],
+  "rayboth": [
+    {
+      "rtcore__cycles_executed.avg.pct_of_peak_sustained_elapsed": 58.6124,
+      "tpc__warps_active_shader_cs_realtime.avg.per_cycle_elapsed": 9.55279,
+      "tpc__warps_active_shader_cs_realtime.avg.pct_of_peak_sustained_elapsed": 19.9016,
+      "tpc__warp_launch_cycles_stalled_shader_cs_reason_register_allocation.avg.pct_of_peak_sustained_elapsed": 21.7723,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_drain.avg.per_cycle_elapsed": 4.22341e-05,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_imc_miss.avg.per_cycle_elapsed": 0.00187845,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_barrier.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_membar.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_sleeping.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_branch_resolving.avg.per_cycle_elapsed": 0.15102,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_wait.avg.per_cycle_elapsed": 0.590437,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_rtcore.avg.per_cycle_elapsed": 5.51389,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_long_scoreboard_pipe_l1tex.avg.per_cycle_elapsed": 1.32544,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_short_scoreboard.avg.per_cycle_elapsed": 0.0850472,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_no_instruction.avg.per_cycle_elapsed": 1.14702,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_math_pipe_throttle.avg.per_cycle_elapsed": 0.0179379,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_tex_throttle.avg.per_cycle_elapsed": 0.0,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_rtcore.avg.per_cycle_elapsed": 0.2461,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_lg_throttle.avg.per_cycle_elapsed": 0.0067519,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_mio_throttle_pipe_mio.avg.per_cycle_elapsed": 0.0381589,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_dispatch_stall.avg.per_cycle_elapsed": 0.0102285,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_selected.avg.per_cycle_elapsed": 0.351623,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_not_selected.avg.per_cycle_elapsed": 0.0312353,
+      "GPUTrace.PCSampler.tpc__warps_issue_stalled_misc.avg.per_cycle_elapsed": 0.0272174
+    },
+    {
+      "TPC.TriageAC.tpc__warps_active_shader_cs_realtime.avg.pct_of_peak_sustained_elapsed": 18.6939,
+      "TPC.TriageAC.tpc__sm_rf_registers_allocated_shader_cs_queue_sync_realtime.avg.pct_of_peak_sustained_elapsed": 73.6087,
+      "TPC.TriageAC.tpc__sm_rf_registers_allocated_shader_cs_queue_sync_realtime.avg.per_cycle_elapsed": 48240.2
+    }
+  ]
+}

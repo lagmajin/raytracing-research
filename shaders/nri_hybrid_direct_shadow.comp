@@ -14,7 +14,7 @@
 #extension GL_KHR_shader_subgroup_ballot : require
 #extension GL_KHR_shader_subgroup_shuffle : require
 #endif
-#ifdef RT_MATERIAL_ORDER
+#if defined(RT_MATERIAL_ORDER) || defined(RT_RAY_PACK)
 #if defined(RT_ROOM_NODES) || defined(RT_GLOBAL_ROOM) || defined(RT_SER)
 #error Material reordering requires ordinary room tracing
 #endif
@@ -840,6 +840,18 @@ bool maskFits() { return sceneLights()<=4u && triangles.length()<=0xffffff; }
 uint activeSamples=0u;
 bool knownClear=false;
 #endif
+#ifdef RT_RAY_PACK
+#if defined(RT_SRDH) || defined(RT_TRIM_SHADOW) || defined(RT_FIXED_MASK)
+#error Direction packets require ordinary endpoint queries
+#endif
+uint packetPeer(vec3 v,bool enabled) {
+    uint lane=gl_SubgroupInvocationID,peer=lane^(gl_SubgroupSize/2u);
+    if(!subgroupBallotBitExtract(subgroupBallot(true),peer)) peer=lane;
+    uint key=enabled ? (uint(v.z<0.)<<2u)|(uint(v.y<0.)<<1u)|uint(v.x<0.) : 8u;
+    uint other=subgroupShuffle(key,peer);
+    return key<8u && other<8u && (lane<peer ? key>other : key<other) ? peer : lane;
+}
+#endif
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
                  vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts,float areaDensity,out vec4 lightSample) {
     uint lightCount = sceneLights();
@@ -932,6 +944,16 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifdef RT_FIXED_MASK
     if(!knownClear) {
 #endif
+#ifdef RT_RAY_PACK
+    uint owner=packetPeer(shadowDirection,!reuse && !mapped && !writeVisibility);
+    vec3 packedOrigin=subgroupShuffle(origin,owner);
+    vec3 packedDirection=subgroupShuffle(shadowDirection,owner);
+    shadowDistance=subgroupShuffle(shadowDistance,owner);
+    uint receiver=subgroupShuffle(sourcePrimitiveId,owner);
+    uint emitter=subgroupShuffle(light.meta.x,owner);
+#else
+    uint receiver=sourcePrimitiveId,emitter=light.meta.x;
+#endif
     rayQueryEXT shadowQuery;
 #ifdef RT_TRIM_SHADOW
     // Preview only. A different primitive inside either endpoint band may be missed.
@@ -957,7 +979,11 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #else
     rayQueryInitializeEXT(shadowQuery, sceneAS,
                           RT_QUERY_FLAGS(gl_RayFlagsNoOpaqueEXT) | gl_RayFlagsTerminateOnFirstHitEXT,
+#ifdef RT_RAY_PACK
+                          RT_INSTANCE_MASK, packedOrigin, 1.0e-7, packedDirection, shadowDistance - 2.0e-7);
+#else
                           RT_INSTANCE_MASK, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
+#endif
 #endif
     while (rayQueryProceedEXT(shadowQuery)) {
         if (rayQueryGetIntersectionTypeEXT(shadowQuery, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
@@ -993,15 +1019,22 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         uint candidateTriangle = sourceTriangle(RT_PRIMITIVE(shadowQuery, false) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, false));
         uint candidatePrimitive = triangles[candidateTriangle].ids.x;
         float candidateT = rayQueryGetIntersectionTEXT(shadowQuery, false);
-        bool receiverSelfHit = candidatePrimitive == sourcePrimitiveId && candidateT < 1.0e-5;
+        bool receiverSelfHit = candidatePrimitive == receiver && candidateT < 1.0e-5;
         float lightEndpointTolerance = max(1.0e-5, shadowDistance * 1.0e-6);
-        bool sampledLightEndpoint = candidatePrimitive == light.meta.x
+        bool sampledLightEndpoint = candidatePrimitive == emitter
                                  && shadowDistance - candidateT <= lightEndpointTolerance;
         if (!receiverSelfHit && !sampledLightEndpoint)
             rayQueryConfirmIntersectionEXT(shadowQuery);
     }
     }
+#ifdef RT_RAY_STAGE
+    float stagedCoat;
+    vec2 stagedF=scattering(m,shadingNormal,incident,wi,stagedCoat);
+#endif
     bool visible = rayQueryGetIntersectionTypeEXT(shadowQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+#ifdef RT_RAY_PACK
+    visible=subgroupShuffle(uint(visible),owner)!=0u;
+#endif
 #ifdef RT_HIT_AUDIT
     auditHits.z=2u*auditHits.z+uint(visible);
 #endif
@@ -1032,8 +1065,13 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifdef RT_FIXED_MASK
     }
 #endif
+#ifdef RT_RAY_STAGE
+    float coatTerm=stagedCoat;
+    vec2 f=stagedF;
+#else
     float coatTerm;
     vec2 f = scattering(m, shadingNormal, incident, wi,coatTerm);
+#endif
     lightSample=vec4(wi,coatTerm);
     if (counts.y > 0.0 && dot(geometricNormal, wi) > 0.0) {
         float pLight = distanceToLight * distanceToLight / (lightCosine * light.positionArea.w);
@@ -2334,7 +2372,10 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         // A register queue on 32-lane subgroups. Compact the negative Y
         // rays into the first active slots. Inactive lanes are never read.
         uint slot=gl_SubgroupInvocationID, restore=slot;
-#ifdef RT_MATERIAL_ORDER
+#ifdef RT_RAY_PACK
+        slot=packetPeer(direction,true);
+        restore=slot;
+#elif defined(RT_MATERIAL_ORDER)
         uint halfSize=gl_SubgroupSize/2u;
         uint peer=slot^halfSize;
         uvec4 live=subgroupBallot(true);
@@ -2365,7 +2406,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         float orderedLimit=subgroupShuffle(limitT,slot);
         rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),RT_INSTANCE_MASK,qo,1.e-7,qd,orderedLimit);
         while(rayQueryProceedEXT(query)) {}
-#ifdef RT_MATERIAL_ORDER
+#if defined(RT_MATERIAL_ORDER) || defined(RT_RAY_PACK)
         if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT &&
            orderedLimit<1.e30) {
             rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),RT_INSTANCE_MASK,qo,1.e-7,qd,1.e30);
@@ -2387,7 +2428,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             result+=transportLayer(depth+2u,environmentLight(pixel,direction,throughput,depth+2u,position));
             break;
         }
-#ifdef RT_MATERIAL_ORDER
+#if defined(RT_MATERIAL_ORDER) || defined(RT_RAY_PACK)
         index=sourceTriangle(index);
         if(depth==0u && (scenePaths()&0x04080000u)!=0u && materials[triangles[index].ids.y].kind==0u)
             giNext=vec4(origin+direction*hitDistance,uintBitsToFloat(index+1u));

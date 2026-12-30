@@ -1,5 +1,7 @@
 # DXR Kitchen のWarp停止とNILEの定数化
 
+[探索順とアロケータの追試](ray-order.md)
+
 [2点版](nile-pair.md)の続報。RTX 4070 Ti、621.47、Windows Release、Kitchen 1920×1080、
 動的2種512×512。DXRはAgility 722のCLAS、Vulkanは三角形クエリ。2標本、深度指定4。
 DXRの球とVulkanの四角形、カメラ標本と直接・間接光標本は別条件なのでAPI内で比較する。

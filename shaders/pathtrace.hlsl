@@ -481,6 +481,19 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
     }
     return h;
 }
+#ifdef RT_RAY_PACK
+// Involutive exchange. Only exchange with a live lane to keep divergent
+// paths safe. The low half gets smaller direction octants.
+uint packetPeer(float3 v) {
+    uint lane=WaveGetLaneIndex(),peer=lane^(WaveGetLaneCount()/2);
+    uint4 mask=WaveActiveBallot(true);
+    if((mask[peer>>5]&(1u<<(peer&31)))==0) peer=lane;
+    uint key=(uint(v.z<0)<<2)|(uint(v.y<0)<<1)|uint(v.x<0);
+    uint other=WaveReadLaneAt(key,peer);
+    return (lane<peer ? key>other : key<other) ? peer : lane;
+}
+#endif
+
 Hit intersect(float3 o,float3 d,float lo,float hi,bool shadow) {
     return intersectLinked(o,d,lo,hi,shadow,uint2(0,0));
 }
@@ -1216,7 +1229,53 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
         [branch] if(!certified)
 #endif
-#ifdef RT_CLAS_ORDER
+#ifdef RT_RAY_PACK
+        {
+            uint src=packetPeer(d);
+            float3 ro=WaveReadLaneAt(o,src),rd=WaveReadLaneAt(d,src);
+#ifdef RT_CLAS_TRIANGLES
+            // Keep only intersection attributes across the shuffle.
+            RayDesc r={ro,1e-6,rd,WaveReadLaneAt(limitT,src)};
+            RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES,0x2> rq;
+            rq.TraceRayInline(world,RAY_FLAG_NONE,0xff,r);
+            rq.Proceed();
+            bool found=rq.CommittedStatus()!=COMMITTED_NOTHING;
+            uint face=0xffffffffu, prim=0, inst=0;
+            float2 uv=0; float t=0;
+            if(found) {
+                face=rq.CommittedGeometryIndex(); prim=rq.CommittedPrimitiveIndex();
+                inst=rq.CommittedInstanceIndex(); uv=rq.CommittedTriangleBarycentrics();
+                t=rq.CommittedRayT();
+            }
+            h=(Hit)0;
+            face=WaveReadLaneAt(face,src); prim=WaveReadLaneAt(prim,src);
+            uv=WaveReadLaneAt(uv,src); h.t=WaveReadLaneAt(t,src);
+            h.instance=WaveReadLaneAt(inst,src);
+            h.found=face!=0xffffffffu;
+            if(h.found) {
+                Quad q=quads[face];
+                if(prim%2==1) uv=float2(uv.x+uv.y,1-uv.x);
+                h.material=q.material; h.primitive=h.quadIndex=face;
+                h.uv=q.uv0+uv.x*q.uvU+uv.y*q.uvV;
+                h.n=normalize(q.n0+uv.x*q.nU+uv.y*q.nV);
+                if(dot(h.n,normalize(cross(q.u,q.v)))<0) h.n=-h.n;
+            }
+#else
+            Hit sorted=intersect(ro,rd,1e-6,WaveReadLaneAt(limitT,src),false);
+            h.t=WaveReadLaneAt(sorted.t,src);
+            h.n=WaveReadLaneAt(sorted.n,src);
+            h.uv=WaveReadLaneAt(sorted.uv,src);
+            h.material=WaveReadLaneAt(sorted.material,src);
+            h.quadIndex=WaveReadLaneAt(sorted.quadIndex,src);
+            h.primitive=WaveReadLaneAt(sorted.primitive,src);
+            h.instance=WaveReadLaneAt(sorted.instance,src);
+            h.found=WaveReadLaneAt(uint(sorted.found),src)!=0;
+#ifdef RT_CHECKER
+            h.curvature=WaveReadLaneAt(sorted.curvature,src);
+#endif
+#endif
+        }
+#elif defined(RT_CLAS_ORDER)
         {
             // One compare-exchange across wave halves, only for live partners.
             // Reverse the same permutation after traversal to keep RNG and BSDF local.
@@ -2135,6 +2194,10 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                         }
                         if(float(shadowRng>>8)<qKeep*16777216.0) {
                             bool certified=false,visible=true;
+#ifdef RT_RAY_STAGE
+                            float3 staged=0;
+                            bool stagedReady=false;
+#endif
                             // Finite visibility cannot change an exact-zero direct contribution.
 #ifdef RT_ROOM_CONNECTIONS
                             if(crossesShade(li,so,lp)) visible=false;
@@ -2212,7 +2275,37 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                         --counts.x;
                                     } else
 #endif
+#if defined(RT_RAY_STAGE) || defined(RT_RAY_PACK)
+                                    {
+                                        float3 rayO=so,rayD=sd/dist;
+                                        float rayMax=dist-2e-5;
+#ifdef RT_RAY_PACK
+                                        uint peer=packetPeer(rayD);
+                                        rayO=WaveReadLaneAt(rayO,peer);
+                                        rayD=WaveReadLaneAt(rayD,peer);
+                                        rayMax=WaveReadLaneAt(rayMax,peer);
+#endif
+#ifdef RT_CLAS_TRIANGLES
+                                        RayDesc r={rayO,1e-6,rayD,rayMax};
+                                        RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH,0x2> rq;
+                                        rq.TraceRayInline(world,RAY_FLAG_NONE,0xff,r);
+                                        rq.Proceed();
+#ifdef RT_RAY_STAGE
+                                        // Independent work before consuming the visibility bit.
+                                        staged=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
+                                        stagedReady=true;
+#endif
+                                        visible=rq.CommittedStatus()==COMMITTED_NOTHING;
+#else
+                                        visible=!intersect(rayO,rayD,1e-6,rayMax,true).found;
+#endif
+#ifdef RT_RAY_PACK
+                                        visible=WaveReadLaneAt(uint(visible),peer)!=0;
+#endif
+                                    }
+#else
                                     visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
+#endif
 #endif
 #endif
                                     if(certified && !visible) InterlockedOr(counters[5],1u);
@@ -2230,7 +2323,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                     bins[groups[li]]+=unitValue/qKeep;
                                     result+=transportValue(depth+1,unitValue*(intensity[li]/qKeep),bins);
                                 } else {
+#ifdef RT_RAY_STAGE
+                                    float3 c=stagedReady ? staged : beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
+#else
                                     float3 c=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w)/qKeep;
+#endif
 #ifdef RT_CAST
                                     [branch] if(any(c!=0.0)) c*=movingExposure(so,lp);
 #endif
@@ -2638,7 +2735,7 @@ void main(uint3 id : SV_DispatchThreadID) {
     uint sourceLane=packetSource(tileLane,packetKey);
     id.xy=tileOrigin+uint2(sourceLane%8u,sourceLane/8u);
 #endif
-#ifdef RT_CLAS_ORDER
+#if defined(RT_RAY_LOCAL) || defined(RT_CLAS_ORDER)
     // Traverse groups in vertical strips, including a short last strip.
     uint2 grid=(dimensions.xy+7)/8;
     uint rayTile=(id.y/8)*grid.x+id.x/8;

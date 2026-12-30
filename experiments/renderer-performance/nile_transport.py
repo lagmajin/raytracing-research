@@ -18,6 +18,14 @@ def vulkan(label,image,name,spp,seed,frames=18):
     flags=['-DRT_TRIANGLE_QUERY=1',f'-DRT_AREA_TEST_SEED={seed}',f'-DRT_WALK_TEST_SEED={seed}']
     if moving:
         flags.append('-DRT_TWO_POSES=1')
+    if name.startswith('ray'):
+        if name in ('raylocal','rayboth'):
+            flags.append('-DRT_ROOM_STRIP=8')
+        if name in ('raypack','rayboth'):
+            flags.append('-DRT_RAY_PACK=1')
+        if name in ('raystage','rayboth'):
+            flags.append('-DRT_RAY_STAGE=1')
+        name='nilepair' if label=='kitchen' else 'nile'
     if name.startswith('nile'):
         flags.append('-DRT_NILE_ALL=1')
     if name in ('nilefast','nilelight'):
