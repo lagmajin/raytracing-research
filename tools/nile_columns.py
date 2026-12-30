@@ -10,6 +10,7 @@ for line in Path('include/path_directions.inc').read_text().splitlines():
 assert len(rows)==30
 # Every domain must visit the entire Bayer grid exactly once per block.
 for row in rows:
+    assert row[0]==128
     points={0}
     for column in row[:8]:
         points |= {z^column for z in points}

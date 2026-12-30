@@ -11,7 +11,7 @@ root.mkdir(exist_ok=True)
 modes=['base','nile','tail','nileguard']
 
 
-def vulkan(label,image,name,spp,seed):
+def vulkan(label,image,name,spp,seed,frames=18):
     moving=label!='kitchen'
     scene=m.fixture(label)
     spv=image.with_suffix('.spv')
@@ -20,7 +20,11 @@ def vulkan(label,image,name,spp,seed):
         flags.append('-DRT_TWO_POSES=1')
     if name.startswith('nile'):
         flags.append('-DRT_NILE_ALL=1')
-    if name in ('tail','nileguard'):
+    if name in ('nilepair','nileprotect'):
+        flags.append('-DRT_NILE_PAIR=1')
+    if name=='nileprotect':
+        flags.append('-DRT_KEEP_BRIGHT=1')
+    if name in ('tail','nileguard','nileprotect'):
         flags.append('-DRT_INDIRECT_TAIL=1')
     subprocess.run(['glslangValidator','-V','--target-env','vulkan1.2','-S','comp',*flags,
                     'shaders/nri_hybrid_direct_shadow.comp','-o',spv],check=True)
@@ -36,7 +40,7 @@ def vulkan(label,image,name,spp,seed):
             stderr=err,text=True,env=dict(os.environ,RT_STUDIO_STAGES='1')) as p:
         try:
             update(p)
-            times=[update(p,'trace 0 0 0')[0] for _ in range(18 if spp==2 else 0)]
+            times=[update(p,'trace 0 0 0')[0] for _ in range(frames if spp==2 else 0)]
             pixels=[]
             for _ in range(2 if moving else 1):
                 update(p,'view 0 0 0')
@@ -50,14 +54,14 @@ def vulkan(label,image,name,spp,seed):
     return np.stack(pixels),times[2:],peak
 
 
-def dxr(label,image,name,spp,seed):
+def dxr(label,image,name,spp,seed,frames=16):
     kitchen=label=='kitchen'
     scene=Path('out/interiors/kitchen/kitchen.rt' if kitchen else f'out/dxr-combo/{label}.rt')
     flags=['--clas-triangles'] if kitchen else ['--sphere-grid','128','64','--move-spheres','0.00390625']
     if name!='base':
         flags.append('--clas-'+name)
     run=subprocess.run([bench.exe,scene,image,str(spp),str(seed),'4','--wave-stats',*flags,
-                        '--clas-frames','16' if spp==2 else '2'],
+                        '--clas-frames',str(frames) if spp==2 else '2'],
                        env=dict(os.environ,RT_STUDIO_TIMING='1'),capture_output=True,timeout=180)
     if run.returncode:
         raise RuntimeError(run.stderr[-900:])

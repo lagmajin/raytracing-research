@@ -23,6 +23,19 @@ static const uint nileColumns[60]={
 // Each 256-index block has a fresh translation. Recycle dimensions only
 // after 15 vertices, with a different translation for every domain.
 NL2 nileBounce(uint index,uint domain,uint seed) {
+#ifdef RT_NILE_PAIR
+    // Every packed first column is 0x80. The first two Bayer points
+    // differ by exactly half a period on both axes.
+#ifdef GL_core_profile
+    if(index<2u)
+#endif
+    {
+        uint bits=NL_HASH(seed^NL_HASH(domain+0x592f249bu));
+        uint flip=index<<22u;
+        return (NL2((bits>>9u)^flip,(NL_HASH(bits^0xa0761d65u)>>9u)^flip)+0.5)/8388608.0;
+    }
+#endif
+#if !defined(RT_NILE_PAIR) || defined(GL_core_profile)
     uint offset=2u*(domain%30u);
     uint lo=nileColumns[offset],hi=nileColumns[offset+1u];
     uint z=0u;
@@ -39,6 +52,7 @@ NL2 nileBounce(uint index,uint domain,uint seed) {
     uint a=((shift>>9u)+(x<<19u))&0x7fffffu;
     uint b=((NL_HASH(shift^0xa0761d65u)>>9u)+(y<<19u))&0x7fffffu;
     return (NL2(a,b)+0.5)/8388608.0;
+#endif
 }
 #endif
 #ifdef RT_INDIRECT_TAIL

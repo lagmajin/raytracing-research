@@ -13,6 +13,8 @@ tail は一次ヒットが拡散面のときに限り、間接光を各標本で
 有限の正の入力で上限16に漸近する。直接光は残るので最終画素は16を超え得る。
 これは真の高輝度も失う有偏なプレビュー用近似。beauty専用でAOV再合成には使わない。
 
+[続報：2点専用版と明部保護](nile-pair.md)
+
 ## 再現条件
 
 RTX 4070 Ti、621.47、Windows。Release の dxr_cluster_shader と rt_dxr_agility、

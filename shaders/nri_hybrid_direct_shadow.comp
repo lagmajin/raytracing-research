@@ -3265,12 +3265,18 @@ void main() {
     else if(replay) color+=history.xyz;
     else if ((roomFlags() & 32u) != 0u) {
         uint paths = sceneSamples();
+#ifdef RT_KEEP_BRIGHT
+        bool protectBright=max(color.r,max(color.g,color.b))>=1.0;
+#endif
         for (uint path = 0u; path < paths; ++path) {
             pathEvents = 0u;
             giNext=vec4(0);
             vec3 bounce = traceWalk(linearIndex, path, position, geometricNormal, shadingNormal,
                                albedo / float(paths), material, cameraDirection,materialId);
 #ifdef RT_INDIRECT_TAIL
+#ifdef RT_KEEP_BRIGHT
+            if(!protectBright)
+#endif
             if(material.kind==0u) bounce=softTail(bounce*float(paths))/float(paths);
 #endif
             if(worldGI) {
