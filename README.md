@@ -164,7 +164,7 @@ OBJ行は `obj material mesh.obj` に続けて任意の行優先3x4アフィン�
 外部形式は変換して取り込める。[glTF / GLB](docs/gltf-to-rt.md)・[OBJ / MTL](docs/obj-mtl-to-rt.md)・[3MF](docs/3mf-to-rt.md)・[DXF 3DFACE](docs/dxf-to-rt.md)・[VRML](docs/vrml-to-rt.md)・[NFF](docs/nff-to-rt.md)・[GTS](docs/gts-to-rt.md)・[Medit MESH](docs/medit-to-rt.md)・[VTK POLYDATA](docs/vtk-to-rt.md)・[STL](docs/stl-to-rt.md)・[OFF / COFF / NOFF](docs/off-to-rt.md)・[PLY](docs/ply-to-rt.md)・[Mitsuba 3 XML](docs/mitsuba-to-rt.md)。各形式には未対応の材質や構文があるため、リンク先の対応範囲を参照。
 
 [Slang のビルド、MaterialX 公式 SDK による OpenPBR 入力、Kitchen での比較](docs/kitchen-interop.md)。
-純金属と鏡面成分のない拡散材質をオフラインで変換し、CPU・DXR・Vulkan で読み込める。以下の既存の簡易パーサーとは別に選択する。
+純金属・拡散・コート・布・平滑ガラスの限定構成をオフラインで変換し、CPU・DXR・Vulkan で読み込める。以下の既存の簡易パーサーとは別に選択する。
 
 `material name materialx file.mtlx nodeName` は MaterialX のliteral `constant`、`add`、`subtract`、`multiply`、`divide`、`power`、`min`、`max`、`absval`、`sqrt`、`floor`、`ceil`、`mix`、`clamp` color/vector3ノードをunlit色として評価する。`mix` の補間係数はliteral float `[0,1]`。`standard_surface` はliteral `base_color`、`specular_roughness`、`metalness` を扱い、非金属GGXへ変換する。省略時のbase_colorは0.8、roughnessは0.2。roughnessは `alpha=clamp(roughness²,0.125,1)` に変換する。metalnessは0だけ対応。接続入力や他のstandard_surface入力は明示的にエラーにする。
 

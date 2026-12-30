@@ -14,7 +14,10 @@ class TestImport(unittest.TestCase):
         node.setInputValue("base_metalness", float(metal))
         node.setInputValue("specular_roughness", float(rough))
         node.setInputValue("specular_weight", float(weight))
-        if extra:
+        if isinstance(extra,dict):
+            for key,value in extra.items():
+                node.setInputValue(key,value)
+        elif extra:
             node.setInputValue("coat_weight", 0.3)
         doc.addMaterialNode("sample", node)
         with TemporaryDirectory() as folder:
@@ -29,6 +32,14 @@ class TestImport(unittest.TestCase):
         result = self.lower(1, .5, 1)
         self.assertEqual(result[2], "openpbr_metal")
         self.assertEqual(float(result[-1]), .25)
+
+    def test_layers(self):
+        self.assertEqual(self.lower(0,0,1,dict(transmission_weight=1.))[2], 'glass')
+        self.assertEqual(self.lower(0,.5,0,dict(fuzz_weight=1.))[2], 'fabric')
+        coat=dict(coat_weight=1.,coat_roughness=.5,coat_ior=1.5)
+        self.assertEqual(self.lower(0,.5,0,coat)[2], 'varnish')
+        with self.assertRaises(ValueError):
+            self.lower(0,.5,0,dict(**coat,fuzz_weight=1.))
 
     def test_unsupported(self):
         for params in [(1, .1, 1), (.5, .5, 1), (1, .5, 1, True)]:

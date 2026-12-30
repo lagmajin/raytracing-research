@@ -28,3 +28,9 @@ if(RT_ENABLE_MATERIALX)
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_openpbr_scene.py"
     VERBATIM)
 endif()
+if(RT_ENABLE_SLANG)
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  add_custom_target(rt_slang_vulkan
+    COMMAND "${Python3_EXECUTABLE}" tools/slang_kitchen.py "${_dir}/kitchen.spv" --slangc "${RT_SLANGC}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
+endif()

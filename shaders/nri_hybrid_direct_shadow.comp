@@ -241,6 +241,18 @@ MaterialData sceneMaterial(uint id) {
     else
 #endif
     if((sceneFeatures&8u)==0u) m.finishData.xyw=uvec3(0);
+#ifdef RT_FLAT_MATERIALS
+    m.finishData.w=0u;
+#ifdef RT_ALL_GGX_METAL
+    m.finishData.x=m.kind==5u ? 5u : 0u;
+#elif !defined(RT_HAS_METAL)
+    m.finishData.x=0u;
+#endif
+#else
+    // Untextured finish frame. Use cosine continuation without reading an axis.
+    if(m.finishData.w==0u && (m.finishData.x==1u || m.finishData.x==2u))
+        m.finishData.w=kMissId-1u;
+#endif
 #ifdef RT_ROOM_NODES
     if(m.kind==1u)
 #endif
@@ -417,6 +429,14 @@ void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 inci
         return;
     }
 #endif
+#ifdef RT_FLAT_MATERIALS
+    return;
+#endif
+    if(m.finishData.w==kMissId-1u) {
+        m.diffuse.rgb=albedo;
+        albedo=vec3(1);
+        return;
+    }
     if (m.finishData.w==0u) return;
     vec3 t=sfAxis(n,texels[m.finishData.w-1u+id].xyz);
     if (m.finishData.x==2u) {
@@ -497,6 +517,23 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,float coatTerm,o
     }
 #endif
     if(m.finishData.x==5u) return openPbrMetal(m.diffuse.rgb,incident,wi);
+#ifdef RT_FLAT_MATERIALS
+    return vec3(1);
+#endif
+    if(m.finishData.w==kMissId-1u) {
+        float x=1.-sqrt(clamp(.5*(1.-dot(incident,wi)),0.,1.));
+        float edge=x*x*x*x*x;
+        if(m.finishData.x==2u)
+            return .94*m.diffuse.rgb+edge*m.emission.w;
+        float v=max(0.,-dot(n,incident)), l=max(0.,dot(n,wi));
+        float a2=m.emission.w*m.emission.w;
+        float z=min(1.,(v+l)*(v+l)/max(1e-20,dot(wi-incident,wi-incident)));
+        float q=1.-(1.-a2)*z;
+        float gv=v+sqrt(a2+(1.-a2)*v*v), gl=l+sqrt(a2+(1.-a2)*l*l);
+        float f=.04+.96*edge;
+        coat=vec3(f*a2/(q*q*gv*gl));
+        return .96*(1.-f)*m.diffuse.rgb+coat;
+    }
     if (m.finishData.w==0u) return vec3(1);
     vec3 t=m.coeff[0].xyz;
     if (m.finishData.x==2u) {

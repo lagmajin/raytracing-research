@@ -24,3 +24,30 @@ path=Path('out/interop/kitchen.mtlx')
 path.parent.mkdir(exist_ok=True,parents=True)
 mx.writeToXmlFile(doc,str(path))
 convert(path,scene,scene.with_name('kitchen-openpbr.rt'))
+# Additional test scene, preserving the metal-only benchmark.
+for name in ('TabletopBSDF','Cushion1BSDF','RadioGlassBSDF','ChromeHandleBSDF'):
+    node=doc.addNode('open_pbr_surface','layer_'+name,'surfaceshader')
+    doc.addMaterialNode(name,node)
+    if name=='RadioGlassBSDF':
+        node.setInputValue('transmission_weight',1.)
+        node.setInputValue('specular_roughness',0.)
+        node.setInputValue('specular_ior',1.5)
+        continue
+    node.setInputValue('specular_weight',0.)
+    if name=='ChromeHandleBSDF':
+        ramp=doc.addNode('ramplr','tint','color3')
+        ramp.setInputValue('valuel',mx.Color3(.55,.55,.55))
+        ramp.setInputValue('valuer',mx.Color3(.73,.73,.73))
+        node.setConnectedNode('base_color',ramp)
+    else:
+        image=doc.addNode('image','image_'+name,'color3')
+        image.setInputValue('file',name+'.pfm','filename')
+        node.setConnectedNode('base_color',image)
+        layer='coat' if name=='TabletopBSDF' else 'fuzz'
+        node.setInputValue(layer+'_weight',1.)
+        node.setInputValue(layer+'_roughness',.55)
+        if layer=='coat':
+            node.setInputValue('coat_ior',1.5)
+path=scene.with_name('kitchen-layers.mtlx')
+mx.writeToXmlFile(doc,str(path))
+convert(path,scene,scene.with_name('kitchen-layers.rt'))
