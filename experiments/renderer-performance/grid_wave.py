@@ -7,8 +7,8 @@ root.mkdir(exist_ok=True)
 b=Path('build-hybrid-preview-vulkan')
 s=b/'nri-shaders'
 modes=['base','radix','rebuild','grid','both']
-def build(mode):
-    flags=['-DRT_PATH_WAVE=1']
+def build(mode,extra=()):
+    flags=['-DRT_PATH_WAVE=1',*extra]
     if mode in ('grid','both','rebuild'): flags.append('-DWF_GRID=1')
     if mode=='rebuild': flags.append('-DWF_GRID_REBUILD=1')
     if mode in ('radix','both'): flags.append('-DWF_RADIX=1')

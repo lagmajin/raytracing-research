@@ -1207,6 +1207,37 @@ F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
     result.xyz+=amount*(sum/total-result.xyz);
     return result;
 }
+#ifdef WF_DIGITS
+// One global direction partition followed by stable local LSD passes.
+// All 64 lanes participate, including holes at the end of the queue.
+WF_SHARED uint wfScatter[64];
+WF_SHARED uint wfMasks[8];
+uint wfDigit(uint lane,uint item,uint shift) {
+    if(lane<8u) wfMasks[lane]=0u;
+    WF_SYNC;
+    uint digit=(item>>shift)&3u;
+    uint word=lane>>5u, flag=1u<<(lane&31u);
+#ifdef WF_DX
+    InterlockedOr(wfMasks[2u*digit+word],flag);
+#define WF_POP countbits
+#else
+    atomicOr(wfMasks[2u*digit+word],flag);
+#define WF_POP bitCount
+#endif
+    WF_SYNC;
+    uint slot=0u;
+    for(uint k=0u;k<8u;++k) {
+        uint limit=2u*digit+word;
+        slot+=uint(WF_POP(wfMasks[k]&(k<limit ? ~0u : k==limit ? flag-1u : 0u)));
+    }
+#undef WF_POP
+    wfScatter[slot]=item;
+    WF_SYNC;
+    uint result=wfScatter[lane];
+    WF_SYNC;
+    return result;
+}
+#endif
 #if defined(WF_GRID) || defined(WF_RADIX)
 // Reserved after all indirect headers by RT_GRID_WAVE. First 2048 words
 // are two direction cursors per sample vertex. The rest are grid slots.
@@ -1221,6 +1252,30 @@ F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
 // Build lazily on first access, use a fresh proposal each sample. Racing
 // misses may duplicate work. A whole record is published in one atomic.
 uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN) {
+#ifdef WF_FREQUENCY
+    // Direct-mapped 16 x 4 x 16. The two count planes alternate per frame.
+    V c=floor(p);
+    uint key=uint(c.x+8.0)+16u*uint(c.y+1.0)+64u*uint(c.z+8.0);
+    uint address=2048u+key;
+    uint frame=sampleNo/2u;
+    uint cursor=3072u+key;
+#ifndef WF_REFRESH
+    uint hits=WF_AUX(cursor+1024u*((frame+1u)&1u));
+    uint prior=0u;
+    WF_ADD(WF_AUX(cursor+1024u*(frame&1u)),1u,prior);
+    uint period=hits>=256u ? 1u : hits>=16u ? 2u : 8u;
+#else
+    uint period=1u;
+#endif
+    uint old=0u;
+    WF_ADD(WF_AUX(address),0u,old);
+    // Absolute birth date, not last access: frequent reads cannot keep
+    // an obsolete light alive. Only proposals persist, never visibility.
+    if(old!=0u && frame+1u-(old>>7u)<period) return old&127u;
+    uint tag=(frame+1u)<<7u;
+    V center=c+0.5;
+    uint rng=((key*0x7feb352du)^((frame+1u)*1664525u))|1u;
+#else
     V c=floor(p*2.0);
     // Keep the entire 18-bit coordinate in the tag; hash collisions
     // cause extra work, never a different light for the same cell.
@@ -1236,6 +1291,7 @@ uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN) {
 #endif
     V center=(c+0.5)*0.5;
     uint rng=(key^((sampleNo+1u)*1664525u))|1u;
+#endif
     float sum=0.0;
     uint chosen=0u;
     for(uint t=0u;t<2u;++t) {
@@ -1342,6 +1398,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     // Continue every random dimension through the frame boundary. Keep
     // the local sample count for normalization and the retirement passes.
     sampleNo+=studioFrame()*samples;
+#ifdef WF_FREQUENCY
+#ifndef WF_REFRESH
+    if(worldQueue && step==0u && (sampleNo&1u)==0u && i<1024u)
+        WF_AUX(3072u+i+1024u*((sampleNo/2u)&1u))=0u;
+#endif
+#endif
     uint record=sampleNo*3u*wfDepth()+step;
     if(worldQueue && step>0u) {
         live=i<wfCount(wfHeader(size,record-1u));
@@ -1353,6 +1415,21 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
         if(live) i=wfIndex(6u*size+i,(phase+2u)%3u);
     }
+#ifdef WF_DIGITS
+    if(worldQueue && phase==2u) {
+        uint item=live ? i : ~0u;
+        item=wfDigit(lane,item,22u);
+        item=wfDigit(lane,item,24u);
+        i=item&0x3fffffu;
+        live=item!=~0u;
+    }
+    uint sortTag=0u;
+#endif
+#ifdef WF_FRAME_PAIR
+    float wfNorm=2.0;
+#else
+    float wfNorm=float(samples);
+#endif
     bool fusedShadow=WF_ROUTE==7 || (WF_ROUTE==8 && last);
     bool continuing=false;
 #if WF_LANES==4
@@ -1361,7 +1438,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     uint bin=0u;
     if(phase==0u) {
         if(live && bounce==0u) {
+#ifdef WF_FRAME_PAIR
+            if((sampleNo&1u)==0u) wfStore(i,F(0,0,0,0));
+#else
             if(adaptive || sampleNo==0u) wfStore(i,F(0,0,0,0));
+#endif
             if((wfResearch()&229376u)!=0u) wfStore(wfHistory(size,i)+2u*size,F(0,0,0,0));
             uint cameraPixel=i, cameraSample=sampleNo;
             if((options&2097152u)!=0u && areaReplay(sampleNo)) {
@@ -1401,6 +1482,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 if((options&512u)!=0u) b+=1.0;
             }
             V eyePos=wfEye(), rayDir=wfCamera(i,a,b);
+#ifdef WF_PAN
+            eyePos.x+=0.015625*(float(sampleNo/2u)-float(samples/2u-1u));
+#endif
             if(studio) {
                 F settings=wfLoad(studioBase);
                 // Pixel-shifted R2 sequence covers the aperture even at low spp.
@@ -1495,7 +1579,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         if(wfVisible(x.xyz+nx*1e-5,wi,dx-4e-5,studioBase,-1.0,tau,knots) &&
                                            min(tau.x,min(tau.y,tau.z))>.999) {
                                             studioTick(size,i,V(0,0,4096));
-                                            wfAdd(size,i,selected.xyz*(reservoir.w*qx/(qy*selected.w*float(samples))),bounce,0.0);
+                                            wfAdd(size,i,selected.xyz*(reservoir.w*qx/(qy*selected.w*wfNorm)),bounce,0.0);
                                             wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
                                             live=false;
                                         }
@@ -1508,7 +1592,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     F selected=wfLoad(j+8u*size);
                     F reservoir=wfLoad(j+4u*size);
                     if(selected.w>3.0 && reservoir.w>0.0) {
-                        wfAdd(size,i,selected.xyz*(reservoir.w/(selected.w*float(samples))),bounce,0.0);
+                        wfAdd(size,i,selected.xyz*(reservoir.w/(selected.w*wfNorm)),bounce,0.0);
                         wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
                         live=false;
                     }
@@ -1534,7 +1618,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if((wfResearch()&1048576u)!=0u) weights=wfLoad(model+12u*size);
                         V prediction=max(V(0,0,0),bias.xyz+studioHidden(proposal.xyz,weights)*slope.xyz);
                         studioTick(size,i,V(0,4096,0));
-                        wfAdd(size,i,prediction/float(samples),bounce,0.0);
+                        wfAdd(size,i,prediction/wfNorm,bounce,0.0);
                         wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
                         live=false;
                     }
@@ -1594,7 +1678,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 wfStore(4u*size+i,hit);
                 wfStore(5u*size+i,attr);
             } else {
-                wfAdd(size,i,(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).xyz*wfSky(i,d.xyz)/float(samples),bounce,0.0);
+                wfAdd(size,i,(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).xyz*wfSky(i,d.xyz)/wfNorm,bounce,0.0);
                 wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
             }
         }
@@ -1756,7 +1840,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 finish=wfRand(lobeSeed)<metal ? 3u : 0u;
                 if(finish==3u) skin=0.0;
             }
-            if(studio && max(glow.x,max(glow.y,glow.z))>0.0) wfAdd(size,i,beta*glow/float(samples),bounce,0.0);
+            if(studio && max(glow.x,max(glow.y,glow.z))>0.0) wfAdd(size,i,beta*glow/wfNorm,bounce,0.0);
             if(skin>0.0 && wfRand(seed)<skin) {
                 // Local diffusion approximation: reconnect to the same material
                 // at a nearby point, rejecting silhouette and back-face crossings.
@@ -1792,13 +1876,13 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             live=false;
             wfStore(wfRaySlot(size,i,0u),F(0,0,0,0));
             if(kind>=3u) {
-                if(kind==4u) wfAdd(size,i,beta*tint/float(samples),bounce,0.0);
+                if(kind==4u) wfAdd(size,i,beta*tint/wfNorm,bounce,0.0);
                 else if(dot(hit.xyz,d.xyz)<0.0) {
                     float projected;
                     V le=wfEmitter(attr,-d.xyz,projected);
                     float ratio=(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).w*float(wfLights())*projected/max(hit.w*hit.w,1e-16);
                     float w=d.w>0.0 ? 1.0 : 1.0-1.0/(1.0+ratio*ratio);
-                    wfAdd(size,i,beta*le*(w/float(samples)),bounce,0.0);
+                    wfAdd(size,i,beta*le*(w/wfNorm),bounce,0.0);
                 }
             } else {
                 V nextDir, nextSpec=V(0,0,0), nextResponse=V(1,1,1);
@@ -1912,7 +1996,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float gridCorrection=1.0;
                         // Final NEE only: no competing BSDF continuation.
                         if(last && worldQueue && !studio && lightCount>1u && lightCount<=128u &&
+#ifdef WF_FREQUENCY
+                           size>=1024u && abs(p.x)<8.0 && abs(p.z)<8.0 && p.y>=-1.0 && p.y<3.0) {
+#else
                            max(abs(p.x),max(abs(p.y),abs(p.z)))<16.0) {
+#endif
                             uint candidate=wfCellLight(size,samples,sampleNo,p,lightCount);
                             // Split each uniform light interval separately so the
                             // baseline sample survives on 15/16 of the interval.
@@ -2045,6 +2133,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 w*=sumScore/(float(trials)*selectedScore);
                             projected=0.;
                         } else w=wfLight(k,org,u,v,dir,dist,projected);
+#ifdef WF_DIGITS
+                        sortTag=((k&3u)<<22u)|((bits(attr.z)&3u)<<24u);
+#endif
 #ifdef WF_GRID
                         w*=gridCorrection;
 #endif
@@ -2071,11 +2162,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             if(finish==4u) reflectance=dot(n,dir)<0.0 ? transmission : reflectance+.075*transmission*(1.0-reflectance);
                             V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,transmission,studioBase,directSpec);
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
-                            V energy=incoming*response*w*(float(lightCount)/(3.14159265*float(samples)));
+                            V energy=incoming*response*w*(float(lightCount)/(3.14159265*wfNorm));
                             live=true;
                             if((wfResearch()&262144u)!=0u) {
                                 // Independent Bernoulli draw on the unoccluded estimator.
-                                float bound=max(energy.r,max(energy.g,energy.b))*float(samples);
+                                float bound=max(energy.r,max(energy.g,energy.b))*wfNorm;
                                 float survival=clamp(sqrt(bound*256.0),.125,1.0);
                                 if((wfResearch()&4194304u)!=0u) {
                                     // Preserve sharp lobes, primary highlights and defocused regions.
@@ -2160,7 +2251,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                    bits(attr.w)!=0xffffffffu) {
                     V estimate;
                     if(surfaceQuery(size,i,sampleNo,p,n,bits(attr.w),tint,estimate)) {
-                        wfAdd(size,i,estimate/float(samples),1u,0.0);
+                        wfAdd(size,i,estimate/wfNorm,1u,0.0);
                         beta=V(0,0,0);
                     }
                 }
@@ -2261,6 +2352,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             if(a+b>0u) wfReserve(wfHeader(size,record),a+b);
         }
         WF_SYNC;
+#ifdef WF_DIGITS
+        i|=sortTag;
+#endif
         if(live) wfEnqueue(size,back ? size-1u-wfNext-(prior>>8u) : wfStart+(prior&255u),1u,i);
         return;
     }

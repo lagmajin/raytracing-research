@@ -31,3 +31,36 @@ for n in range(2,129):
         weights[k]+=1/(15+(n if k==n-1 else 0))
     assert all(abs(w-1)<1e-12 for w in weights)
 print('binary queues and conditional light weights OK')
+# Stable local LSD ranks, including the boundary between the two 32-bit words.
+for n in range(65):
+    items=[i|(rng.randrange(16)<<22) for i in range(n)]
+    lanes=items+[0xffffffff]*(64-n)
+    for shift in (22,24):
+        masks=[0]*8
+        for i,v in enumerate(lanes):
+            masks[2*((v>>shift)&3)+(i>>5)] |= 1<<(i&31)
+        target=[None]*64
+        for i,v in enumerate(lanes):
+            limit=2*((v>>shift)&3)+(i>>5)
+            rank=sum(x.bit_count() for x in masks[:limit])
+            rank+=(masks[limit]&((1<<(i&31))-1)).bit_count()
+            assert target[rank] is None
+            target[rank]=v
+        lanes=target
+    assert lanes[:n]==sorted(items,key=lambda x:x>>22)
+    assert all(v==0xffffffff for v in lanes[n:])
+
+def refresh_dates(access):
+    birth=None
+    dates=[]
+    for frame,hits in enumerate(access):
+        prev=access[frame-1] if frame else 0
+        period=1 if prev>=256 else 2 if prev>=16 else 8
+        if hits and (birth is None or frame-birth>=period):
+            birth=frame
+            dates.append(frame)
+    return dates
+for hits,period in [(1,8),(15,8),(16,2),(255,2),(256,1)]:
+    assert refresh_dates([hits]*10)==list(range(0,10,period))
+assert refresh_dates([1]+[0]*8+[1])==[0,9]
+print('stable digit ranks and cell age thresholds OK')
