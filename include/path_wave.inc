@@ -1207,6 +1207,55 @@ F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
     result.xyz+=amount*(sum/total-result.xyz);
     return result;
 }
+#if defined(WF_GRID) || defined(WF_RADIX)
+// Reserved after all indirect headers by RT_GRID_WAVE. First 2048 words
+// are two direction cursors per sample vertex. The rest are grid slots.
+#ifdef WF_DX
+#define WF_AUX(j) counters[wfHeader(size,3u*samples*wfDepth())+(j)]
+#else
+#define WF_AUX(j) state[wfHeader(size,3u*samples*wfDepth())+(j)].x
+#endif
+#endif
+#ifdef WF_GRID
+// A two-candidate light reservoir shared by a half-unit world cell.
+// Build lazily on first access, use a fresh proposal each sample. Racing
+// misses may duplicate work. A whole record is published in one atomic.
+uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN) {
+    V c=floor(p*2.0);
+    // Keep the entire 18-bit coordinate in the tag; hash collisions
+    // cause extra work, never a different light for the same cell.
+    uint cell=uint(c.x+32.0)|(uint(c.y+32.0)<<6u)|(uint(c.z+32.0)<<12u);
+    uint key=cell;
+    key^=key>>16u; key*=0x7feb352du; key^=key>>15u;
+    uint address=2048u+(key&2047u);
+    uint tag=((sampleNo+1u)<<25u)|(cell<<7u);
+    uint old=0u;
+#ifndef WF_GRID_REBUILD
+    WF_ADD(WF_AUX(address),0u,old);
+    if((old&0xffffff80u)==tag) return old&127u;
+#endif
+    V center=(c+0.5)*0.5;
+    uint rng=(key^((sampleNo+1u)*1664525u))|1u;
+    float sum=0.0;
+    uint chosen=0u;
+    for(uint t=0u;t<2u;++t) {
+        uint k=min(uint(wfRand(rng)*float(lightsN)),lightsN-1u);
+        V dir; float dist,area;
+        V flux=wfLight(k,center,0.5,0.5,dir,dist,area);
+        float weight=max(1e-8,dot(flux,V(0.2126,0.7152,0.0722)));
+        sum+=weight;
+        if(t==0u || wfRand(rng)*sum<weight) chosen=k;
+    }
+#ifndef WF_GRID_REBUILD
+#ifdef WF_DX
+    InterlockedExchange(WF_AUX(address),tag|chosen,old);
+#else
+    atomicExchange(WF_AUX(address),tag|chosen);
+#endif
+#endif
+    return chosen;
+}
+#endif
 void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bool forceSort,bool last) {
     uint options=sampleNo;
     sampleNo&=255u;
@@ -1296,6 +1345,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     uint record=sampleNo*3u*wfDepth()+step;
     if(worldQueue && step>0u) {
         live=i<wfCount(wfHeader(size,record-1u));
+#ifdef WF_RADIX
+        if(live && phase==2u) {
+            uint front=WF_AUX(2u*(record/3u));
+            if(i>=front) i=size-1u-(i-front);
+        }
+#endif
         if(live) i=wfIndex(6u*size+i,(phase+2u)%3u);
     }
     bool fusedShadow=WF_ROUTE==7 || (WF_ROUTE==8 && last);
@@ -1848,10 +1903,23 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     }
                     uint lightCount=studio ? uint(wfLoad(studioBase).x) : wfLights();
                     if(lightCount>0u) {
-                        uint k=min(uint(wfRand(seed)*float(lightCount)),lightCount-1u);
+                        float lightDraw=wfRand(seed);
+                        uint k=min(uint(lightDraw*float(lightCount)),lightCount-1u);
                         float u=wfRand(seed);
                         float v=wfRand(seed);
                         V org=p+n*1e-5;
+#ifdef WF_GRID
+                        float gridCorrection=1.0;
+                        // Final NEE only: no competing BSDF continuation.
+                        if(last && worldQueue && !studio && lightCount>1u && lightCount<=128u &&
+                           max(abs(p.x),max(abs(p.y),abs(p.z)))<16.0) {
+                            uint candidate=wfCellLight(size,samples,sampleNo,p,lightCount);
+                            // Split each uniform light interval separately so the
+                            // baseline sample survives on 15/16 of the interval.
+                            if(lightDraw*float(lightCount)-float(k)<0.0625) k=candidate;
+                            gridCorrection=1.0/(0.9375+(k==candidate ? 0.0625*float(lightCount) : 0.0));
+                        }
+#endif
                         V dir;
                         float dist;
                         float projected;
@@ -1977,6 +2045,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 w*=sumScore/(float(trials)*selectedScore);
                             projected=0.;
                         } else w=wfLight(k,org,u,v,dir,dist,projected);
+#ifdef WF_GRID
+                        w*=gridCorrection;
+#endif
                         float ratio=wfMixturePdf(n,axis,-d.xyz,dir,tint,finish,rough,guide)*float(wfLights())*projected/max(dist*dist,1e-16);
                         if(!last) w/=1.0+ratio*ratio;
                         if(finish==4u && dot(dir,n)<0.0) org=p-n*1e-5;
@@ -2171,6 +2242,29 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     }
     if(lane==0u) wfCounts=0u;
     WF_SYNC;
+#ifdef WF_RADIX
+    // One binary digit, unordered within a bin. Independent cursors grow
+    // inward so neither a histogram dispatch nor a spinning look-back is needed.
+    if(worldQueue && phase==1u) {
+        bool back=false;
+        if(live) back=wfLoad(5u*size+i).x<0.0;
+        uint prior=0u;
+        WF_RESERVE(wfCounts,live ? (back ? 256u : 1u) : 0u,prior)
+        WF_SYNC;
+        if(lane==0u) {
+            uint addr=2u*(record/3u);
+            uint a=wfCounts&255u,b=wfCounts>>8u;
+            uint left=0u,right=0u;
+            if(a>0u) { WF_ADD(WF_AUX(addr),a,left); }
+            if(b>0u) { WF_ADD(WF_AUX(addr+1u),b,right); }
+            wfStart=left; wfNext=right;
+            if(a+b>0u) wfReserve(wfHeader(size,record),a+b);
+        }
+        WF_SYNC;
+        if(live) wfEnqueue(size,back ? size-1u-wfNext-(prior>>8u) : wfStart+(prior&255u),1u,i);
+        return;
+    }
+#endif
     uint rank=0u;
 #if defined(WF_PAIR_BALLOT)
     uint total=0u, prior=0u;

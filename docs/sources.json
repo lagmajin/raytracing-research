@@ -2,6 +2,12 @@
   "reviewed_utc": "2026-12-28",
   "repositories": [
     {
+      "name": "shocker-0x15/GfxExp",
+      "branch": "master",
+      "commit": "b3303826086fe2ef3a606aabc5ebbec74443accd",
+      "topics": ["regir/gpu_kernels/build_cell_reservoirs.cu", "regir/regir_shared.h"]
+    },
+    {
       "name": "lagmajin/GraphicsLab",
       "branch": "main",
       "commit": "a0864abcf6f21ec7225782149f6eb34ae5820370",

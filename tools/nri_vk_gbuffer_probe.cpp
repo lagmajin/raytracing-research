@@ -620,7 +620,7 @@ public:
             if(sampling_.studioService) timestampQueryCount_=6;
             queryInfo.queryCount = timestampQueryCount_;
             vkCheck(vkCreateQueryPool(device_, &queryInfo, nullptr, &timestampPool_), "vkCreateQueryPool(timestamps)");
-            if(!sampling_.studio.empty() && sampling_.samples<=4096 && (sequence_.count>1 || std::getenv("RT_STUDIO_STAGES"))) {
+            if((!sampling_.studio.empty() || (sampling_.pathWave && std::getenv("RT_GRID_WAVE"))) && sampling_.samples<=4096 && (sequence_.count>1 || std::getenv("RT_STUDIO_STAGES"))) {
                 stageCount_=sequence_.count>1 ? sequence_.count : 3*(1+sampling_.bounces)*sampling_.samples;
                 queryInfo.queryCount=stageCount_+1;
                 vkCheck(vkCreateQueryPool(device_,&queryInfo,nullptr,&studioPool_),"studio timestamps");
@@ -1026,6 +1026,8 @@ public:
                 std::vector<uint32_t> init(4*steps*sampling_.samples);
                 for(size_t j=0;j<init.size();j+=4) init[j+2]=init[j+3]=1;
                 vkCmdUpdateBuffer(command,visibility_.buffer,headers,init.size()*4,init.data());
+                if(std::getenv("RT_GRID_WAVE"))
+                    vkCmdFillBuffer(command,visibility_.buffer,headers+init.size()*4,81920,0);
                 VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
                 ready.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
                 ready.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
@@ -1380,6 +1382,14 @@ public:
             (sequence_.count>1 ? wave_studio::frameTimes : wave_studio::stages)(ticks.data(),stageCount_,timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
             if(sequence_.count==1) wave_studio::bounceTimes(ticks.data(),stageCount_,1+sampling_.bounces,
                 timestampPeriodNs_/1e6,~uint64_t(0)>>(64-timestampValidBits_));
+            if(sequence_.count==1 && std::getenv("RT_GRID_WAVE")) {
+                const unsigned stride=3*(1+sampling_.bounces);
+                const auto mask=~uint64_t(0)>>(64-timestampValidBits_);
+                std::cerr<<"studio_samples_ms=";
+                for(unsigned j=0;j<stageCount_;j+=stride)
+                    std::cerr<<(j ? "," : "")<<((ticks[j+stride]-ticks[j])&mask)*(timestampPeriodNs_/1e6);
+                std::cerr<<"\n";
+            }
             stagePending_=false;
         }
         uint64_t timestamps[2]{};
@@ -2436,6 +2446,11 @@ private:
                 if((pixelCount_+63ull)/64>deviceProperties.limits.maxComputeWorkGroupCount[0])
                     throw std::runtime_error("Global path queues exceed dispatch limit");
                 bytes+=16ull*3*(sampling_.bounces+1)*sampling_.samples;
+                if(std::getenv("RT_GRID_WAVE")) {
+                    if(sampling_.pathOptions!=2u || sampling_.samples*(sampling_.bounces+1)>1024)
+                        throw std::runtime_error("RT_GRID_WAVE requires plain --path-global and <=1024 sample vertices");
+                    bytes+=81920;
+                }
             }
             if(sampling_.studioSM) {
                 smOffset_=bytes;
@@ -2611,7 +2626,7 @@ private:
             vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -4689,7 +4704,7 @@ int main(int argc, char** argv) {
             std::vector<VkExtensionProperties> extensions(extensionCount);
             vkCheck(vkEnumerateDeviceExtensionProperties(physical, nullptr, &extensionCount, extensions.data()),
                     "vkEnumerateDeviceExtensionProperties");
-            if((sampling.interactive || (sampling.pathOptions&512u)) && std::getenv("RT_STUDIO_STAGES") && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
+            if((sampling.interactive || (sampling.pathOptions&512u) || (sampling.pathWave && std::getenv("RT_GRID_WAVE"))) && std::getenv("RT_STUDIO_STAGES") && std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
                 return !std::strcmp(e.extensionName,VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
             })) {
                 rayQueryExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);

@@ -2719,7 +2719,9 @@ int main(int argc,char** argv) {
         }
         if(pathWave && (pathFlags&2048u)) pathFlags|=wave_studio::experiments(pathFlags);
         if((pathFlags&2048u) && std::getenv("RT_STUDIO_NAS")) pathFlags|=1024u;
-        const std::string pathPrefix=std::string(RT_DXR_SHADER_PATH)+
+        const char* study=pathWave ? std::getenv("RT_GRID_WAVE") : nullptr;
+        if(study && pathFlags!=2u) throw std::runtime_error("RT_GRID_WAVE requires plain --path-global");
+        const std::string pathPrefix=std::string(study ? study : RT_DXR_SHADER_PATH)+
             wave_studio::suffix(pathFlags)+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         const bool standardStudio=pathWave && (pathFlags&2048u) && std::string(wave_studio::suffix(pathFlags))==".wave";
@@ -3074,7 +3076,7 @@ int main(int argc,char** argv) {
         // Seven statistics words, then live count, Dispatch(x,y,z), and pixel IDs.
         if(varianceGuard && mixPixels>65535ull*8192)
             throw std::runtime_error("active queue exceeds indirect dispatch limits");
-        const UINT headerBytes=globalPath ? 32+16*3*spp*depth : varianceGuard ? 44 : 28;
+        const UINT headerBytes=globalPath ? 32+16*3*spp*depth+(study ? 20480 : 0) : varianceGuard ? 44 : 28;
         ComPtr<ID3D12Resource> activeArgs;
         ComPtr<ID3D12CommandSignature> activeSignature;
         if(compactActive || globalPath || lodHD) {
@@ -3092,7 +3094,7 @@ int main(int argc,char** argv) {
         auto counterRead=d.buffer((globalPath && studioService ? headerBytes : 28)*submitPasses+(lodHD ? ray_lod::Request::resultBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         std::vector<uint32_t> zero(headerBytes/4);
         if(globalPath) {
-            for(size_t j=8;j<zero.size();j+=4) zero[j+2]=zero[j+3]=1;
+            for(size_t j=8;j<8+12*spp*depth;j+=4) zero[j+2]=zero[j+3]=1;
         } else if(varianceGuard) { zero[8]=128; zero[10]=1; }
         auto counterInit=d.upload(zero.data(),headerBytes);
         d.list->CopyBufferRegion(counter.Get(),0,counterInit.Get(),0,headerBytes);
