@@ -322,3 +322,54 @@ Native and GL display outputs were within one RGB8 step of the CPU transform
 at 1:1 scale. Also tested odd widths, resizing, switching APIs, 16 spp,
 camera motion, stop/reset and PNG/EXR export. No general speedup established.
 Leave native presentation opt-in. No claim about other adapters or HDR.
+
+## Native compute display
+
+Windows, RTX 4070 Ti, 621.47, Release. DXC compiles display.hlsl to DXIL
+and SPIR-V embedded in the DLL. The viewport opens the shared film on the
+renderer adapter by LUID. Rendering and presentation still use distinct
+devices in separate processes, both on the selected API. The worker waits
+for completion before buffer reuse. No host image transfer for display.
+Export and validation explicitly download. There is still a GPU copy
+to the swapchain. The single-buffer protocol trades overlap for simplicity.
+
+At 1:1 the shader combines progressive averaging and exposure, Reinhard
+mapping, sRGB encoding and BGRA8 packing. When shrinking a progressive
+image, the complete mean must be visible before four encoded pixels are
+interpolated, so a barrier separates two dispatches. Already accumulated
+Studio frames bypass the mean. Redisplay never advances the sample count.
+The initial DXR Kitchen run with precise float division differed from the
+reference by up to 7.6293945e-6. Integer significand division with nearest
+even rounding for ordinary non-power-of-two batch counts restored parity.
+Tiny inputs and exceptional values retain hardware division. No general
+bitwise guarantee for other devices or images.
+
+Use the fixed GL reference set from the preceding section. Run both orders.
+
+    python apps/ray_studio/check_compute.py out/refs-7aa out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt
+    python apps/ray_studio/check_compute.py out/refs-7aa out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt --cuda-first
+
+1920x1080, depth 4, four progressive 1 spp updates per pose, Tk 2300x1200,
+nearly transparent window. Each cell gives CUDA ring then native compute
+wall time in ms, both with native swapchains. Per order, discard initial
+pose 0 and take five warm poses (yaw 1, -1, 2, -2, 0). Pool ten timings
+per mode from logs rounded to 0.01 ms. Includes GUI scheduling, IPC, rendering
+and presentation through job completion. Excludes verification, startup and
+physical scanout. These are per-image medians, not GPU kernel durations.
+
+| API / scene | Compute first | CUDA first | Pooled | Time change |
+|---|---:|---:|---:|---:|
+| DXR Kitchen | 28.68 / 28.29 | 29.35 / 28.92 | 28.800 / 28.515 | -1.0% |
+| DXR Junkshop normal.rt | 144.15 / 141.20 | 148.61 / 147.49 | 147.705 / 144.090 | -2.4% |
+| Vulkan Kitchen | 38.44 / 38.13 | 38.25 / 39.56 | 38.345 / 39.220 | +2.3% |
+| Vulkan Junkshop normal.rt | 136.35 / 133.18 | 135.93 / 135.42 | 136.140 / 135.190 | -0.7% |
+
+All 96 final linear images including warm-ups equalled their respective
+per-API references. Swapchain verification on redisplay differed from CPU
+encoding by at most one RGB8 level at 1:1. A separate CUDA-free smoke run
+covered resize, camera motion, stop/reset and PNG/EXR export. Small changes
+are sensitive to load and order, particularly Vulkan Kitchen. Keep opt-in.
+No new sub1 method used (654c8c0, issue 22, project issue 97 unchanged).
+Background on memory scheduling and compute queues, independently implemented
+without importing external code: [JCGT](https://jcgt.org/published/0015/01/02/paper.pdf)
+and [Microsoft sample](https://github.com/microsoft/DirectX-Graphics-Samples/blob/master/Samples/Desktop/D3D12nBodyGravity/src/D3D12nBodyGravity.cpp).

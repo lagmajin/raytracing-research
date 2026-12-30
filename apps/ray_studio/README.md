@@ -122,3 +122,15 @@ A GPU transfer fills the back buffer. No CPU image readback is required for
 normal display. Native presentation is optional and can allow tearing.
 Disable the native checkbox for the previous GL presenter. On a presentation
 error the UI disables direct display and shows the frame via the CPU.
+
+## Native compute + display (Windows)
+
+Build the matching Release renderer and swapchain DLL with DXC on PATH.
+
+    cmake -S . -B out/swap-build -DRT_STUDIO_SWAPCHAIN=ON
+    cmake --build out/swap-build --config Release --target rt_studio_swapchain
+
+Select DXR or Vulkan and check **Native compute + display** for Preview or
+regular Beauty. This selects resident rendering and the native swapchain,
+bypassing CUDA, OpenGL and the CUDA ring. CPU, Light Mix and AOV output
+retain their existing paths. See [measurements](../../docs/ray-studio-live.md#native-compute-display).

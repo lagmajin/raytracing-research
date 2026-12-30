@@ -16,9 +16,12 @@ from pfm import read_pfm
 class Resident:
     def __init__(self):
         self.film = self.proc = self.tmp = self.key = self.mapping = None
-        self.camera = None
+        self.camera = self.compute = None
 
     def close(self):
+        if self.compute is not None:
+            self.compute.close()
+            self.compute = None
         if self.film is not None:
             self.snapshot.synchronize()
             self.film.close()
@@ -86,8 +89,11 @@ class Resident:
         self.ready = {}
         env.pop('RT_STUDIO_CUDA_FILM',None)
         env.pop('RT_STUDIO_CUDA_RING',None)
+        env.pop('RT_STUDIO_COMPUTE',None)
         if direct:
-            if opts.get('ring',os.environ.get('RAY_STUDIO_RING')=='1'):
+            if opts.get('compute'):
+                env['RT_STUDIO_COMPUTE']='1'
+            elif opts.get('ring',os.environ.get('RAY_STUDIO_RING')=='1'):
                 env['RT_STUDIO_CUDA_RING']='1'
             self.serial = 0
             self.reads = [None,None]
@@ -110,7 +116,13 @@ class Resident:
         self.proc = subprocess.Popen(cmd,cwd=ROOT,env=env,stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace')
         self.request()
-        if direct:
+        if direct and opts.get('compute'):
+            if __package__:
+                from .compute_film import ComputeFilm
+            else:
+                from compute_film import ComputeFilm
+            self.compute = ComputeFilm(self,a.backend)
+        elif direct:
             try:
                 import cupy as cp
                 from studio_cuda_film import Film
@@ -125,7 +137,7 @@ class Resident:
                 raise RuntimeError('GPU sharing unavailable. Disable GPU viewport. '+str(exc)) from exc
         self.key = key
 
-    def draw(self,pose,count,emit):
+    def draw(self,pose,count,emit,display=None):
         result = pending = None
         # Only the first pair is guaranteed free together. Consume both
         # submissions before invoking any cancellable client callback.
@@ -135,6 +147,13 @@ class Resident:
             start += '\ncontinue'
         for i in range(count):
             self.request('continue' if i else start,queued=pair and i==1)
+            if self.compute is not None:
+                # view_ready follows the producer fence. Hold the input until
+                # the native transfer completes, including when cancelling.
+                self.compute.show(*display,batch=1 if self.studio else i+1)
+                result = self.compute
+                emit(i+1,result)
+                continue
             # Older interactive backends may still write a PFM. A new process
             # always owns a fresh folder, so the file cannot be a stale frame.
             if self.film is not None:

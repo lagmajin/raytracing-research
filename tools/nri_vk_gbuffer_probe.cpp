@@ -1358,13 +1358,22 @@ public:
 #ifdef _WIN32
         if(cudaFilm_) std::cout<<" cuda_handle="<<uintptr_t(cudaFilm_)<<" cuda_bytes="<<cudaBytes_
                               <<" cuda_width="<<width_<<" cuda_height="<<height_;
+        if(cudaFilm_ && std::getenv("RT_STUDIO_COMPUTE")) {
+            VkPhysicalDeviceIDProperties id{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
+            VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,&id};
+            vkGetPhysicalDeviceProperties2(physical_,&props);
+            if(!id.deviceLUIDValid) throw std::runtime_error("Studio device has no LUID");
+            uint64_t luid=0;
+            std::memcpy(&luid,id.deviceLUID,sizeof(luid));
+            std::cout<<" cuda_luid="<<luid;
+        }
         if(cudaSync_[0]) std::cout<<" cuda_sync0="<<uintptr_t(cudaSync_[0])<<" cuda_sync1="<<uintptr_t(cudaSync_[1]);
 #endif
     }
     void recordCopy(VkCommandBuffer command, unsigned slot = 0) const {
         VkBufferMemoryBarrier b{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
         b.buffer=frames_[slot].staging.buffer;
-        b.size=cudaBytes_ ? pixelCount_*16ull : VK_WHOLE_SIZE;
+        b.size=cudaBytes_ && filmReady_[0] ? pixelCount_*16ull : VK_WHOLE_SIZE;
         b.offset=filmSlot_*pixelCount_*16ull;
         if(cudaReleased_[filmSlot_]) {
             b.srcQueueFamilyIndex=VK_QUEUE_FAMILY_EXTERNAL;
@@ -2439,7 +2448,8 @@ private:
                         vkCheck(exportHandle(device_,&handle,&cudaSync_[j]),"export film semaphore");
                     }
                 }
-                frames_[i].staging=makeBuffer(physical_,device_,pixelCount_*(filmReady_[0] ? 32ull : 16ull),VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                frames_[i].staging=makeBuffer(physical_,device_,pixelCount_*(filmReady_[0] || std::getenv("RT_STUDIO_COMPUTE") ? 32ull : 16ull),
+                    VK_BUFFER_USAGE_TRANSFER_DST_BIT | (std::getenv("RT_STUDIO_COMPUTE") ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT : 0),
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,false,&cudaBytes_);
                 auto get=reinterpret_cast<PFN_vkGetMemoryWin32HandleKHR>(vkGetDeviceProcAddr(device_,"vkGetMemoryWin32HandleKHR"));
                 if(!get) throw std::runtime_error("Win32 memory export unavailable");

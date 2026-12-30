@@ -3074,8 +3074,9 @@ int main(int argc,char** argv) {
                 check(d.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&filmFence)),"film fence");
                 check(d.device->CreateSharedHandle(filmFence.Get(),nullptr,GENERIC_ALL,nullptr,&cudaReady.value),"export film fence");
             }
-            cudaFilm=d.buffer(imageBytes*(filmFence ? 2 : 1),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
-                              D3D12_RESOURCE_FLAG_NONE,D3D12_HEAP_FLAG_SHARED);
+            const bool computeFilm=std::getenv("RT_STUDIO_COMPUTE")!=nullptr;
+            cudaFilm=d.buffer(imageBytes*(filmFence || computeFilm ? 2 : 1),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
+                              computeFilm ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE,D3D12_HEAP_FLAG_SHARED);
             auto desc=cudaFilm->GetDesc();
             cudaBytes=d.device->GetResourceAllocationInfo(0,1,&desc).SizeInBytes;
             check(d.device->CreateSharedHandle(cudaFilm.Get(),nullptr,GENERIC_ALL,nullptr,&cudaHandle.value),
@@ -3673,6 +3674,10 @@ int main(int argc,char** argv) {
                      <<" enhanced="<<bool(enhanced)<<" wave_ops="<<bool(studioSequence.tag&16384u);
             if(cudaFilm) std::cout<<" cuda_handle="<<uintptr_t(cudaHandle.value)<<" cuda_bytes="<<cudaBytes
                                   <<" cuda_width="<<scene.width<<" cuda_height="<<scene.height;
+            if(cudaFilm && std::getenv("RT_STUDIO_COMPUTE")) {
+                const LUID id=d.device->GetAdapterLuid();
+                std::cout<<" cuda_luid="<<((uint64_t(uint32_t(id.HighPart))<<32)|id.LowPart);
+            }
             if(filmFence) std::cout<<" cuda_sync0="<<uintptr_t(cudaReady.value);
             if(globalPath) {
                 void* data=nullptr;

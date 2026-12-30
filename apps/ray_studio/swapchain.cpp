@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "display_dxil.h"
+#include "display_spirv.h"
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -20,6 +22,23 @@ void check(long result,const char* what) {
 #define TRY(call) check((call),#call)
 
 struct View {
+    HANDLE input{};
+    struct Params {
+        UINT sw,sh,width,height,vw,vh,pitch,batch;
+        float exposure;
+        UINT stage;
+    } pc{};
+    UINT64 filmSize() const { return UINT64(pc.sw)*pc.sh*32; }
+    virtual void download(bool,void*)=0;
+    template<class F> void dispatch(F launch) {
+        bool scaled=pc.vw!=pc.sw || pc.vh!=pc.sh;
+        if(scaled && pc.batch && pc.batch!=UINT_MAX) {
+            pc.stage=1;
+            launch((pc.sw+15)/16,(pc.sh+15)/16);
+        }
+        pc.stage=scaled?2:0;
+        launch((w+15)/16,(h+15)/16);
+    }
     HANDLE shared{};
     UINT64 bytes{};
     UINT w{},h{},pitch{};
@@ -36,6 +55,7 @@ struct Dx final : View {
     ComPtr<ID3D12Fence> fence;
     ComPtr<IDXGISwapChain3> chain;
     ComPtr<ID3D12Resource> buffer;
+#include "display_dx.inc"
     UINT64 serial{};
     UINT flags{};
     void init(HWND hwnd,const LUID& luid) override {
@@ -72,14 +92,17 @@ struct Dx final : View {
         d.Width=UINT64(pitch)*h;
         d.Height=d.DepthOrArraySize=d.MipLevels=d.SampleDesc.Count=1;
         d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        TRY(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_SHARED,&d,D3D12_RESOURCE_STATE_COMMON,
+        if(input) d.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        TRY(device->CreateCommittedResource(&heap,input?D3D12_HEAP_FLAG_NONE:D3D12_HEAP_FLAG_SHARED,&d,D3D12_RESOURCE_STATE_COMMON,
                                              nullptr,IID_PPV_ARGS(&buffer)));
         bytes=device->GetResourceAllocationInfo(0,1,&d).SizeInBytes;
+        if(input) { setupCompute(); return; }
         TRY(device->CreateSharedHandle(buffer.Get(),nullptr,GENERIC_ALL,nullptr,&shared));
     }
     void show(bool verify) override {
         TRY(allocator->Reset());
         TRY(list->Reset(allocator.Get(),nullptr));
+        if(input) compute();
         ComPtr<ID3D12Resource> image;
         TRY(chain->GetBuffer(chain->GetCurrentBackBufferIndex(),IID_PPV_ARGS(&image)));
         D3D12_TEXTURE_COPY_LOCATION src{},dst{};
@@ -130,9 +153,11 @@ struct VkView final : View {
     std::vector<VkImage> images;
     std::vector<VkSemaphore> ready;
     bool readable=false;
+#include "display_vk.inc"
     ~VkView() override {
         if(device) {
             vkDeviceWaitIdle(device);
+            destroyCompute();
             for(auto s:ready) vkDestroySemaphore(device,s,nullptr);
             vkDestroySemaphore(device,acquire,nullptr);
             vkDestroyFence(device,fence,nullptr);
@@ -169,14 +194,15 @@ struct VkView final : View {
             vkGetPhysicalDeviceProperties2(candidate,&props);
             if(id.deviceLUIDValid && !memcmp(&luid,id.deviceLUID,sizeof(luid))) gpu=candidate;
         }
-        if(!gpu) throw std::runtime_error("No Vulkan device matching CUDA LUID");
+        if(!gpu) throw std::runtime_error("No Vulkan device matching display LUID");
+        physical=gpu;
         vkGetPhysicalDeviceQueueFamilyProperties(gpu,&n,nullptr);
         std::vector<VkQueueFamilyProperties> queues(n);
         vkGetPhysicalDeviceQueueFamilyProperties(gpu,&n,queues.data());
         for(family=0;family<n;++family) {
             VkBool32 supported{};
             TRY(vkGetPhysicalDeviceSurfaceSupportKHR(gpu,family,surface,&supported));
-            if(supported && (queues[family].queueFlags&VK_QUEUE_GRAPHICS_BIT)) break;
+            if(supported && (queues[family].queueFlags&VK_QUEUE_GRAPHICS_BIT) && (!input || (queues[family].queueFlags&VK_QUEUE_COMPUTE_BIT))) break;
         }
         if(family==n) throw std::runtime_error("No Vulkan presentation queue");
         float priority=1;
@@ -239,6 +265,7 @@ struct VkView final : View {
         VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,&external};
         bc.size=UINT64(pitch)*h;
         bc.usage=VK_BUFFER_USAGE_TRANSFER_SRC_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        if(input) { bc.pNext=nullptr; bc.usage|=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT; }
         TRY(vkCreateBuffer(device,&bc,nullptr,&buffer));
         VkMemoryRequirements req{};
         vkGetBufferMemoryRequirements(device,buffer,&req);
@@ -252,8 +279,10 @@ struct VkView final : View {
             if((req.memoryTypeBits&(1u<<ma.memoryTypeIndex)) &&
                 (mp.memoryTypes[ma.memoryTypeIndex].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) break;
         if(ma.memoryTypeIndex==mp.memoryTypeCount) throw std::runtime_error("No Vulkan device memory");
+        if(input) ma.pNext=nullptr;
         TRY(vkAllocateMemory(device,&ma,nullptr,&memory));
         TRY(vkBindBufferMemory(device,buffer,memory,0));
+        if(input) { setupCompute(); return; }
         auto get=reinterpret_cast<PFN_vkGetMemoryWin32HandleKHR>(vkGetDeviceProcAddr(device,"vkGetMemoryWin32HandleKHR"));
         if(!get) throw std::runtime_error("No Vulkan Win32 export");
         VkMemoryGetWin32HandleInfoKHR handle{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR};
@@ -305,7 +334,7 @@ struct VkView final : View {
         auto result=vkAcquireNextImageKHR(device,chain,2000000000ull,acquire,VK_NULL_HANDLE,&i);
         if(result!=VK_SUCCESS && result!=VK_SUBOPTIMAL_KHR) throw std::runtime_error("Swapchain acquire failed");
         begin();
-        ownership(true);
+        if(input) compute(); else ownership(true);
         auto layout=[&](VkImageLayout before,VkImageLayout after,VkAccessFlags src,VkAccessFlags dst){
             VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
             b.image=images[i]; b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
@@ -326,7 +355,7 @@ struct VkView final : View {
         }
         layout(verify?src:dst,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                verify?VK_ACCESS_TRANSFER_READ_BIT:VK_ACCESS_TRANSFER_WRITE_BIT,0);
-        ownership(false);
+        if(!input) ownership(false);
         submit(&i);
     }
 };
@@ -351,3 +380,32 @@ extern "C" __declspec(dllexport) int present_view(View* view,int verify) {
 }
 extern "C" __declspec(dllexport) void close_view(View* v) { delete v; }
 extern "C" __declspec(dllexport) const char* view_error() { return error.c_str(); }
+
+extern "C" __declspec(dllexport) View* open_compute(HWND hwnd,int vk,UINT64 id,UINT w,UINT h,
+                                                   HANDLE input,UINT sw,UINT sh) {
+    try {
+        std::unique_ptr<View> v;
+        if(vk) v=std::make_unique<VkView>(); else v=std::make_unique<Dx>();
+        LUID luid;
+        memcpy(&luid,&id,sizeof(id));
+        v->w=w; v->h=h; v->pitch=(w*4+255)&~255u;
+        v->input=input;
+        v->pc={sw,sh,w,h,0,0,v->pitch/4};
+        v->init(hwnd,luid);
+        return v.release();
+    } catch(const std::exception& e) { error=e.what(); return nullptr; }
+}
+extern "C" __declspec(dllexport) int show_compute(View* v,UINT batch,float exposure,UINT vw,UINT vh,int verify) {
+    v->pc.batch=batch;
+    v->pc.exposure=exposure;
+    v->pc.vw=vw; v->pc.vh=vh;
+    return present_view(v,verify);
+}
+extern "C" __declspec(dllexport) int read_compute(View* v,int packed,void* pixels,UINT64 bytes) {
+    try {
+        if(!pixels || bytes!=(packed?UINT64(v->pitch)*v->h:v->filmSize()/2))
+            throw std::runtime_error("Incorrect readback size");
+        v->download(packed!=0,pixels);
+        return 1;
+    } catch(const std::exception& e) { error=e.what(); return 0; }
+}

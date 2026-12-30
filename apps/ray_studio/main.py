@@ -72,6 +72,7 @@ class Studio:
         entry(f,'Exposure EV','ev','0')
         check(f,'Keep GPU session','resident',True)
         if sys.platform=='win32':
+            check(f,'Native compute + display','compute')
             check(f,'GPU viewport (NVIDIA CUDA)','direct')
             check(f,'Native swapchain (DXGI / Vulkan)','native')
             check(f,'Async double buffer (experimental)','ring',os.environ.get('RAY_STUDIO_RING')=='1')
@@ -294,12 +295,35 @@ class Studio:
         self.layer.set('')
         self.layer.config(values=[])
         direct = opts.get('direct') and opts['resident'] and opts['backend']!='cpu'
-        self.active_api = opts['backend'] if opts.get('native') else 'gl'
+        use_compute = (sys.platform=='win32' and opts.get('compute') and opts['backend']!='cpu'
+                       and (preview or not (opts['single'] or opts['guides'] or opts['mix'])))
+        if use_compute:
+            opts.update(resident=True,direct=True,native=True,ring=False)
+            direct = True
+        self.active_api = ('compute-'+opts['backend'] if use_compute else
+                           opts['backend'] if opts.get('native') else 'gl')
         # Keep the last complete view visible until its replacement arrives.
         # Remapping the GL child also triggers redundant Expose redraws.
         if not (direct and self.presentation==self.active_api and self.surface.winfo_ismapped()):
             self.frame = None
             self.redraw()
+        if use_compute:
+            self.frame = None
+            if self.presentation!=self.active_api:
+                if self.presenter:
+                    self.presenter.close()
+                    self.presenter = None
+                self.session.close()
+                self.surface.destroy()
+                self.create_surface()
+                self.presentation = self.active_api
+            if not self.surface.winfo_manager():
+                self.surface.place(x=0,y=0,relwidth=1,relheight=1)
+                self.surface.update_idletasks()
+            opts['display'] = (self.surface.winfo_id(),self.surface.winfo_width(),
+                               self.surface.winfo_height(),opts['ev'])
+        elif self.session.compute is not None:
+            self.session.close()
         self.status.set('Rendering…')
         self.begin = time.perf_counter()
         self.poll_ms = 1 if direct else 12
@@ -341,10 +365,16 @@ class Studio:
                 self.channel.config(values=['Beauty'])
                 self.first_frame = False
             self.status.set(f'{count} spp   /   {rgb.shape[1]} × {rgb.shape[0]}')
-            self.refresh()
+            if rgb is self.session.compute:
+                self.frame = rgb
+            else:
+                self.refresh()
         if tag in ('done','error'):
             self.job = None
             if tag=='error':
+                if self.active_api.startswith('compute-'):
+                    self.frame = None
+                    self.passes = {}
                 self.status.set('Render failed')
                 messagebox.showerror('Ray Studio',data)
             else:
@@ -360,6 +390,9 @@ class Studio:
                     self.status.set(f"Single-pass · {len(names)} groups")
                 if self.frame is None or self.frame is not data.get('Beauty'):
                     self.refresh()
+                elif self.frame is self.session.compute and self.frame.size!=(self.surface.winfo_id(),
+                        self.surface.winfo_width(),self.surface.winfo_height()):
+                    self.redraw()
                 self.status.set(f'{self.status.get()}   /   {time.perf_counter()-self.begin:.2f} s')
             return
         # Drain an already queued completion without another Tk timer.
@@ -398,15 +431,25 @@ class Studio:
         key = self.channel.get()
         if key not in self.passes: return
         rgb = self.mixed() if key=='Beauty' else self.passes[key]
-        if hasattr(rgb,'__cuda_array_interface__'):
+        if rgb is self.session.compute or hasattr(rgb,'__cuda_array_interface__'):
             self.frame = rgb
         else:
             self.frame = engine.display(rgb*.5+.5 if key=='normal' else rgb,self.values['ev'].get())
         self.redraw()
 
     def redraw(self,event=None):
+        # Expose during placement precedes the first frame. Do not unmap
+        # the child HWND while a worker is about to create its swapchain.
+        if event is not None and self.frame is None and (self.presentation or '').startswith('compute-'):
+            return
         self.view.delete('all')
         w,h = self.view.winfo_width(),self.view.winfo_height()
+        if self.frame is not None and self.frame is self.session.compute:
+            if not self.job and min(w,h)>1 and self.surface.winfo_ismapped():
+                self.surface.update_idletasks()
+                self.frame.show(self.surface.winfo_id(),self.surface.winfo_width(),
+                                self.surface.winfo_height(),self.values['ev'].get())
+            return
         if hasattr(self.frame,'__cuda_array_interface__') and min(w,h)>1:
             try:
                 if self.presentation!=self.active_api:
@@ -451,21 +494,21 @@ class Studio:
             self.view.create_text(w//2,h//2,text='Render preview',fill='#8192a6')
 
     def png(self):
-        if not self.passes: return
+        if not self.passes or (self.job and self.session.compute): return
         path = filedialog.asksaveasfilename(defaultextension='.png',filetypes=[('PNG','*.png')])
         if path and Path(path).suffix.lower()=='.png':
             self.refresh()
-            if hasattr(self.frame,'__cuda_array_interface__'):
+            if self.frame is self.session.compute or hasattr(self.frame,'__cuda_array_interface__'):
                 engine.display(self.frame.get(),self.values['ev'].get()).save(path)
             else:
                 self.frame.save(path)
 
     def exr(self):
-        if not self.passes: return
+        if not self.passes or (self.job and self.session.compute): return
         path = filedialog.asksaveasfilename(defaultextension='.exr',filetypes=[('EXR','*.exr')])
         if path and Path(path).suffix.lower()=='.exr':
             layers = dict(self.passes,Beauty=self.mixed())
-            engine.exr(path,{k:v.get() if hasattr(v,'__cuda_array_interface__') else v
+            engine.exr(path,{k:v.get() if v is self.session.compute or hasattr(v,'__cuda_array_interface__') else v
                              for k,v in layers.items()})
 
 
