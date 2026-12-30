@@ -148,6 +148,7 @@ inline bool compressedAtlas(unsigned f) {
 inline const char* suffix(unsigned f) {
     if(compressedAtlas(f)) {
         if(f&~8191u) throw std::runtime_error("NTC requires standard native Wavefront");
+        if(std::getenv("RT_STUDIO_LIGHT_LAYERS")) return ".wave.lightlayers";
         if(qualityAtlas() && std::getenv("RT_STUDIO_GLASS") && std::getenv("RT_STUDIO_ALBEDO"))
             return ".wave.albedoguide";
         if(qualityAtlas() && std::getenv("RT_STUDIO_GLASS") && std::getenv("RT_STUDIO_JUNKSHOP"))
@@ -270,6 +271,15 @@ struct Sequence {
             if(!count || count>64) throw std::runtime_error("RT_STUDIO_FRAMES needs 1..64");
         }
     }
+    uint64_t layerBytes(unsigned flags, uint64_t pixels, unsigned sources, bool interactive) const {
+        if(!std::getenv("RT_STUDIO_LIGHT_LAYERS")) return 0;
+        if((flags&~4096u)!=(2048u|512u|16u) || !compressedAtlas(flags) || !qualityAtlas() ||
+           !std::getenv("RT_STUDIO_GLASS") || planes!=1 || count!=1 || tag!=(1048576u|262144u) ||
+           interactive || !sources || sources>255 || std::getenv("RT_STUDIO_LOCAL") ||
+           pixels*(sources+3)>67108864ull)
+            throw std::runtime_error("Light layers require one quality glass Studio frame, indirect history and <=1 GiB of layer storage");
+        return pixels*16*(sources+3);
+    }
     // The first pass retires the last sample into Welford/history state.
     // Only the second writes the display plane, overwritten at next primary.
     bool finalOnly=std::getenv("RT_STUDIO_FINAL_ONLY")!=nullptr;
@@ -278,6 +288,12 @@ struct Sequence {
     }
     unsigned word(unsigned frame) const { return tag|(frame<<8); }
 };
+inline void saveLayers(const char* path,const void* pixels,uint64_t length) {
+    std::ofstream file(std::string(path)+".layers",std::ios::binary);
+    file.write(static_cast<const char*>(pixels),length);
+    file.close();
+    if(!file) throw std::runtime_error("Could not write Studio light layers");
+}
 inline void frameTimes(const uint64_t* ticks,unsigned count,double scale,uint64_t mask=~uint64_t(0)) {
     std::cerr<<"studio_frames_ms=";
     for(unsigned i=0;i<count;++i)

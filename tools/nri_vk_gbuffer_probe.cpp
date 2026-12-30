@@ -556,6 +556,7 @@ struct SamplingOptions {
     bool adaptive = false;
     const char* events = nullptr;
     const char* guides = nullptr;
+    bool surfaceGuides=false;
     bool mis = false;
     bool envImportance = false;
 };
@@ -591,7 +592,7 @@ public:
         offsetOriginSegment_ = offsetOriginSegment;
         emitVisibility_ = emitVisibility;
         mixDir_ = mixDir;
-        transportCount_ = transport::layerCount(scene.lights.size());
+        transportCount_ = sampling.surfaceGuides ? 2u : transport::layerCount(scene.lights.size());
         if (transportCount_ && (mixDir_ || emitVisibility_))
             throw std::runtime_error("transport layers require --no-visibility without Light Mix");
         sampling_ = sampling;
@@ -761,7 +762,7 @@ public:
                      | (sampling_.bounces ? 32u : 0u) | (sampling_.mis ? 64u : 0u)
                      | (sampling_.envImportance ? 128u : 0u) | (sampling_.adaptive ? 256u : 0u)
                      | (sampling_.events ? 512u : 0u) | (sampling_.mipmaps ? 1024u : 0u)
-                     | (sampling_.areaFloor << 11u) | (transport::selection() << 24u);
+                     | (sampling_.areaFloor << 11u) | ((sampling_.surfaceGuides ? 8u : transport::selection()) << 24u);
     }
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
                         bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0, std::function<VkCommandBuffer()> yieldBatch={},wave_studio::Flow* flow=nullptr,unsigned sliceFrames=0) {
@@ -1066,7 +1067,7 @@ public:
                         vkCmdBindDescriptorSets(command,VK_PIPELINE_BIND_POINT_COMPUTE,pipelineLayout_,0,1,
                                                 &frames_[active_].descriptors,0,nullptr);
                     }
-                    push.right[3]=float(s+sequence_.word(frame));
+                    push.right[3]=float(s+sequence_.word(frame+(sampling_.studioService ? sampleFrame_ : 0u)));
                     for(uint32_t j=0;j<3u*(1+sampling_.bounces);++j) {
                         if(studioPool_ && sequence_.count==1) vkCmdWriteTimestamp(command,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,studioPool_,s*steps+j);
                         if(j%3==2 && sampling_.localStudy.inlineShadow(j/3,j/3==sampling_.bounces)) continue;
@@ -1118,7 +1119,7 @@ public:
                 if(sampling_.pathOptions&16u) {
                     push.meta[2]=0;
                     for(unsigned pass=0;pass<sequence_.resolvePasses(frame);++pass) {
-                        push.right[3]=float(sampling_.samples+pass+sequence_.word(frame));
+                        push.right[3]=float(sampling_.samples+pass+sequence_.word(frame+(sampling_.studioService ? sampleFrame_ : 0u)));
                         vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
                         vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
                         vkCmdPipelineBarrier(command,traceStages(),traceStages()|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,1,&stage,0,nullptr,0,nullptr);
@@ -1132,13 +1133,13 @@ public:
             push.meta[2]=UINT32_MAX;
             vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
             vkCmdDispatch(command,(width_+7)/8,(height_+7)/8,1);
-            if(captureSM) {
+            if(captureSM || layerBytes_) {
                 VkMemoryBarrier done{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
                 done.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
                 done.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
                 vkCmdPipelineBarrier(command,traceStages(),VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&done,0,nullptr,0,nullptr);
-                VkBufferCopy copy{smOffset_,0,smBytes};
-                vkCmdCopyBuffer(command,visibility_.buffer,smReport_.buffer,1,&copy);
+                VkBufferCopy copy{layerBytes_ ? layerOffset_ : smOffset_,0,layerBytes_ ? layerBytes_ : smBytes};
+                vkCmdCopyBuffer(command,visibility_.buffer,layerBytes_ ? layerReport_.buffer : smReport_.buffer,1,&copy);
                 done.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
                 done.dstAccessMask=VK_ACCESS_HOST_READ_BIT;
                 vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&done,0,nullptr,0,nullptr);
@@ -1532,6 +1533,7 @@ public:
     }
 
     void writeOutputs(const char* pfmPath, const char* visibilityPath) const {
+        if(layerBytes_) wave_studio::saveLayers(pfmPath,layerReport_.mapped,layerBytes_);
         rt::StartupStage stage{"output"};
         if(sampling_.tiles) {
             auto counts=static_cast<const uint32_t*>(tileReport_.mapped);
@@ -1599,7 +1601,8 @@ public:
         if (transportCount_) {
             const float* layers = static_cast<const float*>(visibility_.mapped);
             auto writeLayer = [&](unsigned k) {
-                resolveFilm(transport::layerPath(pfmPath,k), [&](size_t p) {
+                resolveFilm(sampling_.surfaceGuides ? std::string(pfmPath)+(k?".normal.pfm":".albedo.pfm")
+                                                     : transport::layerPath(pfmPath,k), [&](size_t p) {
                     const float* rgb = layers + 4 * (transportCount_*p+k);
                     return Vec{rgb[0],rgb[1],rgb[2]};
                 });
@@ -2524,9 +2527,15 @@ private:
                 smReport_=makeBuffer(physical_,device_,smBytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true);
             }
+            layerBytes_=sequence_.layerBytes(sampling_.pathOptions,pixelCount_,
+                sampling_.studio.empty()?0:unsigned(sampling_.studio[0]),sampling_.interactive);
+            layerOffset_=bytes;
+            bytes+=layerBytes_;
             if(bytes>deviceStorageRange) throw std::runtime_error("Path wave exceeds storage buffer range");
+            if(layerBytes_) layerReport_=makeBuffer(physical_,device_,layerBytes_,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true);
             visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT|
-                (sampling_.studioSM?VK_BUFFER_USAGE_TRANSFER_SRC_BIT:0),VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+                ((sampling_.studioSM || layerBytes_)?VK_BUFFER_USAGE_TRANSFER_SRC_BIT:0),VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
         } else if (sampling_.adaptiveError) {
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
@@ -2926,7 +2935,8 @@ private:
     VkDeviceSize blasBytes_=0;
     static constexpr VkDeviceSize smBytes=257*16;
     VkDeviceSize smOffset_=0;
-    Buffer smReport_;
+    Buffer smReport_,layerReport_;
+    VkDeviceSize layerBytes_=0,layerOffset_=0;
     VkDeviceSize asStorageBytes_ = 0;
     struct Frame {
         Image image;
@@ -3913,8 +3923,10 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             std::cout<<"\n";
         }
         while(view.next(sampling.studioService ? &scene : nullptr,sampling.studioService ? int(sampling.studio[0]) : 0)) {
-            if(sampling.poseTriangles) rayQueryPass->selectFrame(frame++ & 1u);
+            if(view.accumulating || sampling.studioService) rayQueryPass->selectFrame(view.sampleFrame);
+            else if(sampling.poseTriangles) rayQueryPass->selectFrame(frame++ & 1u);
             else if(sampling.history || sampling.sequenceFrames) rayQueryPass->selectFrame(frame++ % 16777216u);
+            else rayQueryPass->selectFrame(0);
             auto start=std::chrono::steady_clock::now();
             scene.eye=eye+view.offset;
             scene.target=scene.eye+view.direction(front,right,up)*length(target-eye);
@@ -4217,6 +4229,8 @@ int main(int argc, char** argv) {
             sampling.mipmaps = true;
         } else if (option == "--adaptive-area") {
             sampling.adaptive = true;
+        } else if (option == "--surface-guides") {
+            sampling.surfaceGuides=true;
         } else if (option == "--denoise-guides" && i < argc && !sampling.guides) {
             sampling.guides = argv[i++];
         } else if (option == "--glass-events" && i < argc && !sampling.events) {
@@ -4523,6 +4537,11 @@ int main(int argc, char** argv) {
         std::cerr << "--shadow-segment requires --direct-shadow\n";
         return 2;
     }
+    if(sampling.surfaceGuides && (!directShaderPath || !noVisibility || sampling.pathWave || sampling.interactive ||
+        sampling.guides || sampling.gpuMean || sampling.resolve || sampling.history || sampling.frames!=1 ||
+        sampling.cacheFlags || sampling.events || sampling.adaptive || sampling.adaptiveError || sampling.transfer ||
+        sampling.materialSer || sampling.mis || benchmarkPairs || mixDir || transport::selection()))
+        throw std::runtime_error("--surface-guides requires plain inline Vulkan rendering");
     if (sampling.guides && (!noVisibility || !directShaderPath || fullPrimaryRay || benchmarkPairs ||
         positionFetchBenchmarkPairs || std::string(sampling.guides) == directPfmPath ||
         (sampling.events && std::string(sampling.guides) == sampling.events))) {

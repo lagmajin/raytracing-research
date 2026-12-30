@@ -2978,6 +2978,7 @@ int main(int argc,char** argv) {
                 shadowGraph.init(d,rootSig.Get(),pathPrefix+"graph");
             std::cerr<<"studio_graph="<<shadowGraph.ready<<"\n";
         }
+        unsigned liveSample=0;
         wave_studio::Sequence studioSequence(pathFlags);
         if(laneMode==4) {
             if(studioSequence.planes!=1 || (studioSequence.tag&65536u) || uint64_t(spp)*depth>255)
@@ -3000,7 +3001,9 @@ int main(int argc,char** argv) {
                 std::cerr<<"studio_enhanced="<<bool(enhanced)<<"\n";
             }
         }
-        auto output=d.buffer((studioSequence.planes+unsigned(clasAtrous!=0))*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        const uint64_t studioLayerBytes=studioSequence.layerBytes(pathFlags,uint64_t(scene.width)*scene.height,
+            std::getenv("RT_STUDIO_LIGHT_LAYERS") ? unsigned(wave_studio::read(argv[1])[0]) : 0u,interactive);
+        auto output=d.buffer(studioLayerBytes+(studioSequence.planes+unsigned(clasAtrous!=0))*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> studioUpload;
         if(pathFlags&512u) {
@@ -3070,7 +3073,7 @@ int main(int argc,char** argv) {
             check(d.device->CreateSharedHandle(cudaFilm.Get(),nullptr,GENERIC_ALL,nullptr,&cudaHandle.value),
                   "export CUDA film");
         }
-        auto readback=d.buffer(readBytes+(nrdInput ? imageBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        auto readback=d.buffer(studioLayerBytes+readBytes+(nrdInput ? imageBytes : 0),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         ComPtr<ID3D12Resource> spare;
         if(asyncReadback) spare=d.buffer(readBytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
         ComPtr<ID3D12CommandQueue> transfer;
@@ -3380,7 +3383,7 @@ int main(int argc,char** argv) {
                         else if(byDepth && step%3==1 && step>=3)
                             d.list->SetPipelineState(pathStages[step/3+1==unsigned(depth)?3:2].Get());
                         else d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
-                        const unsigned phase[]={step,s+studioSequence.word(frame),pathFlags|unsigned(forceBins)};
+                        const unsigned phase[]={step,s+studioSequence.word(frame+liveSample),pathFlags|unsigned(forceBins)};
                         d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
                         const bool retryPrimary=step==0 && s%3==2 && study && std::getenv("RT_DI_QUEUE");
                         const bool packedPrimary=(pathFlags&272u)==272u && s>=5 && step==0;
@@ -3430,7 +3433,7 @@ int main(int argc,char** argv) {
                     if(pathFlags&16u) {
                         d.list->SetPipelineState(pipeline.Get());
                         for(unsigned pass=0;pass<studioSequence.resolvePasses(frame);++pass) {
-                            const unsigned phase[]={0u,unsigned(spp)+pass+studioSequence.word(frame),pathFlags};
+                            const unsigned phase[]={0u,unsigned(spp)+pass+studioSequence.word(frame+liveSample),pathFlags};
                             d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
                             d.list->Dispatch((scene.width+7)/8,(scene.height+7)/8,1);
                             d.uavBarrier();
@@ -3597,6 +3600,8 @@ int main(int argc,char** argv) {
 #endif
         if(giSave) d.list->CopyBufferRegion(giRead.Get(),0,output.Get(),112*mixPixels+giBytes,giBytes);
         if(!gpuMean && !gpuSum && !copyQueue) d.list->CopyBufferRegion(readback.Get(),0,output.Get(),0,imageBytes);
+        if(studioLayerBytes) d.list->CopyBufferRegion(readback.Get(),readBytes,output.Get(),
+            (pathPlanes+1)*imageBytes+wave_studio::bytes,studioLayerBytes);
         counterBarrier.Transition.StateBefore=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
         d.list->ResourceBarrier(1,&counterBarrier); d.list->CopyBufferRegion(counterRead.Get(),0,counter.Get(),0,globalPath && studioService ? headerBytes : 28);
@@ -3847,6 +3852,8 @@ int main(int argc,char** argv) {
                 }
             }
             if(interactive) {
+                liveSample=studioService ? live.sampleFrame : 0;
+                if(!studioService) dispatch.control[0]+=live.sampleFrame;
                 store3(dispatch.eye,scene.eye+live.offset);
                 Vec front=live.direction(f,r,u), right=unit(cross(front,u));
                 store3(dispatch.forward,front); store3(dispatch.right,right);
@@ -4188,7 +4195,8 @@ int main(int argc,char** argv) {
             if(counts[6]!=expected) throw std::runtime_error("camera-center primary query counter mismatch");
         }
         float maxBound=0; if(!temporalRis) std::memcpy(&maxBound,&counts[4],sizeof(maxBound));
-        D3D12_RANGE range{0,SIZE_T(readBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
+        D3D12_RANGE range{0,SIZE_T(readBytes+studioLayerBytes)}; check(readback->Map(0,&range,&ptr),"Map image");
+        if(studioLayerBytes) wave_studio::saveLayers(argv[2],static_cast<const char*>(ptr)+readBytes,studioLayerBytes);
         auto data=static_cast<const float*>(ptr); std::vector<Vec> pixels(size_t(scene.width)*scene.height);
         uint64_t evaluated=0;
         if(gpuMean) for(size_t i=0;i<pixels.size();++i) {

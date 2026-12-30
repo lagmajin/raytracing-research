@@ -8,7 +8,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
-from PIL import ImageTk
+from PIL import ImageTk, Image
 import numpy as np
 
 if __package__:
@@ -23,7 +23,8 @@ class Studio:
         self.source = self.frame = self.job = None
         self.passes = {}
         self.values = {}
-        self.events = Queue()
+        self.events = Queue(maxsize=3)
+        self.session = engine.resident.Resident()
         self.mats, self.lights = {}, {}
         self.reset()
         root.title('Ray Studio')
@@ -65,8 +66,9 @@ class Studio:
         entry(f,'Samples','spp','12')
         entry(f,'Depth','depth','4')
         entry(f,'Exposure EV','ev','0')
-        check(f,'Progressive preview','progressive')
-        check(f,'Albedo + normal AOVs (CPU)','guides')
+        check(f,'Keep GPU session','resident',True)
+        check(f,'Progressive accumulation','progressive')
+        check(f,'Albedo + normal AOVs','guides')
         note(f,'Drag to orbit · Right drag to pan · Wheel to dolly. Release to trace a small preview.')
         buttons(f,('Reset view',self.home))
         note(f,'OBJ / glTF / GLB setup')
@@ -85,14 +87,19 @@ class Studio:
         entry(f,'Intensity','sky_scale','1')
         buttons(f,('Browse…',self.sky),('Clear',lambda:self.values['sky'].set('')))
         f = page('Light Mix')
-        note(f,'After Preview, choose a light to isolate on the next full render. Blank disables isolation.')
+        check(f,'Single-pass Light Mix + AOVs','single')
+        note(f,'Off: isolate one source with paired renders. On: use the layer controls below after Render.')
         self.light = entry(f,'Source','mix','',[''])
         note(f,'Adjust the isolated contribution after rendering.')
         entry(f,'Gain RGB','gain','1 1 1')
         self.channel = entry(f,'View','channel','Beauty',['Beauty'])
         self.channel.bind('<<ComboboxSelected>>',lambda e:self.refresh())
         buttons(f,('Update image',self.refresh))
-        note(f,'Light and Rest are estimated by paired renders. Adaptive sampling can leave residual noise.')
+        self.layer = entry(f,'Layer','layer','',[])
+        self.layer.bind('<<ComboboxSelected>>',lambda e:self.show_gain())
+        entry(f,'Layer RGB','layer_gain','1 1 1')
+        buttons(f,('Apply layer gain',self.apply_gain))
+        note(f,'Layer gains affect Beauty. EXR preserves the original light and lobe layers.')
         buttons(panel,('Preview',lambda:self.render(True)),('Render',self.render))
         buttons(panel,('Save PNG…',self.png),('Save EXR…',self.exr))
         self.status = tk.StringVar(value='Ready')
@@ -113,9 +120,11 @@ class Studio:
         self.proxy = None
         self.orbit = [0,0,1,0,0]
         self.materials, self.overrides = {}, {}
+        self.gains = {}
 
     def close(self):
         if not self.job:
+            self.session.close()
             self.root.destroy()
         else:
             self.status.set('Wait for the current render to finish.')
@@ -138,11 +147,13 @@ class Studio:
             data = json.loads(path.read_text(encoding='utf8'))
             if data['version']!=1: raise ValueError('Unsupported project')
             path = path.parent / data['source']
+        self.session.close()
         self.source = path.resolve(strict=True)
         self.reset()
         for k,v in self.defaults.items():
             self.values[k].set(data.get('settings',{}).get(k,v))
         if data:
+            self.gains = data.get('gains',{})
             self.orbit,self.materials,self.overrides = data['orbit'],data['materials'],data['lights']
         elif path.with_suffix('.wfl').exists():
             self.values['backend'].set('vulkan')
@@ -158,7 +169,7 @@ class Studio:
         path = filedialog.asksaveasfilename(defaultextension='.raystudio',filetypes=[('Project','*.raystudio')])
         if path and Path(path).suffix.lower()=='.raystudio':
             Path(path).write_text(json.dumps(dict(version=1,source=str(self.source),settings=self.settings(),
-                orbit=self.orbit,materials=self.materials,lights=self.overrides),indent=2),encoding='utf8')
+                orbit=self.orbit,materials=self.materials,lights=self.overrides,gains=self.gains),indent=2),encoding='utf8')
 
     def sky(self):
         path = filedialog.askopenfilename(filetypes=[('Environment','*.hdr *.exr *.pfm')])
@@ -208,7 +219,7 @@ class Studio:
             o[4] += dy*.002*o[2]
         else:
             o[0] -= dx*.35
-            o[1] = max(-89,min(89,o[1]+dy*.35))
+            o[1] = max(-88,min(88,o[1]+dy*.35))
         self.show_proxy()
         self.status.set(f'Yaw {o[0]:.1f}°   Pitch {o[1]:.1f}°   Distance ×{o[2]:.2f}')
 
@@ -238,13 +249,15 @@ class Studio:
                     materials=self.materials.copy(),lights=self.overrides.copy())
         self.passes = {}
         self.values['channel'].set('Beauty')
+        self.layer.set('')
+        self.layer.config(values=[])
         self.frame = None
         self.redraw()
         self.status.set('Rendering…')
         self.begin = time.perf_counter()
         def work():
             try:
-                engine.render(self.source,opts,lambda *event:self.events.put(event),preview)
+                engine.render(self.source,opts,lambda *event:self.events.put(event),preview,self.session)
             except Exception as exc:
                 self.events.put(('error',str(exc)))
         self.job = Thread(target=work,daemon=True)
@@ -273,13 +286,39 @@ class Studio:
             else:
                 self.passes = data
                 self.channel.config(values=list(data))
+                names = [k for k in data if k.startswith('light') or k in ('environment','remainder')]
+                self.layer.config(values=names)
+                self.layer.set(names[0] if names else '')
+                self.show_gain()
+                if 'albedo' in data and not names:
+                    self.status.set('Beauty + surface guides')
+                if names:
+                    self.status.set(f"Single-pass · {len(names)} groups")
                 self.refresh()
                 self.status.set(f'{self.status.get()}   /   {time.perf_counter()-self.begin:.2f} s')
             return
         self.root.after(80,self.poll)
 
+    def show_gain(self):
+        self.values['layer_gain'].set(self.gains.get(self.layer.get(),'1 1 1'))
+
+    def apply_gain(self):
+        key = self.layer.get()
+        if key not in self.passes: return
+        value = self.values['layer_gain'].get()
+        rgb = np.array(value.split(),np.float32)
+        if rgb.shape!=(3,) or not np.isfinite(rgb).all() or min(rgb)<0:
+            raise ValueError('Expected three nonnegative gains')
+        self.gains[key] = value
+        self.refresh()
+
     def mixed(self):
-        if 'Light' not in self.passes: return self.passes['Beauty']
+        if 'Light' not in self.passes:
+            result = self.passes['Beauty']
+            for key,gain in self.gains.items():
+                if key in self.passes and (key.startswith('light') or key in ('environment','remainder')):
+                    result = result + (np.array(gain.split(),np.float32)-1)*self.passes[key]
+            return result
         gain = np.array(self.values['gain'].get().split(),np.float32)
         if gain.shape!=(3,) or not np.isfinite(gain).all() or min(gain)<0:
             raise ValueError('Expected three nonnegative gains')

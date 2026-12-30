@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from pfm import read_pfm
 from render_import import prepare
+if __package__:
+    from . import resident
+else:
+    import resident
 
 
 def vec(values):
@@ -133,7 +137,8 @@ def run(cmd):
         raise RuntimeError(result.stdout[-2400:] or f'Process exited {result.returncode}')
 
 
-def render(source, opts, emit, preview=False):
+def render(source, opts, emit, preview=False, session=None):
+    original = source
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         if source.suffix.lower()=='.blend':
@@ -171,8 +176,40 @@ def render(source, opts, emit, preview=False):
         if spp<1 or spp>65536 or not -32<=float(opts['ev'])<=32:
             raise ValueError('Samples 1–65536, exposure -32 to 32')
         guides = opts['guides'] and not preview
-        if guides and api!='cpu':
-            raise ValueError('Albedo/normal guides require CPU')
+        if not preview and (opts.get('single') or (guides and api!='cpu')):
+            if guides and opts.get('single') and not side.exists():
+                raise ValueError('Standard RT guide and Light Mix captures use separate layouts. Choose one.')
+            if guides and opts['mix'] and not opts.get('single'):
+                raise ValueError('Disable paired isolation for GPU guides')
+            if session: session.close()
+            with edited(scene,opts) as path:
+                emit('done',resident.transport(path,folder,opts,spp,guides=guides))
+            return
+        if session and api!='cpu' and opts.get('resident') and (preview or not opts['mix']):
+            count = resident.batches(spp,opts['progressive'])
+            batch = spp//count
+            rows = scene.read_text(encoding='utf-8-sig').splitlines()
+            camera_row = next((r.split() for r in rows if r.split()[:1]==['camera']),None)
+            if not camera_row:
+                raise ValueError('Resident rendering requires a root camera')
+            sky = Path(opts['sky']) if opts['sky'] else None
+            key = (original,original.stat().st_mtime_ns,api,batch,preview,opts['depth'],
+                   tuple(sorted(opts['materials'].items())),tuple(sorted(opts['lights'].items())),
+                   sky,sky.stat().st_mtime_ns if sky else None,opts['sky_scale'],
+                   tuple(opts[k] for k in ('width','height','azimuth','elevation','key','fov')),
+                   side.stat().st_mtime_ns if original.suffix.lower()=='.rt' and side.exists() else None)
+            try:
+                if session.key!=key or session.proc.poll() is not None:
+                    with edited(scene,dict(opts,orbit=[0,0,1,0,0]),preview) as path:
+                        session.begin(path,opts,key,batch)
+                rgb = session.draw(resident.pose(camera_row,opts['orbit']),count,
+                    lambda i,image:emit('frame',(batch*i,image)))
+                emit('done',{'Beauty':rgb})
+            except Exception:
+                session.close()
+                raise
+            return
+        if session: session.close()
         passes = {}
         def trace(path,count,seed=42,collect=False):
             cmd = [sys.executable, ROOT/'tools/render.py',path, folder/'frame.pfm',

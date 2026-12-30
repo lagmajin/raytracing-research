@@ -429,7 +429,21 @@ float studioHidden(V d,F frame) {
     if((wfResearch()&(~8191u))==(1048576u|131072u) && (studioWord()&32768u)!=0u) return 0.0;
     return max(0.0,d.z+d.x*frame.y+d.y*frame.z);
 }
+#ifdef WF_LIGHT_LAYERS
+// One lane owns each path at a given stage. Keep the selected light in the
+// unused split-share slot until its shadow test has returned.
+uint wfLayerCount(uint size){return uint(wfLoad((wfBasePlanes()+3u)*size).x);}
+void wfLayerAdd(uint size,uint i,uint light,uint bounce,V value) {
+    uint base=wfHistory(size,i)+size;
+    wfAcc(base+light*size,value);
+    if(bounce==0u) wfAcc(base+wfLayerCount(size)*size,value);
+}
+#endif
 bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
+#ifdef WF_LIGHT_LAYERS
+    if(sampleNo==0u)
+        for(uint k=0u;k<=wfLayerCount(size)+2u;++k) wfStore(wfHistory(size,i)+(1u+k)*size,F(0,0,0,0));
+#endif
     if(windowStats() && sampleNo==0u) wfStore(wfHistory(size,i)+size,F(0,0,0,0));
     if(surfaceCache() && sampleNo<=4u) surfaceRetire(size,i,sampleNo,samples);
     if((wfResearch()&1572864u)!=0u) studioClear(size,i);
@@ -1524,6 +1538,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 if((studioWord()&1048576u)!=0u)
                     resolved.w=wfLoad(wfHistory(size,i)).w/max(1.0,queueMean(i).w);
 #endif
+#ifdef WF_LIGHT_LAYERS
+                // Light groups are linear sample means. A filtered beauty
+                // would leave negative residuals when a light is disabled.
+                resolved=queueMean(i);
+                float factor=float(samples)/max(1.0,resolved.w);
+                for(uint k=0u;k<=wfLayerCount(size);++k) {
+                    uint slot=wfHistory(size,i)+(1u+k)*size;
+                    wfStore(slot,wfLoad(slot)*factor);
+                }
+#endif
                 wfStore(i,resolved);
             }
             return;
@@ -2073,8 +2097,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     return;
                 }
 #endif
-                if(visible)
+                if(visible) {
+#ifdef WF_LIGHT_LAYERS
+                    wfLayerAdd(size,i,uint(wfLoad(weightSlot+i).w),bounce,attenuation*wfLoad(weightSlot+i).xyz);
+#endif
                     wfAdd(size,i,attenuation*wfLoad(weightSlot+i).xyz,bounce,wfLoad(weightSlot+i).w);
+                }
             }
             return;
         }
@@ -2123,6 +2151,14 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
             matVisits=float2(1,WaveGetLaneIndex()==wfLeader(WaveMatch(bits(attr.z))) ? 1 : 0);
 #endif
             V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
+#ifdef WF_LIGHT_LAYERS
+            // First camera hit. Misses retain the clear value from wfUpdate.
+            if(bounce==0u && sampleNo==0u) {
+                uint guide=wfHistory(size,i)+(wfLayerCount(size)+2u)*size;
+                wfStore(guide,F(clamp(tint,V(0,0,0),V(1,1,1)),0));
+                wfStore(guide+size,F(n,0));
+            }
+#endif
 #ifdef WF_ALBEDO_GUIDE
             // Follow mirror and glass segments to the first textured surface.
             // Keep the flag outside RGB so transport and the random stream
@@ -2650,7 +2686,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             if(fusedShadow) {
                                 V tr=wfNativeShadow(org,dir,dist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
                                 if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,tr*energy,bounce,share);
+#ifdef WF_LIGHT_LAYERS
+                                if(max(tr.x,max(tr.y,tr.z))>0.0) wfLayerAdd(size,i,k,bounce,tr*energy);
+                            } else wfStore(weightSlot+i,F(energy,float(k)));
+#else
                             } else wfStore(weightSlot+i,F(energy,share));
+#endif
                         }
 #ifdef WF_DI_RR
                         }

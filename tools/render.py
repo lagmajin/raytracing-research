@@ -28,7 +28,7 @@ def executable(api,build):
     raise FileNotFoundError(f'{name} missing in {build}. Specify --build.')
 
 
-def render(a,film,studio):
+def command(a,film,studio,*,inline=False):
     build=a.build
     if build is None:
         build=ROOT/('build-hybrid-preview-'+('vulkan' if a.backend=='vulkan' else 'dxr'))
@@ -42,13 +42,13 @@ def render(a,film,studio):
              '--position-mode','ray-plane','--direct-shadow',spv/'nri_hybrid_direct_shadow.comp.spv',
              film,'--no-visibility','--allow-ambiguous-edges','--indirect-bounces',str(a.depth-1),
              '--indirect-samples',str(a.spp),'--area-samples','1']
-        if not studio:
+        if not studio and not inline:
             cmd+=['--path-global']
     else:
         cmd=[exe,a.scene,film,str(a.spp),str(a.seed),str(a.depth)]
         if a.backend=='dxr':
             cmd+=['--no-stats']
-            if not studio:
+            if not studio and not inline:
                 cmd+=['--path-global']
     if a.guides:
         cmd+=['--denoise-aov',a.guides]
@@ -58,6 +58,11 @@ def render(a,film,studio):
         if a.backend=='dxr':
             cmd+=['--compact-mesh']
         cmd+=['--local-scene','--pipeline-setup','--path-wave','--path-adaptive','--path-studio']
+    return cmd,env
+
+
+def render(a,film,studio):
+    cmd,env=command(a,film,studio)
     subprocess.run(cmd,env=env,check=True,cwd=ROOT)
 
 

@@ -133,6 +133,8 @@ struct LiveView {
         return (f*std::cos(yaw)+r*std::sin(yaw))*std::cos(pitch)+u*std::sin(pitch);
     }
     bool save=false,readback=true;
+    unsigned sampleFrame=0;
+    bool accumulating=false;
     bool next(const Scene* studio=nullptr,int lights=0) {
         std::cout<<"view_ready"<<std::endl;
         std::string line;
@@ -149,6 +151,14 @@ struct LiveView {
                     continue;
                 }
             }
+            // A continuation has no pose or edit arguments. Only an explicit
+            // begin can start a sequence, and any ordinary view resets it.
+            if(op=="continue" && accumulating && sampleFrame<63 && !(input>>extra)) {
+                ++sampleFrame;
+                return true;
+            }
+            bool beginSequence=op=="accumulate";
+            if(beginSequence) op="rotate";
             StudioEdit nextEdit;
             if(op=="studio" && studio) {
                 if(!nextEdit.parse(input,*studio,lights)) {
@@ -170,6 +180,8 @@ struct LiveView {
             if((op=="view" || op=="step" || op=="trace") && input>>v.x>>v.y>>v.z &&
                !(input>>extra) && std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})<1e12 &&
                std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)) {
+                accumulating=beginSequence;
+                sampleFrame=0;
                 variant=slot;
                 edit=nextEdit;
                 offset=v; yaw=y; pitch=p;

@@ -2065,7 +2065,7 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
 #endif
     imageStore(outputImage, pixel, beauty);
     uint mode = roomFlags() >> 24u;
-    uint count = mode == 6u ? 7u : mode == 5u ? 4u : 0u;
+    uint count = mode == 8u ? 2u : mode == 6u ? 7u : mode == 5u ? 4u : 0u;
     for (uint k=0u; k<count; ++k)
             state[count*index+k] = floatBitsToUint(vec4(transportBins[k],0));
 }
@@ -2095,7 +2095,7 @@ vec3 transportLayer(uint endpoint, vec3 value) {
 #endif
 #endif
     uint passIndex = roomFlags() >> 24u;
-    if (passIndex == 7u) return value;
+    if (passIndex == 7u || passIndex == 8u) return value;
     if (passIndex == 6u) {
         uint layer = componentFor(endpoint);
         vec3 coat=value*coatShare;
@@ -3162,6 +3162,10 @@ void main() {
         }
     }
     vec3 albedo = material.diffuse.rgb * sampleAlbedo(material, rawUv, uvData.zw);
+    if ((roomFlags() >> 24u)==8u) {
+        transportBins[0]=clamp(albedo,vec3(0),vec3(1));
+        transportBins[1]=shadingNormal;
+    }
 #ifdef RT_ROOM_NODES
     vec3 grainNormal=shadingNormal;
     roomNodes(material,position,rawUv,geometricNormal,cameraDirection,shadingNormal,albedo,false);
