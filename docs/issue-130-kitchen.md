@@ -192,3 +192,33 @@ RTX 4070 Ti、Kitchen 1920×1080、深度4、DXR 2 spp、Vulkan面4・間接2。
 |Vulkan|7.031|7.021|8.764|8.577|
 
 DXRは特殊化の寄与が大きい。Vulkanでは特殊化を見送り、従来の移動再選定も固定基準より遅い。両APIとも5ms未達。サブ研究のmainはfe1f75ceのままで、今回の変更は既存実装の整理。新しい研究の移植はない。
+
+## Kitchenの三角形専用探索とGPU内の二次レイ選択
+
+RTX 4070 Ti、1920×1080、前節と同じ深度4、DXR 2 spp単発特殊化、Vulkan面4・間接2。Release実験ビルドで各行を独立に測定。カメラ移動64フレーム×8回、順序反転。各4視点で線形RGB最大差0、三角形専用と基準の移動終点PNGも一致。[各フレームとNsight抜粋](measurements/mis-route130.json)。
+
+    python experiments/renderer-performance/motion_factor130.py out/k130route --route
+    python experiments/renderer-performance/motion_factor130.py out/k130output --api vulkan --output-study
+    python experiments/renderer-performance/motion_factor130.py out/k130tri --api vulkan --route --triangles
+    python experiments/renderer-performance/mis_live130.py out/r130check --motion --triangles --verify --windows 2
+
+|GPU中央値 ms|基準|A|B|併用|
+|---|---|---|---|---|
+|DXR A三角形専用 B二次レイ選択|7.095|6.262|7.169|6.582|
+|VK A出力単純化 B二次レイ選択|6.822|8.526|6.929|8.607|
+|VK A履歴解決除去 B累積更新除去|7.230|7.191|8.994|8.955|
+|VK A三角形専用 B履歴解決除去|6.996|6.887|6.894|6.882|
+
+三角形専用のP95はDXR 8.040→7.249、VK 8.113→7.945 ms。比較は同じ行の中に限る。Vulkanの改善は小さく試行間の変動を超えるとは断定できない。--motion --triangles は三角形だけのKitchenで候補に追加可能。Vulkanでは --triangle-queries で拡張・機能を確認し非対応なら明示的に失敗する。プロシージャル形状には使わない。
+
+--route-secondary は最初の非鏡面二次レイについてGPUが方向と距離で通常探索か短区間探索を選ぶ。Kitchenの床と天井を参考にした平面までの距離は上界の保証がないため、外したら全区間を再探索する。ヒット時はそれより遠い物体は最近接になれない。実際のノード訪問数は未計測で、分岐や再探索を含む時間は悪化。実験用に限定。フレーム全体のパイプライン選定はCPU側のまま。
+
+### Nsight Graphics 2026.4.1
+
+前節の固定比較で生成した0番・2番バイナリを使用。例は以下。GPU Traceと通常の計時を分離。VKのレジスタ数はSPIR-V ID再番号付け後、Warp指標は再番号付けなしの別キャプチャ。単独ELFが得られないことがあり、小さな補助カーネルは除外した。再番号付け版の特殊化はフレーム取得がタイムアウトしたがELFを取得し、再番号付けなしの特殊化でも同じ静的命令数を確認。
+
+    python experiments/renderer-performance/motion_ngfx130.py vulkan out/k130factor/vulkan-0.bin --compact-ids --ada-set 1
+    python experiments/renderer-performance/motion_ngfx130.py vulkan out/k130factor/vulkan-2.bin
+    python experiments/renderer-performance/motion_ngfx130.py dxr out/k130route/dxr-1.bin --ada-set 1
+
+VKの単発特殊化でレジスタ128→96、静的命令16560→13616、CSアクティブWarpのピーク比28.26→34.91%。一方LDL/STLは100/50→127/78。出力側の累積更新をコードから外すだけでも遅延を再現できた。ローカルメモリ命令増加は原因候補であり、動的スピル回数や因果は未確定。DXR単発→三角形専用では同Warp比19.60→19.47%、レジスタ割当待ち20.13→20.18%。DXRのELFは取得できずレジスタ数は不明。両APIとも200fps未達。

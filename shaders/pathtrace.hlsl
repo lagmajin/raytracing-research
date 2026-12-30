@@ -350,7 +350,11 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
     // Preview DXC does not yet declare the HLSL constant from the specification.
     RayQuery<RAY_FLAG_FORCE_OPAQUE, 0x2> q;
 #else
+#ifdef RT_TRIANGLE_QUERY
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
+#else
     RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
+#endif
 #endif
     q.TraceRayInline(world, shadow ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE, 0xff, ray);
     while(q.Proceed()) {
@@ -1037,6 +1041,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         }
 #else
         float limitT=1e30;
+#ifdef RT_ROUTE_SECONDARY
+        // GPU-local routing. The existing full-range retry handles misses.
+        if(depth==2 && !delta && abs(d.y)>.55) {
+            float t=((d.y<0 ? -.03 : 3.24)-o.y)/d.y;
+            if(t>.001 && t<3.5) limitT=t;
+        }
+#endif
 #ifdef RT_OPAQUE_WITNESS
         bool screen=(control.y&0x00020000u)!=0;
         bool seedPass=(temporal.z&65535u)==0;

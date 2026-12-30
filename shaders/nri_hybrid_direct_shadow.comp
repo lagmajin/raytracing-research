@@ -33,6 +33,12 @@
 #include "../include/surface_optics.inc"
 #include "../include/frame_moments.inc"
 #extension GL_EXT_ray_query : require
+#ifdef RT_TRIANGLE_QUERY
+#extension GL_EXT_ray_flags_primitive_culling : require
+#define RT_QUERY_FLAGS(x) ((x) | gl_RayFlagsSkipAABBEXT)
+#else
+#define RT_QUERY_FLAGS(x) (x)
+#endif
 #ifdef WF_CLAS
 // Each triangle cluster uses a separate geometry index. Ordinary BLAS
 // (including the procedural strand BLAS) use a single geometry at index 0.
@@ -775,7 +781,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifndef RT_SHARED_QUERY
     if (endT > 1.0e-5) {
         rayQueryInitializeEXT(shadowQuery, sceneAS,
-            gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+            RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT) | gl_RayFlagsTerminateOnFirstHitEXT,
             0xffu, origin, 1.0e-5, shadowDirection, endT);
         while (rayQueryProceedEXT(shadowQuery)) {}
     } else
@@ -786,13 +792,13 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
     // Share one traversal site. Only short segments need candidate callbacks
     // to distinguish self hits and sampled light endpoints.
     bool farSegment = endT > 1.0e-5;
-    uint opacity = farSegment ? gl_RayFlagsOpaqueEXT : gl_RayFlagsNoOpaqueEXT;
+    uint opacity = farSegment ? RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT) : RT_QUERY_FLAGS(gl_RayFlagsNoOpaqueEXT);
     rayQueryInitializeEXT(shadowQuery, sceneAS, opacity | gl_RayFlagsTerminateOnFirstHitEXT,
                           0xffu, origin, farSegment ? 1.0e-5 : 1.0e-7, shadowDirection,
                           farSegment ? endT : shadowDistance - 2.0e-7);
 #else
     rayQueryInitializeEXT(shadowQuery, sceneAS,
-                          gl_RayFlagsNoOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                          RT_QUERY_FLAGS(gl_RayFlagsNoOpaqueEXT) | gl_RayFlagsTerminateOnFirstHitEXT,
                           0xffu, origin, 1.0e-7, shadowDirection, shadowDistance - 2.0e-7);
 #endif
     while (rayQueryProceedEXT(shadowQuery)) {
@@ -1596,6 +1602,8 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
     imageStore(outputImage,pixel,vec4(vec3(auditHits),1));
     return;
 #endif
+#ifndef RT_WRITE_SINGLE
+#ifndef RT_NO_LIVE_RESOLVE
     if(roomAccumulation()==-2.0 || roomAccumulation()==-3.0 || roomAccumulation()==-4.0 || roomAccumulation()==-5.0) {
         ivec2 dim=imageSize(outputImage);
         vec3 p=imageLoad(gPosition,pixel).xyz;
@@ -1606,6 +1614,7 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         imageStore(outputImage,pixel,beauty);
         return;
     }
+#endif
     if((scenePaths()&0x04080000u)!=0u) {
         ivec2 dims=imageSize(outputImage);
         uint base=6u*uint(dims.x*dims.y)+1u;
@@ -1626,6 +1635,7 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         }
         if((scenePaths()&0x04000000u)!=0u) return;
     }
+#ifndef RT_NO_MOMENTS
     if (roomAccumulation() != 0.0) {
         vec4 previous = vec4(0), moments = vec4(0);
         if (params.right.w > 0.0) {
@@ -1668,6 +1678,8 @@ void storeTransport(ivec2 pixel, uint index, vec4 beauty) {
         }
         if (roomAccumulation() > 0.0) state[index] = floatBitsToUint(moments);
     }
+#endif
+#endif
     imageStore(outputImage, pixel, beauty);
     uint mode = roomFlags() >> 24u;
     uint count = mode == 6u ? 7u : mode == 5u ? 4u : 0u;
@@ -1933,6 +1945,14 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #ifdef RT_SINGLE_OPENING
         if(roomRadius!=0u) limitT=2.*float(roomRadius);
 #endif
+#ifdef RT_ROUTE_SECONDARY
+        // Kitchen's dominant horizontal surfaces are hints only. A miss
+        // must retry the full interval, including rays through openings.
+        if(depth==0u && abs(direction.y)>.55 && surface.kind==0u) {
+            float t=((direction.y<0. ? -.03 : 3.24)-origin.y)/direction.y;
+            if(t>.001 && t<3.5) limitT=t;
+        }
+#endif
         if((scenePaths()&0x06000000u)==0x02000000u && depth==0u &&
            (surface.kind==3u || surface.kind==5u) && side>0.0) {
             uvec2 dims=uvec2(imageSize(outputImage));
@@ -1960,7 +1980,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             restore=uint(findLSB(mask));
         }
         vec3 qo=subgroupShuffle(origin,slot), qd=subgroupShuffle(direction,slot);
-        rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT,0xffu,qo,1.e-7,qd,subgroupShuffle(limitT,slot));
+        rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),0xffu,qo,1.e-7,qd,subgroupShuffle(limitT,slot));
         while(rayQueryProceedEXT(query)) {}
         uint hit=kMissId;
         float t=0.;
@@ -1978,7 +1998,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             break;
         }
 #else
-        rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, limitT);
+        rayQueryInitializeEXT(query, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), 0xffu, origin, 1.0e-7, direction, limitT);
 #ifdef RT_DIRECTION_BINS
         // Within a workgroup schedule upward and downward traversals separately.
         // Retain the query and all path state in the originating lane.
@@ -1991,7 +2011,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         if(roomRadius==0u)
 #endif
         if(limitT<1.0e30 && rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
-            rayQueryInitializeEXT(query, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu, origin, 1.0e-7, direction, 1.0e30);
+            rayQueryInitializeEXT(query, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), 0xffu, origin, 1.0e-7, direction, 1.0e30);
             while (rayQueryProceedEXT(query)) {}
         }
 #ifdef RT_ROOM_NODES
@@ -2003,7 +2023,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #ifdef RT_ROOM_POINT
             if(proxy(materials[mat])) {
                 float after=uintBitsToFloat(floatBitsToUint(rayQueryGetIntersectionTEXT(query,true))+1u);
-                rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT,0xffu,origin,after,direction,1.e30);
+                rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),0xffu,origin,after,direction,1.e30);
                 while(rayQueryProceedEXT(query)) {}
             } else
 #endif
@@ -2012,7 +2032,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 float u=(float(scramble(sampleKey ^ 0x5cf94a13u)>>9u)+.5)/8388608.;
                 if(u>=R) {
                     float after=uintBitsToFloat(floatBitsToUint(rayQueryGetIntersectionTEXT(query,true))+1u);
-                    rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT,0xffu,origin,after,direction,1.e30);
+                    rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),0xffu,origin,after,direction,1.e30);
                     while(rayQueryProceedEXT(query)) {}
                 }
             }
@@ -2407,7 +2427,7 @@ void main() {
 #endif
         // Static rooms have no hidden lighting proxies. Leave tie handling to
         // traversal, then apply the same shared-edge correction below.
-        rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu,
+        rayQueryInitializeEXT(primaryQuery, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), 0xffu,
                               params.eyeScale.xyz, 1.0e-6, ray,
 #ifdef RT_SINGLE_OPENING
                               roomRadius!=0u ? length(params.eyeScale.xyz)*1.001+float(roomRadius) :
@@ -2432,7 +2452,7 @@ void main() {
         }
 #endif
 #else
-        rayQueryInitializeEXT(primaryQuery, sceneAS, gl_RayFlagsNoOpaqueEXT, 0xffu,
+        rayQueryInitializeEXT(primaryQuery, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsNoOpaqueEXT), 0xffu,
                               params.eyeScale.xyz, 1.0e-6, ray, 1.0e30);
         uint selectedTriangle = kMissId;
         float selectedT = 1.0e30;
@@ -2625,7 +2645,7 @@ void main() {
         vec3 t = normalize(cross(axis,geometricNormal));
         vec3 shifted = position + radius*(t*cos(phi)+cross(geometricNormal,t)*sin(phi));
         rayQueryEXT probe;
-        rayQueryInitializeEXT(probe, sceneAS, gl_RayFlagsOpaqueEXT, 0xffu,
+        rayQueryInitializeEXT(probe, sceneAS, RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT), 0xffu,
                               shifted+sigma*geometricNormal, 1e-7, -geometricNormal, 2.0*sigma);
         while (rayQueryProceedEXT(probe)) {}
         if (rayQueryGetIntersectionTypeEXT(probe,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
@@ -2738,7 +2758,7 @@ void main() {
                 }
                 if(mass==0.0 || prior.w<=0.0) continue;
                 rayQueryEXT checkRay;
-                rayQueryInitializeEXT(checkRay,sceneAS,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,
+                rayQueryInitializeEXT(checkRay,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT)|gl_RayFlagsTerminateOnFirstHitEXT,
                     0xffu,position+n*(dot(n,segment)>0.0 ? 1e-6 : -1e-6),1e-6,segment/len,len*0.9999);
                 while(rayQueryProceedEXT(checkRay)) {}
                 if(rayQueryGetIntersectionTypeEXT(checkRay,true)==gl_RayQueryCommittedIntersectionNoneEXT) {
@@ -2840,7 +2860,7 @@ void main() {
 uint pilotMaterial(uvec2 p,ivec2 dim) {
     rayQueryEXT query;
     vec3 d=cameraRay(vec2(min(p,uvec2(dim)-1u))+.5,dim);
-    rayQueryInitializeEXT(query,sceneAS,gl_RayFlagsOpaqueEXT,255u,params.eyeScale.xyz,1.e-6,d,1.e30);
+    rayQueryInitializeEXT(query,sceneAS,RT_QUERY_FLAGS(gl_RayFlagsOpaqueEXT),255u,params.eyeScale.xyz,1.e-6,d,1.e30);
     while(rayQueryProceedEXT(query)) {}
     if(rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionNoneEXT) return kMissId;
     uint tri=RT_PRIMITIVE(query,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(query,true);

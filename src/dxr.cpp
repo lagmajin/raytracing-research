@@ -2541,9 +2541,10 @@ int main(int argc,char** argv) {
         auto shader=probe>=11 ? loadComputeBinary(std::string(RT_DXR_SHADER_PATH)+".probe"+std::to_string(probe)) :
                     roomShader ? loadComputeBinary(roomShader) : matchedCenter ? loadComputeBinary(RT_DXR_SHADER_PATH ".matched") : liveHistory ? loadComputeBinary(leanHistory ? RT_DXR_SHADER_PATH ".live.lean" : motionHistory ? motionHistory : indirectHistory ? RT_DXR_SHADER_PATH ".live.gi" : haarHistory ? RT_DXR_SHADER_PATH ".live.haar" : RT_DXR_SHADER_PATH ".live") : wavefrontPrimary ? readWavefrontShader(false,wavefrontCompact || wavefrontBounce) : readShader(clustered,raygen,scene.medium.enabled,fast,formula,probe,sampleLanes,false,staticNoStats,noShadowTraversal,risCandidates!=0,spatialRis,false,false,checkerMode!=0 || imageAlbedo || normalMapped || environmentMapped || smoothNormals,ommDemo,alphaCutout,ommAlpha,&spectrum,stochasticAlbedo,stochasticNormal,scene.hasLinks(),lightMix,environmentNee,guideAov,uniformVolume,staticGI,profile,&localCloth); D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};
         if(!misShaders.empty()) {
-            if(!interactive || !transportPolicy || !localCloth || pathWave || studioService ||
+            const bool profileSingle=measures>0 && misShaders.size()==1 && !pendingMis && !probe && batchPasses==1 && !lodSession;
+            if((!interactive && !profileSingle) || !transportPolicy || !localCloth || pathWave || studioService ||
                liveHistory || wavefrontPrimary || raygen || clustered || projectedShadows)
-                throw std::runtime_error("MIS shaders require interactive local transport policy");
+                throw std::runtime_error("MIS shaders require interactive or single resident local transport policy");
             if(pendingMis) rt::waitForMisShaders();
             shader=loadComputeBinary(misShaders.front());
         }

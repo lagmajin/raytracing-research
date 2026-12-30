@@ -37,6 +37,8 @@ def session(api,args,files,label,small=False,pending=None,recording=None):
         cmd[4]='307' if small else '42'
         cmd.append('--transport-policy')
     else:
+        if getattr(args,'triangles',False):
+            cmd.append('--triangle-queries')
         cmd[7]=files[0]
         files=files[1:]
         cmd[cmd.index('--area-samples')+1]='4'
@@ -238,7 +240,7 @@ def motion_only(api,args,gpu,start):
     # No fitted estimator is eligible during motion. Keep a generic reference
     # in the same process and specialize only the candidate.
     specialize=api=='dxr' or args.experimental_vk_single
-    folder=args.cache/key_for(api,args.room,gpu+'motion-only'+str(specialize)+digest(Path(__file__)))
+    folder=args.cache/key_for(api,args.room,gpu+'motion-only'+str((specialize,args.triangles,args.route_secondary))+digest(Path(__file__)))
     folder.mkdir(parents=True,exist_ok=True)
     files=[folder/(name+'.bin') for name in names[:2]]
     manifest=folder/'motion.json'
@@ -254,7 +256,9 @@ def motion_only(api,args,gpu,start):
     with ThreadPoolExecutor(max_workers=2) as pool:
         jobs=[]
         if not hit:
-            flags=modes(0)['bound']
+            flags=['-DRT_TRIANGLE_QUERY=1'] if args.triangles else modes(0)['bound']
+            if args.route_secondary:
+                flags.append('-DRT_ROUTE_SECONDARY=1')
             if specialize:
                 flags.append('-DRT_MOTION_SINGLE=1')
             for f,flags in zip(files,[[],flags]):
@@ -351,12 +355,18 @@ if __name__=='__main__':
     parser.add_argument('--windows',type=int,default=16)
     parser.add_argument('--experimental-vk-single',action='store_true',help='Force slower Vulkan overwrite specialization for comparison')
     parser.add_argument('--train-static',action='store_true',help='Also prepare learned static MIS variants during motion')
+    parser.add_argument('--triangles',action='store_true',help='Kitchen triangle-only traversal candidate')
+    parser.add_argument('--route-secondary',action='store_true',help='Kitchen GPU routing with unbounded miss retry')
     parser.add_argument('--motion',action='store_true')
     parser.add_argument('--overlap-vk',action='store_true',help='Experimental overlapping Vulkan startup (higher Kitchen latency)')
     parser.add_argument('--serial',action='store_true')
     parser.add_argument('--verify',action='store_true')
     parser.add_argument('--api',choices=['dxr','vulkan','both'],default='both')
     args=parser.parse_args()
+    if args.triangles or args.route_secondary:
+        if (not args.motion or args.serial or args.overlap_vk or args.train_static or
+            args.room.resolve()!=Path('out/interiors/kitchen').resolve()):
+            parser.error('Kitchen traversal candidates require motion-only setup')
     args.out.mkdir(exist_ok=False)
     gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name,uuid,driver_version','--format=csv,noheader'],text=True).strip()
     if not gpu or len(gpu.splitlines())!=1:

@@ -491,6 +491,7 @@ struct StaticUploads {
 #include "vk_executable_stats.inc"
 struct SamplingOptions {
     bool pendingMis=false;
+    bool triangleQueries=false;
     std::vector<std::string> misShaders;
     wave_studio::LocalStudy localStudy;
     bool preFiber=false,treeLinks=false,byDepth=false;
@@ -4200,6 +4201,8 @@ int main(int argc, char** argv) {
             sampling.nrdInput=option=="--nrd-input";
         } else if (option == "--studio-service") {
             sampling.studioService=sampling.interactive=sampling.pipeline=sampling.localScene=true;
+        } else if (option == "--triangle-queries") {
+            sampling.triangleQueries=true;
         } else if (option == "--mis-pending") {
             sampling.pendingMis=true;
         } else if (option == "--mis-shader" && i<argc) {
@@ -4573,6 +4576,11 @@ int main(int argc, char** argv) {
             sampling.materialWave || positionFetch || compactTrianglePositions || fullPrimaryRay ||
             benchmarkPairs || mixDir || scene.aperture!=0))
             throw std::runtime_error("Path wave needs static pinhole direct-shadow, --no-visibility and --indirect-bounces");
+        if(sampling.triangleQueries) {
+            if(!directShaderPath || positionFetch || sampling.materialSer || !sampling.interactive)
+                throw std::runtime_error("triangle queries require interactive compute");
+            rayQueryExtensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
+        }
         if(sampling.materialWave || sampling.materialSer) {
             if(!directShaderPath || !sampling.compactActive || sampling.cacheFlags!=0x00300000u ||
                !sampling.specializeScene || !sampling.splitDenoise || sampling.previousCamera || sampling.giSave ||
@@ -4698,9 +4706,13 @@ int main(int argc, char** argv) {
             supported12.pNext = &supportedAS;
             supportedAS.pNext = &supportedRay;
             supportedRay.pNext = positionFetch ? &supportedPositionFetch : nullptr;
+            VkPhysicalDeviceRayTracingPipelineFeaturesKHR culling{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
+            if(sampling.triangleQueries) supportedRay.pNext=&culling;
             VkPhysicalDeviceFeatures2 supported{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
             supported.pNext = &supported12;
             vkGetPhysicalDeviceFeatures2(physical, &supported);
+            if(sampling.triangleQueries && !culling.rayTraversalPrimitiveCulling)
+                throw std::runtime_error("triangle queries need rayTraversalPrimitiveCulling");
             if (!supportedRay.rayQuery || !supportedAS.accelerationStructure || !supported12.bufferDeviceAddress)
                 throw std::runtime_error("ray query, acceleration structure, or buffer device address feature unavailable");
             if (positionFetch && !supportedPositionFetch.rayTracingPositionFetch)
@@ -4745,6 +4757,10 @@ int main(int argc, char** argv) {
             accelerationFeatures.accelerationStructure = VK_TRUE;
             accelerationFeatures.pNext = &rayQueryFeatures;
             rayQueryFeatures.rayQuery = VK_TRUE;
+            if(sampling.triangleQueries) {
+                rayQueryFeatures.pNext=&serPipeline;
+                serPipeline.rayTraversalPrimitiveCulling=VK_TRUE;
+            }
             if(sampling.materialSer) {
                 rayQueryFeatures.pNext=&serPipeline;
                 serPipeline.rayTracingPipeline=VK_TRUE;
