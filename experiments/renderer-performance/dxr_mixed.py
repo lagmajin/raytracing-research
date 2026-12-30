@@ -4,9 +4,11 @@ from pathlib import Path
 import numpy as np
 from mis_auto130 import read_pfm
 
+update_test='--combo-update' in sys.argv
+combo_test='--combo' in sys.argv or update_test
 device_test='--device' in sys.argv
 cache_test='--cache' in sys.argv
-out=Path('out/dxr-device' if device_test else 'out/dxr-quant' if cache_test else 'out/dxr-mixed')
+out=Path('out/dxr-combo-update' if update_test else 'out/dxr-combo' if combo_test else 'out/dxr-device' if device_test else 'out/dxr-quant' if cache_test else 'out/dxr-mixed')
 out.mkdir(exist_ok=True,parents=True)
 exe=Path('out/build722/Release/rt_dxr_agility.exe')
 grid=out/'dynamic.rt'
@@ -27,6 +29,19 @@ rows=[]
 for label,scene,params in [('tiled',tiled,['--sphere-grid','128','64','--move-spheres','0.00390625']),('dynamic',grid,['--sphere-grid','128','64','--move-spheres','0.00390625']),
                             ('kitchen',Path('out/interiors/kitchen/kitchen.rt'),[])]:
     modes={'clas':['--clustered'],'compressed':['--compressed1'],'mixed':['--mixed-clas'],'fine':['--mixed-clas-fine']}
+    if combo_test:
+        assert not cache_test and not device_test
+        modes={'clas':['--clustered'],'args':['--gpu-cluster-args'],'template':['--cluster-templates']}
+        modes.update({k+'-pos':v+['--object-positions'] for k,v in modes.items()})
+        modes['auto']=['--clas-combo-auto']
+        if label!='kitchen':
+            modes['translate']=['--clustered','--translate-partitions']
+            modes['translate-pos']=modes['translate']+['--object-positions']
+        if update_test:
+            if label=='kitchen':
+                continue
+            modes={'clas':modes['clas'],'ptlas':['--clustered','--ptlas'],
+                   'auto-ptlas':['--clas-combo-auto','--ptlas']}
     if device_test:
         assert not cache_test
         modes={'fine':['--mixed-clas-fine'],'gpu':['--mixed-clas-fine','--gpu-quant'],
@@ -62,6 +77,15 @@ for label,scene,params in [('tiled',tiled,['--sphere-grid','128','64','--move-sp
                 row[key]=data[key]
             for key in ('cluster_count','mixed_clusters','cluster_scratch_alloc_bytes','triangle_upload_ms'):
                 row[key]=data[key]
+            if combo_test:
+                for key in ('clas_combo_auto','object_positions','cluster_templates','gpu_cluster_args'):
+                    row[key]=data[key]
+                assert bool(data['clas_combo_auto'])==name.startswith('auto')
+                if name.startswith('auto'):
+                    assert bool(row['object_positions'])==(label!='kitchen')
+                    if update_test:
+                        assert row['update_bytes']==2048
+                    assert not row['changed'], row
             if device_test:
                 row['gpu_classify_ms']=data['gpu_classify_ms']
                 assert row['changed']==0, row

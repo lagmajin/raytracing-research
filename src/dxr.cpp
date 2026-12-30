@@ -713,7 +713,7 @@ int main(int argc,char** argv) {
         std::cerr<<"Setup options: [--pipeline-setup] [--copy-queue] [--async-readback] [--frame-pipeline] [--gpu-mean [--adaptive-error relative [--variance-guard | --compact-active] [--firefly-resample | --adaptive-denoise | --split-denoise | --feedback-denoise | --iterative-denoise | --detail-denoise]]]\n";
         std::cerr<<"Environment: --env-nee [--env-uniform-share P]; AOV: --denoise-aov PREFIX [--emission-aov RAW]\n";
         std::cerr<<"Probe 7 center experiment: --camera-center (reuse center Hit) | --camera-center-no-reuse (same center ray, re-intersect); both require 1 spp and --resident 1\n";
-        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 [--ris-neighbors pair|match] | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--shader-lod] [--texture-lod] [--rr-depth N | --ray-lod off|quality|balanced|fast] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi [--footprint-gi|--early-footprint-gi] | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --gpu-cluster-args | --cluster-templates | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
+        std::cerr<<"usage: rt_dxr scene.rt output.pfm spp seed max_depth [--require-tier 1.1|1.2|2.0] [--spectral-table file [--spectral-depths 2,4,6,8 | --spectral-tails 6,10,15] | --spectral-pair A B] [--ris-candidates 1..64 | --spatial-ris 1..64 [--ris-neighbors pair|match] | --temporal-ris 1..64 camera_shift] [--terminal-nee] [--prefix-depth 1|2|3] [--digit-shift] [--strata-shadow] [--sample-lanes 1|2|4] [--device-lights] [--emitter-cv | --guard-cv] [--sample-budget raw8] [--grid-scale 1|2|4] [--grid-fit] [--clear-segments | --audit-clear] [--shader-lod] [--texture-lod] [--rr-depth N | --ray-lod off|quality|balanced|fast] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi [--footprint-gi|--early-footprint-gi] | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--direct-bound EPS | --direct-budget E | --shadow-roulette TAU] [--stream poses.txt slots reuse] [--stream-tlas rebuild|allow|update] [--mirror-filter kind scale] [--resident N] [--checker fixed|cone] [--omm-demo | --alpha-cutout | --omm-alpha (Agility; OMM modes need DXR 1.2)] [--previous-light-scale S] [--previous-light-index I] [--previous-light-geometry-changed] [--previous-sphere-shift DX] [--reproject-moving-sphere] [--probe 1|2|3|4|5|6|7|8|9|10] [--probe-base 2|3|4] [--wavefront-primary | --wavefront-compact | --wavefront-bounce | --wavefront-transport | --wavefront-transport-grouped | --wavefront-transport-2bounce | --wavefront-transport-2bounce-indirect] [--formula 1|2|4|8|15|16|17|32] [--batch-passes N [--wave-stats | --no-stats] [--gpu-sum [--submit-passes 1..4]] [--rr-depth N] [--paired-rr] [--shadow-cv] [--shared-shadow] [--band-shadow | --screen-reuse | --world-gi | --compact-gi | --hybrid-cache | --radiance-cache | --hybrid-shadow-map | --hierarchical-z] [--previous-camera EX EY EZ TX TY TZ] [--half-indirect | --quarter-indirect | --albedo-budget | --indirect-tiles raw8 | --gpu-tiles] [--coherent-pairs] [--cost-shadow [--cost-shadow-tau T] [--shadow-tiles]]] [--paired-resident | --paired-transport full|tree|uniform|clear|cv] [--mirror-edge] [--mirror-weights FP32.raw] [--mirror-history RGB.raw MODE CHANNELS DX_EYE DX_PATTERN DX_BLOCKER] [--light-sampling uniform|power|spatial|grid|tree|visibility|auto|auto-visible] [--path-sobol | --path-mode off|full|first|light|select|auto] [--camera-iid | --camera-strata | --camera-pair | --camera-mj | --camera-cmj | --camera-sobol] [--eager-shadows] [--sequence powers.txt fresh|full|adaptive|partial tau] [--raygen | --ser] [--wave-stats] [--no-stats] [--static-no-stats] [--ablate-no-shadow-traversal] [--specialize] [--compact-mesh | --trace-mesh | --compact-faces] [--object-runs] [--index-vertices] [--blas-policy trace|build|memory] [--move-spheres DX] [--sphere-grid SIDE MOVED_ROWS] [--sphere-projection] [--spread] [--ptlas] [--uniform-volume | --density-grid raw33f] [--grid-flat | --grid-auto | --grid-view] [--clustered | --gpu-cluster-args | --cluster-templates | --clas-combo-auto | --prefer-clustered] [--morton | --cluster-auto]\n"; return 2;
     }
     try {
         Scene scene;
@@ -786,7 +786,7 @@ int main(int argc,char** argv) {
         UINT side=1,rows=1; bool spread=false,sphereProjection=false,pupilInterval=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false,wavefrontTransportGrouped=false,wavefrontTransportTwoBounce=false,wavefrontIndirect=false;
-        bool autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
+        bool comboAuto=false,autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
         bool asyncReadback=false;
         int requiredTier=0;
         for(int i=6;i<argc;++i) {
@@ -796,6 +796,7 @@ int main(int argc,char** argv) {
 #ifdef RT_AGILITY_PREVIEW
             if(arg=="--translate-partitions") { ptlas=translatePartitions=true; continue; }
             if(arg=="--vertex-cache" && i+1<argc) { vertexCacheDir=argv[++i]; continue; }
+            if(arg=="--clas-combo-auto") { requireClusters=comboAuto=true; continue; }
             if(arg=="--device-clas") { deviceClas=true; continue; }
             if(arg=="--gpu-quant") { gpuQuant=true; continue; }
             if(arg=="--mixed-clas-fine") { requireClusters=mixedClas=fineGrid=true; continue; }
@@ -1192,6 +1193,9 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown option: "+arg);
         }
 #ifdef RT_AGILITY_PREVIEW
+        if(comboAuto && (objectPositions || compressedVertices || useClusterTemplates || gpuClusterArgs ||
+                         relocateClas || gpuQuant || deviceClas || !vertexCacheDir.empty() || autoCluster || morton))
+            throw std::runtime_error("--clas-combo-auto accepts only direct or mixed CLAS");
         if(deviceClas && (!mixedClas || gpuQuant || !vertexCacheDir.empty()))
             throw std::runtime_error("--device-clas needs mixed CLAS without CPU cache or --gpu-quant");
         if(!vertexCacheDir.empty() && (!mixedClas || gpuQuant))
@@ -1200,7 +1204,7 @@ int main(int argc,char** argv) {
         if(mixedClas && (compressedVertices || useClusterTemplates || gpuClusterArgs || relocateClas || (objectPositions && !deviceClas)))
             throw std::runtime_error("--mixed-clas requires direct, unmodified CLAS");
         if(translatePartitions && (!move || !trajectory.empty())) throw std::runtime_error("use --move-spheres with translation");
-        if((objectPositions || compressedVertices) && (gpuClusterArgs || useClusterTemplates))
+        if(compressedVertices && (gpuClusterArgs || useClusterTemplates))
             throw std::runtime_error("use CPU-generated direct CLAS records");
         if(useClusterTemplates && gpuClusterArgs) throw std::runtime_error("Select one GPU cluster build mode");
 #endif
@@ -1667,6 +1671,16 @@ int main(int argc,char** argv) {
             std::chrono::steady_clock::now()-faceStart).count();
         if((ommDemo || ommAlpha) && quads.empty()) throw std::runtime_error("OMM modes need at least one quad or triangle");
 #ifdef RT_AGILITY_PREVIEW
+        if(comboAuto && clustered) {
+            // Limit the alternative normal reconstruction to the small moving-grid workload.
+            const bool smallGrid=move && side>=128 && !spheres.empty() && quads.size()<=42u*145u;
+            objectPositions=smallGrid;
+            deviceClas=mixedClas && smallGrid;
+            // PTLAS has a larger allocation and setup cost. Only specialize when
+            // requested and the moving prefix covers whole 64-instance partitions.
+            if(ptlas && smallGrid && !spread && trajectory.empty() && (side*rows)%64==0)
+                translatePartitions=true;
+        }
         if (clustered && quads.empty()) {
             if (requireClusters || ptlas) throw std::runtime_error("DXR 2.0 clustering requires at least one triangle or quad");
             clustered = false;
@@ -4450,6 +4464,7 @@ int main(int argc,char** argv) {
              <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
+             <<", \"clas_combo_auto\": "<<comboAuto<<", \"object_positions\": "<<objectPositions
              <<", \"cluster_templates\": "<<(useClusterTemplates?"true":"false")
              <<", \"gpu_cluster_args\": "<<(gpuClusterArgs || useClusterTemplates?"true":"false")
              <<", \"partition_bytes\": "<<partitionBytes<<", \"update_bytes\": "<<updateBytes
