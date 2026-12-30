@@ -1,0 +1,17 @@
+name: CPU smoke
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure without optional GPU SDKs
+        run: cmake -S . -B build -DRT_ENABLE_DXR=OFF -DBUILD_TESTING=ON
+      - name: Build renderer and focused tests
+        run: cmake --build build --config Release --target rt_render rt_room_connection_tests rt_linking_visibility_tests --parallel 4
+      - name: Test light transport
+        run: ctest --test-dir build -C Release -R '^(room_connections|linking_visibility)$' --no-tests=error --output-on-failure
+      - name: Render Cornell smoke frame
+        run: ./build/Release/rt_render.exe scenes/cornell.rt build/cornell.pfm 1 42 3

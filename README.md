@@ -1,10 +1,45 @@
 # Raytracing Research
 
-**Which rays can we skip, and what happens to the image?**
+[![CPU smoke](https://github.com/lagmajin/raytracing-research/actions/workflows/cpu.yml/badge.svg)](https://github.com/lagmajin/raytracing-research/actions/workflows/cpu.yml)
+[![Code license MIT-0](https://img.shields.io/badge/code-MIT--0-16775b)](LICENSE)
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-295182)](CMakeLists.txt)
 
-A C++ research renderer for testing light transport optimizations on CPU, DirectX Raytracing and Vulkan. Experiments track rendering cost alongside image error and document cases where an optimization fails.
+**Which rays can we skip, and how much image error does that introduce?**
 
-[**Reproduce the GPU benchmark**](docs/studio-baseline.md) · [Raw timings](docs/studio-baseline.json) · [Image quality studies](docs/junkshop-studio.md) · [Research roadmap](docs/research.md)
+A C++ renderer for testing light transport algorithms on CPU, DirectX Raytracing and Vulkan. Each experiment starts with a baseline and records the conditions under which a shortcut stops helping.
+
+[**Compare three engines**](docs/parity.md) · [Gallery & credits](docs/gallery/README.md) · [Quick start](#quick-start) · [Contribute](CONTRIBUTING.md) · [日本語](#研究テーマとシーン別の検証)
+
+[![The Junk Shop, Vulkan render](docs/gallery/junkshop.jpg)](docs/gallery/README.md)
+
+| [Classroom · Vulkan](docs/gallery/classroom.jpg) | [Country Kitchen · DXR](docs/gallery/kitchen.jpg) |
+|:--:|:--:|
+| ![Classroom](docs/gallery/classroom.jpg) | ![Country Kitchen](docs/gallery/kitchen.jpg) |
+
+*The Junk Shop* by Alex Treviño after Anaïs Maamar, *Classroom* by Christophe Seux, *Country Kitchen* by Jay-Artist. [Artwork licenses and changes](docs/gallery/README.md). Only the original software and documentation text use [MIT-0](LICENSE).
+
+## What the experiments show
+
+- **Matching path depth.** On Kitchen, the wrong bounce setting raised mean brightness by 56%. With direct lighting matched, all three engines agreed to within 0.00001 in mean linear RGB. [DXR, Cycles and Mitsuba measurements](docs/parity.md)
+- **Texture memory.** In a level-zero-only DXR path, dropping unused mip levels reduced array storage by 25% with byte-identical output in the tested case. [Junkshop study](docs/junkshop-studio.md)
+- **Scene preparation.** Junkshop took about 15 seconds from process launch to exit in the text-based DXR test, including about 13 milliseconds of GPU dispatch. The interval includes parsing, setup and output. [Raw measurements](docs/parity-results.json)
+
+## Quick start
+
+Windows, CMake 3.20+ and a C++17 compiler. This smoke render needs neither a GPU SDK nor downloaded scenes.
+
+```powershell
+cmake -S . -B build -DRT_ENABLE_DXR=OFF -DBUILD_TESTING=ON
+cmake --build build --config Release --target rt_render rt_room_connection_tests rt_linking_visibility_tests --parallel 4
+ctest --test-dir build -C Release -R '^(room_connections|linking_visibility)$' --no-tests=error --output-on-failure
+./build/Release/rt_render.exe scenes/cornell.rt build/cornell.pfm 1 42 3
+```
+
+Open the linear RGB PFM in an HDR image viewer. For GPU work, use a separate build directory and the [cross-engine instructions](docs/parity.md#reproduce).
+
+## Resident rendering
+
+This separate experiment keeps the scene on the GPU and uses the Studio shaders. [Reproduce it](docs/studio-baseline.md) · [Raw timings](docs/studio-baseline.json)
 
 ### Junkshop · 1920 × 1080 · 12 spp cap
 
