@@ -786,6 +786,7 @@ int main(int argc,char** argv) {
         UINT side=1,rows=1; bool spread=false,sphereProjection=false,pupilInterval=false;
         bool ptlas=false,move=false; float shift=0;
         bool raygen=false,ser=false,wavefrontPrimary=false,wavefrontCompact=false,wavefrontBounce=false,wavefrontTransport=false,wavefrontTransportGrouped=false,wavefrontTransportTwoBounce=false,wavefrontIndirect=false;
+        int clasFrames=0;
         bool comboAuto=false,autoCluster=false,morton=false, requireClusters=false, preferClusters=false;
         bool asyncReadback=false;
         int requiredTier=0;
@@ -796,6 +797,12 @@ int main(int argc,char** argv) {
 #ifdef RT_AGILITY_PREVIEW
             if(arg=="--translate-partitions") { ptlas=translatePartitions=true; continue; }
             if(arg=="--vertex-cache" && i+1<argc) { vertexCacheDir=argv[++i]; continue; }
+            if(arg=="--clas-frames" && i+1<argc) {
+                clasFrames=std::stoi(argv[++i]);
+                if(clasFrames<2 || clasFrames>32) throw std::runtime_error("Expected 2..32 CLAS frames");
+                requireClusters=true;
+                continue;
+            }
             if(arg=="--clas-combo-auto") { requireClusters=comboAuto=true; continue; }
             if(arg=="--device-clas") { deviceClas=true; continue; }
             if(arg=="--gpu-quant") { gpuQuant=true; continue; }
@@ -1193,6 +1200,10 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown option: "+arg);
         }
 #ifdef RT_AGILITY_PREVIEW
+        if(clasFrames && (measures || batchPasses!=1 || copyQueue || risCandidates || raygen || mode ||
+           !trajectory.empty() || !sequence.empty() || pathWave || wavefrontPrimary || gpuSum || gpuMean ||
+           !collect || probe || formula || studioService || side>128))
+            throw std::runtime_error("--clas-frames requires ordinary inline CLAS with stats and grid <=128");
         if(comboAuto && (objectPositions || compressedVertices || useClusterTemplates || gpuClusterArgs ||
                          relocateClas || gpuQuant || deviceClas || !vertexCacheDir.empty() || autoCluster || morton))
             throw std::runtime_error("--clas-combo-auto accepts only direct or mixed CLAS");
@@ -2421,6 +2432,10 @@ int main(int argc,char** argv) {
             previousTlas=d.buildAS(oldTi);
             previousAsBytes+=previousTlas->GetDesc().Width;
         }
+#ifdef RT_AGILITY_PREVIEW
+        std::vector<D3D12_RAYTRACING_INSTANCE_DESC> frameOriginal;
+        if(clasFrames && move) frameOriginal=instances;
+#endif
         if(move) {
             for(UINT j:changes) instances[j].Transform[0][3]+=shift;
             if(!ptlas) ti.InstanceDescs=d.upload(instances)->GetGPUVirtualAddress();
@@ -3604,6 +3619,12 @@ int main(int argc,char** argv) {
             features.open(file.string()+".features",std::ios::binary);
         }
         std::ostringstream samples,baseline,stages,spatialTimes,wfStageSeries;
+#ifdef RT_AGILITY_PREVIEW
+        std::ostringstream clasUpdates;
+        if(clasFrames) {
+#include "dxr2_frames.inl"
+        }
+#endif
         std::vector<std::vector<double>> wfStageMs(wfStageCount);
         tickRange.End=24;
         // First pass includes setup. Later GPU-summed passes may share a
@@ -4464,6 +4485,7 @@ int main(int argc,char** argv) {
              <<", \"batch_passes\": "<<batchPasses<<", \"counters_last_pass_only\": "<<(batchPasses>1?"true":"false")
              <<", \"gpu_dispatch_ms\": "<<gpuMs<<", \"resident_ms\": ["<<samples.str()<<"], \"baseline_ms\": ["<<baseline.str()<<"], \"reused\": "<<reused<<", \"gpu_as_build_ms\": "<<asMs
 #ifdef RT_AGILITY_PREVIEW
+             <<", \"clas_update_ms\": ["<<clasUpdates.str()<<"]"
              <<", \"clas_combo_auto\": "<<comboAuto<<", \"object_positions\": "<<objectPositions
              <<", \"cluster_templates\": "<<(useClusterTemplates?"true":"false")
              <<", \"gpu_cluster_args\": "<<(gpuClusterArgs || useClusterTemplates?"true":"false")

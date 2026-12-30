@@ -3,7 +3,7 @@ static bool translatePartitions=false;
 static UINT64 partitionBytes=0, updateBytes=0;
 static ComPtr<ID3D12Resource> partitioned(Device& d,
     const std::vector<D3D12_RAYTRACING_INSTANCE_DESC>& instances,
-    ComPtr<ID3D12Resource> previous,const std::vector<UINT>& changed,float dx) {
+    ComPtr<ID3D12Resource> previous,const std::vector<UINT>& changed,float dx,ComPtr<ID3D12Resource>* reuse=nullptr) {
     ComPtr<ID3D12DeviceRaytracing2> device;
     ComPtr<ID3D12CommandListRaytracing2> commands;
     check(d.device.As(&device),"PTLAS device");
@@ -23,8 +23,9 @@ static ComPtr<ID3D12Resource> partitioned(Device& d,
     partitionBytes=sizes.ResultDataMaxSizeInBytes;
     auto dst=previous ? previous : d.buffer(sizes.ResultDataMaxSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-    auto tmp=d.buffer(sizes.ScratchDataSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
+    auto tmp=reuse && *reuse ? *reuse : d.buffer(sizes.ScratchDataSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    if(reuse) *reuse=tmp;
     std::vector<D3D12_RTAS_PARTITIONED_TLAS_OPERATION_WRITE_INSTANCE_ARGS> writes;
     for(UINT j=0;j<(previous ? (translatePartitions ? 0 : changed.size()) : instances.size());++j) {
         UINT i=previous ? changed[j] : j;
