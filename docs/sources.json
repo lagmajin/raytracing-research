@@ -12,12 +12,12 @@
     {"name": "diharaw/hybrid-rendering", "branch": "master", "commit": "090360e0b231e6df38f0c0ce0b7465c8f8485b0e", "topics": ["src/shaders/shadows/shadows_ray_trace.comp", "src/shaders/bnd_sampler.glsl", "src/shaders/shadows/shadows_denoise_reprojection.comp", "src/shaders/shadows/shadows_denoise_atrous.comp"]},
     {"name": "diharaw/area-light-shadows", "branch": "master", "commit": "30cf212d375d4a54305b6d47632b9b64d12c577d", "topics": ["src/shader/mesh_fs.glsl"]},
     {"name": "ingowald/optix7course", "branch": "master", "commit": "6fafedcddac6df2ee367ed7eb08c8a982d1db069", "topics": ["README overview only"]},
-    {"name": "tunabrain/tungsten", "branch": "master", "commit": "88ea02044dbaf20472a8173b6752460b50c096d8", "topics": ["README overview only"]},
+    {"name": "tunabrain/tungsten", "branch": "master", "commit": "88ea02044dbaf20472a8173b6752460b50c096d8", "topics": ["src/core/integrators/TraceBase.cpp:417-458"]},
     {
       "name": "shocker-0x15/GfxExp",
       "branch": "master",
       "commit": "b3303826086fe2ef3a606aabc5ebbec74443accd",
-      "topics": ["regir/gpu_kernels/build_cell_reservoirs.cu", "regir/regir_shared.h", "svgf/gpu_kernels/svgf.cu", "svgf/gpu_kernels/optix_pathtracing_kernels.cu", "restir_di/gpu_kernels/optix_restir_di_rearch_kernels.cu", "restir_di/gpu_kernels/optix_restir_di_kernels.cu"]
+      "topics": ["regir/gpu_kernels/build_cell_reservoirs.cu", "regir/regir_shared.h", "svgf/gpu_kernels/svgf.cu", "svgf/gpu_kernels/optix_pathtracing_kernels.cu", "restir_di/gpu_kernels/optix_restir_di_rearch_kernels.cu", "restir_di/gpu_kernels/optix_restir_di_kernels.cu", "restir_di/gpu_kernels/per_pixel_ris.cu"]
     },
     {
       "name": "lagmajin/GraphicsLab",

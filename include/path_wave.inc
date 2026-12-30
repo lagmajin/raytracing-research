@@ -234,7 +234,7 @@ uint earBase(uint size,uint i) {
 }
 bool areaReplay(uint s){return s>=6u && (s%8u==6u || s%8u==7u);}
 void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
-#ifdef WF_SHADOW_AUDIT
+#if defined(WF_SHADOW_AUDIT) || defined(WF_DI_COUNT)
     return;
 #endif
     if((studioWord()&2097152u)!=0u && areaReplay(studioWord()&255u))
@@ -1251,11 +1251,14 @@ uint wfDigit(uint lane,uint item,uint shift) {
 #endif
 #endif
 #include "shadow_grid.inc"
+#if defined(WF_DI_RES) && (!defined(WF_FREQUENCY) || defined(WF_SHADOW8))
+#error Tile reservoirs require the frequency grid and exclusive use of the auxiliary tree space
+#endif
 #ifdef WF_GRID
 // A two-candidate light reservoir shared by a half-unit world cell.
 // Build lazily on first access, use a fresh proposal each sample. Racing
 // misses may duplicate work. A whole record is published in one atomic.
-uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN) {
+uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN,uint pixel) {
 #ifdef WF_FREQUENCY
     // Direct-mapped 16 x 4 x 16. The two count planes alternate per frame.
     V c=floor(p);
@@ -1307,6 +1310,9 @@ uint wfCellLight(uint size,uint samples,uint sampleNo,V p,uint lightsN) {
     for(uint t=0u;t<2u;++t) {
         uint k=min(uint(wfRand(rng)*float(lightsN)),lightsN-1u);
         V dir; float dist,area;
+#ifdef WF_DI_COUNT
+        wfAcc(pixel,V(0,0,1));
+#endif
         V flux=wfLight(k,center,0.5,0.5,dir,dist,area);
         float weight=max(1e-8,dot(flux,V(0.2126,0.7152,0.0722)));
         sum+=weight;
@@ -1486,7 +1492,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     uint bin=0u;
     if(phase==0u) {
         if(live && bounce==0u) {
-#if defined(WF_FRAME_PAIR) && !defined(WF_SHADOW_AUDIT)
+#if defined(WF_FRAME_PAIR) && !defined(WF_SHADOW_AUDIT) && !defined(WF_DI_COUNT)
             if((sampleNo&1u)==0u) wfStore(i,F(0,0,0,0));
 #else
             if(adaptive || sampleNo==0u) wfStore(i,F(0,0,0,0));
@@ -1497,6 +1503,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
 #ifdef WF_S8_REGION
             if(sampleNo==0u && i<576u) WF_AUX(1280u+i)=0u;
+#endif
+#ifdef WF_DI_RES
+            if((sampleNo&1u)==0u && i<576u) WF_AUX(256u+576u*((sampleNo/2u)&1u)+i)=0u;
 #endif
             uint cameraPixel=i, cameraSample=sampleNo;
             if((options&2097152u)!=0u && areaReplay(sampleNo)) {
@@ -1801,6 +1810,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
                 if(!visible) {
                     wfCountRay(size,i,V(0,0,1));
+#ifdef WF_DI_COUNT
+                    wfAcc(i,V(0,1,0));
+#endif
                     F knots;
 #ifdef WF_SHADOW_AUDIT
                     if(bounce==0u) {
@@ -2158,6 +2170,35 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         v=float(uint(wfRand(areaState)*16777216.0)^flip)/16777216.0;
 #endif
                         V org=p+n*1e-5;
+#ifdef WF_DI_RES
+                        WF_DIM dimDI=wfDimensions();
+                        uint tileDI=256u+32u*((i/dimDI.x)*18u/dimDI.y)+(i%dimDI.x)*32u/dimDI.x;
+                        uint bankDI=(sampleNo/2u)&1u;
+                        uint historyDI=0u;
+                        if(last && sampleNo>=2u) historyDI=WF_AUX(tileDI+576u*(1u-bankDI));
+#endif
+#ifdef WF_DI_RR
+                        // Draw independently after consuming the three ordinary light dimensions.
+                        float keepDI=1.0;
+                        uint rngDI=(i*0x9e3779b9u)^(sampleNo*0x85ebca6bu)^(bounce*0x7feb352du)^0xb5297a4du;
+#ifdef WF_DI_GUARD
+                        V diffuseDI=incoming*tint;
+                        bool lowDI=finish==0u && max(diffuseDI.x,max(diffuseDI.y,diffuseDI.z))<0.08;
+#else
+                        bool lowDI=finish==0u;
+#endif
+                        if(last && lowDI && !studio) {
+                            float throughputDI=max(incoming.x,max(incoming.y,incoming.z));
+                            keepDI=clamp(0.55+throughputDI*1.5,0.55,1.0);
+#ifdef WF_DI_RES
+                            if(historyDI!=0u) keepDI=max(keepDI,0.85);
+#endif
+                        }
+                        if(wfRand(rngDI)<keepDI) {
+#endif
+#ifdef WF_DI_COUNT
+                        wfAcc(i,V(1,0,0));
+#endif
 #ifdef WF_GRID
                         float gridCorrection=1.0;
                         // Final NEE only: no competing BSDF continuation.
@@ -2167,7 +2208,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #else
                            max(abs(p.x),max(abs(p.y),abs(p.z)))<16.0) {
 #endif
-                            uint candidate=wfCellLight(size,samples,sampleNo,p,lightCount);
+                            uint candidate=wfCellLight(size,samples,sampleNo,p,lightCount,i);
+#ifdef WF_DI_RES
+                            // Reuse only the emitter ID. Conditional on this proposal the
+                            // uniform mixture below still has full support, even after motion.
+#ifdef WF_DI_GUARD
+                            if(lowDI && historyDI!=0u && ((i^sampleNo)&1u)!=0u) candidate=historyDI&127u;
+#else
+                            if(historyDI!=0u && ((i^sampleNo)&1u)!=0u) candidate=historyDI&127u;
+#endif
+#endif
                             // Split each uniform light interval separately so the
                             // baseline sample survives on 15/16 of the interval.
                             if(lightDraw*float(lightCount)-float(k)<0.0625) k=candidate;
@@ -2340,6 +2390,26 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,transmission,studioBase,directSpec);
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
                             V energy=incoming*response*w*(float(lightCount)/(3.14159265*wfNorm));
+#ifdef WF_DI_RR
+                            energy/=keepDI;
+#endif
+#ifdef WF_DI_RES
+                            if(last && lightCount<=128u) {
+                                // Exponential race over nonnegative importance weights.
+                                uint race=(i*0x27d4eb2du)^(sampleNo*0x165667b1u)^0xa511e9b3u;
+                                float target=dot(energy,V(.2126,.7152,.0722));
+                                float priority=target/max(1e-7,-log(max(1e-7,wfRand(race))));
+                                uint vote=(bits(priority)&0xffffff80u)|k;
+                                if(target>0.0) {
+#ifdef WF_DX
+                                    uint ignored;
+                                    InterlockedMax(WF_AUX(tileDI+576u*bankDI),vote,ignored);
+#else
+                                    atomicMax(WF_AUX(tileDI+576u*bankDI),vote);
+#endif
+                                }
+                            }
+#endif
                             live=true;
                             if((wfResearch()&262144u)!=0u) {
                                 // Independent Bernoulli draw on the unoccluded estimator.
@@ -2361,6 +2431,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,tr*energy,bounce,share);
                             } else wfStore(weightSlot+i,F(energy,share));
                         }
+#ifdef WF_DI_RR
+                        }
+#endif
                     }
                 } else {
 #ifdef WF_CLEAR_SHADOW

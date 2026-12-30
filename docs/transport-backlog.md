@@ -1,5 +1,21 @@
 # 光輸送の高速化バックログ
 
+## 実装者別の検証順
+
+下の既存一覧は残し、実装の順番を別に管理する。順位は人物の評価ではなく、このレンダラーでの対象頻度、削減できる処理、画質リスク、移植費用から決めた仮説。複数の未検証候補があれば上位から一つ試し、次は未着手の系統も一つ取り上げる。既存案を再試験する場合は先に前回と異なる仮説を書く。
+
+|順|参照する実装・資料|現在地と次の比較|優先する理由と検証条件|
+|---|---|---|---|
+|1|[shocker / GfxExp](https://github.com/shocker-0x15/GfxExp)|[ReGIRと画面上の光源候補の部分再利用](direct-reservoir-budget.md)を実測。次はKitchenの高輝度外れ値を優先。光源の放射輝度と距離の上界で低確率の抽選を保護し、低解像度候補生成・可視性再評価とも比較|光源抽選・影の両方に効く可能性。全バウンスの評価回数、複数seedでの外れ値、履歴破棄時も測る|
+|2|[tunabrain / Tungsten](https://github.com/tunabrain/tungsten/blob/88ea02044dbaf20472a8173b6752460b50c096d8/src/core/integrators/TraceBase.cpp#L417-L458)|受光点での概算寄与と未知光源の代替重みを確認。セルで償却する案は未実装|小数灯では全灯の推定費が高い。2灯・多数灯で一様抽選と比較し、MISの競合PDFも合わせる|
+|3|[diharaw / hybrid-rendering](https://github.com/diharaw/hybrid-rendering)|[移動影の再投影](shadow-local.md)を部分実験。次はインスタンスIDと動体の前変換を照合|低sppの品質に直結。物体移動とカメラ回転を分け、残像とMSEを併記|
+|4|[Ingo Wald](https://github.com/ingowald)・下記S7|OptiX例の概要まで。細長い毛髪を方向付き境界でまとめる案は未検証|Kitchenで対象が乏しいためJunkshopで候補交差数とAS構築・VRAMを測る|
+|5|[Yining Karl Li](https://blog.yiningkarlli.com/)|資料候補。未精読。媒質・入れ子の誘電体から既存処理と異なる手法を選ぶ|特殊光路は専用シーンを使い、薄い境界の欠落と透過率を先に検査|
+|6|[Jacco Bikker / TinyBVH](https://github.com/jbikker/tinybvh)|[補助BVH8とキュー](shadow-local.md)実測済み。次はCPUの広幅BVHの構築と探索を分離|同じGPU補助判定の再調整は後回し。CPU側の葉アクセスと常駐バイトを別計測|
+
+一巡後も下記の追加論文・未検証枠と照合し、該当しないシーンでの失敗を手法全体の不採用にしない。比較記録には対象API、ベースライン、品質、時間、メモリ、次に覆せる条件を残す。
+
+
 順位・期待度・年は提案者の指定。年は書誌未照合。[ニューラル系15件](#ニューラル系の候補15件)を含む既存63件と追加のDXR 2.0候補9件。[追加論文35枠](#追加論文の比較枠)は再検証を含む。1〜63は[測定値](measurements/studio-backlog.json)を参照。部分実験を含み、各方式の完全実装を意味しない。
 [9〜13](transport-cache-tests.md)・[14〜18](transport-visibility-tests.md)・[19〜27](transport-dxr-tests.md)・[28〜38](transport-vk-tests.md)・[39〜48](transport-studio-tests.md)・[49〜63](transport-neural-tests.md)の実験条件と採否。既存の部分実装を先に確認し、既存方式との差だけを測る。期待度は実測倍率を表さない。
 [Junkshopの実験](junkshop-studio.md)に合わせ、DXRとVulkanで同一時間と同一画質の両方を比較する。

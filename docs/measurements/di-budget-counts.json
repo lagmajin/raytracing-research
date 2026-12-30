@@ -1,0 +1,130 @@
+[
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "mode": "native",
+    "light": 11621319,
+    "shadow": 8644148,
+    "cell": 557724
+  },
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "mode": "reuse",
+    "light": 11621319,
+    "shadow": 8644148,
+    "cell": 603796
+  },
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "mode": "budget",
+    "light": 11444114,
+    "shadow": 8515503,
+    "cell": 608292
+  },
+  {
+    "api": "dx",
+    "scene": "dynamic",
+    "mode": "both",
+    "light": 11521944,
+    "shadow": 8571844,
+    "cell": 590508
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "mode": "native",
+    "light": 11621315,
+    "shadow": 8644146,
+    "cell": 74872
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "mode": "reuse",
+    "light": 11621315,
+    "shadow": 8644146,
+    "cell": 154412
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "mode": "budget",
+    "light": 11444110,
+    "shadow": 8515501,
+    "cell": 22132
+  },
+  {
+    "api": "vk",
+    "scene": "dynamic",
+    "mode": "both",
+    "light": 11521940,
+    "shadow": 8571842,
+    "cell": 30142
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "mode": "native",
+    "light": 114875977,
+    "shadow": 52457386,
+    "cell": 474692
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "mode": "reuse",
+    "light": 114875977,
+    "shadow": 52472421,
+    "cell": 474230
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "mode": "budget",
+    "light": 112910906,
+    "shadow": 51472294,
+    "cell": 457356
+  },
+  {
+    "api": "dx",
+    "scene": "kitchen",
+    "mode": "both",
+    "light": 113582088,
+    "shadow": 51831109,
+    "cell": 462262
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "mode": "native",
+    "light": 114879560,
+    "shadow": 52468036,
+    "cell": 434700
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "mode": "reuse",
+    "light": 114879560,
+    "shadow": 52482973,
+    "cell": 442546
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "mode": "budget",
+    "light": 112910912,
+    "shadow": 51482292,
+    "cell": 419430
+  },
+  {
+    "api": "vk",
+    "scene": "kitchen",
+    "mode": "both",
+    "light": 113584087,
+    "shadow": 51841601,
+    "cell": 378734
+  }
+]
