@@ -58,6 +58,30 @@ bool wfBlocker8(uint size,uint samples,V o,V d,float t) {
     }
     return false;
 }
+#ifdef WF_S8_REGION
+// One pilot sample, no read/write overlap between classification and use.
+// Reserved words 1280..1855 after the FP32 tree, before the light grid.
+bool wfRegionalBlocker(uint size,uint samples,uint sampleNo,uint pixel,V o,V d,float t) {
+    WF_DIM dim=wfDimensions();
+    uint slot=1280u+32u*((pixel/dim.x)*18u/dim.y)+(pixel%dim.x)*32u/dim.x;
+    if(sampleNo==0u) {
+#ifdef WF_SHADOW_AUDIT
+        wfAcc(pixel,V(0,1,0));
+#endif
+        bool hit=wfBlocker8(size,samples,o,d,t);
+        uint unused;
+        WF_ADD(WF_AUX(slot),hit?65537u:1u,unused);
+        return hit;
+    }
+    uint packedCounts=WF_AUX(slot);
+    uint count=packedCounts&65535u;
+    if(count<16u || (packedCounts>>16u)*4u<count) return false;
+#ifdef WF_SHADOW_AUDIT
+    wfAcc(pixel,V(0,1,0));
+#endif
+    return wfBlocker8(size,samples,o,d,t);
+}
+#endif
 #undef S8V
 #undef S8
 #endif
@@ -67,7 +91,11 @@ bool wfBlocker8(uint size,uint samples,V o,V d,float t) {
 #else
 #define WF_HIST(j) state[wfHeader(size,3u*samples*wfDepth())+5120u+((j)>>2u)][(j)&3u]
 #endif
-float wfShadowHistory(uint size,uint samples,uint sampleNo,uint pixel,V p,uint tag,float raw) {
+float wfShadowHistory(uint size,uint samples,uint sampleNo,uint pixel,V p,uint tag,float raw
+#ifdef WF_FLAG_FLOW
+    ,float previousX
+#endif
+) {
     uint frame=sampleNo/2u;
     V offset=p-wfEye();
     WF_DIM dim=wfDimensions();
@@ -82,6 +110,17 @@ float wfShadowHistory(uint size,uint samples,uint sampleNo,uint pixel,V p,uint t
     x+=int(floor(0.5+0.015625*float(dim.x)/(2.0*tangent*max(1e-5,dot(offset,wfForward())))));
 #endif
     float z=dot(offset,wfForward());
+#ifdef WF_FLAG_FLOW
+#ifdef WF_DX
+    float focalScale=lens.x;
+#else
+    float focalScale=params.eyeScale.w;
+#endif
+    // Static, axis-aligned camera. Moving the flag in X does not change depth.
+    float shift=previousX*float(dim.x)/(2.0*focalScale*max(z,1e-5));
+    x+=int(floor(shift));
+    float fraction=shift-floor(shift);
+#endif
     float total=0.0,mass=0.0;
 #ifdef WF_SHADOW_MOMENTS
     float second=0.0;
@@ -90,12 +129,21 @@ float wfShadowHistory(uint size,uint samples,uint sampleNo,uint pixel,V p,uint t
     if(frame!=0u && tag<256u) {
         for(int k=0;k<5;k++) {
             int a=x+(k==1?-1:k==2?1:0),b=y+(k==3?-1:k==4?1:0);
+#ifdef WF_FLAG_FLOW
+            if(previousX!=0.0) {
+                if(k>=2) break;
+                a=x+k;
+            }
+#endif
             if(a<0 || b<0 || a>=int(dim.x) || b>=int(dim.y)) continue;
             uint addr=((frame+1u)&1u)*size+uint(b)*dim.x+uint(a);
             uint old=WF_HIST(addr);
             if(old==0u || ((old>>16u)&255u)!=tag) continue;
             float delta=abs(wfUnpack(old).x-z)/max(0.001,z*0.01);
             float w=max(0.0,1.0-delta)*(k==0 ? 2.0 : 1.0);
+#ifdef WF_FLAG_FLOW
+            if(previousX!=0.0) w=max(0.0,1.0-delta)*3.0*(k==0?1.0-fraction:fraction);
+#endif
 #ifdef WF_SHADOW_MOMENTS
             float v=float((old>>24u)&31u)/31.0;
             if(k==0 && w>0.0) age=min(7u,(old>>29u)+1u);

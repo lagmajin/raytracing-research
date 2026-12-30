@@ -1474,6 +1474,9 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #ifdef WF_SHADOW_FILTER
             if((sampleNo&1u)==0u) WF_HIST(((sampleNo/2u)&1u)*size+i)=0u;
 #endif
+#ifdef WF_S8_REGION
+            if(sampleNo==0u && i<576u) WF_AUX(1280u+i)=0u;
+#endif
             uint cameraPixel=i, cameraSample=sampleNo;
             if((options&2097152u)!=0u && areaReplay(sampleNo)) {
                 uint neighbor=i^1u;
@@ -1780,13 +1783,22 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     F knots;
 #ifdef WF_SHADOW_AUDIT
                     if(bounce==0u) {
+#ifdef WF_S8_REGION
+                        bool blocked=wfRegionalBlocker(size,samples,sampleNo,i,o.xyz,direction,o.w);
+                        wfAcc(i,V(1.0,0.0,blocked?1.0:0.0));
+#else
                         bool blocked=wfBlocker8(size,samples,o.xyz,direction,o.w);
                         bool wrong=blocked && wfProxyVisible(o.xyz,direction,o.w);
                         wfAcc(i,V(1.0,blocked?1.0:0.0,wrong?1.0:0.0));
+#endif
                     }
                     return;
 #elif defined(WF_SHADOW8)
+#ifdef WF_S8_REGION
+                    if(bounce==0u && wfRegionalBlocker(size,samples,sampleNo,i,o.xyz,direction,o.w)) {
+#else
                     if(bounce==0u && wfBlocker8(size,samples,o.xyz,direction,o.w)) {
+#endif
                         visible=false; attenuation=V(0,0,0); knots=F(0,0,0,0);
                     } else
 #endif
@@ -1824,7 +1836,25 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         return;
                     }
 #endif
-                    float visibility=wfShadowHistory(size,samples,sampleNo,i,o.xyz,uint(wfLoad(5u*size+i).w),visible ? 1.0 : 0.0);
+#ifdef WF_FLAG_FLOW
+                    float previousX=0.0;
+                    if(flagNow || wfFlagHit(o.xyz,direction,o.w,flagFrame-1.0)) {
+                        // Project blocker displacement away from the sampled light
+                        // onto the local receiver plane parallel to X.
+                        float fraction=(1.55-o.y)/(direction.y*o.w);
+                        uint axis=(uint(wfLoad(5u*size+i).w)>>1u)&3u;
+                        if(axis==0u || fraction>=0.95) {
+                            if(visible) wfAdd(size,i,wfLoad(weightSlot+i).xyz,bounce,0.0);
+                            return;
+                        }
+                        previousX=-0.09/(1.0-fraction);
+                    }
+#endif
+                    float visibility=wfShadowHistory(size,samples,sampleNo,i,o.xyz,uint(wfLoad(5u*size+i).w),visible ? 1.0 : 0.0
+#ifdef WF_FLAG_FLOW
+                        ,previousX
+#endif
+                    );
                     wfAdd(size,i,visibility*wfLoad(weightSlot+i).xyz,bounce,0.0);
                     return;
                 }

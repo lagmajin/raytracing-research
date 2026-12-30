@@ -72,7 +72,7 @@ def bench(api,scene):
     assert test['sha']==rows[0]['sha']
     (root/f'{api}-{scene}.json').write_text(json.dumps(dict(rows=rows,selected=selected,verify=test),indent=2)+'\n')
 
-def motion_error(api):
+def motion_error(api,variants=('native','history','reject')):
     previous,_=g.f.g.run(api,'dynamic','previous',32)
     def read(mode,spp):
         data=(root/f'{api}-dynamic-dynamic-{mode}-{spp}.pfm').read_bytes()
@@ -82,7 +82,7 @@ def motion_error(api):
     mask=np.max(abs(change),axis=1)>0.1
     assert 0<mask.sum()<len(mask)
     result={'pixels':int(mask.sum())}
-    for mode in ['native','history','reject']:
+    for mode in variants:
         delta=(read(mode,20)-ref)[mask].astype(np.float64)
         # Signed component of the residual toward the previous shadow.
         v=change[mask].astype(np.float64)
