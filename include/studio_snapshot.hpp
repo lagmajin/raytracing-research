@@ -129,11 +129,15 @@ struct StudioSnapshot {
         std::ifstream in(file);
         std::string line,op,tag,name;
         std::vector<char> buf(1<<20);
-        bool studio=false;
+        const bool gpu=std::getenv("RT_GPU_BINARY")!=nullptr;
+        bool studio=gpu;
+        if(gpu) entry.word(0x47505503u);
         while(std::getline(in,line)) {
+            if(gpu) entry.word(line.size());
             entry.add(line.data(),line.size());
             std::istringstream fields(line);
             if(!(fields>>op)) continue;
+            if(gpu && (op[0]=='#' || op=="quad" || op=="sphere")) continue;
             if(op=="obj" || op=="albedo-map") {
                 if(!(fields>>tag>>name)) return false;
                 std::ifstream src(file.parent_path()/name,std::ios::binary);
@@ -145,7 +149,7 @@ struct StudioSnapshot {
                 studio|=op=="albedo-map";
             } else if(op=="material") {
                 if(!(fields>>tag>>name) || (name!="diffuse" && name!="light" &&
-                    name!="varnish" && name!="hair")) return false;
+                    name!="varnish" && name!="hair" && !(gpu && (name=="ggx" || name=="glass" || name=="mirror")))) return false;
             } else if(op!="size" && op!="env" && op!="camera" && op!="triangle") return false;
         }
         entry.word(sizeof(Material)); entry.word(sizeof(Primitive));
@@ -153,7 +157,8 @@ struct StudioSnapshot {
         return in.eof() && studio;
     }
     bool load(Scene& s,const std::string& file) {
-        pso::Options opt{true,std::getenv("RT_STUDIO_SNAPSHOT")};
+        auto dir=std::getenv("RT_GPU_BINARY");
+        pso::Options opt{true,dir ? dir : std::getenv("RT_STUDIO_SNAPSHOT")};
         if(!opt.active() || s.buildRevision || !prepare(file)) return false;
 #ifdef _WIN32
         if(!std::getenv("RT_STUDIO_BUFFERED")) map(opt);

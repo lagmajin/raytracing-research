@@ -66,6 +66,8 @@ set 0の併用版は同期CSレジスタ割当73.61%（前回79.75%）、稼働W
 
 ## Windowsのメモリアロケータ
 
+[3種のC++アロケータと並列読み込みの追試](startup-alloc.md)
+
 [Kitchen実測](measurements/allocator-ab.json)。MSVC Release、共有CRT。RT_TBB_ALLOCATOR=ONで
 oneTBBのtbbmalloc_proxyを対象実行ファイルへリンクする。既定OFF。RT_ALLOCATOR_LOG=1で
 置換ログを表示。CMake構成を確認し、試験では同じ既存Releaseオブジェクトに追加の

@@ -82,7 +82,7 @@ class SceneUpload {
 public:
     void load(Scene& scene,const std::string& file,bool pipeline) {
         StartupStage stage{"scene"};
-        if(pipeline && StudioSnapshot{}.load(scene,file)) return;
+        if((pipeline || std::getenv("RT_GPU_BINARY")) && StudioSnapshot{}.load(scene,file)) return;
         std::vector<std::string> paths;
         scene.load(file,pipeline ? &paths : nullptr);
         if(!paths.empty()) pending=std::async(std::launch::async,[files=std::move(paths)] {

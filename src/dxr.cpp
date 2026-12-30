@@ -2093,7 +2093,7 @@ int main(int argc,char** argv) {
             }
         }
 #endif
-        if((pathFlags&512u) && std::getenv("RT_STUDIO_STREAM") && !quads.empty()) {
+        if(!gpuFaces && ((pathFlags&512u) || std::getenv("RT_GPU_BINARY")) && std::getenv("RT_STUDIO_STREAM") && !quads.empty()) {
             size_t bytes=quads.size()*sizeof(GQuad);
             quadBuf=d.buffer(bytes,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
             void* dst=nullptr; D3D12_RANGE empty{};

@@ -2216,7 +2216,7 @@ private:
             triangleMetadataBytes_ = sizeof(GpuTriangleInfo) * triangleInfo.size();
             triangleInfoBuffer_ = makeBuffer(physical_, device_, triangleMetadataBytes_,
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
-            if(!sampling_.studio.empty() && std::getenv("RT_STUDIO_STREAM"))
+            if((!sampling_.studio.empty() || std::getenv("RT_GPU_BINARY")) && std::getenv("RT_STUDIO_STREAM"))
                 streamJob=rt::streamRecords("vk-faces-v1",triangleInfoBuffer_.mapped,triangleInfo.data(),size_t(triangleMetadataBytes_));
             else std::memcpy(triangleInfoBuffer_.mapped, triangleInfo.data(), size_t(triangleMetadataBytes_));
         }

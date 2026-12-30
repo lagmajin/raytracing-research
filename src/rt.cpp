@@ -18,6 +18,7 @@
 #include "scene_solids.hpp"
 #include <fstream>
 #include <future>
+#include <memory_resource>
 #include <atomic>
 #include <thread>
 #include <charconv>
@@ -403,9 +404,10 @@ static ObjCorner parseObjCorner(std::string_view ref,size_t nv,size_t nt,size_t 
     }
     return c;
 }
+template<class V, class UV>
 static bool objTriangle(Primitive& pr,int currentMaterial,const ObjCorner& c0,const ObjCorner& ci,
-                        const ObjCorner& ci1,const std::vector<Vec>& verts,
-                        const std::vector<std::array<double,2>>& texcoords,const std::vector<Vec>& normals) {
+                        const ObjCorner& ci1,const V& verts,
+                        const UV& texcoords,const V& normals) {
     Vec a=verts[c0.vertex], b=verts[ci.vertex], c=verts[ci1.vertex];
     Vec u=b-a, v=c-a;
     if(length(cross(u,v))<=1e-12) return false;
@@ -430,16 +432,32 @@ static bool objTriangle(Primitive& pr,int currentMaterial,const ObjCorner& c0,co
 #include "obj_parallel.inl"
 #include "obj_studio.inl"
 
+// One arena per batch worker. Clear vectors between meshes without freeing
+// their backing storage. No arena pointer escapes into the published Scene.
+struct ObjScratch {
+    std::pmr::monotonic_buffer_resource arena;
+    std::pmr::vector<Vec> vertices,normals;
+    std::pmr::vector<std::array<double,2>> uv;
+    std::pmr::vector<ObjCorner> polygon;
+    explicit ObjScratch(bool pooled) :
+        vertices(pooled ? &arena : std::pmr::new_delete_resource()),
+        normals(vertices.get_allocator().resource()),uv(vertices.get_allocator().resource()),
+        polygon(vertices.get_allocator().resource()) {}
+};
+
 static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_map<std::string,int>& materialNames,
-                         const std::string& objPath,const std::string& baseDir) {
+                         const std::string& objPath,const std::string& baseDir,ObjScratch* reuse=nullptr,bool outerParallel=false) {
     fs::path full(objPath);
     if(full.is_relative()) full=fs::path(baseDir)/full;
     if(auto added=appendStudioObj(scene,materialNames,full)) return added;
-    if(auto added=appendParallelObj(scene,defaultMaterial,full)) return added;
+    if(!outerParallel) { if(auto added=appendParallelObj(scene,defaultMaterial,full)) return added; }
     ObjLines in(full);
-    std::vector<Vec> verts;
-    std::vector<std::array<double,2>> texcoords;
-    std::vector<Vec> normals;
+    ObjScratch local(!reuse && std::getenv("RT_OBJ_ARENA"));
+    auto& scratch=reuse ? *reuse : local;
+    auto& verts=scratch.vertices;
+    auto& texcoords=scratch.uv;
+    auto& normals=scratch.normals;
+    verts.clear(); texcoords.clear(); normals.clear();
     std::string_view line;
     int added=0,objLine=0;
     int currentMaterial=defaultMaterial;
@@ -471,7 +489,8 @@ static int appendObjMesh(Scene& scene,int defaultMaterial,const std::unordered_m
                 }
             } else if(tag=="f") {
                 std::array<ObjCorner,3> inlineIdx{};
-                std::vector<ObjCorner> polygonIdx;
+                auto& polygonIdx=scratch.polygon;
+                polygonIdx.clear();
                 size_t idxSize=0;
                 for(auto ref=objToken(line); !ref.empty(); ref=objToken(line)) {
                     auto c=parseObjCorner(ref,verts.size(),texcoords.size(),normals.size());
@@ -704,23 +723,31 @@ void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps
     std::unordered_map<std::string,std::unordered_set<std::string>> objectSets;
     std::unordered_map<std::string,std::string> objectSetPrefixes;
     std::string currentObject,line; bool camera=false, size=false;
-    const bool fastLoad=std::getenv("RT_FAST_LOAD")!=nullptr;
+    const bool balanced=std::getenv("RT_OBJ_BALANCE")!=nullptr;
+    const bool fastLoad=balanced || std::getenv("RT_FAST_LOAD")!=nullptr;
+    const bool arena=std::getenv("RT_OBJ_ARENA")!=nullptr;
     // Batch only consecutive, unnamed, identity-transformed OBJ instances.
     // Resolve indices locally, then publish in file order for stable hit IDs.
-    struct MeshJob { std::string path,base,location; int material; };
+    struct MeshJob { std::string path,base,location; int material; uintmax_t bytes; };
     std::vector<MeshJob> meshes;
     auto flushMeshes=[&] {
         if(meshes.empty()) return;
         std::vector<std::unique_ptr<Scene>> parts(meshes.size());
+        std::vector<size_t> permutation(meshes.size());
+        std::iota(permutation.begin(),permutation.end(),0);
+        if(balanced) std::stable_sort(permutation.begin(),permutation.end(),
+            [&](size_t a,size_t b){return meshes[a].bytes>meshes[b].bytes;});
         std::atomic<size_t> next{0};
         auto worker=[&] {
-            for(size_t i;(i=next.fetch_add(1))<meshes.size();) {
+            ObjScratch scratch(arena);
+            for(size_t slot;(slot=next.fetch_add(1))<meshes.size();) {
+                size_t i=permutation[slot];
                 const auto& job=meshes[i];
                 auto& part=parts[i];
                 part=std::make_unique<Scene>();
                 part->materials=materials;
                 try {
-                    appendObjMesh(*part,job.material,names,job.path,job.base);
+                    appendObjMesh(*part,job.material,names,job.path,job.base,arena ? &scratch : nullptr,balanced);
                     // Identity still renormalizes authored normals.
                     transformObjRange(*part,0,part->primitives.size(),{1,0,0,0,0,1,0,0,0,0,1,0});
                 } catch(const std::exception& e) {
@@ -763,9 +790,10 @@ void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps
                    fields==" 1 0 0 0 0 1 0 0 0 0 1 0") {
                     auto base=fs::path(currentPath).parent_path();
                     std::error_code ec;
-                    if(fs::file_size(base/path,ec)<4*1024*1024 && !ec) {
-                        meshes.push_back({path,base.string(),currentPath+":"+std::to_string(lineNo)+": ",material->second});
-                        if(meshes.size()==32) flushMeshes();
+                    const auto bytes=fs::file_size(base/path,ec);
+                    if(!ec && bytes<(balanced ? 16u : 4u)*1024*1024) {
+                        meshes.push_back({path,base.string(),currentPath+":"+std::to_string(lineNo)+": ",material->second,bytes});
+                        if(meshes.size()==(balanced ? 48u : 32u)) flushMeshes();
                         continue;
                     }
                 }
