@@ -220,6 +220,11 @@ uint roomAreaSamples() { return fixedAreaSamples==kMissId ? params.environment.w
 #define roomFlags() params.meta.w
 #define roomAreaSamples() params.environment.w
 #endif
+// Interactive overwrite only. Retain runtime flags for rounding parity.
+#ifdef RT_MOTION_SINGLE
+#undef roomAccumulation
+#define roomAccumulation() 0.0
+#endif
 uint sceneLights() { return fixedLights==kMissId ? params.meta.x : fixedLights; }
 uint sceneSamples() { return fixedSamples==kMissId ? (params.meta.z&0x3fffffffu) : fixedSamples; }
 uint scenePaths() { return fixedPaths==kMissId ? params.meta.y : fixedPaths; }

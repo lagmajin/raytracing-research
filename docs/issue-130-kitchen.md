@@ -145,7 +145,7 @@ DXR 215/256を保存したが速度判定で下界のみを選択。基準とPFM
 前節の実験ビルドを更新してリポジトリ直下で実行する。出力先は毎回新規。初回と比較起動はそれぞれ空のキャッシュを使う。
 
     python experiments/renderer-performance/mis_live130.py out/motion130-staged --motion --verify --overlap-vk
-    python experiments/renderer-performance/mis_live130.py out/motion130-reuse --motion --verify
+    python experiments/renderer-performance/mis_live130.py out/motion130-reuse --motion --verify --train-static
     python experiments/renderer-performance/mis_live130.py out/motion130-control --motion --serial --cache out/motion130-control-profile --windows 1
     python experiments/renderer-performance/report_motion130.py out/motion130-staged out/motion130-reuse out/motion130-control
 
@@ -163,3 +163,32 @@ DXRは学習プロセスと本番プロセスを同時起動し、テクスチ�
 |Vulkan|11.650→14.441|3.545|6.973→6.925|8.257→7.816|11.558→12.129|
 
 初回は各1回、プロファイルなし、参照生成を除き画質検査・静止時選定まで。Vulkanは段階起動でも悪化し、--overlap-vk 指定時だけ有効にした。DXRは --motion で並列、--serial で直列。再起動は既存のプロファイル再利用を含む。移動中は固定基準→自動。3視点の線形RGB最大差0。少数サンプルのノイズは残る。各走行の中央値は重なり、特にVulkanの0.69%短縮はばらつきの範囲でP99も悪化。安定した改善とは判断しない。GPU時間にホストの選定や標準入出力は含まない。
+
+## 移動専用の初期化と描画カーネル
+
+移動中に学習係数を使わないため、実験ランナーの --motion では両APIとも静止画用の学習と選定を省いた。シーンとASの準備を2回から1回、シェーダー生成を6本から2本に減らす。初回は基準と候補の原点画像を比較し、再起動はシーン・GPU・コード・バイナリの照合後に比較結果を再利用し、移動中は前節のルールで選ぶ。既存の静止画学習を併用するには --train-static を指定する。通常のレンダラー既定設定には影響しない。
+
+候補は距離下界判定と単発描画の特殊化を併用。DXRは履歴なし、2 sppを固定し、Vulkanは蓄積なしを固定する方式を試したが遅く、--experimental-vk-single 指定時だけ使用する。通常の移動候補はVulkanでは距離下界判定だけ。VulkanでAOVや適応制御の上位フラグまで固定する試作は、3視点で線形RGB最大差約1.91e-6が出て不採用。数値差の発生命令は未特定。検証時は同じプロセス内で汎用基準と比較する。個々の最適化を分離した速度ではない。
+
+    python experiments/renderer-performance/mis_live130.py out/k130final --motion --verify
+    python experiments/renderer-performance/mis_live130.py out/k130reuse --motion --verify
+    python experiments/renderer-performance/mis_live130.py out/k130serial --motion --serial --cache out/k130ref --windows 1
+    python experiments/renderer-performance/report_motion130.py out/k130final out/k130reuse out/k130serial
+
+    python experiments/renderer-performance/motion_factor130.py out/k130factor
+
+RTX 4070 Ti、Kitchen 1920×1080、深度4、DXR 2 spp、Vulkan面4・間接2。固定方式の比較は同一プロセスで各方式64フレーム×8区間。区間ごとに同じカメラ移動とし、実行順を反転。t = −1、0、0.5、1の4視点で全候補の線形RGB最大差0。GPU時間は表示・ファイル出力・CPU制御を除く。初回は各1回で、プロファイルだけを空にし、ドライバーキャッシュは消していない。従来の直列起動は学習・静止時の4候補評価込み。移動専用ではこの分を省くため、静止画用の学習結果は得られない。比較用の事前参照生成は含まない。
+
+[タイムスタンプと画質検査](measurements/mis-single130.json)。DXR初回と固定比較の最初の試行は別のGPU試験と重なったため除外し、両方とも単独再測定した。移動中は基準→自動、各1024フレーム。
+
+|API|初回直列→移動専用（秒）|再起動（秒）|中央値（ms）|P95（ms）|P99（ms）|
+|---|---|---|---|---|---|
+|DXR|14.676→4.266|2.535|9.239→7.255|10.243→9.372|10.610→10.115|
+|Vulkan|11.186→4.839|3.507|7.104→7.219|10.935→10.997|11.722→19.538|
+
+|固定方式の中央値（ms）|基準|距離下界|特殊化|併用|
+|---|---|---|---|---|
+|DXR|9.100|8.892|6.987|7.004|
+|Vulkan|7.031|7.021|8.764|8.577|
+
+DXRは特殊化の寄与が大きい。Vulkanでは特殊化を見送り、従来の移動再選定も固定基準より遅い。両APIとも5ms未達。サブ研究のmainはfe1f75ceのままで、今回の変更は既存実装の整理。新しい研究の移植はない。

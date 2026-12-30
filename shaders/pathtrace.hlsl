@@ -89,6 +89,11 @@ cbuffer Params : register(b0) {
 #include "spectral.hlsli"
 #endif
 #include "stochastic_texture_index.hlsli"
+// Dedicated interactive beauty dispatch, 2 spp, no temporal history.
+#ifdef RT_MOTION_SINGLE
+#define temporal uint4(0,0,0,0)
+#define dimensions uint4(dimensions.xy,2u,dimensions.w)
+#endif
 #ifdef RT_ROOM_STILL
 #define temporal uint4(0,0,0,0)
 #define groups uint4(0,0,0,0)

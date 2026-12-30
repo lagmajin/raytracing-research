@@ -233,8 +233,56 @@ def prepared(api,args,folder,p,start):
             yield frame,k,timeline['binary_ready']
 
 
+def motion_only(api,args,gpu,start):
+    from moving_policy130 import drive
+    # No fitted estimator is eligible during motion. Keep a generic reference
+    # in the same process and specialize only the candidate.
+    specialize=api=='dxr' or args.experimental_vk_single
+    folder=args.cache/key_for(api,args.room,gpu+'motion-only'+str(specialize)+digest(Path(__file__)))
+    folder.mkdir(parents=True,exist_ok=True)
+    files=[folder/(name+'.bin') for name in names[:2]]
+    manifest=folder/'motion.json'
+    def hashes():
+        return [digest(f) for f in files]
+    try:
+        saved=json.loads(manifest.read_text())
+        quality=saved['quality']
+        hit=(saved['hashes']==hashes() and len(quality)==2 and
+             all(len(row['sha'])==64 for row in quality))
+    except (OSError,ValueError,KeyError,TypeError):
+        hit=False
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs=[]
+        if not hit:
+            flags=modes(0)['bound']
+            if specialize:
+                flags.append('-DRT_MOTION_SINGLE=1')
+            for f,flags in zip(files,[[],flags]):
+                jobs.append(pool.submit(compile_one,api,f,flags))
+            if api=='vulkan':
+                jobs[0].result()
+        def finish():
+            for job in jobs:
+                job.result()
+        with session(api,args,files,'live',pending=finish if jobs else None) as frame:
+            loaded=time.perf_counter()-start
+            if not hit:
+                quality=[dict(sha=hashlib.sha256(frame(i,True).tobytes()).hexdigest()) for i in range(2)]
+                tmp=manifest.with_suffix('.tmp')
+                tmp.write_text(json.dumps(dict(hashes=hashes(),quality=quality)))
+                tmp.replace(manifest)
+            ready=time.perf_counter()-start
+            policy=dict(selected=0,eligible=[0,1],quality=quality)
+            result=dict(api=api,hit=hit,loaded=loaded,ready=ready,quality=quality,
+                        motion=drive(frame,args,api,policy))
+            (args.out/f'{api}.json').write_text(json.dumps(result))
+            print(api,hit,loaded,ready,quality[0]==quality[1],flush=True)
+
+
 def run(api,args,gpu):
     start=time.perf_counter()
+    if args.motion and not (args.serial or args.overlap_vk or args.train_static):
+        return motion_only(api,args,gpu,start)
     key=key_for(api,args.room,gpu+digest(Path(__file__)))
     folder=args.cache/key
     folder.mkdir(parents=True,exist_ok=True)
@@ -301,6 +349,8 @@ if __name__=='__main__':
     parser.add_argument('--reference',type=Path,default=Path('out/grad130-full'))
     parser.add_argument('--pilot-reference',type=Path,default=Path('out/grad130'))
     parser.add_argument('--windows',type=int,default=16)
+    parser.add_argument('--experimental-vk-single',action='store_true',help='Force slower Vulkan overwrite specialization for comparison')
+    parser.add_argument('--train-static',action='store_true',help='Also prepare learned static MIS variants during motion')
     parser.add_argument('--motion',action='store_true')
     parser.add_argument('--overlap-vk',action='store_true',help='Experimental overlapping Vulkan startup (higher Kitchen latency)')
     parser.add_argument('--serial',action='store_true')
