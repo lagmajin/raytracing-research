@@ -26,6 +26,7 @@ static ComPtr<ID3D12Resource> packPositions(Device& d,const std::vector<float>& 
     return d.upload(packed);
 }
 #include "dxr2_mixed.hpp"
+#include "dxr2_device_clas.hpp"
 struct ClusterBuildStats {
     MixedInput mixed;
     ComPtr<ID3D12RootSignature> templateRoot;
@@ -54,7 +55,7 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
     // second triangle is degenerate, matching the traditional geometry buffer.
     constexpr UINT shapesPerCluster = 42;
     const UINT clusterCount = (shapes + shapesPerCluster - 1) / shapesPerCluster;
-    const UINT records=gpuClusterArgs ? 1u : useClusterTemplates ? (1u+UINT(clusterCount>1 && shapes%shapesPerCluster!=0)) : clusterCount;
+    const UINT records=deviceClas ? 0u : gpuClusterArgs ? 1u : useClusterTemplates ? (1u+UINT(clusterCount>1 && shapes%shapesPerCluster!=0)) : clusterCount;
     std::vector<UINT> indices(shapesPerCluster * 6), geometry((useClusterTemplates ? std::min(shapes,shapesPerCluster) : shapes) * 2);
     for (UINT i = 0; i < indices.size(); ++i) indices[i] = i;
     for (UINT i = 0; i < geometry.size(); ++i) geometry[i] = i / 2;
@@ -192,7 +193,7 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
         d.list->SetComputeRootUnorderedAccessView(2,argBuffer->GetGPUVirtualAddress());
         d.list->Dispatch((clusterCount+63)/64,1,1);
         readable(argBuffer.Get());
-    } else {
+    } else if(!deviceClas) {
         if(mixedClas) std::stable_partition(args.begin(),args.end(),[](const auto& a){return a.VertexBufferStride!=0;});
         if(gpuQuant && stats.mixed.compactCount) {
             auto& gpu=stats.mixed.gpu;
@@ -211,7 +212,9 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
     struct Chunk { UINT first; UINT64 offset; D3D12_RTAS_CLUSTER_TRIANGLES_INPUTS_DESC desc; };
     std::vector<Chunk> chunks;
     D3D12_RTAS_OPERATION_PREBUILD_INFO sizes{};
-    if(mixedClas) {
+    DeviceClas plan;
+    if(deviceClas) plan.plan(device.Get(),desc,clusterCount,sizes);
+    else if(mixedClas) {
         const UINT split=clusterCount-stats.mixed.compactCount;
         for(UINT first=0;first<clusterCount;) {
             bool packed=first>=split;
@@ -260,30 +263,34 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     auto addresses = d.buffer(uint64_t(clusterCount) * sizeof(D3D12_GPU_VIRTUAL_ADDRESS), D3D12_HEAP_TYPE_DEFAULT,
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-    D3D12_RTAS_BATCHED_OPERATION_DATA batch{};
-    batch.BatchResultData = clas->GetGPUVirtualAddress();
-    batch.BatchScratchData = scratch->GetGPUVirtualAddress();
-    batch.ResultAddressArray = {addresses->GetGPUVirtualAddress(), sizeof(D3D12_GPU_VIRTUAL_ADDRESS)};
-    batch.IndirectArgumentArray = {argBuffer->GetGPUVirtualAddress(), useClusterTemplates ? sizeof(D3D12_RTAS_OPERATION_INSTANTIATE_CLUSTER_TEMPLATES_ARGS) : sizeof(args[0])};
-    D3D12_RTAS_OPERATION_DESC op{};
-    op.Inputs = input;
-    op.pBatchedOperationData = &batch;
-    for(auto& chunk:chunks) {
-        if(chunk.first) d.uavBarrier(scratch.Get());
-        if(gpuQuant && chunk.desc.VertexFormat==D3D12_VERTEX_FORMAT_COMPRESSED1) {
-            auto& gpu=stats.mixed.gpu;
-            if(chunk.first>clusterCount-stats.mixed.compactCount)
-                gpu.transition(d.list.Get(),gpu.tmp.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-            gpu.dispatch(d.list.Get(),gpu.tmp.Get(),chunk.first,chunk.desc.ClusterLimits.MaxArgCount,true);
-            gpu.transition(d.list.Get(),gpu.tmp.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    if(deviceClas) {
+        plan.record(d,commands.Get(),stats.mixed,shapes,vertices,indexBuffer.Get(),geometryBuffer.Get(),clas.Get(),scratch.Get(),addresses.Get());
+    } else {
+        D3D12_RTAS_BATCHED_OPERATION_DATA batch{};
+        batch.BatchResultData = clas->GetGPUVirtualAddress();
+        batch.BatchScratchData = scratch->GetGPUVirtualAddress();
+        batch.ResultAddressArray = {addresses->GetGPUVirtualAddress(), sizeof(D3D12_GPU_VIRTUAL_ADDRESS)};
+        batch.IndirectArgumentArray = {argBuffer->GetGPUVirtualAddress(), useClusterTemplates ? sizeof(D3D12_RTAS_OPERATION_INSTANTIATE_CLUSTER_TEMPLATES_ARGS) : sizeof(args[0])};
+        D3D12_RTAS_OPERATION_DESC op{};
+        op.Inputs = input;
+        op.pBatchedOperationData = &batch;
+        for(auto& chunk:chunks) {
+            if(chunk.first) d.uavBarrier(scratch.Get());
+            if(gpuQuant && chunk.desc.VertexFormat==D3D12_VERTEX_FORMAT_COMPRESSED1) {
+                auto& gpu=stats.mixed.gpu;
+                if(chunk.first>clusterCount-stats.mixed.compactCount)
+                    gpu.transition(d.list.Get(),gpu.tmp.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                gpu.dispatch(d.list.Get(),gpu.tmp.Get(),chunk.first,chunk.desc.ClusterLimits.MaxArgCount,true);
+                gpu.transition(d.list.Get(),gpu.tmp.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            }
+            op.Inputs.pClusterTrianglesDesc=&chunk.desc;
+            batch.BatchResultData=clas->GetGPUVirtualAddress()+chunk.offset;
+            batch.ResultAddressArray.StartAddress=addresses->GetGPUVirtualAddress()+UINT64(chunk.first)*8;
+            batch.IndirectArgumentArray.StartAddress=argBuffer->GetGPUVirtualAddress()+UINT64(chunk.first)*sizeof(args[0]);
+            commands->ExecuteIndirectRTASOperations(1,&op,D3D12_EXECUTE_INDIRECT_RTAS_OPERATIONS_FLAG_NONE);
         }
-        op.Inputs.pClusterTrianglesDesc=&chunk.desc;
-        batch.BatchResultData=clas->GetGPUVirtualAddress()+chunk.offset;
-        batch.ResultAddressArray.StartAddress=addresses->GetGPUVirtualAddress()+UINT64(chunk.first)*8;
-        batch.IndirectArgumentArray.StartAddress=argBuffer->GetGPUVirtualAddress()+UINT64(chunk.first)*sizeof(args[0]);
-        commands->ExecuteIndirectRTASOperations(1,&op,D3D12_EXECUTE_INDIRECT_RTAS_OPERATIONS_FLAG_NONE);
+        if(chunks.empty()) commands->ExecuteIndirectRTASOperations(1, &op, D3D12_EXECUTE_INDIRECT_RTAS_OPERATIONS_FLAG_NONE);
     }
-    if(chunks.empty()) commands->ExecuteIndirectRTASOperations(1, &op, D3D12_EXECUTE_INDIRECT_RTAS_OPERATIONS_FLAG_NONE);
     d.uavBarrier(clas.Get());
     d.uavBarrier(addresses.Get());
     D3D12_RESOURCE_BARRIER read{};

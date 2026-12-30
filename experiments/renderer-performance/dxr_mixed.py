@@ -4,8 +4,9 @@ from pathlib import Path
 import numpy as np
 from mis_auto130 import read_pfm
 
+device_test='--device' in sys.argv
 cache_test='--cache' in sys.argv
-out=Path('out/dxr-quant' if cache_test else 'out/dxr-mixed')
+out=Path('out/dxr-device' if device_test else 'out/dxr-quant' if cache_test else 'out/dxr-mixed')
 out.mkdir(exist_ok=True,parents=True)
 exe=Path('out/build722/Release/rt_dxr_agility.exe')
 grid=out/'dynamic.rt'
@@ -26,6 +27,11 @@ rows=[]
 for label,scene,params in [('tiled',tiled,['--sphere-grid','128','64','--move-spheres','0.00390625']),('dynamic',grid,['--sphere-grid','128','64','--move-spheres','0.00390625']),
                             ('kitchen',Path('out/interiors/kitchen/kitchen.rt'),[])]:
     modes={'clas':['--clustered'],'compressed':['--compressed1'],'mixed':['--mixed-clas'],'fine':['--mixed-clas-fine']}
+    if device_test:
+        assert not cache_test
+        modes={'fine':['--mixed-clas-fine'],'gpu':['--mixed-clas-fine','--gpu-quant'],
+               'device':['--mixed-clas-fine','--device-clas'],
+               'positions':['--mixed-clas-fine','--device-clas','--object-positions']}
     if cache_test:
         import tempfile
         cache=tempfile.mkdtemp(dir=out,prefix=label)
@@ -46,7 +52,7 @@ for label,scene,params in [('tiled',tiled,['--sphere-grid','128','64','--move-sp
             data=json.loads(Path(str(image)+'.json').read_text())
             x=read_pfm(image)
             assert np.isfinite(x).all() and x.max()>0
-            if not block and name==('fine' if cache_test else 'clas'):
+            if not block and name==('fine' if cache_test or device_test else 'clas'):
                 ref=x
             peak=max(map(int,re.findall(rb'studio_budget=\w+ local=(\d+)',proc.stderr)))
             row=dict(scene=label,mode=name,block=block,local_bytes=peak,rmse=float(np.sqrt(np.mean((ref-x)**2))),
@@ -56,6 +62,12 @@ for label,scene,params in [('tiled',tiled,['--sphere-grid','128','64','--move-sp
                 row[key]=data[key]
             for key in ('cluster_count','mixed_clusters','cluster_scratch_alloc_bytes','triangle_upload_ms'):
                 row[key]=data[key]
+            if device_test:
+                row['gpu_classify_ms']=data['gpu_classify_ms']
+                assert row['changed']==0, row
+                assert bool(data['device_clas'])==(name in ('device','positions'))
+                if data['device_clas']:
+                    assert data['mixed_clusters']==-1 and not data['gpu_classify_ms']
             if cache_test:
                 for key in ('vertex_cache_hit','vertex_cache_written','gpu_classify_ms'):
                     row[key]=data[key]

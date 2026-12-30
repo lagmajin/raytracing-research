@@ -1,5 +1,5 @@
 // Mixed CLAS input. Keep geometry IDs and each original 42-face group intact.
-static bool mixedClas=false, fineGrid=false;
+static bool deviceClas=false,mixedClas=false, fineGrid=false;
 #include "dxr2_quant.hpp"
 #include "dxr2_vertex_cache.hpp"
 struct MixedInput {
@@ -19,6 +19,7 @@ struct MixedInput {
                 return vb;
             }
         }
+        if(deviceClas) return d.upload(v);
         if(gpuQuant) {
             gpu.classify(d,v,quantized);
             compactCount=UINT(std::count(quantized.begin(),quantized.end(),1));

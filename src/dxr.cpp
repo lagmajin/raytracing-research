@@ -796,6 +796,7 @@ int main(int argc,char** argv) {
 #ifdef RT_AGILITY_PREVIEW
             if(arg=="--translate-partitions") { ptlas=translatePartitions=true; continue; }
             if(arg=="--vertex-cache" && i+1<argc) { vertexCacheDir=argv[++i]; continue; }
+            if(arg=="--device-clas") { deviceClas=true; continue; }
             if(arg=="--gpu-quant") { gpuQuant=true; continue; }
             if(arg=="--mixed-clas-fine") { requireClusters=mixedClas=fineGrid=true; continue; }
             if(arg=="--mixed-clas") { requireClusters=mixedClas=true; continue; }
@@ -1191,10 +1192,12 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown option: "+arg);
         }
 #ifdef RT_AGILITY_PREVIEW
+        if(deviceClas && (!mixedClas || gpuQuant || !vertexCacheDir.empty()))
+            throw std::runtime_error("--device-clas needs mixed CLAS without CPU cache or --gpu-quant");
         if(!vertexCacheDir.empty() && (!mixedClas || gpuQuant))
             throw std::runtime_error("--vertex-cache needs CPU mixed CLAS");
         if(gpuQuant && !mixedClas) throw std::runtime_error("--gpu-quant needs mixed CLAS");
-        if(mixedClas && (compressedVertices || useClusterTemplates || gpuClusterArgs || relocateClas || objectPositions))
+        if(mixedClas && (compressedVertices || useClusterTemplates || gpuClusterArgs || relocateClas || (objectPositions && !deviceClas)))
             throw std::runtime_error("--mixed-clas requires direct, unmodified CLAS");
         if(translatePartitions && (!move || !trajectory.empty())) throw std::runtime_error("use --move-spheres with translation");
         if((objectPositions || compressedVertices) && (gpuClusterArgs || useClusterTemplates))
@@ -4452,7 +4455,8 @@ int main(int argc,char** argv) {
              <<", \"partition_bytes\": "<<partitionBytes<<", \"update_bytes\": "<<updateBytes
              <<", \"vertex_cache_hit\": "<<clusterStats.mixed.cache.hit<<", \"vertex_cache_written\": "<<clusterStats.mixed.cache.written
              <<", \"gpu_classify_ms\": "<<clusterStats.mixed.gpu.classifyMs
-             <<", \"mixed_clusters\": "<<clusterStats.mixed.compactCount
+             <<", \"device_clas\": "<<deviceClas
+             <<", \"mixed_clusters\": "<<(deviceClas ? -1 : int(clusterStats.mixed.compactCount))
              <<", \"packed_bytes\": "<<packedBytes<<", \"relocation_bytes\": "<<relocationBytes
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
              <<", \"cluster_blas_alloc_bytes\": "<<clusterStats.blasBytes<<", \"cluster_scratch_alloc_bytes\": "<<clusterStats.scratchBytes

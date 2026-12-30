@@ -1358,7 +1358,10 @@ if(WIN32)
           add_custom_command(OUTPUT "${CLUSTER_SHADER}.quant"
             COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T cs_6_5 -E main -O3 -Fo "${CLUSTER_SHADER}.quant" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cluster_quantize.hlsl"
             DEPENDS shaders/cluster_quantize.hlsl VERBATIM)
-          add_custom_target(dxr_cluster_shader DEPENDS "${CLUSTER_SHADER}.quant" "${CLUSTER_SHADER}.positions" "${CLUSTER_SHADER}.positions.checker" "${CLUSTER_SHADER}" "${CLUSTER_SHADER}.instances" "${CLUSTER_SHADER}.checker")
+          add_custom_command(OUTPUT "${CLUSTER_SHADER}.device"
+            COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_DEVICE_CLAS=1 -Fo "${CLUSTER_SHADER}.device" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cluster_quantize.hlsl"
+            DEPENDS shaders/cluster_quantize.hlsl VERBATIM)
+          add_custom_target(dxr_cluster_shader DEPENDS "${CLUSTER_SHADER}.device" "${CLUSTER_SHADER}.quant" "${CLUSTER_SHADER}.positions" "${CLUSTER_SHADER}.positions.checker" "${CLUSTER_SHADER}" "${CLUSTER_SHADER}.instances" "${CLUSTER_SHADER}.checker")
           set(SER_SHADER "${CMAKE_CURRENT_BINARY_DIR}/raygen.dxil")
           add_custom_command(OUTPUT "${SER_SHADER}"
             COMMAND "${RT_DXC_PREVIEW_EXECUTABLE}" -T lib_6_9 -HV 2021 -O3 -D RT_SER=1 -Fo "${SER_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"

@@ -2,7 +2,20 @@
 ByteAddressBuffer vertices : register(t0);
 StructuredBuffer<uint> ids : register(t1);
 RWByteAddressBuffer outputData : register(u0);
+#ifdef RT_DEVICE_CLAS
+// Reconstruct grid positions in a bounded FP32 staging window.
+cbuffer Params : register(b0) {
+    uint faceCount, shift, pack, first;
+    uint2 srcVA, indexVA, geometryVA, outputVA;
+    uint capacity;
+}
+uint2 plusBytes(uint2 base, uint offset) {
+    uint x=base.x+offset;
+    return uint2(x,base.y+uint(x<base.x));
+}
+#else
 cbuffer Params : register(b0) { uint faceCount, shift, pack, first; }
+#endif
 groupshared int lo[3], hi[3];
 groupshared uint reject;
 groupshared int pos[756];
@@ -14,10 +27,18 @@ int quant(float v) {
     int t=int(x);
     return t+int(abs(x-float(t))>=.5)*(x<0?-1:1);
 }
+#ifdef RT_DEVICE_CLAS
+[RootSignature("RootConstants(num32BitConstants=13,b0), SRV(t0), SRV(t1), UAV(u0)")]
+#else
 [RootSignature("RootConstants(num32BitConstants=4,b0), SRV(t0), SRV(t1), UAV(u0)")]
+#endif
 [numthreads(128,1,1)]
 void main(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
+#ifdef RT_DEVICE_CLAS
+    uint id=first+group.x;
+#else
     uint id=pack ? ids[first+group.x] : group.x;
+#endif
     uint count=min(42u,faceCount-id*42u)*18;
     uint offset=id*756u;
     if(lane<3) { lo[lane]=8388607; hi[lane]=-8388608; }
@@ -45,6 +66,26 @@ void main(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
         }
     }
     GroupMemoryBarrierWithGroupSync();
+#ifdef RT_DEVICE_CLAS
+    bool compressed=ids[id]!=0 && !reject && hi[0]-lo[0]<=65535 &&
+        hi[1]-lo[1]<=65535 && hi[2]-lo[2]<=65535;
+    uint dst=80*capacity+group.x*3024;
+    if(compressed) {
+        for(uint j=lane;j<count;j+=128)
+            outputData.Store(dst+j*4,asuint(float(pos[j])/float(1u<<shift)));
+    }
+    if(!lane) {
+        uint addr=80*group.x;
+        uint2 vb=compressed ? plusBytes(outputVA,dst) : plusBytes(srcVA,offset*4);
+        // D3D12_RTAS_OPERATION_BUILD_CLAS_FROM_TRIANGLES_ARGS
+        outputData.Store4(addr,uint4(id,0,(count/9)|((count/3)<<16),0x80000000u));
+        outputData.Store4(addr+16,uint4(0,(4u<<16)|12u,4u<<16,0));
+        outputData.Store4(addr+32,uint4(vb,indexVA));
+        outputData.Store4(addr+48,uint4(plusBytes(geometryVA,id*336),0,0));
+        outputData.Store4(addr+64,0);
+    }
+
+#else
     if(!pack) {
         if(!lane) outputData.Store(id*4, uint(!reject && hi[0]-lo[0]<=65535 &&
             hi[1]-lo[1]<=65535 && hi[2]-lo[2]<=65535));
@@ -57,4 +98,5 @@ void main(uint3 group:SV_GroupID,uint lane:SV_GroupIndex) {
         uint x=pos[k]-lo[k%3],y=pos[k+1]-lo[(k+1)%3];
         outputData.Store(dst+12+k*2,x|(y<<16));
     }
+#endif
 }
