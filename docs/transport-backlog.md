@@ -228,13 +228,13 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 |順|候補|状態・次の判定条件|
 |---|---|---|
 |S1|[Z++](https://research.nvidia.com/labs/rtr/publication/ahmed2026zpp/)|Vulkanで時間方向のみ試験。非一様・3Dは未検証|
-|S2|[Collaborative Texture Filtering](https://research.nvidia.com/labs/rtr/publication/akeninemoller2025collaborative/)|[DXR・Vulkanで2レーン共有を実測](packet-filter.md)。圧縮展開は未検証|
+|S2|[Collaborative Texture Filtering](https://research.nvidia.com/labs/rtr/publication/akeninemoller2025collaborative/)|[DXR・Vulkanで2レーン共有を実測](packet-filter.md)。[Wave全体の共有](whole-wave.md)も実測。圧縮展開は未検証|
 |S3|[Fast Procedural Noise](https://research.nvidia.com/labs/rtr/publication/fajardo2023noise/)|既存枠。CPUで高周波部分の抽選と非線形変換後の偏りを試験|
 |S4|[Residual Path Integrals](https://www.iliyan.com/publications/ResidualPathIntegral/)|既存枠。変更領域外の反射と影も含む差分を検証予定|
 |S5|[Practical Product Sampling](https://research.nvidia.com/publication/2020-07_practical-product-sampling-fitting-and-composing-warps)|CPUで1次元近似。遮蔽で分散が増える反例あり|
-|S6|[Hierarchical Penumbra Casting](https://users.aalto.fi/~ailat1/publications/laine2005eurographics_paper.pdf)|[光源区画を階層判定](packet-filter.md)。Vulkanでマスク再利用も測定|
+|S6|[Hierarchical Penumbra Casting](https://users.aalto.fi/~ailat1/publications/laine2005eurographics_paper.pdf)|[光源区画を階層判定](packet-filter.md)。Vulkanで[2枚の遮蔽物の区画和](whole-wave.md)も測定|
 |S7|[Hardware Ray Transforms](https://diglib.eg.org/items/33d31012-9fd9-46fe-be25-bff4fbef087c)|既存枠。毛髪向けにインスタンス増加費用を含めて検証予定|
-|S8|[NILE](https://research.nvidia.com/labs/rtr/publication/ahmed2026nile/)|[Vulkanで格子要素を実測](packet-filter.md)。高次元化は未検証|
+|S8|[NILE](https://research.nvidia.com/labs/rtr/publication/ahmed2026nile/)|[Vulkanで格子要素を実測](packet-filter.md)。[光源と最初のBSDFの4次元化](whole-wave.md)を試験|
 |高01|[ART-Owen](https://arxiv.org/abs/2311.11664)|未検証。Sobolスクランブル費用|
 |高02|[Hilbert Curve](https://arxiv.org/abs/2207.05415)|未検証。Z順との低周波誤差比較|
 |高03|[Improved STF](https://arxiv.org/abs/2504.05562)|未検証。共有できないテクセルの補完|

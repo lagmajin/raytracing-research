@@ -4687,6 +4687,20 @@ int main(int argc, char** argv) {
                 rayQueryExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
                 sampling.studioBudget=true;
             }
+            if(sampling.interactive && !(sampling.pathOptions&512u) && std::getenv("RT_FILTER_PARTITION")) {
+                VkPhysicalDeviceSubgroupProperties sg{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+                VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+                props.pNext=&sg;
+                vkGetPhysicalDeviceProperties2(physical,&props);
+                const auto mask=VK_SUBGROUP_FEATURE_BALLOT_BIT|VK_SUBGROUP_FEATURE_SHUFFLE_BIT|
+                                VK_SUBGROUP_FEATURE_PARTITIONED_BIT_NV;
+                if(!(sg.supportedStages&VK_SHADER_STAGE_COMPUTE_BIT) || (sg.supportedOperations&mask)!=mask ||
+                   !std::any_of(extensions.begin(),extensions.end(),[](const auto& e) {
+                       return !std::strcmp(e.extensionName,VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME);
+                   }))
+                    throw std::runtime_error("Wave filter requires compute partition, ballot and shuffle support");
+                rayQueryExtensions.push_back(VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME);
+            }
             if(sampling.pathOptions&512u) {
 #ifdef VK_NV_cluster_acceleration_structure
                 if(std::getenv("RT_STUDIO_CLAS") && sampling.studioService && (sampling.pathOptions&2048u)

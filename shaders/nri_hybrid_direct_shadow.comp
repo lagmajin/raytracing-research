@@ -1,4 +1,9 @@
 #version 460
+#ifdef RT_WAVE_FILTER
+#extension GL_NV_shader_subgroup_partitioned : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#endif
 #ifdef RT_HOT_CUTS
 #if !defined(RT_SRDH) || defined(RT_PENUMBRA)
 #error Hot cuts need a blocker policy and replace the per-sample hierarchy
@@ -343,6 +348,15 @@ ivec2 wrapTexel(ivec2 coordinate, ivec2 dimensions) {
                  (coordinate.y % dimensions.y + dimensions.y) % dimensions.y);
 }
 
+#ifdef RT_WAVE_FILTER
+// Deduplicate each tap across all active lanes, including non-neighbors.
+vec3 waveTexel(uint address) {
+    uint owner=subgroupBallotFindLSB(subgroupPartitionNV(address));
+    vec3 rgb=vec3(0);
+    if(gl_SubgroupInvocationID==owner) rgb=texels[address].rgb;
+    return subgroupShuffle(rgb,owner);
+}
+#endif
 vec3 bilinear(uint offset, ivec2 dimensions, vec2 uv) {
     vec2 texelPosition = fract(uv) * vec2(dimensions) - vec2(0.5);
     ivec2 lower = ivec2(floor(texelPosition));
@@ -366,10 +380,17 @@ vec3 bilinear(uint offset, ivec2 dimensions, vec2 uv) {
         return row==0u ? mix(own,adjacent,f.y) : mix(adjacent,own,f.y);
     }
 #endif
+#ifdef RT_WAVE_FILTER
+    vec3 a=mix(waveTexel(offset+uint(p00.y*dimensions.x+p00.x)),
+               waveTexel(offset+uint(p10.y*dimensions.x+p10.x)),f.x);
+    vec3 b=mix(waveTexel(offset+uint(p01.y*dimensions.x+p01.x)),
+               waveTexel(offset+uint(p11.y*dimensions.x+p11.x)),f.x);
+#else
     vec3 a = mix(texels[offset + uint(p00.y * dimensions.x + p00.x)].rgb,
                  texels[offset + uint(p10.y * dimensions.x + p10.x)].rgb, f.x);
     vec3 b = mix(texels[offset + uint(p01.y * dimensions.x + p01.x)].rgb,
                  texels[offset + uint(p11.y * dimensions.x + p11.x)].rgb, f.x);
+#endif
     return mix(a, b, f.y);
 }
 
@@ -876,6 +897,13 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
         observeFace(hotFace);
         return 0.0;
     }
+#ifdef RT_DUAL_FACE
+    if(!writeVisibility && secondFace!=kMissId &&
+       cachedShadow(secondFace,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) {
+        observeFace(secondFace);
+        return 0.0;
+    }
+#endif
 #endif
     if(reuse && primaryBlocker!=0xffffffffu) {
         if(cachedShadow(primaryBlocker,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
@@ -1044,14 +1072,33 @@ uint compactAxis(uint v) {
     v=(v|(v>>4u))&0x00ff00ffu;
     return (v|(v>>8u))&0xffffu;
 }
-vec2 nileGrid(uint index,uint seed) {
-    uint z=bitfieldReverse(index);
+vec2 nileElement(uint z,uint seed) {
+#ifdef RT_AREA_TEST_SEED
+    seed=scramble(seed^uint(RT_AREA_TEST_SEED));
+#endif
     uint x=compactAxis(z),y=compactAxis(z>>1u);
     x^=y;
     uvec2 shift=uvec2(scramble(seed),scramble(seed^0xa0761d65u))>>9u;
     uvec2 bits=(shift+(uvec2(x,y)<<7u))&0x7fffffu;
     return (vec2(bits)+.5)/8388608.;
 }
+vec2 nileGrid(uint index,uint seed) {
+    return nileElement(bitfieldReverse(index),seed);
+}
+#ifdef RT_NILE_PATH
+// The second Sobol coordinate indexes a separate 2D scattering element.
+// First six directions suffice for the 16-frame, <=4 samples experiment.
+// Continue through the remaining bits for longer interactive sequences.
+uint nileSecond(uint index) {
+    uint z=0u,dir=0x80000000u;
+    while(index!=0u) {
+        if((index&1u)!=0u) z^=dir;
+        dir^=dir>>1u;
+        index>>=1u;
+    }
+    return z;
+}
+#endif
 #endif
 vec3 samplePoint(LightData light, vec3 a, vec3 b, vec3 c, vec2 uv) {
     if ((sceneFeatures&64u)!=0u && light.meta.z != 0u) uv = sqrt(uv.x) * vec2(1.0 - uv.y, uv.y);
@@ -1447,6 +1494,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             vec2 shift = (vec2((key ^ halfPeriod) >> 9u, scramble(key ^ 0xa0761d65u) >> 9u) + 0.5) / 8388608.0;
 #ifdef RT_PROJECTED_CUTS
             uint blocked=0u, tested=0xffffffffu;
+#ifdef RT_DUAL_FACE
+            uint testedSecond=kMissId;
+#endif
 #ifdef RT_HOT_CUTS
             bool project=count>=16u && (roomFlags()&4u)==0u && light.meta.z==0u;
 #elif defined(RT_POINT_ONLY)
@@ -1464,6 +1514,14 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 uint projectionCandidate=hotFace;
 #else
                 uint projectionCandidate=primaryBlocker;
+#endif
+#ifdef RT_DUAL_FACE
+                // Union only completed cells, never combine partial corners.
+                if(project && secondFace!=kMissId && secondFace!=testedSecond && j+8u<count) {
+                    testedSecond=secondFace;
+                    blocked|=projectedCells(secondFace,sourcePrimitiveId,light.meta.x,position,geometricNormal,a,b,c);
+                    if(blocked==15u) break;
+                }
 #endif
                 if(project && tested!=projectionCandidate && projectionCandidate!=0xffffffffu && j+8u<count) {
                     tested=projectionCandidate;
@@ -1646,12 +1704,23 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
     return color;
 }
 
-vec3 sampleBsdf(MaterialData m, vec3 incident, vec3 n, uint key, uint path, uint depth) {
+vec3 sampleBsdf(MaterialData m, vec3 incident, vec3 n, uint key, uint path, uint depth
+#ifdef RT_NILE_PATH
+                , uint pixelId
+#endif
+                ) {
     vec2 u = (vec2(scramble(key) >> 9u, scramble(key ^ 0x9e3779b9u) >> 9u) + 0.5) / 8388608.0;
+#ifdef RT_NILE_PATH
+    if(depth==0u) {
+        uint index=uint(params.right.w)*sceneSamples()+path;
+        u=nileElement(nileSecond(index),pixelId^0xe4d12babu);
+    }
+#else
     // Rotate one Hammersley set per pixel only at the first bounce.
     // Subsequent vertices use distinct random dimensions, not the same 2D pattern.
     if (depth == 0u)
         u = fract(u + vec2(float(path) / float(sceneSamples()), float(bitfieldReverse(path)) * 2.3283064365386963e-10));
+#endif
 #ifdef RT_ROOM_VISIBLE
     if(depth==0u)
         u=fract(u+vec2(.754877666,.569840296)*params.right.w);
@@ -2090,7 +2159,11 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 // Fixed random pixel rotation for the first scattering event.
                 if(depth==0u) sampleKey=scramble(pixel^0x518ce13du);
 #endif
-                direction = sampleBsdf(surface, incident, shadingNormal, sampleKey, path, depth);
+                direction = sampleBsdf(surface, incident, shadingNormal, sampleKey, path, depth
+#ifdef RT_NILE_PATH
+                                       ,pixel
+#endif
+                                       );
 #ifdef RT_GUIDE119
                 if(surface.kind==0u) direction=guide119(shadingNormal,direction,uniform01(skyKey^0x319bc2fdu));
 #endif

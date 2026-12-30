@@ -12,7 +12,29 @@ def grid(i):
     return x^y,y
 
 
+def second(i):
+    # Second Sobol coordinate in least-significant-digit first order.
+    value,direction=0,1
+    while i:
+        if i&1:
+            value^=direction
+        direction^=direction<<1
+        i>>=1
+    return value
+
+
 def coverage():
+    for k in range(1,13):
+        n=1<<k
+        pairs=[(i,second(i)) for i in range(n)]
+        for a in range(k+1):
+            assert len({(x%2**a,y%2**(k-a)) for x,y in pairs})==n
+        if k%4==0:
+            bits=16-k//4
+            cells={tuple(c>>bits for c in (*grid(i),*grid(j))) for i,j in pairs}
+            assert len(cells)==n
+            print('4D cells before rotation',len(cells))
+
     for depth in range(1,7):
         n=4**depth
         for start in (0,n,2*n):
@@ -41,7 +63,10 @@ def taps():
             other=slice(0,2) if lane%2 else slice(2,4)
             got[rows,lane,other]=ref[rows,lane^1,other]
         assert np.array_equal(ref,got)
-        print('scale, paired fraction, mean loads',scale,share.mean(),4-2*share.mean())
+        keys=taps[...,0]+size[0]*taps[...,1]
+        sorted_keys=np.sort(keys,axis=1)
+        loads=4+(np.diff(sorted_keys,axis=1)!=0).sum((1,2))
+        print('scale, paired loads, subgroup loads',scale,4-2*share.mean(),loads.mean()/32)
 
 
 def projection():

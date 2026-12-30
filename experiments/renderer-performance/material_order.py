@@ -1,5 +1,7 @@
 """Resident DXR/Vulkan comparisons. Pick one of --cross, --srdh, --packets, --glass
-or omit all switches for material ordering. --packets --vk --hot-cuts tests 16 area draws. Optionally restrict to --dxr or --vk.
+or omit all switches for material ordering. Optionally restrict to --dxr or --vk.
+--packets --vk --hot-cuts tests 16 area draws. Add --whole-wave to --packets
+for the second blocker and (without --hot-cuts) subgroup texture experiments.
 """
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -10,7 +12,10 @@ cross='--cross' in sys.argv
 srdh='--srdh' in sys.argv
 glass='--glass' in sys.argv
 packets='--packets' in sys.argv
+full='--whole-wave' in sys.argv
 cuts='--hot-cuts' in sys.argv
+if full and not packets:
+    raise SystemExit('--whole-wave requires --packets')
 if cuts and ('--vk' not in sys.argv or not packets):
     raise SystemExit('--hot-cuts requires --packets --vk')
 variants={'base':[], 'collab':['-DRT_COLLAB=1'], 'recent':['-DRT_SRDH=1'],
@@ -20,10 +25,19 @@ variants={'base':[], 'collab':['-DRT_COLLAB=1'], 'recent':['-DRT_SRDH=1'],
 if cuts:
     variants={key:variants[key] for key in ('base','srdh')}
     variants['hot']=['-DRT_SRDH=2','-DRT_HOT_CUTS=1']
+if full:
+    variants={'base':[], 'srdh':['-DRT_SRDH=2'], 'dual':['-DRT_SRDH=2','-DRT_DUAL_FACE=1']}
+    if cuts:
+        variants['dual'].append('-DRT_HOT_CUTS=1')
+        variants['srdh'].append('-DRT_HOT_CUTS=1')
+    else:
+        variants['wavefilter']=['-DRT_WAVE_FILTER=1']
 if sum((cross,srdh,glass,packets))>1 or ('--dxr' in sys.argv and '--vk' in sys.argv):
     raise SystemExit(__doc__)
 root=Path('out')/('hot-cuts' if cuts else 'packets' if packets else 'glass-fit' if glass else 'srdh' if srdh else
                   'cross-order' if cross else 'material-order')
+if full:
+    root=Path('out/dual-cuts' if cuts else 'out/whole-wave')
 root.mkdir(exist_ok=True)
 def dxr():
     bench.root=root
@@ -105,7 +119,7 @@ def vulkan():
                     cmd+=['--pose-triangles','16384']
                 log=image.with_suffix('.log')
                 with log.open('w') as err, subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
-                        stderr=err,text=True,env=dict(os.environ,RT_STUDIO_STAGES='1')) as p:
+                        stderr=err,text=True,env=dict(os.environ,RT_STUDIO_STAGES='1',**({'RT_FILTER_PARTITION':'1'} if name=='wavefilter' else {}))) as p:
                     try:
                         update(p)
                         times=[update(p,'trace 0 0 0')[:2] for _ in range(18)]
@@ -138,7 +152,9 @@ def paired():
     from live_temporal import command,update
     image=root/'paired.pfm'
     cmd=command('vulkan',Path('build-hybrid-preview-vulkan'),Path('out/interiors/kitchen'),image,'--interactive')
-    if cuts:
+    if full:
+        names=['base','srdh','dual']
+    elif cuts:
         names=['base','srdh','hot']
     elif packets or srdh:
         names=['base','recent','srdh']
@@ -237,10 +253,40 @@ def select_grids():
     (root/'selected.json').write_text(json.dumps(selected,indent=2)+'\n')
 
 
+def confirm_wave():
+    """Replay a wave filter only after two quality- and latency-gated rounds."""
+    bench.root=root
+    scene=Path('out/interiors/kitchen/kitchen.rt')
+    ref=bench.read_pfm(Path('out/dxr-combo/kitchen-clas.pfm'))
+    common=['--wave-stats','--clas-triangles']
+    def run(name,i):
+        return bench.measure(scene,common,name,[] if name=='base' else ['--clas-wavefilter'],i,ref)
+    def passes(rows):
+        def score(name):
+            group=[r for r in rows if r['mode']==name]
+            if len(group)<3 or any(r['changed'] or r['rmse']!=0 for r in group):
+                return None
+            return np.median([[r[k] for k in ('median','p95','wall_per_frame','mib')] for r in group],axis=0)
+        a,b=score('base'),score('wavefilter')
+        return a is not None and b is not None and np.all(b<=a*[.97,1.10,1.03,1]+[0,0,0,5])
+    first=[r for r in json.loads((root/'dxr.json').read_text()) if r['scene']=='kitchen']
+    checks=[run(name,i) for i in range(4) for name in
+            (('wavefilter','base') if i%2==0 else ('base','wavefilter'))]
+    winner='wavefilter' if passes(first) and passes(checks) else 'base'
+    result=run(winner,0)
+    if result['changed'] and winner!='base':
+        result=run('base',0)
+    if result['changed']:
+        raise ValueError('Kitchen reference mismatch')
+    (root/'wave-confirm.json').write_text(json.dumps(dict(checks=checks,selected=result),indent=2)+'\n')
+
+
 if __name__=='__main__':
     if '--vk' not in sys.argv:
         dxr()
-        if packets:
+        if full:
+            confirm_wave()
+        if packets and not full:
             confirm_recent()
             select_grids()
     if '--dxr' not in sys.argv:

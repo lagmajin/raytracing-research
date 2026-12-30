@@ -1054,6 +1054,20 @@ float3 transportValue(uint endpoint, float3 value, inout float3 bins[4], uint so
     return passIndex == 0 || passIndex == layer ? value : 0;
 }
 
+#if defined(RT_WAVE_FILTER) && defined(RT_CHECKER)
+// Match all four arguments bitwise. Preserve native fractional LOD and
+// interpolation rather than recomputing weights in shader arithmetic.
+float3 waveFiltered(float2 uv,uint layer,float lod) {
+    uint4 groupMask=WaveMatch(uint4(asuint(uv),layer,asuint(lod)));
+    uint owner=groupMask.x!=0 ? firstbitlow(groupMask.x) :
+               groupMask.y!=0 ? 32u+firstbitlow(groupMask.y) :
+               groupMask.z!=0 ? 64u+firstbitlow(groupMask.z) : 96u+firstbitlow(groupMask.w);
+    float3 value=0;
+    [branch] if(WaveGetLaneIndex()==owner)
+        value=checkerTexture.SampleLevel(checkerSampler,float3(uv,layer),lod).rgb;
+    return WaveReadLaneAt(value,owner);
+}
+#endif
 #if defined(RT_COLLAB) && defined(RT_CHECKER)
 // A pair of active lanes in the same mip-zero footprint fetches one
 // row each. Preserve the hardware path at discontinuities and other LODs.
@@ -1519,7 +1533,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 localTex=sampleStochasticAlbedo(texcoord,m.textureLayer,lod,texRng);
             } else
 #endif
-#ifdef RT_COLLAB
+#ifdef RT_WAVE_FILTER
+            localTex=waveFiltered(texcoord,m.textureLayer,lod);
+#elif defined(RT_COLLAB)
             localTex=pairedFilter(texcoord,m.textureLayer,lod);
 #else
             localTex=checkerTexture.SampleLevel(checkerSampler,float3(texcoord,m.textureLayer),lod).rgb;
@@ -2162,8 +2178,19 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
                                         blocked=projectedInside(so,sd,candidate.p,candidate.u,candidate.v);
                                     }
+#ifdef RT_DUAL_FACE
+                                    uint accepted=hotFace;
+                                    [branch] if(!blocked && secondFace!=0xffffffffu && secondFace!=qi && secondFace!=h.quadIndex) {
+                                        Quad otherFace=quads[secondFace];
+                                        blocked=projectedInside(so,sd,otherFace.p,otherFace.u,otherFace.v);
+                                        accepted=secondFace;
+                                    }
+                                    if(blocked) {
+                                        observeFace(accepted);
+#else
                                     if(blocked) {
                                         observeFace(hotFace);
+#endif
                                         visible=false;
                                         --counts.x;
                                     } else

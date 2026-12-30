@@ -30,7 +30,18 @@ uint hotFace=0xffffffffu, hotVotes=0u;
 #else
 static uint hotFace=0xffffffffu, hotVotes=0u;
 #endif
+#ifdef RT_DUAL_FACE
+#ifdef GL_core_profile
+uint secondFace=0xffffffffu;
+#else
+static uint secondFace=0xffffffffu;
+#endif
+#endif
 void observeFace(uint faceId) {
+#ifdef RT_DUAL_FACE
+    // Keep the other committed blocker across majority transitions.
+    if(faceId!=hotFace) secondFace=hotVotes<=1u ? hotFace : faceId;
+#endif
 #if RT_SRDH == 1
     hotFace=faceId;
 #else
@@ -39,7 +50,14 @@ void observeFace(uint faceId) {
         hotVotes=min(4u,hotVotes+1u);
     } else {
         --hotVotes;
-        if(hotVotes==0u) hotFace=0xffffffffu;
+        if(hotVotes==0u) {
+#ifdef RT_DUAL_FACE
+            hotFace=faceId;
+            hotVotes=1u;
+#else
+            hotFace=0xffffffffu;
+#endif
+        }
     }
 #endif
 }
