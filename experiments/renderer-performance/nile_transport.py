@@ -20,7 +20,11 @@ def vulkan(label,image,name,spp,seed,frames=18):
         flags.append('-DRT_TWO_POSES=1')
     if name.startswith('nile'):
         flags.append('-DRT_NILE_ALL=1')
-    if name in ('nilepair','nileprotect'):
+    if name in ('nilefast','nilelight'):
+        flags.append('-DRT_NILE_FAST=1')
+    if name=='nilelight':
+        flags+=['-DRT_INDIRECT_TAIL=1','-DRT_LIGHT_SHOULDER=1']
+    if name in ('nilepair','nileprotect','nilefast','nilelight'):
         flags.append('-DRT_NILE_PAIR=1')
     if name=='nileprotect':
         flags.append('-DRT_KEEP_BRIGHT=1')

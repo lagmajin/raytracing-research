@@ -30,7 +30,18 @@ NL2 nileBounce(uint index,uint domain,uint seed) {
     if(index<2u)
 #endif
     {
+#ifdef RT_NILE_FAST
+        // At each call site parity is constant. Let the compiler fold
+        // the first four vertex salts without a dynamic constant load.
+        uint parity=domain&1u;
+        uint base=0x592f249bu+parity;
+        uint salt=domain<2u ? NL_HASH(base) : domain<4u ? NL_HASH(base+2u) :
+                  domain<6u ? NL_HASH(base+4u) : domain<8u ? NL_HASH(base+6u) :
+                  NL_HASH(domain+0x592f249bu);
+        uint bits=NL_HASH(seed^salt);
+#else
         uint bits=NL_HASH(seed^NL_HASH(domain+0x592f249bu));
+#endif
         uint flip=index<<22u;
         return (NL2((bits>>9u)^flip,(NL_HASH(bits^0xa0761d65u)>>9u)^flip)+0.5)/8388608.0;
     }
@@ -63,6 +74,20 @@ NL3 softTail(NL3 radiance) {
     if(y<=8.0) return radiance;
     float excess=y-8.0;
     return radiance*((8.0+8.0*excess/(8.0+excess))/y);
+}
+#endif
+#ifdef RT_LIGHT_SHOULDER
+// Raise the shoulder continuously with direct illumination, preserving
+// the full indirect term for strongly lit receivers.
+NL3 lightShoulder(NL3 indirect,NL3 direct) {
+    float peak=max(direct.x,max(direct.y,direct.z));
+    if(peak>=1.0) return indirect;
+    float y=dot(indirect,NL3(.2126,.7152,.0722));
+    float start=8.0+8.0*max(peak,0.0);
+    if(y<=start) return indirect;
+    float d=y-start;
+    float w=1.0-peak*peak;
+    return indirect*(1.0-w*(d/y)*(d/(start+d)));
 }
 #endif
 #undef NL2

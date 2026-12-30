@@ -1,5 +1,7 @@
 # NILEの2点専用版と明部保護
 
+[続報：Nsightで測ったRT待ち](nile-fast.md)
+
 [前回](nile-transport.md)と同じRTX 4070 Ti、621.47、Windows Release、Kitchen 1080p、動的2種512角。
 [全測定](measurements/nile-pair.json)。2標本、深度指定4、通常版64標本を参照。
 API間は積分器と動的形状が異なる。GPU常駐で冒頭2回を除きDXRは更新込み30回、Vulkanは64回。

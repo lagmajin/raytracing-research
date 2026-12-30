@@ -15,6 +15,8 @@ if(clasAtrous) {
 auto replayStart=Timer::now();
 D3D12_RTAS_PARTITIONED_TLAS_OPERATION_DATA recorded[2]{};
 const UINT count=UINT(clasFrames);
+// Nsight Graphics needs distinct submits to isolate steady-state dispatches.
+const bool traceSubmits=std::getenv("RT_CLAS_TRACE_SUBMITS")!=nullptr;
 D3D12_QUERY_HEAP_DESC fq{};
 fq.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
 fq.Count=count*4;
@@ -87,7 +89,7 @@ for(UINT f=0;f<count;++f) {
     counterBarrier.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
     d.list->ResourceBarrier(1,&counterBarrier);
     stamp(f*4+3);
-    if(move && ptlas && (f%2)==1 && f+1<count) {
+    if((traceSubmits || (move && ptlas && (f%2)==1)) && f+1<count) {
         d.submit();
         check(d.allocator->Reset(),"PTLAS allocator");
         check(d.list->Reset(d.allocator.Get(),pipeline.Get()),"PTLAS list");

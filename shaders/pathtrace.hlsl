@@ -2556,7 +2556,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_KEEP_BRIGHT
     tailDiffuse=tailDiffuse && max(directPart.r,max(directPart.g,directPart.b))<1.0;
 #endif
+#ifdef RT_LIGHT_SHOULDER
+    if(tailDiffuse && bouncedPath) result=directPart+lightShoulder(result-directPart,directPart);
+#else
     if(tailDiffuse && bouncedPath) result=directPart+softTail(result-directPart);
+#endif
 #endif
     return result;
 }

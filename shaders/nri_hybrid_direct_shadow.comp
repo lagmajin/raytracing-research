@@ -3265,7 +3265,9 @@ void main() {
     else if(replay) color+=history.xyz;
     else if ((roomFlags() & 32u) != 0u) {
         uint paths = sceneSamples();
-#ifdef RT_KEEP_BRIGHT
+#ifdef RT_LIGHT_SHOULDER
+        vec3 directBeforeWalk=color;
+#elif defined(RT_KEEP_BRIGHT)
         bool protectBright=max(color.r,max(color.g,color.b))>=1.0;
 #endif
         for (uint path = 0u; path < paths; ++path) {
@@ -3277,7 +3279,11 @@ void main() {
 #ifdef RT_KEEP_BRIGHT
             if(!protectBright)
 #endif
+#ifdef RT_LIGHT_SHOULDER
+            if(material.kind==0u) bounce=lightShoulder(bounce*float(paths),directBeforeWalk)/float(paths);
+#else
             if(material.kind==0u) bounce=softTail(bounce*float(paths))/float(paths);
+#endif
 #endif
             if(worldGI) {
                 vec3 value=bounce*float(paths);
