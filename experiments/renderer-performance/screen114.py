@@ -12,6 +12,8 @@ parser.add_argument('out',type=Path)
 parser.add_argument('--reference',type=Path,default=Path('out/variance124'))
 modes=parser.add_mutually_exclusive_group()
 modes.add_argument('--filter',action='store_true')
+modes.add_argument('--rosen',action='store_true')
+modes.add_argument('--rosen-check',action='store_true')
 modes.add_argument('--mars',action='store_true')
 modes.add_argument('--pilot',action='store_true')
 modes.add_argument('--gradient',action='store_true')
@@ -34,7 +36,8 @@ for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
             return '-DRT_RR_ROWS='+','.join(f'{v}u' for v in rows)
         masks=[mask(.25),mask(.5)]
         print(api,'mask_ms',1000*(time.perf_counter()-start),flush=True)
-    for seed in ((19,71,42,113,151) if args.mars else (42,113,151)):
+    seeds=(19,71,42,113,151) if args.mars else (42,113,151)
+    for seed in ((233,349,457) if args.rosen_check else seeds):
         args.seed=seed
         files=[]
         variants=[[],['-DRT_ISRR=2'],['-DRT_ISRR=2','-DRT_PAIR_SEED'],['-DRT_ISRR=3','-DRT_PAIR_SEED']]
@@ -42,6 +45,9 @@ for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
             variants=[[],['-DRT_ISRR=2']]+[['-DRT_ISRR=2',m] for m in masks]
         if args.mars:
             variants=[[]]+[['-DRT_MIS_BALANCE_256=256',f'-DRT_MARS109={n}'] for n in (1,2,4)]
+        if args.rosen or args.rosen_check:
+            base=['-DRT_MIS_BALANCE_256=256','-DRT_MARS109='+('2' if api=='dxr' else '4')]
+            variants=[base]+[base+[f'-DRT_ROSEN106={n}'] for n in (1,2,3)]
         if args.gradient:
             paired=['-DRT_ISRR=2','-DRT_PAIR_SEED']
             variants=[[],paired,paired+['-DRT_RR_GRADIENT=5'],paired+['-DRT_RR_GRADIENT=25']]

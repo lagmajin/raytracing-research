@@ -540,6 +540,7 @@ float3 sampleEmitter(Quad q,float a,float b) {
     return q.p+q.u*a+q.v*b;
 }
 #include "light_tree.hlsli"
+#include "../include/rosen106.inc"
 float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
     float3 d=p-from; float d2=dot(d,d);
     if(d2==0 || control.w==0) return 0;
@@ -547,6 +548,9 @@ float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
     Quad q=quads[qi];
     float probability;
     selectEmitter(from,receiver,qi,0,probability);
+#ifdef RT_ROSEN106
+    if(!triangleEmitter(q)) probability*=reverse106(q.p-from,q.u,q.v,p-q.p);
+#endif
 #ifdef RT_DAG
     float projected=auto_area(emitterAreaVector(q),-d*rsqrt(d2));
     return projected>0 ? probability*d2/projected : 0;
@@ -1806,6 +1810,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_MARS109
             if(marsIndex!=0u) { a=random(marsRng); b=random(marsRng); }
             else resumeRng=rng;
+#endif
+#ifdef RT_ROSEN106
+            if(!triangleEmitter(q)) {
+                float2 uv106=float2(a,b);
+                probability*=warp106(guide106(q.p-p,q.u,q.v),uv106);
+                a=uv106.x; b=uv106.y;
+            }
 #endif
             float3 lp=sampleEmitter(q,a,b), v=lp-p;
 #ifdef RT_ALPHA_CUTOUT

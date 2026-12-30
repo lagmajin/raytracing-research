@@ -625,6 +625,8 @@ float powerWeight(float selected, float other) {
     return v.x*v.x / dot(v,v);
 }
 #include "../include/area_mis_130.inc"
+#define RT_ROSEN_GLSL
+#include "../include/rosen106.inc"
 
 
 // Type C. C0 follows the authored U edge.
@@ -737,7 +739,7 @@ uint activeSamples=0u;
 bool knownClear=false;
 #endif
 float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 geometricNormal,
-                 vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts,out vec4 lightSample) {
+                 vec3 shadingNormal, uint lightIndex, LightData light, vec3 point, MaterialData m, vec3 incident, vec2 counts,float areaDensity,out vec4 lightSample) {
     uint lightCount = sceneLights();
     bool writeVisibility = (roomFlags() & 4u) != 0u;
     bool offsetOriginSegment = (roomFlags() & 2u) != 0u;
@@ -913,7 +915,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifdef RT_ROOM_NODES
         pdf=windowPdf(pdf,position,wi,windowShare(position,shadingNormal,m));
 #endif
-        f.x *= areaMis130(MIS_LIGHT_DENSITY(counts.x * pLight), counts.y * pdf);
+        f.x *= areaMis130(MIS_LIGHT_DENSITY(counts.x * areaDensity * pLight), counts.y * pdf);
     }
 #ifdef RT_CAST
     f.x*=movingExposure(origin,point);
@@ -966,7 +968,7 @@ uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, Mater
             vec2 uv = 0.5 * (vec2(k & 1u, k >> 1u) + vec2(uniform01(key), uniform01(key ^ 0x6540c321u)));
             vec4 unusedSample;
             float w = areaWeight(pixel, source, position, ng, n, i, light, samplePoint(light,a,b,c,uv),
-                                 m, incident, vec2(0),unusedSample);
+                                 m, incident, vec2(0),1.,unusedSample);
 #ifdef RT_COST_WINDOW
             float diff=w-mean;
             mean+=diff/float(k+1u);
@@ -1249,7 +1251,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
         if (roomAreaSamples() <= 1u) {
 #endif
             float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
-                                shadingNormal, i, light, light.positionArea.xyz, m, incident, vec2(0),lightSample);
+                                shadingNormal, i, light, light.positionArea.xyz, m, incident, vec2(0),1.,lightSample);
             if(w>0.0) {
                 weighted=w*finishResponse(m,shadingNormal,incident,lightSample.xyz,lightSample.w,coat);
                 coated=w*coat;
@@ -1265,6 +1267,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #endif
             vec3 a, b, c;
             trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
+#ifdef RT_ROSEN106
+            vec4 guide=guide106(a-position,b-a,c-a);
+#endif
 #ifdef RT_AREA_INVARIANTS
             vec3 edgeU=b-a, edgeV=c-a;
             bool triangular=(sceneFeatures&64u)!=0u && light.meta.z!=0u;
@@ -1344,6 +1349,10 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 knownClear=primaryRead!=0u && cacheable;
                 if(knownClear && (activeSamples&bit)==0u) continue;
 #endif
+                float density=1.;
+#ifdef RT_ROSEN106
+                if(light.meta.z==0u) density=warp106(guide,uv);
+#endif
 #ifdef RT_AREA_INVARIANTS
                 vec2 coords=triangular ? sqrt(uv.x)*vec2(1.0-uv.y,uv.y) : uv;
                 vec3 point=a+edgeU*coords.x+edgeV*coords.y;
@@ -1410,7 +1419,7 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 if(radial(light)) point=light.positionArea.xyz;
 #endif
                 float w = areaWeight(linearIndex, sourcePrimitiveId, position, geometricNormal,
-                                     shadingNormal, i, light, point, m, incident, vec2(count, (roomFlags() & 64u) != 0u ? continuations : 0u),lightSample);
+                                     shadingNormal, i, light, point, m, incident, vec2(float(count), (roomFlags() & 64u) != 0u ? continuations : 0u),density,lightSample)/density;
                 if(w>0.0) {
 #if defined(RT_DEPTH_ENERGY_AUDIT) && defined(RT_LEARNED_LIGHT_TREE)
                     currentMinLightDistance=min(currentMinLightDistance,length(point-position));
@@ -2173,6 +2182,16 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                 if (!delta) {
                     float t = hitDistance;
                     float pLight = t*t / (lightCos * triangle.normal.w);
+#ifdef RT_ROSEN106
+                    for(uint l=0u;l<sceneLights();++l) {
+                        LightData lamp=lights[l];
+                        if(lamp.meta.x!=triangle.ids.x || lamp.meta.z!=0u) continue;
+                        vec3 a,b,c;
+                        trianglePositions(lamp.meta.y,triangles[lamp.meta.y],a,b,c);
+                        pLight*=reverse106(a-position,b-a,c-a,origin+direction*t-a);
+                        break;
+                    }
+#endif
                     float nB = depth == 0u ? float(sceneSamples()) : 1.0;
                     float nL = depth == 0u ? float(primaryBudget) : 1.0;
 #if defined(RT_LEARNED_LIGHT_TREE) && !defined(RT_SINGLE_OPENING)
