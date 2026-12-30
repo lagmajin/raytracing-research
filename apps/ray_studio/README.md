@@ -146,3 +146,30 @@ viewport-averaged batches overlap, while renderer-averaged Studio frames
 remain serial. This setting has no effect on CUDA or CPU paths.
 At 1920x1080 the additional plane requires about 31.64 MiB before allocation
 alignment. See [the scheduling experiment](../../docs/ray-studio-live.md#two-slot-native-display).
+
+## Paths
+
+Production is the default for new and existing projects. Settings are saved in
+.raystudio projects. Profiles never change exposure, geometry, lighting, sample
+count or depth. The offline CLI shares the same policy.
+
+    python tools/render.py scene.rt image.png --backend dxr --profile preview
+    python tools/render.py scene.rt image.png --backend vulkan --profile custom --route segment
+
+- Production preserves the original path. Reference disables the additional
+  Studio indirect filter. It still uses adaptive resolve and compressed textures.
+- Interactive uses shadow roulette. Preview adds diffuse suffix roulette.
+  Both preserve the standard global queue or the Studio high-quality material path.
+- Balanced uses a conservative [device and input policy](../../docs/studio-profiles.md).
+- Custom provides one mutually exclusive route at a time. Studio (.wfl) routes
+  include bounded-vndf, lens-strata, area, ears, surface-cache,
+  irradiance-gradient, weight-window and fiber-shadow. Standard local routes
+  split, gi, both, reservoir, hybrid, reuse, thin, tiles, residual and autogi
+  change scheduling and resolve. Build these optional research shaders with
+  python tools/bench_path_study.py --build-only after building both backends.
+
+Standard studies use offline rendering. Studio budget shaders also support
+resident rendering. CPU, guides and Light Mix retain the original paths.
+CUDA OIDN export uses Production. The legacy --path-study flag remains an
+isolated ablation that can disable material features. See the
+[research inventory](../../docs/studio-inventory.md) for additional switches.

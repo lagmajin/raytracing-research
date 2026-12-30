@@ -83,6 +83,12 @@ class Studio:
         note(f,'OBJ / glTF / GLB setup')
         for k,v in [('width',960),('height',540),('azimuth',20),('elevation',15),('fov',42),('key',16)]:
             entry(f,k.title(),k,str(v))
+        f = page('Paths')
+        entry(f,'Profile','profile','production',engine.PROFILES)
+        entry(f,'Custom route','route','base',engine.ROUTES)
+        note(f,'Production preserves the original renderer. Preview samples long shadows and diffuse paths. Interactive samples shadows only. Balanced selects conservatively by GPU and scene type.')
+        note(f,'Reference disables the extra Studio indirect filter. It retains the material model and adaptive resolve.')
+        note(f,'Custom selects one experiment. Offline studies pause the GPU session. CPU and AOV capture keep their original paths.')
         f = page('Surface')
         note(f,'Select a material after Preview. Edit its RT definition, then Apply and render.')
         self.material = entry(f,'Material','material','',[])
@@ -286,6 +292,8 @@ class Studio:
             return
         self.cancel.clear()
         opts = self.settings()
+        if engine.needs_offline(opts,self.source):
+            opts.update(resident=False,compute=False)
         self.live_render = (not preview and opts['backend']!='cpu' and opts['resident']
                             and opts['progressive'] and not (opts['mix'] or opts['single'] or opts['guides']))
         opts.update(has_proxy=self.proxy is not None and self.source.suffix.lower()=='.rt',size=[opts['width'],opts['height']],orbit=self.orbit.copy(),

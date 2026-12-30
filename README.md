@@ -1,6 +1,6 @@
 # Raytracing Research
 
-[Ray Studio desktop app and CLI](apps/ray_studio/README.md) | [GPU output benchmarks](docs/studio-direct.md)
+[Ray Studio desktop app and CLI](apps/ray_studio/README.md) | [GPU output benchmarks](docs/studio-direct.md) | [Render profiles and comparisons](docs/studio-profiles.md) | [Research inventory](docs/studio-inventory.md)
 
 [![CPU smoke](https://github.com/lagmajin/raytracing-research/actions/workflows/cpu.yml/badge.svg)](https://github.com/lagmajin/raytracing-research/actions/workflows/cpu.yml)
 [![Code license MIT-0](https://img.shields.io/badge/code-MIT--0-16775b)](LICENSE)

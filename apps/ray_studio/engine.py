@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from pfm import read_pfm
 from render_import import prepare
+from studio_profiles import PROFILES, ROUTES, needs_offline
 if __package__:
     from . import resident
 else:
@@ -147,7 +148,7 @@ def render(source, opts, emit, preview=False, session=None):
     if spp<1 or spp>65536 or not -32<=float(opts['ev'])<=32:
         raise ValueError('Samples 1–65536, exposure -32 to 32')
     guides = opts['guides'] and not preview
-    live = (session is not None and api!='cpu' and opts.get('resident') and
+    live = (session is not None and not needs_offline(opts,source) and api!='cpu' and opts.get('resident') and
             (preview or not (opts.get('single') or guides or opts['mix'])))
     if live:
         count = resident.batches(spp,opts['progressive'])
@@ -155,7 +156,7 @@ def render(source, opts, emit, preview=False, session=None):
         sky = Path(opts['sky']) if opts['sky'] else None
         side = source.with_suffix('.wfl')
         stat = source.stat()
-        key = (source,stat.st_mtime_ns,stat.st_size,api,batch,preview,opts['depth'],
+        key = (opts.get("profile","production"),opts.get("route","base"),source,stat.st_mtime_ns,stat.st_size,api,batch,preview,opts['depth'],
                tuple(sorted(opts['materials'].items())),tuple(sorted(opts['lights'].items())),
                sky,sky.stat().st_mtime_ns if sky else None,opts['sky_scale'],
                tuple(opts['size']),tuple(opts[k] for k in ('azimuth','elevation','key','fov')),
@@ -239,6 +240,11 @@ def render(source, opts, emit, preview=False, session=None):
         def trace(path,count,seed=42,collect=False):
             cmd = [sys.executable, ROOT/'tools/render.py',path, folder/'frame.pfm',
                    '--backend',api,'--depth',str(opts['depth']),'--spp',str(count),'--seed',str(seed)]
+            if not (collect or opts['mix']):
+                profile=opts.get('profile','production')
+                cmd.extend(['--profile',profile])
+                if profile=='custom':
+                    cmd.extend(['--route',opts.get('route','base')])
             if collect:
                 cmd.extend(['--guides',folder/'guide'])
             run(cmd)

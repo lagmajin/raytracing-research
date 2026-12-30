@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 from pfm import read_pfm
+import studio_profiles
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'experiments/renderer-performance'))
@@ -59,15 +60,17 @@ def command(a,film,studio,*,inline=False):
             cmd+=['--compact-mesh']
         cmd+=['--local-scene','--pipeline-setup','--path-wave','--path-adaptive','--path-studio']
     study=getattr(a,'path_study',None)
+    if not study:
+        studio_profiles.configure(a,studio,inline,cmd,env)
     if study:
         if a.backend=='cpu' or inline or a.guides:
             raise ValueError('Path studies require offline GPU beauty output')
         if not studio:
-            cmd.remove('--path-global')
-            cmd.append('--path-adaptive')
-        for key in ('RT_STUDIO_NTC','RT_STUDIO_GLASS','RT_STUDIO_INDIRECT','RT_STUDIO_LUT'):
-            env.pop(key,None)
-        env['RT_PATH_STUDY']=study
+            studio_profiles.local_study(cmd,env,study)
+        else:
+            for key in ('RT_STUDIO_NTC','RT_STUDIO_GLASS','RT_STUDIO_INDIRECT','RT_STUDIO_LUT'):
+                env.pop(key,None)
+            env['RT_PATH_STUDY']=study
     return cmd,env
 
 
@@ -81,6 +84,8 @@ def main():
     p.add_argument('scene',type=Path)
     p.add_argument('output',type=Path,help='linear .pfm or display .png')
     p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
+    p.add_argument('--profile',choices=studio_profiles.PROFILES,default='production')
+    p.add_argument('--route',choices=studio_profiles.ROUTES,default='base')
     p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid','reuse','thin','tiles','residual','autogi','segment','cost'],
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
     p.add_argument('--pipeline',choices=['auto','standard','studio'],default='auto')
@@ -98,6 +103,10 @@ def main():
     p.add_argument('--seed',type=int,default=42)
     p.add_argument('--guides',type=Path,help='CPU albedo and normal PFM prefix')
     a=p.parse_args()
+    if a.route!='base' and a.profile!='custom':
+        p.error('--route requires --profile custom')
+    if a.profile!='production' and (a.path_study or a.cuda_oidn):
+        p.error('Legacy studies and CUDA export use the production profile')
     if a.guides:
         if a.backend!='cpu': p.error('guides require CPU')
         a.guides=a.guides.resolve()

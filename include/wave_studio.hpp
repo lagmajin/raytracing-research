@@ -146,6 +146,14 @@ inline bool compressedAtlas(unsigned f) {
     return (f&2048u) && std::getenv("RT_STUDIO_NTC");
 }
 inline const char* suffix(unsigned f) {
+    // Preserve global queue, random sequence and resolve on standard scenes.
+    if(f==2u) {
+        if(const char* budget=std::getenv("RT_STUDIO_BUDGET")) {
+            if(std::string(budget)=="segment") return ".wave.segment";
+            if(std::string(budget)=="cost") return ".wave.cost";
+            throw std::runtime_error("Unknown global budget");
+        }
+    }
     if(const char* study=std::getenv("RT_PATH_STUDY")) {
         if((f&~(16u|512u|2048u|4096u)) || compressedAtlas(f) || std::getenv("RT_STUDIO_GLASS"))
             throw std::runtime_error("Path study requires plain local Wavefront, optionally adaptive/native");
@@ -183,6 +191,13 @@ inline const char* suffix(unsigned f) {
         if(std::getenv("RT_STUDIO_LIGHT_LAYERS")) return ".wave.lightlayers";
         if(qualityAtlas() && std::getenv("RT_STUDIO_GLASS") && std::getenv("RT_STUDIO_ALBEDO"))
             return ".wave.albedoguide";
+        if(const char* budget=std::getenv("RT_STUDIO_BUDGET")) {
+            if(!qualityAtlas() || !std::getenv("RT_STUDIO_GLASS") || !(f&16u))
+                throw std::runtime_error("Budget requires adaptive quality glass");
+            if(std::string(budget)=="segment") return ".wave.fullsegment";
+            if(std::string(budget)=="cost") return ".wave.fullcost";
+            throw std::runtime_error("Unknown Studio budget");
+        }
         if(qualityAtlas() && std::getenv("RT_STUDIO_GLASS") && std::getenv("RT_STUDIO_JUNKSHOP"))
             return ".wave.junkshop";
         if(qualityAtlas()) return std::getenv("RT_STUDIO_GLASS") ? ".wave.qualityglass" : ".wave.quality";

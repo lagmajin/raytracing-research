@@ -80,7 +80,8 @@ class Resident:
         self.output = Path(self.tmp.name)/'live.pfm'
         self.studio = scene.with_suffix('.wfl').is_file()
         a = SimpleNamespace(scene=scene,build=None,backend=opts['backend'],guides=None,
-                            seed=42,spp=batch,depth=int(opts['depth']))
+                            seed=42,spp=batch,depth=int(opts['depth']),
+                            profile=opts.get('profile','production'),route=opts.get('route','base'))
         cmd,env = command(a,self.output,self.studio,inline=True)
         cmd.append('--studio-service' if self.studio else '--interactive')
         if not self.studio and a.backend=='dxr':
