@@ -16,3 +16,14 @@ float areaMis130(float a,float b) {
 #else
 #define areaMis130 powerWeight
 #endif
+
+// #124: one frozen relative variance factor for the light technique.
+// Apply to the same density for both directions of MIS evaluation.
+#ifdef RT_NEE_FACTOR
+#if RT_NEE_FACTOR < 1 || RT_NEE_FACTOR > 4 || !defined(RT_MIS_BALANCE_256) || RT_MIS_BALANCE_256 != 256
+#error Expected balance MIS and NEE factor in [1,4]
+#endif
+#define MIS_LIGHT_DENSITY(x) (float(RT_NEE_FACTOR)*(x))
+#else
+#define MIS_LIGHT_DENSITY(x) (x)
+#endif

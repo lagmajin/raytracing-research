@@ -432,6 +432,12 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
         float2 bary=q.CommittedTriangleBarycentrics();
         float2 uvCoord=bary;
         if(i%2==1) uvCoord=float2(bary.x+bary.y,1-bary.x);
+#ifdef RT_KITCHEN_UV
+        // Kitchen motion experiment only: layer zero is white and there
+        // are no UV-driven finish, normal, diagnostic or opacity paths.
+        h.uv=0;
+        [branch] if(materials[h.material].textureLayer!=0)
+#endif
         h.uv=quad.uv0+uvCoord.x*quad.uvU+uvCoord.y*quad.uvV;
         h.n=normalize(quad.n0+uvCoord.x*quad.nU+uvCoord.y*quad.nV);
         if(dot(h.n,geometric)<0) h.n=-h.n;
@@ -1020,6 +1026,9 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
     uint4 cutoffs=spectralCutoffs();
 #endif
     bool delta=true;
+#ifdef RT_OPSR_256
+    float roughProduct=1;
+#endif
 #ifdef RT_TRANSPORT_POLICY
     bool bsdfOnly=false;
 #endif
@@ -1043,7 +1052,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         float limitT=1e30;
 #ifdef RT_ROUTE_SECONDARY
         // GPU-local routing. The existing full-range retry handles misses.
+#ifdef RT_FLOOR_ONLY
+        if(depth==2 && !delta && d.y<-.8) {
+#else
         if(depth==2 && !delta && abs(d.y)>.55) {
+#endif
             float t=((d.y<0 ? -.03 : 3.24)-o.y)/d.y;
             if(t>.001 && t<3.5) limitT=t;
         }
@@ -1198,6 +1211,13 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #endif
 #endif
         Material m=materials[h.material];
+#ifdef RT_OPSR_256
+        // Weier et al. (2021), eq. 11. Accumulate original, not filtered, alpha.
+        float originalAlpha=m.kind==4 ? saturate(m.alpha) : (m.kind==0 ? 1.0 : 0.0);
+        if(m.kind==4 && roughProduct<1)
+            m.alpha=1-(1-originalAlpha)*roughProduct;
+        roughProduct*=1-(RT_OPSR_256/256.0)*originalAlpha;
+#endif
 #ifdef RT_ROOM_CONNECTIONS
         // The last continuation can only contribute via a lamp in this black room.
         if(depth==2 && m.kind!=3 && h.blocked==((1u<<control.w)-1u)) break;
@@ -1412,7 +1432,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_DENOISE_AOV
                 if(depth==1) bins[3]+=emitterRadiance(quads[h.quadIndex],-d);
 #endif
-                float w=delta ? 1 : areaMis130(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
+                float w=delta ? 1 : areaMis130(previousPdf,MIS_LIGHT_DENSITY(lightPdf(h.quadIndex,previous,p,h.n,previousN)));
 #ifdef RT_CAST
                 if(depth>1) w*=movingExposure(o,p);
 #endif
@@ -1799,7 +1819,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             float3 tint=rough ? layeredTint(depth,m,n,d,dir,warp,weft,coverage) : m.color;
                             if(geometric) tint=tint*horizonMask(h.n,n,dir);
                             float3 contribution=beta*tint*emitterRadiance(light,-dir)*
-                                DIRECT_TERM(pl,pdf,areaMis130(pl,pdf));
+                                DIRECT_TERM(pl,pdf,areaMis130(MIS_LIGHT_DENSITY(pl),pdf));
                             weight=dot(contribution,float3(.2126,.7152,.0722));
                             if(!isfinite(weight) || weight<0) weight=0;
                         }
@@ -1863,7 +1883,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 bool skip=false;
                 if(contributes && lens.z>0) {
                     float pl=probability*d2/projected;
-                    float w=areaMis130(pl,pdf);
+                    float w=areaMis130(MIS_LIGHT_DENSITY(pl),pdf);
                     float3 boundColor=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w);
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
                     if(bound<=remaining) {
@@ -1875,7 +1895,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(!skip && (contributes || (control.z & 1u)!=0)) {
                     if(contributes) {
                     float pl=probability*d2/projected;
-                    float pb=pdf, w=areaMis130(pl,pb);
+                    float pb=pdf, w=areaMis130(MIS_LIGHT_DENSITY(pl),pb);
                     float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
                     float dist=length(sd);
                     if(dist>2e-5) {
@@ -3003,7 +3023,7 @@ float3 spatialContribution(SpatialRecord receiver,uint qi,float3 lp,out float ta
     float projected=max(0.,dot(emitterAreaVector(q),-wi));
     if(cs<=0 || projected<=0) return 0;
     float pl=(1./control.w)*d2/projected, pb=cs/PI;
-    float3 c=receiver.albedoSum.xyz*emitterRadiance(q,-wi)*(cs/(PI*pl)*areaMis130(pl,pb));
+    float3 c=receiver.albedoSum.xyz*emitterRadiance(q,-wi)*(cs/(PI*pl)*areaMis130(MIS_LIGHT_DENSITY(pl),pb));
     target=dot(c,float3(.2126,.7152,.0722));
     if(!isfinite(target) || target<=0) { target=0; return 0; }
     return c;

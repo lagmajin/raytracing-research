@@ -33,16 +33,16 @@ def session(api,args,files,label,small=False,pending=None,recording=None):
     if small:
         cmd[1]=args.room/'small.rt'
     if api=='dxr':
-        cmd[3]='2'
-        cmd[4]='307' if small else '42'
+        cmd[3]=str(getattr(args,'walks',2))
+        cmd[4]='307' if small else str(getattr(args,'seed',42))
         cmd.append('--transport-policy')
     else:
         if getattr(args,'triangles',False):
             cmd.append('--triangle-queries')
         cmd[7]=files[0]
         files=files[1:]
-        cmd[cmd.index('--area-samples')+1]='4'
-        cmd[cmd.index('--indirect-samples')+1]='2'
+        cmd[cmd.index('--area-samples')+1]=str(getattr(args,'area',4))
+        cmd[cmd.index('--indirect-samples')+1]=str(getattr(args,'walks',2))
         cmd+=['--direct-mode','full-ray','--mis']
     if pending is not None:
         cmd.append('--mis-pending')
@@ -70,10 +70,25 @@ def session(api,args,files,label,small=False,pending=None,recording=None):
                     op=('rotate' if save else 'rotate-trace')+' '+' '.join(map(str,pose))
                 else:
                     op+=' 0 0 0'
-                t=update(proc,f'variant {slot} {op}')[0]
+                before=time.perf_counter()
+                stats=update(proc,f'variant {slot} {op}')
+                t=stats[0]
+                observe=getattr(args,'observe',None)
+                if observe is not None and not save:
+                    observe(t,stats[1],(time.perf_counter()-before)*1000)
                 if not 0<t<60000:
                     raise RuntimeError('invalid timestamp')
                 return read_pfm(image) if save else t
+            def batch(slot,poses):
+                # Queue only a small bounded group so neither pipe can fill.
+                if not 1<=len(poses)<=16:
+                    raise ValueError('expected 1-16 poses')
+                lines=[f'variant {slot} rotate-trace '+' '.join(map(str,p)) for p in poses]
+                proc.stdin.write('\n'.join(lines)+'\n')
+                proc.stdin.flush()
+                return [update(proc)[:2] for _ in lines]
+            frame.batch=batch
+            frame.pid=proc.pid
             yield frame
         finally:
             if proc.poll() is None:
@@ -261,7 +276,12 @@ def motion_only(api,args,gpu,start):
                 flags.append('-DRT_ROUTE_SECONDARY=1')
             if specialize:
                 flags.append('-DRT_MOTION_SINGLE=1')
-            for f,flags in zip(files,[[],flags]):
+            baseline=[]
+            if api=='vulkan' and args.triangles and not (specialize or args.route_secondary):
+                # Isolate strip scheduling from the triangle traversal choice.
+                baseline=flags.copy()
+                flags.append('-DRT_ROOM_STRIP=32u')
+            for f,flags in zip(files,[baseline,flags]):
                 jobs.append(pool.submit(compile_one,api,f,flags))
             if api=='vulkan':
                 jobs[0].result()

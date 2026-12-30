@@ -19,6 +19,7 @@
 #include <oneapi/tbb/task_arena.h>
 #endif
 #include <future>
+#include <thread>
 #include <NRI.h>
 #include <Extensions/NRIDeviceCreation.h>
 #include <Extensions/NRIWrapperVK.h>
@@ -3383,6 +3384,11 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             }
         });
     }
+    // Optional CPU power tradeoff for predictable, serialized resident draws.
+    // Fence completion remains mandatory even when the estimate is wrong.
+    const char* napOption=std::getenv("RT_VK_RESIDENT_NAP");
+    const bool napEnabled=sampling.interactive && napOption && std::string_view(napOption)=="1";
+    int napMs=0;
     auto submitAndWait = [&](VkCommandBuffer command) {
         vkCheck(vkEndCommandBuffer(command), "vkEndCommandBuffer");
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -3409,6 +3415,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         // the outer frame loop. Preserve the finite single-frame allowance.
         const uint64_t count = rayQueryPass ? rayQueryPass->studioFrames() : 1u;
         const auto waitStart=std::chrono::steady_clock::now();
+        if(napMs>0) std::this_thread::sleep_for(std::chrono::milliseconds(napMs));
         const auto wait = vkWaitForFences(device, 1, &gpu.fence, VK_TRUE,
                                           sampling.frames > 1 ? UINT64_MAX : count * 30'000'000'000ull);
         if(std::getenv("RT_STUDIO_TIMING") && rayQueryPass)
@@ -3835,6 +3842,11 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             const double raster=timestampValidBits ? rayQueryPass->elapsedMs(2,3) : 0;
             const double shading=timestampValidBits ? rayQueryPass->elapsedMs(3,4) : 0;
             std::cout<<"view_done gpu_ms="<<raster+shading<<" wall_ms="<<wall<<" raster_ms="<<raster;
+            if(napEnabled) {
+                // Back off quickly after a shorter draw. Ignore startup timing.
+                const int target=static_cast<int>(std::clamp((raster+shading)*0.65,0.0,6.0));
+                napMs=view.save ? 0 : std::min(napMs+1,target);
+            }
             if(sampling.studioService) std::cout<<" copy_ms="<<(timestampValidBits ? rayQueryPass->elapsedMs(4,5) : 0.)
                      <<" fence_ms="<<std::chrono::duration<double,std::milli>(saveStart-waitStart).count()
                      <<" update_bytes="<<updated<<" save_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-saveStart).count();

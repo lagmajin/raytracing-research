@@ -283,7 +283,7 @@ void trianglePositions(uint triangleIndex, TriangleData triangle, out vec3 a, ou
 #endif
 }
 
-void triangleAttributes(uint triangleIndex, vec3 barycentrics, out vec3 shadingNormal, out vec2 uv) {
+void triangleAttributes(uint triangleIndex, vec3 barycentrics, out vec3 shadingNormal, out vec2 uv, bool needUV) {
     uint baseWord = triangleIndex * (3u*vertexStrideWords) + normalWord;
     uint b = baseWord + vertexStrideWords;
     uint c = b + vertexStrideWords;
@@ -291,10 +291,17 @@ void triangleAttributes(uint triangleIndex, vec3 barycentrics, out vec3 shadingN
     vec3 n1 = vec3(vertexWords[b + 0u], vertexWords[b + 1u], vertexWords[b + 2u]);
     vec3 n2 = vec3(vertexWords[c + 0u], vertexWords[c + 1u], vertexWords[c + 2u]);
     shadingNormal = normalize(n0 * barycentrics.x + n1 * barycentrics.y + n2 * barycentrics.z);
+#ifdef RT_KITCHEN_UV
+    if (!needUV) { uv=vec2(0); return; }
+#endif
     vec2 uv0 = vec2(vertexWords[baseWord + 3u], vertexWords[baseWord + 4u]);
     vec2 uv1 = vec2(vertexWords[b + 3u], vertexWords[b + 4u]);
     vec2 uv2 = vec2(vertexWords[c + 3u], vertexWords[c + 4u]);
     uv = uv0 * barycentrics.x + uv1 * barycentrics.y + uv2 * barycentrics.z;
+}
+
+void triangleAttributes(uint index, vec3 bary, out vec3 normal, out vec2 uv) {
+    triangleAttributes(index,bary,normal,uv,true);
 }
 
 ivec2 wrapTexel(ivec2 coordinate, ivec2 dimensions) {
@@ -879,7 +886,7 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifdef RT_ROOM_NODES
         pdf=windowPdf(pdf,position,wi,windowShare(position,shadingNormal,m));
 #endif
-        f.x *= areaMis130(counts.x * pLight, counts.y * pdf);
+        f.x *= areaMis130(MIS_LIGHT_DENSITY(counts.x * pLight), counts.y * pdf);
     }
 #ifdef RT_CAST
     f.x*=movingExposure(origin,point);
@@ -1742,6 +1749,10 @@ uint workSlot;
 #endif
 vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                vec3 shadingNormal, vec3 throughput, MaterialData surface, vec3 incident) {
+#ifdef RT_OPSR_256
+    float roughProduct=1.;
+    float originalAlpha=surface.kind==5u ? clamp(surface.emission.w,0.,1.) : (surface.kind==0u ? 1. : 0.);
+#endif
     vec3 result = vec3(0);
     coatShare=vec3(0);
     uint key = scramble(pixel ^ (uint(params.right.w) * 0x9e3779b9u) ^ 0xa511e9b3u);
@@ -1948,7 +1959,11 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #ifdef RT_ROUTE_SECONDARY
         // Kitchen's dominant horizontal surfaces are hints only. A miss
         // must retry the full interval, including rays through openings.
+#ifdef RT_FLOOR_ONLY
+        if(depth==0u && direction.y<-.8 && surface.kind==0u) {
+#else
         if(depth==0u && abs(direction.y)>.55 && surface.kind==0u) {
+#endif
             float t=((direction.y<0. ? -.03 : 3.24)-origin.y)/direction.y;
             if(t>.001 && t<3.5) limitT=t;
         }
@@ -2080,6 +2095,12 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
         }
 #endif
         surface = sceneMaterial(triangle.ids.y);
+#ifdef RT_OPSR_256
+        roughProduct*=1.-(RT_OPSR_256/256.)*originalAlpha;
+        originalAlpha=surface.kind==5u ? clamp(surface.emission.w,0.,1.) : (surface.kind==0u ? 1. : 0.);
+        if(surface.kind==5u && roughProduct<1.)
+            surface.emission.w=1.-(1.-originalAlpha)*roughProduct;
+#endif
         geometricNormal = normalize(triangle.normal.xyz);
         if (surface.kind == 1u) {
             float lightCos = -dot(direction, geometricNormal);
@@ -2097,7 +2118,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
                     if(strategy==2u) break;
                     if(strategy==0u)
 #endif
-                    throughput *= areaMis130(nB * previousPdf, nL * pLight);
+                    throughput *= areaMis130(nB * previousPdf, MIS_LIGHT_DENSITY(nL * pLight));
                 }
 #ifdef RT_CAST
                 throughput*=movingExposure(origin,origin+direction*hitDistance);
@@ -2127,7 +2148,8 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
             uv=vec2(0);
         } else
 #endif
-        triangleAttributes(index, vec3(1.0 - bary.x - bary.y, bary), shadingNormal, uv);
+        triangleAttributes(index, vec3(1.0 - bary.x - bary.y, bary), shadingNormal, uv,
+                           surface.textureWidth!=0u || surface.finishData.w!=0u);
         travel += hitDistance;
         vec2 fp=rayFootprint(triangle,travel,direction);
         vec3 tint=surface.diffuse.rgb;
@@ -2567,7 +2589,7 @@ void main() {
         sourcePrimitiveId = triangle.ids.x;
         materialId = triangle.ids.y;
         geometricNormal = normalize(triangle.normal.xyz);
-        triangleAttributes(selectedTriangle, selectedBarycentrics, shadingNormal, rawUv);
+        triangleAttributes(selectedTriangle, selectedBarycentrics, shadingNormal, rawUv,true);
         position = params.eyeScale.xyz + ray * selectedT;
         uvData.zw = rayFootprint(triangle, selectedT, ray);
     }
