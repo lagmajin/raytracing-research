@@ -82,7 +82,7 @@ CuPy, cuda.bindings, OpenCV and CUDA-capable OIDN. See [measurements](../../docs
 
 Select DXR or Vulkan, enable **Keep GPU session** and **GPU viewport (NVIDIA CUDA)**,
 then Preview or Render Beauty. Install CuPy for your CUDA version and
-`cuda-bindings` in the UI Python environment. The renderer, CUDA and OpenGL
+`cuda-bindings` in the UI Python environment. The renderer, CUDA and the presentation device
 must use the same NVIDIA GPU. Disable GPU viewport for the host path if sharing
 is unavailable. Direct display is opt-in. PNG and EXR export explicitly download
 the image. Guide and Light Mix captures still use the host path.
@@ -97,8 +97,28 @@ Set RAY_STUDIO_RING=1 before launch to opt in by default.
 ### Viewport latency and presentation
 
 DXR or Vulkan computes the image. Both use CUDA for the handoff and display
-transform, then a shared WGL/OpenGL presenter embedded in Tk. Vulkan does
-not own a swapchain in this viewer. The presenter requests swap interval
+transform. The default WGL/OpenGL presenter embedded in Tk requests swap interval
 zero where available. This may allow tearing. Set RAY_STUDIO_SWAP_INTERVAL=driver
 before launch to retain the driver default. Driver and compositor policy can
 override the request. The async ring remains opt-in.
+
+### Native Windows swapchains
+
+With a current Vulkan SDK and Visual Studio, from the repository root run
+
+    cmake -S . -B out/swap-build -DRT_STUDIO_SWAPCHAIN=ON
+    cmake --build out/swap-build --config Release --target rt_studio_swapchain
+
+Enable **Keep GPU session**, **GPU viewport (NVIDIA CUDA)** and **Native
+swapchain (DXGI / Vulkan)**. Render Beauty to apply the change. DXR uses a
+D3D12 direct queue and a DXGI flip-discard swapchain. Vulkan uses a Win32
+surface and a Vulkan swapchain. Neither path requires an OpenGL context.
+The native DLL links both APIs and needs the Vulkan runtime even for DXGI.
+Set RAY_STUDIO_SWAPCHAIN_DLL to the absolute path of a trusted local build
+if the DLL is elsewhere. The default path is out/swap-build/Release.
+
+CUDA still accumulates the image and converts it into a shared BGRA8 buffer.
+A GPU transfer fills the back buffer. No CPU image readback is required for
+normal display. Native presentation is optional and can allow tearing.
+Disable the native checkbox for the previous GL presenter. On a presentation
+error the UI disables direct display and shows the frame via the CPU.

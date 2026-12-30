@@ -73,6 +73,7 @@ class Studio:
         check(f,'Keep GPU session','resident',True)
         if sys.platform=='win32':
             check(f,'GPU viewport (NVIDIA CUDA)','direct')
+            check(f,'Native swapchain (DXGI / Vulkan)','native')
             check(f,'Async double buffer (experimental)','ring',os.environ.get('RAY_STUDIO_RING')=='1')
         check(f,'Progressive accumulation','progressive')
         check(f,'Albedo + normal AOVs','guides')
@@ -115,16 +116,24 @@ class Studio:
         self.view.pack(fill='both',expand=True)
         self.view.bind('<Configure>',self.redraw)
         self.timer = self.presenter = None
-        self.surface = tk.Frame(self.view,borderwidth=0,highlightthickness=0)
-        self.surface.bind('<Expose>',self.redraw)
-        for widget in (self.view,self.surface):
-            widget.bind('<MouseWheel>',self.wheel)
-            for b in (1,3):
-                widget.bind(f'<ButtonPress-{b}>',self.start)
-                widget.bind(f'<B{b}-Motion>',lambda e,pan=b==3:self.move(e,pan))
-                widget.bind(f'<ButtonRelease-{b}>',lambda e:self.schedule())
+        self.presentation = self.active_api = None
+        self.bind_camera(self.view)
+        self.create_surface()
         root.protocol('WM_DELETE_WINDOW',self.close)
         self.defaults = self.settings()
+
+    def create_surface(self):
+        # A Win32 child window cannot safely switch WSI implementations.
+        self.surface = tk.Frame(self.view,borderwidth=0,highlightthickness=0)
+        self.surface.bind('<Expose>',self.redraw)
+        self.bind_camera(self.surface)
+
+    def bind_camera(self,widget):
+        widget.bind('<MouseWheel>',self.wheel)
+        for b in (1,3):
+            widget.bind(f'<ButtonPress-{b}>',self.start)
+            widget.bind(f'<B{b}-Motion>',lambda e,pan=b==3:self.move(e,pan))
+            widget.bind(f'<ButtonRelease-{b}>',lambda e:self.schedule())
 
     def reset(self):
         self.proxy = None
@@ -285,9 +294,10 @@ class Studio:
         self.layer.set('')
         self.layer.config(values=[])
         direct = opts.get('direct') and opts['resident'] and opts['backend']!='cpu'
+        self.active_api = opts['backend'] if opts.get('native') else 'gl'
         # Keep the last complete view visible until its replacement arrives.
         # Remapping the GL child also triggers redundant Expose redraws.
-        if not (direct and self.surface.winfo_ismapped()):
+        if not (direct and self.presentation==self.active_api and self.surface.winfo_ismapped()):
             self.frame = None
             self.redraw()
         self.status.set('Rendering…')
@@ -399,15 +409,32 @@ class Studio:
         w,h = self.view.winfo_width(),self.view.winfo_height()
         if hasattr(self.frame,'__cuda_array_interface__') and min(w,h)>1:
             try:
+                if self.presentation!=self.active_api:
+                    if self.presenter:
+                        self.presenter.close()
+                        self.presenter = None
+                    self.surface.destroy()
+                    self.create_surface()
+                    self.presentation = self.active_api
                 if not self.surface.winfo_manager():
                     self.surface.place(x=0,y=0,relwidth=1,relheight=1)
                     self.surface.update_idletasks()
                 if self.presenter is None:
-                    if __package__:
-                        from .presenter import Presenter
+                    if self.presentation=='gl':
+                        if __package__:
+                            from .presenter import Presenter
+                        else:
+                            from presenter import Presenter
+                        self.presenter = Presenter(self.surface.winfo_id())
                     else:
-                        from presenter import Presenter
-                    self.presenter = Presenter(self.surface.winfo_id())
+                        if __package__:
+                            from .native_presenter import NativePresenter
+                        else:
+                            from native_presenter import NativePresenter
+                        self.presenter = NativePresenter(self.surface.winfo_id(),self.presentation)
+                if self.presentation!='gl' and (w,h)!=(self.surface.winfo_width(),self.surface.winfo_height()):
+                    self.surface.update_idletasks()
+                    w,h = self.surface.winfo_width(),self.surface.winfo_height()
                 self.presenter.show(self.frame,self.values['ev'].get(),w,h)
                 return
             except Exception as exc:

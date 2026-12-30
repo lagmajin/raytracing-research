@@ -263,3 +263,62 @@ for Junkshop. The pipe and Tk changes alone showed no consistent speedup.
 Reading: [The Remote Rendering Pipeline](https://diglib.eg.org/server/api/core/bitstreams/602d5490-7545-4061-a27c-8ed38834ca07/content)
 and [GLFW WGL context handling](https://github.com/glfw/glfw/blob/master/src/wgl_context.c)
 (zlib license, independent implementation).
+
+## Native Windows presentation and the Kitchen discrepancy
+
+The first Vulkan Kitchen baseline from the pipe experiment was reproduced
+**exactly at all six poses**. With the original scene, 4 x 1 spp and depth 4,
+set orbit to [yaw,0,zoom,0,0] at yaw 0,1,-1,2,-2,0. Starting at zoom 1,
+multiply by 1/0.88 three times, giving 1.4674117205108945. At yaw 0 the
+linear RGB MSE against that baseline fell from 7.9776535 to 6.5895925,
+4.9935675 and finally zero. This is a changed camera distance. The original
+input event was not logged. The previous harness changed only yaw, so a
+wheel event on the nearly transparent Tk window could persist across poses.
+The guard now disables user input, resets all five components and rejects
+unexpected camera or cancellation state. No image thresholds were relaxed.
+
+The optional DLL uses the CUDA device LUID to pick the same adapter. It
+creates a new child HWND when switching window systems. CUDA writes a
+pitch-aligned display buffer in device memory. A D3D12 direct queue copies
+to a DXGI flip-discard back buffer, or Vulkan transfers to an acquired
+Win32 swapchain image. Each Vulkan image owns its presentation semaphore.
+The native API owns the display, not the tracer's accumulation memory.
+There is still a CUDA stream wait and a native transfer fence per update.
+This is not a zero-copy or CUDA-free path. Verification alone copies the
+actual back buffer back to the shared allocation before presenting, then
+downloads and compares against the CPU transform outside the timer.
+
+References reviewed for the independent implementation include the
+[Vulkan Guide](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html),
+[DXGI flip model](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/for-best-performance--use-dxgi-flip-model),
+[Khronos swapchain samples](https://github.com/KhronosGroup/Vulkan-Samples/tree/main/samples/performance/swapchain_images)
+(Apache 2.0) and the pipeline latency discussion in
+[The Remote Rendering Pipeline](https://diglib.eg.org/server/api/core/bitstreams/602d5490-7545-4061-a27c-8ed38834ca07/content).
+
+Use check_progressive.py --record with the GL presenter and ring on for a
+trusted reference set. Run both orders against the same fixed reference.
+
+    python apps/ray_studio/check_swapchain.py out/refs-7aa out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt
+    python apps/ray_studio/check_swapchain.py out/refs-7aa out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt --gl-first
+
+Windows, RTX 4070 Ti 621.47, Release, 1920x1080, depth 4, progressive
+1 spp x 4, ring enabled. Input-disabled translucent Tk window, 2300x1200.
+Wall time through GUI completion and GL finish or native transfer fence,
+excluding first view and validation. No scanout measurement. Each entry
+below is a median in ms of five camera updates. Pooled medians use all
+ten warm timings per mode rounded to 0.01 ms before pooling.
+
+| API and scene | GL / native, native first | GL / native, GL first | GL / native, pooled |
+|---|---:|---:|---:|
+| DXR Kitchen | 28.71 / 31.34 | 27.75 / 28.13 | 28.41 / 30.03 |
+| DXR Junkshop | 149.53 / 150.62 | 150.80 / 150.85 | 150.25 / 150.74 |
+| Vulkan Kitchen | 39.03 / 37.67 | 37.75 / 37.97 | 38.24 / 37.77 |
+| Vulkan Junkshop | 139.31 / 136.73 | 134.95 / 132.61 | 135.97 / 134.52 |
+
+The separate camera investigation was started near the end of the first
+Vulkan Junkshop GL run, so potential GPU contention is a limitation.
+All 96 linear frames including warm-ups matched the same references exactly.
+Native and GL display outputs were within one RGB8 step of the CPU transform
+at 1:1 scale. Also tested odd widths, resizing, switching APIs, 16 spp,
+camera motion, stop/reset and PNG/EXR export. No general speedup established.
+Leave native presentation opt-in. No claim about other adapters or HDR.

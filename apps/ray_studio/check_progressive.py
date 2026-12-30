@@ -18,7 +18,8 @@ def compare(app, api, scene, folder, record):
         app.values[key].set(value)
     times = []
     for index,angle in enumerate((0,1,-1,2,-2,0)):
-        app.orbit[0] = angle
+        expected = [angle,0,1,0,0]
+        app.orbit = expected.copy()
         start = time.perf_counter()
         app.render()
         while app.job:
@@ -27,6 +28,8 @@ def compare(app, api, scene, folder, record):
                 raise TimeoutError(scene)
         gl.glFinish()
         times.append((time.perf_counter()-start)*1000)
+        assert app.orbit==expected and app.timer is None and not app.cancel.is_set()
+        assert app.values['spp'].get()=='4' and app.values['progressive'].get()
         rgb = app.passes['Beauty']
         assert app.session.film and rgb.shape==(1080,1920,3) and app.presenter
         target = folder/f'{api}-{scene.stem}-{index}.npy'
@@ -57,6 +60,7 @@ if __name__=='__main__':
     root = tk.Tk()
     app = Studio(root)
     root.attributes('-alpha',.01)
+    root.attributes('-disabled',True)  # A translucent window still receives wheel input.
     root.geometry('2300x1200+0+0')
     root.update()
     messagebox.showerror = lambda title,message: print(title,message,flush=True)
