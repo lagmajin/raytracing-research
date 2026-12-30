@@ -1801,8 +1801,29 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         wfStore(j+7u*size,knots);
                     }
                 }
+#ifdef WF_MOVING_SHADE
+#ifdef WF_FRAME_PAIR
+                float flagFrame=float(sampleNo/2u);
+#else
+#ifdef WF_FLAG_PREVIOUS
+                float flagFrame=8.0;
+#else
+                float flagFrame=9.0;
+#endif
+#endif
+                bool flagNow=wfFlagHit(o.xyz,direction,o.w,flagFrame);
+                visible=visible && !flagNow;
+#endif
 #ifdef WF_SHADOW_FILTER
                 if(bounce==0u) {
+#ifdef WF_FLAG_REJECT
+                    // Reject changed visibility even when receiver depth stays constant.
+                    bool changed=flagNow!=wfFlagHit(o.xyz,direction,o.w,flagFrame-1.0);
+                    if(changed) {
+                        if(visible) wfAdd(size,i,wfLoad(weightSlot+i).xyz,bounce,0.0);
+                        return;
+                    }
+#endif
                     float visibility=wfShadowHistory(size,samples,sampleNo,i,o.xyz,uint(wfLoad(5u*size+i).w),visible ? 1.0 : 0.0);
                     wfAdd(size,i,visibility*wfLoad(weightSlot+i).xyz,bounce,0.0);
                     return;

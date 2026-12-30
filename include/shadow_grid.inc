@@ -2,11 +2,19 @@
 #define S8(j) WF_AUX(256u+(j))
 #define S8V(j) V(floats(S8(j)),floats(S8((j)+1u)),floats(S8((j)+2u)))
 bool wfBlocker8(uint size,uint samples,V o,V d,float t) {
+#ifdef WF_S8_FAST
+    const uint stride=48u;
+    if(S8(0u)!=stride) return false;
+#else
     uint stride=S8(0u);
     if(stride!=18u && stride!=48u) return false;
+#endif
     V inv=1.0/(d+V(1e-25,1e-25,1e-25));
     uint pending=0u,node=0u;
-    for(uint level=0u;level<9u;++level) {
+#ifndef WF_S8_LIMIT
+#define WF_S8_LIMIT 9u
+#endif
+    for(uint level=0u;level<WF_S8_LIMIT;++level) {
         uint b=1u+node*stride;
         V origin=S8V(b),scale=S8V(b+3u);
         for(uint c=0u;c<8u;++c) {
@@ -28,9 +36,17 @@ bool wfBlocker8(uint size,uint samples,V o,V d,float t) {
             V r=o-S8V(j),u=S8V(j+3u),v=S8V(j+6u);
             V h=cross(d,v),q=cross(r,u);
             float det=dot(u,h);
+#ifdef WF_S8_FAST
+            // Test signed numerators before division. Uncertain edges fall through.
+            float ad=abs(det),sg=sign(det);
+            float s=dot(r,h)*sg,w=dot(d,q)*sg,z=dot(v,q)*sg;
+            if(min(s,w)>1e-4*ad && s+w<0.9999*ad && z>0.0005*ad && z<(t-0.0005)*ad
+               && ad>1e-4*length(u)*length(v)) return true;
+#else
             if(abs(det)<1e-4*length(u)*length(v)) continue;
             float s=dot(r,h)/det,w=dot(d,q)/det,z=dot(v,q)/det;
             if(min(s,w)>1e-4 && s+w<0.9999 && z>0.0005 && z<t-0.0005) return true;
+#endif
         }
         if(pending==0u) break;
 #ifdef WF_DX
@@ -107,5 +123,15 @@ float wfShadowHistory(uint size,uint samples,uint sampleNo,uint pixel,V p,uint t
         WF_HIST((frame&1u)*size+pixel)=(wfPack(z,0.0)&65535u)|(tag<<16u)|(uint(value*255.0+0.5)<<24u);
 #endif
     return value;
+}
+#endif
+
+#ifdef WF_MOVING_SHADE
+// Shadow-only opaque sliding flag, horizontal at y=1.55.
+bool wfFlagHit(V o,V d,float limit,float frame) {
+    if(abs(d.y)<1e-7) return false;
+    float t=(1.55-o.y)/d.y;
+    V p=o+t*d;
+    return t>0.00002 && t<limit && abs(p.x-(frame-5.0)*0.09)<0.19 && abs(p.z)<0.32;
 }
 #endif
