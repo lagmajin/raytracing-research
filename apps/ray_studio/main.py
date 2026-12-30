@@ -1,6 +1,7 @@
 """Ray Studio, a scene-independent desktop renderer."""
 from pathlib import Path
 import json
+import os
 from queue import Queue, Empty
 import sys
 from threading import Event, Thread
@@ -72,6 +73,7 @@ class Studio:
         check(f,'Keep GPU session','resident',True)
         if sys.platform=='win32':
             check(f,'GPU viewport (NVIDIA CUDA)','direct')
+            check(f,'Async double buffer (experimental)','ring',os.environ.get('RAY_STUDIO_RING')=='1')
         check(f,'Progressive accumulation','progressive')
         check(f,'Albedo + normal AOVs','guides')
         note(f,'Drag to orbit · Right drag to pan · Wheel to dolly. Release to trace a small preview.')

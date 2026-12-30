@@ -638,6 +638,8 @@ public:
     ~RayQueryPass() {
 #ifdef _WIN32
         if(cudaFilm_) CloseHandle(cudaFilm_);
+        for(auto h:cudaSync_) if(h) CloseHandle(h);
+        for(auto s:filmReady_) if(s) vkDestroySemaphore(device_,s,nullptr);
 #endif
         if(resolvePipeline_) vkDestroyPipeline(device_,resolvePipeline_,nullptr);
         if(serPipeline_) vkDestroyPipeline(device_,serPipeline_,nullptr);
@@ -1348,17 +1350,23 @@ public:
 #endif
     }
 
+    VkSemaphore selectFilm(uint64_t serial) {
+        if(filmReady_[0]) filmSlot_=unsigned(serial&1);
+        return filmReady_[filmSlot_];
+    }
     void reportFilm() const {
 #ifdef _WIN32
         if(cudaFilm_) std::cout<<" cuda_handle="<<uintptr_t(cudaFilm_)<<" cuda_bytes="<<cudaBytes_
                               <<" cuda_width="<<width_<<" cuda_height="<<height_;
+        if(cudaSync_[0]) std::cout<<" cuda_sync0="<<uintptr_t(cudaSync_[0])<<" cuda_sync1="<<uintptr_t(cudaSync_[1]);
 #endif
     }
     void recordCopy(VkCommandBuffer command, unsigned slot = 0) const {
         VkBufferMemoryBarrier b{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
         b.buffer=frames_[slot].staging.buffer;
-        b.size=VK_WHOLE_SIZE;
-        if(cudaReleased_) {
+        b.size=cudaBytes_ ? pixelCount_*16ull : VK_WHOLE_SIZE;
+        b.offset=filmSlot_*pixelCount_*16ull;
+        if(cudaReleased_[filmSlot_]) {
             b.srcQueueFamilyIndex=VK_QUEUE_FAMILY_EXTERNAL;
             b.dstQueueFamilyIndex=sampling_.families[0];
             b.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -1367,6 +1375,7 @@ public:
         VkBufferImageCopy copy{};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         copy.imageExtent = {width_, height_, 1};
+        copy.bufferOffset=b.offset;
         vkCmdCopyImageToBuffer(command, frames_[slot].image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                frames_[slot].staging.buffer, 1, &copy);
         if(cudaBytes_) {
@@ -1375,7 +1384,7 @@ public:
             b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
             b.dstAccessMask=0;
             vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,1,&b,0,nullptr);
-            cudaReleased_=true;
+            cudaReleased_[filmSlot_]=true;
         }
     }
 
@@ -1658,9 +1667,11 @@ public:
 
 private:
     VkDeviceSize cudaBytes_=0;
-    mutable bool cudaReleased_=false;
+    mutable bool cudaReleased_[2]{};
+    VkSemaphore filmReady_[2]{};
+    unsigned filmSlot_=0;
 #ifdef _WIN32
-    HANDLE cudaFilm_=nullptr;
+    HANDLE cudaFilm_=nullptr,cudaSync_[2]{};
 #endif
     template<class T> T load(const char* name) {
         T function = reinterpret_cast<T>(vkGetDeviceProcAddr(device_, name));
@@ -2414,7 +2425,21 @@ private:
 #ifdef _WIN32
             if(sampling_.interactive && !sampling_.history && !sampling_.resolve && std::getenv("RT_STUDIO_CUDA_FILM")) {
                 if(slots!=1 || sampling_.copyQueue) throw std::runtime_error("CUDA film requires single Studio queue");
-                frames_[i].staging=makeBuffer(physical_,device_,pixelCount_*16ull,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                if(std::getenv("RT_STUDIO_CUDA_RING")) {
+                    auto exportHandle=load<PFN_vkGetSemaphoreWin32HandleKHR>("vkGetSemaphoreWin32HandleKHR");
+                    VkExportSemaphoreCreateInfo external{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
+                    external.handleTypes=VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+                    VkSemaphoreCreateInfo create{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+                    create.pNext=&external;
+                    for(unsigned j=0;j<2;++j) {
+                        vkCheck(vkCreateSemaphore(device_,&create,nullptr,&filmReady_[j]),"create film semaphore");
+                        VkSemaphoreGetWin32HandleInfoKHR handle{VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR};
+                        handle.semaphore=filmReady_[j];
+                        handle.handleType=VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+                        vkCheck(exportHandle(device_,&handle,&cudaSync_[j]),"export film semaphore");
+                    }
+                }
+                frames_[i].staging=makeBuffer(physical_,device_,pixelCount_*(filmReady_[0] ? 32ull : 16ull),VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,false,&cudaBytes_);
                 auto get=reinterpret_cast<PFN_vkGetMemoryWin32HandleKHR>(vkGetDeviceProcAddr(device_,"vkGetMemoryWin32HandleKHR"));
                 if(!get) throw std::runtime_error("Win32 memory export unavailable");
@@ -3497,6 +3522,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     const char* napOption=std::getenv("RT_VK_RESIDENT_NAP");
     const bool napEnabled=sampling.interactive && napOption && std::string_view(napOption)=="1";
     int napMs=0;
+    uint64_t filmSerial=0;
     auto submitAndWait = [&](VkCommandBuffer command) {
         vkCheck(vkEndCommandBuffer(command), "vkEndCommandBuffer");
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -3941,9 +3967,27 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
                 scene.target=target+view.offset;
                 scene.up=originalUp;
             }
-            vkCheck(vkResetFences(device,1,&gpu.fence),"reset view fence");
+            auto filmSignal=rayQueryPass->selectFilm(filmSerial);
+            VkFence frameFence=gpu.fence;
+            if(filmSignal) {
+                if(!view.accumulating) throw std::runtime_error("CUDA ring requires camera accumulation");
+                if(!gpu.secondFence) vkCheck(vkCreateFence(device,&fenceInfo,nullptr,&gpu.secondFence),"film fence");
+                command=commands[filmSerial&1];
+                if(filmSerial&1) frameFence=gpu.secondFence;
+                if(filmSerial>=2 && vkGetFenceStatus(device,frameFence)!=VK_SUCCESS)
+                    vkCheck(vkWaitForFences(device,1,&frameFence,VK_TRUE,UINT64_MAX),"reuse film slot");
+            }
+            vkCheck(vkResetFences(device,1,&frameFence),"reset view fence");
             vkCheck(vkResetCommandBuffer(command,0),"reset view");
             vkCheck(vkBeginCommandBuffer(command,&begin),"begin view");
+            if(filmSignal && filmSerial) {
+                // Scratch and accumulation remain ordered on the render queue.
+                VkMemoryBarrier reuse{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+                reuse.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;
+                reuse.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
+                vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                     0,1,&reuse,0,nullptr,0,nullptr);
+            }
             rayQueryPass->resetFrame(command);
             const auto updated=sampling.studioService ? rayQueryPass->updateStudio(command,view.edit,scene) : 0;
             rayQueryPass->startWorkloadTimestamp(command,2);
@@ -3952,6 +3996,17 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
             rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,view.readback,4);
             if(sampling.studioService) rayQueryPass->startWorkloadTimestamp(command,5);
             auto waitStart=std::chrono::steady_clock::now();
+            if(filmSignal) {
+                vkCheck(vkEndCommandBuffer(command),"end film");
+                VkSubmitInfo draw{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                draw.commandBufferCount=1;
+                draw.pCommandBuffers=&command;
+                draw.signalSemaphoreCount=1;
+                draw.pSignalSemaphores=&filmSignal;
+                vkCheck(vkQueueSubmit(queue,1,&draw,frameFence),"submit film");
+                std::cout<<"film_submitted "<<++filmSerial<<std::endl;
+                continue;
+            }
             submitAndWait(command);
             double wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
             auto saveStart=std::chrono::steady_clock::now();
@@ -3969,6 +4024,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
                      <<" update_bytes="<<updated<<" save_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-saveStart).count();
             std::cout<<std::endl;
         }
+        if(filmSerial) vkCheck(vkQueueWaitIdle(queue),"drain film");
     }
     if (sampling.guides) {
         std::ofstream stream(sampling.guides, std::ios::binary);
@@ -4772,8 +4828,11 @@ int main(int argc, char** argv) {
             if(!inspect.pipelineExecutableInfo) throw std::runtime_error("pipelineExecutableInfo unsupported");
         }
 #ifdef _WIN32
-        if(sampling.interactive && std::getenv("RT_STUDIO_CUDA_FILM") && !sampling.cudaFilter)
+        if(sampling.interactive && std::getenv("RT_STUDIO_CUDA_FILM") && !sampling.cudaFilter) {
             rayQueryExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
+            if(std::getenv("RT_STUDIO_CUDA_RING"))
+                rayQueryExtensions.push_back(VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME);
+        }
 #endif
         if(sampling.cudaFilter) {
 #ifdef RT_ROOM_OIDN

@@ -175,3 +175,46 @@ with --record into an empty folder, then omit --record on the new revision.
 
 References for independent implementation: [NVIDIA simpleSurfaceWrite](https://github.com/NVIDIA/cuda-samples/blob/master/cpp/0_Introduction/simpleSurfaceWrite/simpleSurfaceWrite.cu)
 and [Pikulsky on GPU memory layout](https://jcgt.org/published/0015/01/02/paper.pdf).
+
+## Two-slot GPU handoff
+
+Optional Windows resident Beauty path. The shared output has two disjoint
+RGBA32F ranges (+31.64 MiB at 1080p before allocation alignment).
+The shading scratch and progressive accumulation remain ordered on one queue.
+DXR alternates allocators and signals a shared D3D12 fence. Vulkan alternates
+command buffers, fences and two exported binary semaphores with range-specific
+ownership transfers. CUDA waits on the producer in its snapshot stream.
+The worker submits the next batch before publishing the previous immutable
+snapshot. Native per-batch timestamp reads are bypassed. Resource reuse,
+completed snapshot publication, final drain and GL swap can still wait.
+This is not a fully GPU-driven renderer. No isolated CPU stall or GPU
+overlap percentage was measured.
+
+Comparisons on the same RTX 4070 Ti, driver 621.47, Windows Release,
+1920x1080, 4 x 1 spp, depth 4, seed 42. One warm-up and five timed poses
+per mode, baseline first. Wall-clock medians in ms. GUI uses check_progressive
+against 7aa2828. Worker uses check_ring on the new build with sharing off/on
+and includes IPC and CUDA snapshots but no Tk or GL. The pose sequences differ
+(degrees vs radians), so compare within a pair, not between tests.
+
+| Backend | Scene | GUI old | GUI ring | Worker old | Worker ring |
+|---|---|---:|---:|---:|---:|
+| DXR | Kitchen | 51.24 | 51.40 | 25.96 | 22.64 |
+| DXR | Junkshop | 145.36 | 147.40 | 138.03 | 143.06 |
+| Vulkan | Kitchen | 51.00 | 58.52 | 31.80 | 32.17 |
+| Vulkan | Junkshop | 135.44 | 129.80 | 140.97 | 122.59 |
+
+Initial semaphore trial retaining native waits gave GUI medians 50.73,
+152.21, 56.79 and 133.75 ms respectively. Short runs, no significance
+claim. Default off because improvements were inconsistent. The final
+24 GUI linear images and all 96 worker snapshots matched their respective
+references exactly. GL vs CPU transform peak difference one RGB8 level.
+Cancellation, camera changes and PNG/EXR smoke tested at 960x570, 16 spp.
+
+    python apps/ray_studio/check_ring.py out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt
+
+For check_progressive.py above, record with RAY_STUDIO_RING=0 and compare
+with RAY_STUDIO_RING=1. References reviewed for independent implementation:
+[NVIDIA D3D12](https://github.com/NVIDIA/cuda-samples/blob/master/cpp/5_Domain_Specific/simpleD3D12/simpleD3D12.cpp),
+[NVIDIA Vulkan](https://github.com/NVIDIA/cuda-samples/blob/master/cpp/5_Domain_Specific/simpleVulkan/main.cpp)
+and [Hybrid Parallel Rendering](https://www.ifi.uzh.ch/dam/jcr:ffffffff-eebf-adb0-0000-000005746973/HybridMultiGPU.pdf).

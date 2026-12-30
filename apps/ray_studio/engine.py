@@ -160,7 +160,7 @@ def render(source, opts, emit, preview=False, session=None):
                sky,sky.stat().st_mtime_ns if sky else None,opts['sky_scale'],
                tuple(opts['size']),tuple(opts[k] for k in ('azimuth','elevation','key','fov')),
                side.stat().st_mtime_ns if source.suffix.lower()=='.rt' and side.exists() else None,
-               opts.get('shared',True),opts.get('direct',False))
+               opts.get('shared',True),opts.get('direct',False),opts.get('ring',False))
 
         def draw_live():
             rgb = session.draw(resident.pose(session.camera,opts['orbit']),count,

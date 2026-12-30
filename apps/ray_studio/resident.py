@@ -20,6 +20,7 @@ class Resident:
 
     def close(self):
         if self.film is not None:
+            self.snapshot.synchronize()
             self.film.close()
             self.film = self.snapshot = self.mean = None
         if self.proc:
@@ -41,6 +42,12 @@ class Resident:
         self.key = None
 
     def request(self, message=None):
+        ring = message and self.film is not None and self.film.sync
+        if ring:
+            # The producer may reuse this slot only after the last CUDA read.
+            done = self.reads[self.serial&1]
+            if done is not None and not done.done:
+                done.synchronize()
         if message:
             print(message,file=self.proc.stdin,flush=True)
         logs = []
@@ -50,7 +57,12 @@ class Resident:
                                   (t.split('=',1) for t in line.split() if t.startswith('cuda_')))
             if line.startswith('view_error'):
                 raise RuntimeError(line)
-            if line.strip()=='view_ready':
+            if ring and line.startswith('film_submitted '):
+                if int(line.split()[1])!=self.serial+1:
+                    raise RuntimeError('Out-of-order GPU film')
+                self.serial += 1
+                return
+            if not ring and line.strip()=='view_ready':
                 return
             logs.append(line)
         raise RuntimeError('GPU session stopped\n'+''.join(logs)[-1500:])
@@ -71,7 +83,12 @@ class Resident:
         direct = os.name=='nt' and opts.get('direct',False)
         self.ready = {}
         env.pop('RT_STUDIO_CUDA_FILM',None)
+        env.pop('RT_STUDIO_CUDA_RING',None)
         if direct:
+            if opts.get('ring',os.environ.get('RAY_STUDIO_RING')=='1'):
+                env['RT_STUDIO_CUDA_RING']='1'
+            self.serial = 0
+            self.reads = [None,None]
             env['RT_STUDIO_CUDA_FILM'] = '1'
         elif os.name=='nt' and opts.get('shared',True):
             with scene.open(encoding='utf-8-sig') as file:
@@ -107,21 +124,35 @@ class Resident:
         self.key = key
 
     def draw(self,pose,count,emit):
-        result = None
+        result = pending = None
         for i in range(count):
             self.request('continue' if i else 'accumulate '+' '.join(map(str,pose)))
             # Older interactive backends may still write a PFM. A new process
             # always owns a fresh folder, so the file cannot be a stale frame.
             if self.film is not None:
-                # This stream must finish reading the shared film before the
-                # next render request. It need not wait for the GL presenter.
                 with self.snapshot:
-                    rgb = self.film.array[:,:,:3]
+                    film = self.film.acquire(self.serial,self.snapshot) if self.film.sync else self.film.array
+                    rgb = film[:,:,:3]
                     if self.studio or i==0:
                         result = rgb.copy()
                     else:
                         result = self.mean(result,rgb,np.float32(i+1))
-                self.snapshot.synchronize()
+                    if self.film.sync:
+                        done = self.snapshot.record()
+                        self.reads[(self.serial-1)&1] = done
+                if self.film.sync:
+                    # Publish a completed immutable snapshot while the next
+                    # native render is in flight. Always drain the final one.
+                    if pending is not None:
+                        previous,event = pending
+                        event.synchronize()
+                        emit(i,previous)
+                    if i+1<count:
+                        pending = result,done
+                        continue
+                    done.synchronize()
+                else:
+                    self.snapshot.synchronize()
             elif self.mapping is None or self.output.exists():
                 sample = read_pfm(self.output,dtype=np.float32)
             else:

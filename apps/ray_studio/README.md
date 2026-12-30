@@ -87,3 +87,9 @@ must use the same NVIDIA GPU. Disable GPU viewport for the host path if sharing
 is unavailable. Direct display is opt-in. PNG and EXR export explicitly download
 the image. Guide and Light Mix captures still use the host path.
 See [measurement and limitations](../../docs/ray-studio-live.md).
+
+With GPU viewport enabled, **Async double buffer (experimental)** enables
+two shared output slots and CUDA external semaphores. Requires current
+Release backends on Windows. Leave off on unsupported GPUs or when it
+increases latency. Extra film storage at 1080p is 31.64 MiB before alignment.
+Set RAY_STUDIO_RING=1 before launch to opt in by default.

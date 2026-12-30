@@ -36,15 +36,45 @@ class Film:
             win.CloseHandle(local)
         try:
             buffer=rt.cudaExternalMemoryBufferDesc()
-            buffer.size=w*h*16
+            self.sync=[]
+            self.dxr=api=='dxr'
+            if 'cuda_sync0' in info:
+                for i in range(1 if self.dxr else 2):
+                    value=info['cuda_sync'+str(i)]
+                    if not win.DuplicateHandle(int(studio.proc._handle),value,-1,ct.byref(local),0,False,2):
+                        raise ct.WinError(ct.get_last_error())
+                    try:
+                        sem=rt.cudaExternalSemaphoreHandleDesc()
+                        kinds=rt.cudaExternalSemaphoreHandleType
+                        sem.type=(kinds.cudaExternalSemaphoreHandleTypeD3D12Fence if self.dxr
+                                  else kinds.cudaExternalSemaphoreHandleTypeOpaqueWin32)
+                        sem.handle.win32.handle=local.value
+                        self.sync.append(checked(rt.cudaImportExternalSemaphore(sem)))
+                    finally:
+                        win.CloseHandle(local)
+            buffer.size=w*h*16*(2 if self.sync else 1)
+            if buffer.size>info['cuda_bytes']:
+                raise ValueError('Truncated film allocation')
             self.ptr=checked(rt.cudaExternalMemoryGetMappedBuffer(self.memory,buffer))
         except Exception:
+            for sem in self.sync: rt.cudaDestroyExternalSemaphore(sem)
             checked(rt.cudaDestroyExternalMemory(self.memory))
             raise
         raw=cp.cuda.UnownedMemory(int(self.ptr),buffer.size,self.memory)
-        self.array=cp.ndarray((h,w,4),cp.float32,memptr=cp.cuda.MemoryPointer(raw,0))
+        self.slots=cp.ndarray((2 if self.sync else 1,h,w,4),cp.float32,memptr=cp.cuda.MemoryPointer(raw,0))
+        self.array=self.slots[0]
+
+    def acquire(self,serial,stream):
+        slot=(serial-1)&1
+        params=rt.cudaExternalSemaphoreWaitParams()
+        if self.dxr:
+            params.params.fence.value=serial
+        sem=self.sync[0 if self.dxr else slot]
+        checked(rt.cudaWaitExternalSemaphoresAsync([sem],[params],1,stream.ptr))
+        return self.slots[slot]
 
     def close(self):
-        self.array=None
+        self.array=self.slots=None
+        for sem in self.sync: checked(rt.cudaDestroyExternalSemaphore(sem))
         checked(rt.cudaFree(self.ptr))
         checked(rt.cudaDestroyExternalMemory(self.memory))

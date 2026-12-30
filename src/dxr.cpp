@@ -3063,10 +3063,18 @@ int main(int argc,char** argv) {
         struct FilmHandle {
             HANDLE value=nullptr;
             ~FilmHandle(){ if(value) CloseHandle(value); }
-        } cudaHandle;
+        } cudaHandle,cudaReady;
+        ComPtr<ID3D12Fence> filmFence;
+        UINT64 filmSerial=0;
+        ComPtr<ID3D12CommandAllocator> spareFilmAllocator;
         uint64_t cudaBytes=0;
         if(interactive && !liveHistory && presentFrames<0 && std::getenv("RT_STUDIO_CUDA_FILM")) {
-            cudaFilm=d.buffer(imageBytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
+            if(std::getenv("RT_STUDIO_CUDA_RING")) {
+                check(d.device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&spareFilmAllocator)),"film allocator");
+                check(d.device->CreateFence(0,D3D12_FENCE_FLAG_SHARED,IID_PPV_ARGS(&filmFence)),"film fence");
+                check(d.device->CreateSharedHandle(filmFence.Get(),nullptr,GENERIC_ALL,nullptr,&cudaReady.value),"export film fence");
+            }
+            cudaFilm=d.buffer(imageBytes*(filmFence ? 2 : 1),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,
                               D3D12_RESOURCE_FLAG_NONE,D3D12_HEAP_FLAG_SHARED);
             auto desc=cudaFilm->GetDesc();
             cudaBytes=d.device->GetResourceAllocationInfo(0,1,&desc).SizeInBytes;
@@ -3665,6 +3673,7 @@ int main(int argc,char** argv) {
                      <<" enhanced="<<bool(enhanced)<<" wave_ops="<<bool(studioSequence.tag&16384u);
             if(cudaFilm) std::cout<<" cuda_handle="<<uintptr_t(cudaHandle.value)<<" cuda_bytes="<<cudaBytes
                                   <<" cuda_width="<<scene.width<<" cuda_height="<<scene.height;
+            if(filmFence) std::cout<<" cuda_sync0="<<uintptr_t(cudaReady.value);
             if(globalPath) {
                 void* data=nullptr;
                 D3D12_RANGE range{0,headerBytes};
@@ -3894,6 +3903,13 @@ int main(int argc,char** argv) {
             const int slot=extra ? iteration%submitPasses : 0;
             if(preview) preview->acquire();
             if(slot==0) {
+                if(filmFence) {
+                    if(!live.accumulating) throw std::runtime_error("CUDA ring requires camera accumulation");
+                    // CUDA has already consumed this slot before the client sends its reuse request.
+                    if(filmSerial>1 && d.fence->GetCompletedValue()<d.fenceValue-1)
+                        d.finishBatch(nullptr,d.fenceValue-1);
+                    d.allocator.Swap(spareFilmAllocator);
+                }
                 check(d.allocator->Reset(),"Reset allocator");
                 check(d.list->Reset(d.allocator.Get(),compare && (formula || probeBase || stereoPair) ? referencePSO.Get() : pipeline.Get()),"Reset list");
             } else {
@@ -4036,7 +4052,7 @@ int main(int argc,char** argv) {
             }
             if(preview) preview->draw(d.list.Get(),output.Get());
             if((!stereo || (!compare && iteration+1==iterations)) && (!interactive || live.readback) && !gpuSum && !copyQueue && (!gpuMean || iteration+1==extra) && (!lodSession || request.save))
-                d.list->CopyBufferRegion(cudaFilm ? cudaFilm.Get() : readback.Get(),0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
+                d.list->CopyBufferRegion(cudaFilm ? cudaFilm.Get() : readback.Get(),filmFence ? (filmSerial&1)*imageBytes : 0,output.Get(),resample && !bandShadow ? 4*imageBytes : 0,imageBytes);
             else if(gpuSum && iteration+1==extra) {
                 auto sumBarrier=barrier;
                 sumBarrier.Transition.pResource=sumBuffer.Get();
@@ -4063,7 +4079,13 @@ int main(int argc,char** argv) {
 #ifdef RT_PIX_EVENTS
             PIXBeginEvent(PIX_COLOR_DEFAULT,"Queue submit and fence wait");
 #endif
-            d.submit(&waitMs,framePipeline ? nullptr : transfer.Get(),copies[asyncReadback ? completedImages%2 : 0].Get());
+            d.submit(&waitMs,framePipeline ? nullptr : transfer.Get(),copies[asyncReadback ? completedImages%2 : 0].Get(),filmFence!=nullptr);
+            if(filmFence) {
+                check(d.queue->Signal(filmFence.Get(),++filmSerial),"signal CUDA film");
+                std::cout<<"film_submitted "<<filmSerial<<std::endl;
+                // Reading per-frame timestamps here would serialize both slots.
+                continue;
+            }
 #ifdef RT_PIX_EVENTS
             PIXEndEvent();
 #endif
@@ -4156,6 +4178,7 @@ int main(int argc,char** argv) {
             if(iteration>=0) (compare?baseline:samples)<<(iteration?",":"")<<"["<<elapsed<<","<<wall<<"]";
         }
           }
+        if(filmSerial) d.finishBatch();
         if(!lodSession) break;
         if(request.save) {
             D3D12_RANGE range{0,SIZE_T(imageBytes)};
