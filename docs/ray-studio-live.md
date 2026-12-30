@@ -137,3 +137,41 @@ byte stores against a single uchar4 output in the display kernel, not SVGF
 itself. CUDA events, 1080p random RGB in [0,10), 20 alternating batches of
 40 launches after two warmups, 0.038144 vs 0.037796 ms median with identical
 bytes. No change adopted given the small difference.
+
+## Progressive viewport update after d34a8cf
+
+The former PBO upload described above was replaced with direct CUDA surface
+writes to a registered GL texture. This removes one explicit RGBA8 copy per
+display (7.91 MiB at 1080p). Separate nonblocking CUDA streams handle film
+snapshots and display. Events defer freeing display inputs and surface handles.
+The worker still waits for the film read before allowing the renderer to
+overwrite it. GL map/unmap and swap can also wait. Standard progressive RGB
+unpacking and running mean are fused after the first batch. Studio already
+accumulates in the renderer. The UI checks for direct frames every 2 ms
+instead of 12 ms and drains queued events without another timer interval.
+
+Tested with the same RTX 4070 Ti and Release binaries. These timings include
+Tk GUI scheduling and four 1 spp updates per pose, unlike the previous 2 spp
+test. Depth 4, 1920x1080, warm-up at 0 degrees, median of yaw 1,-1,2,-2,0,
+near-transparent 2300x1200 window, wall time through final glFinish. Baseline
+first, one sequence each. Middle column retains hide/show on render start.
+Final keeps the previous surface mapped where possible.
+
+| API | Scene | d34a8cf ms | Intermediate ms | Final ms |
+|---|---|---:|---:|---:|
+| DXR | Kitchen | 68.33 | 72.18 | 56.97 |
+| DXR | Junkshop | 173.76 | 154.84 | 147.22 |
+| Vulkan | Kitchen | 89.27 | 68.66 | 53.17 |
+| Vulkan | Junkshop | 162.67 | 134.94 | 136.96 |
+
+All 24 final linear RGB frames matched the earlier direct implementation
+exactly. GL vs CPU display at native size differed by at most one RGB8 code.
+Checks and reference IO outside timing. Scheduling noise and GPU load can
+affect these short sequences. No isolated RT throughput or overlap claim.
+To reproduce, use the same check_progressive.py in both revisions. Run first
+with --record into an empty folder, then omit --record on the new revision.
+
+    python apps/ray_studio/check_progressive.py out/refs out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt --record
+
+References for independent implementation: [NVIDIA simpleSurfaceWrite](https://github.com/NVIDIA/cuda-samples/blob/master/cpp/0_Introduction/simpleSurfaceWrite/simpleSurfaceWrite.cu)
+and [Pikulsky on GPU memory layout](https://jcgt.org/published/0015/01/02/paper.pdf).

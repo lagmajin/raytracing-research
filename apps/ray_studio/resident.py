@@ -21,7 +21,7 @@ class Resident:
     def close(self):
         if self.film is not None:
             self.film.close()
-            self.film = None
+            self.film = self.snapshot = self.mean = None
         if self.proc:
             self.proc.stdin.close()
             try:
@@ -93,7 +93,13 @@ class Resident:
         self.request()
         if direct:
             try:
+                import cupy as cp
                 from studio_cuda_film import Film
+                self.snapshot = cp.cuda.Stream(non_blocking=True)
+                self.mean = cp.ElementwiseKernel(
+                    'float32 prev, float32 sample, float32 n','float32 out',
+                    'out = prev + (sample - prev) / n;', 'studio_update_mean',
+                    options=('--fmad=false',))
                 self.film = Film(self,a.backend,self.ready['cuda_width'],self.ready['cuda_height'])
             except Exception as exc:
                 self.close()
@@ -107,7 +113,15 @@ class Resident:
             # Older interactive backends may still write a PFM. A new process
             # always owns a fresh folder, so the file cannot be a stale frame.
             if self.film is not None:
-                sample = self.film.array[:,:,:3].copy()
+                # This stream must finish reading the shared film before the
+                # next render request. It need not wait for the GL presenter.
+                with self.snapshot:
+                    rgb = self.film.array[:,:,:3]
+                    if self.studio or i==0:
+                        result = rgb.copy()
+                    else:
+                        result = self.mean(result,rgb,np.float32(i+1))
+                self.snapshot.synchronize()
             elif self.mapping is None or self.output.exists():
                 sample = read_pfm(self.output,dtype=np.float32)
             else:
@@ -115,14 +129,8 @@ class Resident:
                 sample = np.ndarray(self.shape,'<f4',self.mapping,16)[:,:,:3].copy()
                 if not np.isfinite(sample).all():
                     raise ValueError('Non-finite GPU preview')
-            if self.studio or i==0:
-                result = sample
-            else:
-                result = result+(sample-result)/(i+1)
-            if self.film is not None:
-                # Finish the snapshot before the producer can overwrite the film.
-                import cupy as cp
-                cp.cuda.get_current_stream().synchronize()
+            if self.film is None:
+                result = sample if self.studio or i==0 else result+(sample-result)/(i+1)
             emit(i+1,result)
         return result
 

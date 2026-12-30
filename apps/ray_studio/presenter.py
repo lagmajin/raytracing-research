@@ -1,4 +1,4 @@
-"""Windows CUDA/OpenGL viewport. GL context and PBO belong to the Tk thread."""
+"""Windows CUDA/OpenGL viewport. GL context and texture belong to the Tk thread."""
 import ctypes as c
 import struct
 
@@ -26,31 +26,26 @@ swap = bind(gdi,'SwapBuffers',I,P)
 create = bind(gl,'wglCreateContext',P,P)
 current = bind(gl,'wglMakeCurrent',I,P,P)
 destroy = bind(gl,'wglDeleteContext',I,P)
-address = bind(gl,'wglGetProcAddress',P,c.c_char_p)
 
 
-def extension(name,result,*args):
-    ptr = address(name.encode())
-    if ptr in (None,1,2,3,P(-1).value):
-        raise RuntimeError('Missing OpenGL function '+name)
-    return c.WINFUNCTYPE(result,*args)(ptr)
 
-
-PBO = 0x88EC
 RGBA = 0x1908
 BYTE = 0x1401
 TEXTURE = 0x0DE1
 DISPLAY = cp.RawKernel(r"""
-extern "C" __global__ void encode(const float* rgb, unsigned char* dst, int count, float exposure) {
+extern "C" __global__ void encode(const float* rgb, cudaSurfaceObject_t dst, int width, int count, float exposure) {
     int i = blockIdx.x*blockDim.x+threadIdx.x;
     if(i>=count) return;
+    uchar4 color;
+    #pragma unroll
     for(int k=0;k<3;k++) {
         float x = fmaxf(rgb[i*3+k],0.f)*exposure;
         x = x/(1.f+x);
         float y = x<=.0031308f ? 12.92f*x : 1.055f*powf(x,1.f/2.4f)-.055f;
-        dst[4*i+k] = (unsigned char)__float2int_rn(255.f*y);
+        reinterpret_cast<unsigned char*>(&color)[k] = (unsigned char)__float2int_rn(255.f*y);
     }
-    dst[4*i+3]=255;
+    color.w=255;
+    surf2Dwrite(color,dst,(i%width)*4,i/width);
 }
 """,'encode')
 
@@ -61,7 +56,8 @@ class Presenter:
         self.dc = dc_for(hwnd)
         self.context = self.resource = None
         self.shape = None
-        self.buffer = U()
+        self.texture = U()
+        self.pending = []
         try:
             descriptor = c.create_string_buffer(40)
             # PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, RGBA.
@@ -72,9 +68,9 @@ class Presenter:
                     raise RuntimeError('No double-buffered OpenGL pixel format')
             self.context = create(self.dc)
             self.activate()
-            self.bind = extension('glBindBuffer',None,U,U)
-            self.allocate = extension('glBufferData',None,U,c.c_ssize_t,P,U)
-            extension('glGenBuffers',None,I,P)(1,c.byref(self.buffer))
+            self.stream = cp.cuda.Stream(non_blocking=True)
+            gl.glGenTextures(1,c.byref(self.texture))
+            gl.glBindTexture(TEXTURE,self.texture)
             gl.glEnable(TEXTURE)
             gl.glTexParameteri(TEXTURE,0x2801,0x2601)
             gl.glTexParameteri(TEXTURE,0x2800,0x2601)
@@ -89,36 +85,52 @@ class Presenter:
         if not self.context or not current(self.dc,self.context):
             raise RuntimeError('Failed to activate the viewport OpenGL context')
 
+    def retire(self,wait=False):
+        # Keep both the input allocation and the surface alive until the last
+        # kernel using them has completed. Never stall Tk for a normal frame.
+        while self.pending:
+            event,surface,_ = self.pending[0]
+            if wait:
+                event.synchronize()
+            elif not event.done:
+                break
+            self.pending.pop(0)
+            checked(rt.cudaDestroySurfaceObject(surface))
+
     def resize(self,w,h):
+        self.retire(wait=self.shape!=(w,h))
         if self.shape==(w,h): return
         if self.resource is not None:
             checked(rt.cudaGraphicsUnregisterResource(self.resource))
             self.resource = None
-        self.bind(PBO,self.buffer)
-        self.allocate(PBO,w*h*4,None,0x88E0)
-        self.bind(PBO,0)
+        self.shape = None
         gl.glTexImage2D(TEXTURE,0,0x8058,w,h,0,RGBA,BYTE,None)
-        flags = rt.cudaGraphicsRegisterFlags.cudaGraphicsRegisterFlagsWriteDiscard
-        self.resource = checked(rt.cudaGraphicsGLRegisterBuffer(self.buffer.value,flags))
+        flags = rt.cudaGraphicsRegisterFlags.cudaGraphicsRegisterFlagsSurfaceLoadStore
+        self.resource = checked(rt.cudaGraphicsGLRegisterImage(self.texture.value,TEXTURE,flags))
         self.shape = (w,h)
 
     def show(self,rgb,ev,width,height,*,verify=False):
         self.activate()
         h,w,_ = rgb.shape
         self.resize(w,h)
-        rgb = cp.ascontiguousarray(rgb,dtype=cp.float32)
-        stream = cp.cuda.get_current_stream()
-        checked(rt.cudaGraphicsMapResources(1,self.resource,stream.ptr))
-        try:
-            status,ptr,size = rt.cudaGraphicsResourceGetMappedPointer(self.resource)
-            checked((status,))
-            if size<w*h*4: raise RuntimeError('Truncated viewport buffer')
-            DISPLAY(((w*h+255)//256,),(256,),(rgb,np.uint64(int(ptr)),np.int32(w*h),np.float32(2**float(ev))))
-        finally:
-            checked(rt.cudaGraphicsUnmapResources(1,self.resource,stream.ptr))
-        self.bind(PBO,self.buffer)
-        gl.glTexSubImage2D(TEXTURE,0,0,0,w,h,RGBA,BYTE,None)
-        self.bind(PBO,0)
+        stream = self.stream
+        stream.wait_event(cp.cuda.get_current_stream().record())
+        with stream:
+            rgb = cp.ascontiguousarray(rgb,dtype=cp.float32)
+            checked(rt.cudaGraphicsMapResources(1,self.resource,stream.ptr))
+            try:
+                array = checked(rt.cudaGraphicsSubResourceGetMappedArray(self.resource,0,0))
+                desc = rt.cudaResourceDesc()
+                desc.resType = rt.cudaResourceType.cudaResourceTypeArray
+                desc.res.array.array = array
+                surface = checked(rt.cudaCreateSurfaceObject(desc))
+                try:
+                    DISPLAY(((w*h+255)//256,),(256,),
+                            (rgb,np.uint64(int(surface)),np.int32(w),np.int32(w*h),np.float32(2**float(ev))))
+                finally:
+                    self.pending.append((stream.record(),surface,rgb))
+            finally:
+                checked(rt.cudaGraphicsUnmapResources(1,self.resource,stream.ptr))
         scale = min(width/w,height/h,1)
         vw,vh = max(1,round(w*scale)),max(1,round(h*scale))
         left,bottom = (width-vw)//2,(height-vh)//2
@@ -142,6 +154,7 @@ class Presenter:
     def close(self):
         if self.context:
             current(self.dc,self.context)
+            self.retire(wait=True)
             if self.resource is not None:
                 rt.cudaGraphicsUnregisterResource(self.resource)
                 self.resource = None

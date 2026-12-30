@@ -282,10 +282,15 @@ class Studio:
         self.values['channel'].set('Beauty')
         self.layer.set('')
         self.layer.config(values=[])
-        self.frame = None
-        self.redraw()
+        direct = opts.get('direct') and opts['resident'] and opts['backend']!='cpu'
+        # Keep the last complete view visible until its replacement arrives.
+        # Remapping the GL child also triggers redundant Expose redraws.
+        if not (direct and self.surface.winfo_ismapped()):
+            self.frame = None
+            self.redraw()
         self.status.set('Rendering…')
         self.begin = time.perf_counter()
+        self.poll_ms = 2 if direct else 12
         def publish(tag,data):
             if self.cancel.is_set() and tag in ('frame','done'):
                 raise engine.Cancelled()
@@ -300,13 +305,13 @@ class Studio:
                 self.events.put(('error',str(exc)))
         self.job = Thread(target=work,daemon=True)
         self.job.start()
-        self.root.after(12,self.poll)
+        self.root.after(self.poll_ms,self.poll)
 
     def poll(self):
         try:
             tag,data = self.events.get_nowait()
         except Empty:
-            self.root.after(12,self.poll)
+            self.root.after(self.poll_ms,self.poll)
             return
         if tag=='proxy': self.proxy = data
         if tag=='catalog': self.catalog(data)
@@ -342,7 +347,7 @@ class Studio:
                     self.refresh()
                 self.status.set(f'{self.status.get()}   /   {time.perf_counter()-self.begin:.2f} s')
             return
-        self.root.after(12,self.poll)
+        self.root.after(0 if not self.events.empty() else self.poll_ms,self.poll)
 
     def show_gain(self):
         self.values['layer_gain'].set(self.gains.get(self.layer.get(),'1 1 1'))
