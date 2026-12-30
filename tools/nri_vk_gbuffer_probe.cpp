@@ -546,6 +546,7 @@ struct SamplingOptions {
     uint32_t samples = 0;
     uint32_t areaSamples = 0, areaFloor = 0;
     uint32_t ssaa = 1;
+    bool sequenceFrames = false;
     uint32_t instanceTriangles = 0, poseTriangles = 0;
     bool mipmaps = false;
     bool adaptive = false;
@@ -3824,7 +3825,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
         }
         while(view.next(sampling.studioService ? &scene : nullptr,sampling.studioService ? int(sampling.studio[0]) : 0)) {
             if(sampling.poseTriangles) rayQueryPass->selectFrame(frame++ & 1u);
-            else if(sampling.history) rayQueryPass->selectFrame(frame++ % 16777216u);
+            else if(sampling.history || sampling.sequenceFrames) rayQueryPass->selectFrame(frame++ % 16777216u);
             auto start=std::chrono::steady_clock::now();
             scene.eye=eye+view.offset;
             scene.target=scene.eye+view.direction(front,right,up)*length(target-eye);
@@ -4265,6 +4266,8 @@ int main(int argc, char** argv) {
             if(option.find('=')!=std::string::npos)
                 sampling.offsets=room_parallax::parse(option.substr(option.find('=')+1));
             sampling.stereo=true;
+        } else if (option == "--sequence-frames") {
+            sampling.sequenceFrames=true;
         } else if (option == "--pose-triangles" && i<argc) {
             auto count=std::stoull(argv[i++]);
             if(!count || count>=0x800000u) return 2;
@@ -4555,6 +4558,9 @@ int main(int argc, char** argv) {
         if(!sampling.misShaders.empty() && (!sampling.interactive || sampling.poseTriangles || sampling.packedVertices || sampling.pathWave ||
            sampling.studioService || sampling.timingReference || !fullPrimaryRay || sampling.tiles || sampling.resolve))
             throw std::runtime_error("MIS variants require plain interactive full-ray");
+        if(sampling.sequenceFrames && (!sampling.interactive || !fullPrimaryRay || !sampling.rayOnly ||
+           sampling.history || sampling.poseTriangles || sampling.pathWave || sampling.studioService))
+            throw std::runtime_error("--sequence-frames needs plain interactive full-ray without history or poses");
         if(sampling.poseTriangles && (!fullPrimaryRay || !sampling.rayOnly || !sampling.interactive || sampling.history || sampling.instanceTriangles ||
            sampling.spatialLeaf || sampling.roomCompact || sampling.studioService || sampling.pathOptions ||
            sampling.filmShift || sampling.studioClusters))

@@ -1012,7 +1012,7 @@ vec3 samplePoint(LightData light, vec3 a, vec3 b, vec3 c, vec2 uv) {
 // Separate four-point pilot. The estimate never includes pilot values, and all
 // emitters keep a minimum budget even when none of the pilot rays see a lamp.
 uint chooseBudget(uint pixel, uint source, vec3 position, vec3 ng, vec3 n, MaterialData m, vec3 incident) {
-#ifdef RT_MATCHED_CENTER
+#if defined(RT_MATCHED_CENTER) || defined(RT_Z_ONE)
     // Use the stochastic area path with a single point, including reverse MIS.
     return 1u;
 #endif
@@ -1344,6 +1344,20 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
             bool triangular=(sceneFeatures&64u)!=0u && light.meta.z!=0u;
 #endif
             uint frameKey=uint(params.right.w);
+#ifdef RT_Z_TIME
+            // Sample a 4x4 pixel tile over 16 frames. Only primary
+            // rectangular emitters use the new digital shift.
+            uint widthZ=uint(imageSize(outputImage).x);
+            uint px=linearIndex%widthZ, py=linearIndex/widthZ;
+            bool temporalZ=vertexKey==0u && light.meta.z==0u &&
+                           (count==1u || count==2u || count==4u);
+            uint zIndex=(px&1u)|((py&1u)<<1u)|((px&2u)<<1u)|((py&2u)<<2u);
+            uint phaseZ=frameKey&15u;
+#if RT_Z_TIME == 2
+            // Ahmed et al., Z++ Eq. 5, truncated to this tile.
+            phaseZ^=(phaseZ&2u)<<1u;
+#endif
+#endif
 #ifdef RT_TEMPORAL_PAIR
             // Same random rotation within a pair, independent between pairs.
             bool pairArea=vertexKey==0u && count==2u && roomAccumulation()==-2.0 && light.meta.z==0u;
@@ -1365,6 +1379,22 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #else
             const uint halfPeriod=0u;
 #endif
+#ifdef RT_Z_TIME
+            vec2 shiftZ=vec2(0);
+            if(temporalZ) {
+                uint seedZ=scramble((linearIndex-(px&3u)-(py&3u)*widthZ)
+                                     ^scramble(i+0x75923e15u)^scramble(frameKey>>4u));
+                uint indexZ=(zIndex^phaseZ)*count;
+                // Dimension two of the Sobol net, up to index 63.
+                uint yZ=0u;
+                for(uint k=0u,v=0x80000000u;k<6u;k++,v^=v>>1u)
+                    if((indexZ&(1u<<k))!=0u) yZ^=v;
+                key=seedZ^bitfieldReverse(indexZ);
+                // Apply a digital shift to both dimensions below.
+                vec2 zShift=(vec2(key>>9u,(scramble(seedZ^0xa0761d65u)^yZ)>>9u)+.5)/8388608.;
+                shiftZ=zShift;
+            }
+#endif
             vec2 shift = (vec2((key ^ halfPeriod) >> 9u, scramble(key ^ 0xa0761d65u) >> 9u) + 0.5) / 8388608.0;
 #ifdef RT_PROJECTED_CUTS
             uint blocked=0u, tested=0xffffffffu;
@@ -1373,6 +1403,9 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #else
             bool project=count>=16u && (roomFlags()&6u)==2u && light.meta.z==0u;
 #endif
+#endif
+#ifdef RT_Z_TIME
+            if(temporalZ) shift=shiftZ;
 #endif
             for (uint j = 0u; j < count; ++j) {
 #ifdef RT_PROJECTED_CUTS

@@ -221,3 +221,31 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 [Cross-wave packets and five paper pilots](cross-order.md)
 
 [Shadow majority, recent hit and four-basis glass measurements](srdh.md)
+## 高優先度の追加検証 22件
+
+検証の詳細は [時間方向のZサンプリングと初期試験](temporal-z.md)。優先度は検証順を表す。未検証の文献リンクは提案時のもの。
+
+|順|候補|状態・次の判定条件|
+|---|---|---|
+|S1|[Z++](https://research.nvidia.com/labs/rtr/publication/ahmed2026zpp/)|Vulkanで時間方向のみ試験。非一様・3Dは未検証|
+|S2|[Collaborative Texture Filtering](https://research.nvidia.com/labs/rtr/publication/akeninemoller2025collaborative/)|Kitchenの天板で共有可能数をCPU集計。圧縮展開のGPU費用は未測定|
+|S3|[Fast Procedural Noise](https://research.nvidia.com/labs/rtr/publication/fajardo2023noise/)|既存枠。CPUで高周波部分の抽選と非線形変換後の偏りを試験|
+|S4|[Residual Path Integrals](https://www.iliyan.com/publications/ResidualPathIntegral/)|既存枠。変更領域外の反射と影も含む差分を検証予定|
+|S5|[Practical Product Sampling](https://research.nvidia.com/publication/2020-07_practical-product-sampling-fitting-and-composing-warps)|CPUで1次元近似。遮蔽で分散が増える反例あり|
+|S6|[Hierarchical Penumbra Casting](https://users.aalto.fi/~ailat1/publications/laine2005eurographics_paper.pdf)|Kitchenで影の投影範囲をCPU試験。階層走査は未実装|
+|S7|[Hardware Ray Transforms](https://diglib.eg.org/items/33d31012-9fd9-46fe-be25-bff4fbef087c)|既存枠。毛髪向けにインスタンス増加費用を含めて検証予定|
+|S8|[NILE](https://research.nvidia.com/labs/rtr/publication/ahmed2026nile/)|未検証。レンズ・光源の2次元射影とバウンス間相関|
+|高01|[ART-Owen](https://arxiv.org/abs/2311.11664)|未検証。Sobolスクランブル費用|
+|高02|[Hilbert Curve](https://arxiv.org/abs/2207.05415)|未検証。Z順との低周波誤差比較|
+|高03|[Improved STF](https://arxiv.org/abs/2504.05562)|未検証。共有できないテクセルの補完|
+|高04|[Online Path Sampling Control](https://arxiv.org/abs/2005.07547)|未検証。カメラ移動とキャッシュ失効|
+|高05|[Charted MLT](https://arxiv.org/abs/1612.05395)|未検証。希少な鏡面経路|
+|高06|[Neural Control Variates](https://research.nvidia.com/publication/2020-11_neural-control-variates)|既存54で分散増。相関を改善できる場合のみ再試験|
+|高07|[Analytic Direct Illumination and Stochastic Shadows](https://eheitzresearch.wordpress.com/705-2/)|未検証。半影の残差分散|
+|高08|[Product Path Guiding Using LTC](https://sdiolatz.info/publications/PPPG.html)|未検証。光沢と遮蔽の併用|
+|高09|[Natural-Constraint Representation](https://lightrig.de/publications/p2014/HSLT/HSLT_preprint.pdf)|未検証。鏡面接続の成功率|
+|高10|[Incremental BVH](https://dcgi.fel.cvut.cz/publications/2015/bittner-cag-bvh/)|未検証。移動量別の再構築との比較|
+|高11|[Spatio-Temporal Architecture](https://dcgi.fel.cvut.cz/home/havran/ARTICLES/havran03egsr.pdf)|未検証。複数フレームのピークメモリ|
+|高12|[RTX Beyond Ray Tracing](https://diglib.eg.org/items/71027ff2-ee5e-416c-b157-077a8391645d)|未検証。四面体媒質が必要|
+|高13|[Once-More Scattered NEE](https://doi.org/10.1111/cgf.14583)|未検証。前方散乱の強い媒質|
+|高14|[Projected Spherical Caps](https://www.iliyan.com/publications/ProjectedSphericalCaps/)|既存の単体試験あり。球発光シーンでの統合は未検証|
