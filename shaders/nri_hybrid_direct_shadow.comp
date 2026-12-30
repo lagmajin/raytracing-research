@@ -1213,6 +1213,10 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
 #endif
             vec3 a, b, c;
             trianglePositions(light.meta.y, triangles[light.meta.y], a, b, c);
+#ifdef RT_AREA_INVARIANTS
+            vec3 edgeU=b-a, edgeV=c-a;
+            bool triangular=(sceneFeatures&64u)!=0u && light.meta.z!=0u;
+#endif
             uint frameKey=uint(params.right.w);
 #ifdef RT_TEMPORAL_PAIR
             // Same random rotation within a pair, independent between pairs.
@@ -1256,6 +1260,10 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 // Both vertices take j=0 only. The half-bin shift is
                 // strictly inside (0,1) even at the top 23-bit bin.
                 vec2 uv = shift;
+#elif defined(RT_AREA_INVARIANTS)
+                // At j=0 both offsets vanish. The half-bin rotation is in (0,1).
+                vec2 uv = shift;
+                if (j!=0u) uv=fract(shift+vec2(float(j)/float(count),float(bitfieldReverse(j))*2.3283064365386963e-10));
 #else
                 vec2 uv = fract(shift + vec2(float(j) / float(count), float(bitfieldReverse(j)) * 2.3283064365386963e-10));
 #endif
@@ -1279,7 +1287,12 @@ vec3 directLighting(uint linearIndex, uint sourcePrimitiveId, vec3 position,
                 knownClear=primaryRead!=0u && cacheable;
                 if(knownClear && (activeSamples&bit)==0u) continue;
 #endif
+#ifdef RT_AREA_INVARIANTS
+                vec2 coords=triangular ? sqrt(uv.x)*vec2(1.0-uv.y,uv.y) : uv;
+                vec3 point=a+edgeU*coords.x+edgeV*coords.y;
+#else
                 vec3 point = samplePoint(light, a, b, c, uv);
+#endif
 #ifdef RT_ROOM_OPENINGS
                 // Negative height denotes four joined side walls around a lamp.
                 float h=light.emission.w, plane=light.normal.w;
