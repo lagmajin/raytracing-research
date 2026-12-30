@@ -18,6 +18,18 @@ A C++ renderer for testing light transport algorithms on CPU, DirectX Raytracing
 
 *The Junk Shop* by Alex Treviño after Anaïs Maamar, *Classroom* by Christophe Seux, *Country Kitchen* by Jay-Artist. [Artwork licenses and changes](docs/gallery/README.md). Only the original software and documentation text use [MIT-0](LICENSE).
 
+## Full HD · materials and lighting
+
+Each cell shows **median seconds from launch to exit / linear RGB RMSE** on an RTX 4070 Ti. Click a scene for four full-resolution frames. A star marks the native engine that reads the original scene and supplies the separate 128 spp reference.
+
+| Scene | This renderer | Cycles | Mitsuba |
+|---|---:|---:|---:|
+| [Junkshop](docs/gallery/junkshop-authored.jpg) | Vulkan 5.975 / 0.108 | 5.303 / 0.050 ★ | 1.536 / 0.234 |
+| [Classroom](docs/gallery/classroom-authored.jpg) | Vulkan 7.045 / 0.229 | 2.183 / 0.101 ★ | 1.356 / 1.048 |
+| [Kitchen](docs/gallery/kitchen-authored.jpg) | DXR 2.594 / 0.778 | 2.545 / 0.726 | 1.018 / 0.226 ★ |
+
+Three fresh processes per path, 1920 × 1080, 16 spp or the closest renderer preset. Times include loading and output. Materials, light models and sample budgets differ. The native path has the lowest error in every scene. The Classroom conversion to Mitsuba has severe bright outliers. [Methods, limitations and reproduction](docs/authored.md) · [Raw data](docs/authored-results.json)
+
 ## What the experiments show
 
 - **Matching path depth.** On Kitchen, the wrong bounce setting raised mean brightness by 56%. With direct lighting matched, all three engines agreed to within 0.00001 in mean linear RGB. [DXR, Cycles and Mitsuba measurements](docs/parity.md)
@@ -25,6 +37,8 @@ A C++ renderer for testing light transport algorithms on CPU, DirectX Raytracing
 - **Scene preparation.** Junkshop took about 15 seconds from process launch to exit in the text-based DXR test, including about 13 milliseconds of GPU dispatch. The interval includes parsing, setup and output. [Raw measurements](docs/parity-results.json)
 
 ## Quick start
+
+[CPU smoke](https://github.com/lagmajin/raytracing-research/actions/workflows/cpu.yml) runs manually only. Pushes and pull requests do not start it.
 
 Windows, CMake 3.20+ and a C++17 compiler. This smoke render needs neither a GPU SDK nor downloaded scenes.
 

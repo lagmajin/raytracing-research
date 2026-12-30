@@ -31,7 +31,13 @@ parser.add_argument('--cycles-room',action='store_true',help='Classroom sky prob
 parser.add_argument('--classroom',action='store_true',help='Classroom UV maps and proxy emitters')
 parser.add_argument('--warm-room',action='store_true',help='warm daylight transport and contrast-preserving wood maps')
 parser.add_argument('--photographic',action='store_true',help='Classroom sun, aperture and coated wood')
+parser.add_argument('--classroom-fixtures',action='store_true',
+                    help='Classroom with render-level shades, original point lights, openings and Cycles nodes')
 args=parser.parse_args()
+if args.classroom_fixtures:
+    if args.studio:
+        parser.error('Classroom and Studio require different scene formats')
+    args.cycles_room=args.cycles_nodes=args.openings=args.point_fixtures=True
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
 if args.studio_hair and not args.studio:

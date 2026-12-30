@@ -25,7 +25,24 @@ parser.add_argument('--paired-fixed',action='store_true',help='compare a tree mo
 parser.add_argument('--fixture-mode',choices=('point','shell','day','tuned','diag','lobes','audit'),help='Classroom point-fixtures input')
 parser.add_argument('--paired-tree',action='store_true',help='compare with fixed 48-spp tree shader')
 parser.add_argument('--paired-day',action='store_true',help='compare tuned with day on the same input')
+parser.add_argument('--timing-batches',type=int,choices=range(1,17),help='repeat count for non-paired measurements')
 args=parser.parse_args()
+if args.timing_batches and (args.paired_tree or args.paired_grain or args.paired_fixed or args.paired_day):
+    parser.error('paired benchmarks control their own batch count')
+# A point-fixture export contains hidden sampling quads. The generic room
+# shader would expose them to camera rays instead of the actual shades.
+nodes = args.scene.with_suffix('.nodes')
+explicit_mode = (args.fixture_mode or args.tree_mode or args.visible_coat or args.adaptive_grain
+                 or args.local_budget or args.fixed_budget or args.paired_grain or args.paired_tree)
+if not explicit_mode and nodes.is_file():
+    with nodes.open(encoding='utf8') as stream:
+        tags = [stream.readline().split()[:1] for _ in range(12)]
+    if ['lamp_shade'] in tags and tags.count(['point_radial']) == 7:
+        args.fixture_mode='day'
+        print('Classroom: using the point lights and visible lamp shades')
+if args.fixture_mode:
+    args.gpu_nodes=True
+    args.resolve=args.resolve or 'box'
 if args.paired_day:
     if args.fixture_mode!='tuned' or args.paired_tree:
         parser.error('--paired-day requires tuned without --paired-tree')
@@ -109,6 +126,8 @@ cmd[cmd.index('--area-samples')+1]='2'
 cmd+=['--gpu-mean','--resident-frames',str(args.frames),'--direct-mode','full-ray','--mis',
       '--shadow-segment','offset-origin','--ray-only','--packed-vertices',
       '--triangle-positions','vertex-buffer','--timing-batches','8' if args.paired_grain else '1' if args.fixture_mode in ('diag','lobes','audit') else '5']
+if args.timing_batches:
+    cmd[cmd.index('--timing-batches')+1]=str(args.timing_batches)
 if args.paired_grain:
     cmd+=['--timing-reference',build/'cuts'/('roomday.spv' if args.paired_day else 'roomtree.spv' if args.paired_tree else 'roomfixed.spv' if args.paired_fixed else 'roomgrain.spv')]
 if args.resolve:
