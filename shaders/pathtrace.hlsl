@@ -265,7 +265,7 @@ float screenDepth(uint i,uint w) {
 #define RT_OPAQUE_WITNESS
 static uint primaryBlocker=0xffffffffu, backupBlocker=0xffffffffu;
 bool useOpaqueWitness() {
-#ifdef RT_PROJECTED_CUTS
+#if defined(RT_PROJECTED_CUTS) || defined(RT_DISTANCE_WITNESS) || defined(RT_FORCE_WITNESS)
     return true;
 #else
     return (control.y&0x00400000u)!=0;
@@ -466,6 +466,8 @@ float powerWeight(float a,float b) {
     float r=b/a; return 1/(1+r*r);
 #endif
 }
+#include "../include/area_mis_130.inc"
+
 #ifdef RT_ENV_NEE
 // CDF is stored after the photometry table in t9. Cell probabilities are
 // evaluated from the uploaded float CDF itself, matching collapsed intervals.
@@ -1394,7 +1396,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
 #ifdef RT_DENOISE_AOV
                 if(depth==1) bins[3]+=emitterRadiance(quads[h.quadIndex],-d);
 #endif
-                float w=delta ? 1 : powerWeight(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
+                float w=delta ? 1 : areaMis130(previousPdf,lightPdf(h.quadIndex,previous,p,h.n,previousN));
 #ifdef RT_CAST
                 if(depth>1) w*=movingExposure(o,p);
 #endif
@@ -1781,7 +1783,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                             float3 tint=rough ? layeredTint(depth,m,n,d,dir,warp,weft,coverage) : m.color;
                             if(geometric) tint=tint*horizonMask(h.n,n,dir);
                             float3 contribution=beta*tint*emitterRadiance(light,-dir)*
-                                DIRECT_TERM(pl,pdf,powerWeight(pl,pdf));
+                                DIRECT_TERM(pl,pdf,areaMis130(pl,pdf));
                             weight=dot(contribution,float3(.2126,.7152,.0722));
                             if(!isfinite(weight) || weight<0) weight=0;
                         }
@@ -1845,7 +1847,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 bool skip=false;
                 if(contributes && lens.z>0) {
                     float pl=probability*d2/projected;
-                    float w=powerWeight(pl,pdf);
+                    float w=areaMis130(pl,pdf);
                     float3 boundColor=beta*tint*emitterRadiance(q,-wi)*DIRECT_TERM(pl,pdf,w);
                     float bound=max(boundColor.x,max(boundColor.y,boundColor.z));
                     if(bound<=remaining) {
@@ -1857,7 +1859,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 if(!skip && (contributes || (control.z & 1u)!=0)) {
                     if(contributes) {
                     float pl=probability*d2/projected;
-                    float pb=pdf, w=powerWeight(pl,pb);
+                    float pb=pdf, w=areaMis130(pl,pb);
                     float3 so=offsetPoint(p,h.n,wi), sd=lp-so;
                     float dist=length(sd);
                     if(dist>2e-5) {
@@ -2985,7 +2987,7 @@ float3 spatialContribution(SpatialRecord receiver,uint qi,float3 lp,out float ta
     float projected=max(0.,dot(emitterAreaVector(q),-wi));
     if(cs<=0 || projected<=0) return 0;
     float pl=(1./control.w)*d2/projected, pb=cs/PI;
-    float3 c=receiver.albedoSum.xyz*emitterRadiance(q,-wi)*(cs/(PI*pl)*powerWeight(pl,pb));
+    float3 c=receiver.albedoSum.xyz*emitterRadiance(q,-wi)*(cs/(PI*pl)*areaMis130(pl,pb));
     target=dot(c,float3(.2126,.7152,.0722));
     if(!isfinite(target) || target<=0) { target=0; return 0; }
     return c;

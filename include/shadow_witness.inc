@@ -35,6 +35,16 @@ bool projectedInside(SV3 o, SV3 d, SV3 a, SV3 u, SV3 v) {
 }
 #endif
 bool blocksSegment(SV3 origin, SV3 dir, float lengthToLight, SV3 a, SV3 u, SV3 v) {
+#ifdef RT_DISTANCE_WITNESS
+    // Triangle AABB lower bound against the segment enclosing sphere.
+    // A rejected witness still takes the ordinary hardware visibility path.
+    SV3 halfRay = dir * (0.5 * lengthToLight);
+    SV3 center = (origin - a) + halfRay;
+    SV3 zero3 = SV3(0.0,0.0,0.0);
+    SV3 gap = max(zero3,max(min(zero3,min(u,v))-center,center-max(zero3,max(u,v))));
+    float radius2 = dot(halfRay,halfRay);
+    if (dot(gap,gap) > radius2 * 1.0001 + 1e-8) return false;
+#endif
 #if defined(RT_PROJECTED_CUTS)
     return projectedInside(origin,dir*lengthToLight,a,u,v);
 #elif defined(RT_DISABLE_SHADOW_WITNESS)
