@@ -22,7 +22,29 @@ uint witnessSource(uint x,uint y,uint width,uint height,uint passId) {
 #else
 #define SV3 float3
 #endif
-#ifdef RT_PROJECTED_CUTS
+#ifdef RT_SRDH
+// Per invocation only. A different blocker reduces confidence, while a
+// successful segment retest reinforces the current majority candidate.
+#ifdef GL_core_profile
+uint hotFace=0xffffffffu, hotVotes=0u;
+#else
+static uint hotFace=0xffffffffu, hotVotes=0u;
+#endif
+void observeFace(uint faceId) {
+#if RT_SRDH == 1
+    hotFace=faceId;
+#else
+    if(hotVotes==0u || hotFace==faceId) {
+        hotFace=faceId;
+        hotVotes=min(4u,hotVotes+1u);
+    } else {
+        --hotVotes;
+        if(hotVotes==0u) hotFace=0xffffffffu;
+    }
+#endif
+}
+#endif
+#if defined(RT_PROJECTED_CUTS) || defined(RT_SRDH)
 // Homogeneous segment test. T is independent of the endpoint, so all
 // accepted endpoints for a fixed origin lie in the same convex shadow.
 bool projectedInside(SV3 o, SV3 d, SV3 a, SV3 u, SV3 v) {
@@ -45,7 +67,7 @@ bool blocksSegment(SV3 origin, SV3 dir, float lengthToLight, SV3 a, SV3 u, SV3 v
     float radius2 = dot(halfRay,halfRay);
     if (dot(gap,gap) > radius2 * 1.0001 + 1e-8) return false;
 #endif
-#if defined(RT_PROJECTED_CUTS)
+#if defined(RT_PROJECTED_CUTS) || defined(RT_SRDH)
     return projectedInside(origin,dir*lengthToLight,a,u,v);
 #elif defined(RT_DISABLE_SHADOW_WITNESS)
     return false;

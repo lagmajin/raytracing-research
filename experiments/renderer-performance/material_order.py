@@ -1,11 +1,18 @@
-"""Resident comparison for paired material ordering on DXR and Vulkan."""
+"""Resident DXR/Vulkan comparisons. Pick one of --cross, --srdh, --glass
+or omit all three for material ordering. Optionally restrict to --dxr or --vk.
+"""
 import json, os, re, subprocess, sys
 from pathlib import Path
 import numpy as np
 import dxr_resident as bench
 
 cross='--cross' in sys.argv
-root=Path('out/cross-order' if cross else 'out/material-order')
+srdh='--srdh' in sys.argv
+glass='--glass' in sys.argv
+if sum((cross,srdh,glass))>1 or ('--dxr' in sys.argv and '--vk' in sys.argv):
+    raise SystemExit(__doc__)
+root=Path('out')/('glass-fit' if glass else 'srdh' if srdh else
+                  'cross-order' if cross else 'material-order')
 root.mkdir(exist_ok=True)
 def dxr():
     bench.root=root
@@ -19,9 +26,15 @@ def dxr():
         modes={'base':[], 'direction':['--clas-order'], 'material':['--clas-material']}
         if cross:
             modes={'base':[], 'cross':['--clas-cross'], 'predict':['--clas-predict']}
+        if srdh:
+            modes={'base':[], 'recent':['--clas-recent'], 'srdh':['--clas-srdh']}
+        if glass:
+            modes={'base':[], 'glass':['--clas-glass-fit']}
         for i in range(3):
             for name in (reversed(modes) if i%2 else modes):
                 row=bench.measure(scene,common,name,modes[name],i,ref)
+                if srdh:
+                    row['shadow_rays']=json.loads((root/(scene.stem+'.pfm.json')).read_text())['shadow_rays']
                 row.update(api='dxr',scene=label)
                 rows.append(row)
                 (root/'dxr.json').write_text(json.dumps(rows,indent=2)+'\n')
@@ -55,6 +68,10 @@ def vulkan():
         modes={'base':[], 'direction':['-DRT_ROOM_WAVE=1'], 'material':['-DRT_MATERIAL_ORDER=1']}
         if cross:
             modes={'base':[], 'cross':['-DRT_CROSS_TILE=1'], 'predict':['-DRT_CROSS_TILE=2']}
+        if srdh:
+            modes={'base':[], 'recent':['-DRT_SRDH=1'], 'srdh':['-DRT_SRDH=2']}
+        if glass:
+            modes={'base':[], 'glass':['-DRT_FRESNEL150=1']}
         refs=[]
         for name,flags in modes.items():
             defines=['-DRT_TRIANGLE_QUERY=1']+flags+(['-DRT_TWO_POSES=1'] if moving else [])
@@ -106,7 +123,7 @@ def paired():
     from live_temporal import command,update
     image=root/'paired.pfm'
     cmd=command('vulkan',Path('build-hybrid-preview-vulkan'),Path('out/interiors/kitchen'),image,'--interactive')
-    names=['base','cross','predict'] if cross else ['base','direction','material']
+    names=['base','recent','srdh'] if srdh else ['base','cross','predict'] if cross else ['base','direction','material']
     cmd[7]=root/'base.spv'
     for flag in ('--area-samples','--indirect-samples'):
         cmd[cmd.index(flag)+1]='2'
@@ -157,4 +174,5 @@ if __name__=='__main__':
         dxr()
     if '--dxr' not in sys.argv:
         vulkan()
-        paired()
+        if not glass:
+            paired()

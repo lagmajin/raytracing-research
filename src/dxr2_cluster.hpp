@@ -1,4 +1,5 @@
-static unsigned crossTile=0;
+static bool glassFit=false;
+static unsigned crossTile=0, blockerPolicy=0;
 static bool materialOrder=false;
 static bool clasOrder=false,clasStf=false;
 static bool clasTriangles=false;

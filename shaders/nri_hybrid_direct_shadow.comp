@@ -838,6 +838,16 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #ifdef RT_NO_WITNESS99
     reuse=false;
 #endif
+#ifdef RT_SRDH
+#if defined(RT_ROOM_NODES) || !defined(RT_TRIANGLE_QUERY)
+#error SRDH requires opaque triangle queries
+#endif
+    if(!writeVisibility && hotFace!=kMissId &&
+       cachedShadow(hotFace,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) {
+        observeFace(hotFace);
+        return 0.0;
+    }
+#endif
     if(reuse && primaryBlocker!=0xffffffffu) {
         if(cachedShadow(primaryBlocker,sourcePrimitiveId,light.meta.x,origin,shadowDirection,shadowDistance)) return 0.0;
 #ifndef RT_ONE_WITNESS
@@ -940,6 +950,10 @@ float areaWeight(uint linearIndex, uint sourcePrimitiveId, vec3 position, vec3 g
 #endif
     uint blockerPrimitive = kMissId;
     float blockerT = 0.0;
+#ifdef RT_SRDH
+    if(!visible && !writeVisibility)
+        observeFace(sourceTriangle(RT_PRIMITIVE(shadowQuery,true)+rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery,true)));
+#endif
     if (!visible && (reuse || mapped || writeVisibility)) {
         uint blockerTriangle = sourceTriangle(RT_PRIMITIVE(shadowQuery, true) + rayQueryGetIntersectionInstanceCustomIndexEXT(shadowQuery, true));
         if(reuse) {
@@ -1603,6 +1617,9 @@ vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint
 
 // Sample an ideal dielectric boundary between air and glass. Branch probability
 // cancels Fresnel in throughput. Transmission retains the radiance eta^2 factor.
+#ifdef RT_FRESNEL150
+#include "../include/fresnel150.inc"
+#endif
 vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth, uint path,
                 inout vec3 throughput) {
     float ci = clamp(-dot(incident, n), 0.0, 1.0);
@@ -1612,6 +1629,9 @@ vec3 dielectric(vec3 incident, vec3 n, float eta, float randomValue, uint depth,
     float rs = (eta * ci - ct) / (eta * ci + ct);
     float rp = (ci - eta * ct) / (ci + eta * ct);
     float F = clamp(0.5 * (rs * rs + rp * rp), 0.0, 1.0);
+#ifdef RT_FRESNEL150
+    if(eta==1.0/1.5) F=fitted150(ci);
+#endif
     if (F >= 1.0) return reflect(incident, n);
     // At the first vertex all paths see the same boundary. Allocate both lobes
     // and divide by their actual fractions, keeping the total path budget fixed.

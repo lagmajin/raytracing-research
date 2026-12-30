@@ -422,6 +422,10 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
             h.quadIndex=faceSlot(q.CommittedInstanceID(),q.CommittedPrimitiveIndex())/2;
     }
 #endif
+#ifdef RT_SRDH
+    if(shadow && h.found && q.CommittedStatus()==COMMITTED_TRIANGLE_HIT && q.CommittedInstanceID()!=1)
+        observeFace(q.CommittedGeometryIndex());
+#endif
     if(!h.found || shadow) return h;
     h.t=q.CommittedRayT();
     h.instance=q.CommittedInstanceIndex();
@@ -602,11 +606,17 @@ float3 cosineSample(float3 n,float u,float w) {
     float3 t=normalize(cross(abs(n.z)<0.9 ? float3(0,0,1) : float3(0,1,0),n));
     return normalize(t*(r*cos(phi))+cross(n,t)*(r*sin(phi))+n*sqrt(1-u));
 }
+#ifdef RT_FRESNEL150
+#include "../include/fresnel150.inc"
+#endif
 float fresnel(float ci,float ei,float et,out float ct) {
     ct=0;
     float st2=(ei/et)*(ei/et)*max(0.0,1-ci*ci);
     if(st2>=1) return 1;
     ct=sqrt(1-st2);
+#ifdef RT_FRESNEL150
+    if(ei==1.0 && et==1.5) return fitted150(ci);
+#endif
     float rs=(ei*ci-et*ct)/(ei*ci+et*ct), rp=(et*ci-ei*ct)/(et*ci+ei*ct);
     return (rs*rs+rp*rp)*0.5;
 }
@@ -2110,6 +2120,18 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                                         }
                                     } else --counts.x;
 #else
+#ifdef RT_SRDH
+                                    bool blocked=false;
+                                    [branch] if(hotFace!=0xffffffffu && hotFace!=qi && hotFace!=h.quadIndex) {
+                                        Quad candidate=quads[hotFace];
+                                        blocked=projectedInside(so,sd,candidate.p,candidate.u,candidate.v);
+                                    }
+                                    if(blocked) {
+                                        observeFace(hotFace);
+                                        visible=false;
+                                        --counts.x;
+                                    } else
+#endif
                                     visible=!intersect(so,sd/dist,1e-6,dist-2e-5,true).found;
 #endif
 #endif
