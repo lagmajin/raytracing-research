@@ -1,5 +1,22 @@
 # Raytracing Research
 
+**Which rays can we skip, and what happens to the image?**
+
+A C++ research renderer for testing light transport optimizations on CPU, DirectX Raytracing and Vulkan. Experiments track rendering cost alongside image error and document cases where an optimization fails.
+
+[**Reproduce the GPU benchmark**](docs/studio-baseline.md) · [Raw timings](docs/studio-baseline.json) · [Image quality studies](docs/junkshop-studio.md) · [Research roadmap](docs/research.md)
+
+### Junkshop · 1920 × 1080 · 12 spp cap
+
+| RTX 4070 Ti · resident GPU time | Median | P95 | Requests |
+|:--|--:|--:|--:|
+| DirectX Raytracing | 374.19 ms | 381.20 ms | 20 |
+| Vulkan | 270.76 ms | 278.28 ms | 20 |
+
+One local GPU, two independent starts per backend. Excludes initialization, image transfer and external denoising. The backends produce different images. These timings do not establish equal-quality performance.
+
+### 研究テーマとシーン別の検証
+
 [DXR / Vulkan のレイ・材質・テクスチャ LOD と GPU 自動選択](docs/ray-lod.md)
 
 [室内ベンチマーク　Contemporary Bathroom・Country Kitchen](docs/interior-bvh.md)
