@@ -1,0 +1,256 @@
+{
+  "dxr": [
+    {
+      "scene": "kitchen",
+      "slot": 0,
+      "shader": "dxr-legacy.bin",
+      "setup_s": 2.605990899988683,
+      "gpu_ms": [
+        7.924225,
+        10.189679999999997,
+        10.478274
+      ],
+      "mse": 0.34039298961059566,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "scene": "kitchen",
+      "slot": 1,
+      "shader": "dxr-native.bin",
+      "setup_s": 2.605990899988683,
+      "gpu_ms": [
+        8.231425,
+        9.865943499999993,
+        10.811917
+      ],
+      "mse": 0.34039298961059566,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "scene": "kitchen",
+      "slot": 2,
+      "shader": "kitchen.dxil",
+      "setup_s": 2.605990899988683,
+      "gpu_ms": [
+        7.389695,
+        8.092569000000001,
+        8.2618043
+      ],
+      "mse": 0.34039298961059566,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "scene": "kitchen-openpbr",
+      "slot": 0,
+      "shader": "dxr-native.bin",
+      "setup_s": 2.2553787999931956,
+      "gpu_ms": [
+        8.669184999999999,
+        9.294441500000001,
+        9.982924799999997
+      ],
+      "mse": 0.34168086395505376,
+      "changed": 145412,
+      "compiler_delta": 0.0,
+      "rmse": 0.010232003976863514
+    },
+    {
+      "scene": "kitchen-openpbr",
+      "slot": 1,
+      "shader": "kitchen.dxil",
+      "setup_s": 2.2553787999931956,
+      "gpu_ms": [
+        7.678459999999999,
+        8.332389000000001,
+        8.3571617
+      ],
+      "mse": 0.34168086395505376,
+      "changed": 145412,
+      "compiler_delta": 0.0,
+      "rmse": 0.010232003976863514
+    },
+    {
+      "scene": "kitchen-openpbr",
+      "slot": 0,
+      "shader": "dxr-native.bin",
+      "setup_s": 2.3083834999997634,
+      "gpu_ms": [
+        8.67174,
+        11.233389999999998,
+        11.728273
+      ],
+      "mse": 0.34168086395505376,
+      "changed": 145412,
+      "compiler_delta": 0.0,
+      "rmse": 0.010232003976863514
+    },
+    {
+      "scene": "kitchen-openpbr",
+      "slot": 1,
+      "shader": "kitchen.dxil",
+      "setup_s": 2.3083834999997634,
+      "gpu_ms": [
+        7.689215,
+        9.857795999999999,
+        10.215141
+      ],
+      "mse": 0.34168086395505376,
+      "changed": 145412,
+      "compiler_delta": 0.0,
+      "rmse": 0.010232003976863514
+    },
+    {
+      "scene": "kitchen",
+      "slot": 0,
+      "shader": "dxr-legacy.bin",
+      "setup_s": 2.5517611999966903,
+      "gpu_ms": [
+        7.6841,
+        8.2514435,
+        8.470418099999998
+      ],
+      "mse": 0.34039298961059566,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "scene": "kitchen",
+      "slot": 1,
+      "shader": "dxr-native.bin",
+      "setup_s": 2.5517611999966903,
+      "gpu_ms": [
+        8.008704999999999,
+        8.530791,
+        8.908655899999998
+      ],
+      "mse": 0.34039298961059566,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "scene": "kitchen",
+      "slot": 2,
+      "shader": "kitchen.dxil",
+      "setup_s": 2.5517611999966903,
+      "gpu_ms": [
+        7.34976,
+        7.841022,
+        8.0309553
+      ],
+      "mse": 0.34039298961059566,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    }
+  ],
+  "vulkan": [
+    {
+      "scene": "kitchen",
+      "slot": 0,
+      "shader": "vulkan-legacy.bin",
+      "setup_s": 2.9506097999983467,
+      "gpu_ms": [
+        7.048464,
+        10.996627199999999,
+        11.45745472
+      ],
+      "mse": 0.26475762806040704,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "scene": "kitchen",
+      "slot": 1,
+      "shader": "vulkan-native.bin",
+      "setup_s": 2.9506097999983467,
+      "gpu_ms": [
+        6.989056,
+        11.002203199999999,
+        11.16869568
+      ],
+      "mse": 0.26475762806040704,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "scene": "kitchen-openpbr",
+      "slot": 0,
+      "shader": "vulkan-native.bin",
+      "setup_s": 2.9401930999883916,
+      "gpu_ms": [
+        9.290880000000001,
+        21.326803199999997,
+        22.125975679999996
+      ],
+      "mse": 0.26561264270879237,
+      "changed": 234634,
+      "compiler_delta": 0.0,
+      "rmse": 0.010622139490426947
+    },
+    {
+      "scene": "kitchen-openpbr",
+      "slot": 0,
+      "shader": "vulkan-native.bin",
+      "setup_s": 3.6944004999968456,
+      "gpu_ms": [
+        9.42328,
+        20.9793568,
+        21.64129504
+      ],
+      "mse": 0.26561264270879237,
+      "changed": 234634,
+      "compiler_delta": 0.0,
+      "rmse": 0.010622139490426947
+    },
+    {
+      "scene": "kitchen",
+      "slot": 0,
+      "shader": "vulkan-legacy.bin",
+      "setup_s": 3.684502300005988,
+      "gpu_ms": [
+        7.268176,
+        8.6032784,
+        9.278402239999997
+      ],
+      "mse": 0.26475762806040704,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    },
+    {
+      "scene": "kitchen",
+      "slot": 1,
+      "shader": "vulkan-native.bin",
+      "setup_s": 3.684502300005988,
+      "gpu_ms": [
+        7.454575999999999,
+        8.2463744,
+        8.46639296
+      ],
+      "mse": 0.26475762806040704,
+      "changed": 0,
+      "compiler_delta": 0.0,
+      "rmse": 0.0
+    }
+  ],
+  "cpu": {
+    "wall_seconds_abba": [
+      93.2038876,
+      86.4749901,
+      82.587266,
+      80.7143515
+    ],
+    "changed": 95098,
+    "rmse": 0.03634969811013471
+  }
+}

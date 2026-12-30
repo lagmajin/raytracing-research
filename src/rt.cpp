@@ -190,6 +190,8 @@ static Vec finishTint(const Material& m,Vec n,Vec d,Vec wi,Vec warp,Vec weft,dou
     if(m.finish==Finish::Plain) return m.color*ggxWeight(m,n,d,wi);
     double x=1-std::sqrt(std::clamp(.5*(1-dot(d,wi)),0.,1.));
     double edge=x*x*x*x*x;
+    if(m.finish==Finish::OpenPbrMetal)
+        return (m.color*(1-edge)+Vec{edge,edge,edge})*ggxWeight(m,n,d,wi);
     if(m.detail==6 || m.detail==9 || (m.detail>=12 && m.detail<=15)) {
         // Cosine-averaged escape probability and repeated internal returns.
         double loss=.72*m.alpha, avg=1-loss/3;
@@ -876,6 +878,7 @@ void Scene::load(const std::string& path, std::vector<std::string>* deferredMaps
                     m.visible=m.finish==Finish::Varnish ? .25 : 0;
                     kind="ggx";
                 }
+                if(kind=="openpbr_metal") { m.finish=Finish::OpenPbrMetal; kind="ggx"; }
                 if(kind=="hair") { m.strand=true; kind="diffuse"; }
                 if(kind=="diffuse") m.kind=Kind::Diffuse;
                 else if(kind=="materialx") {
@@ -2899,7 +2902,7 @@ static Vec traceImpl(const Scene& s,Ray ray,Rng& rng,const Options& opt,Stats& s
         }
         if(depth==1 && aov>=transport::lobes) {
             if(m.kind==Kind::Mirror || m.kind==Kind::Glass) primary=2;
-            else if(m.kind==Kind::GGX && m.finish==Finish::Plain) primary=1;
+            else if(m.kind==Kind::GGX && (m.finish==Finish::Plain || m.finish==Finish::OpenPbrMetal)) primary=1;
             else if(dot(h.p-localPoint,h.p-localPoint)>0) primary=4;
         }
         const bool rough=m.kind==Kind::GGX;

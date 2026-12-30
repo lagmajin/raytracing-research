@@ -31,6 +31,8 @@ def session(api,args,files,label,small=False,pending=None,recording=None):
     build=Path('build-hybrid-preview-'+api)
     image=args.out/f'{api}-{label}.pfm'
     cmd=command(api,build,args.room,image,'--interactive')
+    if getattr(args,'scene_file',None):
+        cmd[1]=args.scene_file
     if small:
         cmd[1]=args.room/'small.rt'
     if api=='dxr':

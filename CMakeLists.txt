@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(raytracing_research LANGUAGES CXX)
 find_package(Threads REQUIRED)
+include(cmake/MaterialInterop.cmake)
 option(RT_BVH_DENSE_NODES "Use 240-byte CPU BVH8 nodes instead of 256-byte nodes" OFF)
 if(RT_BVH_DENSE_NODES)
   add_compile_definitions(RT_BVH_DENSE_NODES=1)

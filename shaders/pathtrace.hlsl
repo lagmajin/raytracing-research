@@ -549,6 +549,7 @@ float3 sampleEmitter(Quad q,float a,float b) {
 }
 #include "light_tree.hlsli"
 #include "../include/rosen106.inc"
+#include "../include/openpbr_metal.inc"
 float lightPdf(uint qi,float3 from,float3 p,float3 n,float3 receiver) {
     float3 d=p-from; float d2=dot(d,d);
     if(d2==0 || control.w==0) return 0;
@@ -716,6 +717,7 @@ float3 finishTint(Material m, float3 n, float3 d, float3 wi, float3 warp,float3 
     if(m.texturePad.x==0) return m.color*ggxWeight(m,n,d,wi);
     float x=1-sqrt(saturate(.5*(1-dot(d,wi))));
     float edge=x*x*x*x*x;
+    if(m.texturePad.x==5u) return openPbrMetal(m.color,d,wi)*ggxWeight(m,n,d,wi);
     if(m.texturePad.y==6 || m.texturePad.y==9 || (m.texturePad.y>=12 && m.texturePad.y<=15)) {
         float loss=.72*m.alpha, avg=1-loss/3;
         float v=1-loss*(1-saturate(-dot(n,d)));
@@ -1736,11 +1738,11 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
                 float r=m.kind==4 ? sqrt(saturate(m.alpha)) : (glossyPath ? 0 : 1);
                 frameSurface=float4(max(m.color,0),m.texturePad.x==3u ? -max(r,0.001) : r);
             }
-            primaryLobe=(m.kind==1 || m.kind==2 || (m.kind==4 && m.texturePad.x==0 && m.texturePad.y!=22u)) ? 1 : 0;
+            primaryLobe=(m.kind==1 || m.kind==2 || (m.kind==4 && (m.texturePad.x==0 || m.texturePad.x==5u) && m.texturePad.y!=22u)) ? 1 : 0;
         }
         if(depth==1 && (dimensions.w >> 24)>=6u) {
             if(m.kind==1 || m.kind==2) primaryLobe=2;
-            else if(m.kind==4 && m.texturePad.x==0) primaryLobe=1;
+            else if(m.kind==4 && (m.texturePad.x==0 || m.texturePad.x==5u)) primaryLobe=1;
             else if(any(p!=localPoint)) primaryLobe=4;
         }
         bool rough=m.kind==4;
@@ -1784,7 +1786,7 @@ float3 trace(float3 o,float3 d,inout uint rng,inout uint4 counts,inout float omi
         // Choose the proposal before drawing any samples. A skipped light
         // proposal must also disappear from the reverse MIS denominator.
         bsdfOnly=false;
-        if(rough && m.alpha<0.16 && m.texturePad.x==0 && control.w>0 && !terminal &&
+        if(rough && m.alpha<0.16 && (m.texturePad.x==0 || m.texturePad.x==5u) && control.w>0 && !terminal &&
            depth+1u<(dimensions.w&0xffffffu)) {
             mixWeight=1;
             Quad lamp=quads[lights[0]];

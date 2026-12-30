@@ -81,7 +81,7 @@ inline uint pathSobol(uint s,uint dim,uint key) {
         if((gray&(1u<<j))!=0) x^=directions[dim][j];
     }
     uint salt=cameraHash(key^cameraHash(dim+73u)), prefix=1, y=0;
-    for(uint j=0;j<8;j++) {
+    for(uint step=0;step<8;step++) {
         uint bit=x>>31;
         y=(y<<1)|(bit^(cameraHash(salt^prefix)>>31));
         prefix=(prefix<<1)|bit;

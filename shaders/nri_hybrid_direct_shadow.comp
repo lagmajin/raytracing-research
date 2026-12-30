@@ -457,6 +457,8 @@ float roomGGX(MaterialData m,vec3 n,vec3 v,vec3 l,float iso) {
 }
 #endif
 bool splitFilter() { return ((roomFlags() >> 20u)&3u)==2u; }
+#define OPENPBR_GLSL
+#include "../include/openpbr_metal.inc"
 vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,float coatTerm,out vec3 coat) {
     coat=vec3(0);
 #ifdef RT_MATCHED_CENTER
@@ -494,6 +496,7 @@ vec3 finishResponse(MaterialData m,vec3 n,vec3 incident,vec3 wi,float coatTerm,o
 #endif
     }
 #endif
+    if(m.finishData.x==5u) return openPbrMetal(m.diffuse.rgb,incident,wi);
     if (m.finishData.w==0u) return vec3(1);
     vec3 t=m.coeff[0].xyz;
     if (m.finishData.x==2u) {
@@ -2261,6 +2264,7 @@ vec3 traceWalk(uint pixel, uint path, vec3 position, vec3 geometricNormal,
 #ifdef RT_ROOM_POINT
         if(shadeMesh(materials[triangle.ids.y])) tint=shadeGlow(tint,shadingNormal,direction);
 #endif
+        if(surface.finishData.x==5u) { surface.diffuse.rgb=tint; tint=vec3(1); }
         throughput*=tint;
         if(paired && all(equal(throughput,vec3(0)))) break;
         if (surface.kind == 2u) {
@@ -2752,7 +2756,7 @@ void main() {
     // Preview GGX has one reflective lobe, including on varnished surfaces.
     frameGlossy = material.kind == 3u || material.kind == 4u || material.kind == 5u;
     if (material.kind == 3u || material.kind == 4u) primaryLobe = 2u;
-    if (material.kind == 5u && material.finishData.x == 0u) primaryLobe = 1u;
+    if (material.kind == 5u && (material.finishData.x == 0u || material.finishData.x == 5u)) primaryLobe = 1u;
     if (material.kind == 5u && material.finishData.x == 1u && material.finishData.w==0u) primaryLobe = 5u;
     // Thin felt diffusion. Project a Gaussian tangent displacement back onto
     // the same material. Reject gaps and sharp folds, retaining local albedo.
@@ -2786,6 +2790,7 @@ void main() {
     prepareGrain(material,grainTriangle,rawUv,shadingNormal,grainNormal);
 #endif
 #endif
+    if(material.finishData.x==5u) { material.diffuse.rgb=albedo; albedo=vec3(1); }
     prepareFinish(material,sourcePrimitiveId,rawUv,uvData.zw,cameraDirection,geometricNormal,shadingNormal,albedo);
 #ifdef RT_ROOM_LOBES
     // Auxiliary pigment guide, not an additive transport contribution.

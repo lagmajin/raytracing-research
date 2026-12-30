@@ -217,10 +217,10 @@ def check_scene(scene_path):
             if separator and (not kind.startswith("ggx") or proposal not in ("v", "mix", "pick", "lit")):
                 add("error", "invalid_material", file_path, line, f"unsupported material proposal {proposal!r}")
                 continue
-            if kind not in ("diffuse", "ggx1", "ggx", "ggxms", "ggxauto", "mirror", "glass", "light"):
+            if kind not in ("diffuse", "ggx1", "ggx", "ggxms", "ggxauto", "openpbr_metal", "mirror", "glass", "light"):
                 add("error", "invalid_material", file_path, line, f"unknown material kind {kind!r}")
                 continue
-            count = 3 + int(kind in ("ggx", "ggxms", "ggxauto")) + int(kind == "glass")
+            count = 3 + int(kind in ("ggx", "ggxms", "ggxauto", "openpbr_metal")) + int(kind == "glass")
             if len(args) != 2 + count:
                 add("error", "invalid_row", file_path, line, f"material {kind} expects {count} numeric parameter(s)")
                 continue
@@ -228,7 +228,7 @@ def check_scene(scene_path):
             if values is not None:
                 if min(values[:3]) < 0 or (kind != "light" and max(values[:3]) > 1):
                     add("error", "invalid_material", file_path, line, "material color is outside supported range")
-                if kind in ("ggx", "ggxms", "ggxauto") and not .125 <= values[3] <= 1:
+                if kind in ("ggx", "ggxms", "ggxauto", "openpbr_metal") and not .125 <= values[3] <= 1:
                     add("error", "invalid_material", file_path, line, "GGX alpha must be in [.125,1]")
                 if kind == "glass" and values[3] <= 1:
                     add("error", "invalid_material", file_path, line, "glass IOR must be greater than 1")
