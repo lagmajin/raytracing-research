@@ -22,6 +22,30 @@ float corner106(R3 d) {
 }
 R4 guide106(R3 d,R3 u,R3 v) {
     R4 k=R4(corner106(d),corner106(d+u),corner106(d+v),corner106(d+u+v));
+#ifdef RT_VIS106
+    // Kitchen lamp295 only. The same relative receiver cell is used on
+    // light hits. This pilot changes the proposal, never the visibility test.
+    if(u.x>1.6 && v.y>2.1) {
+#ifdef RT_ROSEN_GLSL
+        const uint table106[16]=uint[16](RT_VIS106);
+#else
+        static const uint table106[16]={RT_VIS106};
+#endif
+        uint i=uint(clamp(1.25-d.x,0.,3.))+4u*uint(clamp(-d.z,0.,3.));
+        uint w=table106[i];
+        R4 vis=R4(float(w&255u),float((w>>8u)&255u),
+                  float((w>>16u)&255u),float(w>>24u));
+        // Positive floor also handles cells with four quantized zeroes.
+#ifdef RT_VIS_ONLY106
+        k=vis+16.;
+#else
+        k*=vis+16.;
+#endif
+    }
+#ifdef RT_VIS_ONLY106
+    else return R4(1.,1.,1.,1.);
+#endif
+#endif
     return k*(3.2/max(k.x+k.y+k.z+k.w,1.e-30))+.2;
 }
 float invert106(float r,float a,float b) {

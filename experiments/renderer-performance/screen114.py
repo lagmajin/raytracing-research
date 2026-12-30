@@ -12,6 +12,7 @@ parser.add_argument('out',type=Path)
 parser.add_argument('--reference',type=Path,default=Path('out/variance124'))
 modes=parser.add_mutually_exclusive_group()
 modes.add_argument('--filter',action='store_true')
+parser.add_argument('--visibility',type=Path)
 modes.add_argument('--rosen',action='store_true')
 modes.add_argument('--rosen-check',action='store_true')
 modes.add_argument('--mars',action='store_true')
@@ -19,6 +20,8 @@ modes.add_argument('--pilot',action='store_true')
 modes.add_argument('--gradient',action='store_true')
 parser.add_argument('--api',choices=['dxr','vulkan','both'],default='both')
 args=parser.parse_args()
+if args.visibility and (args.mars or args.filter or args.pilot or args.gradient):
+    parser.error('--visibility requires the Rosenblatt sweep')
 args.room=Path('out/interiors/kitchen')
 args.triangles=True
 args.out.mkdir(exist_ok=False)
@@ -45,9 +48,16 @@ for api in (['dxr','vulkan'] if args.api=='both' else [args.api]):
             variants=[[],['-DRT_ISRR=2']]+[['-DRT_ISRR=2',m] for m in masks]
         if args.mars:
             variants=[[]]+[['-DRT_MIS_BALANCE_256=256',f'-DRT_MARS109={n}'] for n in (1,2,4)]
-        if args.rosen or args.rosen_check:
+        if args.rosen or args.rosen_check or args.visibility:
             base=['-DRT_MIS_BALANCE_256=256','-DRT_MARS109='+('2' if api=='dxr' else '4')]
             variants=[base]+[base+[f'-DRT_ROSEN106={n}'] for n in (1,2,3)]
+        if args.visibility:
+            table=np.loadtxt(args.visibility,dtype=np.uint32)
+            if table.shape!=(16,6):
+                raise ValueError('expected 16 Kitchen pilot cells')
+            vis='-DRT_VIS106='+','.join(f'{v}u' for v in table[:,0])
+            conditional=base+['-DRT_ROSEN106=2']
+            variants=[base,conditional,conditional+[vis],conditional+[vis,'-DRT_VIS_ONLY106']]
         if args.gradient:
             paired=['-DRT_ISRR=2','-DRT_PAIR_SEED']
             variants=[[],paired,paired+['-DRT_RR_GRADIENT=5'],paired+['-DRT_RR_GRADIENT=25']]
