@@ -292,7 +292,8 @@ class Studio:
             self.redraw()
         self.status.set('Rendering…')
         self.begin = time.perf_counter()
-        self.poll_ms = 2 if direct else 12
+        self.poll_ms = 1 if direct else 12
+        self.first_frame = True
         def publish(tag,data):
             if self.cancel.is_set() and tag in ('frame','done'):
                 raise engine.Cancelled()
@@ -326,7 +327,9 @@ class Studio:
         if tag=='frame' and not self.cancel.is_set():
             count,rgb = data
             self.passes = {'Beauty':rgb}
-            self.channel.config(values=['Beauty'])
+            if self.first_frame:
+                self.channel.config(values=['Beauty'])
+                self.first_frame = False
             self.status.set(f'{count} spp   /   {rgb.shape[1]} × {rgb.shape[0]}')
             self.refresh()
         if tag in ('done','error'):
@@ -349,7 +352,11 @@ class Studio:
                     self.refresh()
                 self.status.set(f'{self.status.get()}   /   {time.perf_counter()-self.begin:.2f} s')
             return
-        self.root.after(0 if not self.events.empty() else self.poll_ms,self.poll)
+        # Drain an already queued completion without another Tk timer.
+        if not self.events.empty():
+            self.root.after_idle(self.poll)
+        else:
+            self.root.after(self.poll_ms,self.poll)
 
     def show_gain(self):
         self.values['layer_gain'].set(self.gains.get(self.layer.get(),'1 1 1'))

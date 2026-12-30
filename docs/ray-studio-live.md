@@ -218,3 +218,48 @@ with RAY_STUDIO_RING=1. References reviewed for independent implementation:
 [NVIDIA D3D12](https://github.com/NVIDIA/cuda-samples/blob/master/cpp/5_Domain_Specific/simpleD3D12/simpleD3D12.cpp),
 [NVIDIA Vulkan](https://github.com/NVIDIA/cuda-samples/blob/master/cpp/5_Domain_Specific/simpleVulkan/main.cpp)
 and [Hybrid Parallel Rendering](https://www.ifi.uzh.ch/dam/jcr:ffffffff-eebf-adb0-0000-000005746973/HybridMultiGPU.pdf).
+
+## Pipe, event queue and swap interval
+
+Both native backends render into shared GPU memory. The Windows Tk client
+uses the same CUDA/OpenGL presenter for both. With the two-slot ring, send
+the first two commands together after checking both reuse events. Read both
+submission IDs before invoking any cancellable callback. A four-batch view
+needs three client writes instead of four. Later batches still guard each
+slot. Configure the Beauty menu once per sequence, service queued work on Tk
+idle, and poll an empty direct queue at 1 ms instead of 2 ms. This can raise
+CPU wakeups. Request WGL interval zero if supported. This does not remove
+CUDA/GL ownership synchronization and may allow tearing.
+
+RTX 4070 Ti, Windows, same native Release builds, async ring on, depth 4,
+1920x1080, four progressive 1 spp updates. Unchanged check_progressive.py,
+one warm-up and median of five poses, GUI wall time through glFinish in ms.
+Both clients checked against the same previously recorded 7aa2828 images.
+Run order was new, previous client from 2a3fa8a, new with driver interval.
+Use RAY_STUDIO_RING=1 and optionally RAY_STUDIO_SWAP_INTERVAL=driver.
+
+| Backend | Scene | Previous | New, driver interval | New, interval 0 |
+|---|---|---:|---:|---:|
+| DXR | Kitchen | 52.59 | 55.83 | 29.84 |
+| DXR | Junkshop | 162.35 | 170.04 | 156.43 |
+| Vulkan | Kitchen | 59.54 | 63.61 | 42.98 |
+| Vulkan | Junkshop | 145.10 | 142.83 | 143.10 |
+
+Each complete run matched all 24 linear RGB references exactly. GL vs CPU
+display differed by at most one 8-bit level. check_ring.py matched all 96
+intermediate outputs. Camera reset, cancellation and PNG/EXR smoke passed.
+The first baseline recording had a different Vulkan Kitchen image at all
+six poses (first linear MSE 7.98 vs the earlier reference, 50.79 ms). A
+separate profiling run also saw an unexpected single swap. Cause unresolved.
+Do not compare those runs as equal quality. A separate input-disabled
+Vulkan Kitchen probe verified the orbit and all four swaps per warm pose.
+Median CPU time inside four swaps was 0.072 ms with driver settings and
+0.094 ms at interval zero. The enclosing presentation calls took 1.49 and
+1.72 ms. Neither measures queued GPU work or scanout. End-to-end gains
+cannot be assigned to blocking inside SwapBuffers or faster ray traversal.
+Short sequences and scheduling variance limit conclusions, especially
+for Junkshop. The pipe and Tk changes alone showed no consistent speedup.
+
+Reading: [The Remote Rendering Pipeline](https://diglib.eg.org/server/api/core/bitstreams/602d5490-7545-4061-a27c-8ed38834ca07/content)
+and [GLFW WGL context handling](https://github.com/glfw/glfw/blob/master/src/wgl_context.c)
+(zlib license, independent implementation).

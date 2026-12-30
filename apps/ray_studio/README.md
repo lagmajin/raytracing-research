@@ -93,3 +93,12 @@ two shared output slots and CUDA external semaphores. Requires current
 Release backends on Windows. Leave off on unsupported GPUs or when it
 increases latency. Extra film storage at 1080p is 31.64 MiB before alignment.
 Set RAY_STUDIO_RING=1 before launch to opt in by default.
+
+### Viewport latency and presentation
+
+DXR or Vulkan computes the image. Both use CUDA for the handoff and display
+transform, then a shared WGL/OpenGL presenter embedded in Tk. Vulkan does
+not own a swapchain in this viewer. The presenter requests swap interval
+zero where available. This may allow tearing. Set RAY_STUDIO_SWAP_INTERVAL=driver
+before launch to retain the driver default. Driver and compositor policy can
+override the request. The async ring remains opt-in.

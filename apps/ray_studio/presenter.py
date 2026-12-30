@@ -1,6 +1,7 @@
 """Windows CUDA/OpenGL viewport. GL context and texture belong to the Tk thread."""
 import ctypes as c
 import struct
+import os
 
 import cupy as cp
 import numpy as np
@@ -68,6 +69,13 @@ class Presenter:
                     raise RuntimeError('No double-buffered OpenGL pixel format')
             self.context = create(self.dc)
             self.activate()
+            # Window compositor and driver may still throttle presentation.
+            self.immediate = False
+            if os.getenv('RAY_STUDIO_SWAP_INTERVAL','0')=='0':
+                lookup = bind(gl,'wglGetProcAddress',P,c.c_char_p)
+                ptr = lookup(b'wglSwapIntervalEXT')
+                if ptr not in (None,1,2,3,P(-1).value):
+                    self.immediate = bool(c.WINFUNCTYPE(I,I)(ptr)(0))
             self.stream = cp.cuda.Stream(non_blocking=True)
             gl.glGenTextures(1,c.byref(self.texture))
             gl.glBindTexture(TEXTURE,self.texture)

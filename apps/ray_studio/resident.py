@@ -41,15 +41,17 @@ class Resident:
             self.tmp = None
         self.key = None
 
-    def request(self, message=None):
+    def request(self, message=None, *, queued=False):
         ring = message and self.film is not None and self.film.sync
-        if ring:
+        if ring and not queued:
             # The producer may reuse this slot only after the last CUDA read.
-            done = self.reads[self.serial&1]
-            if done is not None and not done.done:
-                done.synchronize()
-        if message:
-            print(message,file=self.proc.stdin,flush=True)
+            for offset in range(1+message.count('\n')):
+                done = self.reads[(self.serial+offset)&1]
+                if done is not None and not done.done:
+                    done.synchronize()
+        if message and not queued:
+            self.proc.stdin.write(message+'\n')
+            self.proc.stdin.flush()
         logs = []
         for line in self.proc.stdout:
             if ' cuda_handle=' in line:
@@ -125,8 +127,14 @@ class Resident:
 
     def draw(self,pose,count,emit):
         result = pending = None
+        # Only the first pair is guaranteed free together. Consume both
+        # submissions before invoking any cancellable client callback.
+        pair = count>1 and self.film is not None and bool(self.film.sync)
+        start = 'accumulate '+' '.join(map(str,pose))
+        if pair:
+            start += '\ncontinue'
         for i in range(count):
-            self.request('continue' if i else 'accumulate '+' '.join(map(str,pose)))
+            self.request('continue' if i else start,queued=pair and i==1)
             # Older interactive backends may still write a PFM. A new process
             # always owns a fresh folder, so the file cannot be a stale frame.
             if self.film is not None:
