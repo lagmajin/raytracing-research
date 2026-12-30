@@ -2739,6 +2739,18 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             }
 #endif
                             live=true;
+#ifdef WF_SEGMENT_COST
+                            // Relative length is a traversal proxy, not a visibility bound.
+                            // Protect glossy receivers and large unoccluded contributions.
+                            if(!fusedShadow && finish==0u && metal<=0.0 && skin<=0.0 && dist>hit.w*.5) {
+                                float peakEnergy=max(energy.x,max(energy.y,energy.z))*wfNorm;
+                                float q=clamp(peakEnergy*(dist>hit.w*2.0 ? 256.0 : 512.0),.25,1.0);
+                                uint coin=wfSeed(i)^sampleNo*0x9e3779b9u^bounce*0x85ebca6bu^0x65baf137u;
+                                live=wfRand(coin)<q;
+                                if(live) energy/=q;
+                                else wfStore(4u*size+i,F(0,0,0,0));
+                            }
+#endif
                             if((wfResearch()&262144u)!=0u) {
                                 // Independent Bernoulli draw on the unoccluded estimator.
                                 float bound=max(energy.r,max(energy.g,energy.b))*wfNorm;
@@ -2885,6 +2897,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         wfAdd(size,i,estimate*((1.0-scale)/wfNorm),bounce+1u,0.0);
                         beta*=scale;
                     }
+                }
+#endif
+#ifdef WF_SUFFIX_COST
+                // A diffuse continuation can spawn both intersection and NEE work.
+                // Use remaining depth and grazing direction before queue insertion.
+                if(!last && bounce>0u && kind==0u && finish==0u && metal<=0.0 && skin<=0.0) {
+                    float cost=float(wfDepth()-bounce-1u)+(abs(dot(n,nextDir))<.4 ? 1.0 : 0.0);
+                    float peakBeta=max(beta.x,max(beta.y,beta.z));
+                    float q=clamp(peakBeta*32.0/sqrt(cost),.5,1.0);
+                    uint coin=wfSeed(i)^sampleNo*0xa24baed5u^bounce*0xc2b2ae35u^0x512bb63bu;
+                    beta=wfRand(coin)<q ? beta/q : V(0,0,0);
                 }
 #endif
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {

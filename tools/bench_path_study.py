@@ -15,8 +15,14 @@ def compile_variants(coverage_only=False):
     jobs = []
     dx = ROOT/'build-hybrid-preview-dxr/pathtrace.dxil.wave'
     vk = ROOT/'build-hybrid-preview-vulkan/nri-shaders/nri_hybrid_direct_shadow.comp.spv.wave'
-    for variant in ('study', 'delta', 'gi', 'combined', 'reservoir', 'hybrid', 'reuse', 'counts', 'reusecount', 'thin', 'thincount', 'tiles', 'residual', 'autogi', 'autogicount'):
+    for variant in ('study', 'delta', 'gi', 'combined', 'reservoir', 'hybrid', 'reuse', 'counts', 'reusecount', 'thin', 'thincount', 'tiles', 'residual', 'autogi', 'autogicount', 'segment', 'segmentcount', 'cost', 'costcount'):
         flags = []
+        if variant.startswith(('segment','cost')):
+            flags.append('-DWF_SEGMENT_COST=1')
+            if variant.startswith('cost'):
+                flags.append('-DWF_SUFFIX_COST=1')
+            if variant.endswith('count'):
+                flags.append('-DWF_REUSE_COUNTS=1')
         if variant in ('tiles','residual','autogi','autogicount'):
             flags.extend(['-DWF_TILE_GI=1','-DWF_SKIP_GI=1','-DWF_THIN_GI=1'])
             if variant != 'tiles':
