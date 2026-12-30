@@ -233,7 +233,15 @@ uint earBase(uint size,uint i) {
                                ((studioWord()&1048576u)!=0u || (wfResearch()&8192u)!=0u) ? 1u : 0u))*size;
 }
 bool areaReplay(uint s){return s>=6u && (s%8u==6u || s%8u==7u);}
+#ifdef WF_DI_QUEUE
+#if WF_DI_RETRY != 1 || !defined(WF_FRAME_PAIR) || !defined(WF_DI_TAIL)
+#error Queue requires two pilots and one retry
+#endif
+#define wfAdd(sz,px,v,b,share) wfAddFrame(sz,px,v,b,share,frameDI,false)
+void wfAddFrame(uint size,uint i,V value,uint bounce,float directShare,uint frame,bool glint) {
+#else
 void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
+#endif
 #if defined(WF_SHADOW_AUDIT) || defined(WF_DI_COUNT)
     return;
 #endif
@@ -250,7 +258,21 @@ void wfAdd(uint size,uint i,V value,uint bounce,float directShare) {
             float limit=max(8.0,4.0*abs(pilot.w));
             // Negative W marks a clipped pixel. Preserve the same limit
             // for the second pilot and all remaining pilot contributions.
-            if(lum>limit) wfStore(i,F(pilot.xyz,-max(2.0,abs(pilot.w))));
+            if(lum>limit) {
+#ifdef WF_DI_QUEUE
+                // One writer per pixel per phase. The last shadow stage never
+                // produces continuation rays, leaving its header free.
+                if(pilot.w>=0.0) {
+                    uint h=wfHeader(size,(3u*frame+2u)*3u*wfDepth()-1u);
+                    wfEnqueue(size,wfReserve(h,1u),3u,i);
+                }
+#ifdef WF_DI_GLINT
+                // Preserve a bounded shoulder on specular emitter hits.
+                if(glint) limit+=limit*(1.0-limit/lum);
+#endif
+#endif
+                wfStore(i,F(pilot.xyz,-max(2.0,abs(pilot.w))));
+            }
 #else
             float limit=max(8.0,4.0*wfLoad(i).w);
 #endif
@@ -1510,8 +1532,12 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
     sampleNo=frameDI*2u+min(subDI,1u);
     uint randomDI=extraDI ? 1024u+passDI : sampleNo;
     if(step==0u && extraDI && live) {
+#ifdef WF_DI_QUEUE
+        live=i<wfCount(wfHeader(size,passDI*3u*wfDepth()-1u));
+        if(live) i=wfIndex(6u*size+i,3u);
+#endif
         F pilot=wfLoad(i);
-        live=pilot.w<0.0;
+        live=live && pilot.w<0.0;
 #ifdef WF_DI_RETRY_AUDIT
         // Capture the actual last-frame retry predicate before any retrace.
         if(frameDI+1u==samples/(2u+WF_DI_RETRY)) {
@@ -2160,7 +2186,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     V le=wfEmitter(attr,-d.xyz,projected);
                     float ratio=(bounce==0u ? F(1,1,1,0) : wfThroughput(size,i)).w*float(wfLights())*projected/max(hit.w*hit.w,1e-16);
                     float w=d.w>0.0 ? 1.0 : 1.0-1.0/(1.0+ratio*ratio);
+#ifdef WF_DI_GLINT
+                    wfAddFrame(size,i,beta*le*(w/wfNorm),bounce,0.0,frameDI,d.w>0.0);
+#else
                     wfAdd(size,i,beta*le*(w/wfNorm),bounce,0.0);
+#endif
                 }
             } else {
                 V nextDir, nextSpec=V(0,0,0), nextResponse=V(1,1,1);

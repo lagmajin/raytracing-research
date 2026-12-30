@@ -31,6 +31,8 @@ def run(api,scene,mode):
     keys=flags(scene,mode)
     if 'SHADOW8' in keys: os.environ['RT_SHADOW8']='f'
     if 'SHADOW_FILTER' in keys: os.environ['RT_SHADOW_FILTER']='1'
+    if 'DI_QUEUE' in keys: os.environ['RT_DI_QUEUE']='1'
+    else: os.environ.pop('RT_DI_QUEUE',None)
     name=scene+'-'+mode
     passes=2+sum(int(k.split('=')[1]) for k in keys if k.startswith('DI_RETRY='))
     x,r=g.f.g.run(api,scene,name,32 if mode=='ref' else passes*10)

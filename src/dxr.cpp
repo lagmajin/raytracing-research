@@ -3367,6 +3367,7 @@ int main(int argc,char** argv) {
                         else d.list->SetPipelineState(step%3 ? pathStages[step%3-1].Get() : pipeline.Get());
                         const unsigned phase[]={step,s+studioSequence.word(frame),pathFlags|unsigned(forceBins)};
                         d.list->SetComputeRoot32BitConstants(7,3,phase,offsetof(Params,group)/4);
+                        const bool retryPrimary=step==0 && s%3==2 && study && std::getenv("RT_DI_QUEUE");
                         const bool packedPrimary=(pathFlags&272u)==272u && s>=5 && step==0;
                         if(packedPrimary) {
                             const unsigned select[]={3u*unsigned(depth),s,pathFlags|unsigned(forceBins)};
@@ -3377,7 +3378,7 @@ int main(int argc,char** argv) {
                         }
                         if(shadowGraph.ready && step%3==2)
                             shadowGraph.dispatch(scene.width*scene.height);
-                        else if(globalPath && queueMode!=2 && (step || packedPrimary)) {
+                        else if(globalPath && queueMode!=2 && (step || packedPrimary || retryPrimary)) {
                             auto moveState=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) {
                                 auto barrier=counterBarrier;
                                 barrier.Transition.pResource=r;

@@ -1069,6 +1069,7 @@ public:
                         else if(sampling_.byDepth && j%3==1 && j>=3)
                             activeStage=pathStages_[j/3==sampling_.bounces ? 3 : 2];
                         vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_COMPUTE,activeStage);
+                        const bool retryPrimary=j==0 && s%3==2 && std::getenv("RT_GRID_WAVE") && std::getenv("RT_DI_QUEUE");
                         const bool packedPrimary=(sampling_.pathOptions&272u)==272u && s>=5 && j==0;
                         if(packedPrimary) {
                             push.meta[2]=steps;
@@ -1078,7 +1079,7 @@ public:
                         }
                         push.meta[2]=j;
                         vkCmdPushConstants(command,pipelineLayout_,traceShaders(),0,sizeof(push),&push);
-                        if(global && (j || packedPrimary)) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
+                        if(global && (j || packedPrimary || retryPrimary)) vkCmdDispatchIndirect(command,visibility_.buffer,headers+16*(s*steps+j-1)+4);
                         else {
                             uint32_t rows=j%3==2 ? sampling_.localStudy.rows : 8;
                             vkCmdDispatch(command,(width_+7)/8,(height_+rows-1)/rows,1);
