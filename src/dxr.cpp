@@ -830,10 +830,11 @@ int main(int argc,char** argv) {
                 matchedCenter=true;
                 continue;
             }
-            if(arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view" || arg=="--motion-gi-view" || arg=="--lean-gi-view" ||
+            if(arg=="--svgf-view" || arg=="--temporal-view" || arg=="--nrd-input" || arg=="--haar-view" || arg=="--gi-view" || arg=="--motion-gi-view" || arg=="--lean-gi-view" ||
                arg=="--cache-gi-view" || arg=="--cache-gi-audit" || arg=="--motion-gi-audit") {
                 leanHistory=arg=="--lean-gi-view";
-                motionHistory=arg=="--motion-gi-view" ? RT_DXR_SHADER_PATH ".live.motion" :
+                motionHistory=arg=="--svgf-view" ? RT_DXR_SHADER_PATH ".live.svgf" :
+                              arg=="--motion-gi-view" ? RT_DXR_SHADER_PATH ".live.motion" :
                               arg=="--motion-gi-audit" ? RT_DXR_SHADER_PATH ".live.motionaudit" :
                               arg=="--cache-gi-view" ? RT_DXR_SHADER_PATH ".live.cachegi" :
                               arg=="--cache-gi-audit" ? RT_DXR_SHADER_PATH ".live.cacheaudit" : nullptr;

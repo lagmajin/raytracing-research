@@ -757,7 +757,11 @@ if(WIN32)
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1 -D RT_HAAR_HISTORY=1
           -Fo "${DXR_SHADER}.live.haar" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         VERBATIM)
-      add_custom_target(rt_live_shader DEPENDS "${DXR_SHADER}.live")
+      add_custom_command(OUTPUT "${DXR_SHADER}.live.svgf"
+        COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -D RT_LIVE=1 -D RT_VGF=2
+          -Fo "${DXR_SHADER}.live.svgf" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
+        DEPENDS "${DXR_SHADER}.live" include/variance_tile.inc VERBATIM)
+      add_custom_target(rt_live_shader DEPENDS "${DXR_SHADER}.live" "${DXR_SHADER}.live.svgf")
       add_custom_command(OUTPUT "${DXR_SHADER}.checker"
         COMMAND "${DXC_EXECUTABLE}" -T cs_6_5 -E main -O3 -D RT_CHECKER=1 -Fo "${DXR_SHADER}.checker" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/pathtrace.hlsl"
         DEPENDS shaders/pathtrace.hlsl include/surface_optics.inc include/frame_moments.inc include/active_queue.inc include/adaptive_resolve.inc include/paired_rr.inc include/lod_error.inc include/shadow_witness.inc include/felt_fit.inc shaders/light_tree.hlsli include/camera2d.h include/path_directions.inc shaders/mirror_history.hlsli VERBATIM)

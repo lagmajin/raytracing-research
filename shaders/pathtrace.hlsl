@@ -2378,8 +2378,13 @@ float4 resolvedBand(uint i,uint size) { return outputImage[4*size+i]; }
 #include "../include/adaptive_resolve.inc"
 #include "../include/active_queue.inc"
 #endif
+#if defined(RT_ISRR) || defined(RT_VGF)
+static float3 rrColor;
+void render119(uint3 id) {
+#else
 [numthreads(8,8,RT_LANES)]
 void main(uint3 id : SV_DispatchThreadID) {
+#endif
 #endif
 #if RT_LANES <= 1
     uint schedule=temporal.z>>16u;
@@ -2505,7 +2510,11 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
     }
 #endif
+#ifdef RT_PAIR_SEED
+    uint rng=hash((pixel&~1u) ^ hash(control.x));
+#else
     uint rng=hash(pixel ^ hash(control.x));
+#endif
     float3 sum=0; float probeAux=0; uint4 counts=0; float omitted=0;
 #if RT_PROBE == 7
     float3 diffuseSum=0, specularSum=0;
@@ -3020,11 +3029,22 @@ void main(uint3 id : SV_DispatchThreadID) {
     } else
 #endif
 #ifdef RT_LIVE
-    outputImage[pixel]=float4(liveResolve(pixel,dimensions.x,dimensions.y,groups.w,
+    {
+    float3 resolvedLive=liveResolve(pixel,dimensions.x,dimensions.y,groups.w,
         sum/float(pixelSpp),float4(frameGuide.xyz,liveDepth),eye.xyz,forward.xyz,right.xyz,
-        up.xyz,lens.x,groups.z==1,groups.z>=2),1);
+        up.xyz,lens.x,groups.z==1,groups.z>=2);
+#ifdef RT_VGF
+    rrColor=resolvedLive;
+#else
+    outputImage[pixel]=float4(resolvedLive,1);
+#endif
+    }
+#else
+#if defined(RT_ISRR) || defined(RT_VGF)
+    rrColor=sum/float(pixelSpp);
 #else
     outputImage[temporal.x*stride+pixel]=float4(((control.z & 32u) && temporal.y) ? sum : sum/float(pixelSpp+temporal.z),blend ? 2 : 1);
+#endif
 #endif
 #endif
     if((control.z & 2u)!=0) {
@@ -3391,4 +3411,10 @@ void wavefrontBounceShade(uint3 id : SV_DispatchThreadID) {
 #endif
 }
 #endif
+#endif
+
+#ifdef RT_ISRR
+#include "../include/image_rr.inc"
+#elif defined(RT_VGF)
+#include "../include/variance_tile.inc"
 #endif
