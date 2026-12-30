@@ -114,7 +114,7 @@ All repeats within each pair matched their respective first images bit for bit. 
 Four further alternating DXR Kitchen launches per mode (same contrast
 build) gave base 60.2972, 60.4058, 63.9601, 72.6047 ms and contrast
 62.6381, 59.5466, 62.4957, 59.9583 ms. Across six pairs the median
-fell from 64.020 to 61.270 ms (5/6 wins). Only 832 secondary rays were
+fell from 64.020 to 61.227 ms (5/6 wins). Only 832 secondary rays were
 saved. This cannot explain the magnitude by itself. Compiler layout,
 clock drift and competition are uncontrolled. Keep autogi selectable
 as the lower-memory DXR experiment. Keep Vulkan opt-in too, with no
