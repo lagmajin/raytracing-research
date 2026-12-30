@@ -194,6 +194,18 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
         readable(argBuffer.Get());
     } else {
         if(mixedClas) std::stable_partition(args.begin(),args.end(),[](const auto& a){return a.VertexBufferStride!=0;});
+        if(gpuQuant && stats.mixed.compactCount) {
+            auto& gpu=stats.mixed.gpu;
+            auto split=clusterCount-stats.mixed.compactCount;
+            gpu.tmp=d.buffer(1524ull*std::min(1024u,stats.mixed.compactCount),D3D12_HEAP_TYPE_DEFAULT,
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            std::vector<UINT> order(clusterCount);
+            for(UINT i=split;i<clusterCount;++i) {
+                order[i]=args[i].ClusterID;
+                args[i].VertexBuffer=gpu.tmp->GetGPUVirtualAddress()+UINT64((i-split)%1024)*1524;
+            }
+            gpu.ids=d.upload(order);
+        }
         argBuffer=d.upload(args);
     }
     struct Chunk { UINT first; UINT64 offset; D3D12_RTAS_CLUSTER_TRIANGLES_INPUTS_DESC desc; };
@@ -258,6 +270,13 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
     op.pBatchedOperationData = &batch;
     for(auto& chunk:chunks) {
         if(chunk.first) d.uavBarrier(scratch.Get());
+        if(gpuQuant && chunk.desc.VertexFormat==D3D12_VERTEX_FORMAT_COMPRESSED1) {
+            auto& gpu=stats.mixed.gpu;
+            if(chunk.first>clusterCount-stats.mixed.compactCount)
+                gpu.transition(d.list.Get(),gpu.tmp.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            gpu.dispatch(d.list.Get(),gpu.tmp.Get(),chunk.first,chunk.desc.ClusterLimits.MaxArgCount,true);
+            gpu.transition(d.list.Get(),gpu.tmp.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        }
         op.Inputs.pClusterTrianglesDesc=&chunk.desc;
         batch.BatchResultData=clas->GetGPUVirtualAddress()+chunk.offset;
         batch.ResultAddressArray.StartAddress=addresses->GetGPUVirtualAddress()+UINT64(chunk.first)*8;

@@ -33,3 +33,5 @@ python experiments/renderer-performance/dxr_mixed_guards.py
 ~~~
 
 [36 件の測定値](measurements/dxr-mixed.json)。追加試験では同じ範囲に収まる 3 クラスタのうち、発光・細長い面を含む 2 クラスタを除いた 1 クラスタだけが両設定で圧縮され、転送要求バイト数も一致した。sub1 先頭 340dba61 は非一様係数のマルチグリッド研究で、この実験には適用していない。
+
+[続編：頂点キャッシュと GPU 量子化の比較](dxr-quant.md)

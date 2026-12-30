@@ -795,6 +795,8 @@ int main(int argc,char** argv) {
             if(arg=="--morton") { morton=true; continue; }
 #ifdef RT_AGILITY_PREVIEW
             if(arg=="--translate-partitions") { ptlas=translatePartitions=true; continue; }
+            if(arg=="--vertex-cache" && i+1<argc) { vertexCacheDir=argv[++i]; continue; }
+            if(arg=="--gpu-quant") { gpuQuant=true; continue; }
             if(arg=="--mixed-clas-fine") { requireClusters=mixedClas=fineGrid=true; continue; }
             if(arg=="--mixed-clas") { requireClusters=mixedClas=true; continue; }
             if(arg=="--compressed1") { requireClusters=compressedVertices=true; continue; }
@@ -1189,6 +1191,9 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown option: "+arg);
         }
 #ifdef RT_AGILITY_PREVIEW
+        if(!vertexCacheDir.empty() && (!mixedClas || gpuQuant))
+            throw std::runtime_error("--vertex-cache needs CPU mixed CLAS");
+        if(gpuQuant && !mixedClas) throw std::runtime_error("--gpu-quant needs mixed CLAS");
         if(mixedClas && (compressedVertices || useClusterTemplates || gpuClusterArgs || relocateClas || objectPositions))
             throw std::runtime_error("--mixed-clas requires direct, unmodified CLAS");
         if(translatePartitions && (!move || !trajectory.empty())) throw std::runtime_error("use --move-spheres with translation");
@@ -4445,6 +4450,8 @@ int main(int argc,char** argv) {
              <<", \"cluster_templates\": "<<(useClusterTemplates?"true":"false")
              <<", \"gpu_cluster_args\": "<<(gpuClusterArgs || useClusterTemplates?"true":"false")
              <<", \"partition_bytes\": "<<partitionBytes<<", \"update_bytes\": "<<updateBytes
+             <<", \"vertex_cache_hit\": "<<clusterStats.mixed.cache.hit<<", \"vertex_cache_written\": "<<clusterStats.mixed.cache.written
+             <<", \"gpu_classify_ms\": "<<clusterStats.mixed.gpu.classifyMs
              <<", \"mixed_clusters\": "<<clusterStats.mixed.compactCount
              <<", \"packed_bytes\": "<<packedBytes<<", \"relocation_bytes\": "<<relocationBytes
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes

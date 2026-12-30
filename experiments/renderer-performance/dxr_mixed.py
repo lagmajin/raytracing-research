@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 from mis_auto130 import read_pfm
 
-out=Path('out/dxr-mixed')
+cache_test='--cache' in sys.argv
+out=Path('out/dxr-quant' if cache_test else 'out/dxr-mixed')
 out.mkdir(exist_ok=True,parents=True)
 exe=Path('out/build722/Release/rt_dxr_agility.exe')
 grid=out/'dynamic.rt'
@@ -25,8 +26,17 @@ rows=[]
 for label,scene,params in [('tiled',tiled,['--sphere-grid','128','64','--move-spheres','0.00390625']),('dynamic',grid,['--sphere-grid','128','64','--move-spheres','0.00390625']),
                             ('kitchen',Path('out/interiors/kitchen/kitchen.rt'),[])]:
     modes={'clas':['--clustered'],'compressed':['--compressed1'],'mixed':['--mixed-clas'],'fine':['--mixed-clas-fine']}
+    if cache_test:
+        import tempfile
+        cache=tempfile.mkdtemp(dir=out,prefix=label)
+        modes={'fine':['--mixed-clas-fine'],'gpu':['--mixed-clas-fine','--gpu-quant'],
+               'hit':['--mixed-clas-fine','--vertex-cache',cache]}
     for block in range(int(sys.argv[1])):
-        for name in (list(modes)[::-1] if block%2 else modes):
+        order=list(modes)[::-1] if block%2 else list(modes)
+        if cache_test and block==0:
+            modes['cold']=modes['hit']
+            order.insert(2,'cold')
+        for name in order:
             image=out/f'{label}-{name}.pfm'
             cmd=[exe,scene,image,'2','42','4',*params,*modes[name]]
             proc=subprocess.run(cmd,capture_output=True,env=dict(os.environ,RT_STUDIO_TIMING='1'),timeout=120)
@@ -36,7 +46,7 @@ for label,scene,params in [('tiled',tiled,['--sphere-grid','128','64','--move-sp
             data=json.loads(Path(str(image)+'.json').read_text())
             x=read_pfm(image)
             assert np.isfinite(x).all() and x.max()>0
-            if not block and name=='clas':
+            if not block and name==('fine' if cache_test else 'clas'):
                 ref=x
             peak=max(map(int,re.findall(rb'studio_budget=\w+ local=(\d+)',proc.stderr)))
             row=dict(scene=label,mode=name,block=block,local_bytes=peak,rmse=float(np.sqrt(np.mean((ref-x)**2))),
@@ -46,6 +56,14 @@ for label,scene,params in [('tiled',tiled,['--sphere-grid','128','64','--move-sp
                 row[key]=data[key]
             for key in ('cluster_count','mixed_clusters','cluster_scratch_alloc_bytes','triangle_upload_ms'):
                 row[key]=data[key]
+            if cache_test:
+                for key in ('vertex_cache_hit','vertex_cache_written','gpu_classify_ms'):
+                    row[key]=data[key]
+                assert bool(data['vertex_cache_hit'])==(name=='hit')
+                assert bool(data['vertex_cache_written'])==(name=='cold')
+                if name=='cold':
+                    del modes['cold']
+                assert row['changed']==0, row
             if name in ('mixed','fine'):
                 assert data['mixed_clusters']<data['cluster_count']
                 if label=='dynamic':

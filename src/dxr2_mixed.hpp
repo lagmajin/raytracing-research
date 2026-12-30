@@ -1,6 +1,10 @@
 // Mixed CLAS input. Keep geometry IDs and each original 42-face group intact.
 static bool mixedClas=false, fineGrid=false;
+#include "dxr2_quant.hpp"
+#include "dxr2_vertex_cache.hpp"
 struct MixedInput {
+    MixedGpu gpu;
+    MixedCache cache;
     std::vector<UINT> offsets;
     std::vector<unsigned char> quantized;
     UINT compactCount=0;
@@ -9,6 +13,23 @@ struct MixedInput {
         if(v.empty() || v.size()%18) throw std::runtime_error("mixed CLAS needs expanded faces");
         quantized.assign((v.size()+stride-1)/stride,1);
         for(auto id:lights) quantized.at(id/42)=0;
+        if(!vertexCacheDir.empty()) {
+            if(auto vb=cache.load(d,v,quantized,offsets)) {
+                compactCount=UINT(std::count(quantized.begin(),quantized.end(),1));
+                return vb;
+            }
+        }
+        if(gpuQuant) {
+            gpu.classify(d,v,quantized);
+            compactCount=UINT(std::count(quantized.begin(),quantized.end(),1));
+            offsets.resize(quantized.size());
+            for(UINT i=0;i<quantized.size();++i) {
+                offsets[i]=i*stride*4;
+                size_t n=std::min<size_t>(stride,v.size()-size_t(i)*stride);
+                packedBytes+=quantized[i]?12+2*n:4*n;
+            }
+            return gpu.src;
+        }
         // One shared grid across compressed clusters, maximum half-step 3.82 micrometres at metre scale.
         const int exponent=fineGrid ? -19 : -17;
         const double scale=std::ldexp(1.,-exponent);
@@ -86,6 +107,7 @@ struct MixedInput {
         for(size_t i=0;i<workers;++i)
             std::memcpy(static_cast<unsigned char*>(mapped)+offsets[start(i)],parts[i].data(),parts[i].size()*2);
         vb->Unmap(0,nullptr);
+        if(!vertexCacheDir.empty()) cache.save(quantized,parts);
         return vb;
     }
 };
