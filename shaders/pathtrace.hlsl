@@ -436,7 +436,13 @@ Hit intersectLinked(float3 o, float3 d, float lo, float hi, bool shadow,uint2 li
 #ifdef RT_ROOM_CONNECTIONS
         h.blocked=quad.pad0&65535u;
 #endif
-        float3 geometric=normalize(cross(quad.u,quad.v)); h.material=quad.material; h.quadIndex=qi;
+#ifdef RT_OBJECT_POSITIONS
+        BuiltInTrianglePositions pos=q.CommittedTriangleObjectPositions();
+        float3 geometric=normalize(cross(pos.p1-pos.p0,pos.p2-pos.p0));
+#else
+        float3 geometric=normalize(cross(quad.u,quad.v));
+#endif
+        h.material=quad.material; h.quadIndex=qi;
         float2 bary=q.CommittedTriangleBarycentrics();
         float2 uvCoord=bary;
         if(i%2==1) uvCoord=float2(bary.x+bary.y,1-bary.x);

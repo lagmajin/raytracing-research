@@ -1,5 +1,30 @@
 // Experimental DXR 2.0 CLAS path. Included after Device in dxr.cpp.
 static bool useClusterTemplates=false, gpuClusterArgs=false;
+static bool objectPositions=false,compressedVertices=false,relocateClas=false;
+static UINT64 packedBytes=0,relocationBytes=0;
+// A single power-of-two grid prevents cracks between adjacent clusters.
+static int positionExponent(const std::vector<float>& positions) {
+    double peak=0;
+    for(float x:positions) {
+        if(!std::isfinite(x)) throw std::runtime_error("nonfinite position");
+        peak=std::max(peak,std::abs(double(x)));
+    }
+    int e=peak ? std::max(-126,int(std::ceil(std::log2(peak/32767.)))) : 0;
+    if(e>105) throw std::runtime_error("COMPRESSED1 overflow");
+    return e;
+}
+static ComPtr<ID3D12Resource> packPositions(Device& d,const std::vector<float>& positions) {
+    int e=positionExponent(positions);
+    std::vector<UINT16> packed;
+    packed.reserve(positions.size()+6*((positions.size()+755)/756));
+    for(size_t i=0;i<positions.size();i+=42*18) {
+        packed.insert(packed.end(),{UINT16(e+127),0xff80,255,0xff80,15,0xff80});
+        for(size_t j=i;j<std::min(i+42*18,positions.size());++j)
+            packed.push_back(UINT16(32768+std::lround(std::ldexp(double(positions[j]),-e))));
+    }
+    packedBytes=packed.size()*2;
+    return d.upload(packed);
+}
 struct ClusterBuildStats {
     ComPtr<ID3D12RootSignature> templateRoot;
     ComPtr<ID3D12PipelineState> templatePSO;
@@ -48,6 +73,10 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
         a.IndexBufferStride = sizeof(UINT);
         a.GeometryIndexAndFlagsArrayStride = sizeof(UINT);
         a.VertexBuffer = vertices->GetGPUVirtualAddress() + uint64_t(first) * 6 * 12;
+        if(compressedVertices) {
+            a.VertexBufferStride=0;
+            a.VertexBuffer=vertices->GetGPUVirtualAddress()+UINT64(i)*(12+42*18*2);
+        }
         a.IndexBuffer = indexBuffer->GetGPUVirtualAddress();
         a.GeometryIndexAndFlagsArray = geometryBuffer->GetGPUVirtualAddress() + uint64_t(first) * 2 * sizeof(UINT);
     }
@@ -63,6 +92,11 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
     desc.Flags = D3D12_RTAS_OPERATION_FLAG_FAST_TRACE;
     desc.Mode = D3D12_RTAS_OPERATION_MODE_IMPLICIT_DESTINATIONS;
     desc.VertexFormat = D3D12_VERTEX_FORMAT_FLOAT32_3;
+    if(compressedVertices) {
+        desc.VertexFormat=D3D12_VERTEX_FORMAT_COMPRESSED1;
+        desc.MaxCompressedClusterPositionsSize=12+42*18*2;
+    }
+    if(objectPositions) desc.Flags|=D3D12_RTAS_OPERATION_FLAG_ALLOW_DATA_ACCESS;
     desc.IndexFormat = D3D12_INDEX_FORMAT_UINT32;
     desc.GeometryIndexAndFlagsIndexFormat = D3D12_INDEX_FORMAT_NONE;
     desc.OpacityMicromapIndexFormat = D3D12_INDEX_FORMAT_NONE;
@@ -181,6 +215,40 @@ static ComPtr<ID3D12Resource> buildClustered(Device& d, ID3D12Resource* vertices
     read.Transition.StateAfter = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
     d.list->ResourceBarrier(1, &read);
 
+    if(relocateClas) {
+        // Each source address is also a MOVE_CLUSTER_OBJECTS_ARGS record.
+        D3D12_RTAS_CLUSTER_MOVES_DESC moves{};
+        moves.Flags=D3D12_RTAS_CLUSTER_MOVE_OPERATION_FLAG_NO_OVERLAP;
+        moves.MaxArgCount=clusterCount;
+        moves.Mode=D3D12_RTAS_OPERATION_MODE_IMPLICIT_DESTINATIONS;
+        moves.Type=D3D12_RTAS_MOVE_OPERATION_TYPE_CLUSTER_LEVEL_ACCELERATION_STRUCTURE;
+        moves.MaxBytesMoved=sizes.ResultDataMaxSizeInBytes;
+        D3D12_RTAS_OPERATION_DESC move{};
+        move.Inputs.Type=D3D12_RTAS_OPERATION_TYPE_MOVE_CLUSTER_OBJECTS;
+        move.Inputs.pClusterMovesDesc=&moves;
+        D3D12_RTAS_OPERATION_PREBUILD_INFO capacity{};
+        device->GetRTASOperationPrebuildInfo(&move.Inputs,&capacity);
+        // MOVE reports zero result size. The original implicit allocation bounds the packed sum.
+        relocationBytes=moves.MaxBytesMoved;
+        if(!relocationBytes) throw std::runtime_error("CLAS move unavailable");
+        auto moved=d.buffer(relocationBytes,D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto workspace=d.buffer(std::max<UINT64>(256,capacity.ScratchDataSizeInBytes),D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        auto remap=d.buffer(UINT64(clusterCount)*8,D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        D3D12_RTAS_BATCHED_OPERATION_DATA transfer{};
+        transfer.BatchResultData=moved->GetGPUVirtualAddress();
+        transfer.BatchScratchData=workspace->GetGPUVirtualAddress();
+        transfer.IndirectArgumentArray={addresses->GetGPUVirtualAddress(),8};
+        transfer.ResultAddressArray={remap->GetGPUVirtualAddress(),8};
+        move.pBatchedOperationData=&transfer;
+        commands->ExecuteIndirectRTASOperations(1,&move,D3D12_EXECUTE_INDIRECT_RTAS_OPERATIONS_FLAG_NONE);
+        d.uavBarrier(moved.Get());
+        read.Transition.pResource=remap.Get();
+        d.list->ResourceBarrier(1,&read);
+        addresses=remap;
+    }
     D3D12_RTAS_CLAS_INPUTS_DESC blasDesc{};
     blasDesc.Flags = D3D12_RTAS_OPERATION_FLAG_FAST_TRACE;
     blasDesc.MaxArgCount = 1;

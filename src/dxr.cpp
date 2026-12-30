@@ -423,6 +423,9 @@ static std::vector<char> readShader(bool clustered,bool raygen,bool volume,bool 
 #endif
     if(alphaCutout && !linked && !lightMix && !environmentNee && !denoiseAov) path=RT_ALPHA_SHADER_PATH;
     std::string file=filter?RT_FILTER_PATH:path;
+#ifdef RT_AGILITY_PREVIEW
+    if(clustered && objectPositions) file+=".positions";
+#endif
     if(spatial) file+=temporalEntry ? ".spatial.temporal" : merge ? ".spatial.merge" : ".spatial.nostats";
     else {
         if(ris) file+=".ris";
@@ -790,6 +793,12 @@ int main(int argc,char** argv) {
             std::string arg=argv[i];
             if(arg=="--cluster-auto") { autoCluster=true; continue; }
             if(arg=="--morton") { morton=true; continue; }
+#ifdef RT_AGILITY_PREVIEW
+            if(arg=="--translate-partitions") { ptlas=translatePartitions=true; continue; }
+            if(arg=="--compressed1") { requireClusters=compressedVertices=true; continue; }
+            if(arg=="--move-clas") { requireClusters=relocateClas=true; continue; }
+            if(arg=="--object-positions") { requireClusters=objectPositions=true; continue; }
+#endif
             if(arg=="--clustered") { requireClusters=true; continue; }
 #ifdef RT_AGILITY_PREVIEW
             if(arg=="--gpu-cluster-args") { requireClusters=gpuClusterArgs=true; continue; }
@@ -1178,6 +1187,9 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown option: "+arg);
         }
 #ifdef RT_AGILITY_PREVIEW
+        if(translatePartitions && (!move || !trajectory.empty())) throw std::runtime_error("use --move-spheres with translation");
+        if((objectPositions || compressedVertices) && (gpuClusterArgs || useClusterTemplates))
+            throw std::runtime_error("use CPU-generated direct CLAS records");
         if(useClusterTemplates && gpuClusterArgs) throw std::runtime_error("Select one GPU cluster build mode");
 #endif
         if(requiredTier==12) {
@@ -1647,6 +1659,24 @@ int main(int argc,char** argv) {
             if (requireClusters || ptlas) throw std::runtime_error("DXR 2.0 clustering requires at least one triangle or quad");
             clustered = false;
             std::cerr << "No triangles to cluster; using traditional BLAS/TLAS\n";
+        }
+#endif
+#ifdef RT_AGILITY_PREVIEW
+        if(compressedVertices) {
+            if(vertices.size()!=quads.size()*18 )
+                throw std::runtime_error("COMPRESSED1 requires expanded CPU face records");
+            // Sample the same emitter plane that the quantized acceleration structure sees.
+            const int e=positionExponent(vertices);
+            auto snap=[e](float v) {return std::ldexp(std::round(std::ldexp(v,-e)),e);};
+            for(UINT id:lights) {
+                auto& q=quads[id];
+                const auto* p=vertices.data()+size_t(id)*18;
+                for(int c=0;c<3;++c) {
+                    q.p[c]=snap(p[c]);
+                    q.u[c]=snap(p[c+3])-q.p[c];
+                    q.v[c]=snap(p[c+6])-q.p[c];
+                }
+            }
         }
 #endif
         double sortingMs=0,span=-1;
@@ -2223,7 +2253,11 @@ int main(int argc,char** argv) {
 #endif
         if(!quads.empty()) {
             auto uploadStart=Timer::now();
+#ifdef RT_AGILITY_PREVIEW
+            auto vb=compressedVertices ? packPositions(d,vertices) : d.upload(vertices);
+#else
             auto vb=d.upload(vertices);
+#endif
 #ifdef RT_AGILITY_PREVIEW
             if (clustered) {
                 addInstance(buildClustered(d,vb.Get(),UINT(quads.size()),clusterStats),0);
@@ -2314,7 +2348,7 @@ int main(int argc,char** argv) {
         }
         auto top=[&](ComPtr<ID3D12Resource> previous) {
 #ifdef RT_AGILITY_PREVIEW
-            if(ptlas) return partitioned(d,instances,previous,changes);
+            if(ptlas) return partitioned(d,instances,previous,changes,shift);
 #endif
             return d.buildAS(ti);
         };
@@ -4404,6 +4438,8 @@ int main(int argc,char** argv) {
 #ifdef RT_AGILITY_PREVIEW
              <<", \"cluster_templates\": "<<(useClusterTemplates?"true":"false")
              <<", \"gpu_cluster_args\": "<<(gpuClusterArgs || useClusterTemplates?"true":"false")
+             <<", \"partition_bytes\": "<<partitionBytes<<", \"update_bytes\": "<<updateBytes
+             <<", \"packed_bytes\": "<<packedBytes<<", \"relocation_bytes\": "<<relocationBytes
              <<", \"cluster_count\": "<<clusterStats.count<<", \"clas_alloc_bytes\": "<<clusterStats.clasBytes
              <<", \"cluster_blas_alloc_bytes\": "<<clusterStats.blasBytes<<", \"cluster_scratch_alloc_bytes\": "<<clusterStats.scratchBytes
 #endif
