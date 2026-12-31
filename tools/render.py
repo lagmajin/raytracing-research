@@ -53,6 +53,13 @@ def command(a,film,studio,*,inline=False):
                 cmd+=['--path-global']
     if a.guides:
         cmd+=['--denoise-aov',a.guides]
+    study=getattr(a,'path_study',None)
+    tuned='original'
+    if not study:
+        history={}
+        route=studio_profiles.select(a,studio,inline,history=history)
+        if not inline and route=='base' and not a.guides and not getattr(a,'capture',False):
+            tuned=studio_profiles.preparation_route(a,studio,history)
     if studio:
         env.update(RT_STUDIO_NATIVE='1',RT_STUDIO_INDIRECT='1',RT_STUDIO_LUT='1',
                    RT_STUDIO_GLASS='1',RT_STUDIO_NORMAL='1',RT_STUDIO_NTC='quality')
@@ -61,13 +68,11 @@ def command(a,film,studio,*,inline=False):
             # Preserve the shading route. Only schedule cold offline device creation.
             schedule=getattr(a,'device_start','auto')
             if not inline and (schedule in ('after-load','tail') or
-                    (schedule=='auto' and getattr(a,'profile','production')=='balanced'
-                     and a.spp==4 and a.depth==4 and studio_profiles.adapter()=='NVIDIA GeForce RTX 4070 Ti, 621.47')):
+                    tuned=='local'):
                 env['RT_LATE_DEVICE']='1' if schedule=='after-load' else 'tail'
         cmd+=['--local-scene','--pipeline-setup','--path-wave','--path-adaptive','--path-studio']
-    study=getattr(a,'path_study',None)
     if not study:
-        studio_profiles.configure(a,studio,inline,cmd,env)
+        studio_profiles.configure(a,studio,inline,cmd,env,route=route)
     if study:
         if a.backend=='cpu' or inline or a.guides:
             raise ValueError('Path studies require offline GPU beauty output')
@@ -79,12 +84,7 @@ def command(a,film,studio,*,inline=False):
             env['RT_PATH_STUDY']=study
     placement=getattr(a,'scene_memory','auto')
     if placement=='auto':
-        placement='original'
-        if (not studio and not inline and not study and not a.guides and not getattr(a,'capture',False)
-                and getattr(a,'profile','production')=='balanced'
-                and a.spp==4 and a.depth==4 and a.backend in ('dxr','vulkan')
-                and studio_profiles.adapter()=='NVIDIA GeForce RTX 4070 Ti, 621.47'):
-            placement='wide' if a.backend=='vulkan' else 'local'
+        placement=tuned
     if placement in ('local','wide','compact'):
         if a.backend=='cpu' or inline:
             raise ValueError('Local scene placement requires offline GPU rendering')
@@ -100,13 +100,7 @@ def command(a,film,studio,*,inline=False):
             cmd.append('--packed-vertices')
     preparation=getattr(a,'preparation','auto')
     if preparation=='auto':
-        preparation='original'
-        if (not inline and not study and not a.guides and not getattr(a,'capture',False)
-                and getattr(a,'profile','production')=='balanced'
-                and (a.backend=='dxr' or (a.backend=='vulkan' and placement in ('wide','compact')))
-                and a.spp==4 and a.depth==4 and '--local-scene' in cmd
-                and studio_profiles.adapter()=='NVIDIA GeForce RTX 4070 Ti, 621.47'):
-            preparation='lean'
+        preparation='lean' if tuned!='original' else 'original'
     if preparation!='original':
         if inline or study or a.guides or getattr(a,'capture',False) or '--local-scene' not in cmd:
             raise ValueError('Lean preparation requires offline GPU beauty with local scene buffers')

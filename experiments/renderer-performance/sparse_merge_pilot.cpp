@@ -12,26 +12,30 @@ double field(double x,int offset=0) {
 }
 
 int main() {
-    for(int shift:{0,16}) {
-        // Exactly 512 samples over the row, with variable local density. A random systematic offset rounds cumulative mass.
-        for(bool adaptive:{false,true}) {
+    for(int shift:{0,16,32}) {
+        // Extend the original paired control with a fixed uncertainty radius.
+        for(int budget:{128,256,512,1024}) for(int mode:{0,1,2}) {
+            const int radius=mode==2 ? 16 : 0;
+            Row mass{};
+            int high=0;
+            if(mode) for(int i=0;i<width;++i) {
+                if(std::abs(field(i+2,shift)-field(i-2,shift))<=.01) continue;
+                for(int j=std::max(0,i-radius);j<=std::min(width-1,i+radius);++j)
+                    if(!mass[j]) { mass[j]=1; ++high; }
+            }
+            if(high>=budget) return 2;
             std::mt19937 rng(135);
             std::uniform_real_distribution<double> u;
             double error=0;
             for(int trial=0;trial<256;++trial) {
-                Row samples{},mass{};
-                int high=0;
-                for(int i=0;i<width;++i) {
-                    mass[i]=adaptive && std::abs(field(i+2,shift)-field(i-2,shift))>.01;
-                    high+=int(mass[i]);
-                }
+                Row samples{};
                 double carry=u(rng);
                 int count=0;
                 for(int i=0;i<width;++i) {
-                    carry+=mass[i] ? 1. : double(width/2-high)/(width-high);
+                    carry+=mass[i] ? 1. : double(budget-high)/(width-high);
                     if(carry>=1) { carry-=1; samples[i]=field(i); ++count; }
                 }
-                if(count!=width/2) return 1;
+                if(count!=budget) return 1;
                 for(int i=0;i<width;++i) {
                     int l=i,r=i;
                     while(l>0 && !samples[l]) --l;
@@ -40,7 +44,7 @@ int main() {
                     error+=std::pow(y-field(i),2);
                 }
             }
-            std::cout<<"history_shift="<<shift<<" adaptive="<<adaptive<<" mse="<<error/(width*256)<<"\n";
+            std::cout<<"history_shift="<<shift<<" budget="<<budget<<" mode="<<mode<<" mse="<<error/(width*256)<<"\n";
         }
     }
     // Photon density control on a periodic unit-spaced receiver. Equal photon

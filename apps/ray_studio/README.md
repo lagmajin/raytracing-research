@@ -184,22 +184,14 @@ material for Wavefront queue classification. Both retain the original
 material for shading. The second reads a group of four before selecting
 the requested entry. See [measurements](../../docs/studio-memory.md).
 
-## Wavefront scene placement
+## Offline GPU preparation
 
-For offline 4 spp depth 4 on the tested RTX 4070 Ti driver 621.47,
-Balanced uses local buffers for standard DXR and skips the unused raster
-pass for Vulkan. Standard Vulkan keeps the wide vertex layout for speed.
-Studio keeps existing placement. Select compact manually for lower VRAM use.
-Keep Production for the original behavior. With tools/render.py use
---scene-memory original, local, wide or compact to compare. The last
-two require offline Vulkan Wavefront beauty. Wide can consume substantially
-more device memory than the original standard path. See the
-[measurements](../../docs/studio-memory.md#offline-scene-placement).
-
-### Offline GPU preparation
-
-In tools/render.py use --preparation original to disable scratch reuse
-and fast preparation, or --preparation lean with --scene-memory local
-(DXR), wide or compact (Vulkan). Balanced selects lean only for qualified
-configurations. Vulkan Studio compact stays opt-in due to timing outliers.
-See [measurements](../../docs/studio-memory.md#as-scratch-lifetime-and-offline-preparation).
+Run python tools/tune_preparation.py model.rt --backend vulkan --spp 4 --depth 4
+or use dxr. Then render the same input with --profile balanced and matching
+settings. Calibration is explicit because each round launches two or three
+native renders. Use --memory-ratio 1 to disallow any measured local increase.
+The default is 1.3 with a proportional time penalty for extra memory.
+Missing or incompatible history keeps the baseline. A measured transport
+layout has priority over preparation. Explicit placement, preparation or
+device scheduling bypasses automatic preparation. Production is unchanged.
+See [selection rules and results](../../docs/studio-memory.md#measured-offline-selection).

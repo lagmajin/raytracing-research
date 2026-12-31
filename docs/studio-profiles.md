@@ -23,11 +23,9 @@ The common policy is in tools/studio_profiles.py. A project's profile and
 custom route participate in session identity. Custom does not combine multiple
 owners of one history layout. The CLI and GUI share command construction.
 Production is unchanged. Reference still uses the existing renderer and
-is not a ground truth integrator. Balanced is deliberately narrow. On a
-single NVIDIA device reported as RTX 4070 Ti / 621.47, DXR Studio at
-1920x1080, 4 spp per batch and depth 4 uses segment. Other cases keep base.
-This is a rule based on one Studio input, not learned calibration. Device
-detection via nvidia-smi cannot verify which adapter a hybrid system selects.
+is not a ground truth integrator. Balanced now uses [measured offline selection](studio-memory.md#measured-offline-selection).
+The original device-specific segment rule below is historical. No implicit
+segment selection remains. Unknown configurations retain base.
 No filename-dependent settings. See [usage](../apps/ray_studio/README.md#paths).
 
 ## Paired offline measurements

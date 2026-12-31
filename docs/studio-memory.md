@@ -388,3 +388,73 @@ kernel speedup claim. The bundle primarily saves preparation and memory.
 Balanced uses lean on the measured adapter/driver at 4 spp and depth 4
 for offline local DXR and wide or explicitly packed Vulkan beauty.
 Studio Vulkan keeps its existing default layout. Production stays opt-in.
+
+## Measured offline selection
+
+Supersedes the fixed Balanced rules above. No filename, resolution, device
+name or vendor threshold selects a route. Run tools/tune_preparation.py
+with the scene and --backend dxr or vulkan. The existing scene/adapter
+fingerprint is shared once per command. Adapter detection uses nvidia-smi
+or a single Windows video controller. Hybrid device identity remains
+ambiguous. Only the RTX 4070 Ti has been measured. History limitations
+listed above still apply. No automatic startup calibration or live tuning.
+
+The standard reference is Production with original placement. DXR tests
+local lean (tail device start for Studio), Vulkan wide and compact lean.
+Require exact finite RGB in each round, GPU time no more than 102% of
+the paired baseline and sampled local bytes no more than 130% by default.
+Minimize worst paired wall ratio multiplied by max(1, local byte ratio),
+requiring <0.98 in every pair. These are engineering thresholds chosen
+during exploration, not statistical significance or a physical VRAM cap.
+Explicit options, guides, studies and live views bypass preparation tuning.
+
+Windows Release 621.47, 1920x1080, 4 requested spp, depth 4, DXR seed 42,
+native Vulkan sequence. Two rounds in reverse order, medians per mode.
+[Raw calibration](measurements/offline-preparation.json) uses kitchen.rt,
+room.rt and normal.rt. Classroom fixture.rt was rejected by both Wavefront
+paths. No changes were made to its materials or camera to force eligibility.
+Native wall includes PFM writing. GPU is workload/dispatch, local MiB the
+largest marker sample per launch, not peak or host memory. An incomplete
+Vulkan launch with missing timing was discarded and the full block rerun
+with separate stdout and stderr. No sample or shader settings changed.
+
+|Scene/API|Modes in order|GPU ms|Wall s|Local MiB|Selected|
+|---|---|---|---|---|---|
+|Kitchen DXR|original/local|59.25/30.94|2.24/1.52|981/1071|local|
+|Kitchen Vulkan|original/wide/compact|238.29/65.63/68.86|7.65/4.21/4.13|652/1347/818|compact|
+|Classroom DXR|original/local|64.58/34.66|3.16/1.37|429/467|local|
+|Classroom Vulkan|original/wide/compact|125.14/60.13/36.25|6.64/3.60/3.47|579/729/507|compact|
+|Junkshop DXR|original/local|133.61/94.55|3.44/3.37|1113/1085|original|
+|Junkshop Vulkan|original/wide/compact|104.57/144.82/145.87|6.93/5.77/5.47|2819/2585/1413|original|
+
+Independent single Production then Balanced confirmation including command
+construction in wall time. Same API linear PFM peak difference and RMSE
+zero throughout calibration and confirmation. No cross-API parity claim.
+
+|Scene/API|GPU ms|Wall s|
+|---|---|---|
+|Kitchen DXR|58.34 / 30.68|2.24 / 1.57|
+|Kitchen Vulkan|222.61 / 208.91|7.43 / 4.29|
+|Classroom DXR|66.74 / 33.10|3.28 / 1.68|
+|Classroom Vulkan|110.79 / 35.23|6.54 / 3.59|
+|Junkshop DXR|95.47 / 114.12|3.07 / 3.03|
+|Junkshop Vulkan|112.82 / 108.89|6.47 / 6.36|
+
+Junkshop ran identical routes twice, illustrating timing noise. Kitchen
+Vulkan did not repeat the large dispatch win. Classroom lookup alone took
+0.32-0.35 s. Calibration is additional and may not amortize for single use.
+
+### Issue 135 follow-up
+
+Latest project #138 and sub1 af717442 / #22 unchanged. Reviewed #127
+Dwivedi, #126 light tree and #125 regularisation against previous work.
+None is an exact placement change. Do not silently combine them.
+For the earlier #135 pilot (balintio/fssa revision in sources.json,
+Apache-2.0, independent CPU implementation), extend the edge mask by 16
+cells each way before systematic allocation. Build sparse_merge_pilot.cpp
+as above. All 128/256/512/1024 budgets matched in 256 trials per case.
+At 512 observations and 16-cell history shift the original adaptive MSE
+0.000158927 fell to 2.43e-10. At shift 32 it rose from 0.000158933 to
+0.000275408, worse than uniform 0.000123087. Narrow synthetic features
+and constant background favor this mask. No learned inference, scene
+speedup or GPU reconstruction claim. Keep experimental.

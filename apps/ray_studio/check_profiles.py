@@ -12,30 +12,36 @@ import render
 
 
 def check():
-    with patch.object(render,'executable',return_value='probe'), \
-         patch.object(policy,'adapter',return_value='NVIDIA GeForce RTX 4070 Ti, 621.47'), \
-         patch.object(policy,'history_route',return_value='base'):
-        opts=SimpleNamespace(scene=Path('unused.rt'),backend='vulkan',build=None,
-                             profile='balanced',spp=4,depth=4,guides=None,seed=42)
-        for studio in (False,True):
-            cmd,env=render.command(opts,Path('out.pfm'),studio)
-            assert (env.get('RT_PREPARE_VERTICES')=='1')==(not studio)
-            assert cmd.count('--local-scene')==1 and ('--ray-only' in cmd)==(not studio)
-            assert '--packed-vertices' not in cmd
-            opts.scene_memory='compact'
-            packed,env=render.command(opts,Path('out.pfm'),studio)
-            assert env['RT_PREPARE_VERTICES']=='1' and env['RT_RETIRE_SCRATCH']=='1'
-            assert '--packed-vertices' in packed and '--ray-only' in packed
-            opts.scene_memory='auto'
-            cmd,_=render.command(opts,Path('out.pfm'),studio,inline=True)
-            assert '--ray-only' not in cmd
-        opts.backend='dxr'
-        cmd,env=render.command(opts,Path('out.pfm'),False)
-        assert env['RT_RETIRE_SCRATCH']=='1'
-        assert '--local-scene' in cmd and '--ray-only' not in cmd
-        opts.profile='production'
-        cmd,_=render.command(opts,Path('out.pfm'),False)
-        assert '--local-scene' not in cmd
+    from tune_preparation import choose
+    base=dict(ms=10,wall=1,local=100,peak=0)
+    fast=dict(ms=8,wall=.7,local=110,peak=0)
+    rows=dict(original=[base,base],local=[fast,fast])
+    assert choose(rows)=='local' and choose(rows,1)=='original'
+    for change in (dict(peak=.001),dict(ms=12),dict(wall=.98),dict(local=131)):
+        assert choose(dict(rows,local=[fast,dict(fast,**change)]))=='original'
+    with patch.object(render,'executable',return_value='probe'), TemporaryDirectory() as tmp:
+        key=Path(tmp)/'test.json'
+        opts=SimpleNamespace(scene=Path(tmp)/'unused.rt',backend='vulkan',build=None,
+                             profile='balanced',spp=7,depth=3,guides=None,seed=42)
+        import json
+        with patch.object(policy,'history_file',return_value=key):
+            for backend,mode in [('dxr','local'),('vulkan','compact'),('vulkan','wide')]:
+                opts.backend=backend
+                path=key.with_suffix('.prep.json')
+                path.write_text('invalid')
+                assert '--local-scene' not in render.command(opts,Path('out.pfm'),False)[0]
+                path.write_text(json.dumps(dict(version=1,key=path.name,selected=mode)))
+                cmd,env=render.command(opts,Path('out.pfm'),False)
+                assert cmd.count('--local-scene')==1 and env['RT_RETIRE_SCRATCH']=='1'
+                assert ('--ray-only' in cmd)==(backend=='vulkan')
+                assert ('--packed-vertices' in cmd)==(mode=='compact')
+                assert '--local-scene' not in render.command(opts,Path('out.pfm'),False,inline=True)[0]
+                opts.scene_memory='original'
+                assert '--local-scene' not in render.command(opts,Path('out.pfm'),False)[0]
+                opts.scene_memory='auto'
+                opts.profile='production'
+                assert '--local-scene' not in render.command(opts,Path('out.pfm'),False)[0]
+                opts.profile='balanced'
     for backend in ('dxr','vulkan'):
         for route in policy.ROUTES:
             studio=route in policy.STUDIO or route in policy.PILOTS
@@ -70,7 +76,7 @@ def check():
         with TemporaryDirectory() as tmp, patch.object(policy,'adapter',return_value='NVIDIA GeForce RTX 4070 Ti, 621.47'):
             a.scene=Path(tmp)/'arbitrary.rt'
             a.scene.write_text('size 1920 1080')
-            assert policy.select(a,True)==('segment' if backend=='dxr' else 'base')
+            assert policy.select(a,True)=='base'
             a.scene.write_text('size 400 200')
             assert policy.select(a,True)=='base'
         a.profile='custom'

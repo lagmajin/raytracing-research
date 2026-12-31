@@ -27,7 +27,16 @@ def adapter():
     try:
         names = subprocess.check_output(['nvidia-smi','--query-gpu=name,driver_version','--format=csv,noheader'],
                                         text=True,stderr=subprocess.DEVNULL,timeout=2).splitlines()
-        return names[0].strip() if len(names)==1 else ''
+        if len(names)==1:
+            return names[0].strip()
+    except (OSError,subprocess.SubprocessError):
+        pass
+    # Driver identity is a cache namespace, never a performance prediction.
+    try:
+        ids=subprocess.check_output(['powershell.exe','-NoProfile','-NonInteractive','-Command',
+            'Get-CimInstance Win32_VideoController | ForEach-Object { $_.PNPDeviceID + ":" + $_.DriverVersion }'],
+            text=True,stderr=subprocess.DEVNULL,timeout=4).splitlines()
+        return ids[0].strip() if len(ids)==1 else ''
     except (OSError,subprocess.SubprocessError):
         return ''
 
@@ -46,7 +55,7 @@ def needs_offline(opts,source):
 LIVE = ('base','segment','cost','bounded-vndf','lens-strata')
 
 
-def select(a, studio, inline=False):
+def select(a, studio, inline=False, *, history=None):
     profile = getattr(a,'profile','production')
     if profile not in PROFILES:
         raise ValueError('Invalid render profile')
@@ -61,9 +70,9 @@ def select(a, studio, inline=False):
         if (route in LOCAL or route in LAYOUTS) and studio:
             raise ValueError('This technique requires standard geometry without Studio textures')
     elif profile=='balanced':
-        route=automatic(a,studio) if studio else 'base'
+        route='base'
         if not inline and hasattr(a,'scene') and hasattr(a,'seed'):
-            route=history_route(a,route)
+            route=history_route(a,route,history=history)
     else:
         route={'interactive':'segment','preview':'cost'}.get(profile,'base')
     if inline and (not studio or route not in LIVE):
@@ -75,28 +84,15 @@ def select(a, studio, inline=False):
     return route
 
 
-def automatic(a,studio):
-    # Conservative eligibility, never match file names or change scene parameters.
-    if not studio or a.backend!='dxr' or a.spp!=4 or a.depth!=4:
-        return 'base'
-    if adapter()!='NVIDIA GeForce RTX 4070 Ti, 621.47':
-        return 'base'
-    with a.scene.open(encoding='utf-8-sig') as scene:
-        for _ in range(64):
-            fields=scene.readline().partition('#')[0].split()
-            if fields[:1]==['size']:
-                return 'segment' if fields[1:]==['1920','1080'] else 'base'
-    return 'base'
-
-
 def local_study(cmd,env,route):
     cmd.remove('--path-global')
     cmd.append('--path-adaptive')
     env['RT_PATH_STUDY']=route
 
 
-def configure(a,studio,inline,cmd,env):
-    route=select(a,studio,inline)
+def configure(a,studio,inline,cmd,env,*,route=None):
+    if route is None:
+        route=select(a,studio,inline)
     if getattr(a,'profile','production')=='reference' and studio and not getattr(a,'capture',False):
         env.pop('RT_STUDIO_INDIRECT',None)
     if route=='base':
@@ -164,14 +160,46 @@ def history_file(a):
     return root/'out/studio-history'/(key.hexdigest()+'.json')
 
 
-def history_route(a, fallback='base'):
+def lookup(a, history):
+    # One scene scan per command, never reuse a key across commands.
+    if history is None:
+        return history_file(a)
+    if 'key' not in history:
+        history['key']=history_file(a)
+    return history['key']
+
+
+def history_route(a, fallback='base', *, history=None):
     try:
-        path=history_file(a)
+        path=lookup(a,history)
         if path:
             record=json.loads(path.read_text())
             allowed=tuple(BIN_LAYOUTS) if a.scene.with_suffix('.wfl').exists() else CALIBRATION
             if isinstance(record,dict) and record.get('route') in ('base',*allowed):
                 return record['route']
-    except (OSError,ValueError):
+    except (OSError,ValueError,TypeError,AttributeError):
         pass
     return fallback
+
+
+def preparation_file(a,history):
+    path=lookup(a,history)
+    return path.with_suffix('.prep.json') if path else None
+
+
+def preparation_route(a,studio,history):
+    if (getattr(a,'profile','production')!='balanced' or a.backend not in ('dxr','vulkan')
+            or any(getattr(a,k,'auto')!='auto' for k in ('scene_memory','device_start','preparation'))
+            or a.scene.with_suffix('.wfl').is_file()!=studio):
+        return 'original'
+    try:
+        path=preparation_file(a,history)
+        if path:
+            record=json.loads(path.read_text())
+            allowed=('local',) if a.backend=='dxr' else ('wide','compact')
+            if (isinstance(record,dict) and record.get('version')==1 and record.get('key')==path.name
+                    and record.get('selected') in allowed):
+                return record['selected']
+    except (OSError,ValueError,TypeError):
+        pass
+    return 'original'
