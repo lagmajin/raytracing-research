@@ -149,6 +149,16 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
         c=studioTex(m.textureLayer,uv);
         skin=props.b;
         if(skin>0) c=lerp(c,studioTex(m.textureLayer,uv+.5),skin);
+#ifdef WF_CLEAR_SHADOW
+        if(skin==0.0) {
+            float3 extra=studioTex(m.textureLayer,uv+.5);
+            transmission.x=extra.r;
+            if(extra.g+extra.b>0.0 && asuint(a.w)!=0xffffffffu) {
+                Quad face=quads[asuint(a.w)];
+                axis=glassNormal(n,face.u,face.v,face.uvU,face.uvV,extra.gb*2.0-1.0);
+            }
+        }
+#endif
         rough=clamp(props.r*props.r,.025,1.0);
         metal=clamp(props.g,0.0,1.0);
         return c;

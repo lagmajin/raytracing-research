@@ -657,6 +657,9 @@ bool wfUpdate(uint i,uint size,uint sampleNo,uint samples) {
         if(scale>.035 && last<.85 && cv<.95) tolerance+=.105*clamp((score-.48)*4.0,0.0,1.0);
     }
     F avg=updateMoments(value,prev,m,tolerance);
+    // A dark pilot is not evidence of convergence with rare light or
+    // lobe choices. Preserve the requested first sample batch in Studio.
+    if((wfFlags()&512u)!=0u && sampleNo<=16u) avg.w=abs(avg.w);
     wfStore(wfBasePlanes()*size+i,avg);
     wfStore((wfBasePlanes()+1u)*size+i,m);
     return avg.w>0.0;
@@ -1407,6 +1410,28 @@ V wfResponse(V c,V n,V t,V v,V l,uint finish,float rough,V fiberTransmission,uin
 // the whole footprint. Gather raw means only on the same side of focus.
 F studioResolve(uint i,uint size,WF_DIM dim,uint studioBase,uint samples) {
     WF_DIM xy=WF_DIM(i%dim.x,i/dim.x);
+    // Reciprocal flux on immutable means. Each edge contributes opposite
+    // RGB deltas, even at frame borders and adaptive sample boundaries.
+    if((studioWord()&1048576u)!=0u && (wfFlags()&512u)!=0u) {
+        F center=queueMean(i), g=resolveGuide(i,size);
+        if(g.w<=0.0) return center;
+        V flux=V(0,0,0);
+        float yc=signalY(center.xyz);
+        for(int dy=-2;dy<=2;++dy) for(int dx=-2;dx<=2;++dx) {
+            int x=int(xy.x)+dx,y=int(xy.y)+dy;
+            if(x<0 || y<0 || x>=int(dim.x) || y>=int(dim.y) || (dx==0 && dy==0)) continue;
+            uint j=uint(y)*dim.x+uint(x);
+            F h=resolveGuide(j,size);
+            if(h.w<=0.0 || abs(h.w-g.w)>.035*min(h.w,g.w)) continue;
+            float similarity=sfClamp(10.0*dot(g.xyz,h.xyz)-9.0);
+            V other=queueMean(j).xyz;
+            float yo=signalY(other);
+            float gap=(yc-yo)/(.002+yc+yo);
+            flux+=(other-center.xyz)*(similarity*((1.0/24.0)/(1.0+.1*gap*gap)));
+        }
+        center.xyz+=flux;
+        return center;
+    }
     F result=adaptiveResolve(xy,dim,true,false,false,false,false);
     bool focusFilter=(studioWord()&262144u)!=0u;
     if((!focusFilter && (wfFlags()&8388608u)==0u) || samples>24u) return result;
@@ -2722,12 +2747,29 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 }
             }
             // Choose one lobe with its mixture weight, preserving partial metallic maps.
+            float dielectricWeight=1.0, interfaceF=0.0;
+            V baseTint=tint;
             if(metal>=0.0) {
                 uint lobeSeed=seed^0x829e8a45u;
                 finish=wfRand(lobeSeed)<metal ? 3u : 0u;
                 if(finish==3u) skin=0.0;
+                if(dot(axis,-d.xyz)>.01 && dot(axis,n)>.0) n=axis;
+                if(finish==0u && transmission.x>0.0) {
+                    // Split the dielectric base and interface using view Fresnel.
+                    // Diffuse attenuation cancels its selection probability.
+                    float x=1.0-sfClamp(dot(n,-d.xyz));
+                    float f0=transmission.x;
+                    float prob=f0+(1.0-f0)*x*x*x*x*x;
+                    interfaceF=prob;
+                    if(wfRand(lobeSeed)<prob) {
+                        finish=3u;
+                        tint=V(f0,f0,f0);
+                        dielectricWeight=1.0/prob;
+                    }
+                }
             }
             if(studio && max(glow.x,max(glow.y,glow.z))>0.0) wfAdd(size,i,beta*glow/wfNorm,bounce,0.0);
+            beta*=dielectricWeight;
             if(skin>0.0 && wfRand(seed)<skin) {
                 // Local diffusion approximation: reconnect to the same material
                 // at a nearby point, rejecting silhouette and back-face crossings.
@@ -3163,6 +3205,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             V reflectance=metal>=0.0 && finish==3u ? wfMetal(tint,-d.xyz,dir,rough) : tint;
                             if(finish==4u) reflectance=dot(n,dir)<0.0 ? transmission : reflectance+.075*transmission*(1.0-reflectance);
                             V response=wfResponse(reflectance,n,axis,-d.xyz,dir,finish,rough,transmission,studioBase,directSpec);
+                            // Analytically average the two direct responses for an
+                            // explicit Studio light. Only continuation needs a lobe draw.
+                            if(interfaceF>0.0 && studio) {
+                                V f0=V(transmission.x,transmission.x,transmission.x);
+                                V fresnel=wfMetal(f0,-d.xyz,dir,rough);
+                                V unusedSpec;
+                                directSpec=wfResponse(fresnel,n,axis,-d.xyz,dir,3u,rough,transmission,studioBase,unusedSpec);
+                                response=(baseTint*(1.0-interfaceF)+directSpec)/dielectricWeight;
+                                directSpec/=dielectricWeight;
+                            }
                             float share=primarySplit ? (specular ? 16777215.0 : wfShare(directSpec,response)) : 0.0;
                             V energy=incoming*response*w*(float(lightCount)/(3.14159265*wfNorm));
 #ifdef WF_DI_RR

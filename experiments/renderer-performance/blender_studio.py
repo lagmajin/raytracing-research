@@ -138,7 +138,11 @@ def studio_map(material,path,size=512):
         return image_pixels(node,size)
 
     nodes=material.node_tree.nodes
-    p=next((n for n in nodes if n.type=='BSDF_PRINCIPLED'),None)
+    output=next((n for n in nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output
+                 and n.target in ('ALL','CYCLES')),None)
+    surface=source(output.inputs['Surface']) if output else None
+    p=surface if surface and surface.type=='BSDF_PRINCIPLED' else next(
+        (n for n in nodes if n.type=='BSDF_PRINCIPLED'),None)
     if not p:
         return False
     s=p.inputs['Base Color']
@@ -167,8 +171,16 @@ def studio_map(material,path,size=512):
     for i,key in enumerate(('Roughness','Metallic','Subsurface Weight')):
         sock=p.inputs[key]
         node=source(sock)
-        atlas[:size,:size,i]=sample(node)[...,0] if node and node.type=='TEX_IMAGE' else sock.default_value
-    if p.inputs['Subsurface Weight'].default_value>0:
+        if node and node.type=='TEX_IMAGE':
+            value=sample(node)@np.array([.2126,.7152,.0722],dtype='f')
+        elif node and node.type=='VALTORGB' and getattr(source(node.inputs[0]),'type',None)=='TEX_IMAGE':
+            x=sample(source(node.inputs[0]))@np.array([.2126,.7152,.0722],dtype='f')
+            lut=[node.color_ramp.evaluate(j/4096)[0] for j in range(4097)]
+            value=np.interp(x,np.linspace(0,1,4097),lut)
+        else:
+            value=sock.default_value
+        atlas[:size,:size,i]=value
+    if np.any(atlas[:size,:size,2]>0):
         # Approximate chromatic diffusion in UV space without wrapping chart borders.
         blur=base.copy()
         for step in range(6):
@@ -177,6 +189,22 @@ def studio_map(material,path,size=512):
             for channel,stop in enumerate((5,2,0)):
                 if step==stop:
                     atlas[:size,size:,channel]=blur[...,channel]
+    elif not p.inputs['IOR'].is_linked and not p.inputs['Specular IOR Level'].is_linked:
+        # Reuse the otherwise empty diffusion tile. Zero retains legacy shading.
+        eta=max(1.,p.inputs['IOR'].default_value)
+        f0=((eta-1)/(eta+1))**2*2*p.inputs['Specular IOR Level'].default_value
+        extra=atlas[:size,size:]
+        extra[:]=[min(1.,f0),.5,.5]
+        normal=source(p.inputs['Normal'])
+        if (normal and normal.type=='NORMAL_MAP' and normal.space=='TANGENT'
+                and not normal.mute and not normal.uv_map and not normal.inputs['Strength'].is_linked):
+            tex=source(normal.inputs['Color'])
+            if tex and tex.type=='TEX_IMAGE' and tex.image and not tex.inputs['Vector'].is_linked:
+                strength=normal.inputs['Strength'].default_value
+                vector=(2*sample(tex)-1)*strength
+                vector[:,:,2]+=1-strength
+                vector/=np.maximum(np.linalg.norm(vector,axis=2,keepdims=True),1e-8)
+                extra[:,:,1:]=.5+.5*vector[:,:,:2]
     with path.open('wb') as f:
         f.write(f'PF\n{2*size} {2*size}\n-1.0\n'.encode())
         atlas.clip(0,1).tofile(f)

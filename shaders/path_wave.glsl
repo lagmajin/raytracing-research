@@ -203,6 +203,23 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
         vec3 c=studioTex(m,uv);
         skin=props.b;
         if(skin>0.) c=mix(c,studioTex(m,uv+.5),skin);
+#ifdef WF_CLEAR_SHADOW
+        if(skin==0.0) {
+            vec3 extra=studioTex(m,uv+.5);
+            transmission.x=extra.r;
+            if(extra.g+extra.b>0.0 && floatBitsToUint(a.w)!=0xffffffffu) {
+                uint idG=floatBitsToUint(a.w);
+                TriangleData face=triangles[idG];
+                uint j=idG*3u*vertexStrideWords+normalWord+3u;
+                vec2 p=vec2(vertexWords[j],vertexWords[j+1u]);
+                j+=vertexStrideWords;
+                vec2 u=vec2(vertexWords[j],vertexWords[j+1u])-p;
+                j+=vertexStrideWords;
+                vec2 v=vec2(vertexWords[j],vertexWords[j+1u])-p;
+                axis=glassNormal(ng,face.b.xyz-face.a.xyz,face.c.xyz-face.a.xyz,u,v,extra.gb*2.0-1.0);
+            }
+        }
+#endif
         rough=clamp(props.r*props.r,.025,1.0);
         metal=clamp(props.g,0.0,1.0);
         return c;
