@@ -16,6 +16,7 @@ parser.add_argument('output',type=Path)
 parser.add_argument('--film-size',type=int,nargs=2,help='Override native Studio film gate with square-pixel width height')
 parser.add_argument('--studio-detail',action='append',default=[],metavar='MATERIAL',
                     help='preserve 2048 square texture detail for a named Studio material')
+parser.add_argument('--studio-emission-guides',action='store_true',help='Guide diffuse continuations toward textured emitters')
 parser.add_argument('--studio-hair',action='store_true',help='include evaluated hair in --studio')
 parser.add_argument('--studio-glass-normal',action='store_true',help='pack tangent normal XY with roughness for RT_STUDIO_NORMAL')
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
@@ -41,6 +42,12 @@ if args.classroom_fixtures:
     if args.studio:
         parser.error('Classroom and Studio require different scene formats')
     args.cycles_room=args.cycles_nodes=args.openings=args.point_fixtures=True
+emission_guides=None
+if args.studio_emission_guides:
+    if not args.studio:
+        parser.error('--studio-emission-guides requires --studio')
+    from studio_emission import EmissionGuides
+    emission_guides=EmissionGuides()
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
 if args.studio_hair and not args.studio:
@@ -336,7 +343,7 @@ with ExitStack() as stack:
                     if args.studio and key[1] and not glass:
                         tag='mapStudio'+str(len(converted))
                         path=args.output.with_name(args.output.stem+'-'+tag+'.pfm')
-                        if studio_map(m,path,2048 if m.name in args.studio_detail else 512):
+                        if studio_map(m,path,2048 if m.name in args.studio_detail else 512,emission_guides,tag):
                             converted[key]=tag
                             print('material',tag,'diffuse 1 1 1',file=out)
                             print('albedo-map',tag,path.name,file=out)
@@ -459,6 +466,8 @@ with ExitStack() as stack:
             name=slots[tri.material_index] if tri.material_index<len(slots) else 'fallback'
             if (args.classroom or args.nodes) and name.startswith('map'):
                 print('usemtl',name,file=geometry)
+                track=emission_guides and name in emission_guides.maps
+                if track: corners=[]
                 for pt,index in zip((a,b,c),tri.loops):
                     uv=mesh.uv_layers.active.data[index].uv
                     if mappings.get(name):
@@ -466,6 +475,8 @@ with ExitStack() as stack:
                         uv=options[pattern%len(options)]@Vector((uv.x,uv.y,0))
                     print('v',xyz(pt),file=geometry)
                     print('vt',uv.x,1-uv.y,file=geometry)
+                    if track: corners.append(uv)
+                if track: emission_guides.triangle(name,(a,b,c),corners)
                 print('f',*(f'{j}/{j}' for j in range(offset+1,offset+4)),file=geometry)
                 offset+=3
             else:
@@ -481,3 +492,5 @@ with ExitStack() as stack:
         from studio_hair import export_hair
         export_hair(bpy.context.evaluated_depsgraph_get(),eye,args.output,out)
 print('triangles',count,'colors',len(colors))
+
+if emission_guides: emission_guides.pack(args.output.with_suffix('.wfl'))

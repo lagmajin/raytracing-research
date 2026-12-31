@@ -805,6 +805,35 @@ V wfCosine(V n,float a,float b) {
     float phi=6.28318530718*b;
     return sqrt(a)*(cos(phi)*u+sin(phi)*cross(n,u))+sqrt(1.0-a)*n;
 }
+// Conditional mixture: choose a textured-emission cluster first, then
+// evaluate both densities for that cluster. The sample still traverses
+// the scene normally. No extra unoccluded radiance is added.
+void wfEmissionGuide(uint base,uint count,uint key,V p,V n,float a,float b,
+                     inout V dir,inout V throughput,inout float pdf) {
+    if(count<4u || wfLoad(base+6u).w!=-1701.0) return;
+    float groups=wfLoad(base+7u).w;
+    if(groups<1.0 || groups>float((count-2u)/2u)) return;
+    uint j=base+10u+8u*min(uint(groups)-1u,uint(wfRand(key)*groups));
+    V delta=V(wfLoad(j).w,wfLoad(j+1u).w,wfLoad(j+4u).w)-p;
+    float r=wfLoad(j+5u).w, d2=dot(delta,delta);
+    if(r<=0.0 || d2<=r*r) return;
+    V axis=delta/sqrt(d2);
+    float facing=dot(axis,n);
+    if(facing<.1) return;
+    float sin2=min(.99,2.25*r*r/d2);
+    float width=sin2/(1.0+sqrt(1.0-sin2));
+    if(width<1e-5) return;
+    float q=.125*facing;
+    if(wfRand(key)<q) {
+        float t=a*width;
+        dir=wfCosine(axis,t*(2.0-t),b);
+    }
+    float cosine=max(0.0,dot(n,dir));
+    float density=(1.0-q)*cosine;
+    if(dot(axis,dir)>=1.0-width) density+=q/(2.0*width);
+    throughput*=cosine/max(density,1e-12);
+    pdf=density/3.14159265;
+}
 // Isotropic GGX visible-normal sampling (spherical cap). Return the
 // reflection density in solid angle for both sides of the MIS pair.
 // Tokuyoshi & Eto, isotropic upper-hemisphere case. The stretched
@@ -2903,6 +2932,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         if(finish==4u) beta/=a<.7 ? .7 : .3;
                     }
                     pdf=wfMixturePdf(n,axis,-d.xyz,nextDir,tint,finish,rough,guide);
+                    if(studio && !last && finish==0u && wfResearch()==0u)
+                        wfEmissionGuide(studioBase,uint(wfLoad(studioBase).x),
+                            wfSeed(i)^sampleNo*0xa8f13c91u^bounce*0x53dd792bu^0xc32a74e1u,
+                            p,n,a,b,nextDir,beta,pdf);
                     if(bounce==0u && !last && finish==0u && skin==0.0 && (wfResearch()&229376u)!=0u &&
                        ((wfResearch()&4194304u)==0u || (metal<=0.0 && abs(hit.w-wfLoad(studioBase).z)*wfLoad(studioBase).y<.002*hit.w))) {
                         uint j=wfHistory(size,i);

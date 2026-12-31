@@ -131,7 +131,7 @@ def glass_map(material,path,normal=False):
     return True
 
 
-def studio_map(material,path,size=512):
+def studio_map(material,path,size=512,guides=None,tag=None):
     if size not in (512,1024,2048):
         raise ValueError('unsupported Studio tile size')
     def sample(node):
@@ -168,6 +168,8 @@ def studio_map(material,path,size=512):
     emit=next((n for n in nodes if n.type=='EMISSION'),None)
     if emit and source(emit.inputs[0]):
         atlas[size:,size:]=sample(source(emit.inputs[0]))*(emit.inputs[1].default_value/4)
+        if guides is not None:
+            guides.register(tag,atlas[size:,size:])
     for i,key in enumerate(('Roughness','Metallic','Subsurface Weight')):
         sock=p.inputs[key]
         node=source(sock)
