@@ -22,6 +22,9 @@ def test():
     assert choose(fast+bundle+finer,'dxr')=='oriented16'
     assert choose(ref+bundle+finer+[sample('oriented16',130,error=1e-6)],'vulkan')=='oriented8'
     assert choose(fast+bundle+[sample('oriented8',140,error=1e-7)],'dxr') is None
+    for mode in ('adaptive','oriented32'):
+        assert choose(fast+finer+[sample(mode,100)]*2,'dxr')==mode
+        assert choose(ref+[sample(mode,100)]*2+[sample(mode,95,error=1e-7)],'vulkan') is None
     row = sample('selected',210)
     row['gpu'][2]=480
     assert load_class(row) is None

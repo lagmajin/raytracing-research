@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <iostream>
 #include <cmath>
 #include <cstdlib>
 #include <stdexcept>
@@ -55,18 +56,65 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
     if(!value) return {};
     std::string mode=value;
     bool rotate=mode!="directions";
-    if(rotate && mode!="rotate" && mode!="oriented" && mode!="oriented2" && mode!="oriented8" && mode!="oriented16") return {};
+    if(rotate && mode!="rotate" && mode!="oriented" && mode!="oriented2" && mode!="oriented8" && mode!="oriented16" && mode!="oriented32" && mode!="adaptive") return {};
     if(std::getenv("RT_STUDIO_LOCAL") && std::string(std::getenv("RT_STUDIO_LOCAL"))=="compare-hits")
         throw std::runtime_error("Paired hit diagnostics require a common instance frame");
-    unsigned groups=mode=="rotate"?1:mode=="oriented2"?2:mode=="oriented16"?16:mode=="oriented8"?8:4;
+    unsigned fixedGroups=mode=="oriented32"?32:mode=="rotate"?1:mode=="oriented2"?2:mode=="oriented16"?16:mode=="oriented8"?8:4;
     std::vector<unsigned> batches;
     std::vector<FiberFrame> frames;
     unsigned offset=0;
+    // Use sign-invariant tangent dispersion and a dimensionless crowding
+    // estimate. The mean length thickens degenerate centroid boxes.
+    std::vector<double> scores;
+    double low=0,mid=0;
+    unsigned bins[3]{};
+    if(mode=="adaptive" && !sizes.empty()) {
+        for(unsigned n:sizes) {
+            double moment[3][3]{},length=0;
+            FiberVec lo{},hi{};
+            for(unsigned i=0;i<n;++i) {
+                const auto& record=first[offset+i];
+                auto v=axis(record),d=fiberUnit(v);
+                length+=std::sqrt(fiberDot(v,v));
+                for(int j=0;j<3;++j) {
+                    double p=center(record,j);
+                    if(!i || p<lo[j]) lo[j]=p;
+                    if(!i || p>hi[j]) hi[j]=p;
+                    for(int k=0;k<3;++k) moment[j][k]+=d[j]*d[k];
+                }
+            }
+            double spread=1,density=n;
+            length/=n;
+            for(int j=0;j<3;++j) {
+                density*=length/std::max(1e-30,hi[j]-lo[j]+length);
+                for(double x:moment[j]) spread-=(x/n)*(x/n);
+            }
+            scores.push_back(std::max(0.0,spread)*std::cbrt(density));
+            offset+=n;
+        }
+        auto ranked=scores;
+        std::sort(ranked.begin(),ranked.end());
+        // Spend the finest partitions on the upper two thirds. Strict
+        // comparisons avoid splitting ties by arbitrary input order.
+        double medianScore=ranked[ranked.size()/2];
+        low=std::max(.25*medianScore,ranked[ranked.size()/8]);
+        mid=std::max(.70*medianScore,ranked[ranked.size()/3]);
+        offset=0;
+    }
+    unsigned leaf=0;
     for(unsigned n:sizes) {
+        unsigned groups=fixedGroups;
+        if(!scores.empty()) {
+            double s=scores[leaf++];
+            unsigned level=(n<512 || s<1e-6 || s<low)?0:
+                           (n<1024 || s<mid)?1:2;
+            groups=8u<<level;
+            ++bins[level];
+        }
         auto it=first+offset;
         std::vector<FiberVec> dirs(n);
         std::vector<unsigned> labels(n);
-        std::array<FiberVec,16> centers{};
+        std::array<FiberVec,32> centers{};
         for(unsigned i=0;i<n;++i) dirs[i]=fiberUnit(axis(it[i]));
         centers[0]=dirs[0];
         for(unsigned k=1;k<groups;++k) {
@@ -78,7 +126,7 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
             }
         }
         for(int step=0;step<4;++step) {
-            std::array<FiberVec,16> sums{};
+            std::array<FiberVec,32> sums{};
             for(unsigned i=0;i<n;++i) {
                 unsigned label=0;
                 double best=0;
@@ -119,6 +167,7 @@ std::vector<FiberFrame> orientStrands(It first,std::vector<unsigned>& sizes,Axis
         }
         std::copy(sorted.begin(),sorted.end(),it);
     }
+    if(!scores.empty()) std::cerr<<"fiber_layout_histogram="<<bins[0]<<","<<bins[1]<<","<<bins[2]<<"\n";
     sizes.swap(batches);
     return frames;
 }

@@ -262,7 +262,7 @@ def main():
     p.add_argument('--profile',choices=studio_profiles.PROFILES,default='production')
     p.add_argument('--serialize-gpu',action='store_true',help='Queue concurrent offline Vulkan WFL jobs on the shared submission gate')
     p.add_argument('--fiber-leaf',type=int,choices=[512,1024,2048,4096,8192,16384,32768],default=4096)
-    p.add_argument('--fiber-blas',choices=['single','spatial','contiguous','density','directions','rotate','oriented','oriented2','oriented8','oriented16','auto'],default='single',
+    p.add_argument('--fiber-blas',choices=['single','spatial','contiguous','density','directions','rotate','oriented','oriented2','oriented8','oriented16','oriented32','adaptive','auto'],default='single',
                    help='Native strand BLAS layout for Production WFL beauty')
     p.add_argument('--fiber-shadow',choices=['auto','default','transmit','knots','tau16','tau10','light','tau16-light','tau-safe','shared-dsm','bundle','pixel','stable','bundle-stable','axis','axis-stable','direct-cell','optical','obb','obb-stable','obb-lite','obb-lite-stable','bracket','bracket-wide'],
                    default='default',help='Studio fiber shadow experiments. Shared maps and optical cutoffs can change visibility or adaptive sampling.')
