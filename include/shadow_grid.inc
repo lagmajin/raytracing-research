@@ -1,8 +1,20 @@
 #ifdef WF_SHADOW8
 #define S8(j) WF_AUX(256u+(j))
 #define S8V(j) V(floats(S8(j)),floats(S8((j)+1u)),floats(S8((j)+2u)))
+#ifdef WF_DOBB
+V wfShadowFrame(V v,uint code) {
+    const float k=0.70710678118;
+    if(code==1u) return V((v.x+v.y)*k,(v.y-v.x)*k,v.z);
+    if(code==2u) return V((v.x+v.z)*k,v.y,(v.z-v.x)*k);
+    if(code==3u) return V(v.x,(v.y+v.z)*k,(v.z-v.y)*k);
+    return v;
+}
+#endif
 bool wfBlocker8(uint size,uint samples,V o,V d,float t) {
-#ifdef WF_S8_FAST
+#ifdef WF_DOBB
+    const uint stride=48u;
+    if(S8(0u)!=49u) return false;
+#elif defined(WF_S8_FAST)
     const uint stride=48u;
     if(S8(0u)!=stride) return false;
 #else
@@ -15,6 +27,12 @@ bool wfBlocker8(uint size,uint samples,V o,V d,float t) {
 #define WF_S8_LIMIT 9u
 #endif
     for(uint level=0u;level<WF_S8_LIMIT;++level) {
+        V boxOrigin=o,boxInv=inv;
+#ifdef WF_DOBB
+        uint code=S8(1009u+node);
+        boxOrigin=wfShadowFrame(o,code);
+        boxInv=1.0/(wfShadowFrame(d,code)+V(1e-25,1e-25,1e-25));
+#endif
         uint b=1u+node*stride;
         V origin=S8V(b),scale=S8V(b+3u);
         for(uint c=0u;c<8u;++c) {
@@ -29,7 +47,7 @@ bool wfBlocker8(uint size,uint samples,V o,V d,float t) {
                     hi[a]=floats(S8(b+24u+a*8u+c));
                 }
             }
-            V x=(lo-o)*inv,y=(hi-o)*inv,mn=min(x,y),mx=max(x,y);
+            V x=(lo-boxOrigin)*boxInv,y=(hi-boxOrigin)*boxInv,mn=min(x,y),mx=max(x,y);
             if(max(0.0,max(mn.x,max(mn.y,mn.z)))>min(t,min(mx.x,min(mx.y,mx.z)))) continue;
             if(node==0u) { pending|=1u<<c; continue; }
             uint j=1u+9u*stride+9u*((node-1u)*8u+c);

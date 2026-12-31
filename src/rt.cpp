@@ -3,6 +3,7 @@
 #include "replay.hpp"
 #endif
 #include "rt.hpp"
+#include "shadow_eight.hpp"
 #include "pipeline_store.hpp"
 #include <iostream>
 #include <cstdlib>
@@ -1410,6 +1411,7 @@ Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
 }
 
 void Scene::build() {
+    shadowAux=shadowEight(*this,true);
     ++buildRevision;
 #ifdef RT_WITH_EMBREE
     embree.reset();

@@ -1,4 +1,5 @@
 #include "rt.hpp"
+#include "shadow_eight.hpp"
 #include "bvh_bounds.hpp"
 #include "bvh_interval.hpp"
 #ifdef RT_REPLAY
@@ -236,6 +237,36 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
 #endif
         return found;
     };
+#ifndef RT_REPLAY
+    if(any && !brute && !shadowAux.empty() && shadowAux[0]>=48) {
+        auto decode=[&](unsigned idx) {
+            float v;
+            std::memcpy(&v,&shadowAux[idx],4);
+            return double(v);
+        };
+        auto traverse=[&](unsigned node) {
+            unsigned frame=shadowAux[0]==49 ? shadowAux[1009+node] : 0;
+            Ray local{shadowFrame(ray.o,frame),shadowFrame(ray.d,frame),ray.lo,ray.hi};
+            unsigned mask=0;
+            for(unsigned c=0;c<8;++c) {
+                unsigned b=1+node*48+c;
+                Box box{{decode(b),decode(b+8),decode(b+16)},
+                        {decode(b+24),decode(b+32),decode(b+40)}};
+                ++stats.boxTests;
+                if(box.hit(local,h.t)) mask|=1u<<c;
+            }
+            return mask;
+        };
+        unsigned groups=traverse(0);
+        for(unsigned n=0;n<8;++n) if(groups&(1u<<n)) {
+            unsigned leaves=traverse(n+1);
+            for(unsigned c=0;c<8;++c) if(leaves&(1u<<c)) {
+                unsigned id=shadowAux[shadowAux.size()-64+n*8+c];
+                if(id<primitives.size() && test(id)) return true;
+            }
+        }
+    }
+#endif
     if(brute) {
         for(int i=0;i<int(primitives.size());++i) if(test(i) && any) return true;
     } else if(binaryNear && (!nodes.empty() || !quantizedNodes.empty())) {

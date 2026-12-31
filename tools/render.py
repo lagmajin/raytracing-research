@@ -54,6 +54,27 @@ def command(a,film,studio,*,inline=False,feedback=None):
     if a.guides:
         cmd+=['--denoise-aov',a.guides]
     study=getattr(a,'path_study',None)
+    aux=getattr(a,'shadow_aux',None)
+    if aux:
+        if (inline or studio or study or a.guides or getattr(a,'capture',False)
+                or getattr(a,'profile','production')!='production'
+                or getattr(a,'scene_memory','auto')!='auto'
+                or getattr(a,'preparation','auto')!='auto'):
+            raise ValueError('Auxiliary shadow BVH requires a standard offline Production beauty render')
+        if a.backend=='cpu':
+            if aux!='native':
+                env['RT_CPU_SHADOW8']=aux
+        else:
+            if a.spp*a.depth>128 or a.depth<2:
+                raise ValueError('Shadow experiments need depth >=2 and spp * depth <=128')
+            variant='native' if aux=='native' else 'oriented' if aux in ('dobb','both') else 'fixed'
+            prefix=ROOT/'out/aux-frames'/variant
+            suffixes=[''] if a.backend=='vulkan' else [c+str(i) for c in ('.','.checker.') for i in range(3)]
+            if not all(Path(str(prefix)+'.wave'+s).is_file() for s in suffixes):
+                raise FileNotFoundError('Run python experiments/renderer-performance/build_aux_frames.py first')
+            env.update(RT_GRID_WAVE=str(prefix),RT_FAST_LOAD='1')
+            if aux!='native':
+                env['RT_SHADOW8']=aux
     tuned='original'
     if not study:
         history={}
@@ -164,6 +185,8 @@ def main():
     p.add_argument('--fov',type=float,default=42)
     p.add_argument('--key',type=float,default=16)
     p.add_argument('--seed',type=int,default=42)
+    p.add_argument('--shadow-aux',choices=['native','fixed','reinsert','dobb','both'],
+                   help='Experimental standard shadow BVH. GPU requires build_aux_frames.py.')
     p.add_argument('--guides',type=Path,help='CPU albedo and normal PFM prefix')
     a=p.parse_args()
     if a.route!='base' and a.profile!='custom':

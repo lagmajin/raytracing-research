@@ -283,3 +283,9 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 2. [TinyBVH / mmmuscus の DOBB](https://github.com/jbikker/tinybvh/blob/58439efd892f6738f7ffc4e7fcf3cd50ecb9a3b2/examples/tiny_bvh_dobb_test.cpp)。MIT。細長い毛髪束で回転した子箱の候補削減と座標変換費を比較する。境界丸めで見逃しがないか確認。
 3. [shocker / GfxExp TFDM](https://github.com/shocker-0x15/GfxExp/blob/b3303826086fe2ef3a606aabc5ebbec74443accd/tfdm/gpu_kernels/tfdm_preprocess_kernels.cu)。Apache-2.0、extは別条件。高さの上下限を持つMipで変位面の探索を絞る。実変位のある材質で三角形化とのVRAM、輪郭、影の差を測る。
 4. [Yining Karl Li / Takua](https://blog.yiningkarlli.com/2019/05/nested-dielectrics.html) の媒質優先度管理。重なった容器と液体の偽界面処理を検証。記事のコードは転用せず独立実装を前提とする。
+
+### Shadow BVH follow-up
+
+- [Constrained leaf reinsertion and discrete frames](aux-frames.md) tested on three scenes.
+- Ingo Wald / NVIDIA [cuBQL Rebin Morton](https://github.com/NVIDIA/cuBQL/blob/02890f880bf2dadbcd91c4950ff4da1998a79c52/cuBQL/builder/cuda/rebinMortonBuilder.h) (Apache-2.0). Re-encode only colliding Morton ranges in a local box, median split coincident centers. Measure collisions, scratch bytes and build cost with mixed scales.
+- madmann91 [bvh v1 PLOC](https://github.com/madmann91/bvh/blob/2fd0db62022993963a7343669275647cb073e19a/include/bvh/locally_ordered_clustering_builder.hpp) (MIT). Merge mutually preferred neighbors by joint area in Morton order. Sweep search radii 4/8/16. Both builder candidates await experiments.

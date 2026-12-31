@@ -8,6 +8,8 @@
     "https://github.com/tunabrain/tungsten"
   ],
   "repositories": [
+    {"name": "NVIDIA/cuBQL", "branch": "main", "commit": "02890f880bf2dadbcd91c4950ff4da1998a79c52", "topics": ["cuBQL/builder/cuda/rebinMortonBuilder.h local Morton rebin"]},
+    {"name": "madmann91/bvh", "branch": "v1", "commit": "2fd0db62022993963a7343669275647cb073e19a", "topics": ["include/bvh/locally_ordered_clustering_builder.hpp mutual local clustering"]},
     {"name": "KhronosGroup/Vulkan-Samples", "branch": "main", "commit": "6a38c1d909a233a2a5ac26f57e6235d1733aa42c", "topics": ["samples/api/hello_triangle_1_3/hello_triangle_1_3.cpp per-frame fences"]},
     {"name": "NVIDIA-RTX/RTXPT", "branch": "main", "commit": "303b408ab81790a5051abd7573830b7a4112eb8e", "topics": ["Docs/Design.md delta continuations and V-Buffer overview"]},
     {"name": "cg-tuwien/StatER", "branch": "master", "commit": "4f571fd89ba2956cbe3fcadd22a5764df1b419c2", "topics": ["README overview and LICENSE.txt, independent log transform control #133"]},
