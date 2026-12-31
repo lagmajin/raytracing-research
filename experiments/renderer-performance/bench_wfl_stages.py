@@ -132,10 +132,14 @@ for api in ('dxr','vulkan'):
         if wrap:
             assert api=='vulkan'
             queue=True
+        flat=mode in ('flat','flat-rr')
+        if flat:assert api=='vulkan'
+        if flat or mode=='diffuse-rr':queue=True
         if queue:
             a.fiber_blas=os.environ.get('BENCH_LAYOUT_'+api.upper(),'oriented64')
             a.fiber_plan=os.environ.get('BENCH_PLAN_'+api.upper())
-            a.fiber_shadow=('packed-queue' if mode=='wrap-packed' else
+            a.fiber_shadow=('diffuse-rr' if mode=='flat-rr' else 'auto' if mode=='flat' else
+                            'packed-queue' if mode=='wrap-packed' else
                             'auto' if wrap or mode=='queue-base' else mode)
         if mode in ('queue-link','queue-depth'):
             assert api=='vulkan'
@@ -156,6 +160,7 @@ for api in ('dxr','vulkan'):
             env.pop(key,None)
         if mode!='auto' and not hasattr(a,'fiber_shadow'):env.pop('RT_STUDIO_LOCAL',None)
         if wrap:env['RT_STUDIO_WRAP_ONCE']='1'
+        if flat:env['RT_STUDIO_FLAT_MATERIAL']='1'
         if mode in ('wrap-link','queue-link'):env['RT_STUDIO_LINKS']='1'
         if mode in ('wrap-depth','queue-depth'):env['RT_STUDIO_BOUNCE']='1'
         env['RT_STUDIO_TIMING']='1'

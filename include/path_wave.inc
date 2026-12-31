@@ -2303,7 +2303,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                 V attenuation;
                 V direction=wfLoad(5u*size+i).xyz;
                 #ifdef WF_DX
-                if(WF_ROUTE>=19 && WF_ROUTE<=54) {
+                if(WF_ROUTE>=19 && WF_ROUTE<=55) {
 #else
                 if(WF_ROUTE>=19 && WF_ROUTE<=50) {
 #endif
@@ -3357,6 +3357,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                     beta=wfRand(coin)<q ? beta/q : V(0,0,0);
                 }
 #endif
+                // Thin only diffuse suffixes, after direct lighting. Independent
+                // coin leaves the BSDF and light dimensions unchanged.
+                if(WF_ROUTE==55 && !last && kind==0u && finish==0u && metal<=0.0 && skin<=0.0 && !specular) {
+                    float peak=max(beta.x,max(beta.y,beta.z));
+                    float reflectance=max(tint.x,max(tint.y,tint.z));
+                    float keep=clamp(max(peak*5.0,reflectance*1.5),bounce==0u ? .75 : .5,1.0);
+                    if(keep<1.0 && peak>0.0) {
+                        uint toss=wfSeed(i)^sampleNo*0x9368e53du^bounce*0x91e10da5u^0xd8a7512bu;
+                        beta=wfRand(toss)<keep ? beta/keep : V(0,0,0);
+                    }
+                }
                 if(!last && max(beta.x,max(beta.y,beta.z))>0.0) {
                     if(primarySplit) {
                         uint addr=wfSpec(size,i);

@@ -2944,7 +2944,7 @@ private:
             vkUpdateDescriptorSets(device_, bindingCount, writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))+(vtHost_.buffer ? ".ray32.vt" : sampling_.packedVertices ? ".ray32" : "")).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))+((sampling_.pathOptions&8192u) && std::string_view(wave_studio::suffix(sampling_.pathOptions))==".wave.qualityglass" ? ".counts" : "")+(vtHost_.buffer ? ".ray32.vt" : sampling_.packedVertices ? ".ray32" : "")).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -3081,9 +3081,9 @@ private:
             vkCheck(result,"timing reference pipeline");
         }
         if(sampling_.pathWave) {
-            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4},{114,40,4}};
-            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,primaryOnly?0u:sampling_.localStudy.route,8,std::getenv("RT_STUDIO_WRAP_ONCE")?1u:0u};
-            VkSpecializationInfo waveInfo{11,waveEntries,sizeof(values),values};
+            const VkSpecializationMapEntry waveEntries[]={{80,0,4},{81,4,4},{82,8,4},{83,12,4},{84,16,4},{85,20,4},{86,24,4},{87,28,4},{88,32,4},{113,36,4},{114,40,4},{115,44,4}};
+            uint32_t values[]={data[0],data[1],data[2],data[3],0,sampling_.preFiber,sampling_.treeLinks,0,primaryOnly?0u:sampling_.localStudy.route,8,std::getenv("RT_STUDIO_WRAP_ONCE")?1u:0u,std::getenv("RT_STUDIO_FLAT_MATERIAL")?1u:0u};
+            VkSpecializationInfo waveInfo{12,waveEntries,sizeof(values),values};
             pipelineInfo.stage.pSpecializationInfo=&waveInfo;
             for(unsigned i=0;i<(sampling_.byDepth?4u:sampling_.localStudy.mask?3u:2u);++i) {
                 if(i==2 && sampling_.localStudy.mask) values[8]=7;

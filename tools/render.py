@@ -233,6 +233,10 @@ def command(a,film,studio,*,inline=False,feedback=None):
         else:
             forest='oriented32'
     queue=getattr(a,'wave_queue','original')
+    if getattr(a,'diffuse_rr',False):
+        if queue!='original' or fiber!=('stable' if a.backend=='dxr' else 'default'):
+            raise ValueError('Diffuse roulette requires the original queue and automatic hair shadows')
+        fiber='diffuse-rr'
     if queue!='original':
         if fiber not in ('default','stable') or (fiber=='stable' and a.backend!='dxr'):
             raise ValueError('Queue layouts require the standard API-specific hair policy')
@@ -267,6 +271,7 @@ def prepare_fiber_plan(a,film,studio):
     if not plan:
         pilot=copy.copy(a)
         pilot.wave_queue='original'
+        pilot.diffuse_rr=False
         pilot.material_kernel='original'
         pilot.fiber_blas='oriented32'
         pilot.fiber_shadow='traffic-stable' if a.backend=='dxr' else 'traffic'
@@ -317,6 +322,7 @@ def main():
     p.add_argument('--backend',choices=['cpu','dxr','vulkan'],default='cpu')
     p.add_argument('--profile',choices=studio_profiles.PROFILES,default='production')
     p.add_argument('--serialize-gpu',action='store_true',help='Queue concurrent offline Vulkan WFL jobs on the shared submission gate')
+    p.add_argument('--diffuse-rr',action='store_true',help='Experimental diffuse continuation roulette, changes variance. Use --fiber-shadow auto')
     p.add_argument('--material-kernel',choices=['original','wrap','link','depth','wrap-link','wrap-depth'],
                    default='original',help='Experimental Vulkan WFL texture and light tree variants')
     p.add_argument('--wave-queue',choices=['original','packed','direct','shadow'],default='original',

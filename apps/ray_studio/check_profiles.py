@@ -157,6 +157,10 @@ def check():
                 _,env=render.command(opts,Path('out.pfm'),True)
                 assert env['RT_STUDIO_LOCAL']==q+'-queue'
             del opts.wave_queue
+            opts.diffuse_rr=True
+            _,env=render.command(opts,Path('out.pfm'),True)
+            assert env['RT_STUDIO_LOCAL']=='diffuse-rr'
+            del opts.diffuse_rr
             if api=='vulkan':
                 opts.material_kernel='wrap-link'
                 _,env=render.command(opts,Path('out.pfm'),True)

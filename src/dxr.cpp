@@ -2871,6 +2871,7 @@ int main(int argc,char** argv) {
         if(study && pathFlags!=2u) throw std::runtime_error("RT_GRID_WAVE requires plain --path-global");
         const std::string pathPrefix=std::string(study ? study : RT_DXR_SHADER_PATH)+
             wave_studio::suffix(pathFlags)+
+            ((pathFlags&8192u) && std::string_view(wave_studio::suffix(pathFlags))==".wave.qualityglass" ? ".counts" : "")+
             (imageAlbedo || normalMapped || environmentMapped || smoothNormals ? ".checker." : ".");
         const bool standardStudio=pathWave && (pathFlags&2048u) && std::string(wave_studio::suffix(pathFlags))==".wave";
         const bool qualityStudio=pathWave && (pathFlags&2048u) && std::string(wave_studio::suffix(pathFlags))==".wave.qualityglass";

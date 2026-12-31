@@ -223,6 +223,7 @@ struct LocalStudy {
         else if(name=="direct-queue") route=52;
         else if(name=="profile-queue") route=53;
         else if(name=="shadow-queue") route=54;
+        else if(name=="diffuse-rr") route=55;
         else if(name=="32") rows=4;
         else if(name=="128") rows=16;
         else if(name!="64") throw std::runtime_error("Invalid RT_STUDIO_LOCAL");
@@ -361,6 +362,9 @@ inline const char* suffix(unsigned f) {
         throw std::runtime_error("RT_PATH_STUDY expects base, split, gi, both, reservoir, hybrid, reuse, thin, cost, segment, tiles, residual, autogi, autogi-counts, counts, thin-counts or reuse-counts");
     }
     if(compressedAtlas(f)) {
+        if((f&~8191u)==8192u && qualityAtlas() && std::getenv("RT_STUDIO_GLASS") &&
+           std::getenv("RT_STUDIO_RAYS") && !std::getenv("RT_STUDIO_GLOSS_COUNTS"))
+            return ".wave.qualityglass";
         if(f&~8191u) throw std::runtime_error("NTC requires standard native Wavefront");
         if(std::getenv("RT_STUDIO_LIGHT_LAYERS")) return ".wave.lightlayers";
         if(qualityAtlas() && std::getenv("RT_STUDIO_GLASS") && std::getenv("RT_STUDIO_ALBEDO"))

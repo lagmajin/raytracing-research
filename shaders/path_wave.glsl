@@ -73,6 +73,7 @@ bool wfProxyHit(vec3 o,vec3 d,float low,float high,out vec4 h,out vec4 a,out uin
     a=vec4(rayQueryGetIntersectionBarycentricsEXT(q,true),uintBitsToFloat(mid),uintBitsToFloat(index));
     return true;
 }
+layout(constant_id=115) const bool WF_FLAT_MATERIAL=false;
 layout(constant_id=114) const bool WF_WRAP_ONCE=false;
 #if defined(WF_NTC) || defined(WF_RGB8)
 vec3 studioTex(MaterialData m,vec2 uv) {
@@ -167,6 +168,13 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
     }
     if(finish==4u) { transmission=m.coeff[0].xyz; return m.diffuse.rgb; }
     if(kind==3u) return m.emission.rgb;
+#if defined(WF_NTC) || defined(WF_RGB8)
+    // studioTex returns white for an absent texture; no UV fetch needed.
+    if(WF_FLAT_MATERIAL && m.textureWidth==0u) {
+        if(kind==2u) rough=0.0;
+        return m.diffuse.rgb;
+    }
+#endif
     vec3 n;
     vec2 uv;
     triangleAttributes(floatBitsToUint(a.w),vec3(1.-a.x-a.y,a.xy),n,uv);
