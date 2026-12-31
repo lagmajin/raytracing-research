@@ -769,6 +769,39 @@ float wfProjectedQuad(V center,V u,V v,V n,inout float x,inout float y) {
     return density;
 }
 #endif
+#ifdef WF_SOLID_RECT
+// In coordinates divided by plane distance the area element subtends
+// dx dy / (1+x*x+y*y)^(3/2). Integrate first in y, then in x. A zero
+// return selects the original uniform-area estimator before either draw.
+float wfSolidRect(V center,V edgeU,V edgeV,inout float u,inout float v) {
+    float uu=dot(edgeU,edgeU),ww=dot(edgeV,edgeV);
+    if(max(uu,ww)<.25*dot(center,center) || min(uu,ww)<1e-12) return 0.0;
+    float width=sqrt(uu),height=sqrt(ww);
+    V ex=edgeU/width,ey=edgeV/height;
+    float z=-dot(cross(ex,ey),center);
+    if(z<=.01*max(width,height) || abs(dot(ex,ey))>1e-6) return 0.0;
+    float cx=dot(center,ex),cy=dot(center,ey);
+    float x0=cx-.5*width,x1=cx+.5*width,y0=cy-.5*height,y1=cy+.5*height;
+    float zz=z*z;
+    float a=y0/sqrt(zz+y0*y0),b=y1/sqrt(zz+y1*y1);
+    float t0=x0/sqrt(zz+x0*x0),t1=x1/sqrt(zz+x1*x1);
+    float lo=asin(b*t0)-asin(a*t0),hi=asin(b*t1)-asin(a*t1);
+    float omega=hi-lo;
+    if(!(omega>.03)) return 0.0;
+    // Invert phi = asin(b*t)-asin(a*t) for t=x/hypot(x,z).
+    float phi=lo+u*omega;
+    float s=sin(phi),d=b-a*cos(phi);
+    float t=s/sqrt(max(1e-20,d*d+a*a*s*s));
+    float x=z*t/sqrt(max(1e-8,1.0-t*t));
+    float k=zz+x*x;
+    float h0=y0/sqrt(k+y0*y0),h1=y1/sqrt(k+y1*y1);
+    float h=h0+v*(h1-h0);
+    float y=h*sqrt(k/max(1e-8,1.0-h*h));
+    u=sfClamp((x-x0)/width);
+    v=sfClamp((y-y0)/height);
+    return omega;
+}
+#endif
 float wfTreeScore(uint j,uint rootIndex,V p,V n,out float child) {
     F c,face;
     float radius2;
@@ -2941,7 +2974,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #if WF_LANES==4
             matVisits=float2(1,WaveGetLaneIndex()==wfLeader(WaveMatch(bits(attr.z))) ? 1 : 0);
 #endif
-            V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
+            V tint=wfSurface(attr,d.xyz,n,axis,finish,rough,kind,ior,glow,skin,metal,transmission);
 #ifndef WF_EMISSION_NO_HISTORY
             if(studio && bounce==1u && wfResearch()==0u)
                 wfEmissionFeedback(studioBase,size,i,sampleNo,d.xyz,hit.w,glow);
@@ -3378,6 +3411,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                         float dist;
                         float projected;
                         V w;
+                        bool ignoreShadow=false;
                         if(studio) {
                             // Analytic sources are not in the BVH. No BSDF competitor.
                             // Streaming discrete importance sampling at every bounce.
@@ -3446,6 +3480,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 } else for(uint l=0u;l<lightCount;++l) {
                                     uint q=studioBase+1u+4u*l;
                                     F pos=wfLoad(q);
+                                    if(pos.w>=4.0) pos.w-=4.0;
                                     V delta=pos.xyz-org;
                                     float d2=max(dot(delta,delta),1e-8);
                                     V wi=delta/sqrt(d2);
@@ -3455,13 +3490,23 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     F emission=wfLoad(q+3u);
                                     float energy=dot(emission.xyz,V(.25,.55,.20));
                                     float score=max(1e-8,energy*geom*max(.05,dot(n,wi))/(d2+.25*area+emission.w*emission.w));
+                                    if(pos.w==2.0) score=max(1e-8,energy*max(.05,dot(n,pos.xyz)));
                                     total+=score;
                                     if(l==0u || wfRand(seed)*total<score) { k=l; chosen=score; }
                                 }
                                 uint j=studioBase+1u+4u*k;
                                 F center=wfLoad(j);
+                                bool clearLamp=center.w>=4.0;
+                                if(clearLamp) center.w-=4.0;
                                 V Uaxis=wfLoad(j+1u).xyz,Vaxis=wfLoad(j+2u).xyz;
+                                float smoothing=center.w==1.0 ? Uaxis.x : 0.0;
+                                if(center.w==1.0) Uaxis=V(0,0,0);
                                 float areaDensity=1.0;
+#ifdef WF_SOLID_RECT
+                                float omega=0.0;
+                                if(center.w==0.0 && WF_ROUTE!=17)
+                                    omega=wfSolidRect(center.xyz-org,Uaxis,Vaxis,u,v);
+#endif
 #if !defined(WF_DX) || WF_ROUTE==17
                                 if(WF_ROUTE==17 && center.w==0.0 && finish==0u)
                                     areaDensity=wfProjectedQuad(center.xyz-org,Uaxis,Vaxis,n,u,v);
@@ -3471,7 +3516,19 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 float factor=center.w>0. ? 1. : max(0.,dot(cross(Uaxis,Vaxis),-dir));
                                 F flux=wfLoad(j+3u);
                                 float attenuation=factor/(dist*dist)/areaDensity;
-                                if(center.w>0.0 && flux.w>0.0) {
+#ifdef WF_SOLID_RECT
+                                // Cosine and inverse square cancel against the
+                                // area density. The tree probability stays separate.
+                                if(omega>0.0) attenuation=omega;
+#endif
+                                if(center.w==2.0) {
+                                    // Irradiance on a plane normal to the sun. Projected
+                                    // cap density is cos(theta)/(pi*sin(radius)^2).
+                                    float sin2=u*flux.w*flux.w;
+                                    dir=wfCosine(center.xyz,sin2,v);
+                                    attenuation=1.0/sqrt(max(1e-12,1.0-sin2));
+                                    dist=1e30;
+                                } else if(center.w>0.0 && flux.w>0.0) {
                                     // Receiver-facing disk, sampled in projected solid angle.
                                     // p(direction)=cos(theta)/(pi*sin(thetaMax)^2).
                                     float range2=dist*dist+flux.w*flux.w;
@@ -3481,6 +3538,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     dist/=cs;
                                     attenuation=1.0/(range2*cs);
                                 }
+                                if(center.w==0.0) smoothing=max(0.0,-flux.w);
+                                if(smoothing>0.0) attenuation*=dist*dist/(dist*dist+smoothing);
                                 w=flux.xyz*attenuation*(total/(chosen*float(lightCount)));
                                 // Resample the two unshadowed estimates, not visibility.
                                 // w already contains the reciprocal discrete proposal.
@@ -3489,6 +3548,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 if(candidate==0u || wfRand(seed)*sumScore<score) {
                                     selectedW=w; selectedDir=dir;
                                     selectedLight=k;
+                                    ignoreShadow=clearLamp;
                                     if(WF_ROUTE==3 || WF_ROUTE==23) bin=k&3u;
                                     if(WF_ROUTE==13) bin=(4u*k)/lightCount;
                                     selectedDist=dist; selectedScore=score;
@@ -3605,7 +3665,16 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 live=wfRand(rr)<survival;
                                 energy/=survival;
                             }
-                            if(fusedShadow) {
+                            if(ignoreShadow) {
+                                if(!fusedShadow) wfStore(4u*size+i,F(0,0,0,0));
+                                if(live) {
+                                    wfAdd(size,i,energy,bounce,share);
+#ifdef WF_LIGHT_LAYERS
+                                    wfLayerAdd(size,i,k,bounce,energy);
+#endif
+                                }
+                                live=false;
+                            } else if(fusedShadow) {
                                 V tr=wfNativeShadow(org,dir,dist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
                                 if(max(tr.x,max(tr.y,tr.z))>0.0) wfAdd(size,i,tr*energy,bounce,share);
 #ifdef WF_LIGHT_LAYERS
@@ -3647,14 +3716,22 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                 uint light=min(uint((float(candidate)+wfRand(rng))*.25*float(lamps)),lamps-1u);
                                 uint addr=studioBase+1u+4u*light;
                                 F center=wfLoad(addr),flux=wfLoad(addr+3u);
+                                if(center.w>=4.0) center.w-=4.0;
                                 V du=wfLoad(addr+1u).xyz,dv=wfLoad(addr+2u).xyz;
+                                float smoothD=center.w==1.0 ? du.x : max(0.0,-flux.w);
+                                if(center.w==1.0) du=V(0,0,0);
                                 float u=wfRand(rng);
                                 float v=wfRand(rng);
                                 V wi=center.xyz+(u-.5)*du+(v-.5)*dv-p;
                                 float dist=max(1e-6,length(wi));
                                 wi/=dist;
                                 float geom=max(0.0,dot(cross(du,dv),-wi))/(dist*dist);
-                                if(center.w>0.0) {
+                                if(center.w==2.0) {
+                                    float sin2=u*flux.w*flux.w;
+                                    wi=wfCosine(center.xyz,sin2,v);
+                                    geom=1.0/sqrt(max(1e-12,1.0-sin2));
+                                    dist=1e30;
+                                } else if(center.w>0.0) {
 #ifdef WF_GLASS_DISK
                                     float d2=dist*dist;
                                     float r2=d2+u*flux.w*flux.w;
@@ -3704,6 +3781,7 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                         if(mappedTint) val=incoming*(refr ? glassTint : V(1,1,1))*flux.xyz*
                                             (float(lamps)*geom*D*G*factor/(3.14159265*wfNorm*(4.0+pdfRatio)));
 #endif
+                                        if(smoothD>0.0) val*=dist*dist/(dist*dist+smoothD);
                                         float score=signalY(val);
                                         sumScores+=score;
                                         if(score>0.0 && wfRand(rng)*sumScores<score) {
@@ -3719,7 +3797,8 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                             if(chosenScore>0.0) {
                                 V org=p+sign(dot(offsetNormal,chosenDir))*offsetNormal*1e-5;
                                 V val=chosenValue*(sumScores/chosenScore);
-                                val*=wfNativeShadow(org,chosenDir,chosenDist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
+                                if(wfLoad(studioBase+1u+4u*chosenLight).w<4.0)
+                                    val*=wfNativeShadow(org,chosenDir,chosenDist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
                                 wfAdd(size,i,val,bounce,1.0);
 #ifdef WF_LIGHT_LAYERS
                                 wfLayerAdd(size,i,chosenLight,bounce,val);
@@ -3778,9 +3857,17 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                                     uint j=studioBase+1u+4u*k;
                                     F pos=wfLoad(j),flux=wfLoad(j+3u);
+                                    bool clearLamp=pos.w>=4.0;
+                                    if(clearLamp) pos.w-=4.0;
                                     V delta=pos.xyz-p;
                                     float dist,invPdf,scale=1.0;
-                                    if(pos.w>0.0) {
+                                    if(pos.w==2.0) {
+                                        float cs=dot(pos.xyz,nextDir),r2=flux.w*flux.w;
+                                        if(r2<=0.0 || cs<=0.0 || 1.0-cs*cs>r2) continue;
+                                        scale=1.0/(3.14159265*r2);
+                                        invPdf=1.0/(cs*scale);
+                                        dist=1e30;
+                                    } else if(pos.w>0.0) {
                                         float r2=flux.w*flux.w,d2=dot(delta,delta);
                                         float z=dot(delta,nextDir);
                                         if(r2<=0.0 || z<=0.0 || z*z*(d2+r2)<d2*d2) continue;
@@ -3805,7 +3892,10 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
                                     float ratio=float(lamps)*pdfB*invPdf;
                                     V amount=beta*flux.xyz*(scale*ratio/((4.0+ratio)*wfNorm));
                                     V origin=p+side*offsetNormal*1e-5;
-                                    amount*=wfNativeShadow(origin,nextDir,dist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
+                                    float smoothD=pos.w==1.0 ? wfLoad(j+1u).x : max(0.0,-flux.w);
+                                    if(smoothD>0.0) amount*=dist*dist/(dist*dist+smoothD);
+                                    if(!clearLamp)
+                                        amount*=wfNativeShadow(origin,nextDir,dist-2e-5,studioBase,wfFiberThreshold(i,sampleNo,bounce));
                                     wfAdd(size,i,amount,bounce,1.0);
 #ifdef WF_LIGHT_LAYERS
                                     wfLayerAdd(size,i,k,bounce,amount);

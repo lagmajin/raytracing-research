@@ -4,6 +4,25 @@
 #include <iostream>
 
 int main() {
+    const std::vector<std::string> names={"mapStudio0","mapStudio192","mapn4","mapStudio","mapStudio8x"};
+    for(size_t i=0;i<=names.size();++i) assert(wave_studio::atlasMaterial(names,i)==(i<2));
+    assert(wave_studio::atlasMaterial({"skyStudio0"},0,"skyStudio"));
+    for(float kind: {2.f,4.f,5.f,6.f}) {
+        std::vector<float> lamps(4+2*16);
+        lamps[4+16+3]=kind;
+        const auto original=lamps;
+        wave_studio::buildTree(lamps,2);
+        assert(lamps==original);
+    }
+    const std::vector<int> materials={0,1};
+    auto native=[&](const std::vector<int>& faces) {
+        return wave_studio::hasStrandSuffix(faces,materials,
+            [](int m){return m==1;},[](int f){return f;});
+    };
+    assert(!native({}) && !native({0,0}) && native({0,1}));
+    bool rejected=false;
+    try { native({1,0}); } catch(const std::runtime_error&) { rejected=true; }
+    assert(rejected);
     for(unsigned count=1;count<=255;++count) {
         std::vector<float> data(4+16*count);
         for(unsigned i=0;i<count;++i) {

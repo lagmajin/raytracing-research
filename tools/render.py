@@ -258,10 +258,6 @@ def command(a,film,studio,*,inline=False,feedback=None):
         if 'wrap' in material:env['RT_STUDIO_WRAP_ONCE']='1'
         if 'link' in material:env['RT_STUDIO_LINKS']='1'
         if 'depth' in material:env['RT_STUDIO_BOUNCE']='1'
-    if getattr(a,'strand_free',False):
-        for key in ('RT_STUDIO_NATIVE','RT_STUDIO_LOCAL','RT_STUDIO_LUT','RT_STUDIO_NTC',
-                    'RT_FIBER_FOREST','RT_FIBER_LEAF','RT_STUDIO_NORMAL'):
-            env.pop(key,None)
     if getattr(a,'studio_timings',False) and studio:
         env.update(RT_STUDIO_TIMING='1', RT_STUDIO_STAGES='1')
     return cmd,env
@@ -356,6 +352,10 @@ def main():
     p.add_argument('--depth',type=int,default=4)
     p.add_argument('--ev',type=float,default=0)
     p.add_argument('--blend-view',type=Path,help='Use a trusted Blender scene for OCIO PNG display, including RGB curves')
+    p.add_argument('--studio-emissive-surfaces',action='store_true',
+                   help='Export constant emission and directional sky surfaces from Blender')
+    p.add_argument('--studio-analytic-lights',action='store_true',
+                   help='Import Blender SUN and supported lamp nodes, including shadow settings')
     p.add_argument('--cuda-oidn',type=Path,help='OpenImageDenoise.dll for Studio CUDA output')
     p.add_argument('--albedo-guide',action='store_true',help='guide CUDA OIDN through glass')
     p.add_argument('--size',type=int,nargs=2,help='Blender film gate override, otherwise native. Models default to 960 by 540')
@@ -384,6 +384,10 @@ def main():
     if a.build: a.build=a.build.resolve()
     suffix=a.output.suffix.lower()
     blend=a.scene if a.scene.suffix.lower()=='.blend' else None
+    if a.studio_emissive_surfaces and not blend:
+        p.error('--studio-emissive-surfaces requires Blender input')
+    if a.studio_analytic_lights and not blend:
+        p.error('--studio-analytic-lights requires Blender input')
     if blend:
         if a.backend=='cpu' or a.pipeline=='standard' or a.cuda_oidn:
             p.error('Direct Blender import requires DXR/Vulkan Studio without CUDA output')
@@ -423,9 +427,8 @@ def main():
         if blend:
             from blender_display import export_studio
             a.scene=Path(folder)/'scene.rt'
-            export_studio(blend,a.scene,a.size)
-            with a.scene.open(encoding='utf8') as f:
-                a.strand_free=not any(line.split()[2:3]==['hair'] for line in f if line.startswith('material '))
+            export_studio(blend,a.scene,a.size,analytic_lights=a.studio_analytic_lights,
+                          emissive_surfaces=a.studio_emissive_surfaces)
         a.scene=prepare(a,Path(folder))
         film=Path(folder)/'frame.pfm'
         if a.cuda_oidn:

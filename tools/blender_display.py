@@ -23,9 +23,13 @@ def develop(blend, film, output, ev=0):
                 Path(output).resolve(),str(ev))
 
 
-def export_studio(blend, dest, size=None):
+def export_studio(blend, dest, size=None, *, analytic_lights=False, emissive_surfaces=False):
     script=Path(__file__).resolve().parents[1]/'experiments/renderer-performance/blender_geometry.py'
     flags=['--film-size',*map(str,size)] if size else []
+    if analytic_lights:
+        flags.append('--studio-analytic-lights')
+    if emissive_surfaces:
+        flags.append('--studio-emissive-surfaces')
     ribbons=dest.with_name(dest.stem+'-ribbons.rt')
     run_blender(script,blend,ribbons,'--studio','--studio-hair','--studio-glass-normal',*flags)
     # Native procedural AABBs consume one axis/radius record per segment,

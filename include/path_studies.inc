@@ -5,7 +5,7 @@ bool wfDeltaPath(uint size,uint i,uint bounce,uint sampleNo,bool last,F o,F d,F 
     uint kind,finish;
     V axis,glow,tr;
     float rough,ior,skin,metal;
-    V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,tr);
+    V tint=wfSurface(attr,d.xyz,n,axis,finish,rough,kind,ior,glow,skin,metal,tr);
     if((kind!=1u && kind!=2u) || finish!=0u || skin>0.0 ||
        max(glow.x,max(glow.y,glow.z))>0.0) return false;
     // Consume the delta vertex in the intersection phase. The normal
@@ -53,7 +53,7 @@ void giResample(uint size,uint lane,uint i,uint sampleNo,uint studioBase,bool va
         V axis,glow,tr;
         float rough,ior,skin,metal;
         V n=dot(hit.xyz,d.xyz)<0.0 ? hit.xyz : -hit.xyz;
-        V tint=wfSurface(attr,n,axis,finish,rough,kind,ior,glow,skin,metal,tr);
+        V tint=wfSurface(attr,d.xyz,n,axis,finish,rough,kind,ior,glow,skin,metal,tr);
         if(kind==0u && finish==0u && skin<=0.0 && metal<=0.0)
             targetY=.05+max(0.0,dot(tint+glow,V(.2126,.7152,.0722)));
     }

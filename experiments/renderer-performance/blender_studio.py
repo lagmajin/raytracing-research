@@ -37,7 +37,118 @@ def camera_glass(material):
     return coating('glass',tint.default_value[:3],ior.default_value),None
 
 
-def studio_lights(scene, camera, graph, path):
+def blackbody_rgb(temperature):
+    """Approximate scene-linear blackbody with the repository's spectral model."""
+    import sys
+    from pathlib import Path
+    tools = str(Path(__file__).resolve().parents[2]/'tools')
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from emission_lights import LAM, planck_nm, cmf, RGB_FROM_XYZ
+    spectrum = planck_nm(LAM, temperature)
+    xyz = np.asarray(cmf(LAM)) @ spectrum
+    return Vector(np.maximum(0, RGB_FROM_XYZ @ (xyz/xyz[1])))
+
+
+def emission_power(emission):
+    if not emission or emission.type!='EMISSION' or emission.mute:
+        raise ValueError('expected active Emission')
+    color = emission.inputs['Color']
+    if color.is_linked:
+        bb = source(color)
+        if bb.type!='BLACKBODY' or bb.mute or bb.inputs[0].is_linked or bb.inputs[0].default_value<800:
+            raise ValueError('expected constant blackbody temperature >= 800 K')
+        rgb = blackbody_rgb(bb.inputs[0].default_value)
+    else:
+        rgb = Vector(color.default_value[:3])
+    strength = emission.inputs['Strength']
+    smooth = 0.0
+    if strength.is_linked:
+        fall = source(strength)
+        if (fall.type!='LIGHT_FALLOFF' or fall.mute or strength.links[0].from_socket.name!='Quadratic'
+                or any(s.is_linked for s in fall.inputs)):
+            raise ValueError('expected constant quadratic falloff')
+        smooth = fall.inputs['Smooth'].default_value
+        strength = fall.inputs['Strength']
+    return rgb*strength.default_value, smooth
+
+
+def lamp_power(lamp):
+    rgb = Vector(lamp.color)*lamp.energy
+    if not lamp.use_nodes:
+        return rgb, 0.0
+    out = next((n for n in lamp.node_tree.nodes if n.type=='OUTPUT_LIGHT'
+                and n.is_active_output and n.target in ('ALL','CYCLES')), None)
+    power,smooth=emission_power(source(out.inputs['Surface']) if out else None)
+    if smooth and lamp.type=='SUN':
+        raise ValueError('smooth falloff requires a finite emitter')
+    return rgb*power,smooth
+
+
+def surface_emitters(materials, dest):
+    """Collect hit-only emitters before evaluating the geometry depsgraph."""
+    from blender_sky import portal_map
+    result={}
+    for mat in materials:
+        if not mat.use_nodes:
+            continue
+        out=next((n for n in mat.node_tree.nodes if n.type=='OUTPUT_MATERIAL'
+                  and n.is_active_output and n.target in ('ALL','CYCLES')),None)
+        root=source(out.inputs['Surface']) if out else None
+        if not root or root.mute:
+            continue
+        path=None
+        if root.type=='EMISSION' and not root.inputs['Strength'].is_linked:
+            try:
+                rgb,_=emission_power(root)
+            except ValueError:
+                continue
+            tag='emitStudio'+str(len(result))
+        elif root.type=='MIX_SHADER':
+            gate,front,emitter=map(source,root.inputs)
+            if not (gate and gate.type=='NEW_GEOMETRY' and not gate.mute
+                    and root.inputs[0].links[0].from_socket.name=='Backfacing'
+                    and front and front.type=='BSDF_TRANSPARENT' and not front.mute
+                    and emitter and emitter.type=='EMISSION' and not emitter.mute
+                    and not emitter.inputs['Strength'].is_linked):
+                continue
+            hsv=source(emitter.inputs['Color'])
+            if not hsv or hsv.type!='HUE_SAT' or hsv.mute:
+                continue
+            curve=source(hsv.inputs['Color'])
+            if not curve or curve.type!='CURVE_RGB' or curve.mute:
+                continue
+            sky=source(curve.inputs['Color'])
+            if not sky or sky.type!='TEX_SKY' or sky.mute or sky.sky_type!='HOSEK_WILKIE':
+                continue
+            coord=source(sky.inputs[0])
+            if not (coord and coord.type=='TEX_COORD' and not coord.mute
+                    and sky.inputs[0].links[0].from_socket.name=='Reflection'):
+                continue
+            if (curve.inputs['Fac'].is_linked or
+                    any(hsv.inputs[k].is_linked for k in ('Hue','Saturation','Value','Fac'))):
+                continue
+            tag='skyStudio'+str(len(result))
+            path=dest.with_name(dest.stem+'-'+tag+'.pfm')
+            portal_map(mat,path,emitter)
+            with path.open('rb') as f:
+                header=b''.join(f.readline() for _ in range(3))
+                values=np.fromfile(f,dtype='<f4').reshape(-1,3)
+            rgb=np.maximum(values.max(axis=0),1e-6)
+            with path.open('wb') as f:
+                f.write(header)
+                (values/rgb).clip(0,1).tofile(f)
+        else:
+            continue
+        shader=dest.with_name(dest.stem+'-'+tag+'.mtlx')
+        color=','.join(format(x,'.9g') for x in rgb)
+        shader.write_text(f'<materialx version="1.38"><constant name="radiance" type="color3">'
+                          f'<input name="value" type="color3" value="{color}"/></constant></materialx>')
+        result[mat.as_pointer()]=(tag,shader,path)
+    return result
+
+
+def studio_lights(scene, camera, graph, path, analytic=False):
     dof=camera.data.dof
     radius=camera.data.lens/(2000*dof.aperture_fstop*scene.unit_settings.scale_length) if dof.use_dof else 0
     focus=dof.focus_distance
@@ -50,20 +161,41 @@ def studio_lights(scene, camera, graph, path):
         if obj.type!='LIGHT' or obj.hide_render or not inst.show_self or obj.data.energy<=0:
             continue
         lamp=obj.data
-        if lamp.type not in ('AREA','POINT') or lamp.use_nodes:
+        if not analytic and (lamp.type not in ('AREA','POINT') or lamp.use_nodes):
+            continue
+        if lamp.type not in ('AREA','POINT','SUN'):
+            print('Unsupported Studio lamp',obj.name,lamp.type)
+            continue
+        try:
+            power,smooth = lamp_power(lamp)
+        except ValueError as error:
+            print('Unsupported Studio lamp',obj.name,error)
+            continue
+        if max(power)<=0:
             continue
         p=inst.matrix_world.translation
         u=v=Vector((0,0,0))
         point=lamp.type=='POINT'
+        flag=4 if analytic and not lamp.use_shadow else 0
+        if lamp.type=='SUN':
+            toward=inst.matrix_world.to_3x3().col[2].normalized()
+            if toward.length_squared==0:
+                raise ValueError('degenerate sun transform')
+            lights.append([*toward,2+flag,*u,0,*v,0,*power,math.sin(.5*min(math.pi,lamp.angle))])
+            continue
         scale=4*math.pi
+        if point and smooth:
+            u=Vector((smooth,0,0))
         if not point:
             mat=inst.matrix_world.to_3x3()
             u=mat@Vector((lamp.size,0,0))
             v=mat@Vector((0,-(lamp.size_y if lamp.shape in ('RECTANGLE','ELLIPSE') else lamp.size),0))
             scale=math.pi*u.cross(v).length
         if scale>0:
-            lights.append([*p,int(point),*u,0,*v,0,*(Vector(lamp.color)*(lamp.energy/scale)),lamp.shadow_soft_size if point else 0])
-    print('studio sources',len(lights),'points',sum(l[3] for l in lights),'radius',radius,'focus',focus)
+            flux=power/scale if analytic else Vector(lamp.color)*(lamp.energy/scale)
+            lights.append([*p,int(point)+flag,*u,0,*v,0,*flux,lamp.shadow_soft_size if point else -smooth if smooth else 0])
+    print('studio sources',len(lights),'points',sum(l[3]%4==1 for l in lights),
+          'suns',sum(l[3]%4==2 for l in lights),'radius',radius,'focus',focus)
     with path.open('w') as f:
         print(len(lights),radius,focus,file=f)
         if lights:

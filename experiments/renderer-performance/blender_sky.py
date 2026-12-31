@@ -6,9 +6,11 @@ import numpy as np
 from mathutils import Matrix
 
 
-def portal_map(material, path):
+def portal_map(material, path, emission=None):
     src=material.node_tree
-    emission=next(n for n in src.nodes if n.type=='EMISSION')
+    studio=emission is not None
+    if emission is None:
+        emission=next(n for n in src.nodes if n.type=='EMISSION')
     hsv=emission.inputs['Color'].links[0].from_node
     curves=hsv.inputs['Color'].links[0].from_node
     sky=curves.inputs['Color'].links[0].from_node
@@ -33,7 +35,7 @@ def portal_map(material, path):
         bg.inputs['Strength'].default_value=emission.inputs['Strength'].default_value
         mirror=nodes.new('ShaderNodeVectorMath')
         mirror.operation='MULTIPLY'
-        mirror.inputs[1].default_value=(-1,1,1)
+        mirror.inputs[1].default_value=(1,1,1) if studio else (-1,1,1)
         link(nodes.new('ShaderNodeTexCoord').outputs['Generated'],mirror.inputs[0])
         model=nodes.new('ShaderNodeTexSky')
         model.sky_type=sky.sky_type

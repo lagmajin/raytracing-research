@@ -35,6 +35,10 @@ parser.add_argument('--studio-glass-normal',action='store_true',help='pack tange
 parser.add_argument('--studio-glass-map',action='store_true',help='also bake roughness for native Studio glass')
 parser.add_argument('--studio-glass',action='store_true',help='approximate camera-visible Light Path glass with smooth transmission')
 parser.add_argument('--studio',action='store_true',help='Wavefront light, lens and material sidecar')
+parser.add_argument('--studio-analytic-lights',action='store_true',
+                    help='include SUN, constant Emission/Blackbody and shadow flags in Studio WFL')
+parser.add_argument('--studio-emissive-surfaces',action='store_true',
+                    help='experimental hit-only emission and directional sky surfaces')
 parser.add_argument('--base-color-fallback',action='store_true',
                     help='retain directly supported Principled albedo when other inputs are unsupported')
 parser.add_argument('--cycles-nodes',action='store_true',help='gradient noise, LUTs and anisotropic GGX')
@@ -66,6 +70,10 @@ if args.studio_emission_guides:
                                    receiver=args.studio_emission_guides=='receiver')
 if args.studio_detail and not args.studio:
     parser.error('--studio-detail requires --studio')
+if args.studio_analytic_lights and not args.studio:
+    parser.error('--studio-analytic-lights requires --studio')
+if args.studio_emissive_surfaces and not args.studio:
+    parser.error('--studio-emissive-surfaces requires --studio')
 if args.studio_hair and not args.studio:
     parser.error('--studio-hair requires --studio')
 if args.studio_transmission and not args.studio:
@@ -132,6 +140,10 @@ def xyz(v):
 
 
 args.output.parent.mkdir(parents=True,exist_ok=True)
+emitters={}
+if args.studio_emissive_surfaces:
+    from blender_studio import surface_emitters
+    emitters=surface_emitters(bpy.data.materials,args.output)
 def texture(m):
     if not m.node_tree:
         return None
@@ -271,8 +283,13 @@ with ExitStack() as stack:
         print('material chalklight light 4.5 4.2 3.6',file=out)
     if args.studio:
         from blender_view import background
+        for tag,shader,image in emitters.values():
+            print('material',tag,'materialx',shader.name,'radiance',file=out)
+            if image:
+                print('albedo-map',tag,image.name,file=out)
         print('env',*background(s),file=out)
-        studio_lights(s,cam,bpy.context.evaluated_depsgraph_get(),args.output.with_suffix('.wfl'))
+        studio_lights(s,cam,bpy.context.evaluated_depsgraph_get(),args.output.with_suffix('.wfl'),
+                      analytic=args.studio_analytic_lights)
     elif args.nodes and not args.classroom:
         # Non-node rectangular area emitters. Blender local -Z is the front.
         for i,inst in enumerate(bpy.context.evaluated_depsgraph_get().object_instances):
@@ -338,6 +355,9 @@ with ExitStack() as stack:
             m=slot.material
             if not m:
                 slots.append('fallback')
+                continue
+            if emitters and m.original.as_pointer() in emitters:
+                slots.append(emitters[m.original.as_pointer()][0])
                 continue
             color=tuple(min(.95,max(.01,v)) for v in m.diffuse_color[:3])
             if not args.studio and m.name=='blackBoard':

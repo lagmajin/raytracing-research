@@ -112,7 +112,7 @@ float3 glassNormal(float3 n,float3 e1,float3 e2,float2 du,float2 dv,float2 xy) {
     return normalize(n*sqrt(max(1e-6,1.0-dot(xy,xy)))+t*xy.x+b*xy.y);
 }
 #endif
-float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin,out float metal,out float3 transmission) {
+float3 wfSurface(float4 a,float3 ray,float3 n,out float3 axis,out uint finish,out float rough,out uint kind,out float ior,out float3 glow,out float skin,out float metal,out float3 transmission) {
     glow=0; skin=0; metal=-1.0; transmission=0;
 #if WF_LANES==2
     Material m=wfSharedMaterial(asuint(a.z));
@@ -132,6 +132,12 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
     if(finish==4u) { transmission=m.lo.xyz; return m.color; }
     float3 c=m.color;
 #ifdef RT_CHECKER
+    if(kind==4u && m.ior<0 && m.textureLayer!=0u) {
+        ray=reflect(ray,n);
+        float phi=abs(ray.x)+abs(ray.z)>0 ? atan2(ray.z,ray.x) : 0;
+        float2 sky=float2(.5+phi*.159154943,clamp(acos(clamp(ray.y,-1.,1.))*.318309886,.002,.998));
+        return c*studioTex(m.textureLayer,sky);
+    }
     if(kind==2u && m.textureLayer!=0u) {
         float3 packedMap=studioTex(m.textureLayer,a.xy,m.alpha < -1.5);
         rough=packedMap.r;
@@ -142,7 +148,8 @@ float3 wfSurface(float4 a,float3 n,out float3 axis,out uint finish,out float rou
         }
 #endif
     }
-    if((groups.z&512u)!=0u && kind==0 && all(c==1.0) && intensity.y<0) {
+    if((groups.z&512u)!=0u && kind==0 && m.ior<0 && intensity.y<0) {
+        ior=-m.ior;
         float2 uv=clamp(frac(a.xy),.001,.999)*.5;
         float3 props=studioTex(m.textureLayer,uv+float2(0,.5));
         glow=4*studioTex(m.textureLayer,uv+float2(.5,0));

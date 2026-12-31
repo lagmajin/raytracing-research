@@ -129,7 +129,7 @@ vec3 glassNormal(vec3 n,vec3 e1,vec3 e2,vec2 du,vec2 dv,vec2 xy) {
     return normalize(n*sqrt(max(1e-6,1.0-dot(xy,xy)))+t*xy.x+b*xy.y);
 }
 #endif
-vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal,out vec3 transmission) {
+vec3 wfSurface(vec4 a,vec3 ray,vec3 ng,out vec3 axis,out uint finish,out float rough,out uint kind,out float ior,out vec3 glow,out float skin,out float metal,out vec3 transmission) {
     glow=vec3(0); skin=0.; metal=-1.0; transmission=vec3(0);
 #ifdef WF_PARTITION
     // Partition only currently shading lanes. UV and geometry remain per hit.
@@ -168,6 +168,12 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
     }
     if(finish==4u) { transmission=m.coeff[0].xyz; return m.diffuse.rgb; }
     if(kind==3u) return m.emission.rgb;
+    if(kind==4u && m.diffuse.w<0.0 && m.textureWidth!=0u) {
+        ray=reflect(ray,ng);
+        float phi=abs(ray.x)+abs(ray.z)>0.0 ? atan(ray.z,ray.x) : 0.0;
+        vec2 sky=vec2(.5+phi*.159154943,clamp(acos(clamp(ray.y,-1.,1.))*.318309886,.002,.998));
+        return m.diffuse.rgb*studioTex(m,sky);
+    }
 #if defined(WF_NTC) || defined(WF_RGB8)
     // studioTex returns white for an absent texture; no UV fetch needed.
     if(WF_FLAT_MATERIAL && m.textureWidth==0u) {
@@ -196,7 +202,8 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
 #endif
         return m.diffuse.rgb;
     }
-    if((uint(params.up.w)&512u)!=0u && kind==0u && m.textureWidth>0u && all(equal(m.diffuse.rgb,vec3(1)))) {
+    if((uint(params.up.w)&512u)!=0u && kind==0u && m.textureWidth>0u && m.diffuse.w<0.0) {
+        ior=-m.diffuse.w;
         uv=clamp(fract(uv),.001,.999)*.5;
         vec3 props=studioTex(m,uv+vec2(0,.5));
         glow=4.*studioTex(m,uv+vec2(.5,0));

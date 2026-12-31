@@ -13,6 +13,28 @@
 #include <vector>
 
 namespace wave_studio {
+// The Blender exporter reserves mapStudio<decimal ID> for its four-tile
+// atlases. Ordinary albedo maps may also have a white tint.
+inline bool atlasMaterial(const std::vector<std::string>& names,size_t id,const char* prefix="mapStudio") {
+    if(id>=names.size()) return false;
+    const auto& name=names[id];
+    return name.size()>9 && name.compare(0,9,prefix)==0 &&
+           name.find_first_not_of("0123456789",9)==std::string::npos;
+}
+
+// Studio shading (including Light Mix) also applies to triangle-only
+// exports. Only allocate procedural geometry when there is a strand suffix.
+template<class Faces, class Materials, class IsStrand, class MaterialId>
+bool hasStrandSuffix(const Faces& faces,const Materials& materials,IsStrand strand,MaterialId id) {
+    if(faces.empty()) return false;
+    if(strand(materials[id(faces.back())])) return true;
+    // Most hairless scenes need only the small material table check.
+    if(std::any_of(materials.begin(),materials.end(),strand) &&
+       std::any_of(faces.begin(),faces.end(),[&](const auto& f){return strand(materials[id(f)]);}))
+        throw std::runtime_error("native strands must be a suffix");
+    return false;
+}
+
 // Partition only the native strand suffix. Keep each leaf contiguous so a
 // TLAS custom index plus the local primitive ID addresses its shading data.
 inline unsigned fiberLeaf() {
@@ -702,6 +724,10 @@ inline void reorderTree(std::vector<float>& data,size_t base) {
 inline void buildTree(std::vector<float>& data, unsigned count) {
     if(count<2 || (data.size()+24*(count-1))*sizeof(float)>bytes ||
        std::getenv("RT_STUDIO_LINEAR")) return;
+    // A directional source has no finite spatial bound. The analytic
+    // sampler also packs shadow flags above the legacy point type.
+    for(unsigned i=0;i<count;++i)
+        if(data[4+16*i+3]>1.f) return;
     std::vector<unsigned> ids(count);
     std::iota(ids.begin(),ids.end(),0u);
     const size_t base=data.size();

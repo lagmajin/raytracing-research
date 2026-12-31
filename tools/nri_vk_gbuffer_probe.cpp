@@ -2024,6 +2024,10 @@ private:
             if (m.finish==Finish::Fabric && (m.detail==14 || m.detail==15 || m.detail==18))
                 gpu.diffusionUm = m.clothSigmaUm;
             gpu.diffuse[3] = float(m.ior);
+            if((sampling_.pathOptions&512u) && m.albedoMap>=0 &&
+               ((m.kind==Kind::Diffuse && wave_studio::atlasMaterial(scene.materialNames,materials.size())) ||
+                (m.kind==Kind::Unlit && wave_studio::atlasMaterial(scene.materialNames,materials.size(),"skyStudio"))))
+                gpu.diffuse[3]=-gpu.diffuse[3];
             switch (m.kind) {
             case Kind::Diffuse: gpu.kind = 0; break;
             case Kind::Light: gpu.kind = 1; break;
@@ -2374,7 +2378,8 @@ private:
             plan.meshes={{0,base},{base,n},{base+n,n}};
             plan.instances={{0,0,{}},{base,1,{}},{base+n,2,{}}};
         }
-        if(sampling_.pathOptions&2048u) {
+        if((sampling_.pathOptions&2048u) && wave_studio::hasStrandSuffix(triangleInfo,materials,
+            [](const auto& m){return m.finish==4u;},[](const auto& q){return q.ids[1];})) {
             if(sampling_.spatialLeaf || sampling_.instanceTriangles || compactTrianglePositions_ || sampling_.roomCompact)
                 throw std::runtime_error("native strands require full flat studio metadata");
             uint32_t split=uint32_t(triangleInfo.size());
@@ -2524,7 +2529,7 @@ private:
                 geometry.indexType=VK_INDEX_TYPE_UINT32;
                 geometry.indexData.deviceAddress=bufferAddress(spatialIndices_.buffer)+VkDeviceSize(range.first)*12;
             }
-            if((sampling_.pathOptions&2048u) && i>=1) {
+            if(fiberBoxes_.buffer && i>=1) {
                 mesh.geometry.geometryType=VK_GEOMETRY_TYPE_AABBS_KHR;
                 mesh.geometry.flags|=VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
                 auto& aabb=mesh.geometry.geometry.aabbs;
