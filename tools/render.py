@@ -172,10 +172,20 @@ def command(a,film,studio,*,inline=False,feedback=None):
         env['RT_FAST_LOAD']='1'
     if policy=='arena':
         env.update(RT_OBJ_BALANCE='1',RT_OBJ_ARENA='1')
-    if memory in ('hot','metadata','ray-hot'):
+    if memory in ('hot','metadata','ray-hot','virtual'):
         if a.backend!='vulkan' or studio or inline or study or aux or route!='base' or a.guides:
             raise ValueError('Selective residency requires standard offline Vulkan beauty')
-        if memory=='ray-hot':
+        if memory=='virtual':
+            import hashlib
+            # Feedback contains no texels. A changed camera or sample budget
+            # starts a new working set. Stale assets can only change hit rate.
+            key=hashlib.sha256(a.scene.read_bytes())
+            # The editor writes a new sibling .rt for each render.
+            key.update(repr((str(a.scene.resolve().parent),a.spp,a.depth,a.seed,1024)).encode())
+            folder=ROOT/'out'/'studio-vt'
+            folder.mkdir(parents=True,exist_ok=True)
+            env['RT_VT_FILE']=str(folder/(key.hexdigest()+'.mask'))
+        if memory in ('ray-hot','virtual'):
             cmd+=['--direct-mode','full-ray','--ray-only','--packed-vertices']
         else:
             env['RT_HOT_STREAM']=memory
@@ -220,7 +230,7 @@ def main():
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
     p.add_argument('--preparation',choices=['auto','original','lean','stream'],default='auto',
                    help='Local GPU scenes: retire AS scratch, optionally submit vertices early on Vulkan')
-    p.add_argument('--gpu-memory',choices=['auto','original','local','pool','pack','release','all','lean','hot','metadata','ray-hot'],default='original',
+    p.add_argument('--gpu-memory',choices=['auto','original','local','pool','pack','release','all','lean','hot','metadata','ray-hot','virtual'],default='original',
                    help='Offline GPU scene placement, shared heap, BLAS compaction or staging retirement')
     p.add_argument('--scene-memory',choices=['auto','original','local','wide','compact','host-packed'],default='auto',
                    help='Offline GPU scene buffers. Vulkan compact and host-packed use 32-byte ray-only vertices in local and host-visible buffers respectively.')

@@ -211,6 +211,12 @@ Ray-hot uses the same fields without the raster pass. Keep texture data
 local in both modes. WFL lighting requires the existing Studio path.
 See [selective residency measurements](../../docs/studio-hot.md).
 
+For repeated static Vulkan beauty with the standard pipeline, virtual uses
+GPU feedback from the previous launch to populate 1 KiB pages of the FP32
+atlas. The first render can be much slower. Misses always fetch the source
+texel. This setting is opt-in for reducing device memory. See
+[cache behavior and results](../../docs/studio-vt.md).
+
 ### Feedback between offline jobs
 
 Balanced observes native GPU timestamps between successive renders of the

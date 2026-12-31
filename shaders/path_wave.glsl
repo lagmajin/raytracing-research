@@ -84,9 +84,9 @@ vec3 studioTex(MaterialData m,vec2 uv) {
         ivec2 q=wrapTexel(ivec2(floor(p))+ivec2(j&1u,j>>1u),dim);
         uint idx=uint(q.y*dim.x+q.x);
 #ifdef WF_RGB8
-        c[j]=unpackUnorm4x8(floatBitsToUint(texels[m.textureOffset+idx/4u][idx&3u])).xyz;
+        c[j]=unpackUnorm4x8(floatBitsToUint(readTexel(m.textureOffset+idx/4u)[idx&3u])).xyz;
 #else
-        uint pairBits=floatBitsToUint(texels[m.textureOffset+idx/8u][(idx>>1u)&3u]);
+        uint pairBits=floatBitsToUint(readTexel(m.textureOffset+idx/8u)[(idx>>1u)&3u]);
         uint z=(pairBits>>((idx&1u)*16u))&65535u;
         if(m.emission.w < -1.5 && m.kind==4u) {
             float x=float(z&63u);
@@ -157,7 +157,7 @@ vec3 wfSurface(vec4 a,vec3 ng,out vec3 axis,out uint finish,out float rough,out 
         finish=4u;
     } else if(finish!=0u && finish!=3u) {
         uint primitive=triangles[floatBitsToUint(a.w)].ids.x;
-        axis=sfAxis(ng,texels[m.finishData.w-1u+primitive].xyz);
+        axis=sfAxis(ng,readTexel(m.finishData.w-1u+primitive).xyz);
     }
     if(finish==4u) { transmission=m.coeff[0].xyz; return m.diffuse.rgb; }
     if(kind==3u) return m.emission.rgb;

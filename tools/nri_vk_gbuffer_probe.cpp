@@ -628,6 +628,7 @@ static_assert(sizeof(DirectPush) == 96);
 #include "room_oidn.inc"
 #endif
 class RayQueryPass {
+#include "vk_virtual_texture.inl"
 public:
     RayQueryPass(VkPhysicalDevice physical, VkDevice device, const Scene& scene,
                  const std::vector<Vertex>& vertices, const Buffer& vertexBuffer,
@@ -2174,13 +2175,15 @@ private:
             textureTexels.insert(textureTexels.end(),portals.begin(),portals.end());
         }
         if (textureTexels.empty()) textureTexels.push_back({1, 1, 1, 1});
-        const VkDeviceSize textureBytes = VkDeviceSize(textureTexels.size()) * sizeof(textureTexels[0]);
+        VkDeviceSize textureBytes = VkDeviceSize(textureTexels.size()) * sizeof(textureTexels[0]);
         if(sampling_.pathOptions&2048u) std::cerr<<"studio_texel_buffer_bytes="<<textureBytes<<"\n";
         if (textureBytes > deviceStorageRange)
             throw std::runtime_error("combined albedo and environment textures exceed this device's maxStorageBufferRange");
         textureBuffer_ = makeBuffer(physical_, device_, textureBytes,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(textureBuffer_.mapped, textureTexels.data(), size_t(textureBytes));
+        if(sampling_.pathOptions==2u && sampling_.packedVertices && sampling_.rayOnly && sampling_.localScene)
+            if(auto path=std::getenv("RT_VT_FILE")) setupPages(path,textureBytes,deviceStorageRange,textureTexels.data());
         materialBuffer_ = makeBuffer(physical_, device_, sizeof(GpuMaterial) * materials.size(),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         std::memcpy(materialBuffer_.mapped, materials.data(), sizeof(GpuMaterial) * materials.size());
@@ -2427,7 +2430,11 @@ private:
         if(sampling_.localScene) {
             Buffer* sources[]={&materialBuffer_,&triangleInfoBuffer_,&textureBuffer_};
             const VkDeviceSize sizes[]={materials.size()*sizeof(GpuMaterial),triangleMetadataBytes_,textureBytes};
-            if(sampling_.coldTextures || !std::getenv("RT_SCENE_POOL") || !uploads_.pack(physical_,device_,sources,sizes)) {
+            if(vtHost_.buffer) {
+                uploads_.promote(physical_,device_,textureBuffer_,textureBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+                uploads_.promote(physical_,device_,materialBuffer_,sizes[0],VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                uploads_.promote(physical_,device_,triangleInfoBuffer_,sizes[1],VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            } else if(sampling_.coldTextures || !std::getenv("RT_SCENE_POOL") || !uploads_.pack(physical_,device_,sources,sizes)) {
                 if(!sampling_.coldTextures) uploads_.promote(physical_,device_,textureBuffer_,textureBytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 uploads_.promote(physical_,device_,materialBuffer_,materials.size()*sizeof(GpuMaterial),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 uploads_.promote(physical_,device_,triangleInfoBuffer_,triangleMetadataBytes_,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
@@ -2778,27 +2785,28 @@ private:
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
         }
 
-        VkDescriptorSetLayoutBinding bindings[14]{};
-        const VkDescriptorType types[14] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        const uint32_t bindingCount=vtHost_.buffer ? 15u : 14u;
+        VkDescriptorSetLayoutBinding bindings[15]{};
+        const VkDescriptorType types[15] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
-        for (uint32_t i = 0; i < 14; ++i) {
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+        for (uint32_t i = 0; i < bindingCount; ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorType = types[i];
             bindings[i].descriptorCount = 1;
             bindings[i].stageFlags = traceShaders();
         }
         VkDescriptorSetLayoutCreateInfo descriptorInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        descriptorInfo.bindingCount = uint32_t(std::size(bindings));
+        descriptorInfo.bindingCount = bindingCount;
         descriptorInfo.pBindings = bindings;
         vkCheck(vkCreateDescriptorSetLayout(device_, &descriptorInfo, nullptr, &descriptorLayout_), "vkCreateDescriptorSetLayout(ray query)");
         VkDescriptorPoolSize poolSizes[] = {
             {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7}, {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, bindingCount-8u},
         };
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         for (auto& size : poolSizes) size.descriptorCount *= slots;
@@ -2834,7 +2842,7 @@ private:
         VkWriteDescriptorSetAccelerationStructureKHR asWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
         asWrite.accelerationStructureCount = 1;
         asWrite.pAccelerationStructures = &tlas_;
-        VkWriteDescriptorSet writes[14]{};
+        VkWriteDescriptorSet writes[15]{};
         for (size_t i = 0; i < 4; ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[i].dstSet = descriptorSet; writes[i].dstBinding = uint32_t(i);
@@ -2871,15 +2879,21 @@ private:
         writes[13] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         writes[13].dstSet = descriptorSet; writes[13].dstBinding = 13; writes[13].descriptorCount = 1;
         writes[13].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; writes[13].pBufferInfo = &textureInfo;
-        vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
+        VkDescriptorBufferInfo hostInfo{vtHost_.buffer,0,VK_WHOLE_SIZE};
+        if(vtHost_.buffer) {
+            writes[14]=writes[13];
+            writes[14].dstBinding=14;
+            writes[14].pBufferInfo=&hostInfo;
+        }
+        vkUpdateDescriptorSets(device_, bindingCount, writes, 0, nullptr);
         if (slots == 2) {
             vkCheck(vkAllocateDescriptorSets(device_, &setInfo, &frames_[1].descriptors), "second frame descriptors");
             outputInfo.imageView = frames_[1].image.view;
             for (auto& write : writes) write.dstSet = frames_[1].descriptors;
-            vkUpdateDescriptorSets(device_, uint32_t(std::size(writes)), writes, 0, nullptr);
+            vkUpdateDescriptorSets(device_, bindingCount, writes, 0, nullptr);
         }
         pso::Entry computeKey;
-        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))+(sampling_.packedVertices ? ".ray32" : "")).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
+        shader_ = makeShader(device_, sampling_.pathWave ? (std::string(std::getenv("RT_GRID_WAVE") ? std::getenv("RT_GRID_WAVE") : shaderPath)+(sampling_.studioSM ? ".wave.sm" : sampling_.studioClusters ? ".wave.clas" : sampling_.studioPartition ? ".wave.partition" : sampling_.studioBallot ? ".wave.ballot" : sampling_.studioWave ? ".wave.subgroup" : wave_studio::suffix(sampling_.pathOptions))+(vtHost_.buffer ? ".ray32.vt" : sampling_.packedVertices ? ".ray32" : "")).c_str() : shaderPath,sampling_.pipelineStore.active() ? &computeKey : nullptr,sampling_.rayOnly,sampling_.packedVertices,compactTrianglePositions_,roomQueue_,roomDiagnostic_,sampling_.fixedPrimary,sampling_.filmShift,sampling_.stereo && sampling_.fixedPrimary,sampling_.beam,sampling_.connections,sampling_.spatialLeaf!=0,sampling_.globalRoom,sampling_.wideRoom,sampling_.tiles,sampling_.poseTriangles!=0);
         VkPushConstantRange range{traceShaders(), 0, sizeof(DirectPush)};
         VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layoutInfo.setLayoutCount = 1;
@@ -4101,8 +4115,10 @@ void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices,
             throw;
         }
     }
+    if(rayQueryPass) rayQueryPass->recordPageFeedback(command);
     slice.submit([&]{ submitAndWait(command); });
     if (rayQueryPass) {
+        rayQueryPass->savePages();
         if(sampling.timingStream) {
             const unsigned stride=sampling.stereo ? sampling.frames : 1u;
             for(unsigned b=1;b<sampling.timingBatches;++b) {

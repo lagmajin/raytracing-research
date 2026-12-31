@@ -90,6 +90,17 @@ def check():
                 if not offline:
                     _,env=render.command(opts,Path('out.pfm'),False,inline=True)
                     assert ('RT_SCENE_POOL' in env)==(mode=='pool')
+        opts.scene.write_text('camera test')
+        opts.gpu_memory='virtual'
+        cmd,env=render.command(opts,Path('out.pfm'),False)
+        assert '--packed-vertices' in cmd and '--ray-only' in cmd
+        assert env['RT_VT_FILE']==render.command(opts,Path('out.pfm'),False)[1]['RT_VT_FILE']
+        opts.scene=opts.scene.with_name('second-export.rt')
+        opts.scene.write_text('camera test')
+        assert env['RT_VT_FILE']==render.command(opts,Path('out.pfm'),False)[1]['RT_VT_FILE']
+        opts.scene.write_text('camera changed')
+        assert env['RT_VT_FILE']!=render.command(opts,Path('out.pfm'),False)[1]['RT_VT_FILE']
+        assert policy.needs_offline(dict(gpu_memory='virtual'),opts.scene)
         for m in ('hot','metadata','ray-hot'):
             opts.gpu_memory=m
             assert policy.needs_offline(dict(gpu_memory=m),opts.scene)

@@ -181,9 +181,28 @@ layout(std430, set = 0, binding = 9) readonly buffer Lights {
 layout(std430, set = 0, binding = 10) readonly buffer SourceVertices {
     float vertexWords[];
 };
+#ifdef RT_VIRTUAL_ATLAS
+layout(std430,set=0,binding=13) buffer VirtualAtlas { uvec4 atlas[]; };
+layout(std430,set=0,binding=14) readonly buffer TextureTexels { vec4 texels[]; };
+// 64 FP32 RGBA entries per page. Immutable four-way table, then a
+// separate feedback bitmap and compact payload; zero means host fallback.
+uint pageOffset(uint index) {
+    return atlas[index>>8u][(index>>6u)&3u];
+}
+vec4 mappedTexel(uint index,uint offset) {
+    uint page=index>>6u;
+    if(offset!=0u) return uintBitsToFloat(atlas[offset+(index&63u)]);
+    uint table=(uint(texels.length())+255u)>>8u;
+    atomicOr(atlas[table+(page>>7u)][(page>>5u)&3u],1u<<(page&31u));
+    return texels[index];
+}
+vec4 readTexel(uint index) { return mappedTexel(index,pageOffset(index)); }
+#else
+#define readTexel(i) texels[i]
 layout(std430, set = 0, binding = 13) readonly buffer TextureTexels {
     vec4 texels[];
 };
+#endif
 
 layout(set = 0, binding = 7, rgba32f) uniform image2D outputImage;
 layout(std430, set = 0, binding = 8) buffer Visibility {
@@ -357,7 +376,7 @@ ivec2 wrapTexel(ivec2 coordinate, ivec2 dimensions) {
 vec3 waveTexel(uint address) {
     uint owner=subgroupBallotFindLSB(subgroupPartitionNV(address));
     vec3 rgb=vec3(0);
-    if(gl_SubgroupInvocationID==owner) rgb=texels[address].rgb;
+    if(gl_SubgroupInvocationID==owner) rgb=readTexel(address).rgb;
     return subgroupShuffle(rgb,owner);
 }
 #endif
@@ -378,22 +397,29 @@ vec3 bilinear(uint offset, ivec2 dimensions, vec2 uv) {
     uvec4 other=subgroupShuffle(ids,peer);
     if(peer!=lane && all(equal(ids,other))) {
         uint row=(lane&1u)*2u;
-        vec3 l=texels[ids[row]].rgb,r=texels[ids[row+1u]].rgb;
+        vec3 l=readTexel(ids[row]).rgb,r=readTexel(ids[row+1u]).rgb;
         vec3 pl=subgroupShuffle(l,peer),pr=subgroupShuffle(r,peer);
         vec3 own=mix(l,r,f.x),adjacent=mix(pl,pr,f.x);
         return row==0u ? mix(own,adjacent,f.y) : mix(adjacent,own,f.y);
     }
 #endif
-#ifdef RT_WAVE_FILTER
+#if defined(RT_VIRTUAL_ATLAS) && defined(RT_VT_GATHER)
+    // Issue all four independent page lookups before handling misses.
+    uvec4 taps=offset+uvec4(p00.y*dimensions.x+p00.x,p10.y*dimensions.x+p10.x,
+                             p01.y*dimensions.x+p01.x,p11.y*dimensions.x+p11.x);
+    uvec4 pages=uvec4(pageOffset(taps.x),pageOffset(taps.y),pageOffset(taps.z),pageOffset(taps.w));
+    vec3 a=mix(mappedTexel(taps.x,pages.x).rgb,mappedTexel(taps.y,pages.y).rgb,f.x);
+    vec3 b=mix(mappedTexel(taps.z,pages.z).rgb,mappedTexel(taps.w,pages.w).rgb,f.x);
+#elif defined(RT_WAVE_FILTER)
     vec3 a=mix(waveTexel(offset+uint(p00.y*dimensions.x+p00.x)),
                waveTexel(offset+uint(p10.y*dimensions.x+p10.x)),f.x);
     vec3 b=mix(waveTexel(offset+uint(p01.y*dimensions.x+p01.x)),
                waveTexel(offset+uint(p11.y*dimensions.x+p11.x)),f.x);
 #else
-    vec3 a = mix(texels[offset + uint(p00.y * dimensions.x + p00.x)].rgb,
-                 texels[offset + uint(p10.y * dimensions.x + p10.x)].rgb, f.x);
-    vec3 b = mix(texels[offset + uint(p01.y * dimensions.x + p01.x)].rgb,
-                 texels[offset + uint(p11.y * dimensions.x + p11.x)].rgb, f.x);
+    vec3 a = mix(readTexel(offset + uint(p00.y * dimensions.x + p00.x)).rgb,
+                 readTexel(offset + uint(p10.y * dimensions.x + p10.x)).rgb, f.x);
+    vec3 b = mix(readTexel(offset + uint(p01.y * dimensions.x + p01.x)).rgb,
+                 readTexel(offset + uint(p11.y * dimensions.x + p11.x)).rgb, f.x);
 #endif
     return mix(a, b, f.y);
 }
@@ -500,7 +526,7 @@ void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 inci
         return;
     }
     if (m.finishData.w==0u) return;
-    vec3 t=sfAxis(n,texels[m.finishData.w-1u+id].xyz);
+    vec3 t=sfAxis(n,readTexel(m.finishData.w-1u+id).xyz);
     if (m.finishData.x==2u) {
         vec3 bump=sfClothNormal(n,t,uv.x*m.uvTransform.x,uv.y*m.uvTransform.y,max(footprint.x,footprint.y));
         if (dot(bump,incident)<0.0 && dot(bump,ng)>0.0) n=bump;
@@ -522,7 +548,7 @@ void prepareFinish(inout MaterialData m,uint id,vec2 uv,vec2 footprint,vec3 inci
 #endif
 float roomGGX(MaterialData m,vec3 n,vec3 v,vec3 l,float iso) {
     if(m.finishData.z==0u) return iso;
-    vec4 cfg=texels[m.finishData.z+3u];
+    vec4 cfg=readTexel(m.finishData.z+3u);
     if(cfg.y==0.) return iso;
     vec3 t=normalize(cross(abs(n.x)<.98?vec3(1,0,0):vec3(0,1,0),n));
     float a=6.28318530718*cfg.z;
@@ -676,7 +702,7 @@ vec2 envUv(vec3 d) {
     return vec2(0.5 + longitude / 6.28318530718, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
 }
 
-float envCdf(uint index) { return texels[params.environment.x + index].w; }
+float envCdf(uint index) { return readTexel(params.environment.x + index).w; }
 
 // One-sample balance heuristic. Half the directions still come from the BSDF.
 float continuationPdf(float bsdfPdf, vec3 wi) {
@@ -743,7 +769,7 @@ float profileScale(LightData light, vec3 outgoing) {
     uint base=light.meta.w-1u+min(uint(g),89u);
     uint a=base+row*91u, b=base+((row+1u)%360u)*91u;
     float t=g-min(floor(g),89.0);
-    return mix(mix(texels[a].x,texels[a+1u].x,t),mix(texels[b].x,texels[b+1u].x,t),fract(c));
+    return mix(mix(readTexel(a).x,readTexel(a+1u).x,t),mix(readTexel(b).x,readTexel(b+1u).x,t),fract(c));
 }
 
 float hitScale(uint primitive,vec3 outgoing) {
@@ -1815,7 +1841,7 @@ vec3 environmentTexel(ivec2 p) {
     ivec2 size = ivec2(params.environment.yz);
     int x = (p.x + size.x) % size.x;
     int y = clamp(p.y, 0, size.y - 1);
-    return texels[params.environment.x + uint(y * size.x + x)].rgb;
+    return readTexel(params.environment.x + uint(y * size.x + x)).rgb;
 }
 
 vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint,vec3 start) {
@@ -1823,7 +1849,7 @@ vec3 environmentLight(uint pixel, vec3 direction, vec3 throughput, uint endpoint
     // Classroom hides its exterior sky emitter from camera rays.
     if(windowEnabled()) {
         int slot=direction.x>0.?0:1;
-        if(endpoint==1u && texels[texels.length()-3+2*slot].z==0.) return vec3(0);
+        if(endpoint==1u && readTexel(texels.length()-3+2*slot).z==0.) return vec3(0);
         float travelToOpening;
         if(!crossesWindow(start,direction,slot,travelToOpening)) return vec3(0);
     }

@@ -43,7 +43,7 @@ def adapter():
 
 def needs_offline(opts,source):
     """Never let a resident preview silently discard an explicit study."""
-    if opts.get('gpu_memory') in ('pack','release','all','lean','hot','metadata','ray-hot'):
+    if opts.get('gpu_memory') in ('pack','release','all','lean','hot','metadata','ray-hot','virtual'):
         return True
     profile=opts.get('profile','production')
     if profile not in ('interactive','preview','custom','balanced'):
