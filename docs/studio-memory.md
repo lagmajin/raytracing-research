@@ -322,3 +322,69 @@ No external implementation, network weights or renderer adoption.
   calibration pairs then 65536 tests. At 50% flips a unit coefficient
   raised MSE from 0.25 to 0.499. Fitting reverted to 0.25. No reservoir
   shifting or visibility guarantees inferred from this control.
+
+## AS scratch lifetime and offline preparation
+
+RTX 4070 Ti, driver 621.47, Windows Release. Kitchen and Junkshop
+normal.rt at 1920x1080, 4 requested spp, depth 4, native PFM. Production
+shading for both arms. Use python tools/bench_scene_memory.py out/new-run lean out/interiors/kitchen/kitchen.rt out/interiors/studio/normal.rt.
+Previous placement is held fixed: DXR local with tail device start on
+Studio, Vulkan wide for Kitchen and compact for Junkshop. ABBA for DXR,
+ABBA BA for Vulkan. The stream argument instead of lean tests early
+vertex transfer on Vulkan. Wall time covers the native process including
+PFM writing. Memory is sampled device-local usage at renderer markers.
+This does not measure the peak during construction or host staging.
+
+DXR drops the temporary acceleration structure UAV references after
+the build fence completes and before allocating the path queues.
+Vulkan uses the beginning of the Wavefront buffer as build scratch
+only if large enough, with an AS-to-transfer/indirect/compute barrier
+before initialization. Live sessions and grid studies are excluded.
+The lean path combines this with fast OBJ load and pipeline setup.
+Vulkan moves vertex preparation ahead of device creation. Stream instead
+submits the vertex transfer during pipeline preparation on the same queue.
+Original and candidates retain the same precision and sample sequence.
+
+DXR results (two launches per arm, original then lean):
+* Kitchen 31.33/31.64 to 31.11/31.61 ms, 2.268 to 1.556 s mean wall.
+* Junkshop 95.91/95.97 to 96.85/95.35 ms, 3.365 to 3.188 s mean wall.
+* No meaningful dispatch win. Retain lean for preparation time and
+  lower local usage. Compact mesh gave Kitchen peak error 1.67e-5,
+  compact faces and trace mesh 0.03969. Reject all three for exact parity.
+
+Vulkan negative controls: early vertex transfer gave Kitchen 208.77,
+65.43 and 69.75 ms vs 33.25, 136.36 and 47.12 ms. Junkshop 226.91,
+100.00 and 190.16 vs 106.23, 103.78 and 129.31. No automatic adoption.
+Packing Kitchen vertices with early transfer reached 818.17 MiB but
+72.94 and 72.84 ms, versus wide 32.39 and 68.40. Keep wide for Kitchen.
+
+Issues unchanged through #138, sub1 af717442 and #22 unchanged.
+Rechecked #130 and #129 against kitchen-retry130.md and cpu-eager-shadows.md.
+Existing material-aware CPU UV deferral and prior short-interval failures
+remain as recorded. For Vulkan quad expansion, reuse the two shared
+corners' computed UVs and shading normals while keeping triangle-local
+barycentrics. Six evaluations become four per quad, no savings for triangle
+meshes. Both final Vulkan arms include this change. No isolated timing claim.
+#128 multi-hit remains diagnostic per issue-128-multi-hit.md.
+
+Pooled two alternating runs per API, four launches per arm on DXR and
+six on Vulkan. Original to lean, medians except for worst GPU time.
+
+|Scene/API|GPU ms|Worst ms|Wall seconds|Sampled local MiB|
+|---|---:|---:|---:|---:|
+|Kitchen DXR|31.39 to 30.87|31.64 to 31.61|2.216 to 1.541|1129.59 to 1071.34|
+|Junkshop DXR|93.45 to 93.88|95.97 to 96.85|3.364 to 3.169|1113.33 to 1085.14|
+|Kitchen Vulkan wide|69.56 to 31.85|87.76 to 66.12|7.340 to 4.018|1375.86 to 1346.73|
+|Junkshop Vulkan compact|105.73 to 100.25|111.27 to 201.15|6.570 to 5.284|1476.67 to 1413.11|
+
+All finite linear RGB films had zero maximum absolute difference and
+zero RMSE against their same-run, same-API reference. Saved Vulkan
+baseline films before and after quad reuse also matched exactly.
+This does not compare different APIs or compact against wide.
+Local usage samples can miss allocation peaks. GPU variability, including
+the 201 ms outlier and prior Kitchen runs near 32 ms, precludes a stable
+kernel speedup claim. The bundle primarily saves preparation and memory.
+
+Balanced uses lean on the measured adapter/driver at 4 spp and depth 4
+for offline local DXR and wide or explicitly packed Vulkan beauty.
+Studio Vulkan keeps its existing default layout. Production stays opt-in.

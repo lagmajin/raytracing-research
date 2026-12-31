@@ -15,8 +15,18 @@ def compare(folder, scene, backend, mode):
     studio = scene.with_suffix('.wfl').is_file()
     film = folder / 'latest.pfm'
     args = SimpleNamespace(scene=scene, backend=backend, build=None, spp=4, seed=42, depth=4, guides=None)
-    for i, placement in enumerate(('original', mode, mode, 'original')):
-        args.scene_memory = placement
+    schedule = ('original', mode, mode, 'original')
+    if mode in ('lean','stream'):
+        args.scene_memory = 'local' if backend=='dxr' else 'compact' if studio else 'wide'
+        if backend=='vulkan':
+            schedule += (mode,'original')
+        elif studio:
+            args.device_start='tail'
+    for i, placement in enumerate(schedule):
+        if mode in ('lean','stream'):
+            args.preparation = placement
+        else:
+            args.scene_memory = placement
         cmd, env = command(args, film, studio)
         env['RT_STUDIO_TIMING'] = '1'
         if placement == 'host':
@@ -44,8 +54,11 @@ def compare(folder, scene, backend, mode):
 
 if __name__ == '__main__':
     root = Path(sys.argv[1])
-    for arg in sys.argv[2:]:
+    prep = sys.argv[2] if sys.argv[2] in ('lean','stream') else None
+    for arg in sys.argv[3 if prep else 2:]:
         scene = Path(arg).resolve()
         studio = scene.with_suffix('.wfl').is_file()
         for api, mode in [('dxr','host' if studio else 'local'), ('vulkan','compact' if studio else 'wide')]:
-            compare(root / (scene.stem+'-'+api), scene, api, mode)
+            if prep=='stream' and api!='vulkan':
+                continue
+            compare(root / (scene.stem+'-'+api), scene, api, prep or mode)

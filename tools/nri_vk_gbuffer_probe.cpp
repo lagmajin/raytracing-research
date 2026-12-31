@@ -684,7 +684,7 @@ public:
         buildBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
                                      VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         for (auto& mesh : meshes_) {
-            mesh.build.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
+            mesh.build.scratchData.deviceAddress = alignAddress(bufferAddress(reuseWaveScratch_ ? visibility_.buffer : scratch_.buffer), scratchAlignment_);
             const VkAccelerationStructureBuildRangeInfoKHR* range = &mesh.range;
 #ifdef VK_NV_cluster_acceleration_structure
             if(sampling_.studioClusters && &mesh==&meshes_.front())
@@ -737,14 +737,22 @@ public:
             static_cast<VkAccelerationStructureInstanceKHR*>(instanceBuffer_.mapped)->accelerationStructureReference=
                 getASAddress_(device_,&address);
         }
-        tlasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(scratch_.buffer), scratchAlignment_);
+        tlasBuild_.scratchData.deviceAddress = alignAddress(bufferAddress(reuseWaveScratch_ ? visibility_.buffer : scratch_.buffer), scratchAlignment_);
         const VkAccelerationStructureBuildRangeInfoKHR* tlasRange = &tlasRange_;
         cmdBuildAS_(command, 1, &tlasBuild_, &tlasRange);
         VkMemoryBarrier tlasBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         tlasBarrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
         tlasBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+        VkPipelineStageFlags consumers=traceStages();
+        if(reuseWaveScratch_) {
+            // Scratch is dead. Queue headers, shader writes and indirect reads follow.
+            tlasBarrier.srcAccessMask|=VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+            tlasBarrier.dstAccessMask|=VK_ACCESS_TRANSFER_WRITE_BIT|VK_ACCESS_SHADER_WRITE_BIT|
+                VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+            consumers|=VK_PIPELINE_STAGE_TRANSFER_BIT|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        }
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                             traceStages(), 0,
+                             consumers, 0,
                              1, &tlasBarrier, 0, nullptr, 0, nullptr);
         if (timestampPool_)
             vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, 1);
@@ -2439,8 +2447,17 @@ private:
         tlasRange_.primitiveCount = uint32_t(instances.size());
         createAccelerationStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
                                     tlasBuild_, tlasRange_.primitiveCount, tlas_, tlasStorage_, scratchSize);
-        scratch_ = makeBuffer(physical_, device_, scratchSize + scratchAlignment_,
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, true);
+        // Offline Wavefront has no live path state during the initial AS build.
+        // Restrict reuse to the ordinary queue and its native hair counterpart.
+        const auto flags=sampling_.pathOptions & ~4096u;
+        reuseWaveScratch_=sampling_.pathWave && !sampling_.interactive &&
+            (flags==2u || flags==(2048u|512u|16u)) && !std::getenv("RT_GRID_WAVE") &&
+            std::getenv("RT_RETIRE_SCRATCH");
+        auto allocateScratch=[&] {
+            scratch_=makeBuffer(physical_,device_,scratchSize+scratchAlignment_,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,true);
+        };
+        if(!reuseWaveScratch_) allocateScratch();
 
         gbufferImages_[0] = gbuffer.images[0].image;
         gbufferImages_[1] = gbuffer.images[1].image;
@@ -2593,8 +2610,14 @@ private:
             if(bytes>deviceStorageRange) throw std::runtime_error("Path wave exceeds storage buffer range");
             if(layerBytes_) layerReport_=makeBuffer(physical_,device_,layerBytes_,VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,true);
+            if(reuseWaveScratch_ && bytes<scratchSize+scratchAlignment_) {
+                reuseWaveScratch_=false;
+                allocateScratch();
+            }
+            if(reuseWaveScratch_ && std::getenv("RT_STUDIO_TIMING"))
+                std::cerr<<"studio_reused_scratch="<<scratchSize+scratchAlignment_<<"\n";
             visibility_=makeBuffer(physical_,device_,bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT|
-                ((sampling_.studioSM || layerBytes_)?VK_BUFFER_USAGE_TRANSFER_SRC_BIT:0),VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false);
+                ((sampling_.studioSM || layerBytes_)?VK_BUFFER_USAGE_TRANSFER_SRC_BIT:0),VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,false,reuseWaveScratch_);
         } else if (sampling_.adaptiveError) {
             // Beauty only: binding 8 is free for the per-pixel M2 and convergence flag.
             const VkDeviceSize plane = VkDeviceSize(pixelCount_) * 16;
@@ -3030,6 +3053,7 @@ private:
     VkAccelerationStructureBuildRangeInfoKHR tlasRange_{};
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     Buffer fiberBoxes_;
+    bool reuseWaveScratch_=false;
     Buffer spatialIndices_, tlasStorage_, scratch_, instanceBuffer_, materialBuffer_, textureBuffer_, triangleInfoBuffer_, lightBuffer_;
     Buffer visibility_;
     VkPipeline resolvePipeline_{};
@@ -3072,6 +3096,9 @@ std::vector<Vertex> buildVertices(const Scene& scene) {
         if (primitive.material < 0 || size_t(primitive.material) >= scene.materials.size())
             throw std::runtime_error("invalid primitive material index");
         const Vec normal = unit(cross(primitive.u, primitive.v));
+        // The second half of a quad repeats two positions. Reuse the
+        // already rounded shading normals and UVs, preserving barycentrics.
+        const size_t firstCorner=vertices.size();
         auto appendTriangle = [&](Vec a, Vec b, Vec c) {
             const Vec positions[3] = {a, b, c};
             const float bary[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
@@ -3083,13 +3110,19 @@ std::vector<Vertex> buildVertices(const Scene& scene) {
                 vertex.normal[0] = float(normal.x);
                 vertex.normal[1] = float(normal.y);
                 vertex.normal[2] = float(normal.z);
-                const Vec shadingNormal = primitive.shadingNormalAt(positions[i], normal);
-                vertex.shadingNormal[0] = float(shadingNormal.x);
-                vertex.shadingNormal[1] = float(shadingNormal.y);
-                vertex.shadingNormal[2] = float(shadingNormal.z);
-                const auto uv = primitive.texcoordAt(positions[i], normal);
-                vertex.uv[0] = float(uv[0]);
-                vertex.uv[1] = float(uv[1]);
+                if(vertices.size()>=firstCorner+3 && i!=1) {
+                    const auto& prior=vertices[firstCorner+i];
+                    std::copy_n(prior.shadingNormal,3,vertex.shadingNormal);
+                    std::copy_n(prior.uv,2,vertex.uv);
+                } else {
+                    const Vec shadingNormal = primitive.shadingNormalAt(positions[i], normal);
+                    vertex.shadingNormal[0] = float(shadingNormal.x);
+                    vertex.shadingNormal[1] = float(shadingNormal.y);
+                    vertex.shadingNormal[2] = float(shadingNormal.z);
+                    const auto uv = primitive.texcoordAt(positions[i], normal);
+                    vertex.uv[0] = float(uv[0]);
+                    vertex.uv[1] = float(uv[1]);
+                }
                 vertex.material = uint32_t(primitive.material);
                 vertex.primitive = uint32_t(primitiveId);
                 std::copy(bary[i], bary[i] + 3, vertex.barycentric);
@@ -3145,7 +3178,7 @@ CameraPush makeCameraPush(const Scene& scene, bool rayPlanePosition) {
     return push;
 }
 
-void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const char* fragmentPath,
+void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices, const char* vertexPath, const char* fragmentPath,
             VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t queueFamily,
             uint32_t timestampValidBits,
             const char* dumpPath, bool rayPlanePosition, const char* directShaderPath,
@@ -3337,7 +3370,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
        sampling.previousCamera || sampling.history || sampling.interactive || scene.pupilShift!=0 || scene.spherical!=0))
         throw std::runtime_error("thin lens requires fixed --ray-only --gpu-mean without pupil shift or aberration");
     rt::StartupStage vertexStage{"vertices"};
-    const std::vector<Vertex> vertices = buildVertices(scene);
+    if(vertices.empty()) vertices=buildVertices(scene);
     vertexStage.finish();
     rt::StartupStage stagingStage{"vertex_staging"};
     if (directShadow && vertices.size() > limits.maxStorageBufferRange / sampling.vertexStride())
@@ -3360,6 +3393,43 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     } else std::memcpy(gpu.vertices.mapped,vertices.data(),vertexBytes);
     if(sampling.localScene)
         geometry.promote(physical,device,gpu.vertices,vertexBytes,vertexUsage,true);
+    // Submit the real vertex transfer while textures, descriptors and PSOs
+    // are prepared. The same-queue barrier covers later AS input reads.
+    struct EarlyGeometry {
+        VkDevice device;
+        VkCommandPool pool{};
+        VkFence fence{};
+        bool submitted=false;
+        ~EarlyGeometry() {
+            if(submitted) vkWaitForFences(device,1,&fence,VK_TRUE,UINT64_MAX);
+            if(fence) vkDestroyFence(device,fence,nullptr);
+            if(pool) vkDestroyCommandPool(device,pool,nullptr);
+        }
+    } early{device};
+    if(sampling.localScene && sampling.pathWave && !sampling.interactive && std::getenv("RT_EARLY_GEOMETRY")) {
+        VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        pool.flags=VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+        pool.queueFamilyIndex=queueFamily;
+        vkCheck(vkCreateCommandPool(device,&pool,nullptr,&early.pool),"early geometry pool");
+        VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        alloc.commandPool=early.pool;
+        alloc.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        alloc.commandBufferCount=1;
+        VkCommandBuffer copy{};
+        vkCheck(vkAllocateCommandBuffers(device,&alloc,&copy),"early geometry command");
+        VkCommandBufferBeginInfo start{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        start.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkCheck(vkBeginCommandBuffer(copy,&start),"begin early geometry");
+        geometry.record(copy);
+        vkCheck(vkEndCommandBuffer(copy),"end early geometry");
+        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        vkCheck(vkCreateFence(device,&fence,nullptr,&early.fence),"early geometry fence");
+        VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        info.commandBufferCount=1;
+        info.pCommandBuffers=&copy;
+        vkCheck(vkQueueSubmit(queue,1,&info,early.fence),"early geometry submit");
+        early.submitted=true;
+    }
     const VkDeviceSize pixelBytes = VkDeviceSize(pixels) * 16;
     const VkDeviceSize scalarBytes = VkDeviceSize(pixels) * 4;
     const VkDeviceSize offsets[] = {0, pixelBytes, pixelBytes * 2, pixelBytes * 2 + scalarBytes,
@@ -3601,7 +3671,7 @@ void render(Scene& scene, rt::SceneUpload& upload, const char* vertexPath, const
     }
     VkCommandBuffer command = commands[0];
     vkCheck(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(measure)");
-    geometry.record(command);
+    if(!early.submitted) geometry.record(command);
     if(rayOnly) {
         VkImageMemoryBarrier barriers[2]{};
         for(unsigned i=0;i<2;i++) {
@@ -4809,6 +4879,12 @@ int main(int argc, char** argv) {
             else scene.build();
         });
         if (!overlapLoad) loading.get();
+        std::vector<Vertex> preparedVertices;
+        if(sampling.pathWave && !sampling.interactive && std::getenv("RT_PREPARE_VERTICES")) {
+            if(loading.valid()) loading.get();
+            rt::StartupStage stage{"early_vertices"};
+            preparedVertices=buildVertices(scene);
+        }
         rt::StartupStage deviceStage{"device"};
         VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         application.pApplicationName = "rt_nri_vk_gbuffer_probe";
@@ -5118,7 +5194,7 @@ int main(int argc, char** argv) {
         if((sampling.pathOptions&2048u) && std::getenv("RT_STUDIO_NAS")) sampling.pathOptions|=1024u;
         if(sampling.pathOptions&2048u) sampling.pathOptions|=wave_studio::experiments(sampling.pathOptions)|wave_studio::fiberTable(scene,sampling.studio);
         sampling.wrapper=&creation;
-        render(scene, upload, argv[2], argv[3], physical, device, queue, queueFamily,
+        render(scene, upload, std::move(preparedVertices), argv[2], argv[3], physical, device, queue, queueFamily,
                timestampValidBits, dumpPath, rayPlanePosition, directShaderPath, directPfmPath,
                shadowVisibilityPath, fullPrimaryRay, offsetOriginSegment, !noVisibility, positionFetch,
                compactTrianglePositions,

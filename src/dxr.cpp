@@ -198,6 +198,8 @@ struct Device {
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList4> list;
     std::vector<ComPtr<ID3D12Resource>> resources;
+    bool retireBuildScratch=false;
+    std::vector<size_t> buildScratchSlots;
     std::string adapterName;
     uint64_t driverVersion=0, adapterId=0;
     bool ommSupported=false;
@@ -323,6 +325,7 @@ struct Device {
             D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         auto scratch=buffer(info.ScratchDataSizeInBytes,D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        if(retireBuildScratch) buildScratchSlots.push_back(resources.size()-1);
         D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC build{};
         build.Inputs=inputs; build.DestAccelerationStructureData=dst->GetGPUVirtualAddress();
         build.ScratchAccelerationStructureData=scratch->GetGPUVirtualAddress();
@@ -1527,6 +1530,8 @@ int main(int argc,char** argv) {
             throw std::runtime_error("Wavefront modes require 1 spp, supported depth and ordinary static surface rendering");
         auto deviceOwner=initializing.valid() ? initializing.get() : std::make_unique<Device>(ommDemo || ommAlpha,requiredTier,adapterIndex);
         Device& d=*deviceOwner;
+        d.retireBuildScratch=pipelineSetup && pathWave && !interactive &&
+            !std::getenv("RT_CONTIGUOUS_AS") && std::getenv("RT_RETIRE_SCRATCH");
         bool clustered=false;
 #ifdef RT_AGILITY_PREVIEW
         clustersPtlasSupported=previewFeaturesEnabled && supportsClusters(d.device.Get());
@@ -3035,6 +3040,20 @@ int main(int argc,char** argv) {
         }
         const uint64_t studioLayerBytes=studioSequence.layerBytes(pathFlags,uint64_t(scene.width)*scene.height,
             std::getenv("RT_STUDIO_LIGHT_LAYERS") ? unsigned(wave_studio::read(argv[1])[0]) : 0u,interactive);
+        // AS construction is on the same queue but a separate submission.
+        // Retire only its temporary UAVs before allocating the film and queues.
+        if(d.retireBuildScratch && !d.buildScratchSlots.empty()) {
+            if(build.done->GetCompletedValue()<1)
+                check(build.done->SetEventOnCompletion(1,nullptr),"Wait for AS scratch");
+            check(d.device->GetDeviceRemovedReason(),"AS scratch retirement");
+            uint64_t retired=0;
+            for(size_t slot:d.buildScratchSlots) {
+                retired+=d.resources[slot]->GetDesc().Width;
+                d.resources[slot].Reset();
+            }
+            d.retireBuildScratch=false;
+            if(std::getenv("RT_STUDIO_TIMING")) std::cerr<<"studio_retired_scratch="<<retired<<"\n";
+        }
         auto output=d.buffer(studioSequence.sparseBytes(bytes/16)+studioLayerBytes+(studioSequence.planes+unsigned(clasAtrous!=0))*uint64_t(bytes)+((pathFlags&512u) ? wave_studio::bytes : 0)+lodScratch+(stereoCache?4*bytes:0)+historyBytes+(pathWave?pathPlanes:1)*bytes+extraAovBytes+tileBytes+(planes-1)*imageBytes+hierarchyBytes+((previousCamera || giSave)?(cacheFlags==0x3000u?128:64):0),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                              D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         ComPtr<ID3D12Resource> studioUpload;

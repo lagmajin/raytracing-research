@@ -195,3 +195,11 @@ Keep Production for the original behavior. With tools/render.py use
 two require offline Vulkan Wavefront beauty. Wide can consume substantially
 more device memory than the original standard path. See the
 [measurements](../../docs/studio-memory.md#offline-scene-placement).
+
+### Offline GPU preparation
+
+In tools/render.py use --preparation original to disable scratch reuse
+and fast preparation, or --preparation lean with --scene-memory local
+(DXR), wide or compact (Vulkan). Balanced selects lean only for qualified
+configurations. Vulkan Studio compact stays opt-in due to timing outliers.
+See [measurements](../../docs/studio-memory.md#as-scratch-lifetime-and-offline-preparation).

@@ -18,17 +18,20 @@ def check():
         opts=SimpleNamespace(scene=Path('unused.rt'),backend='vulkan',build=None,
                              profile='balanced',spp=4,depth=4,guides=None,seed=42)
         for studio in (False,True):
-            cmd,_=render.command(opts,Path('out.pfm'),studio)
+            cmd,env=render.command(opts,Path('out.pfm'),studio)
+            assert (env.get('RT_PREPARE_VERTICES')=='1')==(not studio)
             assert cmd.count('--local-scene')==1 and ('--ray-only' in cmd)==(not studio)
             assert '--packed-vertices' not in cmd
             opts.scene_memory='compact'
-            packed,_=render.command(opts,Path('out.pfm'),studio)
+            packed,env=render.command(opts,Path('out.pfm'),studio)
+            assert env['RT_PREPARE_VERTICES']=='1' and env['RT_RETIRE_SCRATCH']=='1'
             assert '--packed-vertices' in packed and '--ray-only' in packed
             opts.scene_memory='auto'
             cmd,_=render.command(opts,Path('out.pfm'),studio,inline=True)
             assert '--ray-only' not in cmd
         opts.backend='dxr'
-        cmd,_=render.command(opts,Path('out.pfm'),False)
+        cmd,env=render.command(opts,Path('out.pfm'),False)
+        assert env['RT_RETIRE_SCRATCH']=='1'
         assert '--local-scene' in cmd and '--ray-only' not in cmd
         opts.profile='production'
         cmd,_=render.command(opts,Path('out.pfm'),False)

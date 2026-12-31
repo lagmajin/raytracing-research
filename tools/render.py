@@ -98,6 +98,25 @@ def command(a,film,studio,*,inline=False):
         cmd+=['--direct-mode','full-ray','--ray-only']
         if placement=='compact':
             cmd.append('--packed-vertices')
+    preparation=getattr(a,'preparation','auto')
+    if preparation=='auto':
+        preparation='original'
+        if (not inline and not study and not a.guides and not getattr(a,'capture',False)
+                and getattr(a,'profile','production')=='balanced'
+                and (a.backend=='dxr' or (a.backend=='vulkan' and placement in ('wide','compact')))
+                and a.spp==4 and a.depth==4 and '--local-scene' in cmd
+                and studio_profiles.adapter()=='NVIDIA GeForce RTX 4070 Ti, 621.47'):
+            preparation='lean'
+    if preparation!='original':
+        if inline or study or a.guides or getattr(a,'capture',False) or '--local-scene' not in cmd:
+            raise ValueError('Lean preparation requires offline GPU beauty with local scene buffers')
+        if '--pipeline-setup' not in cmd:
+            cmd.append('--pipeline-setup')
+        env.update(RT_FAST_LOAD='1',RT_RETIRE_SCRATCH='1')
+        if a.backend=='vulkan':
+            env['RT_EARLY_GEOMETRY' if preparation=='stream' else 'RT_PREPARE_VERTICES']='1'
+        elif preparation=='stream':
+            raise ValueError('Early vertex transfer requires Vulkan')
     return cmd,env
 
 
@@ -115,7 +134,9 @@ def main():
     p.add_argument('--route',choices=studio_profiles.ROUTES,default='base')
     p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid','reuse','thin','tiles','residual','autogi','segment','cost'],
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
-    p.add_argument('--scene-memory',choices=['auto','original','local','compact'],default='auto',
+    p.add_argument('--preparation',choices=['auto','original','lean','stream'],default='auto',
+                   help='Local GPU scenes: retire AS scratch, optionally submit vertices early on Vulkan')
+    p.add_argument('--scene-memory',choices=['auto','original','local','wide','compact'],default='auto',
                    help='Offline GPU scene buffers. Compact uses Vulkan ray-only 32-byte vertices.')
     p.add_argument('--device-start',choices=['auto','early','after-load','tail'],default='auto',
                    help='DXR Studio offline device initialization relative to scene loading')
@@ -156,6 +177,8 @@ def main():
         p.error('Studio requires a .wfl companion and DXR or Vulkan. Select --pipeline standard to ignore .wfl.')
     if a.path_study and (a.backend=='cpu' or a.guides or a.cuda_oidn or a.spp>64 or a.depth>16):
         p.error('Path studies need DXR/Vulkan, beauty only, <=64 spp and <=16 vertices')
+    if a.preparation not in ('auto','original') and (a.cuda_oidn or a.backend=='cpu'):
+        p.error('Offline preparation requires native GPU output')
     if a.scene_memory not in ('auto','original') and (a.cuda_oidn or a.backend=='cpu'):
         p.error('Scene memory controls require native GPU output')
     if a.albedo_guide and not a.cuda_oidn:
