@@ -2073,7 +2073,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #endif
                     F knots;
 #ifdef WF_SHADOW_AUDIT
+#ifdef WF_S8_ALL
+                    {
+#else
                     if(bounce==0u) {
+#endif
 #ifdef WF_S8_QUEUE
                         if(splitShadow) {
                             bool hit=false;
@@ -2104,7 +2108,11 @@ void wfRun(uint base,uint lane,uint size,uint step,uint sampleNo,uint samples,bo
 #elif defined(WF_S8_REGION)
                     if(bounce==0u && wfRegionalBlocker(size,samples,sampleNo,i,o.xyz,direction,o.w)) {
 #else
+#ifdef WF_S8_ALL
+                    if(wfBlocker8(size,samples,o.xyz,direction,o.w)) {
+#else
                     if(bounce==0u && wfBlocker8(size,samples,o.xyz,direction,o.w)) {
+#endif
 #endif
                         visible=false; attenuation=V(0,0,0); knots=F(0,0,0,0);
                     } else

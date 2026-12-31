@@ -449,6 +449,7 @@ struct Scene {
     void packByArea();
     static bool hasSimd();
     std::vector<Node> nodes;
+    unsigned shadowScan=0;
     std::vector<uint32_t> shadowAux; // Optional positive-hit pretest for opaque shadow rays.
     std::vector<QuantizedNode> quantizedNodes;
     Box quantizationBounds;

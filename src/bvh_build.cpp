@@ -1,3 +1,8 @@
+#include <future>
+#include <thread>
+#include <cstdlib>
+#include <chrono>
+#include <cstdio>
 #include "rt.hpp"
 #include "bvh_primitives.hpp"
 
@@ -54,6 +59,13 @@ struct Cut {
 
 class Builder {
     Scene& s;
+    std::vector<Node>& output;
+    unsigned lanes=1;
+    Builder(Builder& parent,std::vector<Node>& nodes,BvhBuildStats& local,unsigned n)
+        : s(parent.s),output(nodes),lanes(n),stats(local),options(parent.options),
+          sorted(parent.sorted.size()),prefix(parent.prefix.size()) {
+        stats.scratchBytes=sorted.capacity()*sizeof(int)+prefix.capacity()*sizeof(double);
+    }
     BvhBuildStats& stats;
     const BvhBuildOptions& options;
     std::vector<Geometry> cache;
@@ -207,7 +219,7 @@ class Builder {
 
 public:
     explicit Builder(Scene& scene,int count)
-        : s(scene),stats(s.bvhStats),options(s.bvhBuild) {
+        : s(scene),output(scene.nodes),stats(s.bvhStats),options(s.bvhBuild) {
         if(options.leafSize<1 || options.leafSize>8 || options.sweepLimit<0 ||
            !std::isfinite(options.traversalCost) || options.traversalCost<0 ||
            (!s.sah && (options.sweepLimit || options.traversalCost>0 || options.longestAxis || options.sparseBins)) ||
@@ -215,6 +227,8 @@ public:
            !std::isfinite(options.packCost) || (options.packCost>=0 && !s.eight))
             throw std::invalid_argument("invalid BVH build parameters");
         stats={};
+        if(std::getenv("RT_MAIN_PARALLEL") && !options.cacheGeometry)
+            lanes=std::clamp(std::thread::hardware_concurrency(),1u,8u);
         if(options.sparseBins && options.leafSize==1 && count>0)
             s.nodes.reserve(s.nodes.size()+2*size_t(count)-1);
         if(options.cacheGeometry) {
@@ -239,8 +253,8 @@ public:
             node.box.add(bounds(id));
             centers.add(center(id));
         }
-        int index=int(s.nodes.size());
-        s.nodes.push_back(node);
+        int index=int(output.size());
+        output.push_back(node);
         auto leaf=[&] {
             ++stats.leaves;
             stats.maxLeaf=std::max(stats.maxLeaf,count);
@@ -265,15 +279,46 @@ public:
             mid=begin+count/2;
             std::nth_element(s.order.begin()+begin,s.order.begin()+mid,s.order.begin()+end,comparator(axis));
         }
-        int left=build(begin,mid,depth+1),right=build(mid,end,depth+1);
-        s.nodes[index].left=left;
-        s.nodes[index].right=right;
+        int left,right;
+        if(lanes>1 && count>=32768) {
+            // Order spans are disjoint. Keep right-hand nodes and scratch private
+            // until the serial preorder offset becomes known.
+            std::vector<Node> branch;
+            BvhBuildStats local{};
+            unsigned budget=lanes;
+            Builder child(*this,branch,local,budget/2);
+            auto job=std::async(std::launch::async,[&]{child.build(mid,end,depth+1);});
+            lanes-=budget/2;
+            left=build(begin,mid,depth+1);
+            job.get();
+            lanes=budget;
+            right=int(output.size());
+            for(auto& n:branch) if(n.left>=0) {n.left+=right;n.right+=right;}
+            output.insert(output.end(),branch.begin(),branch.end());
+            stats.boundsEvaluations+=local.boundsEvaluations;
+            stats.binCandidates+=local.binCandidates;
+            stats.pairCuts+=local.pairCuts;
+            stats.sweepNodes+=local.sweepNodes;
+            stats.leaves+=local.leaves;
+            stats.maxLeaf=std::max(stats.maxLeaf,local.maxLeaf);
+            stats.scratchBytes+=local.scratchBytes+branch.capacity()*sizeof(Node);
+        } else {
+            left=build(begin,mid,depth+1);
+            right=build(mid,end,depth+1);
+        }
+        output[index].left=left;
+        output[index].right=right;
         return index;
     }
 };
 } // namespace
 
 int Scene::buildNode(int begin,int end,int depth) {
-    return Builder(*this,end-begin).build(begin,end,depth);
+    auto start=std::chrono::steady_clock::now();
+    int root=Builder(*this,end-begin).build(begin,end,depth);
+    if(std::getenv("RT_MAIN_TIMING")) std::fprintf(stderr,"binary_ms=%.4f nodes_main=%zu scratch_sum=%llu parallel_main=%d\n",
+        std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count(),
+        nodes.size(),(unsigned long long)bvhStats.scratchBytes,int(std::getenv("RT_MAIN_PARALLEL") && !bvhBuild.cacheGeometry && end-begin>=32768));
+    return root;
 }
 } // namespace rt

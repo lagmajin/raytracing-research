@@ -1,3 +1,6 @@
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 #include "rt.hpp"
 #include "shadow_eight.hpp"
 #include "bvh_bounds.hpp"
@@ -258,7 +261,36 @@ bool Scene::intersectGeometry(const Ray& ray,Hit& h,Stats& stats,bool brute,bool
             return mask;
         };
         unsigned groups=traverse(0);
-        for(unsigned n=0;n<8;++n) if(groups&(1u<<n)) {
+        if(shadowScan) {
+            auto pop=[](unsigned& mask) {
+#ifdef _MSC_VER
+                unsigned long bit;
+                _BitScanForward(&bit,mask);
+#else
+                unsigned bit=__builtin_ctz(mask);
+#endif
+                mask&=mask-1;
+                return unsigned(bit);
+            };
+            while(groups) {
+                unsigned n=pop(groups), leaves=traverse(n+1);
+                const auto* ids=shadowAux.data()+shadowAux.size()-64+n*8;
+                while(leaves) {
+                    unsigned id=ids[pop(leaves)];
+                    if(shadowScan==2 && leaves) {
+                        unsigned mask=leaves,next=ids[pop(mask)];
+                        if(next<primitives.size()) {
+#if defined(RT_SSE2)
+                            _mm_prefetch(reinterpret_cast<const char*>(&primitives[next]),_MM_HINT_T0);
+#elif defined(__GNUC__)
+                            __builtin_prefetch(&primitives[next]);
+#endif
+                        }
+                    }
+                    if(id<primitives.size() && test(id)) return true;
+                }
+            }
+        } else for(unsigned n=0;n<8;++n) if(groups&(1u<<n)) {
             unsigned leaves=traverse(n+1);
             for(unsigned c=0;c<8;++c) if(leaves&(1u<<c)) {
                 unsigned id=shadowAux[shadowAux.size()-64+n*8+c];

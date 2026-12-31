@@ -1411,6 +1411,8 @@ Vec Scene::emissionRadiance(int primitive,Vec outgoing) const {
 }
 
 void Scene::build() {
+    const char* scan=std::getenv("RT_SHADOW_SCAN");
+    shadowScan=scan && *scan=='2'?2u:scan && *scan=='1'?1u:0u;
     ShadowCandidates candidates(true);
     ++buildRevision;
 #ifdef RT_WITH_EMBREE

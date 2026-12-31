@@ -15,7 +15,8 @@ if os.environ.get('AUX_BUILDERS')=='1':
 if os.environ.get('AUX_BUILDERS')=='2':
     modes=['native','fixed','inline','split','inline_split']
 
-adaptive=os.environ.get('AUX_BUILDERS')=='3'
+parallel=os.environ.get('AUX_BUILDERS')=='4'
+adaptive=parallel or os.environ.get('AUX_BUILDERS')=='3'
 if adaptive:
     modes=['native','fixed','mini','auto_split','success','adaptive']
 
@@ -25,6 +26,7 @@ def trial(scene,api,mode,index,film,resident=True):
     cmd,env=command(a,film,False)
     if cpu:
         cmd+=['--workers','12']
+        if parallel:env['RT_MAIN_TIMING']='1'
     else:
         env['RT_STUDIO_TIMING']='1'
         if adaptive and resident:
@@ -57,7 +59,7 @@ def trial(scene,api,mode,index,film,resident=True):
         assert 'integrated=' in text and field('splits')==(8 if 'split' in mode else 0)
     samples=[]
     if adaptive:
-        if mode!='native' and 'workers_aux=' not in text:
+        if mode not in ('native','parallel') and 'workers_aux=' not in text:
             raise RuntimeError('Missing builder instrumentation')
         if not cpu and resident:
             series=re.findall(r'studio_frames_ms=([0-9.,eE+-]+)',text)
@@ -65,7 +67,9 @@ def trial(scene,api,mode,index,film,resident=True):
             samples=list(map(float,series[-1].split(',')))
             if len(samples)!=6 or min(samples)<=0:raise RuntimeError(samples)
             ms=float(np.median(samples[1:]))
-    return dict(frames=samples,workers=field('workers_aux'),segments=field('pilot_segments'),
+    if parallel and cpu and (not field('binary_ms') or field('parallel_main')!=int(mode.startswith('parallel'))):
+        raise RuntimeError(text[-450:])
+    return dict(binary=field('binary_ms'),nodes=field('nodes_main'),scratch=field('scratch_sum'),frames=samples,workers=field('workers_aux'),segments=field('pilot_segments'),
                 pilot_hits=field('pilot_hits'),integrated=field('integrated'),loop_span=field('loop_span_ms'),splits=field('splits'),layout=field('layout_ms'),rebins=field('shadow8_rebins'),ms=ms,wall=time.perf_counter()-start,host=peak,local=field('local'),
                 moves=field('shadow8_moves'),rotated=field('rotated'),size=field('shadow8_bytes'),build=field('build_ms'))
 
@@ -74,8 +78,10 @@ def compare(scene,api):
     if adaptive and api!='cpu':
         trial(scene,api,'native','single',film,False)
         single=read_pfm(film).copy()
+    variants=modes
+    if parallel:variants=['native','parallel','fixed','bits','prefetch','parallel_scan'] if api=='cpu' else ['native','fixed','deeper']
     for index in range(2):
-        for mode in modes[::1 if index==0 else -1]:
+        for mode in variants[::1 if index==0 else -1]:
             row=trial(scene,api,mode,index,film)
             rgb=read_pfm(film)
             assert rgb.shape==(1080,1920,3) and np.isfinite(rgb).all() and np.any(rgb)

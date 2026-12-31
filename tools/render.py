@@ -55,6 +55,12 @@ def command(a,film,studio,*,inline=False,feedback=None):
         cmd+=['--denoise-aov',a.guides]
     study=getattr(a,'path_study',None)
     aux=getattr(a,'shadow_aux',None)
+    # Keep explicit study controls serial unless a parallel variant is selected.
+    serial=getattr(a,'serial_bvh',False)
+    if serial and (a.backend!='cpu' or aux in ('parallel','parallel_scan')):
+        raise ValueError('--serial-bvh requires a compatible CPU mode')
+    if a.backend=='cpu' and not (serial or aux or studio or inline or study):
+        env['RT_MAIN_PARALLEL']='1'
     if aux:
         if (inline or studio or study or a.guides or getattr(a,'capture',False)
                 or getattr(a,'profile','production')!='production'
@@ -62,12 +68,22 @@ def command(a,film,studio,*,inline=False,feedback=None):
                 or getattr(a,'preparation','auto')!='auto'):
             raise ValueError('Auxiliary shadow BVH requires a standard offline Production beauty render')
         if a.backend=='cpu':
+            if aux=='deeper':raise ValueError('deeper requires a GPU backend')
+            if aux in ('parallel','parallel_scan'):env['RT_MAIN_PARALLEL']='1'
+            if aux in ('bits','prefetch','parallel_scan'):
+                env['RT_SHADOW_SCAN']='1' if aux=='bits' else '2'
+                aux='fixed'
+            if aux=='parallel':aux='native'
             if aux!='native':
                 env['RT_CPU_SHADOW8']=aux
         else:
+            if aux in ('parallel','parallel_scan','bits','prefetch'):raise ValueError('CPU-only shadow study')
             if a.spp*a.depth>128 or a.depth<2:
                 raise ValueError('Shadow experiments need depth >=2 and spp * depth <=128')
             variant='native' if aux=='native' else 'oriented' if aux in ('dobb','both') else 'fixed'
+            if aux=='deeper':
+                variant='deeper'
+                aux='fixed'
             prefix=ROOT/'out/aux-frames'/variant
             suffixes=[''] if a.backend=='vulkan' else [c+str(i) for c in ('.','.checker.') for i in range(3)]
             if not all(Path(str(prefix)+'.wave'+s).is_file() for s in suffixes):
@@ -185,7 +201,8 @@ def main():
     p.add_argument('--fov',type=float,default=42)
     p.add_argument('--key',type=float,default=16)
     p.add_argument('--seed',type=int,default=42)
-    p.add_argument('--shadow-aux',choices=['native','fixed','reinsert','dobb','both','morton','ploc','inline','split','inline_split','mini','auto_split','success','adaptive'],
+    p.add_argument('--serial-bvh',action='store_true',help='Disable automatic CPU BVH parallel construction')
+    p.add_argument('--shadow-aux',choices=['native','fixed','reinsert','dobb','both','morton','ploc','inline','split','inline_split','mini','auto_split','success','adaptive','parallel','bits','prefetch','parallel_scan','deeper'],
                    help='Experimental standard shadow BVH. GPU requires build_aux_frames.py.')
     p.add_argument('--guides',type=Path,help='CPU albedo and normal PFM prefix')
     a=p.parse_args()

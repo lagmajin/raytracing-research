@@ -8,7 +8,7 @@
     "https://github.com/tunabrain/tungsten"
   ],
   "repositories": [
-    {"name": "madmann91/bvh", "branch": "master", "commit": "ad9f7ee3fa54014cef8e789a8d45a3c2e7a117d0", "topics": ["src/bvh/v2/mini_tree_builder.h local mini trees"]},
+    {"name": "madmann91/bvh", "branch": "master", "commit": "ad9f7ee3fa54014cef8e789a8d45a3c2e7a117d0", "topics": ["src/bvh/v2/mini_tree_builder.h local mini trees", "src/bvh/v2/reinsertion_optimizer.h parallel proposal selection"]},
     {"name": "NVIDIA/cuBQL", "branch": "main", "commit": "02890f880bf2dadbcd91c4950ff4da1998a79c52", "topics": ["cuBQL/builder/cuda/rebinMortonBuilder.h local Morton rebin"]},
     {"name": "madmann91/bvh", "branch": "v1", "commit": "2fd0db62022993963a7343669275647cb073e19a", "topics": ["include/bvh/locally_ordered_clustering_builder.hpp mutual local clustering"]},
     {"name": "KhronosGroup/Vulkan-Samples", "branch": "main", "commit": "6a38c1d909a233a2a5ac26f57e6235d1733aa42c", "topics": ["samples/api/hello_triangle_1_3/hello_triangle_1_3.cpp per-frame fences"]},

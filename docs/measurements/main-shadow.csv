@@ -1,0 +1,13 @@
+scene,api,variant,rays,hits,wrong
+kitchen,dxr,audit_first,1342956,344776,0
+kitchen,dxr,audit_deeper,5224514,1230576,0
+room,dxr,audit_first,2261362,25047,0
+room,dxr,audit_deeper,6661504,71381,0
+normal,dxr,audit_first,0,0,0
+normal,dxr,audit_deeper,0,0,0
+kitchen,vulkan,audit_first,1343864,344909,0
+kitchen,vulkan,audit_deeper,5224934,1230671,0
+room,vulkan,audit_first,2261362,25047,0
+room,vulkan,audit_deeper,6661502,71381,0
+normal,vulkan,audit_first,0,0,0
+normal,vulkan,audit_deeper,0,0,0
