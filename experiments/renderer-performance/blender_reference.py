@@ -53,7 +53,7 @@ if args.linear:
     s.render.image_settings.color_mode='RGB'
 if args.passes:
     s.cycles.use_denoising=False
-    s.cycles.max_bounces=4
+    s.cycles.max_bounces=args.depth if args.depth is not None else 4
     s.render.use_compositing=False
     s.render.use_sequencer=False
     s.render.image_settings.file_format='OPEN_EXR_MULTILAYER'

@@ -81,7 +81,16 @@ def image_pixels(node,size=512):
     data=np.empty(w*h*4,dtype=np.float32)
     img.pixels.foreach_get(data)
     y,x=(np.arange(size)*n//size for n in (h,w))
-    return data.reshape(h,w,4)[y[:,None],x,:3].clip(0,1)
+    rgb=data.reshape(h,w,4)[y[:,None],x,:3].clip(0,1)
+    return linear_rgb(img,rgb)
+
+
+def linear_rgb(img,rgb):
+    # Blender exposes encoded byte pixels here. Float buffers are already
+    # scene-linear; data maps must retain their authored channel values.
+    if not img.is_float and img.colorspace_settings.name=='sRGB':
+        rgb=np.where(rgb<=.04045,rgb/12.92,((rgb+.055)/1.055)**2.4)
+    return rgb
 
 
 def glass_map(material,path,normal=False):

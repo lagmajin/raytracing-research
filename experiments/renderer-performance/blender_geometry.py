@@ -52,7 +52,7 @@ if args.studio_glass_map:
 if args.studio_glass and not args.studio:
     parser.error('--studio-glass requires --studio')
 if args.studio:
-    from blender_studio import studio_lights, studio_map, camera_glass, glass_map
+    from blender_studio import studio_lights, studio_map, camera_glass, glass_map, linear_rgb
     args.nodes=True
 if args.base_color_fallback:
     args.nodes=True
@@ -124,6 +124,8 @@ def write_map(image,path,grain):
     image.pixels.foreach_get(data)
     stride=max(1,math.ceil(max(w,h)/(512 if args.base_color_fallback else 2048)))
     rgb=data.reshape(h,w,4)[::stride,::stride,:3].clip(0,1)
+    if args.studio:
+        rgb=linear_rgb(image,rgb)
     if grain:
         # Increase variation in linear reflectance without tinting neutral grain.
         mean=rgb.mean((0,1),dtype=np.float64).astype(np.float32)
