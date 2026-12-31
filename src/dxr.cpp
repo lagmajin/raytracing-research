@@ -1306,14 +1306,29 @@ int main(int argc,char** argv) {
 #endif
         std::future<std::unique_ptr<Device>> initializing;
         // The preview runtime must enable experimental features before device creation.
-        if(pipelineSetup || std::getenv("RT_OVERLAP_INIT")) initializing=std::async(std::launch::async,[=] {
+        // Large scene loads can outlast the initial device clock boost.
+        const bool lateInit=pipelineSetup && pathWave && !interactive && std::getenv("RT_LATE_DEVICE");
+        const bool overlapTail=lateInit && std::string(std::getenv("RT_LATE_DEVICE"))=="tail";
+        auto startDevice=[=] {
             return std::make_unique<Device>(ommDemo || ommAlpha,requiredTier,adapterIndex);
-        });
+        };
+        if(!lateInit && (pipelineSetup || std::getenv("RT_OVERLAP_INIT")))
+            initializing=std::async(std::launch::async,startDevice);
         SceneUpload upload;
         const auto loadStart=std::chrono::steady_clock::now();
-        upload.load(scene,argv[1],pipelineSetup);
+        if(overlapTail) {
+            // Start the device during a long load, or immediately on completion
+            // of a short one. Do not introduce a fixed sleep or GPU warmup.
+            auto loading=std::async(std::launch::async,[&]{ upload.load(scene,argv[1],pipelineSetup); });
+            loading.wait_for(std::chrono::milliseconds(1500));
+            initializing=std::async(std::launch::async,startDevice);
+            loading.get();
+        } else {
+            upload.load(scene,argv[1],pipelineSetup);
+        }
         const double sceneLoadMs=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-loadStart).count();
+        if(lateInit && !overlapTail) initializing=std::async(std::launch::async,startDevice);
         if(!scene.opacityPixels.empty()) {
             if(ommAlpha || ommDemo) throw std::runtime_error("opacity-map currently supports the alpha-cutout path, not OMM modes");
             alphaCutout=true;
@@ -2538,7 +2553,11 @@ int main(int argc,char** argv) {
                 }
             }
         } build;
-        if(pipelineSetup) {
+        // Keep scene decoding and device creation asynchronous. On a cold
+        // offline launch, submit AS construction adjacent to the first trace
+        // so shader setup cannot leave an idle interval between GPU jobs.
+        const bool contiguousAS=pipelineSetup && pathWave && !interactive && std::getenv("RT_CONTIGUOUS_AS");
+        if(pipelineSetup && !contiguousAS) {
             check(d.device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&build.done)),"AS fence");
             check(d.list->Close(),"Close AS commands");
             build.list.Swap(d.list);
@@ -4625,6 +4644,8 @@ int main(int argc,char** argv) {
              <<", \"adaptive_error\": "<<adaptiveError<<", \"evaluated_pixel_passes\": "<<evaluated
              <<", \"gpu_sum\": "<<(gpuSum?"true":"false")
              <<", \"local_scene\": "<<localScene
+             <<", \"device_start\": \""<<(overlapTail?"tail":lateInit?"after-load":pipelineSetup?"early":"standard")<<"\""
+             <<", \"contiguous_as\": "<<(contiguousAS?"true":"false")
              <<", \"pipeline_setup\": "<<(pipelineSetup?"true":"false")
              <<", \"frame_pipeline\": "<<(framePipeline?"true":"false")
              <<", \"copy_queue\": "<<(copyQueue?"true":"false")

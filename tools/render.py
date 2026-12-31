@@ -58,6 +58,12 @@ def command(a,film,studio,*,inline=False):
                    RT_STUDIO_GLASS='1',RT_STUDIO_NORMAL='1',RT_STUDIO_NTC='quality')
         if a.backend=='dxr':
             cmd+=['--compact-mesh']
+            # Preserve the shading route. Only schedule cold offline device creation.
+            schedule=getattr(a,'device_start','auto')
+            if not inline and (schedule in ('after-load','tail') or
+                    (schedule=='auto' and getattr(a,'profile','production')=='balanced'
+                     and a.spp==4 and a.depth==4 and studio_profiles.adapter()=='NVIDIA GeForce RTX 4070 Ti, 621.47')):
+                env['RT_LATE_DEVICE']='1' if schedule=='after-load' else 'tail'
         cmd+=['--local-scene','--pipeline-setup','--path-wave','--path-adaptive','--path-studio']
     study=getattr(a,'path_study',None)
     if not study:
@@ -88,6 +94,8 @@ def main():
     p.add_argument('--route',choices=studio_profiles.ROUTES,default='base')
     p.add_argument('--path-study',choices=['base','split','gi','both','reservoir','hybrid','reuse','thin','tiles','residual','autogi','segment','cost'],
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
+    p.add_argument('--device-start',choices=['auto','early','after-load','tail'],default='auto',
+                   help='DXR Studio offline device initialization relative to scene loading')
     p.add_argument('--pipeline',choices=['auto','standard','studio'],default='auto')
     p.add_argument('--build',type=Path)
     p.add_argument('--spp',type=int,default=12)

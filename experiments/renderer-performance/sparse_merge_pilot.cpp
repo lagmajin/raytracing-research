@@ -1,0 +1,64 @@
+// Independent CPU controls for #135 and #134. These are not trained FSSA or VCM.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <random>
+
+constexpr int width=1024;
+using Row=std::array<double,width>;
+double field(double x,int offset=0) {
+    return 0.1+0.5*(x>=400+offset)+2.0*std::exp(-std::pow((x-650-offset)/3.,2));
+}
+
+int main() {
+    for(int shift:{0,16}) {
+        // Exactly 512 samples over the row, with variable local density. A random systematic offset rounds cumulative mass.
+        for(bool adaptive:{false,true}) {
+            std::mt19937 rng(135);
+            std::uniform_real_distribution<double> u;
+            double error=0;
+            for(int trial=0;trial<256;++trial) {
+                Row samples{},mass{};
+                int high=0;
+                for(int i=0;i<width;++i) {
+                    mass[i]=adaptive && std::abs(field(i+2,shift)-field(i-2,shift))>.01;
+                    high+=int(mass[i]);
+                }
+                double carry=u(rng);
+                int count=0;
+                for(int i=0;i<width;++i) {
+                    carry+=mass[i] ? 1. : double(width/2-high)/(width-high);
+                    if(carry>=1) { carry-=1; samples[i]=field(i); ++count; }
+                }
+                if(count!=width/2) return 1;
+                for(int i=0;i<width;++i) {
+                    int l=i,r=i;
+                    while(l>0 && !samples[l]) --l;
+                    while(r<width-1 && !samples[r]) ++r;
+                    double y=samples[l] && samples[r] ? .5*(samples[l]+samples[r]) : samples[l]+samples[r];
+                    error+=std::pow(y-field(i),2);
+                }
+            }
+            std::cout<<"history_shift="<<shift<<" adaptive="<<adaptive<<" mse="<<error/(width*256)<<"\n";
+        }
+    }
+    // Photon density control on a periodic unit-spaced receiver. Equal photon
+    // budget per trial; the box filter trades variance for spatial bias.
+    for(int radius:{0,2,8,32}) {
+        std::mt19937 rng(134);
+        std::uniform_int_distribution<int> position(0,width-1);
+        double err=0,peak=0;
+        for(int trial=0;trial<256;++trial) {
+            Row row{};
+            for(int j=0;j<width*16;++j) {
+                int x=position(rng);
+                for(int k=-radius;k<=radius;++k)
+                    row[(x+k+width)%width]+=field(x)/(16*(2*radius+1));
+            }
+            for(int x=0;x<width;++x) err+=std::pow(row[x]-field(x),2);
+            peak+=row[650];
+        }
+        std::cout<<"radius="<<radius<<" mse="<<err/(256*width)<<" peak_mean="<<peak/256<<"\n";
+    }
+}

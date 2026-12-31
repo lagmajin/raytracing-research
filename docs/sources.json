@@ -10,6 +10,8 @@
   "repositories": [
     {"name": "KhronosGroup/Vulkan-Samples", "branch": "main", "commit": "6a38c1d909a233a2a5ac26f57e6235d1733aa42c", "topics": ["samples/api/hello_triangle_1_3/hello_triangle_1_3.cpp per-frame fences"]},
     {"name": "NVIDIA-RTX/RTXPT", "branch": "main", "commit": "303b408ab81790a5051abd7573830b7a4112eb8e", "topics": ["Docs/Design.md delta continuations and V-Buffer overview"]},
+    {"name": "balintio/fssa", "branch": "main", "commit": "80ce2c3574f5ca57b4b6fc31aff8f34bc4ac4957", "topics": ["README overview and Apache-2.0 license, independent sparse control #135"]},
+    {"name": "yuphin/Lumen", "branch": "master", "commit": "6a0d35d8d6d48479d4030e4ba87ae06da95d91d4", "topics": ["README overview and MIT license, independent merging control #134"]},
     {"name": "facebookresearch/HairMSNN", "branch": "main", "commit": "da10b8305b3c50a1001df01c699f9974fbcb144a", "topics": ["README overview and MIT license, scalar pilot #137 only"]},
     {"name": "Arcanous98/gabor_fields", "branch": "main", "commit": "009816f8dac566f343c292caddb231cab6a6099a", "topics": ["README overview and LICENSE.md (MIT), independent clipped kernel test #136"]},
     {"name": "treder/MonteCarloGMM", "branch": "main", "commit": "571331411334c9fce7979b31630f048588f3fa04", "topics": ["README and MIT license, independent scalar mixture pilot #138"]},

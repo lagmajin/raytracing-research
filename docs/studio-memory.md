@@ -181,3 +181,66 @@ removed 54/100 terms on a uniform longitudinal frequency grid. Peak
 absolute skipped integral via midpoint quadrature rose from 0.00175
 on [-8,8] to 0.2082 on [0,8]. Reject this full-line test on clipped rays.
 No production volume or hair changes. Sub1 main and issue 22 unchanged.
+
+## Cold offline DXR clock variation
+
+RTX 4070 Ti, Windows Release, native PFM, same inputs as above. Run
+python tools/bench_studio_clocks.py out/interiors/studio/normal.rt dxr out/clock-test 12 --abba --tail
+in a new directory. Omit --tail for the after-load comparison. Omit both
+flags for the original route. For the separate AS control use --contiguous.
+The benchmark is for one NVIDIA adapter. It samples NVML graphics clocks
+at roughly 5 ms intervals. The device updates its reported value more
+slowly. The displayed interval is estimated backwards from the CPU fence
+message by the dispatch duration. These are coarse observations, not
+per-warp counters. Wall time includes process startup and native PFM
+writing, excluding Python postprocessing and image comparisons.
+
+The first six early launches measured 219.0, 199.9, 113.4, 283.5,
+187.5 and 118.1 ms. The three slowest showed 690-840 MHz, the two
+fastest 2235-2610 MHz. Reported local usage stayed at 1167413248 bytes.
+In the 283.5 ms run individual samples took 74.9, 83.7, 78.0 and 44.1 ms.
+This is consistent with clock ramp during dispatch. It does not rule out
+preemption or prove absence of residency events. NVML showed a high
+clock during CPU preparation followed by a drop before tracing.
+
+Keeping AS commands together with tracing alone gave 167.23 ms median
+(123.58-223.45 ms) across six runs. Keep it opt-in. Deferring device
+creation until after scene loading gave 90.60 ms median (88.26-91.68 ms),
+all at reported 2610 MHz. The original and deferred wall medians were
+3.605 and 3.557 seconds. In a subsequent ABBA x2 comparison early/late
+GPU medians were 162.15/92.88 ms but wall medians were 3.104/3.223 s.
+Changing initialization can lose CPU overlap even with better GPU times.
+
+The tail variant starts the device at load completion or 1.5 seconds
+into loading, whichever comes first. This is an empirical scheduling
+heuristic, not a driver timeout. ABBA x3 raw early/tail dispatch times
+in ms were [90.33,91.93,90.70,160.32,95.76,100.03] and
+[88.97,92.05,90.60,95.75,93.85,93.12]. Median 93.84 to 92.59,
+population SD 25.04 to 2.20, native process median 3.189 to 3.038 s.
+One early outlier dominates the spread. No hard latency guarantee.
+Enable tail for Balanced offline native DXR on this adapter/driver at
+4 spp depth 4. Other profiles can use --device-start tail. No changes
+to live sessions, standard Kitchen or Vulkan. Timings above compare
+the same Production shading route, not Balanced's separate shadow policy.
+
+Controls (three launches, GPU median, native process median, sampled local MiB)
+were Kitchen DXR 56.98 ms / 2.267 s / 980.88, Kitchen Vulkan 218.29 ms /
+8.375 s / 651.54, Junkshop Vulkan 105.76 ms / 7.423 s / 2819.17.
+Junkshop DXR used 1113.33 MiB. All comparisons to the previous same-API
+4 spp PFM had peak absolute error zero. No driver settings, extra samples
+or dummy workloads were used.
+
+## Issues 135 and 134
+
+Newer issues 138-136 already have pilots above. Sub1 main af717442 and
+issue 22 were unchanged. Independent CPU controls in sparse_merge_pilot.cpp
+(clang++ -O2 -std=c++17), 256 trials on a synthetic 1024-element line.
+With 512 observations and neighbor reconstruction, MSE was 0.00012309
+for uniform systematic sampling and 0.00002194 using a perfectly aligned
+prior edge estimate. Shifting that prior by 16 worsened it to 0.00015893.
+This tests the density allocation premise only, without a trained network.
+At 16384 photons per trial the periodic box merge reduced MSE from
+0.01566 to 0.00370 at radius two but the narrow peak mean fell from
+2.582 to 2.255 (target 2.6). Radius 32 gave MSE 0.01580 and peak 0.766.
+No VCM MIS or production integration. Both cases need separate local
+quality guards before deployment.
