@@ -19,6 +19,10 @@ def measure(a):
     if not key:
         raise ValueError('No stable history key for this device or input')
     modes = ['original', 'local'] if a.backend == 'dxr' else ['original', 'wide', 'compact']
+    if getattr(a,'host_packed',False):
+        if a.backend!='vulkan' or studio:
+            raise ValueError('Host-packed requires a standard Vulkan scene')
+        modes = ['original','host-packed']
     rows = {m: [] for m in modes}
     with tempfile.TemporaryDirectory() as tmp:
         film = Path(tmp)/'latest.pfm'
@@ -82,13 +86,13 @@ def choose(rows, memory_ratio=1.3):
     return min(eligible, key=eligible.get, default='original')
 
 
-def save(key, rows, memory_ratio):
+def save(key, rows, memory_ratio, rejected=None):
     path = key.with_suffix('.prep.json')
     selected = choose(rows, memory_ratio)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode='w') as stream:
         json.dump(dict(version=1, key=path.name, selected=selected, rows=rows,
-                       memory_ratio=memory_ratio), stream, indent=2, allow_nan=False)
+                       memory_ratio=memory_ratio, rejected=rejected), stream, indent=2, allow_nan=False)
     Path(stream.name).replace(path)
     print('selected', selected, path.name)
 
@@ -97,6 +101,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('scene', type=Path)
     parser.add_argument('--backend', choices=('dxr','vulkan'), required=True)
+    parser.add_argument('--host-packed', action='store_true', help='Compare standard Vulkan against packed host buffers only')
     parser.add_argument('--rounds', type=int, default=2)
     parser.add_argument('--spp', type=int, default=4)
     parser.add_argument('--depth', type=int, default=4)
@@ -108,4 +113,14 @@ if __name__ == '__main__':
             or not 1 <= a.depth <= 16 or not 0 < a.memory_ratio < float('inf')):
         parser.error('Use .rt, >=2 rounds, 1..64 spp, depth 1..16 and a positive finite memory ratio')
     ratio = vars(a).pop('memory_ratio')
-    save(*measure(a), ratio)
+    key, rows = measure(a)
+    rejected = None
+    if (a.backend=='vulkan' and not a.host_packed and not a.scene.with_suffix('.wfl').exists()
+            and choose(rows, ratio)=='original'):
+        print('No local layout qualified. Checking packed host buffers against a fresh control.')
+        a.host_packed = True
+        retry_key, retry = measure(a)
+        if key != retry_key:
+            raise RuntimeError('Inputs changed between placement trials')
+        rejected, rows = rows, retry
+    save(key, rows, ratio, rejected)

@@ -14,8 +14,8 @@ double field(double x,int offset=0) {
 int main() {
     for(int shift:{0,16,32}) {
         // Extend the original paired control with a fixed uncertainty radius.
-        for(int budget:{128,256,512,1024}) for(int mode:{0,1,2}) {
-            const int radius=mode==2 ? 16 : 0;
+        for(int budget:{128,256,512,1024}) for(int mode:{0,1,2,3}) {
+            const int radius=mode>=2 ? 16 : 0;
             Row mass{};
             int high=0;
             if(mode) for(int i=0;i<width;++i) {
@@ -23,16 +23,31 @@ int main() {
                 for(int j=std::max(0,i-radius);j<=std::min(width-1,i+radius);++j)
                     if(!mass[j]) { mass[j]=1; ++high; }
             }
-            if(high>=budget) return 2;
+            // Spend part of the same budget testing the outside of each
+            // predicted interval. Reuse those observations during reconstruction.
+            Row probes{};
+            int used=0;
+            if(mode==3) {
+                bool stale=false;
+                for(int i=1;i+1<width;++i) {
+                    if(mass[i] || (!mass[i-1] && !mass[i+1])) continue;
+                    probes[i]=field(i);
+                    ++used;
+                    stale |= std::abs(probes[i]-field(i,shift))>.01;
+                }
+                if(stale) { mass.fill(0); high=0; }
+            }
+            if(high+used>=budget) return 2;
             std::mt19937 rng(135);
             std::uniform_real_distribution<double> u;
             double error=0;
             for(int trial=0;trial<256;++trial) {
-                Row samples{};
+                Row samples=probes;
                 double carry=u(rng);
-                int count=0;
+                int count=used;
                 for(int i=0;i<width;++i) {
-                    carry+=mass[i] ? 1. : double(budget-high)/(width-high);
+                    if(probes[i]) continue;
+                    carry+=mass[i] ? 1. : double(budget-high-used)/(width-high-used);
                     if(carry>=1) { carry-=1; samples[i]=field(i); ++count; }
                 }
                 if(count!=budget) return 1;

@@ -29,7 +29,7 @@ def executable(api,build):
     raise FileNotFoundError(f'{name} missing in {build}. Specify --build.')
 
 
-def command(a,film,studio,*,inline=False):
+def command(a,film,studio,*,inline=False,feedback=None):
     build=a.build
     if build is None:
         build=ROOT/('build-hybrid-preview-'+('vulkan' if a.backend=='vulkan' else 'dxr'))
@@ -59,7 +59,7 @@ def command(a,film,studio,*,inline=False):
         history={}
         route=studio_profiles.select(a,studio,inline,history=history)
         if not inline and route=='base' and not a.guides and not getattr(a,'capture',False):
-            tuned=studio_profiles.preparation_route(a,studio,history)
+            tuned=studio_profiles.preparation_route(a,studio,history,feedback)
     if studio:
         env.update(RT_STUDIO_NATIVE='1',RT_STUDIO_INDIRECT='1',RT_STUDIO_LUT='1',
                    RT_STUDIO_GLASS='1',RT_STUDIO_NORMAL='1',RT_STUDIO_NTC='quality')
@@ -90,6 +90,11 @@ def command(a,film,studio,*,inline=False):
             raise ValueError('Local scene placement requires offline GPU rendering')
         if '--local-scene' not in cmd:
             cmd.append('--local-scene')
+    host_packed=placement=='host-packed'
+    if host_packed:
+        if studio:
+            raise ValueError('Host-packed requires a standard scene')
+        placement='compact'
     if placement in ('wide','compact'):
         if (a.backend!='vulkan' or study or a.guides or getattr(a,'capture',False)
                 or (placement=='compact' and any(k in env for k in ('RT_BIN_LAYOUT','RT_PATH_STUDY','RT_STUDIO_BUDGET')))
@@ -102,7 +107,7 @@ def command(a,film,studio,*,inline=False):
     if preparation=='auto':
         preparation='lean' if tuned!='original' else 'original'
     if preparation!='original':
-        if inline or study or a.guides or getattr(a,'capture',False) or '--local-scene' not in cmd:
+        if inline or study or a.guides or getattr(a,'capture',False) or ('--local-scene' not in cmd and not (host_packed and preparation=='lean')):
             raise ValueError('Lean preparation requires offline GPU beauty with local scene buffers')
         if '--pipeline-setup' not in cmd:
             cmd.append('--pipeline-setup')
@@ -115,8 +120,20 @@ def command(a,film,studio,*,inline=False):
 
 
 def render(a,film,studio):
-    cmd,env=command(a,film,studio)
-    subprocess.run(cmd,env=env,check=True,cwd=ROOT)
+    feedback={}
+    cmd,env=command(a,film,studio,feedback=feedback)
+    if not feedback:
+        subprocess.run(cmd,env=env,check=True,cwd=ROOT)
+        return
+    import studio_feedback
+    env['RT_STUDIO_TIMING']='1'
+    start=time.perf_counter()
+    result=subprocess.run(cmd,env=env,cwd=ROOT,capture_output=True)
+    wall=time.perf_counter()-start
+    sys.stdout.buffer.write(result.stdout)
+    sys.stderr.buffer.write(result.stderr)
+    result.check_returncode()
+    studio_feedback.finish(feedback,result.stdout+b'\n'+result.stderr,wall)
 
 
 def main():
@@ -130,8 +147,8 @@ def main():
                    help='experimental adaptive local GPU paths, without NTC or Studio glass/indirect filter')
     p.add_argument('--preparation',choices=['auto','original','lean','stream'],default='auto',
                    help='Local GPU scenes: retire AS scratch, optionally submit vertices early on Vulkan')
-    p.add_argument('--scene-memory',choices=['auto','original','local','wide','compact'],default='auto',
-                   help='Offline GPU scene buffers. Compact uses Vulkan ray-only 32-byte vertices.')
+    p.add_argument('--scene-memory',choices=['auto','original','local','wide','compact','host-packed'],default='auto',
+                   help='Offline GPU scene buffers. Vulkan compact and host-packed use 32-byte ray-only vertices in local and host-visible buffers respectively.')
     p.add_argument('--device-start',choices=['auto','early','after-load','tail'],default='auto',
                    help='DXR Studio offline device initialization relative to scene loading')
     p.add_argument('--pipeline',choices=['auto','standard','studio'],default='auto')

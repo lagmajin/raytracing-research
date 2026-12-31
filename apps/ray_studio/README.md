@@ -195,3 +195,14 @@ Missing or incompatible history keeps the baseline. A measured transport
 layout has priority over preparation. Explicit placement, preparation or
 device scheduling bypasses automatic preparation. Production is unchanged.
 See [selection rules and results](../../docs/studio-memory.md#measured-offline-selection).
+
+### Feedback between offline jobs
+
+Balanced observes native GPU timestamps between successive renders of the
+same calibrated input. No extra frame is submitted. Two sustained slow
+jobs can trigger two baseline jobs. Calibration on standard Vulkan now
+tries packed host-visible vertices against a fresh control when neither
+local candidate qualifies (two more launches per round). Use
+--host-packed with tools/tune_preparation.py to test that pair alone.
+No feedback for Production, explicit overrides or resident previews.
+[Tests and limitations](../../docs/studio-memory.md#offline-timing-feedback).

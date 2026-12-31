@@ -12,7 +12,31 @@ import render
 
 
 def check():
+    import studio_feedback as feedback
     from tune_preparation import choose
+    slow=feedback.advance({},10,18,2)
+    assert not feedback.advance(slow,10,11,1)
+    probe=feedback.advance(slow,10,17,2)
+    assert probe['control']
+    probe=feedback.advance(probe,10,12,1)
+    assert not feedback.advance(probe,10,13,3)['control']
+    held=feedback.advance(probe,10,12,1)
+    assert held['control']
+    for _ in range(4):
+        held=feedback.advance(held,10,15,1)
+    assert not held
+    with TemporaryDirectory() as tmp:
+        path=Path(tmp)/'sample.prep.json'
+        path.touch()
+        record=dict(selected='local',rows=dict(local=[dict(ms=10)],original=[dict(ms=20)]))
+        for api,marker in [('dxr',b'gpu_dispatch_ms='),('vulkan',b'workload_ms=')]:
+            for ms in (18,25,28):
+                run=feedback.start(path,record,api)
+                assert not run['state'].get('control')
+                feedback.finish(run,marker+str(ms).encode(),2)
+            assert feedback.start(path,record,api)['state']['control']
+            run['path'].unlink()
+
     base=dict(ms=10,wall=1,local=100,peak=0)
     fast=dict(ms=8,wall=.7,local=110,peak=0)
     rows=dict(original=[base,base],local=[fast,fast])
@@ -25,16 +49,16 @@ def check():
                              profile='balanced',spp=7,depth=3,guides=None,seed=42)
         import json
         with patch.object(policy,'history_file',return_value=key):
-            for backend,mode in [('dxr','local'),('vulkan','compact'),('vulkan','wide')]:
+            for backend,mode in [('dxr','local'),('vulkan','compact'),('vulkan','wide'),('vulkan','host-packed')]:
                 opts.backend=backend
                 path=key.with_suffix('.prep.json')
                 path.write_text('invalid')
                 assert '--local-scene' not in render.command(opts,Path('out.pfm'),False)[0]
                 path.write_text(json.dumps(dict(version=1,key=path.name,selected=mode)))
                 cmd,env=render.command(opts,Path('out.pfm'),False)
-                assert cmd.count('--local-scene')==1 and env['RT_RETIRE_SCRATCH']=='1'
+                assert cmd.count('--local-scene')==int(mode!='host-packed') and env['RT_RETIRE_SCRATCH']=='1'
                 assert ('--ray-only' in cmd)==(backend=='vulkan')
-                assert ('--packed-vertices' in cmd)==(mode=='compact')
+                assert ('--packed-vertices' in cmd)==(mode in ('compact','host-packed'))
                 assert '--local-scene' not in render.command(opts,Path('out.pfm'),False,inline=True)[0]
                 opts.scene_memory='original'
                 assert '--local-scene' not in render.command(opts,Path('out.pfm'),False)[0]

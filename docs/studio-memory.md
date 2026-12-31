@@ -458,3 +458,69 @@ At 512 observations and 16-cell history shift the original adaptive MSE
 0.000275408, worse than uniform 0.000123087. Narrow synthetic features
 and constant background favor this mask. No learned inference, scene
 speedup or GPU reconstruction claim. Keep experimental.
+
+## Offline timing feedback
+
+Use tools/tune_preparation.py with --rounds 3 --backend dxr or vulkan,
+then tools/render.py with --profile balanced --spp 4. Production remains
+the control. Same platform and inputs as measured offline selection.
+[Three paired rounds](measurements/feedback-preparation.json), alternating
+order, local usage at markers only. All PFM peak and RMSE differences
+against the first same-block original were zero. Times include outliers.
+
+|Input|GPU median ms (range), original to selected|Native wall s|Local MiB|
+|---|---|---|---|
+|Kitchen DXR local|57.05 (55.98-58.50) to 30.63 (29.67-30.82)|2.18 to 1.54|981 to 1071|
+|Kitchen Vulkan host-packed|256.76 (227.28-260.64) to 122.82 (119.22-171.53)|7.64 to 4.40|652 to 452|
+|Classroom DXR local|65.30 (64.53-65.42) to 33.08 (33.06-33.84)|3.05 to 1.31|429 to 467|
+|Classroom Vulkan compact|145.45 (115.16-159.33) to 35.73 (35.58-36.28)|6.49 to 3.46|579 to 507|
+|Junkshop DXR local|211.53 (100.85-260.71) to 95.48 (89.74-97.54)|3.44 to 3.14|1113 to 1085|
+|Junkshop Vulkan compact|109.36 (108.58-113.85) to 104.26 (101.37-107.37)|6.91 to 5.17|2819 to 1413|
+
+Kitchen Vulkan first control 221.32 ms. Wide exceeded the memory limit
+(1347 MiB). Compact ranged from 31.35 to 226.19 ms, failing the 2% paired
+GPU guard against 221.32. The second block keeps the 32-byte ray-only
+format but omits explicit local staging. Its spread was lower than local
+compact, higher than its own control. Host-visible memory can still reside
+on device. Host RAM and bus traffic were not measured. Classroom also
+qualified for host-packed (116.75 to 63.41 ms, 579 to 396 MiB), but the
+first local choice already passed. Studio lights require local buffers.
+
+The feedback signal is GPU elapsed time, not attribution to other processes.
+Two successive jobs above both 130% of the selected calibration median
+and the original median trigger an original pair. Retain original for four
+more jobs only if the pair saves over 10% GPU and 3% native wall against
+the slow pair. Otherwise hold preferred for four. No cancelled or failed
+job is required to update history. State expires after five minutes or
+recalibration. Concurrent writers may lose updates. The control can use
+more memory than the chosen layout. No in-flight command cancellation,
+resident viewport retuning or guaranteed reduction in variance. Unit
+tests replay isolated spikes, persistent load, wall regression and cooldown.
+
+Independent CLI confirmation, one Production then Balanced launch each.
+Wall includes Python startup and history lookup. No outside load was
+forced. This confirms real routing and zero pixel differences, not
+sustained switching under contention. Trial runner called measure and
+save separately. Automatic retry orchestration was assembled afterward.
+
+|Scene/API|GPU ms|CLI wall seconds|
+|---|---|---|
+|Kitchen DXR|56.42 to 31.12|2.36 to 1.85|
+|Kitchen Vulkan|254.01 to 112.75|7.82 to 4.37|
+|Classroom DXR|63.54 to 34.18|3.31 to 1.90|
+|Classroom Vulkan|147.65 to 37.32|7.16 to 4.13|
+|Junkshop DXR|125.46 to 95.18|3.60 to 3.44|
+|Junkshop Vulkan|108.29 to 116.73|7.26 to 5.75|
+
+The Vulkan Junkshop GPU win did not repeat. Keep the route under measured
+Balanced only for memory and wall savings. Neither the outlier-heavy
+DXR baseline nor the small sample ranges establish a general speed ratio.
+
+Latest issues unchanged through #138. Sub1 af717442 and #22 unchanged.
+Issue #135 CPU control extended with sentinel observations immediately
+outside the expanded history mask. Reuse all four samples in the budget.
+At shift 32 and 512 samples MSE fell from 0.000275408 to 0.000128503,
+still above uniform 0.000123087. A feature moving between probes can
+escape detection. Exact budget checks passed at all four densities.
+The synthetic positive field uses zero for missing samples. This is not
+a production HDR reconstruction filter.

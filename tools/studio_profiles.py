@@ -187,7 +187,7 @@ def preparation_file(a,history):
     return path.with_suffix('.prep.json') if path else None
 
 
-def preparation_route(a,studio,history):
+def preparation_route(a,studio,history,feedback=None):
     if (getattr(a,'profile','production')!='balanced' or a.backend not in ('dxr','vulkan')
             or any(getattr(a,k,'auto')!='auto' for k in ('scene_memory','device_start','preparation'))
             or a.scene.with_suffix('.wfl').is_file()!=studio):
@@ -196,10 +196,17 @@ def preparation_route(a,studio,history):
         path=preparation_file(a,history)
         if path:
             record=json.loads(path.read_text())
-            allowed=('local',) if a.backend=='dxr' else ('wide','compact')
+            allowed=('local',)
+            if a.backend=='vulkan':
+                allowed=('wide','compact') if studio else ('wide','compact','host-packed')
             if (isinstance(record,dict) and record.get('version')==1 and record.get('key')==path.name
                     and record.get('selected') in allowed):
+                if feedback is not None and record.get('rows'):
+                    import studio_feedback
+                    feedback.update(studio_feedback.start(path,record,a.backend))
+                    if feedback['state'].get('control'):
+                        return 'original'
                 return record['selected']
-    except (OSError,ValueError,TypeError):
+    except (OSError,ValueError,TypeError,KeyError,OverflowError):
         pass
     return 'original'
