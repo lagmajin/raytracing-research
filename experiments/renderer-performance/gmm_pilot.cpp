@@ -45,15 +45,24 @@ Model fit(const std::vector<double>& x,int k) {
     return a;
 }
 
+// Emulate round-to-nearest binary16 storage, decode into double for reduction.
+// Non-negative, finite component parameters in this synthetic experiment only.
+double storage16(double v) {
+    if (v==0) return 0;
+    const int exponent=std::max(-14,std::ilogb(v));
+    return std::ldexp(std::nearbyint(std::ldexp(v,10-exponent)),exponent-10);
+}
+
 int main() {
     constexpr int trials=1024;
-    std::cout<<"spp,k,misses,model_bytes,fit_us,mean_rmse,clipped_bias,tail_mae,max_moment_error\n";
+    std::cout<<"spp,k,misses,model_bytes,fit_us,mean_rmse,clipped_bias,tail_mae,max_moment_error,half_mean_peak,renormalized_peak,half_second_peak\n";
     for(int n:{32,128,512}) for(int k=1;k<=4;++k) {
         std::mt19937 gen(138);
         std::bernoulli_distribution flash(1./128);
         std::uniform_real_distribution<double> bg(.9,1.1);
         int misses=0;
         double err=0,bias=0,tail=0,worst=0,us=0;
+        double packed=0,normalized=0,second=0;
         std::vector<double> x(n);
         for(int trial=0;trial<trials;++trial) {
             double m=0,m2=0,clip=0;
@@ -73,9 +82,21 @@ int main() {
             }
             if(!std::isfinite(y+y2+p) || std::abs(y-m)>1e-9 || std::abs(y2-m2)>1.01e-7) return 1;
             worst=std::max({worst,std::abs(y-m),std::abs(y2-m2)});
+            double mass=0,first16=0,second16=0;
+            for(auto c:a) if(c.p>0) {
+                const double w=storage16(c.p),u=storage16(c.mu),v=storage16(c.var);
+                if(!(w<=65504 && u<=65504 && v<=65504)) return 2;
+                mass+=w;
+                first16+=w*u;
+                second16+=w*(v+u*u);
+            }
+            if(!(mass>0)) return 3;
+            packed=std::max(packed,std::abs(first16-y));
+            normalized=std::max(normalized,std::abs(first16/mass-y));
+            second=std::max(second,std::abs(second16/mass-y2));
             err+=(y-1.25)*(y-1.25); bias+=clip-1.25; tail+=std::abs(p-1./128);
         }
         std::cout<<n<<','<<k<<','<<misses<<','<<sizeof(Component)*k<<','<<us/trials<<','
-                 <<std::sqrt(err/trials)<<','<<bias/trials<<','<<tail/trials<<','<<worst<<'\n';
+                 <<std::sqrt(err/trials)<<','<<bias/trials<<','<<tail/trials<<','<<worst<<','<<packed<<','<<normalized<<','<<second<<'\n';
     }
 }

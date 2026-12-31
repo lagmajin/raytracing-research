@@ -274,3 +274,12 @@ Neural Adaptive Sampling と Neural Texture Compression は[Studio の試作・�
 2. [ReSTIR GI](https://research.nvidia.com/publication/2021-06_restir-gi-path-resampling-real-time-path-tracing) と [RTXDI](https://github.com/NVIDIA-RTX/RTXDI)。既存の相互近傍再接続の失敗を踏まえ、拡散面だけの候補選別を先に比較する。再接続成功率、可視性レイ数、動体の残像、参照画像に対する線形誤差と総時間で判断する。
 
 [実装と実測結果](path-study.md)　デルタ経路分離と、拡散経路の空間候補選択、追跡後の間接光リザーバーを両APIで比較。Junkshopの小幅な改善は選択式で残した。Kitchenでの誤差増加と履歴の追加メモリにより、既定での有効化は見送り。
+
+## 実装者別の次候補
+
+コード未移植・速度未測定。既存の広幅化、方向別ソート、法線摂動とは別に評価する。
+
+1. [Jacco Bikker / TinyBVH](https://github.com/jbikker/tinybvh/blob/58439efd892f6738f7ffc4e7fcf3cd50ecb9a3b2/examples/tiny_bvh_optimizer.cpp#L527-L564) の構築後の部分木再挿入。MIT。CPUでBVH8化前に高コスト節を一巡し、構築費を回収するフレーム数と同距離ヒット差を測る。ドライバー管理の内部BVHは対象外。
+2. [TinyBVH / mmmuscus の DOBB](https://github.com/jbikker/tinybvh/blob/58439efd892f6738f7ffc4e7fcf3cd50ecb9a3b2/examples/tiny_bvh_dobb_test.cpp)。MIT。細長い毛髪束で回転した子箱の候補削減と座標変換費を比較する。境界丸めで見逃しがないか確認。
+3. [shocker / GfxExp TFDM](https://github.com/shocker-0x15/GfxExp/blob/b3303826086fe2ef3a606aabc5ebbec74443accd/tfdm/gpu_kernels/tfdm_preprocess_kernels.cu)。Apache-2.0、extは別条件。高さの上下限を持つMipで変位面の探索を絞る。実変位のある材質で三角形化とのVRAM、輪郭、影の差を測る。
+4. [Yining Karl Li / Takua](https://blog.yiningkarlli.com/2019/05/nested-dielectrics.html) の媒質優先度管理。重なった容器と液体の偽界面処理を検証。記事のコードは転用せず独立実装を前提とする。

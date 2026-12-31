@@ -775,10 +775,11 @@ public:
                      | (sampling_.areaFloor << 11u) | ((sampling_.surfaceGuides ? 8u : transport::selection()) << 24u);
     }
     void recordDispatch(VkCommandBuffer command, const Scene& scene, bool fullPrimaryRay,
-                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0, std::function<VkCommandBuffer()> yieldBatch={},wave_studio::Flow* flow=nullptr,unsigned sliceFrames=0) {
+                        bool copyOutputs, uint32_t timestampEndIndex = UINT32_MAX, uint32_t workerOverride=0, std::function<VkCommandBuffer()> yieldBatch={},wave_studio::Flow* flow=nullptr,unsigned sliceFrames=0,
+                        bool reuseRaster=false) {
         fullPrimaryRay_ = fullPrimaryRay;
         const uint32_t inputImages[6] = {0, 1, 3, 4, 5, 6};
-        if (!fullPrimaryRay) {
+        if (!fullPrimaryRay && !reuseRaster) {
             VkImageMemoryBarrier inputBarriers[std::size(inputImages)]{};
             for (size_t i = 0; i < std::size(inputImages); ++i) {
             inputBarriers[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -3236,7 +3237,7 @@ void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices,
     const bool rayOnly=sampling.rayOnly;
     if(rayOnly && (!directShadow || !fullPrimaryRay || benchmarkPairs || positionFetchBenchmark ||
                    sampling.guides || sampling.history || sampling.screenReuse || sampling.cacheFlags ||
-                   sampling.materialWave || sampling.materialSer || (sampling.pathWave && sampling.interactive) || sampling.bandShadow))
+                   sampling.materialWave || sampling.materialSer || (sampling.pathWave && sampling.interactive && !sampling.studioService) || sampling.bandShadow))
         throw std::runtime_error("--ray-only requires full-ray direct shading without raster benchmarks, guides, history, screen caches or wave scheduling");
     const uint32_t width = uint32_t(scene.width), height = uint32_t(scene.height);
     const size_t pixels = size_t(width) * height;
@@ -4057,6 +4058,11 @@ void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices,
             rayQueryPass->reportFilm();
             std::cout<<"\n";
         }
+        // Only "continue" advances sampleFrame. The raster pass has no
+        // sample-dependent input and its six images remain read-only in GENERAL.
+        const bool retainRaster = !fullPrimaryRay && !sampling.studioService &&
+            !sampling.poseTriangles && !sampling.history && !sampling.instanceTriangles &&
+            !sampling.pathWave && std::getenv("RT_VIEW_RETAIN_RASTER");
         while(view.next(sampling.studioService ? &scene : nullptr,sampling.studioService ? int(sampling.studio[0]) : 0)) {
             if(view.accumulating || sampling.studioService) rayQueryPass->selectFrame(view.sampleFrame);
             else if(sampling.poseTriangles) rayQueryPass->selectFrame(frame++ & 1u);
@@ -4095,9 +4101,10 @@ void render(Scene& scene, rt::SceneUpload& upload, std::vector<Vertex> vertices,
             rayQueryPass->resetFrame(command);
             const auto updated=sampling.studioService ? rayQueryPass->updateStudio(command,view.edit,scene) : 0;
             rayQueryPass->startWorkloadTimestamp(command,2);
-            if(!fullPrimaryRay) recordRaster(command);
+            const bool reuseRaster = retainRaster && view.accumulating && view.sampleFrame>0;
+            if(!fullPrimaryRay && !reuseRaster) recordRaster(command);
             rayQueryPass->startWorkloadTimestamp(command,3);
-            rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,view.readback,4);
+            rayQueryPass->recordDispatch(command,scene,fullPrimaryRay,view.readback,4,0,{},nullptr,0,reuseRaster);
             if(sampling.studioService) rayQueryPass->startWorkloadTimestamp(command,5);
             auto waitStart=std::chrono::steady_clock::now();
             if(filmSignal) {

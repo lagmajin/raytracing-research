@@ -206,3 +206,21 @@ local candidate qualifies (two more launches per round). Use
 --host-packed with tools/tune_preparation.py to test that pair alone.
 No feedback for Production, explicit overrides or resident previews.
 [Tests and limitations](../../docs/studio-memory.md#offline-timing-feedback).
+
+## Resident display feedback
+
+On Windows, enable Balanced, Resident, progressive rendering and native
+compute display. With multiple batches Ray Studio tries the default and
+alternate submission orders twice in ABBA order using ordinary draws.
+The score is 75% median and 25% worst draw time. Switching requires 3%
+improvement. After at least four further draws, two consecutive large
+changes in GPU duration (+/-30%) or wall time (+35%) trigger new trials.
+Each session and batch count has its own history. Explicit
+RAY_STUDIO_SERIAL_DISPLAY=0 or 1 bypasses the controller. Production
+keeps its previous policy. This is not an offline calibration.
+
+In this mode Vulkan retains raster inputs only through continuations of
+the same standard camera sequence. A fresh accumulation rebuilds them.
+Native Studio Wavefront can omit rasterization completely. This depends
+on the shading path, never on the identity of a scene or GPU.
+See [resident measurements](../../docs/ray-studio-live.md#resident-feedback).

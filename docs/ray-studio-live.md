@@ -439,3 +439,76 @@ followed by 3, 1, 2, 5 and 7 batch renders against serial results, plus the
 opt-in compute path. Keep preaveraged frames serial by default. Use
 RAY_STUDIO_SERIAL_DISPLAY=0 or 1 for overlap or serial irrespective of scene.
 Project issue 97 and sub1 issue 22 / 654c8c0 unchanged.
+
+## Resident feedback
+
+RTX 4070 Ti 621.47, Windows Release, 1920x1080. Kitchen kitchen.rt,
+Classroom room.rt and Junkshop normal.rt. Four progressive one-sample
+batches, depth 4, yaw from -0.02 to 0.02 radians, repeating five poses.
+Native ComputeFilm swapchain, no CUDA. Two warmups per session.
+Wall is Resident.draw through the final show call, not scanout or
+full GUI latency. GPU sums view_done timestamps, excluding presentation.
+Capture and WDDM dedicated memory queries are outside timing. Report the
+renderer and viewer separately because shared allocations may overlap.
+Sampling can miss peaks. Capture between draws can affect clocks.
+
+### Scheduling only
+
+Run python apps/ray_studio/bench_feedback.py with the three .rt paths.
+One resident process per pair, alternating order on the same camera.
+32 timed views per arm including exploration. Linear RGB exactly equal
+for all 192 pairs. Baseline overlaps for standard and serializes for
+preaveraged films. No extra trials are submitted by the controller.
+
+|Scene/API|Wall median ms fixed / feedback|P95 ms|GPU median ms|Renderer / viewer MiB both|
+|---|---|---|---|---|
+|Kitchen DXR|22.97 / 23.06|24.27 / 24.16|20.83 / 20.76|844 / 137|
+|Classroom DXR|19.97 / 19.85|22.19 / 22.01|17.74 / 17.62|301 / 137|
+|Junkshop DXR|139.00 / 138.00|147.06 / 143.85|134.65 / 134.36|1213 / 137|
+|Kitchen Vulkan|53.35 / 53.17|62.26 / 62.43|47.48 / 47.31|1407 / 154|
+|Classroom Vulkan|46.70 / 46.36|63.76 / 64.36|42.25 / 42.48|772 / 154|
+|Junkshop Vulkan|127.17 / 125.95|131.29 / 131.45|121.44 / 120.30|2919 / 154|
+
+The standard Vulkan sessions each re-evaluated once, also on a
+reverse-order repeat (96 more matching pairs). Reverse repeat wall
+medians fixed / feedback were 54.94 / 56.49, 64.00 / 65.35 and
+129.60 / 129.19 ms respectively. No repeatable gain from scheduling
+alone. Keep feedback in opt-in Balanced. No synthetic contention or
+claim of attributing clock changes to external processes.
+
+### Raster lifetime
+
+Run python apps/ray_studio/bench_live_ray.py with the same paths.
+Production, Balanced, Balanced, Production sessions with 16 timed
+views each. Compare linear RGB against the first five Production poses.
+The --force-ray diagnostic removes rasterization on standard scenes as
+a negative control. Peak linear RGB errors reached 46.50 on Kitchen
+and 155 on Classroom, rejecting that shortcut. Their hybrid shader needs
+the original primary visibility. Only the sample frame changes during
+continue. Reuse the six read-only GENERAL images without repeating the
+transfer-source transition. Always rebuild on a new camera sequence.
+Studio Wavefront traces primary rays itself and uses dummy descriptors.
+
+|Vulkan input|Wall median / P95 ms Production to Balanced|GPU median ms|Raster median ms|Renderer MiB|
+|---|---|---|---|---|
+|Kitchen|33.23 / 55.99 to 27.19 / 49.06|28.92 to 21.99|10.27 to 2.50|1407 to 1407|
+|Classroom|46.15 / 63.85 to 39.98 / 61.44|42.00 to 35.20|8.36 to 1.61|772 to 772|
+|Junkshop|125.07 / 130.66 to 107.60 / 116.39|119.46 to 103.59|18.13 to <0.001|2919 to 2748|
+
+All 192 final frames matched their pose references exactly. Viewer 154 MiB.
+[Per-view data](measurements/resident-feedback.csv). Candidate denotes feedback
+in display trials, forced full-ray in check-live-ray, and Balanced in
+check-live-final. Compare within each trial only. Different processes
+can run at different clocks. No claim about GPU generations or long tails.
+
+### Research check
+
+Issue list unchanged through #138 and sub1 af717442 / #22. Extended the
+existing #138 CPU gmm_pilot.cpp with binary16 storage emulation for finite
+nonnegative parameters, double accumulation, 1024 trials, clang++ -O2
+-std=c++17. Same MonteCarloGMM MIT source revision as studio-memory.md.
+Four scalar components would take 24 instead of 96 bytes without padding.
+At 32 spp max mean change was 0.001243 and normalized second moment
+change 0.06406. At 512 spp these were 0.000632 and 0.02465. Weight
+renormalization did not improve the worst mean change here. No GPU
+storage, inference or renderer adoption. Missing rare peaks remain missing.

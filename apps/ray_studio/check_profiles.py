@@ -12,6 +12,23 @@ import render
 
 
 def check():
+    from display_schedule import DisplaySchedule
+    for initial in (True,False):
+        scheduler=DisplaySchedule(initial)
+        for i in range(8):
+            ahead=scheduler.next_mode()
+            scheduler.observe(ahead,12 if ahead==initial else 10,8)
+        assert scheduler.next_mode()!=initial
+        for gpu in (8,8,14,8):
+            scheduler.observe(scheduler.next_mode(),11,gpu)
+        assert scheduler.rechecks==0
+        for _ in range(2):
+            scheduler.observe(scheduler.next_mode(),15,14)
+        assert scheduler.rechecks==1 and len(scheduler.plan)==8
+        for _ in range(8):
+            ahead=scheduler.next_mode()
+            scheduler.observe(ahead,16 if ahead==initial else 22,14)
+        assert scheduler.next_mode()==initial
     import studio_feedback as feedback
     from tune_preparation import choose
     slow=feedback.advance({},10,18,2)

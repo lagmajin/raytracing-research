@@ -4,6 +4,11 @@ import mmap
 import os
 import struct
 import uuid
+from time import perf_counter
+if __package__:
+    from .display_schedule import DisplaySchedule
+else:
+    from display_schedule import DisplaySchedule
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -60,6 +65,10 @@ class Resident:
             if ' cuda_handle=' in line:
                 self.ready = dict((k,int(v)) for k,v in
                                   (t.split('=',1) for t in line.split() if t.startswith('cuda_')))
+            if line.startswith('view_done gpu_ms='):
+                fields = dict(t.split('=',1) for t in line.split() if '=' in t)
+                self.gpu_ms += float(fields['gpu_ms'])
+                self.raster_ms += float(fields.get('raster_ms',0))
             if line.startswith('view_error'):
                 raise RuntimeError(line)
             if ring and line.startswith('film_submitted '):
@@ -84,6 +93,15 @@ class Resident:
                             profile=opts.get('profile','production'),route=opts.get('route','base'))
         cmd,env = command(a,self.output,self.studio,inline=True)
         cmd.append('--studio-service' if self.studio else '--interactive')
+        # Studio Wavefront computes primary hits itself. The standard hybrid
+        # shader depends on rasterized hits, including edge ownership.
+        skip_raster = (self.studio and a.profile=='balanced' and opts.get('direct')
+                       and opts.get('compute'))
+        if a.backend=='vulkan' and opts.get('ray_only',skip_raster):
+            cmd+=['--direct-mode','full-ray','--ray-only']
+        if (not self.studio and a.backend=='vulkan' and a.profile=='balanced'
+                and opts.get('direct') and opts.get('compute') and opts.get('retain_raster',True)):
+            env['RT_VIEW_RETAIN_RASTER']='1'
         if not self.studio and a.backend=='dxr':
             cmd.append('--compact-mesh')
         direct = os.name=='nt' and opts.get('direct',False)
@@ -116,6 +134,9 @@ class Resident:
                         env['RT_STUDIO_RGBA_MAP'] = name
         self.proc = subprocess.Popen(cmd,cwd=ROOT,env=env,stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace')
+        self.gpu_ms = self.raster_ms = 0.
+        self.schedules = {}
+        self.adaptive = a.profile=='balanced'
         self.request()
         if direct and opts.get('compute'):
             if __package__:
@@ -148,6 +169,16 @@ class Resident:
         # either backend. Keep both schedules available for remeasurement.
         serial = os.environ.get('RAY_STUDIO_SERIAL_DISPLAY','1' if self.studio else '0')
         ahead = count>1 and self.compute is not None and serial=='0'
+        schedule = None
+        if (self.adaptive and count>1 and self.compute is not None
+                and 'RAY_STUDIO_SERIAL_DISPLAY' not in os.environ):
+            if count not in self.schedules:
+                self.schedules[count] = DisplaySchedule(ahead)
+            schedule = self.schedules[count]
+            ahead = schedule.next_mode()
+        self.ahead = ahead
+        self.gpu_ms = self.raster_ms = 0.
+        began = perf_counter()
         if pair or ahead:
             start += '\ncontinue'
         for i in range(count):
@@ -210,6 +241,8 @@ class Resident:
             if self.film is None:
                 result = sample if self.studio or i==0 else result+(sample-result)/(i+1)
             emit(i+1,result)
+        if schedule:
+            schedule.observe(ahead,(perf_counter()-began)*1000,self.gpu_ms)
         return result
 
 
